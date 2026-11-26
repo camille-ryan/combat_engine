@@ -366,6 +366,185 @@ IMPLEMENTS = {
 }
 
 
+#: The superior implements, **transcribed from the printed tables** rather
+#: than parsed out of `item.spec`, and keyed by ref because the names are
+#: trademarked.
+#:
+#: Camille asked why a regex is used where an LLM is already reading the
+#: cards, and for this table the answer is that it should not be. The
+#: argument for deriving -- `_printed_weapons` above states it: *"a
+#: hand-typed damage die is a number nothing can check"* -- holds for
+#: 3,752 item rows and not for a closed table of 27 printed cells. The
+#: 16 base weapons and the 8 implements above are hand-written for the
+#: same reason, and so are `armour.py` and `dc.py`.
+#:
+#: And deriving it was measurably worse here. A regex over the extracted
+#: text returned 10 property words with **three of the printed ones
+#: missing** (undeniable, unerring, unstoppable) and three that are not
+#: properties at all (`Light Thrown`, `Hand`, from the daggers' weapon
+#: line). Reading the page gave the right answer.
+#:
+#: Provenance, because this is exactly what the root `CLAUDE.md` asks a
+#: transcribed table to record:
+#:
+#: * **27 entries** -- `resources/Players Handbook 3.pdf` p195, the seven
+#:   printed type groups.
+#: * **8 ki focuses** -- `resources/Psionic Power.pdf` p151, which is a
+#:   separate table and carries its own extra rule; see
+#:   `KI_FOCUS_ONE_AT_A_TIME` below.
+#: * **4 light blades** -- `i3706`-`i3709`. **Their page is not in
+#:   `resources/`**, searched; their properties come from `item.spec`
+#:   alone, which is a weaker provenance than the other 35 and is recorded
+#:   here rather than hidden.
+#:
+#: Cross-checked against the database rather than trusted: for all 20
+#: two-property PHB3 entries the second property the spec carries matches
+#: what the page prints, and all 7 single-property entries carry none.
+#: The ki focuses check 8 of 8 the same way. That is an independent test
+#: of the ref mapping, which is the half a transcription really can get
+#: wrong -- the property words were never in doubt, which *row* they
+#: belong to was.
+#:
+#: `energized:<type>` carries the damage type the printed cell names in
+#: brackets, because the property is worth nothing without it: the bonus
+#: applies only to a power whose keyword matches.
+SUPERIOR_IMPLEMENTS: dict[str, tuple[str, ...]] = {
+    # Holy symbols -- PHB3 p195
+    "i3679": ("accurate",),
+    "i3680": ("distant", "energized:radiant"),
+    "i3681": ("shielding", "unstoppable"),
+    "i3682": ("empowered_crit", "undeniable"),
+    # Orbs
+    "i3683": ("accurate",),
+    "i3684": ("energized:psychic", "undeniable"),
+    "i3685": ("energized:acid", "unstoppable"),
+    "i3686": ("energized:force", "forceful"),
+    # Rods
+    "i3687": ("accurate",),
+    "i3688": ("energized:fire", "unerring"),
+    "i3689": ("energized:necrotic", "undeniable"),
+    "i3690": ("energized:radiant", "shielding"),
+    # Staffs
+    "i3691": ("accurate",),
+    "i3692": ("energized:force", "shielding"),
+    "i3693": ("distant", "energized:psychic"),
+    "i3694": ("energized:thunder", "forceful"),
+    # Tomes -- three, not four, which is what the page prints
+    "i3695": ("distant", "unerring"),
+    "i3696": ("deadly", "unstoppable"),
+    "i3697": ("empowered_crit", "undeniable"),
+    # Totems
+    "i3698": ("accurate",),
+    "i3699": ("deadly", "distant"),
+    "i3700": ("empowered_crit", "energized:cold"),
+    "i3701": ("energized:thunder", "unstoppable"),
+    # Wands
+    "i3702": ("accurate",),
+    "i3703": ("empowered_crit", "energized:fire"),
+    "i3704": ("deadly", "unerring"),
+    "i3705": ("distant", "energized:lightning"),
+    # Light blades -- page NOT found in `resources/`; from `item.spec`.
+    # Their weapon properties (light thrown, off-hand) are the base
+    # dagger's and are not superior-implement properties, so they are
+    # deliberately absent here.
+    "i3706": ("accurate",),
+    "i3707": ("energized:fire", "unerring"),
+    "i3708": ("empowered_crit", "energized:lightning"),
+    "i3709": ("energized:thunder", "forceful"),
+    # Ki focuses -- Psionic Power p151
+    "i3731": ("accurate",),
+    "i3732": ("mobile", "shielding"),
+    "i3733": ("energized:force", "unstoppable"),
+    "i3734": ("deadly", "forceful"),
+    "i3735": ("empowered_crit", "unerring"),
+    "i3736": ("forceful", "shielding"),
+    "i3737": ("energized:psychic", "undeniable"),
+    "i3738": ("blinking", "reaching"),
+}
+
+#: Which base implement each superior one is, from the printed table's own
+#: group headings -- Holy Symbols, Orbs, Rods, Staffs, Tomes, Totems,
+#: Wands, Ki Focuses. Hand-written beside the properties because it comes
+#: off the same page and a superior implement **is** one of the eight with
+#: extra properties, not a ninth kind of thing.
+#:
+#: The four light blades are the exception and carry `""`: they are
+#: daggers, so their base is a *weapon* in `PRINTED` rather than an
+#: implement, and the printed sentence that makes them implements at all
+#: is *"They affect only implement powers, even if an implement can be
+#: used to make weapon attacks"* (PHB3 p195). Left out rather than
+#: guessed at -- see `SUPERIOR_IMPLEMENTS`' note on their provenance.
+SUPERIOR_BASE: dict[str, str] = {
+    **dict.fromkeys(("i3679", "i3680", "i3681", "i3682"), "w:holy-symbol"),
+    **dict.fromkeys(("i3683", "i3684", "i3685", "i3686"), "w:orb"),
+    **dict.fromkeys(("i3687", "i3688", "i3689", "i3690"), "w:rod"),
+    **dict.fromkeys(("i3691", "i3692", "i3693", "i3694"), "w:staff"),
+    **dict.fromkeys(("i3695", "i3696", "i3697"), "w:tome"),
+    **dict.fromkeys(("i3698", "i3699", "i3700", "i3701"), "w:totem"),
+    **dict.fromkeys(("i3702", "i3703", "i3704", "i3705"), "w:wand"),
+    **dict.fromkeys(("i3706", "i3707", "i3708", "i3709"), ""),
+    **dict.fromkeys(("i3731", "i3732", "i3733", "i3734",
+                     "i3735", "i3736", "i3737", "i3738"), "w:ki-focus"),
+}
+
+
+#: The ki focus table prints a rule the PHB3 one does not, quoted because
+#: it changes what a row must do rather than only what it reads:
+#:
+#:     "You can take the feat multiple times to channel additional
+#:      superior properties through a single ki focus. You cannot use
+#:      multiple properties at the same time, and you cannot channel
+#:      properties from more than one superior ki focus during the same
+#:      attack. Before you make an attack, you decide which superior ki
+#:      focus property you will use for the attack."
+#:
+#: So a ki focus's properties are **one per attack, chosen**, where a
+#: PHB3 implement's simply apply. Recorded here and not implemented: the
+#: two readings need different machinery and only the second is written.
+KI_FOCUS_ONE_AT_A_TIME = frozenset({
+    "i3731", "i3732", "i3733", "i3734",
+    "i3735", "i3736", "i3737", "i3738",
+})
+
+
+def _superior_implements() -> dict[str, Weapon]:
+    """Each superior implement as a `Weapon`, built off its base.
+
+    A superior implement **is** one of the eight base implements with extra
+    properties -- PHB3 p195: *"Each type of superior implement has one or
+    more properties that enhance its wielder's attack powers ... These
+    properties are comparable to the properties that many weapons have."*
+    So this is `replace(base, ...)` and not a new kind of thing, which is
+    what lets `Gear`, `outfit` and `_role` treat one exactly as they treat
+    a plain implement.
+
+    **The four light blades are excluded, and that is a scope statement
+    rather than an oversight.** Their base is a dagger -- a *weapon* in
+    `PRINTED` -- and the printed line that makes them implements at all is
+    *"They affect only implement powers, even if an implement can be used
+    to make weapon attacks"*. Arming one means deciding what it is for
+    both purposes, and their page is not in `resources/` to settle it. So
+    35 of the 39 are armable and the other four are in
+    `SUPERIOR_IMPLEMENTS` for their properties without being offered.
+
+    The base's own properties are kept and the printed ones unioned on
+    top: nothing in the table removes a property.
+    """
+    out: dict[str, Weapon] = {}
+    for ref, props in SUPERIOR_IMPLEMENTS.items():
+        base_ref = SUPERIOR_BASE.get(ref, "")
+        base = IMPLEMENTS.get(base_ref) if base_ref else None
+        if base is None:
+            continue
+        out[ref] = replace(
+            base, ref=ref, properties=frozenset(base.properties) | set(props)
+        )
+    return out
+
+
+SUPERIOR: dict[str, Weapon] = _superior_implements()
+
+
 def _printed_weapons() -> dict[str, Weapon]:
     """Every base weapon the book prints, by ref, off the `weapon` table.
 
@@ -5700,6 +5879,23 @@ BUILD_OPTIONS: dict[str, tuple[str, ...] | Callable[[], tuple[str, ...]]] = {
     # Which of the five is a **scoring** question, not a printed one, and
     # `_build_options` below takes the first by design -- see its docstring.
     # `#314` is where choosing well lives.
+    # **`f2624`: "one superior implement of your choice", and the pool is
+    # the printed table.** The feat may be taken more than once for a
+    # different implement each time, so the grant is a *selection* among a
+    # category and cannot be a `proficiency=` header tuple -- that is
+    # fixed when the row is written.
+    #
+    # A callable rather than a literal so it cannot drift from
+    # `SUPERIOR`, and it offers the **35 armable** ones rather than all
+    # 39: the four light blades are in the printed table but have no base
+    # implement here, so offering one would record a choice that grants
+    # nothing. See `_superior_implements`.
+    #
+    # Safe against the sub-option guard above, checked rather than
+    # assumed: that guard reads `cf:...s<N>` shapes and suppresses a
+    # *class feature parent's* arms. `f2624` is a feat with no arms, so
+    # `ARMS_IN_THE_HAND` has no business here.
+    "f2624": lambda: tuple(sorted(SUPERIOR)),
     "f2694": ("p7448", "p11207", "p13123", "p16131", "p16132"),
     # **An ITEM power, and the second entry here that names rows rather
     # than values.** `i1392p1` says *"you can use the racial encounter
@@ -6714,6 +6910,18 @@ def proficiency(feats: list[str]) -> list[Weapon]:
             arm = PRINTED.get(want) or IMPLEMENTS.get(want)
             if arm is not None:
                 out.setdefault(arm.ref, replace(arm))
+        # **A ref that IS an arm, which is how a chosen one arrives.**
+        # `f2624` prints *"one superior implement of your choice"*, so the
+        # pick cannot be a header tuple -- it is a `BUILD_OPTIONS` value,
+        # and `spawn` already feeds `from_options` into this function. A
+        # feat ref never collides with an `iNNNN` one, so this is reached
+        # only by a pick. PHB3 p195 is explicit that the feat is what
+        # makes the properties work at all: *"If you wield a superior
+        # implement and don't have the feat for it, you don't gain the
+        # benefits of its properties."*
+        chosen = SUPERIOR.get(ref)
+        if chosen is not None:
+            out.setdefault(chosen.ref, replace(chosen))
     return list(out.values())
 
 

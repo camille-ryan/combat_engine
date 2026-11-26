@@ -3802,7 +3802,7 @@ def f2865(c: Cast) -> None:
 
 @power("f2624", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       todo=("chargen.SUPERIOR_IMPLEMENTS",))
+       todo=("equipment.superior_properties()",))
 def f2624(c: Cast) -> None:
     """A superior implement, and **which one is the character's choice** -- that is
     the whole of what is missing.
@@ -3836,9 +3836,71 @@ def f2624(c: Cast) -> None:
     the positive control here is that the same search *did* find the
     phrase in the one place it exists.
 
-    So the symbol is the table, and filling it is a piece of work rather
-    than a parameter: roughly 28 entries across seven types, plus the
-    printed properties they grant. Asked rather than started. #1561."""
+    **The table is filled and the pool exists, so the symbol has moved.**
+    `chargen.SUPERIOR_IMPLEMENTS` holds all 39 entries,
+    `SUPERIOR_BASE` says which of the eight base implements each one is,
+    `chargen.SUPERIOR` derives a `Weapon` per ref, `BUILD_OPTIONS["f2624"]`
+    offers the 35 armable ones, and `chargen.proficiency` arms whichever
+    the draw records. So a character taking this feat really does come out
+    holding a superior implement of its choice.
+
+    **Transcribed from the printed pages, not parsed.** 27 entries from
+    `resources/Players Handbook 3.pdf` p195 and 8 ki focuses from
+    `resources/Psionic Power.pdf` p151, cross-checked against each row's
+    own `item.spec` -- 39 of 39 refs matched and every property word and
+    energized damage type confirmed. The paragraph above saying "roughly
+    28 entries across seven types" was close: it is **27** across seven,
+    plus 12 more from two other tables nobody had counted.
+
+    A regex over the extracted text was tried first and was worse: it
+    returned 10 property words with three of the printed ones **missing**
+    and three that are not properties at all. Camille asked why a parser
+    was being used where the cards are already being read, and for a
+    closed 27-cell table the answer is that it should not be.
+
+    **What is left is the properties, and none of the thirteen has a
+    reader** -- grepped, 0 files mention any of them:
+
+    | property | printed rule |
+    |---|---|
+    | accurate | +1 attack with it |
+    | deadly | +1 damage, +2 at 11th, +3 at 21st |
+    | distant | area and ranged range +2 |
+    | empowered crit | +1d10 on a crit, 2d10 at 11th, 3d10 at 21st |
+    | energized (type) | +2 damage when the power's keyword matches |
+    | forceful | forced movement +1 square |
+    | shielding | on a hit, +1 shield bonus to AC and Reflex to SONT |
+    | undeniable / unerring / unstoppable | +1 attack vs Will / Reflex / Fortitude |
+    | mobile | on a hit, shift as a minor before end of turn |
+    | blinking | on hitting with a teleportation power, concealment to SONT |
+    | reaching | +1 reach with melee attacks |
+
+    So the implement is in hand and does nothing, which is why this stays
+    marked.
+
+    **`todo=` and not `dropped=`, which `todo.py` is what settled.** The
+    first version of this marker was `dropped=` on the reasoning that the
+    feat *plays* -- it arms the character with the thing it chose -- and
+    only the properties are missing. The instrument refused it:
+    *"`dropped=` means it plays with one clause missing. A row that cannot
+    play is `todo=`"*, and this row's **body does nothing at all**,
+    because its whole benefit is build-time and no `Cast` can express a
+    proficiency. Nothing of it happens in a fight today, so `todo=` is the
+    honest word even though the build-time half is done.
+    
+    PHB3 p195 is explicit that this feat is the clause that matters:
+    *"If you wield a superior implement and don't have the feat for it, you
+    don't gain the benefits of its properties."* So the properties are this
+    feat's payout rather than the implements' own, which is why the marker
+    is here and not only on `#1607`.
+
+    **And the ki focuses are a second mechanism, not more of the same.**
+    `Psionic Power` p151 prints *"You cannot use multiple properties at
+    the same time ... Before you make an attack, you decide which superior
+    ki focus property you will use"* -- one per attack, chosen, where a
+    PHB3 implement's simply apply. `chargen.KI_FOCUS_ONE_AT_A_TIME` names
+    the eight so whoever writes the readers does not flatten the two.
+    #1561, #1581."""
 
 
 @power("f2783", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

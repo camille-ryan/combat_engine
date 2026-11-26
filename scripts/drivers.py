@@ -140113,6 +140113,126 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
              f"{quiet.grid.line_of_effect((4, 4), (8, 4))}")
 
 
+def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
+    """`f2624` picks one superior implement and the character carries it.
+
+    The row was `todo=("chargen.SUPERIOR_IMPLEMENTS",)` and its note said
+    *"there are no superior implements in this tree to choose among ... and
+    the compendium has none"*. The compendium has 39, filed under
+    `Category='Weapon'` with no `Damage` line, and they are in `game.db`
+    now. The table is transcribed from the printed pages.
+
+    **The first arm is the standing guard on a hand-written table**, and it
+    is the answer to the objection that a transcription cannot be checked.
+    It can be, here: every property word and every `energized:<type>` in
+    `SUPERIOR_IMPLEMENTS` has to appear in that row's own `item.spec`,
+    which reached the database by a completely different path. 39 refs, 0
+    unconfirmed. A slip in the transcription -- the real risk, which is
+    getting the *mapping* wrong rather than the words -- reds this.
+
+    **Deriving the table instead was measured and was worse**: a regex over
+    the extracted text returned 10 property words with three of the printed
+    ones missing (undeniable, unerring, unstoppable) and three that are not
+    properties at all. Hence the hand-written table and hence this arm.
+
+    The last arm is the end-to-end one: a ref that *is* an arm reaches
+    `chargen.proficiency` through `from_options`, so a recorded pick comes
+    out as a carried implement with its printed properties on it.
+    """
+    # **`content.declared()` and not `dsl.REGISTRY`.** This rule never
+    # calls `_board`, so nothing imports the content package -- and the
+    # registry is filled by that import's side effect. Read raw it is
+    # empty, which `content.declared`'s own docstring records somebody
+    # having been caught by: *"One of them forgot and reported an empty
+    # tree."*
+    from combat_engine import chargen, db
+    from combat_engine.content import declared
+
+    ROW = "f2624"
+    table, base = chargen.SUPERIOR_IMPLEMENTS, chargen.SUPERIOR_BASE
+
+    # ---- the transcription, checked against the database ----------------
+    dbrefs = {
+        r[0] for r in db.game().execute(
+            "SELECT ref FROM item WHERE base_level=0 AND category='Weapon'")
+    }
+    out.that(len(table) == len(dbrefs) and set(table) == dbrefs,
+             "the transcribed table names exactly the refs the database"
+             " holds -- 39 either way, neither side short",
+             f"table {len(table)}, db {len(dbrefs)},"
+             f" only-in-table {sorted(set(table) - dbrefs)},"
+             f" only-in-db {sorted(dbrefs - set(table))}")
+
+    unconfirmed = []
+    for ref, props in sorted(table.items()):
+        spec = (db.game().execute(
+            "SELECT spec FROM item WHERE ref=?", (ref,)).fetchone() or [""])[0]
+        head = (spec or "").split("Group:")[0].lower()
+        for prop in props:
+            word = prop.split(":")[0].replace("_", " ")
+            if word not in head:
+                unconfirmed.append((ref, prop))
+            if ":" in prop and prop.split(":")[1] not in head:
+                unconfirmed.append((ref, prop + " (damage type)"))
+    out.that(not unconfirmed,
+             "and every property word and energized damage type in it"
+             " appears in that row's OWN spec -- an independent check on"
+             " the hand transcription, since the spec reached the database"
+             " by another path",
+             f"{len(unconfirmed)} unconfirmed: {unconfirmed[:4]}")
+
+    out.that(set(base) == set(table),
+             "every entry says which of the eight base implements it is",
+             f"missing {sorted(set(table) - set(base))}")
+    real = {w.ref for w in chargen.IMPLEMENTS.values()}
+    out.that(all(b in real for b in base.values() if b),
+             "and every base named is a real implement, not a typo'd ref",
+             f"{sorted({b for b in base.values() if b and b not in real})}")
+
+    # ---- the armable pool ------------------------------------------------
+    out.that(len(chargen.SUPERIOR) == 35,
+             "35 of the 39 are armable -- the four light blades have no"
+             " base implement here and are deliberately not offered",
+             f"{len(chargen.SUPERIOR)}")
+    out.that(all(w.group == "implement" for w in chargen.SUPERIOR.values()),
+             "and each is an implement rather than a new kind of thing,"
+             " which is what lets Gear and outfit treat it as one",
+             f"{sorted({w.group for w in chargen.SUPERIOR.values()})}")
+
+    offered = chargen.BUILD_OPTIONS[ROW]
+    pool = offered() if callable(offered) else offered
+    out.that(len(pool) == 35 and all(r in chargen.SUPERIOR for r in pool),
+             "the draw offers exactly the armable ones, so a recorded"
+             " choice can never be one that grants nothing",
+             f"{len(pool)}")
+
+    # ---- a chosen ref arms it, with its printed properties --------------
+    got = chargen.proficiency(["i3681"])
+    out.that(len(got) == 1 and got[0].ref == "i3681",
+             "a recorded pick reaches `chargen.proficiency` and comes back"
+             " as one carried arm -- `from_options` already fed this"
+             " function, so nothing needed threading",
+             f"{[w.ref for w in got]}")
+    out.that(got and set(table["i3681"]) <= set(got[0].properties),
+             "and it carries the properties the page prints for it",
+             f"{sorted(got[0].properties) if got else None}")
+
+    # **A feat ref must NOT arm anything**, or the branch is matching the
+    # wrong half of the list it is handed.
+    out.that(not chargen.proficiency([ROW]),
+             "while the FEAT's own ref arms nothing -- the pick is what"
+             " grants, not the feat, and a branch keyed too loosely would"
+             " arm on either",
+             f"{[w.ref for w in chargen.proficiency([ROW])]}")
+
+    row = declared()[ROW]
+    out.that(row.unfinished,
+             "and the row is still marked, because none of the thirteen"
+             " property words has a reader -- the implement is in hand and"
+             " does nothing",
+             f"{row.todo}")
+
+
 def a_domain_feat_boosts_only_its_own_associated_at_wills(out: Result) -> None:
     """`f1962`, and the edge that was computed and thrown away for months.
 
@@ -144946,6 +145066,11 @@ DRIVERS = {
         a_floating_object_is_placed_and_swapped_with_but_never_occupies,
         "i3221p1 places an object that does not occupy its square and"
         " i3221p2 teleports into it, Camille's ruling on #1597",
+    ),
+    "superior_implement": (
+        a_superior_implement_is_transcribed_and_armed,
+        "f2624's pool is the printed table, transcribed and cross-checked"
+        " against each row's own spec, and a pick is armed (#1561)",
     ),
     "domain_at_wills": (
         a_domain_feat_boosts_only_its_own_associated_at_wills,
