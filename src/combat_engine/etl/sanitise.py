@@ -571,6 +571,27 @@ _BR_COLUMNS = (
 #: value on the **next** segment. `<b>Properties</b>: <br/>Accurate (...)`.
 _BR_LABEL = re.compile(r"^\s*<b>\s*([^<:]+?)\s*</b>\s*:?\s*$", re.I)
 
+#: A glossary **entry** inside a label's value: a capitalised term and its
+#: parenthesised publisher paragraph, `Unstoppable ( You gain a +1 ... ).`
+#:
+#: Here because a label's value is **one segment per entry** in this
+#: dialect and `_br_dialect` consumed only the first. The page writes
+#: `<b>Properties</b>:` then `Shielding ( ... ).` then
+#: `Unstoppable ( ... ).`, and the second arrived as a plain segment --
+#: where `plain_seen` had already been spent by the base-item line, so it
+#: was dropped. Measured against the source: **32 of the 39 superior
+#: implements lost a property and 39 properties went missing**, and the 7
+#: unaffected rows are exactly the 7 single-property entries the printed
+#: table carries (`resources/Players Handbook 3.pdf` p195).
+#:
+#: Matched on the **shape**, not on being inside a Properties block,
+#: because `Group:` takes the same form -- and narrow enough that flavour
+#: cannot reach it: the prose on these pages is a sentence, so it has no
+#: capitalised run followed by `(`. That distinction is what lets the
+#: `plain_seen` guard above keep doing its job, which it was added for --
+#: two printed place names entered item specs when later prose was kept.
+_BR_ENTRY = re.compile(r"^\s*[A-Z][A-Za-z\u2019' -]*\s*\(")
+
 #: The same dialect's **inline** label, value in the same segment:
 #: `<b>Damage</b>: 1d8`. Needed as well as `_BR_LABEL` and not instead of
 #: it -- the improvised weapon pages write this form and the superior
@@ -636,10 +657,14 @@ def _br_dialect(body: str) -> list[str]:
     kept_labels: list[str] = []
     plain_seen = False
     pending = ""
+    # Whether the most recent line written was a LABEL's value, so a
+    # following glossary entry belongs to it. See `_BR_ENTRY`.
+    in_value = False
     for raw, seg in zip(raws, parts, strict=True):
         label = _BR_LABEL.match(raw)
         if label is not None:
             pending = label.group(1).strip()
+            in_value = False
             continue
         inline = _BR_INLINE.match(raw)
         if inline is not None and not pending:
@@ -648,11 +673,13 @@ def _br_dialect(body: str) -> list[str]:
                 continue
             kept_labels.append(name)
             lines.append(f"{name}: {text(inline.group(2))}".strip())
+            in_value = True
             continue
         if not seg:
             continue
         if pending:
             was, pending = pending, ""
+            in_value = True
             # **The column filter applies to a LABELLED line too.** It did
             # not, and the A/B against the 2,110 rows the item importer
             # really processes caught 5 gear pages gaining
@@ -663,6 +690,16 @@ def _br_dialect(body: str) -> list[str]:
             kept_labels.append(was)
             lines.append(f"{was}: {seg}")
             continue
+        # **A further entry in the label's value, not a new plain line.**
+        # See `_BR_ENTRY`: this dialect writes one segment per glossary
+        # entry, so a `Properties:` label's second and later entries
+        # arrive here rather than through the `pending` branch. Appended
+        # to the line already built so the label keeps them, and reached
+        # only while a labelled line is the most recent thing written --
+        # a plain base-item line cannot absorb prose this way.
+        if lines and kept_labels and _BR_ENTRY.match(seg) and in_value:
+            lines[-1] = f"{lines[-1]} {seg}".strip()
+            continue
         head = seg.split(":", 1)[0].strip().lower()
         if head in _BR_COLUMNS:
             continue
@@ -672,6 +709,7 @@ def _br_dialect(body: str) -> list[str]:
         if plain_seen:
             continue
         plain_seen = True
+        in_value = False
         lines.append(seg)
     # **At least one labelled line, or this is not the dialect.** Without
     # this test the branch fires on any page whose paragraph walk came
