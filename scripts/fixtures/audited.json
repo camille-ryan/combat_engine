@@ -1,8 +1,8 @@
 {
-  "sha": "b985eb9a1c0a99d6c2e0361face33644e5ddf2b5",
-  "refs": 22333,
+  "sha": "c8dd6f8c8f8c68bc8fb3385fa991d1b50a3dec22",
+  "refs": 22334,
   "fired": 21159,
-  "silent": 457,
+  "silent": 458,
   "never": 506,
   "never_refs": [
     "cf:barbarian-f2c0",
@@ -816,6 +816,7 @@
     "cf:warlock-hexblade-f6s3",
     "cf:warlock-hexblade-f6s4",
     "cf:warlock-hexblade-f6s5",
+    "cf:warlord-marshal-f3",
     "cf:warlord-marshal-f5",
     "cf:wizard-arcanist-f0c0",
     "cf:wizard-arcanist-f0s0",
