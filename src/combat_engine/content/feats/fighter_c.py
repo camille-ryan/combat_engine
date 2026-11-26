@@ -1257,25 +1257,42 @@ def f2456(c: Cast) -> None:
 
 
 @power("f2472", level=1, cls="", usage=ENCOUNTER, action=ActionType.MINOR,
-       reach=Ranged(10), target=ONE_CREATURE, no_provoke=True,
-       dropped=("c.racial_row()",))
+       reach=Ranged(10), target=ONE_CREATURE, no_provoke=True)
 def f2472(c: Cast) -> None:
     """A minor action rather than a trait, which is what the card prints.
-    The mark and the range are ordinary, and `c.expend_row` would charge
-    the price -- re-aimed off that half. What is left is the row to
-    charge: the cantrip is granted by `rt:r20-t2` and the
-    grant names it in prose, so there is no ref to expend.
+    The mark and the range are ordinary; `c.expend_row` charges the price.
 
-    **Written rather than refused, and the price is the reason.** The grant
-    reads "once per encounter, ... as a minor action", and this header is
-    already a once-per-encounter minor -- so the header *is* the cost, and
-    the only thing `c.racial_row()` would add is the bookkeeping that ties
-    the two uses together. There is nothing for that bookkeeping to stop:
-    `rt:r20-t2` is `_inert` in `features/racial.py` precisely because the
-    cantrip it grants has no combat row, so no other use can spend the
-    charge this row is supposed to be spending. The clause stays named
-    because the tie is genuinely absent; the row plays correctly without
-    it, which is `dropped=` and not `todo=`.
+    **The marker said there was no ref to expend, and there is.** It read
+    *"the cantrip is granted by `rt:r20-t2` and the grant names it in
+    prose, so there is no ref to expend"*. The ref is **`p1217`** -- a
+    declared `power` row, *Wizard Utility, At-Will, Ranged 10* -- and what
+    was actually true is the narrower thing: the *grant* did not cite it.
+    Found by reading `rt:r20-t2`'s spec against the localisation rather
+    than by trusting this note, which is how the three specs on `#1604`
+    turned up in the same pass.
+
+    **Two premises had to go stale together, and today both did.** The old
+    note's reasoning was sound: `rt:r20-t2` was `_inert` because every
+    cantrip in the tree was `out_of_combat`, so no use existed to spend and
+    the bookkeeping had nothing to stop. `p1217` lost that flag when
+    `c.aim_at` landed (`#1597`), the trait now really grants a counted use
+    with `grant_row(uses=1)`, and `c.expend_row` spends it.
+
+    **No facility was needed, and `c.expend_row`'s own docstring says
+    why.** It already handles exactly this collision: *"a row held through
+    a counted grant spends the GRANT's use"*, checked before the at-will
+    refusal, because `rt:r6-t3` borrows an at-will under a printed
+    *"as an encounter power"* and `f3045` pays with that allowance. `p1217`
+    is at-will and its allowance here is the grant's, which is the same
+    case by the same route -- so `c.racial_row()` was a symbol for a tie
+    two existing verbs make.
+
+    **The `False` return is the printed Requirement and is checked.** A
+    wizard of this race already knows `p1217`, so `c.grant_row` returns
+    `None` for it, no allowance exists, and `c.expend_row` returns False --
+    the feat then refuses rather than marking for free. That is right: the
+    card buys the mark with *"the use granted by your racial trait"*, and a
+    wizard's own at-will copy is not that use.
 
     **"This use does not provoke opportunity attacks" is `no_provoke=True`,
     a header field.** `dsl.provokes_for` reads it ahead of `reach_of`, so a
@@ -1285,6 +1302,8 @@ def f2472(c: Cast) -> None:
     Marked until the end of your next turn, which is `When.EONT`, and
     `ONE_CREATURE` is already `Target("enemy", 1)` -- the card's "one
     enemy" needs no narrowing."""
+    if not c.expend_row("p1217"):
+        return
     c.mark(until=When.EONT)
 
 

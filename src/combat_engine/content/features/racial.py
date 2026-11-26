@@ -862,9 +862,51 @@ def rt_r19_t2(c: Cast) -> None:
 
 # -- r20 ---------------------------------------------------------------
 
-_inert("rt:r20-t2",
-       "A wizard cantrip once an encounter, and every cantrip in the "
-       "tree is itself out of combat.")
+@power("rt:r20-t2", level=0, cls="", usage=AT_WILL,
+       action=ActionType.NONE, reach=PERSONAL, target=SELF)
+def rt_r20_t2(c: Cast) -> None:
+    """"Once per encounter, you can use the wizard cantrip p1217 as a
+    minor action."
+
+    **This was `_inert`, and its stated reason stopped being true.** It
+    read *"a wizard cantrip once an encounter, and every cantrip in the
+    tree is itself out of combat"*. That was correct when written and is
+    now false: `p1217` lost `out_of_combat=True` when `c.aim_at` landed
+    (`#1597`), so there is a real combat row to hand over and a real use
+    to count.
+
+    **The shape is not new -- `rt:r6-t3` is the precedent and
+    `c.expend_row`'s own docstring names it.** That trait borrows a
+    1st-level **at-will** and lays the printed *"as an encounter power"*
+    over it with `grant_row(uses=1)`, so the row's own `usage` is at-will
+    and its allowance is the grant's; `f3045` then names that allowance as
+    a price. This is the same arrangement with the same two verbs, which is
+    why no facility was needed -- `f2472` carried
+    `dropped=("c.racial_row()",)` for a tie that `grant_row(uses=1)` and
+    `c.expend_row` already make.
+
+    Two verbs because the card prints two things and `grant_row` only does
+    the first:
+
+    * `grant_row(uses=1)` is *"once per encounter"* -- the cadence laid
+      over an at-will row, exactly as above;
+    * `c.recast(action=MINOR)` is *"as a minor action"*. `p1217` is a
+      **standard** action on its own card, and `grant_row` says nothing
+      about what using a row costs -- `c.recast`'s docstring is explicit
+      that this is the difference between the two verbs. `actions._recasts`
+      is the reader, and the row keeps its own menu entry and gains a
+      second at this price.
+
+    **A wizard of this race gets nothing from the grant, which is correct
+    and is why `f2472` can refuse.** `c.grant_row` returns `None` for a row
+    the creature already knows, so a wizard keeps `p1217` at-will with no
+    counted allowance -- and `c.expend_row` then has nothing to spend, so
+    `f2472` refuses rather than marking for free. That is the printed
+    reading: the feat buys its mark with *"the use of p1217 granted by your
+    racial trait"*, and a wizard's own at-will copy is not that use.
+    """
+    c.grant_row("p1217", uses=1)
+    c.recast("p1217", action=ActionType.MINOR)
 _origin("r20", "fey", instead_of="natural")
 
 

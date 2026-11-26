@@ -140113,6 +140113,160 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
              f"{quiet.grid.line_of_effect((4, 4), (8, 4))}")
 
 
+def a_granted_cantrip_is_counted_and_the_feat_spends_that_use(
+    out: Result,
+) -> None:
+    """`rt:r20-t2` hands over a counted use of `p1217` and `f2472` pays with it.
+
+    *"Once per encounter, you can use the wizard cantrip p1217 as a minor
+    action"* -- the trait. *"As a minor action, you can expend the use of
+    p1217 granted by your rt:r20-t2 racial trait to mark one enemy within
+    10 squares"* -- the feat.
+
+    **Both rows were blocked on a premise that went stale.** The trait was
+    `_inert` because every cantrip in the tree was `out_of_combat`, so no
+    use existed to spend; `f2472` carried `dropped=("c.racial_row()",)`
+    and said *"there is no ref to expend"*. `p1217` lost the flag when
+    `c.aim_at` landed and the ref was always there -- so what was missing
+    was two existing verbs being called, not a facility.
+
+    **The grant is what is spent, not the row's usage.** `p1217` is
+    `AT_WILL`, so an implementation reading the row's own cadence would
+    find nothing to count: `c.expend_row` refuses an at-will outright,
+    *after* checking `Powers.granted_uses`. The allowance belongs to
+    `grant_row(uses=1)` -- the arrangement `rt:r6-t3`/`f3045` already use
+    and the case that branch exists for.
+
+    **The trait is armed by the board, which a premise arm here caught and
+    is worth asserting rather than working around.** `turns.arm_traits`
+    runs an `action=NONE` trait at the start of the fight, so
+    `granted_uses` already reads `{"p1217": 1}` before this rule touches
+    anything. A first draft read that as "the dealt character is a wizard
+    who already knows it" and built a negative arm on top of that reading
+    -- which then failed, because the character *did* hold the allowance
+    and the row *should* have marked. The arm was wrong, not the row.
+
+    **So the negative arm strips the grant instead**, which models a
+    character of another race. It is the load-bearing one: on the happy
+    path a feat that never checks `c.expend_row` marks exactly like one
+    that does, and only a character with no granted use tells them apart.
+    """
+    from combat_engine.engine import actions, query
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import ActionType, Relation
+
+    TRAIT, FEAT, CANTRIP = "rt:r20-t2", "f2472", "p1217"
+    world, me, _ev = _board(FEAT, 1)
+
+    out.that(not REGISTRY[FEAT].unfinished,
+             "the feat carries no marker, where it was"
+             " `dropped=('c.racial_row()',)`",
+             f"{REGISTRY[FEAT].unfinished}")
+    out.that(not REGISTRY[TRAIT].out_of_combat,
+             "and the trait is no longer declared out of combat -- it was"
+             " `_inert`, which sets that flag, and `actions.legal` skips"
+             " such a row outright",
+             f"{REGISTRY[TRAIT].out_of_combat}")
+    out.that(not REGISTRY[CANTRIP].out_of_combat,
+             "premise: and neither is the cantrip it grants -- the thing"
+             " that went stale, and the whole reason both rows were blocked",
+             f"{REGISTRY[CANTRIP].out_of_combat}")
+
+    known = world.need(me, Powers)
+    foe = sorted(query.enemies(world, me))[0]
+    world.turn = me
+    world.need(me, Budget).refresh()
+
+    # ---- the board has already armed the trait --------------------------
+    out.that(known.granted_uses.get(CANTRIP) == 1,
+             "the trait is armed by `turns.arm_traits` and has granted ONE"
+             " use of the cantrip -- the printed 'once per encounter', laid"
+             " over a row whose own usage is at-will",
+             f"{dict(known.granted_uses)}")
+    out.that(CANTRIP in known.all,
+             "premise: and the row is reachable, which is what the grant"
+             " is for",
+             f"{CANTRIP in known.all}")
+
+    # **Offered as a MINOR, which the grant alone does not buy.** The
+    # cantrip is a STANDARD action on its own card and the trait prints
+    # "as a minor action" -- `c.grant_row` says nothing about what using a
+    # row costs and `c.recast` is the verb that does, which is the
+    # distinction `c.recast`'s docstring draws between the two. Without
+    # this arm the second half of the trait is unasserted.
+    offers = [
+        a for a in actions.legal(world, world.encounter, me)
+        if a.ref == CANTRIP
+    ]
+    costs = sorted({a.cost.value for a in offers})
+    out.that(ActionType.MINOR.value in costs,
+             "and it is offered as a MINOR -- `c.recast`, a different"
+             " question from the grant: the cantrip costs a standard on"
+             " its own card",
+             f"{costs or 'no offer'}")
+
+    # ---- the feat spends that use ---------------------------------------
+    # Read with `via=FEAT`, which narrows to a mark laid by this row --
+    # `c.marked`'s own docstring is about why: a bare read is true of any
+    # mark the board's fighter or paladin is holding.
+    f = Cast(world=world, me=me, ref=FEAT)
+    out.that(not f.marked(foe, by=me, via=FEAT),
+             "premise: nobody is marked by THIS row yet, or the arm below"
+             " measures the board instead of the row",
+             f"{f.marked(foe, by=me, via=FEAT)}")
+    f.target = foe
+    REGISTRY[FEAT].body(f)
+    out.that(f.marked(foe, by=me, via=FEAT),
+             "the feat marks its target, having paid for it",
+             f"{f.marked(foe, by=me, via=FEAT)}")
+    # ---- and the use is gone, so a second attempt refuses ---------------
+    # Cleared through `relations` rather than by ending the effect, so the
+    # second run starts where the first did and the only thing that has
+    # changed is the spent allowance.
+    world.relations.clear(Relation.MARKED_BY, me, foe, "drivers")
+    g = Cast(world=world, me=me, ref=FEAT)
+    out.that(not g.marked(foe, by=me, via=FEAT),
+             "premise: and the mark is off again before the second try",
+             f"{g.marked(foe, by=me, via=FEAT)}")
+    g.target = foe
+    REGISTRY[FEAT].body(g)
+    out.that(not g.marked(foe, by=me, via=FEAT),
+             "a SECOND use marks nobody -- the allowance was one and it is"
+             " spent. This arm reads the GRANT's cadence rather than the"
+             " row's: `p1217` is AT_WILL, so nothing in its own header"
+             " could have refused",
+             f"{g.marked(foe, by=me, via=FEAT)}")
+
+    # ---- THE arm: no grant at all, and the feat must refuse -------------
+    # A character of another race. Stripped rather than re-dealt because
+    # what is under test is the price, not how chargen fields a race.
+    world2, me2, _ev2 = _board(FEAT, 1)
+    known2 = world2.need(me2, Powers)
+    foe2 = sorted(query.enemies(world2, me2))[0]
+    world2.turn = me2
+    world2.need(me2, Budget).refresh()
+    known2.granted_uses.pop(CANTRIP, None)
+    while CANTRIP in known2.known:
+        known2.known.remove(CANTRIP)
+    out.that(CANTRIP not in known2.all
+             and not known2.granted_uses.get(CANTRIP),
+             "premise: this character holds no use of the cantrip at all,"
+             " granted or native",
+             f"all={CANTRIP in known2.all}"
+             f" granted={known2.granted_uses.get(CANTRIP)}")
+    h = Cast(world=world2, me=me2, ref=FEAT)
+    h.target = foe2
+    REGISTRY[FEAT].body(h)
+    out.that(not h.marked(foe2, by=me2, via=FEAT),
+             "and the feat marks NOBODY -- the `False` from"
+             " `c.expend_row` is the printed Requirement, and a row that"
+             " skipped the check would have marked for free here. The one"
+             " arm that tells a paying row from a free one",
+             f"{h.marked(foe2, by=me2, via=FEAT)}")
+
+
 def a_lent_hand_reaches_from_the_object_and_the_object_is_commanded(
     out: Result,
 ) -> None:
@@ -144649,6 +144803,11 @@ DRIVERS = {
         a_floating_object_is_placed_and_swapped_with_but_never_occupies,
         "i3221p1 places an object that does not occupy its square and"
         " i3221p2 teleports into it, Camille's ruling on #1597",
+    ),
+    "granted_cantrip": (
+        a_granted_cantrip_is_counted_and_the_feat_spends_that_use,
+        "rt:r20-t2 grants a counted minor-action use of p1217 and f2472"
+        " spends it, the tie a marker called absent (#1597)",
     ),
     "lent_hand": (
         a_lent_hand_reaches_from_the_object_and_the_object_is_commanded,
