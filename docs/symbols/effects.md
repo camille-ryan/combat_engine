@@ -15,6 +15,8 @@ Things that persist on the board or on a creature, and the windows that fire whi
   - The attackable body of a wall, given the zone `c.wall` returned.
 - `c.climb_dc(self, change: 'int', squares: 'Iterable[Square]', *, until: 'When | None' = <When.ENCOUNTER: 'end of encounter'>) -> 'int'`
   - Move the Athletics DC of climbing those squares. Returns how many.
+- `c.command_object(self, thing: 'int', *, move: 'int', within: 'int' = 0, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - "You can take a move action to move it up to N squares."
 - `c.conjure(self, at: 'Square | None' = None, *, label: 'str' = '', until: 'When' = <When.SUSTAIN: 'sustain'>, sustain: 'ActionType | None' = <ActionType.MINOR: 'minor'>, speed: 'int' = 0, aura: 'int' = 0, burn: 'tuple[int, DamageType] | None' = None, solid: 'bool' = False, defences: 'int' = 0, defences_of: 'int | None' = None, defences_plus: 'int' = 0, defences_each: 'Mapping[Defense, int] | None' = None, hp: 'int' = 0, flanks: 'bool' = False, grants_ca: 'bool' = False, threatens: 'bool' = False) -> 'int'`
   - Put a conjuration on the board and return its entity id.
 - `c.dim(self, radius: 'int' = 2, *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
@@ -80,6 +82,8 @@ Things that persist on the board or on a creature, and the windows that fire whi
 
 ## laid on a creature
 
+- `c.act_from(self, square: 'Square', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - "You can perform actions with it as if your hand were still in it."
 - `c.credit(self, ref: 'str') -> 'Any'`
   - Everything laid inside this block is `ref`'s doing, not this row's.
 - `c.effect(self, label: 'str', *, until: 'When' = <When.SAVE_ENDS: 'save ends'>, on: 'int | None' = None, sustain: 'ActionType | None' = None) -> 'Effect | None'`

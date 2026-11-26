@@ -175,6 +175,7 @@ def legal(
     out.extend(_feinting(world, encounter, actor))
     out.extend(_diverting(world, encounter, actor))
     out.extend(_touching(world, encounter, actor))
+    out.extend(_sending(world, encounter, actor))
     out.extend(_delaying(world, encounter, actor))
     out.append(Action(kind="end", cost=ActionType.NONE))
     # **An allowance keeps only the costs it names.** `query.can_act`
@@ -807,7 +808,7 @@ def _touching(world: World, encounter: Encounter, actor: int) -> list[Action]:
     game.
     """
     from .components import Conjuration, Position, Scenery
-    from .query import distance_between
+    from .query import _near_space, hand_squares, squares
 
     if not encounter.can_spend(actor, ActionType.MINOR):
         return []
@@ -820,8 +821,79 @@ def _touching(world: World, encounter: Encounter, actor: int) -> list[Action]:
         for thing in handled
         if thing != actor
         and world.get(thing, Position) is not None
-        and distance_between(world, actor, thing) <= 1
+        # **From the HAND, not the body.** `i3221p1` sends a gauntlet off
+        # to reach things its owner cannot: *"you can perform actions with
+        # it as if your hand were still in it"*. `query.hand_squares`
+        # answers the body's own squares for everybody else, so this is
+        # the same test it was for every creature without a lent hand.
+        and _near_space(world, hand_squares(world, actor), squares(world, thing))
     ]
+
+
+def _sending(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Move a thing you command, with your own move action.
+
+    *"You can take a move action to move the gauntlet up to 10 squares,
+    ending the move within 10 squares of you"* -- `i3221p1`, and the
+    generic shape of it. `components.Commanded` is what a row writes
+    through `Cast.command_object`; this offers the action over anything
+    carrying one that names this creature.
+
+    **Straight-line distance, not a path, and that is a reading of the
+    card rather than a shortcut.** The gauntlet *floats* -- it is placed
+    `solid=False` and does not occupy its square -- so difficult terrain,
+    occupancy and walls-as-cost mean nothing to it. `reachable_paths`
+    would charge it for all three. A thing that walks wants that function
+    and should not use this offer; `Commanded` carries no mode, so if a
+    second card ever commands something that must walk, the honest move
+    is to add the distinction rather than to reuse this.
+
+    **The tether is measured from where the commander is standing now**,
+    which is the printed *"within 10 squares of you"*. It is checked
+    against every square the commander occupies, through `_near_space`'s
+    neighbour -- a large creature tethers from any of its squares, the
+    same way everything else here measures to a creature.
+
+    A square holding a creature is still legal, for the reason the object
+    is `solid=False` at all: a thing that does not occupy its square can
+    float in somebody else's. `Grid.place` is left to say otherwise for a
+    solid one.
+    """
+    from .components import Commanded
+    from .query import squares
+
+    if not encounter.can_spend(actor, ActionType.MOVE):
+        return []
+    out: list[Action] = []
+    mine = squares(world, actor)
+    for thing, cmd in sorted(world.each(Commanded), key=lambda pair: pair[0]):
+        if cmd.by != actor:
+            continue
+        spot = world.get(thing, Position)
+        if spot is None:
+            continue
+        here = squares(world, thing)
+        for dest in sorted(spread(here, cmd.speed)):
+            if dest in here or not world.grid.inside(dest):
+                continue
+            if cmd.within and not _within(mine, dest, cmd.within):
+                continue
+            out.append(Action(
+                kind="send", cost=ActionType.MOVE, targets=(thing,), dest=dest,
+            ))
+    return out
+
+
+def _within(mine: frozenset[Square], dest: Square, reach: int) -> bool:
+    """Is that square within `reach` of any square this creature occupies?
+
+    Through `grid.distance` rather than the arithmetic, which that
+    function's own docstring asks for: it is *"the only place the engine
+    measures a distance"*, and a hand-rolled `max(abs(...))` here would be
+    a second one -- written against `.x`/`.y`, which a `Square` does not
+    even have.
+    """
+    return any(distance(sq, dest) <= reach for sq in mine)
 
 
 def _diverting(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -1049,7 +1121,11 @@ def _disabling(world: World, encounter: Encounter, actor: int) -> list[Action]:
       about -- 477 rows genuinely print no countermeasure and 24 are
       ambiguous and NULL on purpose;
     * and the disarmer is **adjacent**. The printed move is done with your
-      hands.
+      hands -- so it is measured from `query.hand_squares` rather than
+      from the body, which is the body's own squares for every creature
+      but the one holding `i3221p1`'s floating gauntlet. Camille named
+      this case on `#1597`: *"it's possible to need to use thievery to
+      disarm a trap mid combat."*
 
     **One action per trap, which is where this parts company with
     `_searching`.** That one offers a single action over every candidate
@@ -1064,7 +1140,7 @@ def _disabling(world: World, encounter: Encounter, actor: int) -> list[Action]:
     applies unchanged.
     """
     from .components import Side, Trap
-    from .query import adjacent
+    from .query import _near_space, hand_squares, squares
     from .types import Team
 
     if not encounter.can_spend(actor, ActionType.STANDARD):
@@ -1080,7 +1156,7 @@ def _disabling(world: World, encounter: Encounter, actor: int) -> list[Action]:
         and not trap.disabled
         and trap.disable_skill
         and trap.disable_dc is not None
-        and adjacent(world, actor, eid)
+        and _near_space(world, hand_squares(world, actor), squares(world, eid))
     ]
 
 
@@ -4182,6 +4258,46 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # a branch that popped conjurations here would be the engine
         # deciding what every row's object is made of.
         world.bus.emit(Touched(actor=actor, thing=action.targets[0]))
+        return True
+
+    if action.kind == "send":
+        # `Position` is module-level here; importing it locally too makes
+        # every earlier read in this function an F823 -- ruff caught it.
+        from .components import Commanded
+        from .events import ObjectSent
+
+        if not action.targets or action.dest is None:
+            return False
+        thing = action.targets[0]
+        cmd = world.get(thing, Commanded)
+        spot = world.get(thing, Position)
+        # Re-checked here and not only in the offer. An action is decided
+        # before it is performed and the board can move underneath it --
+        # the commander can be slid out of tether range by something that
+        # interrupts, and a recall ends the effect that `drop`s `Commanded`.
+        if cmd is None or spot is None or cmd.by != actor:
+            return False
+        frm = spot.square
+        # **Lift before placing, and only re-place what was indexed.**
+        # `Grid.place` only adds, so re-placing without lifting leaves the
+        # thing at both squares -- which is exactly how `c.swap` silently
+        # broke "does not occupy its square" after its first use.
+        #
+        # And the re-place is **conditional**, which the driver caught: a
+        # thing put down `solid=False` has a `Position` and no entry in
+        # `grid.occupants` at all, so an unconditional place made
+        # `i3221p1`'s floating gauntlet solid the first time it was sent
+        # and the printed *"does not occupy its square"* false from then
+        # on, with nothing to notice. Sending a thing must not change what
+        # it is.
+        was_solid = bool(world.grid.squares_of(thing))
+        world.grid.lift(thing)
+        spot.square = action.dest
+        if was_solid:
+            world.grid.place(thing, spot.squares)
+        world.bus.emit(ObjectSent(
+            actor=actor, thing=thing, frm=frm, to=action.dest,
+        ))
         return True
 
     if action.kind == "diversion":

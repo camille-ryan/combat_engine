@@ -1305,6 +1305,30 @@ class Touched(Event):
 
 
 @dataclass
+class ObjectSent(Event):
+    """A thing that is not a creature was moved by whoever commands it.
+
+    **Not `MoveStart`/`MoveEnd`, and not `ObjectPlaced`.** The movement
+    events are about a creature spending its own movement, and every
+    listener for "when a creature moves" -- an opportunity attack, a
+    mark, a zone's on-enter -- would start answering a crate being
+    pushed about. `ObjectPlaced` says *a thing arrived*, which this is
+    not: the thing was already there.
+
+    `actor` is the commander, because the commander is who spent the
+    action; the thing has no turn. `frm` and `to` are both carried so a
+    row asking "did it leave my square" does not have to have been
+    watching beforehand.
+    """
+
+    actor: int
+    thing: int
+    frm: Square
+    to: Square
+
+
+@dataclass
+@dataclass
 class ObjectPlaced(Event):
     """A thing that is not a creature arrived on the board.
 

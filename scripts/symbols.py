@@ -460,7 +460,16 @@ CATEGORIES: dict[str, dict] = {
                 # pinned square, which is terrain rather than movement
                 # -- it changes what the squares *are*. #1462.
                 "reshape_wall",
-                "scenery", "set_origin",
+                "scenery",
+                # Beside `scenery` because it is the second half of putting
+                # a thing on the board: that one stands it up, this one
+                # lets the creature that owns it move it afterwards with a
+                # move action of its own. `components.Commanded` carries
+                # both printed limits -- travel and tether -- and nothing
+                # here touches `Movement`, because the commander pays and
+                # the thing has no turn. #1597.
+                "command_object",
+                "set_origin",
                 # Beside `climb_dc` and for its stated reason: `surface`
                 # reads what a square is *made of*, which is scene state
                 # like `difficult` and `light` rather than anything about
@@ -495,6 +504,18 @@ CATEGORIES: dict[str, dict] = {
             # in `movement`, under `shift`. It has nothing to do with
             # shifting. See the note in `movement`'s sections.
             ("laid on a creature", [
+                # `c.act_from` lends a creature's HAND to a square its body
+                # is not standing in -- `i3221p1`'s floating gauntlet. Here
+                # rather than beside `see_from` under attacking, because
+                # that section's own note says what it is for: those two
+                # lend a square or a body for SIGHT and are kept out of
+                # `cast_from`'s meaning because neither lends a firing
+                # position. This lends neither sight nor a firing position,
+                # and the card forbids the second outright -- *"you cannot
+                # use the floating gauntlet to make attacks"*. What it is
+                # is a thing that persists on a creature until the effect
+                # ends, which is this category's blurb exactly. #1597.
+                "act_from",
                 # `credit` says *whose* the next thing laid is, which is a
                 # question about everything else in this section rather than
                 # a thing of its own: a feat's clause written into the power
@@ -1575,6 +1596,15 @@ READERS: dict[str, list[str]] = {
         # exemption itself, which is why the reader is public. #1341.
         "ignores_difficult", "kept_away_from", "leash_of", "line_of_effect",
         "line_of_sight", "sight_squares",
+        # Beside `sight_squares` because they are the pair and the same
+        # sentence -- "its own squares, unless something lent it one" --
+        # asked of two different things. That one answers where sight is
+        # traced from, this one where a HAND arrives, and they are
+        # separate because one card lends each and none lends both:
+        # `i3221p1`'s gauntlet reaches without seeing. The two printed
+        # actions done with your hands read it -- `actions._disabling`
+        # and `actions._touching`. #1597.
+        "hand_squares",
         "moved_this_action", "moving_as", "on_the_ground",
         # **A question about a ROW, not a creature**, and it sits here
         # because the thing it is about is movement: "does using this

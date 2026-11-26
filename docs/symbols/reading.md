@@ -98,6 +98,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - (no docstring)
 - `query.drag_limit(world: 'World', eid: 'int') -> 'int'`
   - The most weight this creature can push or drag along the ground.
+- `query.hand_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
+  - Where this creature reaches **from**. Its own squares, normally.
 - `query.has_running_start(world: 'World', eid: 'int') -> 'bool'`
   - Does this creature's next jump get the running-start divisor?
 - `query.hindering_at(world: 'World', square: 'Square') -> 'bool'`

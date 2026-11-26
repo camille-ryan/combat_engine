@@ -865,10 +865,23 @@ def f3015b(c: Cast) -> None:
     to the blow. Writing it off `Scenery.by` would green the row on the
     wrong clause -- `by` is who holds the thing, not which weapon it is.
 
-    `query.wearer_of()` stays for the armour branch. `Scenery.by` is the
-    tie it wants and nothing populates it today: `terrain.put(by=)` takes
-    one and no caller passes it, so the clause would be unreachable on
-    every board this engine builds. #1563."""
+    `query.wearer_of()` stays for the armour branch, and **one of the two
+    reasons this note used to give for it is now stale.** It read
+    *"`Scenery.by` is the tie it wants and nothing populates it today:
+    `terrain.put(by=)` takes one and no caller passes it, so the clause
+    would be unreachable on every board this engine builds."* A caller
+    passes it: `i3221p1` floats its gauntlet with `terrain.put(..., by=c.me)`
+    and `items.hands._floating` matches on `Scenery.by == eid` so a second
+    wearer's object in the same room is not found. So `by` **is** populated
+    on a board this engine builds.
+
+    The verdict does not move, for the reason already given above: `by` is
+    *who put the thing there*, not which weapon it is and not who wears it.
+    The gauntlet's `by` is its wearer by coincidence of that one card, and
+    a third row placing scenery on somebody else's behalf would make the
+    coincidence visible -- so reading the armour branch off it would green
+    the row on the wrong clause. What is left is one thing rather than two:
+    the identity link. #1563, #1597."""
     c.vulnerable(c.level // 2 + c.int_mod, until=When.EONT)
 
 

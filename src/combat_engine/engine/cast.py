@@ -23052,6 +23052,84 @@ class Cast:
 
     # -- borrowing somebody else's square ------------------------------------
 
+    def command_object(
+        self, thing: int, *, move: int, within: int = 0,
+        until: When = When.ENCOUNTER,
+    ) -> Effect | None:
+        """"You can take a move action to move it up to N squares."
+
+        `i3221p1`'s floating gauntlet, and the generic shape of it: a thing
+        on the board that its owner moves by spending their own move
+        action. Writes `components.Commanded`; `actions._sending` reads it
+        and offers the action, `ObjectSent` announces each command.
+
+        **`move` and `within` are both printed and are different
+        limits.** *"Up to 10 squares, ending the move within 10 squares of
+        you"* -- travel and tether. `within=0` is no tether, for a thing
+        that can be sent out of sight.
+
+        **The commander pays, which is why nothing here touches
+        `Movement`.** See that component's note: giving the object a speed
+        would put it in front of every reader of creature movement, from
+        the walk offer to the opportunity-attack window.
+
+        Revoked when the effect ends, so a gauntlet recalled to the hand
+        stops being commandable without the row having to say so twice.
+        """
+        from .components import Commanded
+
+        self.world.add(thing, Commanded(
+            by=self.me, speed=move, within=within, ref=self.ref,
+        ))
+
+        def revoke() -> None:
+            self.world.drop(thing, Commanded)
+
+        return self.world.effects.apply(
+            self.me, self.me, until, label=f"{self.ref} commands",
+            on_end=[revoke], by=self.ref,
+        )
+
+    def act_from(
+        self, square: Square, *, on: int | None = None,
+        until: When = When.ENCOUNTER,
+    ) -> Effect | None:
+        """"You can perform actions with it as if your hand were still in it."
+
+        `i3221p1`'s floating gauntlet. The hand has left the body, so
+        anything measured from a hand is measured from `square` instead --
+        `query.hand_squares` is the reader and `actions._disabling` and
+        `actions._touching` are what consult it.
+
+        **The sibling of `c.see_from_as_well`, and the narrower one.** That
+        lends a square to *seeing*; this lends one to *reaching*. Kept
+        apart because no card lends both and because the two have opposite
+        defaults: a second pair of eyes is additive, a hand that has left
+        the body is not in two places.
+
+        **Deliberately not `c.cast_from`.** That borrows a square for
+        ranged and area *attacks*, and this card says outright *"you
+        cannot use the floating gauntlet to make attacks"* -- so lending
+        it there would grant the one thing the printed text forbids.
+
+        Restored when the effect ends, which is what puts the hand back on
+        the body when the gauntlet returns.
+        """
+        from .components import HandsAt
+
+        who = on if on is not None else self.me
+        held = self.world.get(who, HandsAt) or self.world.add(who, HandsAt())
+        had = held.square
+        held.square = square
+
+        def undo() -> None:
+            held.square = had
+
+        return self.world.effects.apply(
+            who, self.me, until, label=f"{self.ref} reaches",
+            on_end=[undo], by=self.ref,
+        )
+
     def see_from(
         self, who: int, *, on: int | None = None,
         until: When = When.SAVE_ENDS, saver: int | None = None,

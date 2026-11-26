@@ -250,6 +250,33 @@ def squares(world: World, eid: int) -> frozenset[Square]:
     return pos.squares if pos else frozenset()
 
 
+def hand_squares(world: World, eid: int) -> frozenset[Square]:
+    """Where this creature reaches **from**. Its own squares, normally.
+
+    `sight_squares` below is the sibling: that one answers where sight is
+    traced from, this one where a hand arrives. The two are separate
+    because one card lends each and no card lends both --
+    `i3221p1`'s gauntlet reaches without seeing, and `p12407`'s borrowed
+    sight line sees without reaching.
+
+    **A frozenset, to match `squares`**, for the reason `sight_squares`
+    gives: every reader here walks a set because a creature can occupy
+    several, and a bare `Square` would make this the one origin reader
+    with a different shape.
+
+    **The lent square REPLACES the body's**, which is what the card says:
+    the gauntlet has left the hand, so the hand is where the gauntlet is
+    and not in two places. A row that meant "either" would want a union
+    and should say so.
+    """
+    from .components import HandsAt
+
+    lent = world.get(eid, HandsAt)
+    if lent is not None and lent.square is not None:
+        return frozenset({lent.square})
+    return squares(world, eid)
+
+
 def sight_squares(world: World, eid: int) -> frozenset[Square]:
     """Where this creature's line of sight is traced **from**.
 

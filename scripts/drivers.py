@@ -123366,6 +123366,33 @@ UNNAMED_KINDS_OWED = frozenset(
         # a chosen `Action` and bypasses the policy entirely, which is how
         # `drivers.touch_pops_an_illusion` drives it.
         "touch",
+        # **`send` is owed for a reason none of its neighbours has**, and
+        # the distinction is the whole justification. The others are
+        # deferred because the *worth* of the action is a judgement
+        # (`#890`) or because the AI lacks the knowledge to make it
+        # (`touch`). This one is deferred because **everything it pays off
+        # into is itself owed**.
+        #
+        # `send` moves a commanded object -- `i3221p1`'s floating gauntlet.
+        # The only reasons to move it are to reach something with your
+        # hands, and both of those actions are on this very list:
+        # `disable` (recorded above, `drivers.disarm_a_found_trap` asserts
+        # its entry) and `touch`. So a weight here would price a
+        # repositioning whose entire payoff is an action the AI will never
+        # choose, which is not a tactical judgement at all -- it is
+        # incoherent until the payoff is priced.
+        #
+        # That makes this entry **derived rather than analogised**: it
+        # comes off the other two entries rather than off a reading of
+        # `#890`, so it should be revisited the day either of them is
+        # priced, and not before. A `0.0` is worse for the reason recorded
+        # above -- `is_end` is 0.001, so a zero loses to ending the turn
+        # while the table claims the question was answered.
+        #
+        # The action exists so the *clause* is reachable: `perform` takes a
+        # chosen `Action` and bypasses the policy, which is how
+        # `drivers.lent_hand` drives it. `#1597`.
+        "send",
         # **`surge_for_points` is owed under the same standing ruling**,
         # and the judgement is unusually sharp: it trades a healing surge
         # -- which is hit points and a second wind -- for 2 power points
@@ -140086,6 +140113,271 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
              f"{quiet.grid.line_of_effect((4, 4), (8, 4))}")
 
 
+def a_lent_hand_reaches_from_the_object_and_the_object_is_commanded(
+    out: Result,
+) -> None:
+    """`i3221p1`'s two marked clauses, both built, both silent if wrong.
+
+    The row carried `dropped=("c.act_from(square)",
+    "c.command_object(move=)")`. What each marker got right was the
+    *finding*; what it got wrong was the *price* -- the readers for both
+    already existed.
+
+    **The lent hand.** *"While the gauntlet is floating, you can perform
+    actions with it as if your hand were still in it, such as opening
+    doors, picking up objects, and making Thievery checks."* Two printed
+    actions are done with your hands and both now measure from
+    `query.hand_squares`: `actions._disabling`, whose own note reads *"the
+    disarmer is adjacent. The printed move is done with your hands"*, and
+    `actions._touching`. Camille named the first case outright on `#1597`:
+
+    > *"It's possible to need to use thievery to disarm a trap mid
+    > combat."*
+
+    **The arm that matters is the pair, and the FAR one is the load-bearing
+    half.** A trap next to the body is disarmable with or without the
+    lent hand, so that arm passes for an engine that ignores `HandsAt`
+    entirely. The trap reachable *only* from the gauntlet's square is the
+    one that distinguishes the two implementations -- which is the lesson
+    `a-control-that-cannot-tell-two-implementations-apart` names.
+
+    **And the negative arm is the one the card's own text demands**: the
+    hand is lent for *interactions*, and this card says *"you cannot use
+    the floating gauntlet to make attacks"*. So `Senses.sight_from`'s
+    sibling for attacks -- `cast_from` -- must NOT have been written, or
+    the row would grant the one thing it forbids.
+
+    **The command.** *"You can take a move action to move the gauntlet up
+    to 10 squares, ending the move within 10 squares of you."* Two
+    numbers, two different limits, and a rule that only checks the travel
+    distance cannot tell them apart: the arms below ask for a square 10
+    away from the object that is **more** than 10 from the wearer, and it
+    must not be offered.
+    """
+    from combat_engine.content.items.hands import _floating
+    from combat_engine.engine import actions, query
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Budget,
+        Commanded,
+        HandsAt,
+        Position,
+        Side,
+        Trap,
+    )
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import ObjectSent
+    from combat_engine.engine.grid import distance, spread
+    from combat_engine.engine.grid import neighbours as _neighbours
+    from combat_engine.engine.types import ActionType, Team
+
+    ROW = "i3221p1"
+    world, me, _ev = _board(ROW, 1)
+
+    out.that(not REGISTRY[ROW].unfinished,
+             "the row carries no marker, where it was"
+             " `dropped=('c.act_from(square)', 'c.command_object(move=)')`",
+             f"{REGISTRY[ROW].unfinished}")
+
+    c = Cast(world=world, me=me, ref=ROW)
+    REGISTRY[ROW].body(c)
+    thing = _floating(world, me)
+    out.that(thing is not None,
+             "premise: the object is out -- every arm below is about where"
+             " it is",
+             f"{thing}")
+    if thing is None:
+        return
+    spot = world.need(thing, Position).square
+    seat = world.need(me, Position).square
+
+    # ---- the hand is at the object, not on the body ---------------------
+    lent = world.get(me, HandsAt)
+    out.that(lent is not None and lent.square == spot,
+             "the hand is lent to the object's square -- `HandsAt`, which"
+             " `query.hand_squares` reads",
+             f"{lent and lent.square} vs {spot}")
+    out.that(query.hand_squares(world, me) == frozenset({spot}),
+             "so `hand_squares` answers the gauntlet's square and REPLACES"
+             " the body's -- the hand has left it, it is not in two places",
+             f"{sorted(query.hand_squares(world, me))}")
+
+    # **The negative the card's own text demands.** It says outright "you
+    # cannot use the floating gauntlet to make attacks", so the attack
+    # origin must be untouched -- `cast_from` is the verb that would have
+    # moved it, and lending there would grant the one forbidden thing.
+    out.that(query.sight_squares(world, me) != frozenset({spot}),
+             "and SIGHT is not lent with it -- two cards lend one each and"
+             " none lends both, so `HandsAt` is beside `Senses.sight_from`"
+             " rather than a second reader of it",
+             f"{sorted(query.sight_squares(world, me))}")
+
+    # ---- a trap reachable only from the gauntlet's square ---------------
+    # The load-bearing arm: a trap beside the BODY is disarmable either
+    # way, so it cannot tell an engine that reads `HandsAt` from one that
+    # ignores it. This trap is adjacent to the object and far from the
+    # wearer.
+    world.need(me, Side).team = Team.PC
+    world.turn = me
+    world.need(me, Budget).refresh()
+    # **Searched, not computed.** The object floats in a square *adjacent
+    # to the wearer*, so `spot + (1,0)` is frequently the wearer's own
+    # square -- which made the premise arm read `0 squares` and the
+    # negative arm pass for the wrong reason. What this needs is a square
+    # next to the gauntlet and more than one from the body, and on an
+    # 8-neighbourhood there is always one.
+    far = next(
+        (sq for sq in sorted(_neighbours(spot))
+         if world.grid.inside(sq) and distance(sq, seat) > 1
+         and world.grid.occupant(sq) is None),
+        spot,
+    )
+    trap = world.spawn()
+    world.add(trap, Position(square=far))
+    world.add(trap, Trap(
+        found=True, sprung=False, disabled=False,
+        disable_skill="thievery", disable_dc=15,
+    ))
+    out.that(distance(far, seat) > 1,
+             "premise: that trap is NOT adjacent to the wearer, so nothing"
+             " but the lent hand can reach it",
+             f"{distance(far, seat)} squares")
+    offers = [
+        a for a in actions.legal(world, world.encounter, me)
+        if a.kind == "disable" and a.targets == (trap,)
+    ]
+    out.that(bool(offers),
+             "disarming it IS offered -- Camille's thievery-mid-combat"
+             " case, reached from the gauntlet's square and from nowhere"
+             " else",
+             f"{len(offers)} offer(s)")
+
+    # And with the hand back on the body it is not. Same board, same trap:
+    # the only thing that changes is where the hand is, which is what makes
+    # this a measurement of `HandsAt` rather than of the trap staging.
+    lent.square = None
+    cold = [
+        a for a in actions.legal(world, world.encounter, me)
+        if a.kind == "disable" and a.targets == (trap,)
+    ]
+    out.that(not cold,
+             "and with the hand back on the body the SAME trap is not"
+             " offered -- the half that tells `hand_squares` from"
+             " `squares`",
+             f"{len(cold)} offer(s)")
+    lent.square = spot
+
+    # ---- the object is commandable, with BOTH printed limits ------------
+    cmd = world.get(thing, Commanded)
+    out.that(cmd is not None and cmd.by == me,
+             "the object carries `Commanded` naming the wearer -- the card"
+             " says 'you', so an ally cannot send somebody else's gauntlet",
+             f"{cmd}")
+    if cmd is None:
+        return
+    out.that((cmd.speed, cmd.within) == (10, 10),
+             "both printed numbers are carried -- 'up to 10 squares,"
+             " ending within 10 squares of you' is travel AND tether",
+             f"{(cmd.speed, cmd.within)}")
+
+    world.need(me, Budget).refresh()
+    sends = [
+        a for a in actions.legal(world, world.encounter, me)
+        if a.kind == "send" and a.targets == (thing,)
+    ]
+    out.that(bool(sends),
+             "sending it is offered as a MOVE action -- the commander"
+             " pays, and the object has no turn of its own",
+             f"{len(sends)} square(s)")
+    out.that(all(a.cost is ActionType.MOVE for a in sends),
+             "every offer costs a move and nothing else",
+             f"{sorted({a.cost.value for a in sends})}")
+    out.that(all(distance(a.dest, spot) <= 10 for a in sends),
+             "no offer travels further than the printed 10",
+             f"{max((distance(a.dest, spot) for a in sends), default=0)}")
+
+    # ---- and performing one moves it, announced -------------------------
+    mark = len(world.bus.log)
+    went = max(sends, key=lambda a: distance(a.dest, spot))
+    out.that(actions.perform(world, world.encounter, me, went),
+             "performing the command succeeds",
+             "performed")
+    out.that(world.need(thing, Position).square == went.dest,
+             "the object is where it was sent",
+             f"{world.need(thing, Position).square} vs {went.dest}")
+    # **Lift before place**, which is silent if wrong: `Grid.place` only
+    # adds, so a missing lift leaves the thing indexed at both squares and
+    # the printed "does not occupy its square" quietly false.
+    out.that(world.grid.squares_of(thing) == frozenset(),
+             "and it still occupies NO square after being sent --"
+             " `solid=False`, and the lift that `Grid.place` only-adding"
+             " makes necessary",
+             f"{sorted(world.grid.squares_of(thing))}")
+    # **Off `world.bus.log`, not off the board's third value.** That is a
+    # `set[str]` of event names, so `isinstance` over it matched nothing
+    # and the arm reported `['str', 'str', ...]` -- the sibling rule above
+    # reads the log for the same reason.
+    said = [
+        e for e in world.bus.log[mark:]
+        if isinstance(e, ObjectSent) and e.thing == thing
+    ]
+    out.that(bool(said) and said[-1].to == went.dest
+             and said[-1].frm == spot,
+             "and the move is ANNOUNCED, carrying both ends -- an"
+             " unobservable effect audits SILENT while working, and this is"
+             " not `MoveStart`/`MoveEnd` because every listener for a"
+             " creature moving would start answering a crate",
+             f"{[(e.frm, e.to) for e in said]}")
+
+    # **On the owed list, which `drivers.kinds_named` reds without.** A new
+    # action kind owes a policy term, and that gate caught this one the
+    # first time the full suite ran: `newly unnamed: ['send']`. Asserted
+    # here as well as there so the entry cannot be deleted quietly -- the
+    # pattern `drivers.disarm_a_found_trap` and `spot`'s rule already use.
+    out.that("send" in UNNAMED_KINDS_OWED,
+             "the kind is on the OWED list, so `kinds_named` stays green"
+             " because the debt is recorded rather than because a weight"
+             " was guessed -- and this one is owed because everything it"
+             " pays off into (`disable`, `touch`) is owed too",
+             f"owed={'send' in UNNAMED_KINDS_OWED}")
+
+    # ---- the tether, measured from where the object now is --------------
+    # **Asserted from a FAR object, because from a near one the arm is
+    # vacuous.** The row floats the gauntlet in a square adjacent to the
+    # wearer, so everything within 10 of the object that is also inside
+    # the grid is within 11 of the wearer -- and deleting the tether check
+    # from `actions._sending` reddened nothing at all. That is the
+    # "a passing plant may be unreachable" case rather than a weak
+    # assertion: the squares the tether excludes did not exist on the
+    # board being used.
+    #
+    # Sent once, legally, to the edge of its own tether; from there the
+    # next command's travel range reaches to 20 from the wearer and the
+    # second limit genuinely bites.
+    world.need(me, Budget).refresh()
+    out_of_reach = [
+        sq for sq in spread(query.squares(world, thing), cmd.speed)
+        if world.grid.inside(sq) and distance(sq, seat) > cmd.within
+    ]
+    out.that(bool(out_of_reach),
+             "premise: squares the gauntlet could TRAVEL to but may not"
+             " END on now exist -- without this the arm below passes for an"
+             " engine with no tether at all, which is how it was first"
+             " written",
+             f"{len(out_of_reach)} square(s)")
+    again = [
+        a for a in actions.legal(world, world.encounter, me)
+        if a.kind == "send" and a.targets == (thing,)
+    ]
+    out.that(bool(again) and all(distance(a.dest, seat) <= cmd.within
+                                 for a in again),
+             "and none of them is offered -- 'ending the move within 10"
+             " squares of you' is a second limit, which the travel distance"
+             " alone does not imply",
+             f"{len(again)} offer(s), furthest"
+             f" {max((distance(a.dest, seat) for a in again), default=0)}")
+
+
 def a_floating_object_is_placed_and_swapped_with_but_never_occupies(
     out: Result,
 ) -> None:
@@ -144357,6 +144649,11 @@ DRIVERS = {
         a_floating_object_is_placed_and_swapped_with_but_never_occupies,
         "i3221p1 places an object that does not occupy its square and"
         " i3221p2 teleports into it, Camille's ruling on #1597",
+    ),
+    "lent_hand": (
+        a_lent_hand_reaches_from_the_object_and_the_object_is_commanded,
+        "i3221p1 lends its wearer's hand to the gauntlet's square and lets"
+        " the wearer command it, both printed limits (#1597)",
     ),
     "doubled_climb": (
         a_doubled_climb_meets_the_grant_and_not_the_mover,

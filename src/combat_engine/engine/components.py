@@ -2558,6 +2558,65 @@ class Budget:
 
 
 @dataclass
+class Commanded:
+    """A thing on the board its owner can move without walking it.
+
+    *"You can take a move action to move the gauntlet up to 10 squares,
+    ending the move within 10 squares of you"* -- `i3221p1`. Written by
+    `Cast.command_object` and read by `actions._sending`, which is what
+    turns it into an offered move action.
+
+    **Not `Movement`, and not a speed on the object.** That component is
+    about a creature spending its own move, and everything that reads it --
+    `can_move`, the walk and shift offers, the opportunity-attack window --
+    would start answering a floating gauntlet. This is the opposite
+    arrangement: the *commander* pays, and the thing has no turn at all.
+
+    * `by` -- who may command it. One creature, not a team: the card says
+      *"you"*, and an ally moving somebody else's gauntlet is not printed.
+    * `speed` -- how far it travels per command.
+    * `within` -- how far from the commander it may end up, `0` for no
+      tether. Separate from `speed` because the card prints both numbers
+      and they are not the same limit: ten squares of travel ending within
+      ten of you is a smaller set than either clause alone.
+    """
+
+    by: int
+    speed: int
+    within: int = 0
+    ref: str = ""
+
+
+@dataclass
+class HandsAt:
+    """Where this creature's hands are, when that is not where it stands.
+
+    *"While the gauntlet is floating, you can perform actions with it as if
+    your hand were still in it, such as opening doors, picking up objects,
+    and making Thievery checks"* -- `i3221p1`.
+
+    **The sibling of `Senses.sight_from` and the same shape for the same
+    reason.** That one lends a square to *seeing*; this lends one to
+    *reaching*, and `query.hand_squares` is the reader -- own squares
+    unless something lent one, a frozenset of one to match `query.squares`.
+
+    Two actions measure adjacency from it rather than from the body:
+    `actions._disabling`, whose own note says *"the disarmer is adjacent.
+    The printed move is done with your hands"*, and `actions._touching`.
+    Camille's ruling on `#1597` named the first case outright -- *"it's
+    possible to need to use thievery to disarm a trap mid combat"*.
+
+    **Not `cast_from`, which this row checked rather than assumed.** That
+    verb borrows a square for ranged and area *attacks*, and this card
+    says outright *"you cannot use the floating gauntlet to make
+    attacks"*. Lending it there would have been the one thing the printed
+    text forbids.
+    """
+
+    square: Square | None = None
+
+
+@dataclass
 class CritFaces:
     """The faces a critical's rider rolled, kept for the blow being resolved.
 

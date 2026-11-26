@@ -2151,8 +2151,7 @@ def _floating(world: World, eid: int) -> int | None:
 
 
 @power("i3221p1", level=9, cls=ITEM, usage=AT_WILL, action=MINOR,
-       reach=PERSONAL, target=SELF,
-       dropped=("c.act_from(square)", "c.command_object(move=)"))
+       reach=PERSONAL, target=SELF)
 def i3221p1(c: Cast) -> None:
     """The object lifts off and floats in a square beside you.
 
@@ -2191,16 +2190,47 @@ def i3221p1(c: Cast) -> None:
     and a `Dropped` watch gives *"if you drop below 1 hit point ... the
     floating gauntlet returns to your hand"*.
 
-    **Two clauses are dropped and one is not a gap at all.** Acting through
-    the object -- the Thievery clause -- wants a check whose origin is
+    **The two clauses this row carried markers for are built, and both
+    cost less than the markers priced them at** -- the pattern six probed
+    markers in a row have now shown.
+
+    *Acting through the object* was marked *"wants a check whose origin is
     somewhere other than where the character stands, and nothing in this
-    engine offers that; moving it with a move action wants an action
-    offered over a thing that is not a creature. Both are named. The third,
-    *"or remove the gauntlet that you're wearing"*, has **no moment**:
-    checked 2026-11-25, there is no unequip, doff or stow action kind in
-    `actions.py`, so nothing in a fight takes a worn item off. That is a
-    circumstance rather than a missing row, which is the call `p2472`'s
-    note already makes for its own language clause, and it takes no marker.
+    engine offers that"*. The finding was right and the conclusion was
+    over-priced: the readers already existed and wanted one component.
+    `c.act_from(spot)` writes `components.HandsAt`, `query.hand_squares`
+    answers *"its own squares, unless something lent it one"*, and the two
+    printed actions that are done with your hands -- `actions._disabling`,
+    whose own note says *"the disarmer is adjacent. The printed move is
+    done with your hands"*, and `actions._touching` -- measure from it
+    rather than from the body. Camille named exactly this case:
+
+    > *"It's possible to need to use thievery to disarm a trap mid
+    > combat."*
+
+    Both gates were `adjacent(world, a, b)`, which is byte-identical to
+    `_near_space(squares(a), squares(b))`, so the change is a no-op for
+    every creature that has not lent a hand away.
+
+    **Deliberately not `c.cast_from`**, which borrows a square for ranged
+    and area *attacks*: this card says outright *"you cannot use the
+    floating gauntlet to make attacks"*, so lending it there would have
+    granted the one thing the printed text forbids. That is why `HandsAt`
+    is its own component beside `Senses.sight_from` rather than a third
+    reader of either.
+
+    *Moving it with a move action* -- `c.command_object(move=10,
+    within=10)` writes `components.Commanded` and `actions._sending`
+    offers it. Both printed numbers are carried because they are different
+    limits: ten squares of travel **ending within** ten of you is a
+    smaller set than either clause alone.
+
+    The third clause, *"or remove the gauntlet that you're wearing"*, has
+    **no moment**: checked 2026-11-25, there is no unequip, doff or stow
+    action kind in `actions.py`, so nothing in a fight takes a worn item
+    off. That is a circumstance rather than a missing row, which is the
+    call `p2472`'s note already makes for its own language clause, and it
+    takes no marker.
 
     At-will and `action=MINOR`, both printed, so the ruling in
     `content/CLAUDE.md` about an at-will being up before the fight starts
@@ -2239,7 +2269,17 @@ def i3221p1(c: Cast) -> None:
         size=Size.TINY, solid=False,
     )
 
+    # Filled in below, read by `recall`. A list because `recall` is the
+    # `on_end` of the effect the two are created *after* -- and they have
+    # to end with it rather than on their own `When.ENCOUNTER`, or a
+    # recalled gauntlet would leave the hand lent to an empty square and
+    # the object commandable after it had been despawned.
+    through: list = []
+
     def recall() -> None:
+        for eff in through:
+            if eff is not None and not eff.ended:
+                c.world.effects.end(eff, "returned")
         c.world.grid.lift(thing)
         c.world.despawn(thing)
 
@@ -2254,6 +2294,13 @@ def i3221p1(c: Cast) -> None:
             and query.adjacent(world, who, found)
         ),
     )
+
+    # *"While the gauntlet is floating, you can perform actions with it as
+    # if your hand were still in it."* Ended by `recall` above, so the
+    # hand goes back on the body and the object stops being commandable
+    # the moment the gauntlet returns -- see `through`.
+    through.append(c.act_from(spot))
+    through.append(c.command_object(thing, move=10, within=10))
 
     def returns(ev: Dropped) -> None:
         if ev.actor != c.me or held is None:
