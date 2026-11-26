@@ -193,6 +193,25 @@ CHECKS = (
     # and `targets.py` already make, and it is 0.35s a run. #493.
     Instrument("ingest", ("uv", "run", "scripts/leaks.py", "--ingest"),
                "no spec holds a name-shaped phrase the baseline does not know"),
+    # **Parity between the compendium and `game.db`, which is a reasoning
+    # error rather than a bug.** Camille, after watching me do it twice in
+    # one session: *"I'm also concerned about the repeated pattern of 'I
+    # looked in game.db and it wasn't there so it doesn't exist'."*
+    #
+    # The root `CLAUDE.md` has stated the rule for weeks -- an absence in
+    # the built output is a claim about ETL, never about the source -- and
+    # `#1561`, `f2624`'s note and `f1962`'s note each got it wrong anyway.
+    # So this is the gate version: the number is printed on every run and
+    # nobody has to remember the rule.
+    #
+    # Baselined per id rather than gated at zero, because the honest count
+    # will never be zero -- 1,273 items and 4,900 powers are above the
+    # level ceiling on purpose and five categories have no built table at
+    # all. It reds on a **newly** absent row, which is a source row this
+    # build stopped taking. `leaks.py --ingest` above makes the same
+    # bargain for the same reason.
+    Instrument("parity", ("uv", "run", "scripts/parity.py", "--quiet"),
+               "no source row is newly absent from `game.db`"),
     Instrument("todo", ("uv", "run", "scripts/todo.py"),
                "no `todo=` waits on a symbol that now exists"),
     # **The only instrument that reaches the network**, and it earns it:
