@@ -387,6 +387,19 @@ INTERNAL = {
     # short, not a row being wrong -- `scripts/CLAUDE.md`'s first rule, and
     # the direction it points here is "fix the check".
     "reach", "range", "blast_size",
+    # **A third permission, and it arrived after the two below.**
+    # `grab_handless` is *"you do not need a free hand to make a grab
+    # attack"* -- `i2393x1`, whose other call is the `reach` on the line
+    # above and was already waived. It is a 1 under a key with no number
+    # on any card to type, which is this list's subject exactly, and the
+    # card prints no bonus at all.
+    #
+    # It did not pass incidentally the way `shares_space` did: `i2393x1`'s
+    # card names no untyped bonus either, so the `not said` branch could
+    # not let it through and it was reported WRONG for writing
+    # `kind="item"` on a permission. Same reading as the note below, same
+    # direction -- the check's definition was short.
+    "grab_handless",
     # **Two permissions, not bonuses.** `shares_space` and `may_enter` are
     # the occupant's and the mover's halves of "may stand where you stand"
     # (#626). Each is a 1 under a key, because `Mods` with a `when=` gate is
@@ -669,12 +682,41 @@ def _feat_clauses() -> dict[tuple[str, str], set[str]]:
     for ref, spec in game().execute("select ref, spec from feat"):
         for line in (spec or "").split("\n"):
             head = re.match(r"\s*(p\d+[a-z0-9:]*)\s*:\s*(.*)", line, re.I)
-            if not head:
-                continue
-            text = head.group(2).lower()
+            if head:
+                text = head.group(2).lower()
+                named = [head.group(1).lower()]
+            else:
+                # **A one-power feat states its clause INLINE, and reading
+                # only the prefixed lines could not see it.** `f1652` says
+                # *"You gain a +2 feat bonus to the damage dealt by your
+                # p8278"* on its `Benefit :` line -- the ref is in the
+                # middle of the sentence, not a prefix -- so `(f1652,
+                # p8278)` was absent, the waiver above never fired, and
+                # `p8278` was reported as disagreeing with a card that
+                # prints exactly the type its code writes. The instrument
+                # was wrong and the row was right, which is the direction
+                # worth catching: a false WRONG here costs a content
+                # session a correct `kind=`.
+                #
+                # **Only when the line names exactly ONE power**, which is
+                # the whole reason this function reads per clause rather
+                # than per feat. A `Benefit :` naming three refs is one
+                # sentence about three cards and its type words cannot be
+                # attributed to any of them -- taking the union there is
+                # the waive-a-wrong-one failure this docstring warns
+                # about, so those lines are left unread as before.
+                text = line.lower()
+                named = sorted(set(re.findall(r"\bp\d+[a-z0-9:]*", text)))
+                if len(named) != 1:
+                    continue
             types = {t for t in TYPES if _names_type(text, t)}
             types |= {t for t in MECHANICS if _granted(text, t)}
-            out[(ref, head.group(1).lower())] = types
+            # The prefixed form wins where both exist: it is the clause for
+            # that power specifically, where an inline mention may be a
+            # sentence about the feat as a whole.
+            key = (ref, named[0])
+            if head or key not in out:
+                out[key] = types
     return out
 
 

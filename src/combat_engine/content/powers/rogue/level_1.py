@@ -401,8 +401,21 @@ def p653(c: Cast) -> None:
                 # *"A +3 bonus to AC against that attack"* -- against the
                 # one blow that opened this window, so it is spent by the
                 # next roll that reads it rather than held for the turn.
-                c.bonus(AC, 3, on=c.me, until=When.SONT, once=True,
-                        kind="feat")
+                # **Untyped, because `f985`'s own clause prints no type.**
+                # It reads *"you can gain a +3 bonus to AC against that
+                # attack instead of taking the immediate interrupt attack
+                # this exploit grants"* -- plain, like the 225 specs that
+                # say "bonus" with no type word. Written `kind="feat"` it
+                # shared a bucket with every other feat bonus to AC, so
+                # only the larger applied and this one was silently worth
+                # nothing beside one.
+                #
+                # Being inside `c.credit("f985")` is what says whose
+                # bonus it is; it does **not** make the type `feat`. That
+                # is the mistake worth leaving written down: the crediting
+                # ref decides which card to read, and that card still has
+                # to name the type.
+                c.bonus(AC, 3, on=c.me, until=When.SONT, once=True)
             return
         if (
             c.feat("f988")

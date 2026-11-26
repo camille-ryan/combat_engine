@@ -268,8 +268,13 @@ def f1123(c: Cast) -> None:
         seen.add(ev.target)
         if len(seen) < 2 or power in laid:
             return
+        # **Untyped, because the card prints no type word.** *"You gain a
+        # +2 bonus to that power's damage rolls"* -- plain. Written
+        # `kind="feat"` it collided with every other feat bonus to damage
+        # under the same-type rule, so beside one of those it was worth
+        # nothing while reading as if it applied.
         held = c.bonus(
-            "damage", step, kind="feat", on=me, until=When.ENCOUNTER,
+            "damage", step, on=me, until=When.ENCOUNTER,
             when=lambda ctx, _p=power: ctx.get("power") == _p,
         )
         if held is not None:
