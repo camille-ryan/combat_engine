@@ -183,6 +183,28 @@ KNOWN_SILENT = {
                "powers and the board's enemies hold none -- 17 attack "
                "powers, 0 arcane, measured. Oscillates with the draw; "
                "drivers.proof_against_a_power is the proof. #1517",
+    # **`f1962` needs a SECOND feat, and the board deals one.** Its clause
+    # is *"when you use the cf:cleric-templar-f0 power of a domain for
+    # which you have the domain feat"*, so the bonus is keyed on a
+    # `Domain` feat the character also holds. Measured on
+    # `audit.board("f1962", 1)`:
+    #
+    #     feats held            1   -- f1962 itself
+    #     Domain feats held     0
+    #     cf:cleric-templar-f0 known   yes
+    #
+    # So the trigger is reachable and the body returns before laying
+    # anything. That is an excuse about the *board* and not about the row,
+    # which is the distinction `scripts/CLAUDE.md` draws -- and the thing
+    # that makes it one rather than a bug filed as one is
+    # `drivers.domain_at_wills`, which stages the second feat and asserts
+    # the +2 lands on the four at-wills that domain names, **nothing** on
+    # another domain's, and nothing on an unrelated power. It also stages
+    # two domain feats and asserts only the chosen one pays, which is the
+    # arm a plant found missing. #1481.
+    "f1962": "is keyed on a Domain feat the character also holds and the "
+             "board deals exactly one feat -- f1962 itself, 0 Domain, "
+             "measured. drivers.domain_at_wills is the proof. #1481",
     # **`f3292` needs two things the board withholds, both measured.**
     # Its clause is *"when you use your p1217, you can spend 1 power point
     # to gain combat advantage ... against one enemy adjacent to the target

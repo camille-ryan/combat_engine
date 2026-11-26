@@ -140113,6 +140113,149 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
              f"{quiet.grid.line_of_effect((4, 4), (8, 4))}")
 
 
+def a_domain_feat_boosts_only_its_own_associated_at_wills(out: Result) -> None:
+    """`f1962`, and the edge that was computed and thrown away for months.
+
+    *"When you use the cf:cleric-templar-f0 power of a domain for which you
+    have the domain feat, you gain a +2 bonus to attack rolls with that
+    domain's associated at-will powers until the end of the encounter."*
+
+    `etl.build._links_resolve` walked the source's `href` ids to **count**
+    how many Associated members resolved -- 478 of 478 -- and discarded
+    them, so the record could be asserted and never asked. The edges are
+    `feat_power` now and `db.associated` reads them.
+
+    **The board cannot pose this row and that is measured, not assumed.**
+    `audit.board("f1962", 1)` deals a character holding exactly one feat --
+    `f1962` itself -- and **no** `Domain` feat, so the body returns before
+    laying anything. Channel Divinity *is* known, so the trigger is
+    reachable; what is missing is the second feat the clause reads. Hence
+    the `KNOWN_SILENT` entry, and hence this rule: an audit excuse with no
+    driver behind it is how a real bug gets filed as a board gap.
+
+    **The arm that matters is the NEGATIVE one.** A +2 on the four powers
+    the domain names is indistinguishable from a +2 on everything until
+    something asks about a fifth power. So this stages one domain feat,
+    fires the trigger, and asserts the bonus applies to its four and to
+    **another domain's** at-will not at all.
+    """
+    from combat_engine import db
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.query import feats_of
+
+    ROW = "f1962"
+    world, me, _ev = _board(ROW, 1)
+
+    out.that(not REGISTRY[ROW].unfinished,
+             "the row carries no marker, where it was"
+             " `todo=('etl.feat.associated_powers()',)`",
+             f"{REGISTRY[ROW].unfinished}")
+
+    # ---- the store, which is the half that did not exist ----------------
+    doms = [
+        r[0] for r in db.game().execute(
+            "SELECT DISTINCT fp.feat FROM feat_power fp "
+            "JOIN feat f ON f.ref = fp.feat "
+            "WHERE TRIM(f.category) = 'Domain' ORDER BY fp.feat")
+    ]
+    out.that(len(doms) == 34,
+             "the database names 34 Domain feats with associated powers --"
+             " the row's own note said 39 pages, and 34 is what is in band",
+             f"{len(doms)}")
+    counts = {d: len(db.associated(d, usage="at-will")) for d in doms}
+    out.that(set(counts.values()) == {4},
+             "and every one names exactly FOUR at-wills, which is what the"
+             " card's 'that domain's associated at-will powers' means",
+             f"{sorted(set(counts.values()))}")
+    out.that(not db.associated(ROW),
+             "and the feat itself names none -- it boosts domains, it is"
+             " not one, so a reader keyed on 'has edges' alone would have"
+             " caught the wrong feats",
+             f"{db.associated(ROW)}")
+
+    # ---- the board withholds the second feat, which is the excuse --------
+    out.that(not feats_of(world, me, "Domain"),
+             "premise: the dealt character holds NO domain feat, which is"
+             " why the audit board reports this row silent",
+             f"{feats_of(world, me, 'Domain')}")
+
+    # Granted, which is the thing the board does not do. The feat is an
+    # ordinary row in `Powers.known`, so holding one is knowing its row --
+    # `c.feat`'s own docstring.
+    mine, other = doms[0], doms[1]
+    known = world.need(me, Powers)
+    if mine not in known.known:
+        known.known.append(mine)
+    out.that(feats_of(world, me, "Domain") == (mine,),
+             f"staged: it holds exactly one domain feat ({mine}) and no"
+             " second one, so the choice below cannot be ambiguous",
+             f"{feats_of(world, me, 'Domain')}")
+
+    # ---- fire the trigger ------------------------------------------------
+    c = Cast(world=world, me=me, ref=ROW)
+    REGISTRY[ROW].body(c)
+
+    mods = world.get(me, Mods)
+    aimed = db.associated(mine, usage="at-will")
+    other_aimed = db.associated(other, usage="at-will")
+    out.that(bool(aimed) and bool(other_aimed) and not set(aimed) & set(other_aimed),
+             "premise: the two domains name DIFFERENT at-wills, or the"
+             " negative arm below cannot tell them apart",
+             f"{len(aimed)} vs {len(other_aimed)}, shared"
+             f" {sorted(set(aimed) & set(other_aimed))}")
+
+    got = mods.total("attack", {"attacker": me, "power": aimed[0]}) if mods else 0
+    out.that(got == 2,
+             "the bonus is +2 on an at-will THIS domain names -- read"
+             " through `Mods.total` with the attack context the resolver"
+             " builds, which carries `power`",
+             f"{got}")
+
+    # **THE arm.** A +2 on everything passes every assertion above.
+    cold = mods.total("attack", {"attacker": me, "power": other_aimed[0]}) if mods else 0
+    out.that(cold == 0,
+             "and NOTHING on another domain's at-will -- the arm that tells"
+             " 'that domain's associated powers' from 'your attacks'",
+             f"{cold}")
+    plain = mods.total("attack", {"attacker": me, "power": "p1455"}) if mods else 0
+    out.that(plain == 0,
+             "and nothing on an unrelated power either",
+             f"{plain}")
+
+    # ---- TWO domains held, and only the chosen one pays -----------------
+    # **Added because a plant reddened nothing.** With one domain feat
+    # staged, "every domain the character holds" and "the one it chose"
+    # are the same set, so swapping the body to boost all held feats
+    # passed every arm above. That is the judgement this row's docstring
+    # turns on -- the card says *"of a domain"*, and boosting both would
+    # be stronger than print -- so it has to be the thing asserted.
+    #
+    # Robust to whichever the decider picks: the rule reads which set was
+    # paid and asserts the other was not, rather than assuming an order.
+    world2, me2, _ev2 = _board(ROW, 1)
+    known2 = world2.need(me2, Powers)
+    for d in (mine, other):
+        if d not in known2.known:
+            known2.known.append(d)
+    out.that(set(feats_of(world2, me2, "Domain")) == {mine, other},
+             "staged: now it holds BOTH domain feats",
+             f"{sorted(feats_of(world2, me2, 'Domain'))}")
+    REGISTRY[ROW].body(Cast(world=world2, me=me2, ref=ROW))
+    m2 = world2.get(me2, Mods)
+    paid = {
+        d: m2.total("attack", {"attacker": me2,
+                               "power": db.associated(d, usage="at-will")[0]})
+        for d in (mine, other)
+    }
+    out.that(sorted(paid.values()) == [0, 2],
+             "exactly ONE domain's at-wills gain the +2 and the other gains"
+             " nothing -- the card says 'of a domain', so paying both would"
+             " be stronger than print for a character holding two feats",
+             f"{paid}")
+
+
 def a_granted_cantrip_is_counted_and_the_feat_spends_that_use(
     out: Result,
 ) -> None:
@@ -144803,6 +144946,11 @@ DRIVERS = {
         a_floating_object_is_placed_and_swapped_with_but_never_occupies,
         "i3221p1 places an object that does not occupy its square and"
         " i3221p2 teleports into it, Camille's ruling on #1597",
+    ),
+    "domain_at_wills": (
+        a_domain_feat_boosts_only_its_own_associated_at_wills,
+        "f1962 boosts only the at-wills its own domain feat names, off the"
+        " feat_power edges ETL used to compute and discard (#1481)",
     ),
     "granted_cantrip": (
         a_granted_cantrip_is_counted_and_the_feat_spends_that_use,

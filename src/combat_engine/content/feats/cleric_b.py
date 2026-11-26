@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine import db
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -59,7 +60,7 @@ from combat_engine.engine import (
     Window,
     power,
 )
-from combat_engine.engine.query import allies, distance_between
+from combat_engine.engine.query import allies, distance_between, feats_of
 
 WORD = "p1455"
 FORTUNE = "p1589"
@@ -508,8 +509,39 @@ def f1960(c: Cast) -> None:
     """Shield and weapon proficiency are build-time permissions."""
 
 
-@power("f1962", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, todo=("etl.feat.associated_powers()",))
+#: The Channel Divinity feature, which is the moment this feat's clause
+#: hangs off. One undifferentiated ref: the page grants extra *uses* of it
+#: through the divinity feats rather than a row per domain, so which
+#: domain's use was invoked is a decision and not something the event
+#: carries. See `f1962`.
+_CHANNEL = "cf:cleric-templar-f0"
+
+
+def _one_of(refs: tuple[str, ...]):  # noqa: ANN202
+    """The attack being made is one of those rows.
+
+    `ctx.get("power")` is the ref the resolution is for -- checked rather
+    than assumed: `resolve` builds the attack context with `"attacker"`,
+    `"target"` and `"power"` together, and `powers/fighter/level_0.py`
+    reads it the same way for the basic attacks.
+
+    **One predicate over the whole set, not a bonus per power.** They are
+    one printed bonus, and four identical `kind=` modifiers would have
+    `Mods.total` take the larger of four equal numbers -- the same answer
+    by a worse route, and four labels to read in a log.
+    """
+
+    def when(ctx: dict) -> bool:
+        return ctx.get("power") in refs
+
+    return when
+
+
+@power("f1962", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
+       reach=PERSONAL, target=SELF,
+       trigger="you use cf:cleric-templar-f0 of a domain you have the feat for",
+       on=Trigger(PowerUsed, _i_used(_CHANNEL),
+                  "you use cf:cleric-templar-f0"))
 def f1962(c: Cast) -> None:
     """An attack bonus with the at-will powers a domain is associated
     with. The class feature it rides on is a ref, but nothing records
@@ -530,7 +562,63 @@ def f1962(c: Cast) -> None:
     gap and not two: `query.feats_of` answers which feats the character
     holds, and the nine domains are declared as
     `cf:cleric-warpriest-f1s0` .. `f1s8`, reached through `f3589` and
-    `_chose_a_domain`. Only the feat-to-powers edge is absent."""
+    `_chose_a_domain`. Only the feat-to-powers edge is absent.
+
+    **The edge is recorded now and this row is written.** `etl.build`
+    persists what `_links_resolve` already computed -- the Associated
+    members, from the source's `href` ids rather than from the spec text --
+    as `feat_power`, and `db.associated(feat, usage=)` reads it.
+    Measured when it landed: all **34** `Domain` feats name exactly 4
+    powers and all 136 are at-will, which is the card's *"associated
+    at-will powers"* exactly. The note above said 39 pages; in band it is
+    34, and the "exactly 4" holds for every one.
+
+    **`query.feats_of` already takes a category, so no new reader was
+    needed for the other half.** The domain feats are narrowed by the
+    compendium's own `category` column rather than by guessing which pages
+    are domains -- and `f1962` itself carries **0** edges, correctly: it is
+    the feat that boosts them, not one of them.
+
+    **The choice is the honest answer to "of a domain", and this is the one
+    judgement in the row.** The card says *"when you use the
+    `cf:cleric-templar-f0` power **of a domain** for which you have the
+    domain feat"*, and the engine has one undifferentiated Channel
+    Divinity row: the page grants extra *uses* of it through the divinity
+    feats, so nothing on the event says which domain's use was invoked.
+    So the decider picks, which mirrors the printed decision -- choosing
+    which channel-divinity use to invoke is the player's. Boosting every
+    held domain's at-wills instead would be **stronger than print** for a
+    character holding two domain feats, which is the direction this tree
+    refuses even when it is kinder.
+
+    Untyped, because the card prints no type word in front of "bonus" --
+    `bonuses.py` is the gate on that and three rows were wrong about it
+    today.
+
+    **`AT_WILL`, not `ENCOUNTER`, and `lint.py` is what caught it.** The
+    header said `ENCOUNTER` for as long as the row never fired, which cost
+    nothing; a *triggered* trait declared that way is spent on its first
+    firing, and this card prints no limit of its own. It does not need one
+    -- `cf:cleric-templar-f0` is once per encounter, so the cap is upstream
+    where the page puts it, and declaring a second one here would refuse
+    the clause on a character who got a second channel use from another
+    feat.
+    """
+    held = [
+        f for f in feats_of(c.world, c.me, "Domain")
+        if db.associated(f, usage="at-will")
+    ]
+    if not held:
+        return
+    pick = held[0] if len(held) == 1 else c.choose(
+        held, f"{c.ref}: which domain's power you invoked")
+    if pick is None:
+        return
+    aimed = db.associated(pick, usage="at-will")
+    if not aimed:
+        return
+    c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER,
+            when=_one_of(aimed))
 
 
 @power("f1964", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
