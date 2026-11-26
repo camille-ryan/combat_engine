@@ -648,10 +648,53 @@ def f3435(c: Cast) -> None:
       case: *"1d12 + Charisma modifier damage"* with no type printed,
       because the type is supposed to come from the soul.
 
-    That mechanism is the Wild Soul, `cf:sorcerer-f0s3`, which is **not
-    declared** -- `cf:sorcerer-f0` prints *"choose either
-    `cf:sorcerer-f0s1` or `cf:sorcerer-f0s3`"* and neither of the two is in
-    the tree. `#1593`. So the symbol is that ref.
+    That mechanism is the Wild Soul, and **the two sentences that used to
+    follow were both wrong.** They read: *"`cf:sorcerer-f0s3` is not
+    declared -- `cf:sorcerer-f0` prints 'choose either `cf:sorcerer-f0s1` or
+    `cf:sorcerer-f0s3`' and neither of the two is in the tree. So the symbol
+    is that ref."* The ref really is undeclared, and that is the only true
+    clause in it.
+
+    **The mechanism is not missing. It is in the parent.**
+    `cf:sorcerer-f0` is declared and its body forks on the leg: the `wild`
+    arm takes `ability = c.dex_mod`, reads
+    `ROLLED_TYPES[(_rolled_soul(c) - 1) % 10]`, calls `_chaos_burst` and
+    `_unfettered`, and ends in `wear_soul(c, kind)`. So all four printed
+    clauses of that source are implemented -- Chaos Burst, Chaos Power,
+    Unfettered Power and the Wild Soul's d10 in printed table order -- and
+    declaring the sub-ref would add a row, not a mechanism. The symbol could
+    never have gone green for this row, because nothing about it is what
+    this row waits on.
+
+    **And "a wild sorcerer has none" is false.** That was measured off
+    `c.element`, which reads `element:<type>` from the dealt `Build`, where
+    the `wild` leg carries `element=None`. True, and the wrong reader:
+    `souls.soul_of(c)` is the one this class uses, answering from the marker
+    `wear_soul` laid at arming. `p10321`'s note states the convention
+    outright -- a variable-energy power's type *"is `soul_of(c)`, the type
+    the sorcerer is currently sworn to"*. So a wild sorcerer is sworn to a
+    d10-rolled type exactly as a dragon sorcerer is sworn to a chosen one.
+    Reading a generic build field instead of the class's own reader is the
+    whole of that mistake, and it is the third wrong answer on the route to
+    this clause rather than the first.
+
+    **What actually blocks this row is a reading, and there is no symbol for
+    it.** The card gates on *"when you use f1028 to make a melee attack"* --
+    per attack -- and asks to *"roll twice and choose either result for the
+    energy type"*. The only roll in the mechanism is `_rolled_soul`, taken
+    **once** when the trait is armed; nothing re-rolls a type per use, since
+    every variable-energy row reads the sworn one. So a per-attack clause is
+    asking to double a roll that has already happened, and the two ways to
+    read it need different work:
+
+    * the feat re-rolls the sworn type when such an attack is made, which is
+      a **per-use energy type** this class does not have; or
+    * it modifies `_rolled_soul` itself -- two rolls at arming, the
+      sorcerer's choice -- in which case the printed per-attack gate cannot
+      be honoured and the clause is stronger than printed, applying to every
+      power rather than to melee ones used through `f1028`.
+
+    Referred up rather than guessed. #1571, #1593.
 
     **The route here ran through two wrong answers and it is worth keeping
     both.** The note's own premise was the first: it reasoned from rows
