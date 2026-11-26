@@ -1,6 +1,6 @@
 {
-  "sha": "c8dd6f8c8f8c68bc8fb3385fa991d1b50a3dec22",
-  "refs": 22334,
+  "sha": "8f58abe84096f915481234f0898bdaa37707a1bc",
+  "refs": 22335,
   "fired": 21159,
   "silent": 458,
   "never": 506,
@@ -512,7 +512,7 @@
     "p9580",
     "x2_127"
   ],
-  "known_quiet": 211,
+  "known_quiet": 212,
   "known_quiet_refs": [
     "cf:assassin-executioner-f13",
     "cf:assassin-executioner-f3",
@@ -564,6 +564,7 @@
     "f1873",
     "f1878",
     "f1887",
+    "f1962",
     "f2158",
     "f2164b",
     "f2417",
@@ -1308,7 +1309,6 @@
     "cf:wizard-mage-f29",
     "f1071",
     "f1843",
-    "f1962",
     "f2580",
     "f2624",
     "f3190",
