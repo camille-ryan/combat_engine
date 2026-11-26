@@ -408,6 +408,36 @@ CREATE TABLE feat (
 CREATE INDEX feat_tier ON feat(tier, min_level);
 CREATE INDEX feat_category ON feat(category);
 
+-- **Which powers a feat's Associated section names**, one row per edge.
+--
+-- The edge existed only inside `_links_resolve`, which walks the source's
+-- `href` ids to *count* how many Associated members resolved and then
+-- throws them away. So the tree could assert the record was perfect --
+-- 478 of 478 members with a heroic row -- and no row could ask the
+-- question the record is about: "which at-wills does this domain feat
+-- name?"
+--
+-- `f1962` is the row that wants it, and its clause cannot be written any
+-- other way: *"you gain a +2 bonus to attack rolls with that domain's
+-- associated at-will powers"*. The names in the spec are prose to a body,
+-- and matching them there would re-implement `_associated_refs`' parse in
+-- content -- a second copy of the hardest part of this importer.
+--
+-- **From the `href` ids, not from the spec text.** Those ids are the
+-- answer sheet rather than a parse, which is `_links_resolve`'s own stated
+-- argument for existing; reading the spec would inherit every ambiguity
+-- the name path has. Restricted to refs with a heroic `power` row for the
+-- same reason the count is: the rest are above the level ceiling and there
+-- is nothing for them to point at.
+--
+-- No `spec` column, deliberately -- this is an edge, carrying no printed
+-- text, so it is not one of the tables the scrub passes walk. #1481.
+CREATE TABLE feat_power (
+  feat TEXT, power TEXT,
+  PRIMARY KEY (feat, power)
+);
+CREATE INDEX feat_power_feat ON feat_power(feat);
+
 -- Races, which nothing in the engine has ever had. 690 of 1,675 heroic
 -- feats gate on one, and the racial powers are already in `power` -- the
 -- compendium files them under the race in its Class column.
@@ -4985,14 +5015,30 @@ def _links_resolve(source: sqlite3.Connection, out: sqlite3.Connection) -> tuple
     # Index access: `out` carries no `row_factory`, unlike `source`.
     heroic = {r[0] for r in out.execute("SELECT ref FROM power")}
     specs = {r[0]: (r[1] or "") for r in out.execute("SELECT ref, spec FROM feat")}
+    known = {r[0] for r in out.execute("SELECT ref FROM feat")}
     total = found = 0
+    # **The edges are written as well as counted now.** They were computed
+    # here and discarded, so the record could be asserted and never asked.
+    # `feat_power`'s own comment has the argument; the walk is unchanged.
+    edges: set[tuple[str, str]] = set()
     for row in source.execute("SELECT ID, Txt FROM Feat WHERE Txt LIKE '%Associated%'"):
+        feat = f"f{row['ID']}"
         for wanted in _HREF.findall(row["Txt"] or ""):
             ref = f"p{wanted}"
             if ref not in heroic:
                 continue
             total += 1
-            found += ref in specs.get(f"f{row['ID']}", "")
+            found += ref in specs.get(feat, "")
+            # Only a feat this build actually imported. A link from a page
+            # outside the band would otherwise write an edge whose own
+            # left-hand side resolves to nothing, which is the shape of
+            # row that makes `refs.py` red for a reason nobody can act on.
+            if feat in known:
+                edges.add((feat, ref))
+    out.executemany(
+        "INSERT OR IGNORE INTO feat_power (feat, power) VALUES (?, ?)",
+        sorted(edges),
+    )
     return found, total
 
 

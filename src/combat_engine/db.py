@@ -36,7 +36,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 #: The repository root. `parents[2]` from here -- `src/combat_engine/db.py` --
@@ -104,6 +104,42 @@ def game() -> sqlite3.Connection:
     `sqlite3.Connection` cannot be used from two at once. See `_connections`.
     """
     return _open_game()
+
+
+@cache
+def associated(feat: str, *, usage: str = "") -> tuple[str, ...]:
+    """The powers a feat's printed Associated section names, by ref.
+
+    *"A +2 bonus to attack rolls with that domain's associated at-will
+    powers"* -- `f1962`, whose clause cannot be written any other way: the
+    names in a feat's spec are prose to a row body, and matching them
+    there would be a second copy of `etl.feat._associated_refs`' parse,
+    which is the hardest thing in that importer.
+
+    Read off `feat_power`, which ETL writes from the source's `href` ids
+    rather than from the spec text -- the answer sheet rather than a
+    parse. See that table's own comment.
+
+    `usage` narrows to powers printed at that cadence, which is what a
+    card naming *"associated **at-will** powers"* asks for. Measured when
+    this landed: all 34 `Domain` feats name exactly 4 powers and **all 136
+    are at-will**, so the filter is a no-op on today's data and is still
+    the right read -- a later domain feat listing an encounter power would
+    otherwise be paid for by a card that does not mention one.
+
+    Cached per feat because a body calls it on a trigger and the answer
+    cannot change inside a process. `associated.cache_clear()` after a
+    rebuild, like `localisation` below.
+    """
+    sql = (
+        "SELECT fp.power FROM feat_power fp "
+        "JOIN power p ON p.ref = fp.power WHERE fp.feat = ?"
+    )
+    args: tuple[str, ...] = (feat,)
+    if usage:
+        sql += " AND p.usage = ?"
+        args += (usage,)
+    return tuple(r[0] for r in game().execute(sql + " ORDER BY fp.power", args))
 
 
 @lru_cache(maxsize=1)
