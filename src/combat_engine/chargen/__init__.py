@@ -6733,8 +6733,23 @@ def deal_build_option(rng: Random | None, ref: str) -> str:
     `build_of`/`deal_build` and `chassis_of`/`deal_chassis`, and for the
     same reason: `audit.board` needs one fixed answer per ref or the sweep
     wobbles.
+
+    **`""` for an empty pool, where this used to raise.** It was
+    `options[0]` with no guard, which was safe only while every entry was
+    a fixed list -- and a pool that is a *filter over the hand* can be
+    legitimately empty: `i2345x1` offers the vestige-granting dailies a
+    character knows, and a character knowing none is offered nothing.
+    Called with no hand, as the resolver does, that is the normal answer
+    and not an error.
+
+    An empty string rather than `None` because every caller treats the
+    result as a value to record, and `option_value` already reads a
+    missing tail as `""`. `drivers.a_build_time_option_is_drawn_and_both_
+    halves_are_dealt` is what caught the raise, by calling this twenty
+    times over every entry.
     """
-    return deal_build_options(rng, ref)[0]
+    drawn = deal_build_options(rng, ref)
+    return drawn[0] if drawn else ""
 
 
 def option_value(key: str) -> str:

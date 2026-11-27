@@ -85227,13 +85227,31 @@ def a_build_time_option_is_drawn_and_both_halves_are_dealt(out: Result) -> None:
     # -- while the resolver stays fixed, as `build_of` does -------------
     fixed = {ref: {chargen.deal_build_option(None, ref) for _ in range(20)}
              for ref in chargen.BUILD_OPTIONS}
-    out.that(all(len(v) == 1 for v in fixed.values())
+    # **A pool can be legitimately EMPTY, which this assumed away twice.**
+    # `chargen.options_for(r)[0]` raised the moment an entry became a
+    # *filter over the character's hand*: `i2345x1` offers the
+    # vestige-granting dailies a character knows, and asked with no hand
+    # -- which is exactly what the resolver does -- that is `()`. So the
+    # answer there is `""`, and the fixed-answer claim is about the
+    # entries that have something to answer with.
+    #
+    # Asserted in both directions rather than skipped, so an entry whose
+    # pool empties by accident cannot hide here: the empty ones must
+    # answer `""` and no other value.
+    empty = [r for r in fixed if not chargen.options_for(r)]
+    out.that(all(fixed[r] == {""} for r in empty),
+             "an entry whose pool is empty answers the empty string, not"
+             " a stale value and not a raise -- a hand-filtered pool is"
+             f" empty when the hand is not given ({sorted(empty)})",
+             f"{ {r: sorted(fixed[r]) for r in empty} }")
+    full = [r for r in fixed if chargen.options_for(r)]
+    out.that(all(len(fixed[r]) == 1 for r in full)
              and all(next(iter(fixed[r])) == chargen.options_for(r)[0]
-                     for r in fixed),
+                     for r in full),
              "while `rng=None` answers the FIRST printed option every time "
              "-- `audit.board` needs one fixed answer per ref or the sweep "
              "wobbles, which is `build_of`'s and `chassis_of`'s argument",
-             f"{ {k: sorted(v) for k, v in fixed.items()} }")
+             f"{ {k: sorted(fixed[k]) for k in full} }")
 
     # -- and the artificer's exclusion is mutual, which is the payoff ---
     #
