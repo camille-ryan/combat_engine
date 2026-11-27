@@ -140116,7 +140116,7 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
 def superior_implement_properties_pay_only_through_that_implement(
     out: Result,
 ) -> None:
-    """Ten of `f2624`'s thirteen printed properties, and the gate they need.
+    """All thirteen of `f2624`'s printed properties, and the gate they need.
 
     PHB3 p195: *"If you wield a superior implement and don't have the feat
     for it, you don't gain the benefits of its properties"* -- so the
@@ -140135,17 +140135,27 @@ def superior_implement_properties_pay_only_through_that_implement(
     `chargen.SUPERIOR` builds each implement with its printed words
     already on the weapon, so they arrive in hand.
 
-    Three of the thirteen are **not** here and that is deliberate:
-    `shielding`, `mobile` and `blinking` fire on a hit and want the
-    implement on `AttackResult` plus a duration, which is a different
-    shape from a gated modifier. `f2624` stays marked for them.
+    Ten are gated modifiers. The other three -- `shielding`, `mobile`
+    and `blinking` -- fire on a **hit**, so they are a `Hit` watch reading
+    `ev.result.implement` and laying an effect with a duration.
+
+    **One of those was a silent no-op first, and how it was found is the
+    point.** `shielding`'s `c.bonus` had no `on=`, and `Cast._who(None)`
+    returns `self.target` -- which a bare engine-side `Cast` has not got
+    -- so it returned `None` and laid nothing while the watch registered
+    and the handler ran. Looking in `Mods.items` for a shield-kind mod
+    showed nothing either, because `c.bonus` puts its `Mod` on an
+    **effect**. Only reading the defence *number* found it, which is why
+    the arms below read numbers and effect labels.
     """
     from dataclasses import replace
 
     from combat_engine import chargen
     from combat_engine.content import declared
-    from combat_engine.engine import equipment
+    from combat_engine.engine import equipment, query
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.resolve import _mods
     from combat_engine.engine.types import Defense
 
@@ -140173,9 +140183,15 @@ def superior_implement_properties_pay_only_through_that_implement(
     for ref, props in sorted(chargen.SUPERIOR_IMPLEMENTS.items()):
         if ref not in chargen.SUPERIOR:
             continue
+        # **All thirteen, not the ten modifier ones.** This counted only
+        # `PAYS` while the watches laid nothing, and went red the moment
+        # they did -- a correct later change invalidating an older
+        # assertion, which is why the suite runs per batch rather than
+        # per rule.
         want = sum(
             1 for p in props
-            if p.split(":")[0] in PAYS or p.startswith("energized:")
+            if p.split(":")[0] in PAYS or p.split(":")[0] in WATCHES
+            or p.startswith("energized:")
         )
         world, me, laid = armed(ref)
         if laid != want:
@@ -140249,18 +140265,99 @@ def superior_implement_properties_pay_only_through_that_implement(
              " bigger number",
              f"first {first}, again {again}")
 
-    # ---- and the row is still marked, for the three watches -------------
-    row = declared()["f2624"]
-    out.that(row.unfinished,
-             "and `f2624` is still marked, because shielding, mobile and"
-             " blinking fire on a hit and are not laid here",
-             f"{row.todo}")
-    left = {p for props in chargen.SUPERIOR_IMPLEMENTS.values()
-            for p in props if p in WATCHES}
-    out.that(left == WATCHES,
-             "premise: all three of those really are printed on some"
-             " implement, so the marker is about real content",
-             f"{sorted(left)}")
+    # ---- the three that fire on a HIT -----------------------------------
+    from combat_engine.engine.query import defence as _defence
+
+    def hit_with(ref: str, power: str = "p10188"):  # noqa: ANN202
+        world, me, _e = _board(power, 1)
+        gear = world.need(me, Gear)
+        gear.weapons = [
+            replace(chargen.SUPERIOR[ref]),
+            *[w for w in gear.weapons if w.group != "implement"],
+        ]
+        equipment.superior_properties(world, me)
+        world.turn = me
+        was = {e.label for e in world.effects.of(me)}
+        foes = sorted(query.enemies(world, me))
+        pay = Cast(world=world, me=me, ref=power)
+        pay.target = foes[0]
+        pay.autohit()
+        REGISTRY[power].body(pay)
+        fresh = [e.label for e in world.effects.of(me) if e.label not in was]
+        return world, me, fresh
+
+    # **Read as the defence NUMBER, not as a mod in `Mods.items`.** The
+    # first version of this looked there and saw nothing, because
+    # `c.bonus` lays its `Mod` on an **effect**. Checking storage instead
+    # of the number is what hid a real no-op for several probes.
+    world, me, fresh = hit_with("i3681")           # shielding, unstoppable
+    out.that(any("ac+1" in f for f in fresh) and any("ref+1" in f for f in fresh),
+             "shielding pays +1 to AC and Reflex after a hit through it --"
+             " *'whenever you hit at least one target'*",
+             f"{fresh}")
+
+    world, me, fresh = hit_with("i3732")           # mobile, shielding
+    out.that(any("shift as minor" in f for f in fresh),
+             "mobile grants the shift as a minor action",
+             f"{fresh}")
+
+    # **Blinking is keyed on the TELEPORTATION keyword, both ways.** A
+    # rider that fired on any hit would pass the positive arm alone.
+    _w, _m, plain = hit_with("i3738")              # blinking, reaching
+    out.that(not any("concealment" in f for f in plain),
+             "blinking does NOT fire on an ordinary implement power --"
+             " `p10188` carries no teleportation keyword",
+             f"{plain}")
+    _w, _m, ported = hit_with("i3738", "p7012")
+    out.that(any("concealment" in f for f in ported),
+             "and DOES on a teleportation one -- the half the keyword test"
+             " exists for",
+             f"{ported}")
+
+    # ---- THE negative for the watches, which is the same scope line -----
+    world, me, _ = armed("i3681")
+    gear = world.need(me, Gear)
+    gear.weapons = [w for w in gear.weapons if w.ref != "i3681"]
+    gear.weapons.append(chargen.IMPLEMENTS["w:staff"])
+    world.turn = me
+    ac0 = _defence(world, me, Defense.AC, {})
+    foes = sorted(query.enemies(world, me))
+    pay = Cast(world=world, me=me, ref="p10188")
+    pay.target = foes[0]
+    pay.autohit()
+    REGISTRY["p10188"].body(pay)
+    out.that(_defence(world, me, Defense.AC, {}) == ac0,
+             "and a hit made with ANOTHER implement pays nothing, with the"
+             " rider still standing -- the watch half of *'only to attacks"
+             " made with the implement'*",
+             f"AC {ac0} -> {_defence(world, me, Defense.AC, {})}")
+
+    # ---- no printed property is silently skipped ------------------------
+    # The guard against a new property word arriving and being ignored:
+    # every word across all 35 armable implements must be either a gated
+    # modifier or one of the three watches.
+    # `energized` is written `energized:<type>`, so a split leaves the
+    # bare stem and `PAYS` has no key for it.
+    known = set(PAYS) | WATCHES | {"energized"}
+    seen = {
+        prop.split(":")[0]
+        for ref, props in chargen.SUPERIOR_IMPLEMENTS.items()
+        if ref in chargen.SUPERIOR
+        for prop in props
+    }
+    weapon_words = {"light thrown", "off-hand", "hand"}
+    unhandled = {w for w in seen if w not in known and w not in weapon_words}
+    out.that(not unhandled,
+             "every printed property word across the 35 armable implements"
+             " is handled -- a new one arriving would otherwise be skipped"
+             " in silence, which is how `shielding` looked implemented"
+             " while laying nothing",
+             f"{sorted(unhandled)}")
+
+    out.that(not declared()["f2624"].unfinished,
+             "and `f2624` carries no marker: all thirteen printed"
+             " properties pay",
+             f"{declared()['f2624'].todo}")
 
 
 def an_implement_power_records_the_implement_it_used(out: Result) -> None:

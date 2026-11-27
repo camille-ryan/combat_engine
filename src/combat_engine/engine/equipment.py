@@ -36,6 +36,7 @@ from dataclasses import replace
 
 from .ammunition import FIRES
 from .components import Ammo, Gear, Magic, Mod, Mods, Powers, Weapon
+from .dsl import get as _get
 from .types import Defense
 
 #: Slots whose enhancement is an AC bonus, and the three defences the neck
@@ -362,7 +363,94 @@ def superior_properties(world, eid: int) -> int:  # noqa: ANN001
             if made is not None:
                 mods.items.append(made)
                 laid += 1
+                continue
+            # **The three that fire on a HIT**, which a gated modifier
+            # cannot be: each lands an effect with a duration rather than
+            # changing a number on a roll. Counted the same way, so the
+            # return value stays "riders this implement bought".
+            if prop in _ON_HIT:
+                _on_hit_rider(world, eid, arm.ref, label, prop)
+                laid += 1
     return laid
+
+
+#: The three superior-implement properties that happen when you hit,
+#: rather than changing a roll.
+#:
+#: Kept as a set so `superior_properties` can tell "a property I have not
+#: implemented" from "an ordinary weapon property" -- the four light-blade
+#: implements carry `light thrown` and `off-hand` beside their real ones,
+#: and silently skipping both kinds alike would hide a missing one.
+_ON_HIT = frozenset({"shielding", "mobile", "blinking"})
+
+
+def _on_hit_rider(world, eid: int, ref: str, label: str, prop: str) -> None:  # noqa: ANN001
+    """One on-hit superior-implement property, as a watch.
+
+    All three print the same trigger shape -- *"whenever you hit at least
+    one target with an attack power using a <X> implement"* -- so they
+    share a `Hit` watch and differ only in what they then do.
+
+    **`ev.result.implement` and not `ev.ctx`**, deliberately. `Swung`
+    declares both on every attack event, and the result is the one that
+    stays true for the whole blow: a rider reading the context would be
+    reading the dict that produced the roll, where the question here is
+    what the blow was *made with*. `#1609` put the implement on both for
+    that reason.
+
+    A `Cast` with a synthetic ref, which is how `escape.py` reaches
+    `c.shift` from inside the engine. The ref is the rider's label so the
+    effects it lays can be told apart from the item's own.
+    """
+    from .cast import Cast
+    from .durations import When
+    from .events import Hit
+    from .types import ActionType, Keyword
+
+
+    def landed(ev) -> None:  # noqa: ANN001
+        if getattr(ev, "attacker", None) != eid:
+            return
+        if getattr(getattr(ev, "result", None), "implement", "") != ref:
+            return
+        pay = Cast(world=world, me=eid, ref=label)
+        if prop == "shielding":
+            # "You gain a +1 shield bonus to AC and Reflex until the start
+            # of your next turn." A shield bonus, which is a kind the
+            # stacking rule cares about -- two of them do not add.
+            # **`on=eid` and not a bare call.** `Cast._who(None)` returns
+            # `self.target`, so `c.bonus` lands on whoever the Cast is
+            # aimed at -- and this Cast has no target, which made the
+            # first version return `None` and lay nothing at all. The
+            # watch registered, the handler ran, and the bonus silently
+            # did not exist: this component's commonest failure shape,
+            # found by reading the defence number rather than the call.
+            pay.bonus(Defense.AC, 1, kind="shield", until=When.SONT,
+                      on=eid)
+            pay.bonus(Defense.REF, 1, kind="shield", until=When.SONT,
+                      on=eid)
+        elif prop == "mobile":
+            # "You can shift as a minor action before the end of your
+            # turn." A standing change to what an action buys, which is
+            # what `grant_action` is, and it lasts the turn rather than
+            # the encounter.
+            pay.grant_action("shift", ActionType.MINOR, until=When.EOT,
+                             on=eid)
+        elif prop == "blinking":
+            # "When you hit with a teleportation attack power, you have
+            # concealment until the start of your next turn." The keyword
+            # test is the whole of the difference from the other two.
+            row = _get(getattr(ev, "power", "") or "")
+            if row is None or Keyword.TELEPORTATION not in (row.keywords or ()):
+                return
+            # `conceal` defaults to the caster by its own docstring --
+            # *"every printed line that grants this says you"* -- so it
+            # needs no `on=`, unlike `bonus` above. Checked rather than
+            # assumed, because the two defaults differ.
+            pay.conceal(until=When.SONT)
+
+    Cast(world=world, me=eid, ref=label).watch(
+        Hit, landed, until=When.ENCOUNTER)
 
 
 def _rider_for(world, ref: str, label: str):  # noqa: ANN001,ANN202

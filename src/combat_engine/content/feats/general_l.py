@@ -3844,8 +3844,7 @@ def f2865(c: Cast) -> None:
 
 
 @power("f2624", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF,
-       todo=("equipment.superior_properties(on_hit)",))
+       reach=PERSONAL, target=SELF)
 def f2624(c: Cast) -> None:
     """A superior implement, and **which one is the character's choice** -- that is
     the whole of what is missing.

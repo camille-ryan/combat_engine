@@ -1288,6 +1288,26 @@ KNOWN_SILENT = {
     # Its training is chargen's -- `chargen.FEATURE_TRAINS` -- and the
     # one clause left is the story runner's, so the body has nothing to
     # do in a fight. `drivers.feature_trains` proves the training.
+    # **`f2624` has no body because neither half of it happens in a
+    # fight.** The implement is a `BUILD_OPTIONS` pick that
+    # `chargen.proficiency` arms, and its thirteen printed properties are
+    # laid by `equipment.superior_properties` when `turns.arm_traits`
+    # runs -- so by the time a `Cast` exists there is nothing left to do.
+    # The same shape as the proficiency feats above and
+    # `cf:wizard-bladesinger-f11` beside them.
+    #
+    # Not an excuse standing on its own: `drivers.superior_properties`
+    # holds 16 arms over the real thing, including the one the printed
+    # scope line is about -- the riders pay through **that** implement
+    # and not another -- and three plants that red it. Earlier in this
+    # row's life a `KNOWN_SILENT` entry here would have been covering a
+    # real no-op: `shielding` laid nothing at all for several probes
+    # because its `c.bonus` had no `on=`. The driver is what tells those
+    # two states apart.
+    "f2624": "its implement is dealt by chargen and the thirteen printed"
+             " properties are laid at arming by"
+             " equipment.superior_properties; the body has nothing to do."
+             " drivers.superior_properties is the proof",
     "cf:rogue-thief-f4": "its extra trained skill is dealt by chargen; the"
                          " clause left is the story runner's",
     "cf:assassin-executioner-f5": "grants the bonus feat it dealt; chargen"
