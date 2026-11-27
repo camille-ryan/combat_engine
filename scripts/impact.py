@@ -405,7 +405,7 @@ def record(sample: int = 0, jobs: int = 0, core: str = "",
         return 1
 
     # The combined data is left on disk: it is the only way to re-derive the
-    # map without re-sweeping for 1.3-2.8 hours. **Reading it back needs
+    # map without re-sweeping for 1.3-3.0 hours. **Reading it back needs
     # `Coverage.load()`** -- a fresh `Coverage` over an existing data file
     # that is asked for `get_data()` without loading first initialises an
     # empty one and can overwrite the file, which is how 87MB of this run's
@@ -662,7 +662,7 @@ def _game_db_digest() -> str:
     directions. It over-fired: `etl.build` has no time or random input and
     `compendium.sqlite` has not changed since 2026-09-18, so a rebuild with
     unchanged ETL produces byte-identical *rows* and still threw away a
-    23,095-row recording that cost 1.3-2.8 hours -- which is how the map
+    23,095-row recording that cost 1.3-3.0 hours -- which is how the map
     came to be void on the day this was written, with no way to clear it
     short of re-recording. And it under-fired: a database copied in with an
     older mtime passed.
@@ -808,7 +808,7 @@ def _load() -> dict | None:
     #
     # This matters because the condition is the normal consequence of any
     # content wave, so the old refusal meant every wave silently disabled
-    # the map until somebody re-recorded the corpus, 1.3-2.8 hours.
+    # the map until somebody re-recorded the corpus, 1.3-3.0 hours.
     if live_refs:
         got["unrecorded"] = sorted(live_refs - seen)
         got["retired"] = sorted(seen - live_refs)

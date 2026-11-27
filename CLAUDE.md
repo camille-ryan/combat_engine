@@ -609,16 +609,44 @@ push is still affordable — but do not quote 25 minutes.
   `recorded_at` — it re-measures three rows, not the corpus — and stamping
   HEAD on it put every new verb straight back into the fail-closed branch.
 
-  **A full recording is 1.3 to 2.8 hours, not 83 minutes, and the spread
-  is bimodal rather than a trend.** Seven completed pooled recordings,
-  six in `logs/launchd-nightly.out` and the seventh run by hand:
+  **A full recording is 1.3 to 3.0 hours, not 83 minutes, and the spread
+  is bimodal rather than a trend.** Eight completed pooled recordings,
+  six in `logs/launchd-nightly.out` and two run by hand:
 
   ```
   10-25  9,487s  2.4 rows/s      10-30  4,788s  4.8 rows/s
   10-27 10,217s  2.3 rows/s      11-01  4,789s  4.8 rows/s
   11-03  9,208s  2.5 rows/s      11-05  8,555s  2.7 rows/s
   11-22  8,229s  2.9 rows/s      <- 23,892 rows, the slow cluster
+  11-26 10,876s  2.2 rows/s      <- 23,898 rows, the slowest on record
   ```
+
+  **The upper bound moved from 2.8 to 3.0 hours on the 11-26 run**, which
+  is the slowest and the only one outside the range this paragraph used to
+  state. Written down rather than rounded away: a session holding the tree
+  still for a recording needs the worst case, and 10,876s is 3.02 hours.
+
+  **Two things about that run are worth knowing before launching one.**
+
+  A recording writes `logs/impact.json` only at the **end**, so an
+  interrupted one costs everything and corrupts nothing -- two attempts
+  were killed, one at 4,000 rows after 70 minutes, and the held map kept
+  its original mtime both times. There is no resume and `--refs` cannot
+  repair a void map by design, so the cost of an interruption is the whole
+  run.
+
+  And it had to be launched **detached** -- `nohup ... & disown` -- because
+  two attempts under a harness-tracked background job were killed, one
+  within minutes. Verify the launch by checking that *specific pid*, never
+  by pattern-matching for a python that looks right: see the memory on a
+  failed detach leaving the previous run alive.
+
+  **`--core sysmon` is not a shortcut, and the `--help` text reads as if it
+  were.** It says sysmon is cheaper on 3.13 and it is, but `--record`
+  refuses it with its own measurement -- *"cannot record dynamic contexts
+  ... recorded 278 of 400 refs when measured"* -- so the only route is the
+  default core. The refusal is the instrument working; the help line is
+  what cost a launch.
 
   Two clusters at a corpus that moves by 33 rows across the whole set, so
   this is machine load, not the corpus growing. **83 minutes is the fast

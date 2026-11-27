@@ -1037,7 +1037,7 @@ def _map_state() -> list[str]:
     path = ROOT / "logs" / "impact.json"
     if not path.exists():
         return ["impact map: none recorded -- every engine change audits all"
-                " rows (`impact.py --record`, 1.3-2.8 HOURS -- see"
+                " rows (`impact.py --record`, 1.3-3.0 HOURS -- see"
                 " CLAUDE.md; 87 minutes is its fast arm only)"]
     try:
         got = json.loads(path.read_text())
@@ -1074,7 +1074,7 @@ def _map_state() -> list[str]:
         return [f"impact map: VOID -- {stale}. It narrows nothing, so every"
                 f" engine change audits all rows. **This is a named job and"
                 f" nothing else will do it**: a full `impact.py --record`,"
-                f" 1.3-2.8 hours, owned by whoever rebuilt the database. A"
+                f" 1.3-3.0 hours, owned by whoever rebuilt the database. A"
                 f" `--refs` top-up cannot repair it -- it carries the stale"
                 f" key forward on purpose -- and declines for that reason."]
     # **Age comes from the recorded commit, not the file's mtime**, and the
@@ -1503,7 +1503,7 @@ def _top_up_map(failed: list[str]) -> list[str]:
 
     **This is what stops "the map had no entry" being a standing excuse,
     and with the nightly retired it is the only thing that does.** A full
-    recording is 1.3-2.8 hours, so before `--record --refs` existed the only
+    recording is 1.3-3.0 hours, so before `--record --refs` existed the only
     way a row or a verb entered the map was to wait for the schedule -- and
     `selection` fails *closed* on a function it has never seen, so a new
     verb's own edit selected **0 rows** and the run reported clean.
