@@ -79,6 +79,139 @@ class Printed:
     thrown: tuple[int, int] | None
 
 
+#: The fourth weapon category, which the compendium has no rows for.
+#:
+#: **Hand-written because there is nothing to extract.** The page prints
+#: these profiles against `Any*` -- *"anything you happen to pick up, from
+#: a rock to a chair"* -- so they are not items and the compendium holds
+#: no row for them. ETL is *extraction, never rules*, so synthesising
+#: these into the `weapon` table would be the importer authoring a printed
+#: table; and `chargen` is a component, where this is a table every layer
+#: may want. That leaves here, which is the `armour.py` and `dc.py`
+#: argument one table over. #1240, #1582.
+#:
+#: **Read from both printings, which disagree, and the mechanics agree.**
+#: Verified against `resources/` and the compendium rather than quoted
+#: from an issue:
+#:
+#: | | PHB Deluxe p220 | Rules Compendium p272 |
+#: |---|---|---|
+#: | one-handed | `1d4`, 1-5 lb., group `None` | `1d4`, 5 lb. or less, group `None or unarmed` |
+#: | unarmed attack | its own row, `1d4`, group `Unarmed` | folded into the row above |
+#: | two-handed | `1d8`, 6-12 lb., group `None` | `1d8`, 6 lb. or more, group `--` |
+#: | ranged | `1d4`, 5/10, 1 lb. | `1d4`, 5/10, weight `Varies` |
+#:
+#: Every column a `Weapon` carries is identical across the two: `n/a`
+#: proficiency, `1d4`/`1d8`/`1d4`, no melee range, 5/10 thrown, no group.
+#: What the printings differ on is **weight**, which nothing here models,
+#: and whether the unarmed line is its own row. So no precedence rule is
+#: needed and none is applied -- had one been, the root `CLAUDE.md` rule
+#: is that a printed row wins and the place for an override is a named
+#: house-rule flag.
+#:
+#: `proficiency=0` is the printed `n/a`, not a default. `Weapon`'s own
+#: default is `2`, so these must say it.
+#:
+#: **Deliberately NOT in `printed()`**, and that is the load-bearing line
+#: here rather than a tidiness choice: `chargen` iterates `printed()` to
+#: build everything a character can be dealt, and `melee()` answers *"a
+#: different weapon from any melee category"* off it. Folding a chair in
+#: would put one in a dealt hand and in that card's list, which no card
+#: says. `row()` is the door that sees both.
+IMPROVISED: dict[str, Printed] = {
+    "w:improvised-one-handed": Printed(
+        ref="w:improvised-one-handed",
+        slug="improvised-one-handed",
+        category="improvised",
+        hands="one-handed",
+        damage="1d4",
+        proficiency=0,
+        reach=1,
+        group="",
+        properties=frozenset({"one-handed"}),
+        melee=True,
+        ranged=None,
+        thrown=None,
+    ),
+    "w:improvised-two-handed": Printed(
+        ref="w:improvised-two-handed",
+        slug="improvised-two-handed",
+        category="improvised",
+        hands="two-handed",
+        damage="1d8",
+        proficiency=0,
+        reach=1,
+        group="",
+        properties=frozenset({"two-handed"}),
+        melee=True,
+        ranged=None,
+        thrown=None,
+    ),
+    # The improvised *ranged* profile, on the same page as the melee pair
+    # in both printings. Worth saying it is here, because `#1240` quoted
+    # the melee table off PHB p220 and concluded "the two `Any*` rows are
+    # not [in game.db]" -- there are three, and the third is on the same
+    # page it read. A table quoted in an issue is evidence a table exists.
+    "w:improvised-ranged": Printed(
+        ref="w:improvised-ranged",
+        slug="improvised-ranged",
+        category="improvised",
+        hands="one-handed",
+        damage="1d4",
+        proficiency=0,
+        reach=1,
+        group="",
+        properties=frozenset({"one-handed"}),
+        melee=False,
+        ranged=(5, 10),
+        thrown=None,
+    ),
+    # Printed as its own row in the PHB and folded into the one-handed row
+    # by the Rules Compendium. Kept separate, because the engine needs the
+    # distinction the PHB draws: this is the only improvised profile in the
+    # `unarmed` group, and `f1843` prints *"not including unarmed
+    # attacks"*, so a row that excludes it has to be able to name it.
+    #
+    # **Not the same thing as the three `grp='unarmed'` rows in
+    # `game.db`.** `#1240` said the unarmed improvised row "**is** in
+    # `game.db` -- one row"; there are three (`w3635`, `w3678`, `w3724`),
+    # they are `+2`/`+3` proficiency weapons a character **buys**, and
+    # `Weapon.unarmed`'s own docstring already draws that line. None of
+    # them is this `n/a` profile.
+    "w:improvised-unarmed": Printed(
+        ref="w:improvised-unarmed",
+        slug="improvised-unarmed",
+        category="improvised",
+        hands="one-handed",
+        damage="1d4",
+        proficiency=0,
+        reach=1,
+        group="unarmed",
+        properties=frozenset({"one-handed"}),
+        melee=True,
+        ranged=None,
+        thrown=None,
+    ),
+}
+
+
+def row(ref: str) -> Printed | None:
+    """One printed weapon profile by ref, improvised ones included.
+
+    **The door that sees both tables**, where `printed()` deliberately
+    sees only the dealt one. Every reader asking *"what does the page say
+    about this ref"* wants this; the readers that enumerate what a
+    character may be **given** want `printed()` and must keep wanting it.
+
+    `components.weapon_from_printed` is the caller that matters: it is the
+    one mapper from a column set to a `Weapon`, so routing it through here
+    is what lets `c.as_weapon(base="w:improvised-two-handed")` put a chair
+    in a hand without a chair entering any draw.
+    """
+    got = printed().get(ref)
+    return got if got is not None else IMPROVISED.get(ref)
+
+
 @cache
 def printed() -> dict[str, Printed]:
     """Every base weapon the book prints, by ref.

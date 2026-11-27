@@ -80464,6 +80464,114 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
                  " helper",
                  f"{was} -> {now}")
 
+    # -- `f1843`, the third of the three, and the only one whose weapon
+    #    has no row in `game.db` ---------------------------------------------
+    #
+    # **Staged by hand, because nothing can pick a chair up.** The
+    # profiles are a printed table the compendium has no rows for
+    # (`weapons.IMPROVISED`), so `dealt` can never produce one and the
+    # audit board cannot pose this row at all -- which is why `f1843` is
+    # a `KNOWN_SILENT` entry and why this rule is the only thing that
+    # proves it.
+    from combat_engine import weapons as _weapons
+    from combat_engine.engine.components import weapon_from_printed
+
+    out.that(not REGISTRY["f1843"].unfinished,
+             "f1843 carries no marker any more",
+             f"{REGISTRY['f1843'].unfinished}")
+    out.that(sorted(_weapons.IMPROVISED) == [
+                 "w:improvised-one-handed", "w:improvised-ranged",
+                 "w:improvised-two-handed", "w:improvised-unarmed"],
+             "premise: the printed table holds all four improvised"
+             " profiles -- both printings' rows, the unarmed line"
+             " included",
+             f"{sorted(_weapons.IMPROVISED)}")
+    out.that(all(r not in _weapons.printed() for r in _weapons.IMPROVISED),
+             "and NONE of them is in `printed()`, which is what keeps a"
+             " chair out of every dealt hand and out of `melee()`",
+             f"{[r for r in _weapons.IMPROVISED if r in _weapons.printed()]}")
+
+    w3, e3, g3 = dealt("barbarian", seed=2, hold=("f1843",))
+    # The two-handed profile the card means, and the unarmed one it
+    # excludes, so the exclusion is measured rather than assumed.
+    for ref in ("w:improvised-two-handed", "w:improvised-unarmed"):
+        if g3 is not None and not any(w.ref == ref for w in g3.weapons):
+            made = weapon_from_printed(ref)
+            if made is not None:
+                g3.weapons.append(made)
+    chair = next((w for w in (g3.weapons if g3 else [])
+                  if w.ref == "w:improvised-two-handed"), None)
+    out.that(chair is not None and chair.damage == "1d8"
+             and chair.proficiency == 0,
+             "premise: the character holds the printed two-handed"
+             " improvised profile -- 1d8 and the printed `n/a`"
+             " proficiency, which is 0 and not `Weapon`'s default 2",
+             f"{(chair.damage, chair.proficiency) if chair else None}")
+    known3 = w3.get(e3, _Powers)
+    out.that(known3 is not None and "f1843" in (known3.all or ()),
+             "premise: and this one knows its feat too",
+             f"{sorted(k for k in (known3.all if known3 else ()) if k[0] == 'f')[:6]}")
+    if chair is not None:
+        was3 = ("heavy thrown" in chair.properties, chair.thrown)
+        fired3 = dsl.use(w3, e3, "f1843", spend=False)
+        out.that(fired3,
+                 "premise: and that use was accepted too",
+                 f"{fired3}")
+        g3b = w3.get(e3, Gear)
+        held = {w.ref: w for w in (g3b.weapons if g3b else [])}
+        fresh3 = held.get("w:improvised-two-handed")
+        now3 = (("heavy thrown" in fresh3.properties, fresh3.thrown)
+                if fresh3 is not None else (False, None))
+        out.that(now3 == (True, (5, 10)) and was3 != now3,
+                 "f1843 makes the improvised weapon heavy thrown at 5/10 --"
+                 " f1841's band, and the printed one",
+                 f"{was3} -> {now3}")
+        bare = held.get("w:improvised-unarmed")
+        out.that(bare is not None
+                 and "heavy thrown" not in bare.properties
+                 and bare.thrown is None,
+                 "and the UNARMED improvised profile is untouched, which is"
+                 " the card's own parenthesis -- \"not including unarmed"
+                 " attacks\" -- and the arm a band selector would have"
+                 " failed",
+                 f"{(bare.ref, 'heavy thrown' in bare.properties, bare.thrown) if bare else None}")
+
+        # -- the bonus half, which the two siblings' cards do not print ----
+        #
+        # **Read through `resolve._mods`, which is the reader.** A `Mod`
+        # laid by `c.bonus` sits on an effect and not in `Mods.items`, so
+        # reading the component would report 0 for a bonus that works --
+        # and a `total("attack")` with no context cannot pose the gate at
+        # all, because the predicate is the whole point here.
+        from combat_engine.engine import resolve as _resolve
+
+        def _mod(what: str, **over: object) -> int:
+            ctx = {"attacker": e3, "target": e3, "weapon": "", "ranged": False}
+            ctx.update(over)
+            return _resolve._mods(w3, e3, what, ctx)
+
+        chair_ref = "w:improvised-two-handed"
+        real = next((w.ref for w in (g3b.weapons if g3b else [])
+                     if w.ref not in _weapons.IMPROVISED), "")
+        for what in ("attack", "damage"):
+            out.that(_mod(what, weapon=chair_ref, ranged=True) == 2,
+                     f"thrown, the chair carries the printed +2 feat bonus"
+                     f" to {what} rolls",
+                     f"{_mod(what, weapon=chair_ref, ranged=True)}")
+            # **The two negative controls are different clauses of one
+            # predicate**, so one of them cannot stand for both: drop the
+            # `ranged` half and the swing pays; drop the `weapon` half and
+            # every thrown dagger pays.
+            out.that(_mod(what, weapon=chair_ref, ranged=False) == 0,
+                     f"SWUNG, it carries nothing -- \"whenever you use an"
+                     f" improvised melee weapon **this way**\" is the"
+                     f" throw, and this is the {what} half",
+                     f"{_mod(what, weapon=chair_ref, ranged=False)}")
+            out.that(real != "" and _mod(what, weapon=real, ranged=True) == 0,
+                     f"and a REAL thrown weapon carries nothing either, so"
+                     f" the bonus is not a blanket on {what} rolls",
+                     f"{real}: {_mod(what, weapon=real, ranged=True)}")
+
 
 def a_grab_may_reach_two_and_need_no_hand(out: Result) -> None:
     """*"Gain reach 2 for purposes of grab attacks. Also, you do not need a

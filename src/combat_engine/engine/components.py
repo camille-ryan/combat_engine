@@ -4000,7 +4000,10 @@ def weapon_from_printed(ref: str, **over: Any) -> Weapon | None:
     """
     from combat_engine import weapons
 
-    row = weapons.printed().get(ref)
+    # `row`, not `printed()`: the improvised profiles are a printed table
+    # the compendium has no rows for and are deliberately outside the
+    # dealt one, so this is the only mapper that may see them. #1240.
+    row = weapons.row(ref)
     if row is None:
         return None
     return Weapon(

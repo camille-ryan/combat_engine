@@ -722,79 +722,119 @@ def f1841(c: Cast) -> None:
                    until=When.ENCOUNTER)
 
 
+#: The two printed improvised **melee** profiles, which is the whole of
+#: what `f1843` means. `weapons.IMPROVISED` holds four: the ranged one is
+#: not a melee weapon, and the unarmed one is exactly what this card's
+#: parenthesis excludes -- so naming the two refs says the card, where a
+#: band selector would have to carry an exclusion to say the same thing.
+_IMPROVISED_MELEE = ("w:improvised-one-handed", "w:improvised-two-handed")
+
+
+def _thrown_improvised(ctx: dict[str, Any]) -> bool:
+    """Was this one of `f1843`'s two profiles, thrown rather than swung?
+
+    Both keys sit on the attack context and the damage context, so one
+    predicate serves both halves of the card's sentence.
+    """
+    return (ctx.get("weapon") in _IMPROVISED_MELEE
+            and bool(ctx.get("ranged")))
+
+
 @power("f1843", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, todo=("chargen.IMPROVISED",))
+       reach=PERSONAL, target=SELF)
 def f1843(c: Cast) -> None:
     """"Use improvised melee weapons as heavy thrown weapons", plus a +2
     feat bonus to attack and damage when you do.
 
-    **Re-pointed: this one never waited on the gate.** An improvised melee
-    weapon is not a thing `Gear` holds, and this card says "not including
-    unarmed attacks", so `chargen.UNARMED` is explicitly not it -- the
-    compendium's Improvised Weapons entry gives a separate line (Prof. --,
-    1d4, group "None or unarmed"). Both halves wait on the same thing: with
-    no improvised weapon in hand there is nothing to give a range to and
-    nothing for the bonus to narrow on. One weapon declared the way
-    `chargen.STAFF` and `chargen.TOME` are, plus a way to pick one up.
+    `f1841` and `f3641` are the siblings and this is the two calls they
+    make, over the two refs in `_IMPROVISED_MELEE` instead of an off hand
+    or one named weapon -- plus the bonus, which neither of their cards
+    prints and this one does.
 
-    Kept separate from `f1841` deliberately: that row waits on #520, this
-    one does not, and the shared marker hid the difference.
-    **Re-pointed: a range *write* landed and is not what this card needs.**
-    `c.weapon_range` sets `Weapon.thrown` on this character's own copy, and
-    `f1841`'s note was substantially right that it buys nothing here: the
-    clause these three print is "you may make a **ranged attack** with this
-    melee weapon", and what decides that is not the weapon's field.
+    ## Three things this row's own marker had wrong
 
-    Read down, since the old note had one detail wrong. `dsl.can_branch`
-    *does* open a ranged branch off a melee weapon -- `return bool(gear.melee)
-    if self.thrown_by_hand else gear.ranged is not None` -- so the gate is
-    not unconditionally `gear.ranged`. But `thrown_by_hand` is a **header
-    field on the power**, true for everybody holding that card, set by five
-    declared rows. These feats change the *weapon*, not the card, so no row
-    the character holds becomes throwable by writing the field.
+    It read `todo=("chargen.IMPROVISED",)` and the note under it argued
+    three claims. None survived checking, and the order matters because
+    each one hid the next.
 
-    So the gap is the ranged basic attack accepting a thrown melee weapon --
-    `Gear.ranged` is "can be fired", and its own comment is the argument
-    against widening it: *"a dagger cannot be -- letting it answer that
-    question hands a rogue a ranged basic attack it does not have."* That is
-    the site, and it is a `Gear`/basic-attack change rather than a weapon
-    field. #643.
+    **The blocker it inherited is closed.** The note said *"Kept separate
+    from `f1841` deliberately: that row waits on #520, this one does
+    not"*. `#520` -- nothing runs out of a thrown weapon -- is **closed**,
+    and `f1841` and `f3641` are both written and carry no marker. So the
+    distinction the note was drawing had stopped existing, and the
+    measured balance objection behind it (opening the ranged branch cost
+    10 points of winrate at level 10, with the policy throwing a free
+    infinite dagger) went with it. That is the root `CLAUDE.md` rule about
+    checking a cited blocker's state, and this row is the case for it:
+    nothing re-checks a note, and a closed blocker reads exactly like a
+    live one.
 
-    ## That paragraph is settled, and the marker still stands
+    **The symbol named the wrong component.** `chargen.IMPROVISED` asked
+    `chargen` for the profiles. They are a printed table that the
+    compendium has no rows for -- the page prints them against `Any*`, "a
+    rock, a chair" -- so they belong **below** every component beside the
+    other printed tables, which is `combat_engine.weapons.IMPROVISED`.
+    `chargen` would have been one component's copy of a table the kernel
+    also wants, which is the `#852` mistake.
 
-    **The gate it names was opened on `#838`** -- Camille's call, and
-    `5f178a7b` wrote `f1841` and `f3641` against it. So "the ranged basic
-    attack accepting a thrown melee weapon" is no longer owed by anybody,
-    and the three feats that sentence counted are two written and this one.
+    **And the table it pointed at was two printings, not one.** The note
+    quoted the compendium glossary's three rows and called that "the full
+    printed table". The PHB prints **four**, splitting the unarmed line
+    out as its own row, and the two printings disagree on weight and on
+    that split while agreeing on every column a `Weapon` carries.
+    `weapons.IMPROVISED` records both and says so.
 
-    **And the numbers for `chargen.IMPROVISED` are in the compendium**,
-    which the old note guessed at from one line. The full printed table is
-    in the `Glossary` under id 663, two tables and three rows:
+    ## What the body does
 
-        melee, one-handed    Prof --   1d4   no range   <=5 lb   group: none or unarmed
-        melee, two-handed    Prof --   1d8   no range   >=6 lb   group: --
-        ranged, any          Prof --   1d4   5/10       varies   group: --
+    `heavy thrown` and a 5/10 range on each of the two profiles, which is
+    the first sentence; `heavy thrown` rather than `light thrown` is what
+    makes the throw a Strength attack, and `basic.py` is the one reader of
+    that distinction.
 
-    So whoever declares the constant does not have to derive anything --
-    and note it is **three** profiles, not one, which the old "one weapon
-    declared the way `chargen.STAFF` and `chargen.TOME` are" understates.
-    This card wants the melee pair, since it prints *"not including
-    unarmed attacks"*.
+    The bonus is gated on **both** halves of *"whenever you use an
+    improvised melee weapon this way"*: the weapon is one of these two,
+    **and** the attack was ranged. Without the second half the chair pays
+    +2 when it is swung, which the card does not say -- "this way" is the
+    throw. Both keys are on the attack context and the damage context, so
+    one predicate reads correctly on each; `weapon` has been on both since
+    `#1276` and `ranged` longer.
 
-    **Four `Item` rows carry these same profiles and ETL drops all four**
-    on the level-0 clause, which is `#1581`. I first wrote those off as
-    table placeholders that were *"correctly absent"*; they are the
-    printed improvised lines, so they are the opposite -- real rows this
-    row needs.
+    ## What the audit board can and cannot see
 
-    **What is genuinely left is holding one.** `c.as_weapon`'s literal
-    form adds a weapon to the belt, so a *row* can grant one; nothing
-    lets a character pick a chair up, and this card grants a **permission**
-    to throw what you are already holding rather than granting the object.
-    Until something can put an improvised weapon in a hand, the clause has
-    no state to read -- which is why the marker is unchanged rather than
-    narrowed to the declaration alone. #1582.
+    Nothing in this tree puts an improvised weapon in a hand. A row can
+    now grant one -- `c.as_weapon(base="w:improvised-two-handed")` reaches
+    the profiles through `components.weapon_from_printed` -- but no card
+    does, and this card grants a **permission** over what you are already
+    holding rather than the object. So the two selectors find nothing on
+    any board the audit can pose.
+
+    **The row still fires, and the reason is worth writing down because I
+    had it backwards.** This note said the row would report SILENT and
+    needed an `audit.KNOWN_SILENT` entry; measured, it is
+    `1 of 1 rows fire and do something`. `c.bonus(when=)` lays its effect
+    **unconditionally** and the predicate is evaluated later, at
+    resolution, against the attack context -- so the two bonuses are laid
+    whether or not a chair is in hand, and the audit sees them. Only
+    `gains_property` and `weapon_range` are no-ops here.
+
+    That is the faithful shape rather than a lucky one: the card's
+    permission is standing, so a standing conditional bonus is what it
+    says, and the condition is the card's own "this way".
+
+    What the audit therefore does **not** prove is either clause actually
+    paying. `drivers.thrown_rba` is what does, by staging a chair in a
+    hand -- the thing the board cannot do -- and it reads the bonus
+    through `resolve._mods` with the swing and the real-weapon cases as
+    separate controls. #1240, #1582.
     """
+    for arm in _IMPROVISED_MELEE:
+        c.gains_property("heavy thrown", ref=arm, on=c.me)
+        c.weapon_range(thrown=(5, 10), ref=arm, on=c.me,
+                       until=When.ENCOUNTER)
+    c.bonus("attack", 2, kind="feat", on=c.me, when=_thrown_improvised,
+            until=When.ENCOUNTER)
+    c.bonus("damage", 2, kind="feat", on=c.me, when=_thrown_improvised,
+            until=When.ENCOUNTER)
 
 
 # -- the event the bus now carries -----------------------------------------
