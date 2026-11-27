@@ -2893,10 +2893,10 @@ def i2345x1(c: Cast) -> None:
     action=FREE,
     reach=Ranged(10),
     target=ONE_CREATURE,
-    todo=("chargen.power_choice(known=)",),
+    todo=("chargen.power_choice(known=)", "resolve.ctx(implement)"),
 )
 def i2345p1(c: Cast) -> None:
-    """The bound remnant becomes active on a hit, and the binding is the gap.
+    """The bound remnant becomes active on a hit, and the binding is ONE of two gaps.
 
     **Re-pointed, because the old premise is false.** It read "switching
     which of a warlock's vestiges is active is a class mechanic nothing
@@ -2931,9 +2931,37 @@ def i2345p1(c: Cast) -> None:
     `content/CLAUDE.md` records -- one symbol for three needs, twelve rows
     reported ready when a third of it arrived.
 
-    Writable the day that store exists: the trigger is an ordinary `Hit`
-    under `cursed_by_me` with `c.weapon_is(c.ref)`, and the body is
-    `c.bargain` on the chosen power's remnant.
+    **The sentence that stood here was wrong twice, and the second error
+    hid a whole second gap.** It read *"writable the day that store
+    exists: the trigger is an ordinary `Hit` under `cursed_by_me` with
+    `c.weapon_is(c.ref)`, and the body is `c.bargain` on the chosen
+    power's remnant."*
+
+    `c.weapon_is` **does not exist** -- checked against `Cast`, which
+    carries `my_weapon`, `weapon_of`, `weapon_group` and eleven others and
+    no `weapon_is`. The private `cast._weapon_is(weapon, holding)` is a
+    helper inside a gate, not a door a row can open. So the note named its
+    own trigger mechanism after nothing.
+
+    And the trigger it describes cannot be written at all today, which is
+    the second gap. The printed line is *"you hit an enemy affected by
+    your `cf:warlock-f4` with an attack power **using this rod**"*, and
+    the attack context carries **no implement**: its `weapon` key is set
+    only by a weapon attack and is empty for every implement power, said
+    twice in `resolve.py` and guarded by `drivers.swung_weapon`. A rod is
+    an implement, so *"using this rod"* has nothing to read.
+
+    That is `#1609`, and it is the same gap `f2624` is on -- so one engine
+    key unblocks both rows rather than one. The marker carries it as a
+    second symbol, because this row has two needs and one symbol serving
+    both is what makes a row report ready when half of it lands.
+
+    The curse half is fine and needs nothing: `cursed_by_me` already
+    answers *"an enemy affected by your `cf:warlock-f4`"*.
+
+    So the order is: `#1609` makes the trigger writable, the chargen store
+    makes the binding recordable, and the body is then the one
+    `c.bargain` call this note has always correctly described.
     """
 
 
