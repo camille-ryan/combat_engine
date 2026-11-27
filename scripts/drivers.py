@@ -140398,6 +140398,122 @@ def superior_implement_properties_pay_only_through_that_implement(
              f"{declared()['f2624'].todo}")
 
 
+def a_rod_binds_a_vestige_and_only_its_own_blows_wake_it(out: Result) -> None:
+    """`i2345p1`, and the two halves its marker named.
+
+    *"When you acquire a rod of this sort, choose one daily power you know
+    that has a cf:warlock-f1s6 entry"* (`i2345x1`), and *"Trigger: you hit
+    an enemy affected by your cf:warlock-f4 with an attack power using
+    this rod. Effect: the vestige bound to the rod becomes your active
+    vestige."*
+
+    Both halves were real gaps and both are closed:
+
+    * **"using this rod"** needed `#1609`. `AttackResult.weapon` is set
+      only by a weapon attack, so it is empty for every implement power
+      and a rod is an implement. `result.implement` answers it, and it
+      names the magic item where the implement in hand is one.
+    * **the binding** needed a pool that is a *filter over this
+      character's hand*, which no tuple and no argument-less callable can
+      be. `chargen.options_for` takes `held` now.
+
+    The row's note also named `c.weapon_is(c.ref)` as its trigger
+    mechanism, and **no such verb exists** -- `Cast` carries
+    `my_weapon`, `weapon_of`, `weapon_group` and eleven more and no
+    `weapon_is`. That is why the trigger is a predicate here.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import declared
+    from combat_engine.content.features.warlock import _GRANTED_VESTIGES
+    from combat_engine.content.items.implement_b import _through_this_rod
+
+    ROW, BLOCK, ROD = "i2345p1", "i2345x1", "i2345"
+
+    out.that(not declared()[ROW].unfinished,
+             "the row carries no marker, where it was"
+             " `todo=('chargen.power_choice(known=)',"
+             " 'resolve.ctx(implement)')`",
+             f"{declared()[ROW].todo}")
+
+    # ---- the pool is a filter over the hand -----------------------------
+    out.that(chargen.options_for(BLOCK, {"p1", "p2"}) == (),
+             "a character knowing none of the vestige dailies is offered"
+             " nothing -- the rod has nothing to bind, which is the"
+             " printed *'one daily power you know'*",
+             f"{chargen.options_for(BLOCK, {'p1', 'p2'})}")
+    two = set(_GRANTED_VESTIGES[:2]) | {"p1"}
+    out.that(set(chargen.options_for(BLOCK, two)) == set(_GRANTED_VESTIGES[:2]),
+             "and one knowing two is offered exactly those two, with the"
+             " unrelated power filtered out",
+             f"{chargen.options_for(BLOCK, two)}")
+    # **The pool must be a FILTER and not the whole list**, which is the
+    # arm that fails for an entry that ignores its argument.
+    out.that(len(chargen.options_for(BLOCK, two)) < len(_GRANTED_VESTIGES),
+             "it is a filter over the hand rather than the whole printed"
+             " set -- an entry ignoring `held` would offer all eight to a"
+             " character holding two",
+             f"{len(chargen.options_for(BLOCK, two))} of"
+             f" {len(_GRANTED_VESTIGES)}")
+
+    # ---- "using this rod" reads the implement, not the weapon -----------
+    class _Res:
+        def __init__(self, imp: str) -> None:
+            self.implement = imp
+
+    class _Ev:
+        def __init__(self, imp: str) -> None:
+            self.result = _Res(imp)
+
+    out.that(_through_this_rod(None, 0, _Ev(ROD)),
+             "a blow whose implement is this rod satisfies *'using this"
+             " rod'*",
+             f"{_through_this_rod(None, 0, _Ev(ROD))}")
+    out.that(not _through_this_rod(None, 0, _Ev("i3681")),
+             "THE arm: a blow through a DIFFERENT implement does not --"
+             " which is what `AttackResult.weapon` could never say,"
+             " being empty for every implement power",
+             f"{_through_this_rod(None, 0, _Ev('i3681'))}")
+    out.that(not _through_this_rod(None, 0, _Ev("")),
+             "and neither does a weapon swing, which stamps no implement"
+             " at all",
+             f"{_through_this_rod(None, 0, _Ev(''))}")
+
+    # ---- the body bargains what was bound, and refuses with nothing -----
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.dsl import REGISTRY
+
+    world, me, _ev = _board(ROW, 1)
+    build = world.get(me, Build)
+    out.that(build is not None,
+             "premise: the holder has a build to record a pick on",
+             f"{build is not None}")
+    if build is None:
+        return
+
+    # Nothing recorded: the acquisition choice never happened.
+    build.choices = {c for c in build.choices
+                     if not c.startswith(f"option:{BLOCK}:")}
+    bare = Cast(world=world, me=me, ref=ROW)
+    REGISTRY[ROW].body(bare)
+    out.that(not bare.active_vestige(),
+             "with no pick recorded the rod binds nothing and wakes"
+             " nobody's remnant -- the refusal, and a body that skipped"
+             " it would bargain with whatever came first",
+             f"{bare.active_vestige()!r}")
+
+    # And with one recorded, that remnant becomes active.
+    want = _GRANTED_VESTIGES[0]
+    build.choices = build.choices | {f"option:{BLOCK}:{want}"}
+    paid = Cast(world=world, me=me, ref=ROW)
+    REGISTRY[ROW].body(paid)
+    out.that(paid.active_vestige() == want,
+             "and with one recorded THAT remnant is the active one -- the"
+             " granting row's ref is the remnant's name, which is"
+             " `features/warlock.py`'s own convention",
+             f"{paid.active_vestige()!r} vs {want!r}")
+
+
 def an_implement_power_records_the_implement_it_used(out: Result) -> None:
     """The key `weapon` deliberately cannot carry, on both roll contexts.
 
@@ -140451,10 +140567,24 @@ def an_implement_power_records_the_implement_it_used(out: Result) -> None:
              " `row.keywords` -- a character can gain the keyword",
              f"{Keyword.IMPLEMENT in keywords_of(world, me, row)}")
 
-    out.that(resolve._implement_for(world, me, ROW) == held.ref,
+    # **The magic item if there is one, else the implement's own ref.**
+    # This arm asserted `held.ref` and went red when the key started
+    # naming the item: two printed questions want different halves of the
+    # same thing. `f2624`'s properties are keyed on the implement, and a
+    # superior implement is mundane so `.item` is empty on all 35; while
+    # `i2345p1` asks about *"an attack power using this rod"*, which is
+    # the enchanted item wrapped round a base rod.
+    want = held.item or held.ref
+    out.that(resolve._implement_for(world, me, ROW) == want,
              "THE arm: an implement power stamps the implement in hand,"
-             " which is what `weapon` is empty for",
-             f"{resolve._implement_for(world, me, ROW)!r} vs {held.ref!r}")
+             " which is what `weapon` is empty for -- the magic item where"
+             " there is one, else the implement's own ref",
+             f"{resolve._implement_for(world, me, ROW)!r} vs {want!r}"
+             f" (ref {held.ref!r}, item {held.item!r})")
+    out.that(bool(held.item) == (want == held.item),
+             "and which half it named is decided by whether the implement"
+             " IS a magic item, not by the row asking",
+             f"item={held.item!r} -> {want!r}")
 
     # ---- and the two negatives, which are what keep it honest ----------
     known = world.need(me, Powers).all
@@ -145456,6 +145586,11 @@ DRIVERS = {
         superior_implement_properties_pay_only_through_that_implement,
         "ten of f2624's thirteen printed properties pay, and only through"
         " the implement actually used (#1609, #1561)",
+    ),
+    "bound_vestige": (
+        a_rod_binds_a_vestige_and_only_its_own_blows_wake_it,
+        "i2345p1 binds a vestige from the hand and only a blow through"
+        " this rod wakes it (#1609, #1112)",
     ),
     "implement_recorded": (
         an_implement_power_records_the_implement_it_used,

@@ -608,7 +608,21 @@ def _implement_for(world, attacker: int, power: str) -> str:  # noqa: ANN001
         return ""
     gear = world.get(attacker, Gear)
     held = gear.implement if gear is not None else None
-    return getattr(held, "ref", "") or ""
+    if held is None:
+        return ""
+    # **The magic item if there is one, else the implement's own ref.**
+    # Two printed questions want different halves of the same thing:
+    # `f2624`'s properties are keyed on the *implement* -- a superior
+    # implement is mundane, so `.item` is empty on all 35 and this is its
+    # own ref -- while `i2345p1` asks about *"an attack power using this
+    # rod"*, which is the enchanted item wrapped round a base rod. A
+    # `Weapon` carries both: `.ref` is what it is, `.item` is which magic
+    # item it is.
+    #
+    # Measured before being relied on: every one of the 35 superior
+    # implements has an empty `.item`, so naming the item first cannot
+    # cost `f2624` its key.
+    return str(getattr(held, "item", "") or getattr(held, "ref", "") or "")
 
 
 def attack(

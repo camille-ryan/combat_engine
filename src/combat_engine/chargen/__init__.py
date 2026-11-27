@@ -5168,7 +5168,31 @@ def _dailies_of(cls: str, keyword: str, ceiling: int) -> tuple[str, ...]:
 #: than this table's: wizard dailies land at levels 1, 5 and 9, so a
 #: level-3 ceiling admits only the level-1 ones and the import holds a
 #: single cold daily among them.
-BUILD_OPTIONS: dict[str, tuple[str, ...] | Callable[[], tuple[str, ...]]] = {
+def _bound_vestige_pool(held: frozenset[str]) -> tuple[str, ...]:
+    """The daily powers in this hand that grant a vestige. `i2345x1`.
+
+    Imported at call time, for the reason `options_for`'s note gives:
+    `chargen` cannot read `content` at module level without reopening the
+    import cycle.
+
+    Sorted, so the same hand offers the same order twice -- an unordered
+    pool would make the recorded pick depend on set iteration, which a
+    replay fixture notices and nothing else does.
+    """
+    from combat_engine.content.features.warlock import _GRANTED_VESTIGES
+
+    return tuple(sorted(set(held) & set(_GRANTED_VESTIGES)))
+
+
+BUILD_OPTIONS: dict[
+    str,
+    tuple[str, ...]
+    | Callable[[], tuple[str, ...]]
+    # **And a one-argument form**, handed this character's hand --
+    # `options_for`'s `held`. A pool that is a filter over the hand
+    # cannot be a tuple or an argument-less function.
+    | Callable[[frozenset[str]], tuple[str, ...]],
+] = {
     # **An item's choice made when it is acquired, not per use.**
     # `i2775x1` prints "when this item is <bequeathed>, choose angel,
     # demon, devil, dragon, or giant", and the chosen kind is then what
@@ -5896,6 +5920,18 @@ BUILD_OPTIONS: dict[str, tuple[str, ...] | Callable[[], tuple[str, ...]]] = {
     # *class feature parent's* arms. `f2624` is a feat with no arms, so
     # `ARMS_IN_THE_HAND` has no business here.
     "f2624": lambda: tuple(sorted(SUPERIOR)),
+    # **A pool that is a filter over THIS character's hand**, which is
+    # why `options_for` grew a `held` parameter. `i2345x1` prints *"when
+    # you acquire a rod of this sort, choose one daily power you know
+    # that has a cf:warlock-f1s6 entry"* -- so the options are the
+    # powers the character holds, and no tuple can hold them.
+    #
+    # The vestige-granting dailies are `content`'s knowledge, not this
+    # file's: the pact page says the set is open -- *"other pact boons
+    # are described in the daily attack powers that give you access to
+    # new vestiges"* -- so the list lives beside those rows and is
+    # imported at call time, which is what a callable entry is for.
+    "i2345x1": _bound_vestige_pool,
     "f2694": ("p7448", "p11207", "p13123", "p16131", "p16132"),
     # **An ITEM power, and the second entry here that names rows rather
     # than values.** `i1392p1` says *"you can use the racial encounter
@@ -6632,6 +6668,9 @@ def _build_options(taken: list[str], rng: Random | None = None,
         for ref in taken if ref in BUILD_OPTIONS
         for took in deal_build_options(
             rng, ref, leg,
+            # The hand, for a pool that is a filter over it rather than a
+            # fixed list -- see `options_for`'s `held`.
+            held=held,
             # Every *held* row that grants one more pick of this fork.
             # Counted from the hand rather than from the level, because
             # a row the character does not have grants nothing -- and a
@@ -6642,7 +6681,7 @@ def _build_options(taken: list[str], rng: Random | None = None,
     }
 
 
-def options_for(ref: str) -> tuple[str, ...]:
+def options_for(ref: str, held: Iterable[str] = ()) -> tuple[str, ...]:
     """The printed options a row offers, with a pool entry resolved.
 
     `BUILD_OPTIONS[ref]` is usually a tuple and is sometimes a function
@@ -6658,9 +6697,27 @@ def options_for(ref: str) -> tuple[str, ...]:
 
     `()` for a ref with no entry, which is what a membership test
     already means.
+
+    **`held` is for a pool that depends on THIS character's hand**, which
+    a bare callable cannot express. `i2345x1` prints *"choose one daily
+    power you know that has a cf:warlock-f1s6 entry"* -- the options are
+    the powers this character holds, so no tuple and no argument-less
+    function can answer it. A callable that takes one parameter gets the
+    hand; the existing zero-argument ones are called as before and are
+    untouched.
+
+    Arity rather than a second dict, because the two kinds of pool are
+    the same *question* asked with more or less context -- and a second
+    dict is the thing this file has twice watched go stale against the
+    first.
     """
     entry = BUILD_OPTIONS.get(ref, ())
-    return tuple(entry() if callable(entry) else entry)
+    if not callable(entry):
+        return tuple(entry)
+    import inspect
+
+    wants = len(inspect.signature(entry).parameters)
+    return tuple(entry(frozenset(held)) if wants else entry())
 
 
 def deal_build_option(rng: Random | None, ref: str) -> str:
@@ -6716,7 +6773,8 @@ def option_value(key: str) -> str:
 
 
 def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
-                       extra: int = 0) -> tuple[str, ...]:
+                       extra: int = 0,
+                       held: Iterable[str] = ()) -> tuple[str, ...]:
     """Every option this character took for `ref`, which is usually one.
 
     `OPTION_PICKS` says how many the card deals; absent means one, so the
@@ -6763,7 +6821,7 @@ def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
     # name a set no literal can hold -- *"this tome contains two wizard
     # daily cold powers ... of a level equal to or lower than that of
     # the tome"*. Every existing entry is a tuple and is untouched.
-    options = list(options_for(ref))
+    options = list(options_for(ref, held))
     if leg and all(o in OPTION_PACT for o in options):
         options = [o for o in options if leg in legs_of_arm(o)]
         if not options:

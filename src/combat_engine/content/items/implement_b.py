@@ -169,6 +169,7 @@ from combat_engine.engine import (
     by_me,
     by_melee,
     by_ranged,
+    cursed_by_me,
     either,
     get,
     hits_me,
@@ -2885,6 +2886,30 @@ def i2345x1(c: Cast) -> None:
     unwritten."""
 
 
+#: The rod this block sits on, which is what *"using this rod"* means.
+#: The item ref rather than the block's, because `AttackResult.implement`
+#: names the magic item when the implement in hand is one -- see
+#: `resolve._implement_for`.
+_ROD = "i2345"
+
+
+def _through_this_rod(world, me: int, ev) -> bool:  # noqa: ANN001
+    """Was the blow made through this rod, rather than something else held?
+
+    The half that could not be asked before `#1609`. `AttackResult.weapon`
+    is set only by a weapon attack, so it is empty for every implement
+    power -- and a rod is an implement. `result.implement` is the key that
+    answers it, and it names the magic item where the implement in hand is
+    one, which is exactly this case.
+
+    Read off the **result** and not the context: `Swung` declares both on
+    every attack event, and the result is what stays true for the whole
+    blow.
+    """
+    got = getattr(getattr(ev, "result", None), "implement", "")
+    return str(got or "") == _ROD
+
+
 @power(
     "i2345p1",
     level=4,
@@ -2893,7 +2918,10 @@ def i2345x1(c: Cast) -> None:
     action=FREE,
     reach=Ranged(10),
     target=ONE_CREATURE,
-    todo=("chargen.power_choice(known=)", "resolve.ctx(implement)"),
+    trigger="you hit an enemy affected by your cf:warlock-f4 with an "
+            "attack power using this rod",
+    on=Trigger(Hit, both(by_me, cursed_by_me, _through_this_rod),
+               "you hit a cursed enemy with an attack power using this rod"),
 )
 def i2345p1(c: Cast) -> None:
     """The bound remnant becomes active on a hit, and the binding is ONE of two gaps.
@@ -2959,10 +2987,30 @@ def i2345p1(c: Cast) -> None:
     The curse half is fine and needs nothing: `cursed_by_me` already
     answers *"an enemy affected by your `cf:warlock-f4`"*.
 
-    So the order is: `#1609` makes the trigger writable, the chargen store
-    makes the binding recordable, and the body is then the one
-    `c.bargain` call this note has always correctly described.
+    **Both halves landed and the row is written.** `#1609` put
+    `AttackResult.implement` there, so *"using this rod"* is
+    `_through_this_rod` above -- and it names the magic item rather than
+    the base rod, because `resolve._implement_for` reports the item where
+    the implement in hand is one. `chargen.options_for` grew a `held`
+    parameter, so a pool can be a **filter over this character's hand**:
+    `BUILD_OPTIONS["i2345x1"]` offers the vestige-granting dailies the
+    character actually knows, which is the printed *"choose one daily
+    power you know that has a cf:warlock-f1s6 entry"*.
+
+    So the body is the one `c.bargain` call this note always correctly
+    described, and the only thing it adds is the refusal: an acquisition
+    choice that was never recorded leaves nothing bound, and a rod with
+    nothing bound makes nobody's remnant active.
+
+    **The ref of the granting row IS the remnant's name**, which is
+    `features/warlock.py`'s own convention and why no second vocabulary
+    is needed -- *"the ref of the granting row is the remnant's name
+    here"*. So the recorded pick is handed straight to `c.bargain`.
     """
+    bound = c.chosen_option("i2345x1")
+    if not bound:
+        return
+    c.bargain(bound)
 
 
 @power(
