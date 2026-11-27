@@ -148,7 +148,43 @@ _HUNKER = "you take the total defence action"
 #: today. So `pool=` names the gap only for the row whose **pool** is the
 #: thing missing; the three multiclass rows below are blocked a layer under
 #: that and carry `MULTICLASS` instead.
-SWAP = ("chargen.power_swap(pool=)",)
+#: **Three symbols, because `f2580` has three needs and the old single
+#: `chargen.power_swap(pool=)` named one of them.** Its own note already
+#: enumerated all three; the marker did not, so `blocked.py` priced the row
+#: at a parameter and `todo.py` would have reported it ready the day a
+#: selector landed with two thirds of the work untouched.
+#:
+#: * `chargen.power_swap(select=)` -- the pool is a **per-character**
+#:   filter, not a fourth `pool` string: the printed gate is *"a skill
+#:   power for which you meet the prerequisites"*, which `chargen.meets`
+#:   answers per character against the trained set. A pool *name* cannot
+#:   express that, which is the note's own conclusion.
+#: * `chargen.Swap.asymmetric` -- `power_swap` filters both halves through
+#:   one `trade.utility`, the identical expression on the outgoing pool and
+#:   the incoming offer. This card takes an **attack** power out and brings
+#:   a **utility** in, and all 134 skill powers have `attack is None`, so
+#:   no single value is right for both ends.
+#: * `Powers.granted_by` -- *"your bonus at-will attack power"* is one
+#:   specific card, not the lowest qualifying one, and `Powers.known` keeps
+#:   no record of **which row granted** each power. Its own symbol so
+#:   `blocked.py --group` prices it, which reports it at **1 row**.
+#:
+#:   **Not shared with `f1120`, and the note above says it is.** That claim
+#:   was taken from this row's docstring -- *"the same fact
+#:   `feats/bard_b.f1120` waits on"* -- and checked against `blocked.py
+#:   --group`, which answers one row. `f1120`'s marker is
+#:   `chargen.paragon_multiclass`, and its own note records that
+#:   feat-granted provenance already **exists**: a multiclassed fighter
+#:   holding `f2698` carries `option:f2698:p13780` on `Build.choices`. So
+#:   the provenance question was answered on the routes that have an
+#:   option record, and what this row needs is the half with none -- a
+#:   bonus at-will arriving through the class's own loadout, which writes
+#:   no `option:` key.
+SWAP = (
+    "chargen.power_swap(select=)",
+    "chargen.Swap.asymmetric",
+    "Powers.granted_by",
+)
 #: Which class a character multiclassed into, which nothing records.
 #: `Character` has no field for it, so `power_swap`'s pool draw -- which
 #: resolves `"class"` as `getattr(row, "cls", "") == cls`, *this* character's
@@ -907,10 +943,17 @@ def f2732(c: Cast) -> None:
 def f2580(c: Cast) -> None:
     """Swaps the bonus at-will for a skill power.
 
-    **This one keeps `chargen.power_swap(pool=)`, and it is the only one of
-    the four that should.** The gap really is the pool: it is not a class
-    the character is not, it is the skill-power list, and `Swap.pool` is a
-    single string with no value for it.
+    **The marker carried `chargen.power_swap(pool=)` alone and this note
+    already listed three needs, which is the mismatch worth fixing.** The
+    sentence that stood here said *"this one keeps
+    `chargen.power_swap(pool=)`, and it is the only one of the four that
+    should"* -- true about which of the four rows owns a *pool* problem,
+    and wrong as a statement of what this row waits on. `SWAP` carries all
+    three symbols now; see its note.
+
+    The pool half is still real and is the first of the three: it is not a
+    class the character is not, it is the skill-power list, and
+    `Swap.pool` is a single string with no value for it.
 
     **Half of the old reason has gone, which is why the docstring is
     longer rather than shorter.** The pool used to be real and empty -- 134
