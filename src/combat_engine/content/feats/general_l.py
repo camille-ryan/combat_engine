@@ -3802,7 +3802,7 @@ def f2865(c: Cast) -> None:
 
 @power("f2624", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       todo=("equipment.superior_properties()",))
+       todo=("resolve.ctx(implement)",))
 def f2624(c: Cast) -> None:
     """A superior implement, and **which one is the character's choice** -- that is
     the whole of what is missing.
@@ -3893,6 +3893,41 @@ def f2624(c: Cast) -> None:
     don't gain the benefits of its properties."* So the properties are this
     feat's payout rather than the implements' own, which is why the marker
     is here and not only on `#1607`.
+
+    **The symbol is `resolve.ctx(implement)` and not
+    `equipment.superior_properties()`, which was one layer too shallow.**
+    Ten of the thirteen properties are modifier keys the engine already
+    consults -- `attack`, `damage`, `reach`, `range`, `forced` -- so they
+    look like `c.bonus` one-liners with a `when=` gate. They are not,
+    because the gate cannot be written.
+
+    The printed scope is *"properties apply only to attacks made with the
+    implement"*, and the attack context carries **no implement**. Its
+    `weapon` key is empty for an implement power **by design**, said twice
+    in `resolve.py` and guarded by a control:
+
+    > *"Set only by a weapon attack ... an implement power whose caster
+    > happens to hold a sword stamps nothing here, so a rider inside that
+    > attack inherits `""` rather than claiming the sword in the other
+    > hand."*
+
+    and `drivers.swung_weapon` asserts that negative from the other side.
+    So a modifier gated on which implement was used can never fire for the
+    only attacks these properties apply to.
+
+    **Gating on "is an implement power" instead would be wrong, not
+    approximate.** A character may carry two implements, and the ki focus
+    table forbids the collapse outright -- *"you cannot channel properties
+    from more than one superior ki focus during the same attack"*. So the
+    loose gate would pay a superior implement's properties through a
+    different implement, which is the kind of both-halves-legal
+    over-generosity nothing reports.
+
+    What is needed is for an implement power to record the implement it
+    was cast through, the way a weapon attack records its weapon. Then all
+    ten become ordinary gated modifiers, `empowered_crit` joins
+    `_high_crit_dice` at the crit site, and `shielding`, `mobile` and
+    `blinking` are on-hit watches.
 
     **And the ki focuses are a second mechanism, not more of the same.**
     `Psionic Power` p151 prints *"You cannot use multiple properties at
