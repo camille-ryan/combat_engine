@@ -1166,6 +1166,7 @@
     "race": "r43",
     "race2": "",
     "skills": [
+     "athletics",
      "diplomacy",
      "heal",
      "insight",
@@ -1350,6 +1351,7 @@
     "race2": "",
     "skills": [
      "arcana",
+     "diplomacy",
      "heal",
      "insight",
      "religion"
