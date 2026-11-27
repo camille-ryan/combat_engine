@@ -140113,6 +140113,102 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
              f"{quiet.grid.line_of_effect((4, 4), (8, 4))}")
 
 
+def an_implement_power_records_the_implement_it_used(out: Result) -> None:
+    """The key `weapon` deliberately cannot carry, on both roll contexts.
+
+    `AttackResult.weapon` is *"set only by a weapon attack"* -- said twice
+    in `resolve.py` and guarded by `drivers.swung_weapon` -- so it is
+    empty for every implement power. That is right, and it left two
+    printed sentences with nothing to read: *"properties apply only to
+    attacks made with the implement"* (`f2624`, thirteen properties) and
+    *"an attack power using this rod"* (`i2345p1`'s trigger). `#1609`.
+
+    `resolve._implement_for` is the answer and it needs **both** halves of
+    its test, which is what the arms below are about:
+
+    * the power carries the implement keyword -- otherwise a creature
+      holding a staff and swinging a sword would stamp the staff;
+    * and something in hand can serve as one.
+
+    **On the damage context as well as the attack one**, for the reason
+    the `weapon` key's own note there gives: a card naming what an attack
+    was made with names it on both halves, and six of the thirteen
+    properties are damage riders. A key on one side only is the gap `hand`
+    and `weapon` each had before `#1276`.
+    """
+    from combat_engine.engine import resolve
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.dsl import get, keywords_of
+    from combat_engine.engine.types import Keyword
+
+    # An implement attack power, boarded so its caster really holds one.
+    ROW = "p10188"
+    world, me, _ev = _board(ROW, 1)
+    gear = world.get(me, Gear)
+    held = gear.implement if gear is not None else None
+    out.that(held is not None,
+             "premise: the dealt caster holds something that serves as an"
+             " implement, or nothing below is about the key",
+             f"{getattr(held, 'ref', None)}")
+    if held is None:
+        return
+    out.that(held.group == "implement",
+             "and it is a born implement rather than a weapon standing in"
+             " -- `Gear.implement` prefers one, which is the cleric with a"
+             " mace and a holy symbol",
+             f"{held.group}")
+
+    row = get(ROW)
+    out.that(row is not None
+             and Keyword.IMPLEMENT in keywords_of(world, me, row),
+             "premise: and the row really is an implement power, read"
+             " through `keywords_of(world, actor, row)` rather than"
+             " `row.keywords` -- a character can gain the keyword",
+             f"{Keyword.IMPLEMENT in keywords_of(world, me, row)}")
+
+    out.that(resolve._implement_for(world, me, ROW) == held.ref,
+             "THE arm: an implement power stamps the implement in hand,"
+             " which is what `weapon` is empty for",
+             f"{resolve._implement_for(world, me, ROW)!r} vs {held.ref!r}")
+
+    # ---- and the two negatives, which are what keep it honest ----------
+    known = world.need(me, Powers).all
+    weapon_rows = [
+        r for r in known
+        if (p := get(r)) is not None and p.attack is not None
+        and Keyword.IMPLEMENT not in keywords_of(world, me, p)
+    ]
+    out.that(bool(weapon_rows),
+             "premise: the caster also knows a non-implement attack power,"
+             " or the negative arm below is vacuous",
+             f"{len(weapon_rows)}")
+    if weapon_rows:
+        out.that(not resolve._implement_for(world, me, weapon_rows[0]),
+                 "a power WITHOUT the implement keyword stamps nothing,"
+                 " even with an implement in hand -- the half that stops a"
+                 " staff being claimed by a sword swing",
+                 f"{resolve._implement_for(world, me, weapon_rows[0])!r}")
+
+    out.that(not resolve._implement_for(world, me, "pZZZZ"),
+             "and a ref with no row answers empty rather than raising --"
+             " a gate reading it is then false rather than wrong, which is"
+             " what the `weapon` key's own note asks for",
+             f"{resolve._implement_for(world, me, 'pZZZZ')!r}")
+
+    # ---- the key reaches BOTH contexts ---------------------------------
+    # Read out of the source rather than by staging a roll: the two dicts
+    # are built in different functions and the bug this guards is one of
+    # them being short, which a single roll cannot show.
+    import inspect
+
+    src = inspect.getsource(resolve)
+    out.that(src.count('"implement": _implement_for(') == 2,
+             "the key is built into BOTH the attack and the damage"
+             " context -- one side only is the gap `hand` and `weapon`"
+             " each had before #1276",
+             f"{src.count('\"implement\": _implement_for(')} site(s)")
+
+
 def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
     """`f2624` picks one superior implement and the character carries it.
 
@@ -145066,6 +145162,11 @@ DRIVERS = {
         a_floating_object_is_placed_and_swapped_with_but_never_occupies,
         "i3221p1 places an object that does not occupy its square and"
         " i3221p2 teleports into it, Camille's ruling on #1597",
+    ),
+    "implement_recorded": (
+        an_implement_power_records_the_implement_it_used,
+        "an implement power stamps the implement it used, on both roll"
+        " contexts, where the weapon key is empty by design (#1609)",
     ),
     "superior_implement": (
         a_superior_implement_is_transcribed_and_armed,

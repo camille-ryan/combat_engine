@@ -574,6 +574,43 @@ def replay(
     p.body(cast)
     return True
 
+def _implement_for(world, attacker: int, power: str) -> str:  # noqa: ANN001
+    """The implement this attack was cast **through**, or `""`.
+
+    The counterpart of the `weapon` key beside it, and the thing that key
+    deliberately cannot answer. `AttackResult.weapon` is *"set only by a
+    weapon attack"*, so it is empty for every implement power -- which is
+    right, and left *"an attack power using this rod"* with nothing to
+    read. `#1609`.
+
+    **Keyed on the power carrying the implement keyword, then the
+    implement in hand.** Both halves are needed and neither alone is the
+    answer: a creature may hold an implement and swing a sword, and a
+    creature may use an implement power while holding nothing that can
+    serve as one. `Gear.implement` is the second half and already
+    prefers a born implement over a weapon serving as one -- a cleric
+    with a mace and a holy symbol channels through the symbol.
+
+    `keywords_of(world, attacker, row)` and not `row.keywords`, because a
+    character can gain the keyword: the same reader, with the same three
+    arguments, that `_ranged_in_melee` below asks for `Keyword.WEAPON`.
+
+    Empty rather than raising for a power with no row, which is the honest
+    direction here: a gate reading this is then false rather than wrong,
+    exactly as the `weapon` key's own note says of a missing weapon.
+    """
+    from .components import Gear
+    from .dsl import get, keywords_of
+    from .types import Keyword
+
+    row = get(power)
+    if row is None or Keyword.IMPLEMENT not in keywords_of(world, attacker, row):
+        return ""
+    gear = world.get(attacker, Gear)
+    held = gear.implement if gear is not None else None
+    return getattr(held, "ref", "") or ""
+
+
 def attack(
     world: World,
     attacker: int,
@@ -809,6 +846,12 @@ def attack(
             # which is every implement power, so a gate reading them is
             # false there rather than wrong.
             "weapon": weapon,
+            # **The implement half, which `weapon` cannot carry.** That key
+            # is set only by a weapon attack and is empty for every
+            # implement power -- correct, and it left *"attacks made with
+            # the implement"* and *"an attack power using this rod"* with
+            # nothing to read. See `_implement_for`. #1609.
+            "implement": _implement_for(world, attacker, power),
             "group": _group_of(world, attacker, weapon),
             # **The arena-weapon substitution**, empty for everybody who
             # has not selected a pair. `Mod.applies` re-asks a *failed*
@@ -1822,6 +1865,13 @@ def deal_damage(
         # rolls **or damage rolls** with one of your arena weapons"*, so
         # half of that clause lived here.
         "weapon": weapon,
+        # **The implement, as on the attack context above**, and here for
+        # the reason the `weapon` key's own note beside it gives: a card
+        # naming what the attack was made with names it on *both* halves,
+        # and a key present on one side only leaves the damage clause of
+        # the same sentence with nothing to read. Six of the thirteen
+        # superior-implement properties are damage riders. #1609.
+        "implement": _implement_for(world, source, detail),
         "group": _group_of(world, source, weapon),
         # The arena substitution, as on the attack context above.
         "arena_alt": _arena_alts(world, source, weapon),
