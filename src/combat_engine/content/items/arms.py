@@ -1236,13 +1236,62 @@ def _hit_with_both_hands(world: World, eid: int) -> bool:
     most recent `PowerUsed` -- the blows above it in the log are that
     power's. Not `PowerResolved.rolls`: an `AttackResult` carries the
     weapon and no hand.
+
+    **Bounded by the power the HITS belong to, not by any `PowerUsed`.**
+    The walk used to stop at this creature's most recent `PowerUsed` of
+    any kind, and a free action taken between the two weapon hits is one
+    of those: a row that reacts to its own hit emits `PowerUsed`, so the
+    walk broke before it had seen the first hand and the gate read False
+    with both hands landed.
+
+    Found by draw churn rather than by reading -- finishing `f2624`
+    re-rolled every character and this one came out holding a
+    hit-triggered row, which put `ActionSpent, PowerUsed, PowerResolved`
+    between the two blows. It is a real misread and not a board
+    artefact: the printed line is *"you hit with both your main weapon
+    and your off-hand weapon using one power"*, and nothing in it says a
+    reaction in between spends the clause.
+
+    So the bound is the hits' own `power`: blows are collected while they
+    name the same one, and the walk stops at the `PowerUsed` for **that**
+    power. A reaction's `PowerUsed` names a different power and is
+    stepped over.
     """
+    from combat_engine.engine.dsl import get as _get
+    from combat_engine.engine.types import ActionType as _ActionType
+
     hands: set[str] = set()
+    counting = ""
     for ev in reversed(world.bus.log):
-        if ev.kind == "PowerUsed" and getattr(ev, "actor", None) == eid:
-            break
         if ev.kind == "Hit" and getattr(ev, "attacker", None) == eid:
-            hands.add(getattr(ev, "hand", "main") or "main")
+            power = str(getattr(ev, "power", "") or "")
+            if not counting:
+                counting = power
+            if power == counting:
+                hands.add(getattr(ev, "hand", "main") or "main")
+            continue
+        # **A trait or a free action is not a new power use**, which is
+        # the distinction the bound turns on. Measured: the row that
+        # breaks this is `f3528`, an `action=NONE` trait that fires on
+        # its holder's own hit and emits `PowerUsed` after **each** blow
+        # -- so a reaction lands above the last hit, exactly where a
+        # fresh use does, and the two cannot be told apart by position.
+        #
+        # Two earlier bounds each got half of it. Breaking on the hits'
+        # own `power` stepped over the reaction *and* over a fresh use,
+        # so stale hands counted forever. Breaking when no hand had been
+        # collected yet closed the window on the reaction, because it
+        # fires after the final blow and not between the two.
+        #
+        # The action cost is the honest test: *"using one power"* means
+        # the blows of one deliberate action, and a trait going off in
+        # between is not another one.
+        if ev.kind == "PowerUsed" and getattr(ev, "actor", None) == eid:
+            row = _get(str(getattr(ev, "power", "") or ""))
+            if row is not None and row.action in (
+                    _ActionType.NONE, _ActionType.FREE):
+                continue
+            break
     return len(hands) > 1
 
 

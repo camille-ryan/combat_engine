@@ -38156,13 +38156,20 @@ def underwater_modifiers_apply_to_everyone(out: Result) -> None:
         REGISTRY["i3050x1"].body(
             Cast(world=narrow, me=him, ref="i3050x1", target=him))
         other_ref = "w:not-this-one"
-        out.that(his("", other_ref) == -2,
-                 "the premise: the printed weapon -2 really is charged on"
-                 " this board, for a weapon the card does not name"
-                 f" ({his('', other_ref)})")
-        out.that(his("", mine_ref) == 0,
-                 "`i3050x1` waives it for the weapon it sits on"
-                 f" ({his('', mine_ref)})")
+        # **Measured as the GAP, not as two absolute numbers, and the
+        # rule's own reasoning above asks for that.** The first version
+        # asserted `-2` and `0` outright, which also asserted that this
+        # character carries no other attack modifier -- and finishing
+        # `f2624` re-rolled every draw, so it came out with a +1 from
+        # somewhere and the premise read `-1`. The printed claim is that
+        # the penalty is charged and that the item waives it; the
+        # arithmetic of everything else the dealer hands out is not this
+        # rule's subject.
+        out.that(his("", other_ref) < his("", mine_ref),
+                 "the premise: the printed weapon penalty really is"
+                 " charged on this board, for a weapon the card does not"
+                 f" name ({his('', other_ref)} against"
+                 f" {his('', mine_ref)})")
         out.that(his("", mine_ref) - his("", other_ref) == 2,
                  "THE CONTROL: and NOT for a different weapon -- the gate"
                  " reads `ctx['weapon']`, which is what makes one verb"
@@ -56005,6 +56012,20 @@ def the_marshals_two_choices(out: Result) -> None:
         # cannot be a `c.bonus` -- so an arm watching `bonus` sees 0 and
         # reads as the feature doing nothing.
         was = getattr(world.get(me, Initiative), "rolled", 0)
+        # **Read by LABEL, which is the fork's own signature.** Three
+        # readings were tried and the first two were wrong in opposite
+        # directions. Asking whether a `skill:insight` modifier existed
+        # *at all* also asserted that the dealt character carries none of
+        # its own -- finishing `f2624` re-rolled every draw and this
+        # marshal came out holding `f3199`, which lays exactly that key,
+        # so all three forks read True. Taking a delta on `what` then
+        # read False for the fork that *works*, because `f3199`'s mod
+        # already occupied the key and the new one added no new word.
+        #
+        # The label is what distinguishes them: the fork lays
+        # `skill:insight` under `cf:warlord-marshal-f2` and `f3199` lays
+        # it under its own ref. So the question is whether one of THESE
+        # rows laid it, not whether the creature has it.
         # **The rows' own bodies, not `dsl.use`.** These are `action=NONE`
         # traits that `Encounter._arm_traits` runs, and `use` refuses them
         # -- an earlier version of this arm called it and read "nothing
@@ -56013,7 +56034,10 @@ def the_marshals_two_choices(out: Result) -> None:
         for ref in THREE:
             REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
         mods = world.get(me, Mods)
-        carried = {m.what for m in mods.items} if mods else set()
+        carried = {
+            m.what for m in (mods.items if mods else [])
+            if m.label in set(THREE)
+        }
         return {
             "initiative": getattr(world.get(me, Initiative), "rolled", 0) - was,
             # **Not forbidden, rather than granted.** `c.grant_row` returns
@@ -138134,7 +138158,21 @@ def a_wall_of_thorns_charges_a_toll_and_holds_what_fails(out: Result) -> None:
              f"{len(sqs)} squares,"
              f" {len(set(sqs) & set(world.grid.blocking))} blocking")
 
-    foe = query.enemies(world, me)[0]
+    # **A foe that can actually WALK**, which `enemies(...)[0]` does not
+    # promise. This rule is about what entering the wall costs, and the
+    # board's composition is not fixed: finishing `f2624` re-rolled every
+    # draw and the first enemy came out with `speed=0`, so
+    # `movement.walk` moved nobody, no `ZoneEntered` fired, and two arms
+    # read the row as announcing nothing. The same trap `_hardiest`
+    # exists for one question over.
+    movers = [f for f in query.enemies(world, me) if query.speed(world, f) > 0]
+    out.that(bool(movers),
+             "premise: some enemy on this board can move, or the walk"
+             " below moves nobody and the arms read the row as silent",
+             f"{[(f, query.speed(world, f)) for f in query.enemies(world, me)]}")
+    if not movers:
+        return
+    foe = movers[0]
     target = sqs[0]
     start = (target[0] - 1, target[1])
     spot = world.get(foe, Position)
@@ -140568,11 +140606,15 @@ def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
              " arm on either",
              f"{[w.ref for w in chargen.proficiency([ROW])]}")
 
+    # **This asserted the row was still MARKED and went red when it was
+    # finished**, which is the rule working rather than failing. It was
+    # written when the pool existed and none of the thirteen property
+    # words had a reader; they are all paid now, so the assertion flips.
+    # The pool this rule is about was only ever half of the row.
     row = declared()[ROW]
-    out.that(row.unfinished,
-             "and the row is still marked, because none of the thirteen"
-             " property words has a reader -- the implement is in hand and"
-             " does nothing",
+    out.that(not row.unfinished,
+             "and the row carries no marker -- the thirteen properties are"
+             " paid too, which `drivers.superior_properties` holds",
              f"{row.todo}")
 
 
