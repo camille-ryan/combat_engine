@@ -295,3 +295,155 @@ def _crit_rider(world, eid: int, magic: Magic) -> None:  # noqa: ANN001
         Mod(what="crit_damage", value=0, kind="untyped", roll=roll,
             label=f"{_LABEL}{magic.ref}")
     )
+
+
+#: The label a superior implement's riders carry, so they can be found and
+#: so a second arming does not lay them twice. Distinct from `_LABEL`
+#: because these are laid off a **weapon** in `Gear.weapons`, not off a
+#: `Magic` item in `Gear.worn`, and `unequip` must not sweep them up.
+_SUPERIOR = "superior:"
+
+#: The defence each "+1 attack rolls against X" property names.
+#: `resources/Players Handbook 3.pdf` p196, verbatim: *"Undeniable: you
+#: gain a +1 bonus to attack rolls against Will"*, unerring against
+#: Reflex, unstoppable against Fortitude.
+_AGAINST = {
+    "undeniable": Defense.WILL,
+    "unerring": Defense.REF,
+    "unstoppable": Defense.FORT,
+}
+
+
+def superior_properties(world, eid: int) -> int:  # noqa: ANN001
+    """Lay the printed riders of any superior implement this creature holds.
+
+    `f2624` -- *"you gain proficiency with one superior implement"*, and
+    PHB3 p195 is explicit that the feat is what makes the properties work
+    at all: *"if you wield a superior implement and don't have the feat
+    for it, you don't gain the benefits of its properties"*. The pool and
+    the choice are `chargen`'s; this is the half that pays.
+
+    **Read off `Weapon.properties`, never off a chargen table.**
+    `engine -> chargen` is contractually zero, and it does not need to be
+    anything else: `chargen.SUPERIOR` builds each implement with its
+    printed properties already on the weapon, so the words arrive in
+    hand. The transcription and its provenance live there; this file only
+    knows what each word pays.
+
+    **Every rider is gated on `ctx["implement"] == w.ref`**, which is the
+    printed scope -- *"properties apply only to attacks made with the
+    implement. They affect only implement powers, even if an implement can
+    be used to make weapon attacks."* `#1609` is the key that makes the
+    gate expressible; before it, the context carried no implement and a
+    gate on "is this an implement power" would have paid a superior
+    implement's properties through a **different** one.
+
+    **Idempotent by label**, because `turns.arm_traits` re-runs its passes
+    when something is granted mid-arming -- `#1182` measured 9 of 18 draws
+    arming twice. A second call finds its own label and does nothing.
+
+    Returns how many riders it laid, so a caller and a driver can tell
+    "no superior implement" from "laid nothing".
+    """
+    gear = world.get(eid, Gear)
+    if gear is None:
+        return 0
+    mods = world.get(eid, Mods) or world.add(eid, Mods())
+    laid = 0
+    for arm in gear.weapons:
+        if arm.group != "implement":
+            continue
+        label = f"{_SUPERIOR}{arm.ref}"
+        if any(m.label == label for m in mods.items):
+            continue
+        mine = _rider_for(world, arm.ref, label)
+        for prop in sorted(arm.properties):
+            made = mine(prop)
+            if made is not None:
+                mods.items.append(made)
+                laid += 1
+    return laid
+
+
+def _rider_for(world, ref: str, label: str):  # noqa: ANN001,ANN202
+    """One superior-implement property as a `Mod`, or `None` if it is not one.
+
+    `None` for an ordinary weapon property -- `light thrown`, `off-hand`,
+    `two-handed` -- which the four light-blade superior implements carry
+    beside their real ones. Returning `None` rather than raising is what
+    lets this walk `Weapon.properties` whole instead of needing a second
+    list of which words to look at.
+
+    The printed rules are `resources/Players Handbook 3.pdf` p195-196 and
+    `resources/Psionic Power.pdf` p151. The **heroic** value of each
+    ladder, which is this project's band: deadly is +1 (not +2 at 11th),
+    energized +2, empowered crit 1d10.
+    """
+
+    def gate(ctx: dict) -> bool:
+        return ctx.get("implement") == ref
+
+    def made(prop: str) -> Mod | None:
+        # "Accurate: you gain a +1 bonus to attack rolls made with an
+        # accurate implement."
+        if prop == "accurate":
+            return Mod(what="attack", value=1, kind="untyped",
+                       when=gate, label=label)
+        # "Deadly: a +1 bonus to damage rolls." Untyped like the rest:
+        # none of the thirteen prints a type word.
+        if prop == "deadly":
+            return Mod(what="damage", value=1, kind="untyped",
+                       when=gate, label=label)
+        # The three "+1 against a named defence" properties.
+        if prop in _AGAINST:
+            want = _AGAINST[prop]
+
+            def vs_it(ctx: dict, _w: Defense = want) -> bool:
+                return gate(ctx) and ctx.get("vs") is _w
+
+            return Mod(what="attack", value=1, kind="untyped",
+                       when=vs_it, label=label)
+        # "Energized: +2 damage rolls if the power has the keyword that
+        # matches the implement's damage type." The type is carried in the
+        # word, which is why the table writes `energized:fire`.
+        if prop.startswith("energized:"):
+            kind = prop.split(":", 1)[1]
+
+            def matching(ctx: dict, _k: str = kind) -> bool:
+                return gate(ctx) and str(ctx.get("dtype") or "") == _k
+
+            return Mod(what="damage", value=2, kind="untyped",
+                       when=matching, label=label)
+        # "Empowered Crit: when you score a critical hit with an empowered
+        # crit implement, the attack deals 1d10 extra damage." Rolled, so
+        # `Mod.roll` -- the same shape `_crit_rider` above uses, and for
+        # its stated reason: `roll` is called once per read, which is once
+        # per critical, where a fixed `value` would be the same number
+        # every time.
+        #
+        # `crit_damage` is read with the **damage** context, so `gate`
+        # serves unchanged -- that context carries the implement key.
+        if prop == "empowered_crit":
+            def ten() -> int:
+                return world.rng.roll("1d10").total
+
+            return Mod(what="crit_damage", value=0, kind="untyped",
+                       when=gate, label=label, roll=ten)
+        # "Distant: the range of your area and ranged attack powers
+        # increases by 2." Read through `dsl._stretched`.
+        if prop == "distant":
+            return Mod(what="range", value=2, kind="untyped",
+                       when=gate, label=label)
+        # "Reaching: +1 reach with melee attacks."
+        if prop == "reaching":
+            return Mod(what="reach", value=1, kind="untyped",
+                       when=gate, label=label)
+        # "Forceful: the distance of the forced movement increases by 1."
+        # `forcing` and not `forced`: the first is the shover's key, read
+        # on `ev.source`, and the second is the shoved creature resisting.
+        if prop == "forceful":
+            return Mod(what="forcing", value=1, kind="untyped",
+                       when=gate, label=label)
+        return None
+
+    return made

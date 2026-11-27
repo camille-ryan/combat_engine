@@ -645,6 +645,15 @@ def attack(
     # The weapon of record, stamped once at the top so every rider that
     # pays out inside this attack reads the same answer. See the field.
     result.weapon = weapon
+    # **The implement half, as a plain attribute.** `weapon` above is a
+    # declared field and this is not, for `#703`'s reason: a field moves
+    # every replay fixture line, and nothing on the wire asks which
+    # implement a blow came through. Three superior-implement properties
+    # fire on a **hit** -- `shielding`, `mobile`, `blinking` -- so they
+    # need it here rather than in a context dict, and `i2345p1`'s trigger
+    # wants the same thing. #1609.
+    result.implement = _implement_for(  # ty: ignore[unresolved-attribute]
+        world, attacker, power)
     # Was this swing bought with an action point? Rides the same road
     # `opportunity` and `charge` do -- in the attack context and on all four
     # attack events -- because two printed rows are about exactly that

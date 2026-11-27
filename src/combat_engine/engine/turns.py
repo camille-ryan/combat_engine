@@ -92,6 +92,15 @@ def arm_traits(world: World, eid: int) -> None:
             # nowhere, and never again.
             if p is not None and p.action is ActionType.NONE and not p.triggers:
                 use(world, eid, ref, spend=True)
+    # **The riders of a superior implement, once, after the passes.**
+    # Outside the loop for `#1182`'s reason -- being inside meant every
+    # pass after the first ran every body again -- and idempotent by label
+    # besides, so a granted row re-running the passes cannot double them.
+    # `f2624` is the feat that pays for them; `#1609` is the context key
+    # that lets each one be gated on the implement actually used.
+    from .equipment import superior_properties
+
+    superior_properties(world, eid)
     # **Once, after the passes, and it used to be once per pass.** A
     # disease does not come from `Powers.all` -- it comes from
     # `Afflictions.contracted` -- so no grant can add one and there was

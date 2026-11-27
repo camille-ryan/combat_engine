@@ -140113,6 +140113,156 @@ def a_silencing_zone_blocks_sound_through_it_but_not_around_it(
              f"{quiet.grid.line_of_effect((4, 4), (8, 4))}")
 
 
+def superior_implement_properties_pay_only_through_that_implement(
+    out: Result,
+) -> None:
+    """Ten of `f2624`'s thirteen printed properties, and the gate they need.
+
+    PHB3 p195: *"If you wield a superior implement and don't have the feat
+    for it, you don't gain the benefits of its properties"* -- so the
+    properties are this feat's payout. And: *"properties apply only to
+    attacks made with the implement. They affect only implement powers,
+    even if an implement can be used to make weapon attacks."*
+
+    That scope line is the whole difficulty. Until `#1609` the attack
+    context carried no implement, so the gate could not be written and the
+    obvious shortcut -- "is this an implement power" -- would have paid a
+    superior implement's properties through a **different** one. The ki
+    focus table forbids exactly that in print.
+
+    **`equipment.superior_properties` reads `Weapon.properties`, never a
+    chargen table**, because `engine -> chargen` is contractually zero.
+    `chargen.SUPERIOR` builds each implement with its printed words
+    already on the weapon, so they arrive in hand.
+
+    Three of the thirteen are **not** here and that is deliberate:
+    `shielding`, `mobile` and `blinking` fire on a hit and want the
+    implement on `AttackResult` plus a duration, which is a different
+    shape from a gated modifier. `f2624` stays marked for them.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import declared
+    from combat_engine.engine import equipment
+    from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.resolve import _mods
+    from combat_engine.engine.types import Defense
+
+    WATCHES = {"shielding", "mobile", "blinking"}
+    PAYS = {
+        "accurate": ("attack", 1), "deadly": ("damage", 1),
+        "undeniable": ("attack", 1), "unerring": ("attack", 1),
+        "unstoppable": ("attack", 1), "distant": ("range", 2),
+        "reaching": ("reach", 1), "forceful": ("forcing", 1),
+        "empowered_crit": ("crit_damage", 0),
+    }
+
+    def armed(ref: str):  # noqa: ANN202
+        world, me, _ev = _board("p10188", 1)
+        gear = world.need(me, Gear)
+        gear.weapons = [
+            replace(chargen.SUPERIOR[ref]),
+            *[w for w in gear.weapons if w.group != "implement"],
+        ]
+        laid = equipment.superior_properties(world, me)
+        return world, me, laid
+
+    # ---- every armable implement lays a rider per payable property ------
+    wrong = []
+    for ref, props in sorted(chargen.SUPERIOR_IMPLEMENTS.items()):
+        if ref not in chargen.SUPERIOR:
+            continue
+        want = sum(
+            1 for p in props
+            if p.split(":")[0] in PAYS or p.startswith("energized:")
+        )
+        world, me, laid = armed(ref)
+        if laid != want:
+            wrong.append((ref, sorted(props), want, laid))
+    out.that(not wrong,
+             "every armable superior implement lays one rider per property"
+             " that pays through a modifier, and none for the three that"
+             " are watches",
+             f"{len(wrong)} disagree: {wrong[:3]}")
+
+    # ---- THE arm: the gate ----------------------------------------------
+    world, me, laid = armed("i3679")        # accurate -> attack +1
+    out.that(laid == 1, "premise: the accurate symbol laid its one rider",
+             f"{laid}")
+    base = {"attacker": me, "target": me, "vs": Defense.AC}
+    mine = _mods(world, me, "attack", {**base, "implement": "i3679"})
+    other = _mods(world, me, "attack", {**base, "implement": "w:staff"})
+    bare = _mods(world, me, "attack", {**base, "implement": ""})
+    out.that(mine == 1,
+             "it pays +1 through THAT implement",
+             f"{mine}")
+    out.that(other == 0,
+             "and NOTHING through another implement -- the arm the printed"
+             " scope line is about, and the one the pre-#1609 shortcut"
+             " would have failed",
+             f"{other}")
+    out.that(bare == 0,
+             "and nothing on an attack with no implement at all, which is"
+             " every weapon swing",
+             f"{bare}")
+
+    # ---- the three defence-keyed ones are keyed on the defence ----------
+    world, me, _ = armed("i3681")           # shielding, unstoppable
+    vs_fort = _mods(world, me, "attack",
+                    {**base, "implement": "i3681", "vs": Defense.FORT})
+    vs_will = _mods(world, me, "attack",
+                    {**base, "implement": "i3681", "vs": Defense.WILL})
+    out.that(vs_fort == 1 and vs_will == 0,
+             "unstoppable pays against Fortitude and not against Will --"
+             " the printed wording, and a rider keyed only on the"
+             " implement would pay against both",
+             f"FORT {vs_fort}, WILL {vs_will}")
+
+    # ---- energized is keyed on the damage type --------------------------
+    world, me, _ = armed("i3680")           # distant, energized:radiant
+    hot = _mods(world, me, "damage",
+                {**base, "implement": "i3680", "dtype": "radiant"})
+    cold = _mods(world, me, "damage",
+                 {**base, "implement": "i3680", "dtype": "cold"})
+    out.that(hot == 2 and cold == 0,
+             "energized pays only when the power's type matches the"
+             " implement's -- *'if the power has the keyword that matches'*",
+             f"radiant {hot}, cold {cold}")
+
+    # ---- empowered crit ROLLS, and a fixed value would be wrong ---------
+    world, me, _ = armed("i3700")           # empowered_crit, energized:cold
+    crit = [m for m in world.need(me, Mods).items
+            if m.label == "superior:i3700" and m.what == "crit_damage"]
+    out.that(len(crit) == 1 and crit[0].roll is not None,
+             "empowered crit carries a `roll` rather than a value --"
+             " 1d10 extra damage, read once per critical, which a fixed"
+             " number would make the same every time",
+             f"{[(m.what, m.value, bool(m.roll)) for m in crit]}")
+
+    # ---- idempotent, because arm_traits re-runs its passes --------------
+    world, me, first = armed("i3686")
+    again = equipment.superior_properties(world, me)
+    out.that(first > 0 and again == 0,
+             "a second arming lays nothing -- `#1182` measured 9 of 18"
+             " draws arming twice, and a doubled rider is a silently"
+             " bigger number",
+             f"first {first}, again {again}")
+
+    # ---- and the row is still marked, for the three watches -------------
+    row = declared()["f2624"]
+    out.that(row.unfinished,
+             "and `f2624` is still marked, because shielding, mobile and"
+             " blinking fire on a hit and are not laid here",
+             f"{row.todo}")
+    left = {p for props in chargen.SUPERIOR_IMPLEMENTS.values()
+            for p in props if p in WATCHES}
+    out.that(left == WATCHES,
+             "premise: all three of those really are printed on some"
+             " implement, so the marker is about real content",
+             f"{sorted(left)}")
+
+
 def an_implement_power_records_the_implement_it_used(out: Result) -> None:
     """The key `weapon` deliberately cannot carry, on both roll contexts.
 
@@ -145162,6 +145312,11 @@ DRIVERS = {
         a_floating_object_is_placed_and_swapped_with_but_never_occupies,
         "i3221p1 places an object that does not occupy its square and"
         " i3221p2 teleports into it, Camille's ruling on #1597",
+    ),
+    "superior_properties": (
+        superior_implement_properties_pay_only_through_that_implement,
+        "ten of f2624's thirteen printed properties pay, and only through"
+        " the implement actually used (#1609, #1561)",
     ),
     "implement_recorded": (
         an_implement_power_records_the_implement_it_used,

@@ -3845,7 +3845,7 @@ def f2865(c: Cast) -> None:
 
 @power("f2624", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       todo=("resolve.ctx(implement)",))
+       todo=("equipment.superior_properties(on_hit)",))
 def f2624(c: Cast) -> None:
     """A superior implement, and **which one is the character's choice** -- that is
     the whole of what is missing.
@@ -3966,11 +3966,41 @@ def f2624(c: Cast) -> None:
     different implement, which is the kind of both-halves-legal
     over-generosity nothing reports.
 
-    What is needed is for an implement power to record the implement it
-    was cast through, the way a weapon attack records its weapon. Then all
-    ten become ordinary gated modifiers, `empowered_crit` joins
-    `_high_crit_dice` at the crit site, and `shielding`, `mobile` and
-    `blinking` are on-hit watches.
+    **That key landed (`#1609`) and ten of the thirteen are paid.**
+    `resolve._implement_for` stamps an `implement` key on the attack
+    context, the damage context, `dsl._stretched`'s and the
+    forced-movement one, and as a plain attribute on `AttackResult`.
+    `equipment.superior_properties` reads the words off
+    `Weapon.properties` -- never a chargen table, since
+    `engine -> chargen` is zero -- and lays one gated `Mod` each:
+
+    | property | key |
+    |---|---|
+    | accurate | `attack` +1 |
+    | deadly | `damage` +1 |
+    | undeniable / unerring / unstoppable | `attack` +1, keyed on the defence |
+    | energized (type) | `damage` +2, keyed on the damage type |
+    | empowered crit | `crit_damage`, **rolled** 1d10 |
+    | distant | `range` +2 |
+    | reaching | `reach` +1 |
+    | forceful | `forcing` +1 |
+
+    `forcing` and not `forced`: the first is the shover's key read on
+    `ev.source`, the second is the shoved creature resisting. Laid from
+    `turns.arm_traits` after its passes and idempotent by label, because
+    `#1182` measured 9 of 18 draws arming twice.
+
+    **What is left is the three that fire on a hit** -- `shielding`
+    (+1 shield bonus to AC and Reflex to SONT), `mobile` (shift as a minor
+    before the end of your turn) and `blinking` (concealment to SONT after
+    a teleportation power). They want a `Hit` subscription and a duration
+    rather than a gated modifier, which is a different shape; the half
+    they needed from the engine -- the implement on `AttackResult` -- is
+    already there. Seven of the 35 armable implements carry one.
+
+    `drivers.superior_properties` holds the arms, including the one the
+    printed scope line is really about: the rider pays through **that**
+    implement and not through another.
 
     **And the ki focuses are a second mechanism, not more of the same.**
     `Psionic Power` p151 prints *"You cannot use multiple properties at

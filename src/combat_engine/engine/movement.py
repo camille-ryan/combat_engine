@@ -1415,7 +1415,7 @@ def forced(
 
     def settle(ev: ForcedMove) -> None:
         nonlocal agreed
-        from .resolve import _mods
+        from .resolve import _implement_for, _mods
 
         # **`target` and `source`, not only `how` and `power`.** Neither
         # side could ask *who*, so "when you push an undead creature, one
@@ -1424,11 +1424,19 @@ def forced(
         # the conventional key every content gate reads; `source` is here
         # for symmetry, since the `"forced"` side has the same blindness
         # about who is doing the shoving and no row needs that today. #748.
+        # **The implement, for the shover's side.** `forceful` is a
+        # superior-implement property -- *"whenever you pull, push, or
+        # slide a target with an attack power using a forceful implement,
+        # the distance increases by 1"* -- and `"forcing"` below is read
+        # on `ev.source`, which is exactly whose implement it is. Without
+        # the key that property has nothing to gate on and would apply to
+        # every shove the creature makes. #1609.
         ctx = {
             "how": how.value,
             "power": power,
             "target": ev.target,
             "source": ev.source,
+            "implement": _implement_for(world, ev.source, power),
         }
         # Two sides to a shove, and only the shoved one was read. The
         # creature resisting shortens it with `"forced"`; the creature

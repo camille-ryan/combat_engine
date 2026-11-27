@@ -3614,12 +3614,24 @@ def _reach_of(
         # read on the line above for the reach itself, so this costs a key
         # rather than a lookup.
         held = getattr(gear, "main", None) if gear is not None else None
+        # Function-local: `resolve` imports this module, so a top-level
+        # import here would close the cycle. The same dodge the four
+        # engine->content call sites use.
+        from .resolve import _implement_for
+
         stretch = _stretched(
             world, actor, r.kind,
             {
                 "power": ref,
                 "range_kind": r.kind,
                 "weapon": getattr(held, "ref", ""),
+                # **And the implement, which `weapon` cannot be.** `held`
+                # is `gear.main` -- the main *weapon* -- so an implement
+                # power measured here carried a key naming something it
+                # was not cast through. `distant` (+2 range) and
+                # `reaching` (+1 melee reach) are superior-implement
+                # properties and both are read via `_stretched`. #1609.
+                "implement": _implement_for(world, actor, ref),
             },
             # The printed number this row states, which is what a
             # proportional line doubles. The by-weapon branch below derives
