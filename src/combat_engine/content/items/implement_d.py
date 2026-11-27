@@ -2233,6 +2233,37 @@ _I2301_RACE = "r8"
 #: identical card out at length.
 _I2301_TOTAL = 2
 
+#: The rod this block sits on. The **item** ref, because that is what
+#: `resolve._implement_for` stamps when the implement in hand is a magic
+#: one -- the base rod's own ref is what it reports for a mundane
+#: implement.
+_I2301_ROD = "i2301"
+
+
+def _through_this_rod(gate):  # noqa: ANN001,ANN202
+    """`vs_bloodied`'s gate, narrowed to a blow made **through the rod**.
+
+    *"When you use an attack power through this rod"* -- the clause this
+    row carried `dropped=("resolve.attack(implement)",)` for, and the
+    marker was exact: the attack context had no implement, so the
+    narrowing could not be written and the raise was laid for the whole
+    encounter while the rod was held. Print's case for a character
+    wielding one implement, and wider than print for one wielding two.
+
+    `#1609` added the key. It names the magic item where the implement in
+    hand is one, which is this case, so the test is against the rod's own
+    ref.
+
+    Composed with the trait's imported gate rather than replacing it, so
+    the two halves of the printed sentence still cannot disagree about
+    when they apply.
+    """
+
+    def when(ctx: dict) -> bool:
+        return ctx.get("implement") == _I2301_ROD and gate(ctx)
+
+    return when
+
 
 @power(
     "i2301x1",
@@ -2241,7 +2272,6 @@ _I2301_TOTAL = 2
     action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    dropped=("resolve.attack(implement)",),
 )
 def i2301x1(c: Cast) -> None:
     """The fire half is written as a watch rather than a damage modifier so
@@ -2314,7 +2344,8 @@ def i2301x1(c: Cast) -> None:
         # copied, so the two halves of the printed sentence cannot
         # disagree about when they apply.
         c.bonus("attack", _I2301_TOTAL, kind="racial", on=c.me,
-                until=When.ENCOUNTER, when=vs_bloodied(c))
+                until=When.ENCOUNTER,
+                when=_through_this_rod(vs_bloodied(c)))
 
 
 @power(

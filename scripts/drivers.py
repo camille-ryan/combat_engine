@@ -53920,6 +53920,8 @@ def a_rod_raises_a_racial_attack_bonus(out: Result) -> None:
     #: rod prints "increases by 1".
     PRINTED, RAISED = 1, 2
 
+    from combat_engine.content.items.implement_d import _I2301_ROD
+
     def attack_bonus(race: str, *, bloodied: bool = True,
                      rod_first: bool = True) -> int:
         """The attack bonus against one foe, after arming both rows.
@@ -53946,7 +53948,16 @@ def a_rod_raises_a_racial_attack_bonus(out: Result) -> None:
         for ref in ([ROD, TRAIT] if rod_first else [TRAIT, ROD]):
             REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
         held = world.get(me, Mods)
-        return held.total("attack", {"target": foe}) if held else -99
+        # **The rod is named in the context, which it did not have to be
+        # before.** The raise is narrowed to *"an attack power through
+        # this rod"* now (`#1609`), so a context with no `implement`
+        # correctly reads the trait's printed 1 -- and these two arms are
+        # about the *raise*, which means the blow has to be made through
+        # the rod for them to be about anything. `drivers.rod_through_
+        # itself` is the rule that asserts the narrowing itself.
+        return held.total(
+            "attack", {"target": foe, "implement": _I2301_ROD},
+        ) if held else -99
 
     want = RAISED
     first = attack_bonus(_I2301_RACE)
@@ -140416,6 +140427,107 @@ def superior_implement_properties_pay_only_through_that_implement(
              f"{declared()['f2624'].todo}")
 
 
+def a_rod_raises_the_racial_bonus_only_through_itself(out: Result) -> None:
+    """`i2301x1`, and the narrowing its marker named exactly.
+
+    The card raises a racial attack bonus *"when you use an attack power
+    **through this rod**"*. The row carried
+    `dropped=("resolve.attack(implement)",)` and its note was precise
+    about why: `AttackResult.weapon` is stamped only by a weapon attack
+    -- which is what stops an implement power claiming the sword in the
+    other hand -- and the attack context had no `implement`. So the
+    narrowing could not be written, and the raise was laid for the whole
+    encounter while the rod was held: print's case for a character
+    wielding one implement, and **wider than print** for one wielding
+    two.
+
+    `#1609` added the key, so the clause is askable and this is the arm
+    that matters: the raise pays through the rod and through nothing
+    else.
+
+    **The board cannot pose this row**, which is why the race is staged.
+    `audit.board("i2301x1", 1)` deals an `r26` character and the card
+    names `r8`, so the racial half is dead on the dealt board however the
+    rest is written.
+    """
+    from combat_engine.content import declared
+    from combat_engine.content.items.implement_d import (
+        _I2301_RACE,
+        _I2301_ROD,
+        _I2301_TOTAL,
+    )
+    from combat_engine.engine import query
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build, Health, Mods
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.resolve import _mods
+    from combat_engine.engine.types import Defense
+
+    ROW = "i2301x1"
+    out.that(not declared()[ROW].unfinished,
+             "the row carries no marker, where it was"
+             " `dropped=('resolve.attack(implement)',)`",
+             f"{declared()[ROW].dropped}")
+
+    world, me, _ev = _board(ROW, 1)
+    build = world.need(me, Build)
+    out.that(Cast(world=world, me=me, ref="probe").race_of(on=me) != _I2301_RACE,
+             "premise: the dealt character is NOT the race the card names,"
+             " which is why the board cannot pose this row and the race is"
+             " staged below",
+             f"{Cast(world=world, me=me, ref='probe').race_of(on=me)}")
+    build.choices = {
+        c for c in build.choices if not c.startswith("race:")
+    } | {f"race:{_I2301_RACE}"}
+    c = Cast(world=world, me=me, ref=ROW)
+    out.that(c.race_of(on=me) == _I2301_RACE,
+             f"staged: it is {_I2301_RACE} now, so the racial half can fire",
+             f"{c.race_of(on=me)}")
+
+    foe = sorted(query.enemies(world, me))[0]
+    hurt = world.need(foe, Health)
+    hurt.hp = max(1, hurt.max_hp // 3)
+    out.that(c.bloodied(on=foe),
+             "premise: and the target is bloodied, which is the trait's own"
+             " imported gate -- composed with rather than replaced, so the"
+             " two halves of the printed sentence cannot disagree",
+             f"{c.bloodied(on=foe)}")
+
+    REGISTRY[ROW].body(c)
+    base = {"attacker": me, "target": foe, "vs": Defense.AC}
+    through = _mods(world, me, "attack", {**base, "implement": _I2301_ROD})
+    other = _mods(world, me, "attack", {**base, "implement": "i3681"})
+    swung = _mods(world, me, "attack", {**base, "implement": ""})
+
+    out.that(through == _I2301_TOTAL,
+             f"it raises the bonus to {_I2301_TOTAL} through the rod",
+             f"{through}")
+    out.that(other == 0,
+             "THE arm: and pays NOTHING through another implement -- the"
+             " clause the marker named, unaskable until `#1609` put the"
+             " implement in the attack context",
+             f"{other}")
+    out.that(swung == 0,
+             "and nothing on a weapon swing, which stamps no implement at"
+             " all",
+             f"{swung}")
+
+    # **The kind is `racial`, which `#1553` corrected.** It was `item` of
+    # 1, reaching the printed +2 by stacking two kinds -- right
+    # arithmetic, wrong mechanism, and it would have collided with an
+    # unrelated item bonus. Asserted so it cannot drift back.
+    mine = [
+        m for m in world.need(me, Mods).items
+        if m.label.startswith(ROW) and m.what == "attack"
+    ]
+    out.that(len(mine) == 1 and mine[0].kind == "racial",
+             "and it is laid as a RACIAL bonus carrying the whole total --"
+             " `#1553`: an item bonus of 1 reached the same number by"
+             " stacking two kinds, which is a coincidence of the numbers"
+             " rather than the printed sentence",
+             f"{[(m.kind, m.value) for m in mine]}")
+
+
 def a_rod_binds_a_vestige_and_only_its_own_blows_wake_it(out: Result) -> None:
     """`i2345p1`, and the two halves its marker named.
 
@@ -145604,6 +145716,16 @@ DRIVERS = {
         superior_implement_properties_pay_only_through_that_implement,
         "ten of f2624's thirteen printed properties pay, and only through"
         " the implement actually used (#1609, #1561)",
+    ),
+    # **A second rule for `i2301x1`, under its own key.** The first draft
+    # reused `rod_raises_racial`, which that row already has -- and a
+    # duplicate key wins last, so the existing rule would simply never
+    # have run. `ruff`'s F601 caught it; a dict would have resolved it in
+    # silence.
+    "rod_through_itself": (
+        a_rod_raises_the_racial_bonus_only_through_itself,
+        "i2301x1 raises the racial bonus only through its OWN rod, the"
+        " clause that was unaskable before #1609 (#1542, #1553)",
     ),
     "bound_vestige": (
         a_rod_binds_a_vestige_and_only_its_own_blows_wake_it,
