@@ -46,7 +46,11 @@ from combat_engine.engine import (
     about_me,
     power,
 )
-from combat_engine.engine.events import PowerResolved, PowerUsed
+from combat_engine.engine.events import (
+    ConditionApplied,
+    PowerResolved,
+    PowerUsed,
+)
 from combat_engine.engine.query import enemies, holding, team
 
 #: The conditions a hammer or a mace is printed as making stick.
@@ -152,34 +156,76 @@ def f416(c: Cast) -> None:
     )
 
 
+def _swung_group(world: Any, me: int, ref: str, group: str) -> bool:
+    """Is the weapon a hold came through one of the caster's `group`?
+
+    `ConditionApplied.weapon` is a **ref**, stamped by `durations._with_weapon`
+    off the effect, so the group has to be looked up on what the creature
+    is carrying. Empty for a hold no blow delivered, which answers False
+    -- *"use a flail to knock an enemy prone"* is about a blow.
+    """
+    if not ref:
+        return False
+    gear = world.get(me, Gear)
+    if gear is None:
+        return False
+    return any(w.ref == ref and (w.group or "") == group
+               for w in gear.weapons)
+
+
+def _proned_an_enemy_with_a_flail(world: Any, me: int, ev: Any) -> bool:
+    return (
+        ev.source == me
+        and ev.condition is Condition.PRONE
+        and ev.target in enemies(world, me)
+        and _swung_group(world, me, getattr(ev, "weapon", "") or "", "flail")
+    )
+
+
 @power("f772", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
        trigger="you knock an enemy prone with a flail",
-       on=Trigger(PowerResolved, lambda w, me, ev: (
-           ev.actor == me and ev.power != "f772"
-       ), "you finish a power"))
+       on=Trigger(ConditionApplied, _proned_an_enemy_with_a_flail,
+                  "you knock an enemy prone with a flail"))
 def f772(c: Cast) -> None:
-    """Only when the blow actually put the target down.
+    """The knockdown itself is the trigger, which is what the card's
+    *"whenever you use a flail to knock an enemy prone"* names.
 
-    On `PowerResolved` rather than `Hit` for the reason `f1827` in
-    `defenders.py` spells out: `resolve.attack` emits `Hit` from inside
-    the body, before the riders land, so a prone test there reads a
-    creature that was already down rather than one this flail felled.
-    
+    **This was declared on `PowerResolved` and got three things wrong at
+    once.** `#1412` named one of them; the shape fixes all three, because
+    all three are the same mistake -- asking the board what happened
+    instead of being told.
 
-    **The predicate excludes this row's own ref.** Declared on
-    `PowerResolved` with `ev.actor == me` alone, the row answers its
-    *own* resolution -- firing is a power use, which resolves, which
-    offers it again -- and the stack goes with it. The traceback
-    surfaces inside `query.can_act`, so it reads as an engine fault
-    rather than a content one. Any row triggered on any use or
-    resolution by its own caster has this shape.
+    * **"An enemy"** was not asked at all. The body walked
+      `PowerResolved.targets`, which for a burst holds allies and for a
+      `target=SELF` row holds the caster, and slid anything it found
+      prone. The card slides an enemy.
+    * **"To knock prone"** was a test of whether the creature *is* prone
+      after the power finished, so a target already down before the blow
+      got slid as well. `ConditionApplied` is announced when the
+      condition is **installed** -- `Conditions.add` returns False for one
+      already held and nothing is emitted -- so the event is the
+      knockdown rather than the state.
+    * **"A flail"** was read off what is in hand *now*, where the
+      question is what the blow came through. `ConditionApplied.weapon`
+      carries that ref (`#653`, `#1278`), and `_swung_group` resolves it
+      to a group. A hold no blow delivered stamps `""` and answers False,
+      which is right: a power that knocks prone without a weapon is not
+      "using a flail".
+
+    `f3501` in `general_v.py` is the written precedent and reads the same
+    event for the same sentence. Measured on a board: a knockdown emits
+    `ConditionApplied(source=1, target=2, condition=prone)`, and a second
+    one on the same creature emits nothing.
+
+    The old note's reasoning about `Hit` still holds and is why this is
+    not declared there -- `resolve.attack` emits `Hit` from inside the
+    body, before the riders land. The recursion guard it also carried
+    (`ev.power != "f772"`) is gone with the trigger that needed it: a
+    knockdown is not a power use, so the row cannot answer its own
+    firing.
     """
-    if not _holding(c, "flail"):
-        return
-    for foe in c.trigger.targets:
-        if c.is_(Condition.PRONE, on=foe):
-            c.slide(1, on=foe)
+    c.slide(1, on=c.trigger.target)
 
 
 @power("f778", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

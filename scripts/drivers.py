@@ -143810,6 +143810,294 @@ def a_row_can_put_an_object_on_the_floor(out: Result) -> None:
              f"scenery {mid} -> {objects(world)}")
 
 
+def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
+    """A `Cast` on an `audit.board`, for a rule that runs a row's body."""
+    from combat_engine.engine.cast import Cast
+
+    return Cast(world=world, me=me, ref=ref)
+
+
+def two_feats_narrow_a_racial_blast_to_enemies(out: Result) -> None:
+    """`f1500` prints *"your `p1448` racial power targets only enemies"*
+    and `f2176` *"targets enemies in the area, instead of all
+    creatures"*. `#1497` wrote both into `p1448`'s own body, `#550`'s
+    convention.
+
+    Pinned because **two docstrings went on saying it was impossible for
+    weeks after it landed** -- *"the narrowing stays dropped, nothing
+    rewrites another row's target line"* -- and `#1412` listed `f1500`
+    as needing a `declined_clause=` on the strength of one of them.
+    Nothing contradicted either.
+
+    `audit` cannot: the clause is a branch inside `p1448`, so the row
+    under test is a feat whose own verdict is about its temporary hit
+    points. Three arms, which are the three the body's `if` makes --
+    held and an ally, held and a foe, not held and an ally.
+    """
+    import audit as _audit
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+
+    HOST, FEATS = "p1448", ("f1500", "f2176")
+
+    def fired(feat: str | None, at: str) -> list[str]:
+        """What the host's body emits against that creature."""
+        world, me, _ = _audit.board(HOST, 1, True)
+        known = world.get(me, Powers)
+        if feat and known is not None:
+            known.known.append(feat)
+        mates = [a for a in _audit._allies_of(world, me) if a != me]
+        foes = sorted(_audit._foes(world, me))
+        who = (mates or [None])[0] if at == "ally" else (foes or [None])[0]
+        if who is None:
+            return ["NOBODY"]
+        cast = _audit_cast(world, me, HOST)
+        cast.target = who
+        n = len(world.bus.log)
+        REGISTRY[HOST].body(cast)
+        return [type(e).__name__ for e in world.bus.log[n:]]
+
+    base = fired(None, "ally")
+    out.that("Hit" in base or "AttackRolled" in base,
+             "with neither feat held the host strikes an ALLY, because the"
+             " printed Target line really is every creature in the blast",
+             f"{base}")
+
+    for feat in FEATS:
+        out.that(not fired(feat, "ally"),
+                 f"with {feat} held it emits NOTHING against an ally -- the"
+                 " narrowing the card prints, and the clause two docstrings"
+                 " said could not be written",
+                 f"{fired(feat, 'ally') or 'nothing'}")
+        got = fired(feat, "foe")
+        out.that("AttackRolled" in got,
+                 f"and {feat} does not stop it striking an enemy, which is"
+                 " the control that tells a narrowing from a dead row",
+                 f"{got}")
+
+    for feat in FEATS:
+        row = REGISTRY.get(feat)
+        out.that(row is not None and not row.implemented_in,
+                 f"{feat} carries NO `implemented_in`, deliberately: that"
+                 " marker stops `audit` firing the row at all, and its own"
+                 " ally payout is its own work",
+                 f"implemented_in={getattr(row, 'implemented_in', None)}")
+        out.that(row is not None and not row.unfinished,
+                 f"and no marker either -- {feat} is finished in two places",
+                 f"unfinished={getattr(row, 'unfinished', None)}")
+
+
+def a_flail_knockdown_slides_the_enemy_it_felled(out: Result) -> None:
+    """`f772` prints *"whenever you use a flail to knock an enemy prone,
+    you can also slide that enemy 1 square"*. `#1412`.
+
+    It was declared on `PowerResolved` and walked that event's `targets`,
+    sliding anything it found prone -- so it slid **allies** and, on a
+    `target=SELF` row, the caster; it slid a creature that was **already
+    down** before the blow; and it read the flail off what was in hand
+    *now* rather than off what the blow came through.
+
+    All three are one mistake -- asking the board what happened instead
+    of being told -- and `ConditionApplied` tells it: announced when the
+    condition is **installed**, carrying `source`, `target` and the
+    `weapon` ref the hold came through (`#653`, `#1278`).
+
+    The arms drive the predicate, because that is where all three
+    questions now live, and then the body once to show the slide lands on
+    the event's own target.
+    """
+    import audit as _audit
+    from combat_engine import chargen
+    from combat_engine.content.feats.fighter import (
+        _proned_an_enemy_with_a_flail,
+    )
+    from combat_engine.engine.components import Conditions, Gear
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import ConditionApplied, ForcedMove
+    from combat_engine.engine.types import Condition
+
+    world, me, _ = _audit.board("f772", 1, True)
+    gear = world.get(me, Gear)
+    if gear is None:
+        out.skip("the board armed no Gear, so no flail can be staged")
+        return
+
+    flail = next((w for w in chargen.PRINTED.values()
+                  if (w.group or "") == "flail"), None)
+    other = next((w for w in chargen.PRINTED.values()
+                  if (w.group or "") not in ("flail", "")), None)
+    out.that(flail is not None and other is not None,
+             "the printed table holds a flail and something that is not one",
+             f"flail {getattr(flail, 'ref', None)},"
+             f" other {getattr(other, 'ref', None)}"
+             f" ({getattr(other, 'group', None)})")
+    if flail is None or other is None:
+        return
+    gear.weapons[:] = [flail, other]
+    gear.stowed.clear()
+
+    foes = sorted(_audit._foes(world, me))
+    mates = [a for a in _audit._allies_of(world, me) if a != me]
+    out.that(bool(foes) and bool(mates),
+             "the board fields both an enemy and an ally, so the"
+             " distinction the card draws is askable here",
+             f"foes {foes[:3]}, allies {mates[:3]}")
+    if not foes or not mates:
+        return
+
+    def asked(target: int, weapon: str,
+              cond: Condition = Condition.PRONE) -> bool:
+        ev = ConditionApplied(source=me, target=target, condition=cond,
+                              duration="encounter", power="p_probe")
+        ev.weapon = weapon
+        return _proned_an_enemy_with_a_flail(world, me, ev)
+
+    out.that(asked(foes[0], flail.ref),
+             "an enemy knocked prone through the flail fires it",
+             f"foe {foes[0]}, weapon {flail.ref}")
+    out.that(not asked(mates[0], flail.ref),
+             "an ALLY knocked prone does not -- the card says enemy, and"
+             " the old `PowerResolved.targets` walk asked nobody",
+             f"ally {mates[0]} -> False")
+    out.that(not asked(me, flail.ref),
+             "nor the caster, which is what that walk returned for a"
+             " `target=SELF` row",
+             "the caster -> False")
+    out.that(not asked(foes[0], other.ref),
+             "nor a knockdown through a weapon of another group",
+             f"{other.ref} ({other.group}) -> False")
+    out.that(not asked(foes[0], ""),
+             "nor one no blow delivered, which stamps an empty ref --"
+             " a power that knocks prone without a weapon is not"
+             " \"using a flail\"",
+             "weapon '' -> False")
+    out.that(not asked(foes[0], flail.ref, Condition.DAZED),
+             "and not another condition laid by the same flail",
+             "dazed -> False")
+
+    # The install-only half, measured on the board rather than argued.
+    held = world.get(foes[0], Conditions)
+    if held is not None and held.has(Condition.PRONE):
+        held.remove(Condition.PRONE)
+    cast = _audit_cast(world, me, "f772")
+    n = len(world.bus.log)
+    cast.prone(on=foes[0])
+    first = [e for e in world.bus.log[n:] if isinstance(e, ConditionApplied)]
+    n = len(world.bus.log)
+    cast.prone(on=foes[0])
+    again = [e for e in world.bus.log[n:] if isinstance(e, ConditionApplied)]
+    out.that(len(first) == 1 and not again,
+             "the knockdown is announced when the condition is INSTALLED"
+             " and not when it is re-laid, so a creature already down"
+             " cannot trigger this row -- which is the half a"
+             " `c.is_(PRONE)` test after the fact could not tell apart",
+             f"first laying: {len(first)} event(s), second: {len(again)}")
+
+    ev = ConditionApplied(source=me, target=foes[0],
+                          condition=Condition.PRONE,
+                          duration="encounter", power="p_probe")
+    ev.weapon = flail.ref
+    cast.trigger = ev
+    n = len(world.bus.log)
+    REGISTRY["f772"].body(cast)
+    moved = [e for e in world.bus.log[n:] if isinstance(e, ForcedMove)]
+    out.that(any(getattr(e, "target", None) == foes[0] for e in moved),
+             "and the body slides the event's own target -- the enemy this"
+             " blow felled, named by the announcement rather than looked"
+             " up afterwards",
+             f"{[(getattr(e, 'source', None), getattr(e, 'target', None)) for e in moved]}")
+
+
+def a_power_that_targets_gear_is_known_by_its_printed_target_line(out: Result) -> None:
+    """`f1370` fires *"whenever you use an artificer power that targets a
+    weapon or an implement"*, and its trigger read `Target.holding`.
+    `#1412`.
+
+    Nothing writes that field. Measured over the whole registry: **1 row
+    of 23,883** populates it and it is a monster ability with `cls=""`,
+    so `bool(p.target.holding) and p.cls == "artificer"` could not both
+    be true of anything and the row never fired once.
+
+    The signal that exists is the printed **Target line** -- four class
+    rows read "One weapon" or "One weapon or implement" -- so the trigger
+    matches the label. Matched on the label because there is no structure
+    to match, which is a thing a reader will want to distrust; the arms
+    below are the evidence for it.
+
+    `audit` cannot reach this row: its board cannot pose an artificer who
+    holds the feat *and* uses one of those four powers, so it reports
+    `never usable here` either side of the fix.
+    """
+    import audit as _audit
+    from combat_engine.content.feats.artificer_b import _enchants_gear
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.dsl import REGISTRY, get
+
+    GEAR = ("p7639", "p7649", "p7656", "p7659")
+
+    holders = [ref for ref, p in REGISTRY.items()
+               if getattr(getattr(p, "target", None), "holding", None)]
+    out.that(len(holders) <= 1 and all(get(r).cls != "artificer"
+                                      for r in holders),
+             "`Target.holding` is a field with no writer -- at most one row"
+             " in the corpus populates it and it is not an artificer row,"
+             " so the structural read could never have been true",
+             f"{len(holders)} of {len(REGISTRY)} rows: {holders}")
+
+    labelled = sorted(
+        ref for ref, p in REGISTRY.items()
+        if p.cls == "artificer"
+        and any(w in ((getattr(p.target, "label", "") or "").lower())
+                for w in ("weapon", "implement"))
+    )
+    out.that(set(labelled) == set(GEAR),
+             "and the printed Target line names exactly the four class rows"
+             " the card is about",
+             f"{labelled}")
+
+    world, me, _ = _audit.board("f1370", 1, True)
+
+    class _Used:
+        def __init__(self, who: int, ref: str) -> None:
+            self.actor, self.power = who, ref
+
+    fires = [ref for ref in GEAR if _enchants_gear(world, me, _Used(me, ref))]
+    out.that(len(fires) == len(GEAR),
+             "the trigger answers True for all four",
+             f"{fires}")
+
+    out.that(not _enchants_gear(world, me, _Used(me, "p7640")),
+             "and False for a row that is not one of them",
+             "p7640 -> False")
+    other = next((r for r in holders), "m3064a2")
+    out.that(not _enchants_gear(world, me, _Used(me, other)),
+             "and False for the one row that DOES populate `Target.holding`"
+             " -- which is the negative control the old read could not"
+             " have, since that row was its only possible match",
+             f"{other} -> False")
+    out.that(not _enchants_gear(world, me, _Used(me + 1, GEAR[0])),
+             "and False when somebody else used it",
+             "another actor -> False")
+
+    # The body: the bonus lands on whoever the triggering use targeted,
+    # because a row targeting a weapon targets the creature holding it.
+    foes = sorted(_audit._foes(world, me))
+    cast = _audit_cast(world, me, "f1370")
+    ev = _Used(me, GEAR[0])
+    ev.targets = (foes[0],)
+    cast.trigger = ev
+    held = world.get(foes[0], Mods)
+    was = len(held.items if held else [])
+    REGISTRY["f1370"].body(cast)
+    held = world.get(foes[0], Mods)
+    now = len(held.items if held else [])
+    out.that(now > was,
+             "and the body lays its bonus on the creature the triggering"
+             " use targeted -- the wielder, who is who makes \"the next"
+             " attack roll with that weapon\"",
+             f"mods on the target: {was} -> {now}")
+
+
 def the_breath_type_comes_from_the_power_not_the_class_build(out: Result) -> None:
     """Nine rows print *"the type you chose for your `p1448` power"* and
     read it with `breath_type`, which is `c.chosen_option("p1448")`.
@@ -144616,6 +144904,21 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "blast_narrowed": (
+        two_feats_narrow_a_racial_blast_to_enemies,
+        "f1500 and f2176 each narrow p1448's blast to enemies, written in"
+        " that power's own body (#1497, #1412)",
+    ),
+    "flail_knockdown": (
+        a_flail_knockdown_slides_the_enemy_it_felled,
+        "f772 slides the enemy its flail just knocked prone -- not an ally,"
+        " not one already down, not one felled by another weapon (#1412)",
+    ),
+    "targets_gear": (
+        a_power_that_targets_gear_is_known_by_its_printed_target_line,
+        "f1370's trigger reads the printed Target line, not the"
+        " writer-less Target.holding field (#1412)",
     ),
     "breath_type": (
         the_breath_type_comes_from_the_power_not_the_class_build,

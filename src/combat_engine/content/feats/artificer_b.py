@@ -181,12 +181,23 @@ def _enchants_gear(world, me: int, ev: Any) -> bool:  # noqa: ANN001
        trigger="you use an artificer power that targets a weapon or implement",
        on=Trigger(PowerUsed, _enchants_gear, "you enchant a weapon"))
 def f1370(c: Cast) -> None:
-    """"Targets a weapon or an implement" is `Target.holding`, which the
-    engine writes as the *wielder* being the target -- so the bonus lands
-    on whoever `PowerUsed.targets` names. "The next attack roll before
-    the end of the encounter" is `once=True` on an encounter-long bonus,
-    and the narrowing to that particular weapon collapses the way f734's
-    implement types do: a character carries one."""
+    """"Targets a weapon or an implement" is the printed **Target line**,
+    which `_enchants_gear` above matches and whose docstring records why
+    the structural read it replaced was dead. A row that targets a weapon
+    targets the creature holding it, so the bonus lands on whoever
+    `PowerUsed.targets` names -- which is the wielder, and the wielder is
+    who makes "the next attack roll with that weapon".
+
+    **This said the signal was `Target.holding`, "which the engine writes
+    as the wielder being the target".** Nothing writes that field:
+    exactly 1 row of 23,883 populates it and it is a monster ability. The
+    predicate was corrected and this sentence was left behind, which is
+    the same staleness one layer up. `#1412`.
+
+    "The next attack roll before the end of the encounter" is `once=True`
+    on an encounter-long bonus, and the narrowing to that particular
+    weapon collapses the way `f734`'s implement types do: a character
+    carries one."""
     for who in c.trigger.targets:
         c.bonus("attack", 1, on=who, until=When.ENCOUNTER, once=True)
 

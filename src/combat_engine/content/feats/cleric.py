@@ -153,12 +153,32 @@ def f1500(c: Cast) -> None:
     """Narrows a racial power's blast to enemies only and pays its allies
     temporary hit points.
 
-    The narrowing stays dropped -- nothing rewrites another row's target
-    line -- and dropping it is what makes the second half exact rather
-    than approximate: `p1448` is `EACH_CREATURE`, so while it still
-    catches allies, `PowerUsed.targets` intersected with this cleric's
-    side **is** "allies within the blast", which no other reading of the
-    board gives, a blast being a quarter of the squares within its size.
+    **The narrowing is written, and this paragraph said it was not.** It
+    read *"the narrowing stays dropped -- nothing rewrites another row's
+    target line"*, which was true until `#1497` put the clause in
+    `p1448`'s own body: `if c.target in c.allies() and (c.feat("f1500")
+    or c.feat("f2176")): return`. Measured -- with this feat held, firing
+    `p1448` against an ally emits **nothing**, and against a foe emits
+    the full `AttackDeclared/AttackRolled/Hit/DamageRolled/DamageApplied`
+    run; without it the ally is struck. `#550`'s convention, and in this
+    case the only correct route, for the reason `p1448`'s own comment
+    gives.
+
+    `#1412` listed this row as needing `declined_clause=`. It needs no
+    marker at all -- it carries none, and the clause it was said to be
+    declining is implemented.
+
+    **`implemented_in=("p1448",)` is deliberately NOT added**, which is
+    the half worth recording. `audit.py`'s branch for that marker does
+    not fire the row *at all* -- *"a row that also points elsewhere has
+    no part left here to fire"* -- and this row does: the temporary hit
+    points below are its own, and they would stop being audited.
+
+    Keeping `p1448` as `EACH_CREATURE` with the ally merely not struck is
+    also what keeps the second half exact rather than approximate.
+    `PowerUsed.targets` intersected with this cleric's side **is**
+    "allies within the blast", which no other reading of the board gives,
+    a blast being a quarter of the squares within its size.
 
     Targets are chosen before the body runs, so `ev.targets` is
     trustworthy in the window `PowerUsed` opens.

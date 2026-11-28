@@ -456,9 +456,28 @@ def f2131(c: Cast) -> None:
        trigger="you use p1448",
        on=Trigger(PowerResolved, _resolved("p1448"), "you use that power"))
 def f2176(c: Cast) -> None:
-    """The ally bonus plays. Narrowing the racial power to enemies only
-    does not. That the allies are in the area is what makes them targets
-    at all, so `ev.targets` finds them.
+    """The ally bonus plays, and so does narrowing the racial power to
+    enemies only. That the allies are in the area is what makes them
+    targets at all, so `ev.targets` finds them.
+
+    **The narrowing is written and the five paragraphs below describe the
+    state before it was.** `#1497` put the clause in `p1448`'s own body --
+    `if c.target in c.allies() and (c.feat("f1500") or c.feat("f2176")):
+    return` -- which is `#550`'s convention and, as that row's comment
+    argues, the only correct route here. Measured: with this feat held,
+    firing `p1448` against an ally emits **nothing**; against a foe it
+    emits the full attack run; without it the ally is struck.
+
+    The analysis is kept rather than deleted, because it is the record of
+    *why* the engine route was rejected and `#1412` and `blocked.py`
+    both still quote its reasoning. What is no longer true is its
+    conclusion -- this gap is closed, and `f1500` no longer carries the
+    other spelling.
+
+    `implemented_in=("p1448",)` is deliberately not added: `audit.py`
+    does not fire a row carrying it at all, and the ally bonus below is
+    this row's own work and has to stay audited. `f1500`'s docstring
+    records the same decision.
 
     **"Nothing rewrites a target line" was too strong and the gap is one
     function narrower than that.** A per-creature door exists:
