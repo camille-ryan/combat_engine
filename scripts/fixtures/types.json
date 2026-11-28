@@ -90,7 +90,7 @@
   "src/combat_engine/etl/build.py": {
     "invalid-assignment|Invalid subscript assignment with key of type `Literal[\"derived\"]` and value of type `list[str]` on object of type `dict[str, str]`": 1,
     "invalid-assignment|Invalid subscript assignment with key of type `Literal[\"possessive\", \"plural\", \"aliases\"]` and value of type `(str & ~AlwaysFalsy) | (list[str] & ~AlwaysFalsy)` on object of type `dict[str, str]`": 1,
-    "invalid-assignment|Invalid subscript assignment with key of type `int` and value of type `dict[Any | LiteralString, None | Any]` on object of type `dict[int, dict[str, str]]`": 1,
+    "invalid-assignment|Invalid subscript assignment with key of type `int` and value of type `dict[Any, None | Any]` on object of type `dict[int, dict[str, str]]`": 1,
     "invalid-assignment|Object of type `str` is not assignable to `dict[str, list[str]]`": 1,
     "unsupported-operator|Unsupported `<` operation": 1
   },
