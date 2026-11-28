@@ -143224,6 +143224,126 @@ def the_board_arms_one_chassis_and_not_its_siblings(out: Result) -> None:
                  f"{plainest}: {got}")
 
 
+def the_board_can_present_a_weapon_that_dropped_somebody(out: Result) -> None:
+    """`events.Dropped` carries a `weapon`, and no board could present it.
+    `#1204`.
+
+    It is set in `resolve` off `AttackResult.weapon`, so only a weapon
+    attack populates it -- and every kill in `_provoke_passes`' `Dropped`
+    family is a bare `world.damage(...)`, which stamps none. A row whose
+    printed Trigger narrows to *being dropped by a weapon attack* read
+    correctly, refused correctly and came out UNUSED.
+
+    **Measured both ways here, because an empty string is what the bug
+    looked like.** The pose takes the victim to 1 and strikes it with the
+    caster's own basic; the control kills the same victim with
+    `world.damage` and asserts the weapon is empty, which is the state the
+    issue describes and the only thing that distinguishes a working pose
+    from a lucky one.
+
+    **And it cannot work for a monster**, which is worth asserting rather
+    than discovering later: `m6518a1`'s caster is a monster holding
+    nothing, its basic is one of its own abilities, and the `Dropped` it
+    produces carries `''`. So the pose serves the rows whose caster is a
+    **character** and the monster half of `#1204` is open.
+    """
+    import audit as _audit
+    from combat_engine.engine.components import Gear, Health, Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Dropped
+
+    def drop(ref: str, *, by_weapon: bool):  # noqa: ANN202
+        """Kill a foe and report `(weapon, holds)` off the `Dropped`."""
+        world, me, _ = _audit.board(ref, 1)
+        gear = world.get(me, Gear)
+        holds = [getattr(w, "ref", "") for w in (gear.held if gear else ())]
+        known = world.get(me, Powers)
+        seen: list[str] = []
+        world.bus.on(Dropped, lambda ev: seen.append(
+            getattr(ev, "weapon", "") or ""))
+        foes = sorted(_audit._foes(world, me))
+        if not foes:
+            return None, holds
+        health = world.get(foes[0], Health)
+        if health is None:
+            return None, holds
+        if by_weapon:
+            health.hp = 1
+            _audit._swing_from_reach(world, me, foes[0],
+                                     known.basic if known else "")
+        else:
+            world.damage(me, foes[0], health.hp + health.max_hp)
+        return (seen[0] if seen else None), holds
+
+    # -- a character's board: the weapon it holds reaches the event -------
+    REF = "f3606"
+    got, holds = drop(REF, by_weapon=True)
+    out.that(bool(holds) and got == holds[0],
+             "a kill struck with the caster's own basic puts THAT weapon on"
+             " the `Dropped` -- the attribute `#1204` says no board can"
+             " present",
+             f"{REF}: holds {holds}, Dropped.weapon {got!r}")
+    plain, _ = drop(REF, by_weapon=False)
+    out.that(plain == "",
+             "CONTROL: and the bare `world.damage` kill every other pass"
+             " makes leaves it empty, which is the state the issue"
+             " describes -- without this arm an always-empty read would"
+             " pass the arm above as easily as a working one",
+             f"{REF}: Dropped.weapon {plain!r} after world.damage")
+
+    # -- a monster's board: it holds nothing, and says so -----------------
+    MON = "m6518a1"
+    got_m, holds_m = drop(MON, by_weapon=True)
+    out.that(not holds_m and got_m == "",
+             "and a MONSTER caster holds no weapon, so the same pose"
+             " cannot serve it -- stated rather than left to be found,"
+             " because this is the row `#1204` was filed from",
+             f"{MON}: holds {holds_m}, Dropped.weapon {got_m!r}")
+
+    # -- through the CALLER, because the arms above stage it themselves --
+    # **The first plant found this.** Removing the pass from
+    # `_provoke_passes` left every arm above green: they take a victim to
+    # 1 and swing it here, so they prove the *mechanism* and say nothing
+    # about whether the harness does it. `assert through the caller, not
+    # the helper`, one more time.
+    #
+    # The weapon-drop pass is the only one that swings at a victim with
+    # exactly 1 hit point, so a spy on `_swing_from_reach` recording the
+    # target's health at the moment of the call identifies it without
+    # reaching into the function.
+    from combat_engine.engine.components import Health as _H
+
+    real = _audit._swing_from_reach
+    at_one: list[int] = []
+
+    def spy(world, attacker, target, ref,  # noqa: ANN001, ANN202
+            **kw: object):
+        held = world.get(target, _H)
+        if held is not None and held.hp == 1:
+            at_one.append(target)
+        return real(world, attacker, target, ref, **kw)
+
+    _audit._swing_from_reach = spy
+    try:
+        _audit.audit(REF)
+    finally:
+        _audit._swing_from_reach = real
+    out.that(bool(at_one),
+             "and a whole audit of that row reaches the pass: something"
+             " swings at a victim on exactly 1 hit point, which no other"
+             " pass in the family does",
+             f"{REF}: {len(at_one)} swing(s) at a victim on 1 hp")
+
+    # -- and the gate is narrow ------------------------------------------
+    wants = [r for r in sorted(REGISTRY) if _audit._wants_a_weapon_drop(r)]
+    out.that(0 < len(wants) <= 12,
+             "the pose is gated on the trigger AND the source, so it swings"
+             " a real attack for a handful of rows rather than for the"
+             " corpus -- an ungated pass would shift the die stream for"
+             " every pass after it, which is #1266's complaint",
+             f"{len(wants)}: {wants}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -143728,6 +143848,11 @@ DRIVERS = {
         the_board_arms_one_chassis_and_not_its_siblings,
         "the audit board arms the chassis the row under test belongs to and"
         " not its siblings, keeping the chassis-less features (#1263)",
+    ),
+    "weapon_drop": (
+        the_board_can_present_a_weapon_that_dropped_somebody,
+        "the audit board can produce a `Dropped` carrying the weapon that"
+        " did it, for a character caster (#1204)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,

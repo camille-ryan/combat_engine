@@ -5980,6 +5980,28 @@ def _pose_rest(world, caster: int, declared) -> None:  # noqa: ANN001
     world.resting = "short"
 
 
+def _wants_a_weapon_drop(ref: str) -> bool:
+    """Does this row ask **which weapon** dropped a creature? `#1204`.
+
+    `events.Dropped` carries a `weapon`, set off `AttackResult.weapon` and
+    so populated only by a weapon attack. Every kill in the `Dropped`
+    family of passes is a bare `world.damage(...)`, which stamps none.
+
+    Gated on the trigger **and** the source: the trigger says this row is
+    about a creature going down, and the source says it narrows on the
+    weapon. Either alone is far too wide -- hundreds of rows trigger on
+    `Dropped` and the word `weapon` is everywhere.
+    """
+    declared = get(ref)
+    trigger = getattr(declared, "on", None) if declared is not None else None
+    event = getattr(trigger, "event", None)
+    if getattr(event, "__name__", "") not in ("Dropped", "Died"):
+        return False
+    text = _source_of(getattr(declared, "body", None), ref)
+    text += _source_of(getattr(trigger, "predicate", None))
+    return bool(re.search(r"\.weapon\b", text))
+
+
 def _chassis_of_ref(ref: str) -> str:
     """The chassis a `cf:` ref names, or `""`. `#1263`.
 
@@ -7858,6 +7880,34 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # death throe needs it: by this point the loop above has killed the
     # whole board, so there is nobody left for an ally to be and nobody
     # left to kill.
+    # **A kill through a WEAPON attack, for the rows that read which one.**
+    # `#1204`. Every kill in this family is `world.damage(...)`, which
+    # stamps no weapon, so `Dropped.weapon` -- set in `resolve` off
+    # `AttackResult.weapon` -- was empty on every `Dropped` this harness
+    # has ever produced. A row whose printed Trigger narrows to *being
+    # dropped by a weapon attack* read correctly, refused correctly and
+    # came out UNUSED.
+    #
+    # The victim is taken to 1 first and then struck, because a basic
+    # attack does not reliably kill a foe at full health and the pose is
+    # about **how** it dies rather than about the damage.
+    #
+    # **Gated on the row, which is the shape this file keeps arriving at.**
+    # Three rows read it -- `m6518a1` (never), `f3606` (silent),
+    # `m4197a2` (fires, and on borrowed evidence by the issue's own
+    # account). An ungated pass would swing a real attack for all 23,896
+    # and shift the die stream for every pass after it, which is `#1266`'s
+    # complaint about this very function.
+    if _wants_a_weapon_drop(ref):
+        for victim in foes:
+            health = world.get(victim, Health)
+            if health is None or health.hp <= 0:
+                continue
+            health.hp = 1
+            _swing_from_reach(world, caster, victim, basic(caster))
+            if probe():
+                return True
+
     mates = [a for a in _allies_of(world, caster) if a != caster]
     if mates:
         _revive_everyone(world, caster)
