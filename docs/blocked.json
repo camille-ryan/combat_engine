@@ -89,14 +89,6 @@
     "wants": "c.revealed(on=) -- clearing Relation.HIDDEN_FROM from the creature being looked at",
     "why": "the clause strips concealment and invisibility; c.no_cover says the first and only c.see_invisible answers the second, and that sits on whoever is looking rather than on the target"
   },
-  "p13051:augment1": {
-    "wants": "nothing -- writable now; Position.spans already holds a disjoint footprint",
-    "why": "the stated gap is closed. Position carries `spans`, an explicit footprint for a thing no Size describes, and `squares` returns it -- so a DISJOINT pair is expressible. Probed: a creature given spans five squares apart is c.adjacent to a foe beside EITHER square and distance_between reads 1 from both. What is left is writing it, and reading what the rest of the engine does with a disjoint footprint on a move."
-  },
-  "p13051:augment2": {
-    "wants": "nothing -- writable now; Position.spans already holds a disjoint footprint",
-    "why": "the stated gap is closed. Position carries `spans`, an explicit footprint for a thing no Size describes, and `squares` returns it -- so a DISJOINT pair is expressible. Probed: a creature given spans five squares apart is c.adjacent to a foe beside EITHER square and distance_between reads 1 from both. What is left is writing it, and reading what the rest of the engine does with a disjoint footprint on a move. Augment 2 is the same clause five squares out."
-  },
   "p13053:augment1": {
     "wants": "a compendium ref for the class-feature step power, as dsl.REGISTRY has none for it",
     "why": "both augments only lengthen the rider on that feature, which the unaugmented row already had to drop for the same reason"

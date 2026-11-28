@@ -21492,6 +21492,85 @@ def a_creature_standing_in_two_squares(out: Result) -> None:
                  " the clause end to end, not the verb in isolation",
                  f"{sorted(squares(world2, me2))}")
 
+    # -- the two augments, which `docs/blocked.json` listed as unwritten --
+    #
+    # They were written and the hand-written file was not updated, which
+    # is why this is pinned rather than taken on trust: the entry said
+    # *"what is left is writing it"* while the body already had both
+    # branches. `#1626`.
+    from combat_engine.engine.grid import distance
+
+    def played(aug: int) -> tuple[list, list, bool]:
+        """Where the double lands, what was rolled, and where it ENDS.
+
+        **The third is behaviour and not a field**, which cost this arm
+        one red run. `keep_choice` is a closure variable inside
+        `occupy_also`'s `shrink`, so nothing on the effect carries it and
+        reading `eff.keep_choice` reported False on all three branches --
+        a measurement about the probe. What is observable is the printed
+        clause itself: *when the effect ends you choose which square to
+        occupy*, so the arm ends the double with a decider that prefers
+        the double's square and asks where the creature actually is.
+        """
+        w, mine, _ = _board("p13051", 1)
+        foes = sorted(enemies(w, mine))
+        if not foes:
+            return [], [], False
+        spot = must(w.get(mine, Position), "the battlemind stands")
+        origin = spot.square
+        was = set(squares(w, mine))
+        cc = Cast(world=w, me=mine, ref="p13051")
+        cc.augment, cc.target = aug, foes[0]
+        w.decider = lambda a, k, o, prompt="": (o[0] if o else None)
+        w.rng.loaded = 20
+        n = len(w.bus.log)
+        REGISTRY["p13051"].body(cc)
+        extra = sorted(set(squares(w, mine)) - was)
+        rolled = [getattr(e, "amount", 0) for e in w.bus.log[n:]
+                  if type(e).__name__ == "DamageRolled"
+                  and getattr(e, "source", None) == mine]
+        # Now end it, asking for the double rather than the original.
+        doubles = [sq for sq in extra]
+        w.decider = lambda a, k, o, prompt="": (
+            next((x for x in o if x in doubles), o[0]) if o else None)
+        for eff in list(w.effects.live.values()):
+            if "double" in str(getattr(eff, "label", "")):
+                cc.end_effect(eff)
+        ended_on_the_double = w.get(mine, Position).square in doubles
+        if not doubles:
+            ended_on_the_double = False
+        _ = origin
+        return ([distance(sq, origin) for sq in extra], rolled,
+                ended_on_the_double)
+
+    base, base_dmg, base_keeps = played(0)
+    one, _, one_keeps = played(1)
+    two, two_dmg, two_keeps = played(2)
+
+    out.that(base == [1] and one == [1],
+             "the base line and Augment 1 put the double ADJACENT, which"
+             " is the printed *a square adjacent to the target*",
+             f"base {base}, augment 1 {one}")
+    out.that(two and max(two) > 1,
+             "and Augment 2 puts it further off -- *any square within 5"
+             " squares of you*, which no adjacency read could express",
+             f"augment 2 {two}")
+    out.that(two and max(two) <= 5,
+             "and no further than the printed five",
+             f"{two}")
+    out.that(bool(base_dmg) and bool(two_dmg)
+             and max(two_dmg) > max(base_dmg),
+             "Augment 2 also doubles the damage -- 2[W] against 1[W]",
+             f"base {base_dmg}, augment 2 {two_dmg}")
+    out.that(not base_keeps and one_keeps and two_keeps,
+             "and the clause the augments ADD is observable: asked at the"
+             " end which square to stay in, an augmented battlemind can"
+             " stay in the DOUBLE's square and the unaugmented one goes"
+             " back where it started, which is what the base line leaves"
+             " implied by saying nothing",
+             f"ended on the double -- base {base_keeps},"
+             f" augment 1 {one_keeps}, augment 2 {two_keeps}")
+
 
 def a_shift_out_of_the_blast_halves_it(out: Result) -> None:
     """*"You shift 1 square. If the shift places you outside the area of the
