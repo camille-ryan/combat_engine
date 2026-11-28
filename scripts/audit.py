@@ -1142,26 +1142,17 @@ KNOWN_SILENT = {
     # of another to prove both halves of the printed rule.
     "cf:bard-skald-f1": "caps the class's daily attack powers per day;"
                         " the board's skald is dealt none of them",
-    # **No spirit, no sure footing -- and the old green here was hollow.**
-    # `f1887` waives difficult terrain for the shaman and its allies while
-    # they are beside the spirit companion, and this board fields **no
-    # companion at all**: `world.having(Companion)` is empty for the row,
-    # measured, and `audit.board` deliberately does not spawn one -- a
-    # second body on the grid would make every other companion reader
-    # ambiguous, which `_WANTS_BEAST`'s own note argues.
+    # **No entry for `f1887` any more, and its premise was false by one
+    # commit rather than stale by months.** It argued that this board
+    # *"fields no companion at all"* and that `audit.board` *"deliberately
+    # does not spawn one"*. The second half was always a statement about
+    # spawning a **second** body -- the pose stamps the companion the
+    # board already fielded -- and the first half stopped being true when
+    # `#1411`'s companion gate began reading the row's **call** instead of
+    # its class. The sweep reported it `OUTGROWN` on the next run.
     #
-    # It was credited before because its body armed a `MoveStart` watch
-    # *before* asking for the spirit, so the arming was the "something" it
-    # did. That is the hollow credit this file warns about in as many
-    # words elsewhere -- "the trigger arms and the board never produces
-    # the state the clause is about". With the per-square waiver the row
-    # has nothing to arm and says so honestly.
-    #
-    # `drivers.sure_footed_near` is the proof: it gives the shaman a
-    # spirit, and plants both the distance and the anchor moving away.
-    "f1887": "waives difficult terrain beside the spirit companion; this"
-             " board fields no companion, so there is no anchor to be"
-             " near",
+    # `drivers.sure_footed_near` is still the proof, and still the reason
+    # excusing it was safe while the board could not field a spirit.
     # **Nothing to share on a board where every implement is plain.**
     # `cf:warlock-hexblade-f3` hands the pact weapon the implement's
     # enhancement, item and properties, and `chargen` deals plain
@@ -3925,8 +3916,31 @@ def _board(ref: str, seed: int, pose: bool = False,
         # character seven encounter powers it never had. `chargen.spawn`
         # already hands over what the race actually grants, off
         # `RaceLine.granted`.
+        # **And not another chassis's, which is `#1263`.** This line is
+        # where "both chassis at once" came from, and the issue looked for
+        # it in `chargen` -- measured there and the dealer is innocent:
+        # `loadout` and `spawn` answer 8 blackguard rows or 9 cavalier
+        # ones at every level and never mix. The caster held **8** `cf:`
+        # rows at spawn and **70** after this board, 35 cavalier and 32
+        # blackguard.
+        #
+        # The comment above is still right that a class's level-0 rows are
+        # all true of the character at once. It is right **within** a
+        # chassis: `cf:paladin-cavalier-f13` and
+        # `cf:paladin-blackguard-f17` are the same trigger and the same
+        # number pointing at opposite recipients, so a board holding both
+        # reads as one row pointing both ways, which is how `#1263` was
+        # found.
+        #
+        # Narrowed only when the ref **names** a chassis -- 693 rows
+        # across 25 class/chassis pairs, 12 classes having more than one.
+        # A power, feat or item of such a class names none, so there is no
+        # answer in the ref and it keeps the union it has today. That
+        # remainder is on the issue rather than guessed at here.
+        mine = _chassis_of_ref(ref)
         features = [] if racial else sorted(
             p.ref for p in REGISTRY.values() if p.cls == cls and p.level == 0
+            and (not mine or not _other_chassis(p.ref, cls, mine))
         )
         # **A feat goes in `feats=`, not in `powers=`.** Both end up in
         # `Powers.known`, so the difference is invisible until you look at
@@ -5964,6 +5978,46 @@ def _pose_rest(world, caster: int, declared) -> None:  # noqa: ANN001
     if _NEGATED.search(asking):
         return
     world.resting = "short"
+
+
+def _chassis_of_ref(ref: str) -> str:
+    """The chassis a `cf:` ref names, or `""`. `#1263`.
+
+    `cf:paladin-cavalier-f13` names `cavalier`. Matched against
+    `chargen.declared_chassis` **longest first**, because one chassis name
+    can prefix another and a short match would claim the wrong rows.
+
+    Only a `cf:` ref carries one. A power, a feat or an item of a
+    multi-chassis class names none, and this answers `""` for those
+    rather than guessing -- which is what leaves them with the union the
+    board has always given them.
+    """
+    got = re.match(r"^cf:([a-z]+)-(.+)$", ref or "")
+    if not got:
+        return ""
+    from combat_engine import chargen
+
+    cls, rest = got.group(1), got.group(2)
+    if cls not in chargen.CLASSES:
+        return ""
+    for name in sorted((c for c in chargen.declared_chassis(cls) if c),
+                       key=len, reverse=True):
+        if rest.startswith(f"{name}-"):
+            return name
+    return ""
+
+
+def _other_chassis(ref: str, cls: str, mine: str) -> bool:
+    """Does `ref` belong to a chassis of `cls` that is NOT `mine`?
+
+    The question the hand composition asks, and it is deliberately not
+    "does it belong to `mine`": a class's **chassis-less** rows --
+    `cf:paladin-f0`, `cf:paladin-f1` -- are true of every paladin and must
+    stay in the hand whichever chassis is under test. Asking the positive
+    question would have dropped all three.
+    """
+    found = _chassis_of_ref(ref)
+    return bool(found) and found != mine and ref.startswith(f"cf:{cls}-")
 
 
 def _category_asked(declared) -> str:  # noqa: ANN001

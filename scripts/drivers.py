@@ -143133,6 +143133,97 @@ def the_board_deals_a_beast_of_the_category_the_row_asks_about(
              f"{plain}: {untouched}")
 
 
+def the_board_arms_one_chassis_and_not_its_siblings(out: Result) -> None:
+    """A board holding two chassis at once measures a row beside rows its
+    character could never have. `#1263`.
+
+    `cf:paladin-cavalier-f13` and `cf:paladin-blackguard-f17` are the same
+    printed trigger and the same number with the recipient the other way
+    round -- an adjacent ally spends a healing surge, somebody gains
+    Charisma-modifier temporary hit points. A board holding both reads as
+    one row pointing both ways, which is how the issue was found.
+
+    **The dealer was never the cause**, which the issue assumed and I
+    measured: `chargen.loadout` and `chargen.spawn` answer 8 blackguard
+    rows or 9 cavalier ones and never mix, at level 1, 10 and 30. The
+    caster held **8** `cf:` rows at spawn and **70** after the board --
+    `_board`'s own hand composition swept in every level-0 row of the
+    class.
+
+    **The chassis-less rows must stay**, and asking the positive question
+    would have dropped them: `cf:paladin-f0`, `-f1` and `-f2` are true of
+    every paladin whichever chassis is under test, so the filter asks
+    whether a row belongs to a *different* chassis rather than whether it
+    belongs to this one.
+
+    A ref that names no chassis -- a power, a feat, an item -- keeps the
+    union, because there is no answer in the ref. That is asserted here
+    too, so the narrowing cannot quietly spread to rows it cannot decide.
+    """
+    import audit as _audit
+    from combat_engine import chargen
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, get
+
+    CLS = "paladin"
+    named = [c for c in chargen.declared_chassis(CLS) if c]
+    out.that(len(named) >= 2,
+             "the class under test has more than one named chassis, which"
+             " is the premise -- 12 classes do and `#642` adds to them",
+             f"{CLS}: {named}")
+    if len(named) < 2:
+        return
+
+    def held(ref: str) -> dict[str, int]:
+        """`cf:` rows the board's caster knows, split by chassis."""
+        world, me, _ = _audit.board(ref, 1)
+        rows = [r for r in (world.get(me, Powers).all or ())
+                if r.startswith("cf:")]
+        out_: dict[str, int] = {"plain": 0}
+        for row in rows:
+            which = _audit._chassis_of_ref(row)
+            if which:
+                out_[which] = out_.get(which, 0) + 1
+            else:
+                out_["plain"] += 1
+        return out_
+
+    # -- a row that names its chassis gets that one and no sibling -------
+    for mine in named[:2]:
+        ref = next((r for r in sorted(REGISTRY)
+                    if _audit._chassis_of_ref(r) == mine
+                    and get(r).cls == CLS), "")
+        if not ref:
+            out.skip(f"no declared row for the {mine} chassis")
+            continue
+        got = held(ref)
+        others = {k: v for k, v in got.items()
+                  if k not in ("plain", mine) and v}
+        out.that(got.get(mine, 0) > 0 and not others,
+                 f"a {mine} row is measured on a {mine}, with none of the"
+                 " sibling chassis' rows standing beside it",
+                 f"{ref}: {got}")
+        out.that(got["plain"] > 0,
+                 "and the class's chassis-LESS features are still in the"
+                 " hand -- they are true of every paladin, and the filter"
+                 " asks 'another chassis?' rather than 'mine?' for exactly"
+                 " this reason",
+                 f"{ref}: plain {got['plain']}")
+
+    # -- and a ref that names none keeps the union ------------------------
+    plainest = next((r for r in sorted(REGISTRY)
+                     if r.startswith(f"cf:{CLS}-")
+                     and not _audit._chassis_of_ref(r)), "")
+    if plainest:
+        got = held(plainest)
+        seen = [k for k in got if k != "plain" and got[k]]
+        out.that(len(seen) >= 2,
+                 "a ref naming NO chassis keeps the union, because there"
+                 " is nothing in the ref to narrow on -- stated so the"
+                 " narrowing cannot spread to rows it cannot decide",
+                 f"{plainest}: {got}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -143632,6 +143723,11 @@ DRIVERS = {
         the_board_deals_a_beast_of_the_category_the_row_asks_about,
         "the audit board fields a beast of the category the row under test"
         " actually reads, so a species rider arm can fire (#1343)",
+    ),
+    "one_chassis": (
+        the_board_arms_one_chassis_and_not_its_siblings,
+        "the audit board arms the chassis the row under test belongs to and"
+        " not its siblings, keeping the chassis-less features (#1263)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,
