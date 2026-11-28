@@ -144060,6 +144060,136 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
+    """Two item dailies whose clause the sweep's board stopped arranging.
+
+    `i1271p1`: *"Use this power when you attack an adjacent target, but
+    before you roll. Teleport to the nearest square from which you and an
+    ally flank the target."*
+
+    `i1437p1`: *"Trigger: you miss an enemy with a melee attack power.
+    Effect: make a melee basic attack against that enemy."*
+
+    Both went **newly silent** in the wide sweep at `6db0db008`, both
+    report `usable=True` on a fresh board at every seed, and neither had
+    a rule. So the verdict moved with what the board happened to arrange
+    -- for the first, an ally standing where a flank exists; for the
+    second, a miss by the caster against a creature still on its feet --
+    and `scripts/CLAUDE.md` is explicit that a healed or broken row is
+    not always a fixed or broken one when the hand can move it.
+
+    This is the thing it asks for in that case: proof where a draw cannot
+    reach, so the `KNOWN_SILENT` entries beside them are a statement
+    about the board rather than an excuse.
+
+    Both bodies are driven directly with the trigger staged by hand,
+    because the window is what the board cannot pose: `AttackDeclared`
+    before a roll, and a `Miss` by the caster in melee.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import AttackRolled, Hit, Miss, Moved
+    from combat_engine.engine.grid import footprint
+
+    # ---- i1271p1: teleport to a flanking square ------------------------
+    world, me, _ = _audit.board("i1271p1", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    mates = [a for a in _audit._allies_of(world, me) if a != me]
+    out.that(bool(foes) and bool(mates),
+             "the board fields an enemy and an ally, which is the minimum"
+             " the printed clause needs",
+             f"foes {foes[:2]}, allies {mates[:2]}")
+    if not foes or not mates:
+        return
+    foe, mate = foes[0], mates[0]
+
+    # Stage the one arrangement the clause is about: the enemy in the
+    # middle, the ally holding one side, the wearer standing elsewhere.
+    at = (10, 8)
+    for who, where in ((foe, at), (mate, (at[0] - 1, at[1])),
+                       (me, (at[0] + 4, at[1] + 3))):
+        pos = world.get(who, Position)
+        if pos is None:
+            out.skip(f"{who} has no Position to stage")
+            return
+        world.grid.lift(who)
+        pos.square = where
+        pos.spans = frozenset()
+        world.grid.place(who, footprint(where, pos.size))
+
+    class _Declared:
+        def __init__(self, who: int, victim: int) -> None:
+            self.attacker, self.target, self.power = who, victim, "mba"
+
+    cast = Cast(world=world, me=me, ref="i1271p1")
+    cast.trigger = _Declared(me, foe)
+    was = world.get(me, Position).square
+    n = len(world.bus.log)
+    REGISTRY["i1271p1"].body(cast)
+    now = world.get(me, Position).square
+    moves = [e for e in world.bus.log[n:] if isinstance(e, Moved)]
+    out.that(now != was,
+             "the wearer teleports off the square it was standing on",
+             f"{was} -> {now}")
+    out.that(bool(moves) and all(getattr(e, "kind_", "") == "teleport"
+                                 for e in moves),
+             "and it is a TELEPORT rather than a walk, which is the"
+             " keyword on the row's own header",
+             f"{[getattr(e, 'kind_', '') for e in moves]}")
+    out.that(world.grid.flanks(now, (at[0] - 1, at[1]),
+                               frozenset({at})),
+             "and it lands where it and the ally flank the enemy between"
+             " them -- the printed destination, asked of the grid rather"
+             " than of the row",
+             f"{now} opposite {(at[0] - 1, at[1])} across {at}")
+
+    # The control: no ally beside the enemy, so no square flanks.
+    alone, me2, _ = _audit.board("i1271p1", 1, True)
+    foes2 = sorted(_audit._foes(alone, me2))
+    for who in [a for a in _audit._allies_of(alone, me2) if a != me2]:
+        pos = alone.get(who, Position)
+        if pos is not None:
+            alone.grid.lift(who)
+            pos.square = (1, 1)
+            alone.grid.place(who, footprint((1, 1), pos.size))
+    cast2 = Cast(world=alone, me=me2, ref="i1271p1")
+    cast2.trigger = _Declared(me2, foes2[0])
+    stood = alone.get(me2, Position).square
+    REGISTRY["i1271p1"].body(cast2)
+    out.that(alone.get(me2, Position).square == stood,
+             "with every ally in a corner the wearer stays put -- the"
+             " clause names a square that must flank, and this is the"
+             " control that tells a search from a teleport to anywhere",
+             f"{stood}")
+
+    # ---- i1437p1: a basic attack after a miss -------------------------
+    swung, me3, _ = _audit.board("i1437p1", 1, True)
+    foes3 = sorted(_audit._foes(swung, me3))
+    if not foes3:
+        out.skip("no enemy for the riposte")
+        return
+    victim = foes3[0]
+    _audit._revive_everyone(swung, me3)
+    cast3 = Cast(world=swung, me=me3, ref="i1437p1")
+    cast3.trigger = Miss(attacker=me3, target=victim, power="mba")
+    swung.rng.loaded = 20
+    n = len(swung.bus.log)
+    REGISTRY["i1437p1"].body(cast3)
+    rolled = [e for e in swung.bus.log[n:]
+              if isinstance(e, AttackRolled | Hit)]
+    out.that(bool(rolled),
+             "a miss in melee buys a basic attack against that same"
+             " enemy, which is the whole printed Effect",
+             f"{[type(e).__name__ for e in rolled][:4]}")
+    out.that(all(getattr(e, "target", victim) == victim for e in rolled),
+             "and against THAT enemy rather than whoever is nearest --"
+             " `_foe` reads the triggering event",
+             f"targets {sorted({getattr(e, 'target', None) for e in rolled})}")
+
+
 def a_boars_maximum_rises_and_says_so(out: Result) -> None:
     """`f824`: *"if you select a boar as your beast companion, its maximum
     hit points increase by an amount equal to your level."* `#1628`.
@@ -146205,6 +146335,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "flank_teleport_and_riposte": (
+        a_flank_teleport_and_a_miss_riposte_on_a_staged_board,
+        "i1271p1 teleports to a flanking square and i1437p1 ripostes a"
+        " melee miss, on a board staged for each (#1411)",
     ),
     "boar_max_hp": (
         a_boars_maximum_rises_and_says_so,

@@ -143,6 +143,28 @@ def _corpus() -> list[str]:
 #: the list is short, visible, and has to be argued with, where a check that
 #: could not fire was none of those things.
 KNOWN_SILENT = {
+    # **Two item dailies the board stopped arranging, and a rule that
+    # proves both where a draw cannot reach.** Both went newly silent in
+    # the wide sweep at `6db0db008`, both report `usable=True` on a fresh
+    # board at every seed, and the clause each needs is an arrangement
+    # rather than a state: an ally standing where a flank exists, and a
+    # miss by the caster in melee against a creature still on its feet.
+    #
+    # `scripts/CLAUDE.md`'s rule for exactly this -- *"ask whether a
+    # driver proves the row where a draw cannot move it ... if so the
+    # entry is a statement about the board and belongs in `KNOWN_SILENT`
+    # with the oscillation named"*. `drivers.flank_teleport_and_riposte`
+    # stages both and carries four assertions and two plants.
+    #
+    # Named here rather than added to `silent_refs`, which may shrink and
+    # never grow: a baseline entry would record these as debt, and what
+    # moved is the hand the board deals. #1411.
+    "i1271p1": "teleports to a square from which it and an ALLY flank the"
+               " target; the board's allies are wherever the draw stood"
+               " them -- see `drivers.flank_teleport_and_riposte`",
+    "i1437p1": "ripostes a melee MISS by the caster, which the board"
+               " arranges only when the provocation happens to miss --"
+               " see `drivers.flank_teleport_and_riposte`",
     # **`i3037x1` pays only while its weapon is in the OFF hand, and the
     # board deals one weapon.** *"While you wield this weapon in your off
     # hand, you gain an item bonus to AC against opportunity attacks"* --
