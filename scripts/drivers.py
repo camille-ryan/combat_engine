@@ -142896,6 +142896,117 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
                  f"{ok}")
 
 
+def a_cosmic_phase_carries_one_resistance_and_pierces_it(out: Result) -> None:
+    """*"You also gain resist 5 cold"* per phase, and *"while you have
+    resistance from this class feature, your arcane powers ignore all
+    targets' resistance to that damage type up to the value of your
+    resistance."*
+
+    Read off `cf:sorcerer-f0s0`'s own card. Two clauses and one hold: the
+    resistance belongs to the phase, so the pierce has to move with it.
+
+    **The accumulation was the bug, and it was silent.** `enter_phase`
+    ended only the phase marker, so a sorcerer cycling sun -> moon ->
+    stars held cold **and** psychic **and** radiant at once -- three
+    `resist 5` effects standing on one creature where the page gives one.
+    Nothing read the three together, which is why no row looked wrong.
+
+    `docs/blocked.json`'s `cf:sorcerer-soul-pierce` said the pierce could
+    not be written because resistance is subtracted from a flat number on
+    the target *"with nothing on the attacker's side consulted"*.
+    `resolve` reads `ignore resist <type>` off the **source** before the
+    subtraction, and `cf:sorcerer-f0s2` had been doing exactly this for
+    its two types. #1199, #1626.
+    """
+    from combat_engine.content.features.sorcerer import (
+        _resistance,
+        enter_phase,
+        phase_of,
+        step_phase,
+    )
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.resolve import _mods
+    from combat_engine.engine.types import Keyword
+
+    REF = "cf:sorcerer-f0s0"
+    PHASES = (("sun", "cold"), ("moon", "psychic"), ("stars", "radiant"))
+
+    # An arcane row and a non-arcane one, found rather than named: the gate
+    # asks the registry what the power is, so a literal ref here would be a
+    # second claim about that row's keywords.
+    arcane = next(r for r, p in sorted(REGISTRY.items())
+                  if r.startswith("p") and Keyword.ARCANE in (p.keywords or ()))
+    plain = next(r for r, p in sorted(REGISTRY.items())
+                 if r.startswith("p") and Keyword.ARCANE not in (p.keywords or ()))
+
+    world, me, _ = _board(REF)
+    c = Cast(world=world, me=me, ref=REF)
+
+    def resisted() -> dict[str, int]:
+        held = world.get(me, Defences)
+        return {k.value: v
+                for k, v in (getattr(held, "resist", {}) or {}).items()}
+
+    def pierces(dtype: str, power: str) -> int:
+        return _mods(world, me, f"ignore resist {dtype}", {"power": power})
+
+    ward = _resistance(c.level)
+    out.that(ward in (5, 10, 15),
+             "the printed ladder gives this caster one of the three stated"
+             " resistances -- the premise every arm below reads against",
+             f"level {c.level} -> {ward}")
+
+    enter_phase(c, "sun")
+    out.that(phase_of(c) == "sun" and resisted().get("cold") == ward,
+             "the sun phase lays its own resistance at the printed value",
+             f"{phase_of(c)} {resisted()}")
+
+    # -- ONE resistance at a time, which is what accumulated -------------
+    seen = []
+    for which, dtype in PHASES:
+        if which != "sun":
+            step_phase(c)
+        seen.append((which, dtype, dict(resisted())))
+    # Each phase's resistance is ITS type, not merely one of something:
+    # a sweep that ended the wrong effect would leave exactly one too.
+    extra = [row for row in seen
+             if list(row[2]) != [row[1]] or row[2].get(row[1]) != ward]
+    out.that(not extra,
+             "each phase carries exactly ONE resistance: the cycle takes the"
+             " outgoing phase's away, where it used to leave all three"
+             " standing on the same creature",
+             f"{seen}")
+
+    # -- the pierce, and it is gated on the power being arcane -----------
+    enter_phase(c, "sun")
+    out.that(pierces("cold", arcane) == ward,
+             "an ARCANE power ignores the target's resistance to the"
+             " phase's own type, up to the value of this caster's"
+             " resistance -- the clause blocked.json said had nothing on"
+             " the attacker's side to read",
+             f"ignores {pierces('cold', arcane)} of {ward}")
+    out.that(pierces("cold", plain) == 0,
+             "CONTROL: and a non-arcane power ignores nothing, so a"
+             " sorcerer swinging a mace is not casting",
+             f"non-arcane ignores {pierces('cold', plain)}")
+    out.that(pierces("psychic", arcane) == 0,
+             "CONTROL: and only the phase's OWN type is pierced, not every"
+             " type the three phases between them resist",
+             f"psychic {pierces('psychic', arcane)}")
+
+    # -- and it moves with the phase ------------------------------------
+    step_phase(c)
+    out.that(pierces("cold", arcane) == 0
+             and pierces("psychic", arcane) == ward,
+             "stepping to the next phase moves the pierce with the"
+             " resistance -- one hold, not two, which is what `while you"
+             " have resistance from this class feature` means",
+             f"cold {pierces('cold', arcane)},"
+             f" psychic {pierces('psychic', arcane)}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -143385,6 +143496,11 @@ DRIVERS = {
         a_dominate_is_findable_by_the_save_that_ends_it,
         "c.dominate's hold is findable by the save that ends it, and both"
         " ways of laying a dominate agree",
+    ),
+    "cosmic_phase": (
+        a_cosmic_phase_carries_one_resistance_and_pierces_it,
+        "a cosmic phase carries one resistance, pierces that type for arcane"
+        " powers only, and both move together when the cycle turns",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,

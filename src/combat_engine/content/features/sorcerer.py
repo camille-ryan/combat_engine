@@ -167,12 +167,32 @@ def enter_phase(c: Cast, which: str, *, guard: int = 0) -> None:
 
     me = c.me
     ward = guard or _resistance(c.level)
+    # **The outgoing phase's resistance goes with it**, which it did not.
+    # Only the phase marker was ended here, so a sorcerer who cycled
+    # sun -> moon -> stars held resist cold **and** psychic **and**
+    # radiant at once, where the page gives one per phase -- measured, all
+    # three standing on one creature. The new phase's own effects are laid
+    # after the sweep, so the labels below cannot catch them.
+    stale = (
+        "cf:sorcerer-f0s0 phase ",
+        "cf:sorcerer-f0s0 resist",
+        "cf:sorcerer-f0s0 ignores ",
+    )
     for eff in list(c.world.effects.of(me)):
-        if eff.label.startswith("cf:sorcerer-f0s0 phase "):
+        if eff.label.startswith(stale):
             c.world.effects.end(eff, "the cycle moved on")
     c.effect(f"cf:sorcerer-f0s0 phase {which}", on=me, until=When.ENCOUNTER)
     shield = {"sun": _DT.COLD, "moon": _DT.PSYCHIC, "stars": _DT.RADIANT}[which]
     c.resist(ward, shield, on=me, until=When.ENCOUNTER)
+    # *"While you have resistance from this class feature, your arcane
+    # powers ignore all targets' resistance to that damage type up to the
+    # value of your resistance."* One `c.ignore_resistance` at the same
+    # `ward` and on the same arcane test `cf:sorcerer-f0s2` uses, so the
+    # two halves cannot drift -- and laid here rather than in the row, so
+    # that the phase it belongs to is the phase that carries it.
+    c.ignore_resistance(
+        ward, shield, on=me, until=When.ENCOUNTER, when=_arcane_power,
+    )
 
 
 def step_phase(c: Cast) -> str:

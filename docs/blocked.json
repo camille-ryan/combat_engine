@@ -57,10 +57,6 @@
     "wants": "the second bond's text on the imported class page",
     "why": "the page prints one of the two bonds in full and cf:seeker-f1 writes all of it -- the granted row, the exclusivity, and the standing minor-action shift. The other bond is not in the imported text at all. Its granted row is identifiable without it, p11462 being the only other level-0 seeker row and the one that spends the Strength modifier its riders spend, so the exclusivity is written both ways; whatever else that bond gives is not on the page and is not guessed at"
   },
-  "cf:sorcerer-soul-pierce": {
-    "wants": "nothing -- writable now; c.ignore_resistance(amount=, dtype=) is the facility and resolve reads it off the attacker",
-    "why": "the stated reason was false. This entry said resistance is subtracted from a flat number on the target 'with nothing on the attacker's side consulted'; resolve reads `ignore resist` and `ignore resist <type>` mods off the SOURCE before the subtraction, and c.ignore_resistance's first positional argument is the up-to value this clause needs. What is left is writing it."
-  },
   "cf:sorcerer-soul-rest": {
     "wants": "a leg in chargen.BUILDS[\"sorcerer\"] for the fourth source, carrying the three-phase cycle rather than one phase of it",
     "why": "the page prints four sources. Three have a leg and are written. The fourth is a three-phase cycle chosen at the end of a short or an extended rest and stepped on by being bloodied or by spending a daily. **events.ShortRested is emitted now** -- turns.py:686, with ExtendedRested beside it, and features/sorcerer.py already listens -- so the moment the old wants asked for exists and this is no longer blocked on the engine. What is left is the leg: BUILDS has wild, dragon and the four elements, and a leg carrying one phase of three would deal a sorcerer a feature that never advances."
