@@ -220,6 +220,29 @@ def main() -> int:
               f" suppression(s)")
         return 0
 
+    # **The first write is the only one that may grow the list.** After
+    # that a new site is the fault above, and recording it would be
+    # absorbing the thing the gate exists to catch -- the same rule
+    # `--record-suppressions` states one baseline over.
+    if "--record-flat-damage" in sys.argv:
+        live = _zero_dice_damage()
+        known = (json.loads(FLAT_DAMAGE.read_text())
+                 if FLAT_DAMAGE.exists() else None)
+        if known is not None:
+            fresh = sorted(k for k in live if live[k] > known.get(k, 0))
+            if fresh:
+                for ref in fresh:
+                    print(f"  REFUSED {ref}: {known.get(ref, 0)} ->"
+                          f" {live[ref]} zero-dice damage site(s). Use"
+                          f" `c.flat(amount)`, or read the card and say"
+                          f" here why it carries enhancement")
+                return 1
+        FLAT_DAMAGE.parent.mkdir(parents=True, exist_ok=True)
+        FLAT_DAMAGE.write_text(
+            json.dumps(live, indent=2, sort_keys=True) + "\n")
+        print(f"recorded {len(live)} zero-dice `c.damage` site(s)")
+        return 0
+
     _ONLY = tuple(Path(a).resolve() for a in sys.argv[1:] if not a.startswith("-"))
     targets = [str(p) for p in _ONLY] or ["."]
     done = subprocess.run(["uv", "run", "ruff", "check", *targets], cwd=ROOT)
@@ -365,6 +388,33 @@ def main() -> int:
         for f, (was, now) in sorted(tightened.items()):
             print(f"  {f}: {was} -> {now} dead suppression(s) -- record it"
                   f" with `lint.py --record-suppressions`")
+
+    # **`c.damage(0, ...)` collects the wielder's weapon enhancement**, so
+    # a row written that way for a card printing *"damage equal to your
+    # modifier"* pays the modifier plus the enhancement -- `#1225`, and it
+    # was hit three times in one session. A baseline that may shrink and
+    # must not grow: 46 sites stand today and not all of them are wrong,
+    # so the gate is about the 47th.
+    if FLAT_DAMAGE.exists():
+        known = json.loads(FLAT_DAMAGE.read_text())
+        live = _zero_dice_damage()
+        fresh = {k: n for k, n in live.items() if n > known.get(k, 0)}
+        for ref, place in sorted(fresh.items()):
+            print(f"{ref}: {place} zero-dice `c.damage` call(s), recorded"
+                  f" {known.get(ref, 0)}. It hands `c.damage` no dice, so it pays"
+                  f" the bonus PLUS this wielder's weapon enhancement"
+                  f" (+1 heroic to +6 epic). `c.flat(amount)` is the verb"
+                  f" that means what it says, and its `from_attack`"
+                  f" defaults True. If the card really does carry"
+                  f" enhancement, record it with"
+                  f" `lint.py --record-flat-damage`. #1225")
+            faults += 1
+        gone = sorted(k for k in known if live.get(k, 0) < known[k])
+        if gone:
+            print(f"  {len(gone)} zero-dice damage site(s) are gone, which"
+                  f" is the good direction -- record it with"
+                  f" `lint.py --record-flat-damage`: "
+                  + ", ".join(gone[:6]) + (" ..." if len(gone) > 6 else ""))
 
     for where, name, scope, first in _duplicate_defs():
         print(
@@ -1687,6 +1737,111 @@ def _dead_suppressions() -> dict[str, int]:
         if n:
             out[str(path.relative_to(ROOT))] = n
     return out
+
+
+#: Rows calling `c.damage(0, ...)`, which collects the wielder's **weapon
+#: enhancement** on top of whatever it is handed. A baseline that may
+#: shrink and must not grow, the shape `suppressions.json` above uses.
+FLAT_DAMAGE = ROOT / "scripts" / "fixtures" / "flat_damage.json"
+
+
+def _zero_dice_damage() -> dict[str, int]:
+    """Rows handing `c.damage` no dice, keyed ref -> where. `#1225`.
+
+    `c.damage(dice, bonus)` applies this creature's damage modifiers **and
+    its weapon enhancement** to whatever it is given, including a call
+    with no dice at all. So `c.damage(0, c.str_mod)` for a card printing
+    *"damage equal to your Strength modifier"* pays the modifier **plus**
+    the enhancement -- measured at `str_mod 4, +1 weapon -> dealt 5`
+    against `c.flat(c.str_mod) -> dealt 4`, and on `f2478` at 6 against 3
+    with a +3 weapon. The over-payment is exactly the enhancement, so it
+    grows with tier: +1 heroic to +6 epic.
+
+    `c.flat(amount)` is the verb that means what it says, and its
+    `from_attack` defaults True so resistance and keywords still apply as
+    they did to the blow.
+
+    **A baseline and not a refusal**, because 46 rows do it today and a
+    check that cannot pass is forbidden here. The point of the gate is
+    the 47th: the issue records this being hit **three times in one
+    session** -- once on `i709p1`, once on `f2478`, once caught in review
+    -- which is the rate that argues for a gate rather than a habit.
+
+    **Not all 46 are wrong**, which is why this names rather than fixes:
+    a clause that is part of a weapon attack may legitimately carry
+    enhancement, and only the card settles it. The baseline is the list
+    of rows nobody has read yet.
+
+    An `ast` walk and not a regex: `#1225`'s own grep found **29** where
+    the tree has 46, and it says so -- *"a row spelling it
+    `c.damage(0, c.str_mod + 2)`, or passing a local, is invisible to
+    it"*. A zero first argument is a zero whatever follows it.
+    """
+    out: dict[str, int] = {}
+    root = ROOT / "src" / "combat_engine" / "content"
+    for path in sorted(root.rglob("*.py")):
+        try:
+            tree = ast.parse(path.read_text(errors="ignore"))
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not node.args:
+                continue
+            fn = node.func
+            if not (isinstance(fn, ast.Attribute) and fn.attr == "damage"
+                    and isinstance(fn.value, ast.Name) and fn.value.id == "c"):
+                continue
+            first = node.args[0]
+            if not (isinstance(first, ast.Constant) and first.value == 0):
+                continue
+            # **A call in a shared helper is keyed by its function**, not
+            # dropped. `features/strikers_sb._undead_benefits` has one and
+            # is called by `cf:vampire-f2` and `f3626`, so no single ref
+            # owns it -- and a walk that silently discarded what it could
+            # not attribute would report 45 sites where there are 46.
+            #
+            # **A COUNT per key, not a location, and the plant is why.**
+            # The first version stored `ref -> "file:line"`, so a second
+            # zero-dice call in a row that already had one overwrote the
+            # same key and the planted site reported nothing. A count
+            # catches it, and unlike a line number it does not decay the
+            # moment somebody edits above it -- which this tree has
+            # recorded about its own seam numbers twice.
+            key = _row_at(tree, node.lineno) or _holder_at(tree, node.lineno)
+            out[key] = out.get(key, 0) + 1
+    return out
+
+
+def _holder_at(tree: ast.Module, line: int) -> str:
+    """`<module>.<function>` for a zero-dice call outside any row body."""
+    best = ""
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.FunctionDef)
+                and node.lineno <= line <= (node.end_lineno or node.lineno)
+                and not node.decorator_list):
+            best = node.name if not best or len(node.name) < len(best) else best
+    return best or "<module>"
+
+
+def _row_at(tree: ast.Module, line: int) -> str:
+    """The ref of the `@power` row whose body contains `line`, or `""`.
+
+    Keyed off the decorator's first argument, which is where a row's ref
+    is, so a helper between two rows cannot be credited to either: the
+    function has to **contain** the line.
+    """
+    best = ""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        if not (node.lineno <= line <= (node.end_lineno or node.lineno)):
+            continue
+        for deco in node.decorator_list:
+            if (isinstance(deco, ast.Call) and deco.args
+                    and isinstance(deco.args[0], ast.Constant)
+                    and isinstance(deco.args[0].value, str)):
+                best = deco.args[0].value
+    return best
 
 
 def _collect_scopes(node: ast.AST, prefix: str, path: Path,
