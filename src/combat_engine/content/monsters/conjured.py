@@ -40,6 +40,23 @@ is **import junk rather than a second attack line**. Blank attack defences
 run 5-11x the corpus rate in the magazine imports (#360), so a garbled card
 from one is a bad import before it is a misreading. The row is written as
 the three steps and carries no `defect=`.
+
+**That ruling is confirmed against the source markup, and the same card
+under its other id disagreed with it for months.** `#1290` found
+`m1807a1` -- one printed card, two compendium ids, identical in level,
+hit points, AC and every defence -- carrying
+`defect="the printed attack line names no defence"` *and* an invented
+`Attack(vs=AC, printed=9)` in the same decorator. The raw `Monster.Txt`
+settles which reading is right:
+
+    <b>Swoop</b> (standard, at-will)
+    +9 vs ; 1d10+4 damage.. The elderwood falcon shifts 1 square,
+    makes a talon attack, then shifts 1 square.
+
+The sentence is a complete ability and says *makes a talon attack*, so
+the Swoop has no attack line of its own and the fragment is debris from
+the line above. `m1807a1` is written the same way now and the `m1807`
+block is no longer defective.
 """
 
 from __future__ import annotations

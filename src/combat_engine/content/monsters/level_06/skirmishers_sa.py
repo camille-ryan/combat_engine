@@ -130,6 +130,7 @@ from combat_engine.engine.events import (
 )
 from combat_engine.engine.monster_math import LIMITED
 from combat_engine.engine.query import (
+    alive,
     distance_between,
     enemies,
     has_combat_advantage,
@@ -863,16 +864,46 @@ def m1807a0(c: Cast) -> None:
     level=6,
     usage=AT_WILL,
     action=STANDARD,
-    reach=Melee(1),
-    target=ONE_CREATURE,
-    attack=Attack(vs=AC, printed=9),
-    damage=Damage("1d10", 4),
-    defect="the printed attack line names no defence",
+    reach=PERSONAL,
+    target=NO_TARGET,
 )
 def m1807a1(c: Cast) -> None:
-    c.shift(1)
-    if c.strike():
-        c.hit()
+    """A shift, the block's own melee attack, and a shift out again.
+
+    **This was `defect=` and it was the wrong reading of the two, which
+    is `#1290`.** The same printed card is imported under two compendium
+    ids -- this one and `m1179c0`, identical in level, hit points, AC and
+    every defence -- and the other id has been written without a marker
+    since `#360`. One of the two had to be wrong.
+
+    Read off the source markup rather than the extracted text, which is
+    what settles it:
+
+        <b>Swoop</b> (standard, at-will)
+        +9 vs ; 1d10+4 damage.. The elderwood falcon shifts 1 square,
+        makes a talon attack, then shifts 1 square.
+
+    The sentence is a complete ability and it says *makes a talon
+    attack* -- so the Swoop has no attack line of its own, it reuses the
+    block's, and `+9 vs ;` with its doubled full stop is debris from the
+    line above. There is no missing defence, so there is nothing to
+    defect over.
+
+    **And the old header invented one anyway.** It declared
+    `Attack(vs=AC, printed=9)` while its own `defect=` said the page
+    names no defence -- a guess and a refusal in the same decorator. The
+    `vs=AC` was never printed.
+
+    Written as `m1179c0a1` is, which is the point: one card, one reading.
+    The shift is aimed at the nearest enemy for the reason `c.overrun`
+    documents -- a bare shift takes the lowest-sorted square and walks
+    away from everybody -- and the second names no direction because the
+    card does not.
+    """
+    foes = [f for f in c.enemies() if alive(c.world, f)]
+    if foes:
+        c.shift(1, toward=min(foes, key=lambda f: (c.distance(f), f)))
+    c.use_power("m1807a0")
     c.shift(1)
 
 
