@@ -7,43 +7,62 @@ cannot be touched during, which is the real price: `CLAUDE.md`'s whole
 "batch the gate, not the proof" section exists because a sweep freezes
 work for half an hour.
 
-**And the desktop is SLOWER, which is the opposite of what this module was
-built on.** Measured 2026-11-27, after the first real run:
+**The desktop is about 2x slower, and getting that number right took
+three attempts.** Measured 2026-11-27 with **both boxes idle**, five runs
+a side:
 
 ```
                         this Mac   desktop
-single-core py loop        0.38s     2.56s    6.7x slower
-pooled, 24 CPU jobs    29.85 j/s  5.83 j/s    5.1x slower in AGGREGATE
-read 925 files             0.03s     0.09s
-uv startup                    --     0.19s    fine
+single-core py loop        0.38s     0.90s    2.4x slower
+pooled, 24 CPU jobs    33.73 j/s 17.92 j/s    1.9x slower in AGGREGATE
+read 925 files             0.15s     0.02s    desktop FASTER
+spread over 5 runs         1.02x     1.00x    no throttling either side
 ```
 
-And per instrument, off the two ledgers:
+So the module's original premise -- *"12 cores against this machine's
+4+6"* -- was still wrong, and wrong in the way `CLAUDE.md` describes for
+`reroll_after`: it compared a core **count** against core **speed**, and a
+core is not a unit of work. Twelve slower threads lose to ten faster ones
+on aggregate.
 
-```
-ruff          126.3s -> 450.3s      refs      0.9s -> 18.2s
-symbols         9.2s ->  40.0s      seams     0.2s ->  3.4s
-cards-twice     0.7s ->  17.8s
-```
+**But the first correction was wrong too, and by more.** It recorded 6.7x
+single-core and 5.1x aggregate. Those were measured **while this module's
+own wide sweep saturated all twelve threads of the box being
+benchmarked** -- load average 12.16, four `audit` workers at 97% -- so the
+figure was inflated about threefold by the measurer. Do not benchmark a
+machine while running a job on it; and note that the per-instrument
+figures taken from that same run (`ruff` 450s, `refs` 18.2s) are inflated
+for the same reason and are not quoted here any more.
 
-So the premise -- *"12 cores against this machine's 4+6"* -- was a **core
-count compared against core speed**, which is the same error
-`CLAUDE.md` records about pricing `reroll_after` by counting board
-constructor calls: a core is not a unit of work. The desktop loses on
-aggregate throughput *with two more cores*, so pooling does not rescue
-`audit` or `drivers` either.
+**It is the cores, and no configuration will close it.** Asked whether the
+box might be on a spinning disk: ruled out three ways -- the benchmark
+that shows the gap does no file I/O at all, the desktop is *faster* at
+reading 925 files, and `rotational -> 1` on every device is a WSL2
+artifact of virtualised block devices rather than evidence about the
+hardware. An i7-8700K (6c/12t, 3.7GHz, 2017) doing that loop in 0.90s is
+performing exactly as it should; a seven-year-old Intel core is simply
+~2.4x slower than a current Apple core on single-threaded Python, which is
+most of what these instruments are.
 
-**What survives is the one thing that was never about speed: a run here
-costs no local freeze.** The desktop is a different tree, so the Mac stays
+**So the trade is ~2x wall-clock for a tree that stays editable.** That is
+a reasonable deal for a background check and a bad one for a gate you are
+waiting on. The desktop is a different tree, so the Mac stays
 editable throughout -- which is what `CLAUDE.md`'s whole "batch the gate"
 section is organised around. That makes this worth having as a
 **non-blocking second opinion you do not wait on**, and makes it the
 wrong tool for:
 
-* **the gate before a push** -- ~55 minutes locally against several hours
-  here, and you need the verdict;
-* **`impact.py --record`** -- 1.3-3.0 hours locally, so a day there.
-  Do not.
+* **the gate before a push** -- ~55 minutes locally against ~110 here, and
+  you are waiting on the verdict either way;
+* **`impact.py --record`** -- 1.3-3.0 hours locally, so roughly 2.5-6
+  here. Possible, unlike the earlier estimate implied, but it is the one
+  job that must not be interrupted: a recording writes `logs/impact.json`
+  only at the **end**, so there is no resume and the whole run is the cost
+  of a drop. Over ssh that is a worse bet than a local freeze.
+
+Both of those bullets said "several hours" and "a day" when they were
+derived from the 5x figure. Recomputed rather than left, because a stale
+number in a recommendation is how the tool gets used for the wrong job.
 
 ## The transport is backwards on purpose
 
