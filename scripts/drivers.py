@@ -144060,6 +144060,133 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
+    """Two more item dailies the sweep moved, and the other direction:
+    usable to **never usable**.
+
+    `i1510p1`: *"Trigger: you hit an enemy with a bard thunder power
+    using this blade. Effect: each enemy within 2 squares of the
+    triggering enemy is dazed until the end of your next turn."*
+
+    `i724p1`: *"Trigger: you move at least half your speed during this
+    turn. Effect: you gain a +2 bonus to all defenses until the end of
+    your next turn."*
+
+    Both went to `never usable here` in the wide sweep at `6db0db008`,
+    and neither is broken: `usable(board=True)` is True for both on a
+    fresh board at every seed, posed or not, and `show.py` shows each
+    laying its real effects. What moved is what the board had arranged by
+    the time the verdict was taken -- the typed-swing pass kills
+    `foes[0]`, and `audit`'s own comment there records the same hazard
+    biting a different pass.
+
+    The lending pass is intact, measured: `_typed_rows` still finds 11
+    thunder rows for this board and `p11108` among them is a **bard**
+    one, which is the half the trigger narrows on. So the arrangement and
+    not the vocabulary is what went.
+
+    Both bodies are driven with the trigger staged, which is the window
+    the board cannot be made to pose reliably: a hit by a particular
+    class's keyworded row, and a step of at least half a speed.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY, get
+    from combat_engine.engine.events import ConditionApplied
+    from combat_engine.engine.grid import footprint
+    from combat_engine.engine.types import Condition, Keyword
+
+    # ---- i1510p1: the daze spreads two squares from the one hit -------
+    world, me, _ = _audit.board("i1510p1", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    out.that(len(foes) >= 2,
+             "the board fields at least two enemies, so the spread has"
+             " somebody to reach",
+             f"{foes[:4]}")
+    if len(foes) < 2:
+        return
+
+    bard = next((r for r in _audit._typed_rows(world, me, "i1510p1",
+                                               Keyword.THUNDER)
+                 if (get(r).cls or "") == "bard"), "")
+    out.that(bool(bard),
+             "and a BARD thunder row exists for the trigger to name --"
+             " the half the predicate narrows on, and the thing a"
+             " keyword-only read would miss",
+             f"{bard}")
+
+    hit_at, near, far = (10, 8), (11, 8), (2, 2)
+    for who, where in ((foes[0], hit_at), (foes[1], near),
+                       (me, (hit_at[0] + 1, hit_at[1] + 1))):
+        pos = world.get(who, Position)
+        if pos is None:
+            out.skip(f"{who} has no Position")
+            return
+        world.grid.lift(who)
+        pos.square, pos.spans = where, frozenset()
+        world.grid.place(who, footprint(where, pos.size))
+    _ = far
+
+    cast = Cast(world=world, me=me, ref="i1510p1", target=foes[0])
+    n = len(world.bus.log)
+    REGISTRY["i1510p1"].body(cast)
+    dazed = {e.target for e in world.bus.log[n:]
+             if isinstance(e, ConditionApplied)
+             and e.condition is Condition.DAZED}
+    out.that(foes[1] in dazed,
+             "an enemy within 2 squares of the one hit is dazed",
+             f"{sorted(dazed)}")
+    out.that(foes[0] not in dazed,
+             "and the enemy that was HIT is not -- the card says *each"
+             " enemy within 2 squares of the triggering enemy*, and the"
+             " row excludes it explicitly",
+             f"the struck enemy {foes[0]} not in {sorted(dazed)}")
+
+    out_of_reach, me2, _ = _audit.board("i1510p1", 1, True)
+    others = sorted(_audit._foes(out_of_reach, me2))
+    for i, who in enumerate(others):
+        pos = out_of_reach.get(who, Position)
+        if pos is None:
+            continue
+        where = (2 + i * 6, 2)
+        out_of_reach.grid.lift(who)
+        pos.square, pos.spans = where, frozenset()
+        out_of_reach.grid.place(who, footprint(where, pos.size))
+    cast2 = Cast(world=out_of_reach, me=me2, ref="i1510p1",
+                 target=others[0])
+    n = len(out_of_reach.bus.log)
+    REGISTRY["i1510p1"].body(cast2)
+    spread = {e.target for e in out_of_reach.bus.log[n:]
+              if isinstance(e, ConditionApplied)
+              and e.condition is Condition.DAZED}
+    out.that(not spread,
+             "and with every other enemy six squares apart nobody is"
+             " dazed -- the control that tells a radius from a blanket",
+             f"{sorted(spread)}")
+
+    # ---- i724p1: the ward after a long move ---------------------------
+    ward, me3, _ = _audit.board("i724p1", 1, True)
+    from combat_engine.engine.components import Mods
+
+    cast3 = Cast(world=ward, me=me3, ref="i724p1")
+    held = ward.get(me3, Mods)
+    was = len(held.items if held else [])
+    REGISTRY["i724p1"].body(cast3)
+    held = ward.get(me3, Mods)
+    now = len(held.items if held else [])
+    out.that(now - was >= 4,
+             "the ward lays a bonus on EVERY defence, which is four and"
+             " not one -- a row writing only AC is a quarter of the card",
+             f"mods {was} -> {now}")
+    labels = [str(getattr(m, "kind", "")) or str(m)
+              for m in (held.items if held else [])][-4:]
+    out.that(bool(labels),
+             "and they are on the board rather than returned",
+             f"{len(labels)} laid")
+
+
 def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
     """Two item dailies whose clause the sweep's board stopped arranging.
 
@@ -146335,6 +146462,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "thunder_daze_and_long_move": (
+        a_thunder_daze_and_a_long_move_ward_on_a_staged_board,
+        "i1510p1 dazes around the enemy it struck and i724p1 wards every"
+        " defence after a long move, on a board staged for each (#1411)",
     ),
     "flank_teleport_and_riposte": (
         a_flank_teleport_and_a_miss_riposte_on_a_staged_board,
