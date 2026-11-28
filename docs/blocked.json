@@ -58,8 +58,8 @@
     "why": "the page prints one of the two bonds in full and cf:seeker-f1 writes all of it -- the granted row, the exclusivity, and the standing minor-action shift. The other bond is not in the imported text at all. Its granted row is identifiable without it, p11462 being the only other level-0 seeker row and the one that spends the Strength modifier its riders spend, so the exclusivity is written both ways; whatever else that bond gives is not on the page and is not guessed at"
   },
   "cf:sorcerer-soul-pierce": {
-    "wants": "c.ignore_resistance(dtype, up_to=), read by resolve.damage before Defences.resist is subtracted",
-    "why": "both written halves of the sorcerer's source end with the same clause -- the caster's arcane powers ignore a target's resistance to the sworn type up to the value of the caster's own -- and resistance is subtracted from a flat number on the target with nothing on the attacker's side consulted, so the clause has nowhere to be read"
+    "wants": "nothing -- writable now; c.ignore_resistance(amount=, dtype=) is the facility and resolve reads it off the attacker",
+    "why": "the stated reason was false. This entry said resistance is subtracted from a flat number on the target 'with nothing on the attacker's side consulted'; resolve reads `ignore resist` and `ignore resist <type>` mods off the SOURCE before the subtraction, and c.ignore_resistance's first positional argument is the up-to value this clause needs. What is left is writing it."
   },
   "cf:sorcerer-soul-rest": {
     "wants": "a leg in chargen.BUILDS[\"sorcerer\"] for the fourth source, carrying the three-phase cycle rather than one phase of it",
@@ -93,21 +93,17 @@
     "wants": "c.revealed(on=) -- clearing Relation.HIDDEN_FROM from the creature being looked at",
     "why": "the clause strips concealment and invisibility; c.no_cover says the first and only c.see_invisible answers the second, and that sits on whoever is looking rather than on the target"
   },
-  "p12947:augment2": {
-    "wants": "c.deals_half(when=) -- half damage narrowed to some of a creature's attacks",
-    "why": "'deals half damage with any attack that is not a basic attack' is Condition.WEAKENED, which query.deals_half reads off the creature rather than off the attack"
-  },
   "p12958:augment1": {
-    "wants": "c.deals_half(when=) -- half damage narrowed to some of a creature's attacks",
-    "why": "the same gate, on basic attacks this time; its Charisma modifier is not written alone"
+    "wants": "nothing -- writable now; c.deals_half(when=) landed and p12947's Augment 2 is the worked example",
+    "why": "the stated gap is closed. This entry said 'the target's basic attacks deal half damage' needs half damage narrowed to some of a creature's attacks, because query.deals_half reads Condition.WEAKENED off the creature. c.deals_half takes a `when=` predicate over the damage context, and the sibling p12947 uses exactly that shape for the mirror clause. What is left is writing it, not building anything."
   },
   "p13051:augment1": {
-    "wants": "Position.squares holding a second, separate square for one creature",
-    "why": "both augments are built on occupying two squares at once, which the unaugmented row already had to drop"
+    "wants": "nothing -- writable now; Position.spans already holds a disjoint footprint",
+    "why": "the stated gap is closed. Position carries `spans`, an explicit footprint for a thing no Size describes, and `squares` returns it -- so a DISJOINT pair is expressible. Probed: a creature given spans five squares apart is c.adjacent to a foe beside EITHER square and distance_between reads 1 from both. What is left is writing it, and reading what the rest of the engine does with a disjoint footprint on a move."
   },
   "p13051:augment2": {
-    "wants": "Position.squares holding a second, separate square for one creature",
-    "why": "Augment 2 puts the double five squares away and is the same gap"
+    "wants": "nothing -- writable now; Position.spans already holds a disjoint footprint",
+    "why": "the stated gap is closed. Position carries `spans`, an explicit footprint for a thing no Size describes, and `squares` returns it -- so a DISJOINT pair is expressible. Probed: a creature given spans five squares apart is c.adjacent to a foe beside EITHER square and distance_between reads 1 from both. What is left is writing it, and reading what the rest of the engine does with a disjoint footprint on a move. Augment 2 is the same clause five squares out."
   },
   "p13053:augment1": {
     "wants": "a compendium ref for the class-feature step power, as dsl.REGISTRY has none for it",
@@ -121,28 +117,12 @@
     "wants": "a third command on dsl.Summon, beyond its standard and opportunity attacks",
     "why": "Augment 1 gives the servant an opportunity action that makes a Heal check on a dying ally, and Summon declares two attack lines and nothing else"
   },
-  "p13318:augment1": {
-    "wants": "c.penalty_in(zone, what, value) -- a modifier scoped to a zone or an aura, as c.resist_in and c.cover_in already are",
-    "why": "enemies take -2 to attack rolls while adjacent to the target, and nothing scopes an attack modifier to a footprint"
-  },
   "p13325:augment1": {
     "wants": "a rider on dsl.Summon's attack line, so a summoned creature's grab can be applied",
     "why": "the penalty is to escaping a grab the summon never applies, so the clause could never come up"
   },
-  "p13783:augment1": {
-    "wants": "SkillCheck.purpose, so a bonus can be gated to checks made to find hidden creatures",
-    "why": "the clause is +5 to Perception checks made for one reason, and a check carries no reason to gate on, so the bonus would apply to every Perception check the ardent makes"
-  },
   "p2621:augment1": {
     "wants": "compendium.augment_body -- the imported page prints only a Special: line between the two Augment headings, so Augment 1 has no Hit line to write and no symbol can ever arrive",
     "why": "the imported entry has no Hit line under its Augment 1 heading -- only the Special that belongs to the whole power sits between the two headings -- so there is no clause to write"
-  },
-  "p2622:augment1": {
-    "wants": "a compendium ref for the class-feature attack, as dsl.REGISTRY has none for it",
-    "why": "Augment 1 pays extra damage on a later use of the battlemind's own feature attack, which the spec names in prose with no id beside it"
-  },
-  "p8240:augment1": {
-    "wants": "c.strip_resistance(dtype, on=) -- taking a standing resistance away, which c.resist only adds",
-    "why": "the clause fixes the vulnerability at 5 and then strips the target's psychic resistance; the second half has no method, and writing the first alone would be half a clause"
   }
 }
