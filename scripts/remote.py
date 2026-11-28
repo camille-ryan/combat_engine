@@ -1,0 +1,383 @@
+"""Run an expensive instrument on the desktop instead of here.
+
+`audit wide` has cost **207 hours** across 459 runs and `drivers` another
+76 across both its shapes -- about three quarters of everything this suite
+has ever spent, off `check.py --history`. Both are wall-clock the tree
+cannot be touched during, which is the real price: `CLAUDE.md`'s whole
+"batch the gate, not the proof" section exists because a sweep freezes
+work for half an hour.
+
+The desktop has 12 cores against this machine's 4+6, and more to the point
+it is **a different tree**, so a run there costs no local freeze at all.
+
+## The transport is backwards on purpose
+
+The desktop pulls; nothing is pushed to it. That is not a preference, it
+is forced: the desktop's Windows OpenSSH `DefaultShell` is `wsl.exe`,
+which does not accept `-c`, so **every** tool that runs a remote command
+fails there -- `scp` exits 255 and `git ls-remote` reports
+`bad line length character: I`, which is both of them reading wsl's
+"Invalid command line argument" banner as protocol data.
+
+What does work is an interactive session, so this module drives the
+desktop by piping a shell script into `ssh -T` and reading its stdout.
+Everything that moves bytes is therefore **desktop-initiated**: it pulls
+the branch and the compendium from this Mac over Tailscale.
+
+Changing `DefaultShell` to `bash.exe` would fix all of it in one registry
+write, and was declined deliberately -- Camille uses that SSH path for
+remote dev and `bash.exe` is Microsoft's deprecated shim, so a Windows
+update removing it would break the dev workflow to save this module some
+awkwardness. Asked directly, 2026-11-27:
+
+    "I use ssh to the desktop for remote dev frequently. Will this impact
+    that workflow?"
+
+So the awkwardness stays here, where it is cheap.
+
+## Five things make a remote verdict mean the same as a local one
+
+A verdict from another machine is worth nothing unless it was measured on
+the same code against the same data. Each of these refuses rather than
+warns, because a soft failure here produces a *green* that certifies
+nothing -- the shape `CLAUDE.md` calls out for the old nightly's skips.
+
+1. **A clean tree.** A sweep on a dirty tree certifies no sha, remote or
+   not, and the remote cannot even see uncommitted work -- it pulls
+   commits.
+2. **The same sha.** Checked after the pull, not assumed from it.
+3. **The same `game.db`, table by table.** This is the one with teeth and
+   the one nothing else would catch: the database is git-ignored and
+   built, so the desktop has its *own*. Compared **per table**, not with
+   one digest over the whole file -- `#1611` is why. A single hash said
+   only "different"; per-table said *which*, which named the cause in one
+   step. Without this check the remote could audit 23,896 rows against
+   different numbers and report clean, and on its first build it would
+   have: 16 of 37 tables differed, 15 of them the ones carrying a `spec`.
+4. **The word lists exist there.** Checked before the build rather than
+   after, because `sanitise` reads `/usr/share/dict/words` and `web2a` and
+   silently writes different spec text without them -- with the row counts
+   intact, so nothing shallower notices.
+5. **The same Python minor.** The desktop first resolved 3.14.5 against
+   this Mac's 3.13.14, because `requires-python` only says `>=3.13`. Two
+   interpreters are two measurements.
+
+(Five, not four. The heading said four and the list grew; the two added
+themselves on the first real run, which is the honest account of how much
+a second machine has to agree about.)
+
+## What it must never do
+
+**Commit, merge, push, or write a baseline.** `CLAUDE.md` gives rebuild,
+wide sweep, map record, baseline writes, merge and push a single owner,
+and a second machine does not get to be a second owner. The desktop
+produces *files*; this Mac reads the per-field diff and commits. The
+remote repo is left detached at the sha it ran, so it cannot be mistaken
+for a place work happens.
+
+## And the ledger is kept separate
+
+`check.py --history` medians drive the cadence advice in `CLAUDE.md` --
+"a 35-minute run once before a push" is read off them. Folding a 12-core
+Linux box's timings into the same series would quietly move every one of
+those numbers while appearing to be the same measurement. Remote runs are
+recorded with `where="desktop"` so the two never average together.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+#: The desktop, as `~/.ssh/config` names it (Tailscale behind the alias).
+HOST = "desktop"
+#: Where its clone lives. Not a worktree of anything here -- a separate
+#: clone, so nothing it does can reach this tree.
+THERE = "~/proj/combat_engine"
+#: How the desktop reaches this Mac. The Tailscale DNS name rather than
+#: the 100.x address, because the address is only stable per node and the
+#: name survives a re-key.
+HERE = "camille@camilles-macbook-air.tail9115a7.ts.net"
+HERE_REPO = "/Users/camille/proj/combat_engine"
+
+#: Where a remote run leaves its log and its exit code.
+RUNS = "~/.combat-engine-runs"
+
+#: What is worth sending. Off `check.py --history` medians, not off
+#: `Instrument.heavy` -- that flag means "starts a server" (`api`,
+#: `browser`) and says nothing about cost.
+#:
+#: **`leaks` is deliberately absent and must stay absent.** It reads
+#: `/usr/share/dict/words` and `web2a` *directly, at runtime*, so its
+#: verdict is a property of the host and not of the tree. A clean `leaks`
+#: there would not be evidence about anything here. #1611.
+WORTH_IT = {
+    "sweep": "uv run scripts/check.py --all",
+    "audit": "uv run scripts/audit.py",
+    "drivers": "uv run scripts/drivers.py",
+    "replay": "uv run scripts/replay.py verify",
+}
+
+#: The two host files `etl/sanitise.py` reads. Checked before a build,
+#: because without them the sanitiser silently writes **different spec
+#: text** -- 15 of 37 tables, measured, with row counts intact so nothing
+#: shallower notices. #1611.
+DICTS = ("/usr/share/dict/words", "/usr/share/dict/web2a")
+
+#: `PYTHONSAFEPATH`, because `scripts/types.py` shadows the stdlib
+#: `types` module. It happens to work here -- stdlib `types` is in
+#: `sys.modules` before anything asks -- and on the desktop the import
+#: order differs, so `enum` picked up our file and `uv run
+#: scripts/build.py` died with a circular import inside `re`. The flag
+#: stops Python prepending the script's own directory; `PYTHONPATH` then
+#: puts the root back so `import scripts.impact` still resolves.
+_PRELUDE = f"""set -u
+cd {THERE}
+export PATH="$HOME/.local/bin:$PATH"
+export PYTHONSAFEPATH=1
+export PYTHONPATH={THERE.replace("~", "$HOME")}
+"""
+
+#: Digest one table at a time, ordered by every column.
+#:
+#: **Per table and not one digest over the database**, which is the whole
+#: lesson of `#1611`: a single hash said only "different", where this said
+#: *which* -- `common_word` plus exactly the tables carrying a `spec`
+#: column -- and that named the cause in one step. `impact._game_db_digest`
+#: stays the right tool for "did a rebuild move anything"; this is the
+#: tool for "are these two the same database, and if not, where".
+_TABLE_DIGESTS = """
+import hashlib, sqlite3
+con = sqlite3.connect("file:data/game.db?mode=ro", uri=True)
+for t in [r[0] for r in con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]:
+    cols = [r[1] for r in con.execute('pragma table_info("%s")' % t)]
+    h = hashlib.sha256()
+    h.update((t + ":" + ",".join(cols) + chr(10)).encode())
+    order = ", ".join('"%s"' % c for c in cols)
+    for row in con.execute('SELECT * FROM "%s" ORDER BY %s' % (t, order)):
+        h.update(repr(tuple(row)).encode())
+    print("TD", t, h.hexdigest()[:16])
+"""
+
+
+def _ssh(script: str) -> str:
+    """Run a shell script on the desktop, by stdin. Returns its output.
+
+    **The output and not an exit code, deliberately.** What `ssh` returns
+    here is the status of the *session*, not of the command inside it, so
+    a remote instrument that failed and an ssh that dropped are the same
+    number. Returning it would invite exactly that confusion; a launched
+    run's real status is read from the `.rc` file it writes instead.
+
+    **stdin and not an argument**, for the reason in the module docstring:
+    the desktop's SSH shell cannot take a command. `ssh -T` to avoid a
+    pty, so the output is not line-wrapped or echoed back.
+
+    NULs are stripped because the Windows side emits UTF-16 for anything
+    its own shell prints, and one of those bytes in the middle of a digest
+    comparison is a silent mismatch.
+    """
+    done = subprocess.run(
+        ["ssh", "-T", "-o", "BatchMode=yes", HOST],
+        input=_PRELUDE + script, capture_output=True, text=True,
+    )
+    return (done.stdout + done.stderr).replace("\x00", "")
+
+
+def _local(*argv: str) -> str:
+    return subprocess.run(argv, cwd=ROOT, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def _tables_here() -> dict[str, str]:
+    """This machine's per-table digests, by the same code the remote runs."""
+    done = subprocess.run([sys.executable, "-c", _TABLE_DIGESTS],
+                          cwd=ROOT, capture_output=True, text=True)
+    return _parse_tables(done.stdout)
+
+
+def _parse_tables(text: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        bits = line.split()
+        if len(bits) == 3 and bits[0] == "TD":
+            out[bits[1]] = bits[2]
+    return out
+
+
+def sync(*, rebuild: bool = False) -> str:
+    """Bring the desktop to this tree's commit and data. Returns the sha.
+
+    Refuses on a dirty tree before doing any work, because everything
+    after it would be measuring a commit that is not what is being worked
+    on.
+    """
+    dirty = _local("git", "status", "--porcelain")
+    if dirty:
+        raise SystemExit(
+            "the tree is dirty, so a remote run would certify a sha that is\n"
+            "not what you are working on. Commit first.\n" + dirty)
+    sha = _local("git", "rev-parse", "HEAD")
+
+    # The desktop fetches from here and detaches. **Detached deliberately**
+    # -- a checked-out branch on the remote invites somebody to commit on
+    # it, and the remote is not an owner of anything.
+    out = _ssh(f"""
+git fetch --quiet "{HERE}:{HERE_REPO}" HEAD 2>&1 | tail -3
+git checkout --quiet --detach {sha} 2>&1 | tail -3
+echo "SHA $(git rev-parse HEAD)"
+if [ ! -f compendium.sqlite ]; then
+  echo "FETCHING COMPENDIUM"
+  scp -q -o StrictHostKeyChecking=accept-new \
+      "{HERE}:{HERE_REPO}/compendium.sqlite" compendium.sqlite \
+    && echo "COMPENDIUM OK" || echo "COMPENDIUM FAILED"
+fi
+""")
+    if f"SHA {sha}" not in out:
+        raise SystemExit(f"the desktop is not at {sha[:9]}:\n{out}")
+    if "COMPENDIUM FAILED" in out:
+        raise SystemExit(f"could not pull the compendium:\n{out}")
+
+    # **The dictionaries, before the build and not after it.** Without
+    # them `sanitise` writes different spec text and the build still
+    # succeeds, so checking afterwards would mean paying four minutes to
+    # be told what one `test -f` knows. #1611.
+    missing = "\n".join(f'test -f {d} || echo "NODICT {d}"' for d in DICTS)
+    out = _ssh(missing)
+    gone = [ln.split(None, 1)[1] for ln in out.splitlines()
+            if ln.startswith("NODICT ")]
+    if gone:
+        raise SystemExit(
+            "the desktop is missing the word lists `etl/sanitise.py` reads:\n"
+            + "".join(f"  {g}\n" for g in gone) +
+            "Without them the sanitiser decides what is a printed name\n"
+            "against nothing, and writes different spec text in 15 tables\n"
+            "while the row counts stay intact. See #1611. Fix with:\n"
+            "  sudo mkdir -p /usr/share/dict && \\\n"
+            "    sudo cp ~/dict-words /usr/share/dict/words && \\\n"
+            "    sudo cp ~/dict-web2a /usr/share/dict/web2a")
+
+    if rebuild:
+        out = _ssh("echo BUILDING; uv run scripts/build.py 2>&1 | tail -3")
+        print(out.strip())
+    else:
+        out = _ssh('test -f data/game.db || echo "NODB"')
+        if "NODB" in out:
+            raise SystemExit("the desktop has no data/game.db -- --rebuild")
+
+    want = _tables_here()
+    out = _ssh(f"uv run python -c {json.dumps(_TABLE_DIGESTS)}")
+    got = _parse_tables(out)
+    if not got:
+        raise SystemExit(f"the desktop returned no table digests:\n{out}")
+    differ = sorted(t for t in set(want) | set(got)
+                    if want.get(t) != got.get(t))
+    if differ:
+        raise SystemExit(
+            "the desktop's data/game.db is not this one, so any verdict\n"
+            "from it would be about different numbers. Tables that differ:\n"
+            + "".join(f"  {t:18} here={want.get(t, '-')}"
+                      f" desktop={got.get(t, '-')}\n" for t in differ) +
+            "\nIf these are the spec tables plus `common_word`, it is the\n"
+            "word-list divergence in #1611 and not a stale build.")
+    print(f"# desktop at {sha[:9]}, all {len(want)} tables match")
+    return sha
+
+
+def launch(name: str, extra: list[str]) -> None:
+    """Start an instrument on the desktop, detached, and return at once."""
+    if name not in WORTH_IT:
+        raise SystemExit(
+            f"{name} is not one of the instruments worth sending: "
+            f"{', '.join(sorted(WORTH_IT))}.\n"
+            "The others cost less than the round trip.")
+    sha = sync()
+    argv = WORTH_IT[name] + ("" if not extra else " " + " ".join(extra))
+    # `nohup ... &` and not `setsid`: `setsid` is absent on macOS and this
+    # script is read here, so keeping one spelling that works on both ends
+    # avoids a launcher that fails silently and leaves the previous run
+    # looking like the new one.
+    out = _ssh(f"""
+mkdir -p {RUNS}
+log={RUNS}/{name}-{sha[:9]}.log
+if pgrep -f "scripts/{name}" >/dev/null 2>&1; then
+  echo "ALREADY RUNNING"; exit 0
+fi
+nohup sh -c '{argv} > '"$log"' 2>&1; echo $? > '"$log"'.rc' \
+  >/dev/null 2>&1 &
+echo "LAUNCHED $log"
+""")
+    if "ALREADY RUNNING" in out:
+        raise SystemExit(f"{name} is already running on the desktop")
+    print(out.strip())
+    print(f"# collect with: uv run scripts/remote.py --collect {name}")
+
+
+def collect(name: str) -> None:
+    """Report a remote run's state, and its verdict once it has one."""
+    sha = _local("git", "rev-parse", "HEAD")
+    out = _ssh(f"""
+log={RUNS}/{name}-{sha[:9]}.log
+if [ ! -f "$log" ]; then echo "NO SUCH RUN"; exit 0; fi
+if [ -f "$log".rc ]; then echo "EXIT $(cat "$log".rc)"; else echo "STILL RUNNING"; fi
+echo "---- last 40 ----"
+tail -40 "$log"
+echo "---- baseline moved? ----"
+git status --porcelain scripts/fixtures/ | head
+""")
+    print(out)
+    if "STILL RUNNING" in out:
+        return
+    print("# a baseline listed above is the desktop's file. Bring it back\n"
+          "# with --baseline and read the per-field diff HERE before\n"
+          "# committing it -- the remote is not an owner.")
+
+
+def baseline(name: str) -> None:
+    """Print a baseline the remote run wrote, for this machine to commit."""
+    out = _ssh(f"cat scripts/fixtures/{name}")
+    if not out.strip():
+        raise SystemExit(f"the desktop has nothing at scripts/fixtures/{name}")
+    try:
+        json.loads(out)
+    except ValueError as exc:
+        raise SystemExit(
+            f"that did not come back as JSON ({exc}):\n{out[:300]}") from exc
+    (ROOT / "scripts" / "fixtures" / name).write_text(out)
+    print(f"# wrote scripts/fixtures/{name} from the desktop.\n"
+          "# READ THE PER-FIELD DIFF before committing; it is its own commit.")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("instrument", nargs="?", help="what to run over there")
+    ap.add_argument("rest", nargs="*", help="arguments for it")
+    ap.add_argument("--sync", action="store_true",
+                    help="bring the desktop to this commit and stop")
+    ap.add_argument("--rebuild", action="store_true",
+                    help="rebuild the desktop's game.db during --sync")
+    ap.add_argument("--collect", metavar="NAME", help="report a run's state")
+    ap.add_argument("--baseline", metavar="FILE",
+                    help="fetch a fixture the remote wrote")
+    args = ap.parse_args()
+
+    if args.collect:
+        collect(args.collect)
+    elif args.baseline:
+        baseline(args.baseline)
+    elif args.sync:
+        sync(rebuild=args.rebuild)
+    elif args.instrument:
+        launch(args.instrument, args.rest)
+    else:
+        ap.print_help()
+
+
+if __name__ == "__main__":
+    main()
