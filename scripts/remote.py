@@ -310,16 +310,46 @@ def launch(name: str, extra: list[str]) -> None:
     # script is read here, so keeping one spelling that works on both ends
     # avoids a launcher that fails silently and leaves the previous run
     # looking like the new one.
+    # **A script file and `setsid`, because the first version lost the
+    # run.** It inlined the command into `nohup sh -c '...' &` with
+    # nested quoting, and when the piped stdin ended the shell exited and
+    # took the background job with it: the run directory was created and
+    # no log, no `.rc` and no process ever appeared. `--collect` then said
+    # `NO SUCH RUN`, which was at least honest about it.
+    #
+    # `setsid` is right here where it would be wrong on this Mac -- the
+    # desktop is Linux and has it; macOS does not, and a launcher that
+    # fails silently leaves the PREVIOUS run looking like the new one.
+    #
+    # The pid is written down and checked, rather than pattern-matching
+    # for a python that looks right -- which is the check that cannot tell
+    # a new run from an old one.
     out = _ssh(f"""
 mkdir -p {RUNS}
 log={RUNS}/{name}-{sha[:9]}.log
-if pgrep -f "scripts/{name}" >/dev/null 2>&1; then
-  echo "ALREADY RUNNING"; exit 0
+if [ -f "$log".pid ] && kill -0 "$(cat "$log".pid)" 2>/dev/null; then
+  echo "ALREADY RUNNING $(cat "$log".pid)"; exit 0
 fi
-nohup sh -c '{argv} > '"$log"' 2>&1; echo $? > '"$log"'.rc' \
-  >/dev/null 2>&1 &
-echo "LAUNCHED $log"
+cat > "$log".sh <<'RUNNER'
+cd {THERE}
+export PATH="$HOME/.local/bin:$PATH"
+export PYTHONSAFEPATH=1
+export PYTHONPATH={THERE.replace("~", "$HOME")}
+{argv}
+echo $? > "$0".rc
+RUNNER
+setsid bash "$log".sh < /dev/null > "$log" 2>&1 &
+echo $! > "$log".pid
+disown || true
+sleep 2
+if kill -0 "$(cat "$log".pid)" 2>/dev/null; then
+  echo "LAUNCHED pid=$(cat "$log".pid) $log"
+else
+  echo "LAUNCH FAILED -- the pid is already gone"; tail -5 "$log"
+fi
 """)
+    if "LAUNCH FAILED" in out:
+        raise SystemExit(out)
     if "ALREADY RUNNING" in out:
         raise SystemExit(f"{name} is already running on the desktop")
     print(out.strip())
@@ -332,7 +362,10 @@ def collect(name: str) -> None:
     out = _ssh(f"""
 log={RUNS}/{name}-{sha[:9]}.log
 if [ ! -f "$log" ]; then echo "NO SUCH RUN"; exit 0; fi
-if [ -f "$log".rc ]; then echo "EXIT $(cat "$log".rc)"; else echo "STILL RUNNING"; fi
+if [ -f "$log".sh.rc ]; then echo "EXIT $(cat "$log".sh.rc)";
+elif [ -f "$log".pid ] && kill -0 "$(cat "$log".pid)" 2>/dev/null; then
+  echo "STILL RUNNING pid=$(cat "$log".pid)";
+else echo "NO RC AND NO PROCESS -- the run died"; fi
 echo "---- last 40 ----"
 tail -40 "$log"
 echo "---- baseline moved? ----"
