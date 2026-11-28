@@ -5515,6 +5515,54 @@ def _pose_own_shadow(world, caster: int, declared) -> None:  # noqa: ANN001
 _WANTS_BLOCKING = re.compile(r"blocking terrain", re.I)
 
 
+def _pose_a_second_wearer(world, caster: int, declared) -> None:  # noqa: ANN001
+    """An ally wearing the **same item** as the caster. `#1619`.
+
+    `i1492` is printed as a pair of itself -- the partner is an ally
+    wearing that very ref -- so a row answering for *any* ally in range is
+    wider than print. Narrowing it needs a board with two wearers, and
+    this one equips the row's own item on the caster alone.
+
+    **Reachable in play, measured rather than assumed:** over 30 dealt
+    parties **9** have two members wearing the same neck item, because
+    `chargen.treasure` deals three items per character with nothing
+    coordinating across the party.
+
+    Gated on the row **reading** an ally's worn copy of its own item --
+    the predicate or body has to mention `worn` and the item's own ref --
+    so a row that merely has an item in a slot is untouched. One row asks
+    today.
+
+    The caster's own `Magic` is copied rather than a fresh one built: the
+    pair is the *same* printed item, and a second object with different
+    numbers would be a different card.
+    """
+    from combat_engine.engine.components import Gear as _Gear
+
+    ref = getattr(declared, "ref", "") or ""
+    item = re.match(r"^(i\d+)[px]\d+$", ref)
+    if item is None:
+        return
+    mine = item.group(1)
+    text = _source_of(getattr(declared, "body", None), ref)
+    text += _source_of(getattr(getattr(declared, "on", None), "when", None))
+    if "worn" not in text or mine not in text:
+        return
+    worn = getattr(world.get(caster, _Gear), "worn", None) or {}
+    magic = next((m for m in worn.values()
+                  if getattr(m, "ref", "") == mine), None)
+    if magic is None:
+        return
+    for mate in sorted(_allies_of(world, caster)):
+        if mate == caster:
+            continue
+        theirs = getattr(world.get(mate, _Gear), "worn", None)
+        if theirs is None:
+            continue
+        theirs[getattr(magic, "slot", "neck") or "neck"] = magic
+        return
+
+
 def _pose_blocking(world, caster: int, declared) -> None:  # noqa: ANN001
     """Put a wall against the caster, for a row whose card names one.
 
@@ -6551,6 +6599,7 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     _pose_state(world, caster, declared)
     _pose_beast(world, caster, declared)
     _pose_blocking(world, caster, declared)
+    _pose_a_second_wearer(world, caster, declared)
     # **A trap on the floor is a pose, and it used to be a provocation.**
     # `#1402`: its one call site was inside `_provoke`, which a row that
     # already fires never reaches. Gated by `_wants_a_trap` as before, so

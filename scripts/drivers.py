@@ -143617,6 +143617,80 @@ def the_board_puts_a_wall_against_a_row_that_names_one(out: Result) -> None:
              f"{here} blocked: {here in world.grid.blocking}")
 
 
+def a_paired_item_answers_only_for_the_other_wearer(out: Result) -> None:
+    """`i1492` is printed as a pair of **itself**. `#1619`.
+
+    The row answered for *any* ally within 5, which is wider than print:
+    the partner is an ally wearing that very ref. Two earlier markers
+    were both the wrong gap -- `c.item_set()` raises for an item in no
+    printed set, and the compendium has one `Item` row with no second id,
+    so there was never a missing edge in the data.
+
+    **What the old marker really claimed was unreachability**, and both
+    halves are measured here: the dealer can pair the item, and the board
+    can pose the pair.
+
+    The negative control is the whole rule. A predicate that ignored the
+    partner would pass every arm about the wearer and fail only this one:
+    an ally wearing something **else** must not trigger it.
+    """
+    import audit as _audit
+    from combat_engine.content.items.neck import _ally_about_to_be_bloodied
+    from combat_engine.engine.components import Gear, Health
+
+    REF, ITEM = "i1492p1", "i1492"
+    world, me, _ = _audit.board(REF, 1, True)
+
+    def worn(who: int) -> list[str]:
+        gear = world.get(who, Gear)
+        return [getattr(m, "ref", "")
+                for m in (getattr(gear, "worn", None) or {}).values()]
+
+    mates = [a for a in sorted(_audit._allies_of(world, me)) if a != me]
+    wearers = [a for a in mates if ITEM in worn(a)]
+    out.that(ITEM in worn(me),
+             "the board equips the row's own item on the caster, which it"
+             " always did",
+             f"caster wears {worn(me)}")
+    out.that(bool(wearers),
+             "and an ally wears the SAME item now, which is what the old"
+             " marker said no board could pose",
+             f"wearers among the allies: {wearers}")
+    if not wearers:
+        return
+
+    class _Blow:
+        """Damage that would take its target from above half to below."""
+
+        def __init__(self, who: int) -> None:
+            held = world.need(who, Health)
+            held.hp = held.max_hp
+            self.target = who
+            self.amount = held.max_hp // 2 + 1
+
+    out.that(_ally_about_to_be_bloodied(world, me, _Blow(wearers[0])),
+             "the trigger answers for the ally wearing the pair",
+             f"ally {wearers[0]}: {worn(wearers[0])}")
+
+    # -- the control, which is the whole point of narrowing it ------------
+    others = [a for a in mates if ITEM not in worn(a)]
+    out.that(bool(others) and not _ally_about_to_be_bloodied(
+                 world, me, _Blow(others[0])),
+             "CONTROL: and NOT for an ally wearing something else, where"
+             " the row used to answer for any ally in range -- an"
+             " implementation ignoring the partner passes every other arm"
+             " and fails only this one",
+             f"ally {others[0] if others else None}:"
+             f" {worn(others[0]) if others else []}")
+
+    # -- and the row itself, through the real verdict ---------------------
+    got = _audit.audit(REF)
+    out.that(got.fired > 0 and not got.silent,
+             "and the row fires and does something on that board, so the"
+             " narrowed clause is exercised rather than merely correct",
+             f"fired {got.fired}, events {sorted(got.events)[:3]}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -144141,6 +144215,11 @@ DRIVERS = {
         the_board_puts_a_wall_against_a_row_that_names_one,
         "the audit board puts a blocking square against a caster whose card"
         " names blocking terrain, and nobody else's (#1357)",
+    ),
+    "paired_item": (
+        a_paired_item_answers_only_for_the_other_wearer,
+        "i1492's interrupt answers only for an ally wearing the same item,"
+        " and the board can pose the pair (#1619)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,

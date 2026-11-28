@@ -77,6 +77,7 @@ from combat_engine.engine import (
     Dropped,
     EffectApplied,
     Fell,
+    Gear,
     Healed,
     Health,
     Hit,
@@ -435,9 +436,35 @@ def _rolled_with_no_surges(world: World, me: int, ev: Any) -> bool:
     return health is not None and health.surges <= 0
 
 
+def _wears(world: World, who: int | None, ref: str) -> bool:
+    """Is this creature wearing that magic item? `Gear.worn`, by ref.
+
+    `worn` is a dict of slot -> `Magic`, so the question is one `any` over
+    its values -- the read `feats/skills.py` and `feats/artificer_b.py`
+    already make directly.
+    """
+    gear = world.get(who, Gear) if who is not None else None
+    return any(getattr(m, "ref", "") == ref
+               for m in (getattr(gear, "worn", None) or {}).values())
+
+
 def _ally_about_to_be_bloodied(world: World, me: int, ev: Any) -> bool:
     who = getattr(ev, "target", None)
     if not _friend(world, me, who) or query.distance_between(world, me, who) > 5:
+        return False
+    # **The printed pair, which this used to ignore.** `i1492` is printed
+    # as a pair of **itself** -- the partner is an ally wearing this very
+    # ref, not a second, different item -- so answering for any ally in
+    # range was wider than print. `#1619` measured the alternatives away:
+    # `c.item_set()` raises for an item in no printed set, and the
+    # compendium has **one** `Item` row with no second id to link to, so
+    # there was never a missing edge in the data.
+    #
+    # Reachable, measured rather than assumed: over 30 dealt parties,
+    # **9** have two members wearing the same neck item -- `chargen`
+    # deals three items per character with nothing coordinating across
+    # the party, so two can draw one ref independently.
+    if not _wears(world, who, "i1492"):
         return False
     health = world.get(who, Health)
     if health is None:
@@ -1479,50 +1506,42 @@ def i1225x1(c: Cast) -> None:
        reach=Ranged(5), target=NO_TARGET, keywords=[Keyword.TELEPORTATION],
        trigger="an ally within 5 squares would be bloodied by an attack",
        on=Trigger(DamageRolled, _ally_about_to_be_bloodied,
-                  "an ally within 5 squares would be bloodied"),
-       dropped=("chargen.item_pairing",))
+                  "an ally within 5 squares wearing i1492 would be bloodied"))
 def i1492p1(c: Cast) -> None:
-    """A paired item: nothing links two items together, so this answers for
-    any ally in range, which is wider than print.
+    """The printed pair, which is a pair of **this same item**.
 
-    **The marker used to read `c.item_set()` and that was the wrong gap.**
-    `item_set` landed and `c.item_set()` is written (#1479), and it does
-    not help here: `i1492` is a member of **no** printed set, and the verb
-    now raises rather than answering 0 for exactly that case. One symbol
-    was serving two different needs -- a set of five objects, and a card
-    printed as one of a *pair* -- which is the thing a marker is not
-    allowed to do.
+    `_ally_about_to_be_bloodied` asks whether the ally is wearing `i1492`
+    now, so the row no longer answers for any ally in range. `#1619` is
+    the whole argument and it ruled out two earlier markers on the way:
 
-    **And it is not in the ETL either, which is where the marker pointed
-    for its second wrong guess.** It read `etl.item.paired_item()` on the
-    reasoning that *"nothing says which item this one is paired with"* --
-    true, and it assumed the partner is a **second, different item** whose
-    link the data drops. It is not: the card is printed as a pair of the
-    *same* item, so the partner is an ally wearing this very ref. Read
-    against `compendium.sqlite` rather than `game.db`, the source has one
-    `Item` row, `Category='Neck'`, and no second id to link to -- there is
-    no edge missing, because there are not two things.
+    * `c.item_set()` landed (`#1479`) and does not help -- `i1492` is a
+      member of no printed set, and the verb raises for exactly that
+      case. One symbol was serving a set of five objects and a card
+      printed as one of a *pair*, which a marker may not do;
+    * `etl.item.paired_item()` assumed a second, different item whose
+      link the data drops. Read against `compendium.sqlite` rather than
+      `game.db`: one `Item` row, `Category='Neck'`, no second id. There
+      was no missing edge, because there are not two things.
 
-    So the reader does exist. `Gear.worn` holds every magic item on a
-    creature and content reads it directly in `feats/skills.py` and
-    `feats/artificer_b.py`; *"an ally within 5 wearing `i1492`"* is one
-    comprehension and is strictly closer to print than what this row does
-    now.
+    `Gear.worn` is the reader, by ref, which is the read
+    `feats/skills.py` and `feats/artificer_b.py` already make directly.
 
-    **What stops it is reachability, measured rather than assumed.**
-    `chargen.treasure(who, rng)` deals three items **per character** with
-    nothing coordinating across the party, and it records no pairing -- so
-    two members *can* draw this ref independently, and which circlet is
-    attuned to which is written nowhere. On the audit board as posed the
-    caster wears `i1492` and **neither ally does**, so gating the trigger
-    would make the row fire in no fight the harness can build: a correct
-    implementation that reports as a dead row, which is the shape
-    `KNOWN_SILENT` exists for and the shape a marker is better than.
+    **`chargen.item_pairing` is gone rather than renamed, and it was a
+    reachability claim rather than a code gap.** The old note argued the
+    narrowed clause would be *"a gate that is False in every fight"*
+    because the board equips the item on the caster alone. Both halves
+    are now measured and neither holds:
 
-    Hence `chargen.item_pairing` -- the right layer, and the honest one.
-    Narrowing it wants the board able to pose two wearers, and
-    `scripts/audit.py` is in `audit.WIDE`, so that is a gate-owner's
-    change and not a row's. #1480."""
+    * in play, over 30 dealt parties **9** have two members wearing the
+      same neck item -- `chargen.treasure` deals three items per
+      character with nothing coordinating across the party, so two can
+      draw one ref independently;
+    * on the board, `audit._pose_a_second_wearer` copies the caster's
+      own `Magic` onto an ally for a row that reads one, and the row
+      fires -- `DamageApplied, Moved`.
+
+    So the clause is narrower than it was, closer to print, and
+    exercised. #1480, #1619."""
     ally = getattr(c.trigger, "target", None)
     if ally is None:
         return
