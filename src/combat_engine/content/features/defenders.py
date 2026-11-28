@@ -94,6 +94,20 @@ def p7419(c: Cast) -> None:
             riposte(ev.attacker)
 
     def on_shift(ev: Moved) -> None:
+        # **The printed word is "shifts", and this used to answer any
+        # movement at all.** `#1416`. `Moved` carries `kind_` on every
+        # emission -- walk, shift, teleport, push, pull, slide -- and the
+        # gate never asked for it, so a forced slide drew the riposte as
+        # readily as a shift. Measured with the destination held adjacent,
+        # which is the control the issue asked for and could not stage:
+        # all five kinds fired.
+        #
+        # Every other kind is somebody else's window or nobody's: an enemy
+        # that *walks* out of reach is answered by an opportunity attack,
+        # and a forced move is not the enemy's doing at all. The card gives
+        # this row the shift.
+        if ev.kind_ != "shift":
+            return
         riposte(ev.actor)
 
     c.watch(AttackDeclared, on_attack, until=When.ENCOUNTER, on=me, label="fighter mark")
