@@ -272,7 +272,14 @@ fi
             raise SystemExit("the desktop has no data/game.db -- --rebuild")
 
     want = _tables_here()
-    out = _ssh(f"uv run python -c {json.dumps(_TABLE_DIGESTS)}")
+    # **A heredoc, not `python -c`.** The script is multi-line, and handing
+    # it over as a quoted argument puts literal backslash-n in the source:
+    # the first attempt died with `SyntaxError: unexpected character after
+    # line continuation character`. Quoted delimiter so the remote shell
+    # expands nothing inside it.
+    out = _ssh("cat > /tmp/ce_tdig.py <<'PROBE'\n"
+               + _TABLE_DIGESTS
+               + "\nPROBE\nuv run python /tmp/ce_tdig.py\n")
     got = _parse_tables(out)
     if not got:
         raise SystemExit(f"the desktop returned no table digests:\n{out}")
