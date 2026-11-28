@@ -333,7 +333,7 @@ def main() -> int:
         print(f"{len(stale)} baseline entry(ies) still hold a per-file count"
               f" ({sum(stale.values())} error(s)) and carry no fingerprints,"
               f" so nothing can be attributed: {' '.join(sorted(stale))}")
-        print("run `types.py --migrate` on a clean tree. #891")
+        print("run `typecheck.py --migrate` on a clean tree. #891")
         return 1
 
     if args.migrate:

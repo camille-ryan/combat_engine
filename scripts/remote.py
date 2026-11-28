@@ -183,18 +183,31 @@ WORTH_IT = {
 #: shallower notices. #1611.
 DICTS = ("/usr/share/dict/words", "/usr/share/dict/web2a")
 
-#: `PYTHONSAFEPATH`, because `scripts/types.py` shadows the stdlib
-#: `types` module. It happens to work here -- stdlib `types` is in
-#: `sys.modules` before anything asks -- and on the desktop the import
-#: order differs, so `enum` picked up our file and `uv run
-#: scripts/build.py` died with a circular import inside `re`. The flag
-#: stops Python prepending the script's own directory; `PYTHONPATH` then
-#: puts the root back so `import scripts.impact` still resolves.
+#: **No `PYTHONSAFEPATH`, and getting rid of it was the fix.**
+#:
+#: `scripts/types.py` used to shadow the stdlib `types` module. It happened
+#: to work on the Mac -- stdlib `types` is in `sys.modules` before anything
+#: asks -- and on this desktop the import order differs, so `enum` picked
+#: up our file and `uv run scripts/build.py` died with a circular import
+#: inside `re`. Setting `PYTHONSAFEPATH=1` stopped Python prepending the
+#: script's directory and fixed that.
+#:
+#: It also broke **nine** sibling modules that `scripts/` imports by bare
+#: name -- `audit`, `blocked`, `fight`, `impact`, `refs`, `scorecard`,
+#: `spec`, `types`, `vocab` -- and the first real remote sweep died on
+#: `ModuleNotFoundError: No module named 'vocab'`. The two needs are not
+#: reconcilable through `PYTHONPATH`: an entry that makes `scripts/`
+#: importable is an entry that shadows `types` again, because PYTHONPATH
+#: is searched before the stdlib.
+#:
+#: So the module was renamed to `scripts/typecheck.py`, which removes the
+#: shadow at the cause. Nothing imported it as a module -- all five
+#: `types` imports in `drivers.py` are the stdlib's `SimpleNamespace` --
+#: so the whole change was its filename, one `Instrument` argv, and four
+#: prose mentions.
 _PRELUDE = f"""set -u
 cd {THERE}
 export PATH="$HOME/.local/bin:$PATH"
-export PYTHONSAFEPATH=1
-export PYTHONPATH={THERE.replace("~", "$HOME")}
 export PYTHONUNBUFFERED=1
 """
 
@@ -388,8 +401,6 @@ fi
 cat > "$log".sh <<'RUNNER'
 cd {THERE}
 export PATH="$HOME/.local/bin:$PATH"
-export PYTHONSAFEPATH=1
-export PYTHONPATH={THERE.replace("~", "$HOME")}
 export PYTHONUNBUFFERED=1
 {argv}
 echo $? > "$0".rc

@@ -57,7 +57,7 @@ class Instrument:
 CHECKS = (
     Instrument("ruff", ("uv", "run", "scripts/lint.py"),
                "style, dead imports, undefined names, shadowed methods"),
-    Instrument("types", ("uv", "run", "scripts/types.py"),
+    Instrument("types", ("uv", "run", "scripts/typecheck.py"),
                "signatures mean what the call says, on the files that moved"),
     Instrument("refs", ("uv", "run", "scripts/refs.py"),
                "every ref a row's prose names resolves to something"),

@@ -879,7 +879,7 @@ def f3569(c: Cast) -> None:
             # `of=`, not `on=`: `Cast.surge_value(of=None)` asks WHOSE
             # maximum, and `on=` is not a parameter of it at all -- so
             # this raised `TypeError` every time the trait fired. Found
-            # by `scripts/types.py` naming it as an out-of-scope
+            # by `scripts/typecheck.py` naming it as an out-of-scope
             # diagnostic on a file that changed for another reason
             # (`#1155`), which is exactly what that report is for: the
             # whole-scope run never reads `content/`.

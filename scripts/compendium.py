@@ -678,7 +678,7 @@ class Handler(BaseHTTPRequestHandler):
         """Quiet. A request per keystroke would bury the one line that matters.
 
         The parameter has to keep the stdlib's name, shadowed builtin and all:
-        `scripts/types.py` checks override compatibility and renaming it to
+        `scripts/typecheck.py` checks override compatibility and renaming it to
         something tidier is an invalid override.
         """
 

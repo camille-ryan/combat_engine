@@ -532,7 +532,7 @@ _OPTION_REFS: dict[str, tuple[str, ...]] = {
 for _ref, _got in _OPTION_REFS.items():
     # One `get` per ref rather than two: the comprehension called it in
     # the guard and again in the value, so nothing narrowed `Power |
-    # None` and `scripts/types.py` named it.
+    # None` and `scripts/typecheck.py` named it.
     _rows = [r for r in (get(g) for g in _got) if r is not None]
     _lvl = max(r.level for r in _rows)
     globals()["binder_grant_" + _ref.rsplit("-f", 1)[-1].replace("s", "_")] = (
