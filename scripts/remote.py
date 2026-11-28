@@ -479,8 +479,14 @@ git status --porcelain scripts/fixtures/ | head
                 rows.append(json.loads(line))
             except ValueError:
                 continue
+        # **Compared on the SHORTER of the two, because the lengths
+        # differ.** `check.py` records an 8-character sha and the run's
+        # filename carries 9, so `stored.startswith(sha[:9])` is False for
+        # every row -- which reported `0 instrument(s) recorded` through a
+        # whole sweep that was logging fine. A prefix test needs to know
+        # which side is the prefix.
         mine = [r for r in rows
-                if str(r.get("commit", "")).startswith(sha[:9])]
+                if str(r.get("commit", ""))[:8] == sha[:8]]
         red = [r["name"] for r in mine if not r.get("ok")]
         print(f"  {len(mine)} instrument(s) recorded for {sha[:9]}")
         print(f"  red so far: {', '.join(red) if red else 'none'}")
