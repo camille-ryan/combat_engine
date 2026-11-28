@@ -125296,6 +125296,80 @@ def the_array_shores_up_the_weakest_defence(out: Result) -> None:
              " differed")
 
 
+#: Action kinds `policy.features` NAMES and the merged weight table does
+#: not price. `#1596`.
+#:
+#: **The second of two required steps**, and `policy/__init__.py` wrote
+#: down what skipping it costs:
+#:
+#:     "Naming the feature was not enough and that is the lesson.
+#:      `is_load` was named and left unpriced, and `policy.WEIGHTS` prices
+#:      only the features it lists -- so the reload still scored zero, and
+#:      a crossbow rogue still fired once and spent the rest of the fight
+#:      in melee. Two steps, both required: name the kind, then price it."
+#:
+#: So a kind can pass `kinds_named` and still be decided entirely by
+#: `i_am_bloodied` and `nearest_enemy`, which is the precise failure that
+#: gate exists to prevent.
+#:
+#: **Priced against the MERGED table**, `{**WEIGHTS, **DOCTRINE}`, which
+#: is what `Doctrine.weights` actually carries -- asking `WEIGHTS` alone
+#: would report every doctrine term as unpriced.
+#:
+#: **Named, not merely constructed**, and that distinction is the whole
+#: correction to `#1596`. That issue reports *"25 of 51 are unpriced"* and
+#: lists 25 kinds -- but it computed unpriced over **every** kind rather
+#: than over the named ones, so its list is the `UNNAMED_KINDS_OWED` set
+#: double-counted. Measured here: 56 kinds, 25 unnamed and all 25 already
+#: owed, **31 named**, and **5** of those unpriced. An unnamed kind is the
+#: first gate's debt and cannot also be this one's.
+#:
+#: Five decisions is a different thing from a systemic gap, which is why
+#: the number is worth getting right.
+#:
+#: Shrinks and never grows, like its sibling: pricing one means deleting
+#: its entry, and the rule asserts the reverse too, so a priced kind left
+#: on the list is red rather than silently stale.
+#:
+#: **Every one is deliberate today and its reason is already in the
+#: source.** Four carry the same recorded caveat -- *"Naming is all this
+#: does. `doctrine.py` does not yet prefer it ... preferring it is a
+#: balance decision and Camille is explicit about waiting on the AI
+#: portion"* -- and the fifth is not awaiting anything:
+UNPRICED_KINDS_OWED = frozenset(
+    {
+        # `policy/__init__.py:108`, `#1074`: naming only. What a dying
+        # ally is actually helped by today is `#1075`, the story-side
+        # pass after the fight.
+        "stabilise",
+        # `policy/__init__.py:115`, PHB Deluxe p186. The other two uses of
+        # First Aid, named on the day they were added -- which is what
+        # `kinds_named` exists to force -- with the same caveat.
+        "use_second_wind",
+        "grant_save",
+        # `policy/__init__.py:169`, `#1233`. `doctrine.py` scores the
+        # destination through the same movement terms a walk goes
+        # through, so a teleport is preferred on where it lands rather
+        # than on being a teleport.
+        "teleport",
+        # **The one that is DONE rather than deferred**, and it should
+        # not be read as debt. `doctrine.py:1739` prices a run as
+        # `ca_conceded` plus a figure that scales with the attack
+        # penalty, and records why the flat `WEIGHTS["is_run"] = -1.0`
+        # was removed: the -5 is a live modifier since `#669`, `i1695x1`
+        # softens it to -2 and `f2165` waives it, so a constant scored a
+        # character holding either as paying full price -- backwards for
+        # an item whose whole purpose is to make running cheaper.
+        #
+        # So its kind-term is *meant* to carry nothing. It is on this
+        # list because the list is "unpriced", and the alternative --
+        # giving the term a number so the gate goes quiet -- would undo
+        # `#683`.
+        "run",
+    }
+)
+
+
 def every_action_kind_is_named(out: Result) -> None:
     """Every kind the engine can offer has a term that is about it.
 
@@ -125422,6 +125496,48 @@ def every_action_kind_is_named(out: Result) -> None:
              " unnamed -- naming one means deleting its entry, so the list"
              " shrinks and never goes stale in the quiet direction",
              f"named but still listed: {sorted(fixed)}")
+
+    # ---- step two: a named kind with no WEIGHT ------------------------
+    #
+    # `policy/__init__.py`'s own lesson, quoted on `UNPRICED_KINDS_OWED`:
+    # naming is half the job, and `is_load` was named and left unpriced
+    # while the crossbow rogue went on fighting in melee. So the same
+    # pair of assertions, one step along. `#1596`.
+    from combat_engine.policy import WEIGHTS
+    from combat_engine.policy.doctrine import DOCTRINE
+
+    merged = {**WEIGHTS, **DOCTRINE}
+    out.that(len(merged) > len(WEIGHTS),
+             "the table asked is the MERGED one `Doctrine.weights`"
+             " carries -- asking `WEIGHTS` alone would report every"
+             " doctrine term as unpriced and the list below would be"
+             " nonsense",
+             f"{len(WEIGHTS)} + doctrine = {len(merged)}")
+
+    named = kinds - unnamed
+    out.that(len(named) >= 25,
+             "and a real set of NAMED kinds came out of it, so the two"
+             " assertions below cannot pass by asking about nobody",
+             f"{len(named)} named of {len(kinds)}")
+    unpriced = {k for k in named if f"is_{k}" not in merged}
+    out.that(not unpriced - UNPRICED_KINDS_OWED,
+             "no kind is named and left with no weight beyond the ones"
+             " already owed -- which is the `is_load` failure: the term"
+             " exists, the scorer multiplies it by nothing, and the"
+             " action is decided by `nearest_enemy`",
+             f"newly unpriced: {sorted(unpriced - UNPRICED_KINDS_OWED)}")
+    out.that(not UNPRICED_KINDS_OWED - unpriced,
+             "and every kind still listed as owed is still genuinely"
+             " unpriced, so the list shrinks and cannot go stale in the"
+             " quiet direction -- the half a plain baseline misses",
+             f"priced but still listed:"
+             f" {sorted(UNPRICED_KINDS_OWED - unpriced)}")
+    out.that(not (UNPRICED_KINDS_OWED & UNNAMED_KINDS_OWED),
+             "and the two lists do not overlap: an unnamed kind is the"
+             " first gate's debt and cannot also be this one's. `#1596`"
+             " reports 25 unpriced by counting them in both, where the"
+             " real second-step debt is five",
+             f"both lists: {sorted(UNPRICED_KINDS_OWED & UNNAMED_KINDS_OWED)}")
 
 
 def a_tie_goes_to_ending_the_turn(out: Result) -> None:
