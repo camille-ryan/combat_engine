@@ -309,6 +309,29 @@ strength of one draw.
   `master`. `build.py` refuses from a worktree now (`--force` to override),
   rather than relying on anyone remembering. #857.
 
+  **And never share `.venv` into a worktree**, which is the obvious way to
+  make a fresh one runnable and is a trap. `git worktree add` gives you
+  `src/` and `scripts/` and nothing else -- no `.venv`, no `data/game.db`,
+  no `logs/`, no `localization/` -- so symlinking the main checkout's
+  `.venv` in is tempting. The first `uv run` **from the worktree** then
+  re-points the shared editable install at the worktree's `src`, and
+  several instruments call `uv run` internally, so this needs no
+  deliberate act.
+
+  From that moment the main checkout imports branch code. Worse,
+  `db.ROOT` is derived from `db.__file__`, so the re-point moves `ROOT`
+  too -- and `ROOT` is where `localization/names.json` is looked up. A
+  worktree has no `localization/`, so **`leaks.py` degraded to a no-op
+  that exited 0**: one line printed, nothing checked, and a commit message
+  gated in that state. That is the only absolute rule in the project
+  passing by not being asked.
+
+  All five of its walks return `NOTHING_IN_SCOPE` (3) now rather than 0,
+  so `check.py` marks them SKIP and withholds "all instruments clean" --
+  but the discipline still matters, because an instrument that cannot see
+  its own subject is not a check. A worktree needs its **own** `.venv`, or
+  `PYTHONPATH` pointed at its `src` with no `uv run` anywhere. #1207.
+
 * **A stalled sweep and a slow one look identical, and two obvious diagnostics
   lie.** `audit.py` prints a progress line to stderr every 200 rows for exactly
   this reason (#343). Before reaching for `ps`, know that:

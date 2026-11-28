@@ -71,6 +71,29 @@ from combat_engine.etl.sanitise import (
     vocabulary as vocabulary,
 )
 
+#: The exit code for "the question could not be asked", which is not a pass.
+#:
+#: **All five walks here used to return 0 with no vocabulary** -- `cited`,
+#: `specs`, `_cited_in_specs`, `history` and `main`, the tree-wide gate
+#: itself. That is the one degradation this instrument must not have: the
+#: names rule is the only absolute one in the project, and a missing
+#: `localization/names.json` turns every walk into a no-op that prints one
+#: line and succeeds.
+#:
+#: It is reachable without any deliberate act. `#1207`: symlinking the main
+#: checkout's `.venv` into a worktree re-points the shared editable install
+#: at the worktree's `src`, which moves `db.ROOT`, which is where
+#: `names.json` is looked up -- and a worktree has no `localization/`. A
+#: commit message was gated in that state and passed unchecked.
+#:
+#: 3 rather than 1, because the run did not *fail* -- it was never
+#: performed. `check.py` reads this as `NOTHING_IN_SCOPE`, marks the
+#: instrument SKIP and **withholds "all instruments clean"**, which is the
+#: treatment an unreachable `gh` already gets. A red would be a lie about
+#: the tree; a silent 0 was a lie about the check. #1207.
+NOTHING_IN_SCOPE = 3
+
+
 #: Rules terms the engine is entitled to say. A game system cannot be
 #: trademarked, so the words that *are* the mechanics -- dazed, combat
 #: advantage, saving throw -- are not what this script is protecting. Proper
@@ -971,7 +994,7 @@ def cited() -> int:
             "against. Run: uv run scripts/build.py",
             file=sys.stderr,
         )
-        return 0
+        return NOTHING_IN_SCOPE
 
     mechanical = _trusted_vocabulary()
     hits: list[tuple[str, str, str]] = []
@@ -1243,7 +1266,7 @@ def specs() -> int:
     names = localisation()
     if not names:
         print("localization/names.json is missing.", file=sys.stderr)
-        return 0
+        return NOTHING_IN_SCOPE
 
     index, _printed = _index(names)
     rules = vocabulary()
@@ -2031,7 +2054,7 @@ def _cited_in_specs() -> int:
     names = localisation()
     if not names:
         print("  (no localisation, so no spec can be checked against a name)")
-        return 0
+        return NOTHING_IN_SCOPE
     mechanical = _trusted_vocabulary()
 
     db = game()
@@ -2462,7 +2485,7 @@ def history() -> int:
     names = localisation()
     if not names:
         print("localization/names.json is missing.", file=sys.stderr)
-        return 0
+        return NOTHING_IN_SCOPE
     index, _printed = _index(names)
     rules = vocabulary()
 
@@ -2766,7 +2789,7 @@ def main() -> int:
             "against. Run: uv run scripts/build.py",
             file=sys.stderr,
         )
-        return 0
+        return NOTHING_IN_SCOPE
 
     index, printed = _index(names)
 
