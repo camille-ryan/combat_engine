@@ -143430,6 +143430,82 @@ def the_class_attack_pass_forces_its_critical(out: Result) -> None:
              f"faces at swing entry: {sorted(set(map(str, entered)))}")
 
 
+def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
+    """A row asking about the creature it **keeps** read an empty relation.
+
+    `audit.board` set `MASTER_OF, ally, caster` -- making the caster a
+    *servant*, so *"its master"* works -- and nothing ever set the other
+    direction, so `relations.targets(MASTER_OF, caster)` was empty and a
+    row asking about its own puppet, mount or guard could not fire.
+
+    `skirmishers_sc._puppet_of` is the shape: *"the second body this
+    creature keeps, if it has one standing"*.
+
+    **`#1356` looked for this in leftover displacement.** It lost
+    `m4322a6` to a pass-ordering change and reasoned that the row wanted
+    a foe left *displaced* by the shift loop, measuring five variants of
+    the loop against each other. It is not displacement: the ally already
+    stands at distance 1 on a fresh board, and the only missing thing was
+    the relation.
+
+    Three rows move `never` -> firing on one line: `m4322a6`, `m1742a5`
+    and `m82a5`. Thirteen reach `MASTER_OF` from a trigger predicate,
+    counted by following each `when=` into the helpers it calls, and the
+    other ten want poses of their own.
+    """
+    import audit as _audit
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.query import distance_between
+    from combat_engine.engine.types import Relation
+
+    REF = "m4322a6"
+    world, me, _ = _audit.board(REF, 1, True)
+    kept = sorted(world.relations.targets(Relation.MASTER_OF, me))
+    mine = sorted(world.relations.targets(Relation.MASTER_OF, kept[0])
+                  if kept else ())
+    out.that(bool(kept),
+             "the board's caster is the MASTER of somebody, which is the"
+             " direction a row asking about its own puppet reads",
+             f"{REF}: master of {kept}")
+    out.that(me in mine,
+             "and it is still a SERVANT too, so `its master` keeps"
+             " working -- both directions, because the printed lines are"
+             " worded both ways",
+             f"the ally is master of {mine}")
+    if not kept:
+        return
+
+    out.that(distance_between(world, me, kept[0]) <= 1,
+             "and the one it keeps stands BESIDE it, which is the half"
+             " `#1356` went looking for in the shift pass's leftovers --"
+             " the ally is adjacent on a fresh board",
+             f"distance {distance_between(world, me, kept[0])}")
+
+    # -- the row's own predicate, which is what the pose is for ----------
+    class _Hurt:
+        """A damage event aimed at the caster, which is its printed trigger."""
+
+        target = me
+        amount = 5
+
+    when = get(REF).on.when
+    out.that(when(world, me, _Hurt()),
+             "so the row's own predicate answers True on a damage event"
+             " aimed at the caster -- asked of the row rather than of the"
+             " relation, because a relation nobody reads is no pose at all",
+             f"{REF}: when(...) {when(world, me, _Hurt())}")
+
+    # -- and the rows it moved, through the real verdict ------------------
+    moved = {}
+    for ref in ("m4322a6", "m1742a5", "m82a5"):
+        got = _audit.audit(ref)
+        moved[ref] = (got.fired, bool(got.silent), sorted(got.events)[:2])
+    out.that(all(f > 0 and not quiet for f, quiet, _e in moved.values()),
+             "and all three of the rows this moved fire and do something,"
+             " where every one of them was in `never_refs`",
+             f"{moved}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -143944,6 +144020,11 @@ DRIVERS = {
         the_class_attack_pass_forces_its_critical,
         "the class-attack pass forces the 20 for its own swing instead of"
         " hoping for one, and does not leave the die pinned (#1266)",
+    ),
+    "master_both_ways": (
+        the_board_is_a_master_as_well_as_a_servant,
+        "the audit board's caster is both a master and a servant, so a row"
+        " asking about the creature it keeps can fire (#1356)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,

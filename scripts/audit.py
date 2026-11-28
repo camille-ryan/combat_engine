@@ -4314,6 +4314,24 @@ def _board(ref: str, seed: int, pose: bool = False,
     from combat_engine.engine.types import Relation
 
     world.relations.set(Relation.MASTER_OF, ally, caster)
+    # **And the caster as master, which is the direction nothing filled.**
+    # The line above makes the caster a *servant*, so "its master" works
+    # and `relations.targets(MASTER_OF, caster)` is empty -- and a row
+    # asking about the thing it keeps reads that side.
+    # `skirmishers_sc._puppet_of` is the shape: *"the second body this
+    # creature keeps, if it has one standing"*, over
+    # `targets(MASTER_OF, eid)`.
+    #
+    # `m4322a6` is the measured case -- *"an attack damages the m4322
+    # while its m4323 is beside it"* -- and `#1356` lost it to a pass
+    # ordering change, then looked for the fix in leftover displacement.
+    # It is not displacement: the ally already stands at distance 1, and
+    # the only thing missing was this relation. With it set the row's own
+    # predicate answers True on a damage event aimed at the caster.
+    #
+    # 13 rows reach `MASTER_OF` from a trigger predicate, counted by
+    # following each `when=` into the helpers it calls.
+    world.relations.set(Relation.MASTER_OF, caster, ally)
     world.relations.set(Relation.RIDDEN_BY, caster, ally)
     world.relations.set(Relation.GUARDED_BY, caster, ally)
     # **And the caster riding something, which is the other half.** The
