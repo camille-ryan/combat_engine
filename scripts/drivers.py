@@ -144051,6 +144051,207 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_vampire_feeds_and_sheds_surges_over_a_short_rest(out: Result) -> None:
+    """`cf:vampire-f1`'s two clauses, both of them about a short rest.
+
+    *"Once during a short rest, an ally adjacent to you can willingly
+    lose one healing surge to allow you to regain hit points equal to
+    your bloodied value ... If you end a short rest with more healing
+    surges than your usual number for the day, you lose any healing
+    surges beyond that number but regain all your hit points."*
+
+    **Played through a real `turns.short_rest`, and it has to be.**
+    `#498` is the precedent and the warning: three class features and
+    five feats were written against `events.ShortRested`, every one
+    audited green, and every one was dead -- the audit board arms traits
+    and then provokes, and a rest happens *between* encounters.
+    `audit._pose_rest` opens `World.resting` without emitting the event,
+    so a green audit on this row is about its arming and not its clause.
+
+    **The order inside `short_rest` is what the first clause has to live
+    with**, and the second arm is the one that shows it: the rest arms
+    traits, spends surges to full, *then* emits. So the drain is gated on
+    the vampire still being hurt -- an ally paying when there is nothing
+    to regain has paid for nothing. `#1620`.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.grid import footprint
+    from combat_engine.engine.turns import short_rest
+
+    REF = "cf:vampire-f1"
+    if REF not in REGISTRY:
+        out.skip(f"{REF} is not declared")
+        return
+
+    def rest(*, hurt: bool, beside: bool, lender_surges: int,
+             spare: int = 0, spend: bool = False,
+             ) -> tuple[Health, Health | None]:
+        """Arm the trait, rest, and hand back both creatures' Health.
+
+        `spare` is how many surges over its ceiling the vampire starts
+        with, which is the second clause's whole subject.
+
+        **`spend=False` by default, and the first run of this rule is
+        why.** `turns.short_rest` spends every rested creature's **own**
+        surges to heal it, so the ally's pool drops for a reason that has
+        nothing to do with this clause -- the two "an ally pays nothing"
+        controls both read 0 and failed on a correct row. Isolating the
+        clause means not asking the rest to do its other job; one arm
+        below runs the real default so the row is shown to work in the
+        path a fight actually takes.
+        """
+        world, me, _ = _audit.board(REF, 1, True)
+        mine = world.need(me, Health)
+        mine.max_hp, mine.max_surges = 40, 2
+        mine.hp = 10 if hurt else mine.max_hp
+        mine.surges = mine.max_surges + spare
+        mates = [a for a in _audit._allies_of(world, me) if a != me]
+        lender = None
+        if mates:
+            lender = world.need(mates[0], Health)
+            lender.surges = lender_surges
+            pos_me = world.get(me, Position)
+            pos_them = world.get(mates[0], Position)
+            if pos_me is not None and pos_them is not None:
+                where = ((pos_me.square[0] + 1, pos_me.square[1]) if beside
+                         else (pos_me.square[0] + 9, pos_me.square[1]))
+                world.grid.lift(mates[0])
+                pos_them.square = where
+                world.grid.place(mates[0], footprint(where, pos_them.size))
+        # **The board has ALREADY armed it, and arming it again cost this
+        # rule a red run.** `audit.board` starts an encounter, which arms
+        # every trait the caster holds -- so a manual `body()` call here
+        # laid a *second* watch and the ally paid twice on one rest. The
+        # arming is asserted rather than assumed, below.
+        short_rest(world, surges=spend)
+        return mine, lender
+
+    # -- the board really does arm it, which the arms below rest on -----
+    probe, me_probe, _ = _audit.board(REF, 1, True)
+    before = len(probe.bus.log)
+    short_rest(probe, surges=False)
+    out.that(any(type(e).__name__ == "ShortRested"
+                 for e in probe.bus.log[before:]),
+             "a real `turns.short_rest` emits the event this row waits"
+             " for, which is the moment `#498` built and the thing a"
+             " green audit cannot see",
+             f"{sum(1 for e in probe.bus.log[before:] if type(e).__name__ == 'ShortRested')}"
+             " ShortRested event(s)")
+    out.that(any(getattr(e, "power", "") == REF
+                 for e in probe.bus.log[before:]),
+             "and the row acted without this rule arming it -- the board"
+             " already armed the trait, so nothing here lays a second"
+             " watch. Asserted because laying one made the ally pay twice",
+             f"{REF} is credited in the rest's log")
+    _ = Cast, me_probe
+
+    # -- the drain ------------------------------------------------------
+    mine, lender = rest(hurt=True, beside=True, lender_surges=3)
+    out.that(lender is not None,
+             "the board fields an ally, so there is somebody to pay",
+             f"{lender is not None}")
+    if lender is None:
+        return
+    out.that(lender.surges == 2,
+             "an adjacent ally loses exactly ONE healing surge, which is"
+             " what the card asks of it",
+             f"3 -> {lender.surges}")
+    out.that(mine.hp > 10,
+             "and the vampire has more hit points than it started with",
+             f"10 -> {mine.hp} of {mine.max_hp}")
+
+    _, lender2 = rest(hurt=True, beside=False, lender_surges=3)
+    out.that(lender2 is not None and lender2.surges == 3,
+             "an ally nine squares off loses nothing -- the card says"
+             " ADJACENT, and this is the control a board with one ally"
+             " standing wherever it was dealt could not give",
+             f"{getattr(lender2, 'surges', None)}")
+
+    _, broke = rest(hurt=True, beside=True, lender_surges=0)
+    out.that(broke is not None and broke.surges == 0,
+             "and an adjacent ally with no surges left is not taken below"
+             " zero",
+             f"{getattr(broke, 'surges', None)}")
+
+    full, rich = rest(hurt=False, beside=True, lender_surges=3)
+    out.that(rich is not None and rich.surges == 3,
+             "nor does one pay when the vampire is already at full -- the"
+             " card's reason for the surge is *to allow you to regain hit"
+             " points*, and `short_rest` has already spent the vampire's"
+             " own pool by the time this fires",
+             f"hp {full.hp}/{full.max_hp}, ally {getattr(rich, 'surges', None)}")
+
+    # -- the ceiling ----------------------------------------------------
+    over, _ = rest(hurt=True, beside=False, lender_surges=0, spare=3)
+    out.that(over.surges == over.max_surges,
+             "a rest ended with MORE surges than the day's number sheds"
+             " the surplus -- 2 + 3 back down to 2",
+             f"{over.max_surges + 3} -> {over.surges}"
+             f" (ceiling {over.max_surges})")
+    out.that(over.hp == over.max_hp,
+             "and the vampire regains ALL its hit points, which is what"
+             " the clause pays for the surges it gave up",
+             f"{over.hp} of {over.max_hp}")
+
+    # -- and the FEAT that grants it, which is a separate row ----------
+    #
+    # `f3626` grants all three vampire features, and it cannot do so by
+    # putting the rows in `Powers.known`: `turns.arm_traits` arms an
+    # `action=NONE` trait once, before this row runs, so a granted row
+    # would sit unarmed. So it calls the same helper -- and that is a
+    # second call site this rule has to watch, or the feat silently stops
+    # granting the clause while the feature keeps working.
+    feat_world, feat_me, _ = _audit.board("f3626", 1, True)
+    fine = feat_world.need(feat_me, Health)
+    fine.max_hp, fine.max_surges, fine.hp = 40, 2, 10
+    fine.surges = fine.max_surges + 3
+    mark = len(feat_world.bus.log)
+    short_rest(feat_world, surges=False)
+    out.that(fine.surges == fine.max_surges,
+             "the FEAT that grants this feature sheds the surplus too --"
+             " it calls the same helper, because a granted `action=NONE`"
+             " row would be armed before the feat ran and so never lay"
+             " anything",
+             f"{fine.max_surges + 3} -> {fine.surges}")
+    out.that(any(getattr(e, "power", "") == "f3626"
+                 for e in feat_world.bus.log[mark:]),
+             "and the spend is credited to the FEAT rather than to the"
+             " feature, which is what `c.ref` in the helper is for",
+             "f3626 is credited in the rest's log")
+
+    under, _ = rest(hurt=True, beside=False, lender_surges=0, spare=0)
+    out.that(under.surges <= under.max_surges,
+             "while a rest ended at or below the ceiling sheds nothing --"
+             " the control that tells the clause from a rule that always"
+             " empties the pool",
+             f"{under.surges} of {under.max_surges}")
+
+    # -- and the real path, surges and all ------------------------------
+    #
+    # Every arm above runs `short_rest(surges=False)` so the clause can be
+    # read in isolation. This one takes the default, which is what a fight
+    # and `scripts/fight.py` actually do, and asserts the only thing that
+    # is still attributable there: the vampire comes out of the rest at
+    # full and its ceiling holds.
+    real, mate = rest(hurt=True, beside=True, lender_surges=3, spare=3,
+                      spend=True)
+    out.that(real.hp == real.max_hp and real.surges == real.max_surges,
+             "and through a REAL default rest -- surges spent to full, the"
+             " path `fight.py` takes -- the vampire ends at full with its"
+             " pool back at the day's ceiling",
+             f"hp {real.hp}/{real.max_hp},"
+             f" surges {real.surges}/{real.max_surges}")
+    out.that(mate is not None and mate.surges <= 3,
+             "and the ally is no better off than it started, which is all"
+             " that is attributable once the rest is spending its own"
+             " pool too",
+             f"{getattr(mate, 'surges', None)} of 3")
+
+
 def a_disjoint_footprint_travels_through_the_search_too(out: Result) -> None:
     """`movement.step` reads `Position.spans` and `movement.reachable`
     did not, so the two answered differently about where a creature with
@@ -145872,6 +146073,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "vampire_rest": (
+        a_vampire_feeds_and_sheds_surges_over_a_short_rest,
+        "cf:vampire-f1 drains one adjacent ally's surge while hurt and"
+        " sheds surges over the day's ceiling at a rest (#1620)",
     ),
     "disjoint_footprint": (
         a_disjoint_footprint_travels_through_the_search_too,

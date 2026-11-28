@@ -49,6 +49,7 @@ from typing import Any
 from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.content.features.strikers_sb import (
     _undead_benefits,
+    _vampire_feeding,
     _vampire_regeneration,
 )
 from combat_engine.content.powers.bard.level_0 import aura_of_healing
@@ -2552,7 +2553,7 @@ def f3625(c: Cast) -> None:
 
 
 @power("f3626", level=1, cls="", usage=ENCOUNTER, action=NONE,
-       reach=PERSONAL, target=SELF, dropped=("cf:vampire-f1", "chargen.class_surges"),
+       reach=PERSONAL, target=SELF, dropped=("chargen.class_surges",),
        proficiency=("w:holy-symbol", "w:ki-focus"))
 def f3626(c: Cast) -> None:
     """Grants three class features, less two of one's sub-clauses, and
@@ -2570,8 +2571,9 @@ def f3626(c: Cast) -> None:
 
     * the `cf:vampire-f2` benefit, less darkvision and necrotic
       resistance -- **declared**;
-    * `cf:vampire-f1` -- **undeclared**, and its clause is a short
-      rest, so out of combat either way;
+    * `cf:vampire-f1` -- **declared and granted**, `#1620`. Its clause
+      is two rest sentences and its moment is `events.ShortRested`, so
+      the helper lays a watch exactly as the feature's own body does;
     * `cf:vampire-f3` -- **declared**, and `c.regeneration` and
       `c.regen_suppressed` are both there, the second being what its
       radiant clause needs;
@@ -2580,8 +2582,9 @@ def f3626(c: Cast) -> None:
 
     Plus the proficiencies, which are already on this header.
 
-    **Two of the four are written and the row now plays**, so the marker
-    is `dropped=` rather than `todo=`.
+    **Three of the four are written and the row plays**, so the marker is
+    `dropped=` rather than `todo=`. It was two until `#1620` declared
+    `cf:vampire-f1`.
 
     `_undead_benefits(c, darkvision=False, necrotic=False)` is the first
     clause including its exceptions -- the two flags exist for this row
@@ -2599,10 +2602,8 @@ def f3626(c: Cast) -> None:
     unarmed and never lay anything. `cf:vampire-f2`'s own note makes the
     same argument about `f3621` and calls it a race nobody can see.
 
-    What is left, and what the two symbols name:
+    What is left, and what the one remaining symbol names:
 
-    * `cf:vampire-f1` -- undeclared, and its clause is *"once during a
-      short rest"*, so out of combat however it is written;
     * `chargen.class_surges` -- *"reduce the healing surges granted by
       your class to 2"*. `Health.max_surges` is written once, at build
       time, as `line.surges + con + race.surges`, so the **class's**
@@ -2615,6 +2616,7 @@ def f3626(c: Cast) -> None:
     #1577."""
     _undead_benefits(c, darkvision=False, necrotic=False)
     _vampire_regeneration(c)
+    _vampire_feeding(c)
 
 
 @power("f3627", level=1, cls="", usage=ENCOUNTER, action=NONE,

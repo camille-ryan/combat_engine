@@ -62,6 +62,7 @@ from combat_engine.engine.events import (
     Dropped,
     Hit,
     Moved,
+    ShortRested,
     TurnEnd,
 )
 from combat_engine.engine.query import feats_of, on_build, team
@@ -1095,3 +1096,130 @@ def cf_vampire_f2(c: Cast) -> None:
     #1510.
     """
     _undead_benefits(c)
+
+
+def _vampire_feeding(c: Cast) -> None:
+    """`cf:vampire-f1`'s two rest clauses, extracted so `f3626` cannot
+    drift.
+
+    `f3626` grants this feature outright, so the two must stay one
+    clause -- the same argument `_vampire_regeneration` carries, and the
+    same shape: `c.ref` is the calling row's, so the surge spend and the
+    heal are attributed to whichever row laid them.
+    """
+    from combat_engine.engine.components import Health
+
+    me = c.me
+
+    def rested(ev: Any) -> None:
+        if getattr(ev, "actor", None) != me:
+            return
+        health = c.world.get(me, Health)
+        if health is None:
+            return
+        # **The ally's surge, and only while there is something to
+        # regain.** See the docstring on the ordering inside
+        # `turns.short_rest`.
+        if health.hp < health.max_hp:
+            worth = max(1, health.max_hp // 2)
+            for mate in c.within(1, side="ally"):
+                if mate == me:
+                    continue
+                lender = c.world.get(mate, Health)
+                if lender is None or lender.surges <= 0:
+                    continue
+                # "Willingly", which is the ally's call and not the
+                # vampire's -- so the consent is asked of the lender.
+                if not c.may("lose a healing surge", who=mate):
+                    continue
+                if c.spend_surge(on=mate):
+                    c.heal(worth, on=me)
+                break
+        # **The ceiling, after the drain.** A surge taken from an ally
+        # does not raise the vampire's pool, so the two clauses do not
+        # interact -- but the card prints them in this order and the
+        # second is about what the rest *ends* with.
+        if health.surges > health.max_surges:
+            while health.surges > health.max_surges:
+                if not c.spend_surge(on=me):
+                    break
+            c.heal(health.max_hp, on=me)
+
+    # **`once=True` is the printed "once during a short rest".** One
+    # arming sees one `ShortRested` for this creature, so the limit is
+    # satisfied by construction today -- `short_rest` emits one event per
+    # rested creature and the handler drops the other seven. The keyword
+    # is here because the sentence prints it and because `once=` reads
+    # the log to see whether the handler *did* anything, so a rest where
+    # no ally could pay does not spend the limit.
+    c.watch(ShortRested, rested, until=When.ENCOUNTER, on=me, once=True,
+            label=c.ref)
+
+
+@power(
+    "cf:vampire-f1",
+    level=0,
+    cls="vampire",
+    # A trait, armed with the rest window -- see the body. `ENCOUNTER` is
+    # this file's convention for a standing feature and is inert either
+    # way: `turns.arm_traits` spends it after it has done its work.
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def cf_vampire_f1(c: Cast) -> None:
+    """Two clauses, and both of them are about a **short rest**.
+
+    *"Once during a short rest, an ally adjacent to you can willingly
+    lose one healing surge to allow you to regain hit points equal to
+    your bloodied value ... If you end a short rest with more healing
+    surges than your usual number of healing surges for the day, you
+    lose any healing surges beyond that number but regain all your hit
+    points."*
+
+    Its moment is `events.ShortRested`. `turns._rest_window` arms every
+    resting creature's traits and *then* emits it, so a watch laid by
+    this body during the arming catches the event it was armed for;
+    inside an encounter nothing emits it, which is the printed
+    restriction got for free. `mage_recall` is the written precedent and
+    `#498` is why the moment exists at all.
+
+    **`out_of_combat=True` is NOT on this row, and `#1620` expected it
+    to be.** The flag claims the row has nothing to say in a fight, and
+    `audit` reports `AWAKE` for one that does -- which this does, by
+    laying its watcher. Arming a watch is an `EffectApplied` on any
+    board, so the marker and a `c.watch` cannot both be right (`#633`).
+    A rest row's *payout* is unreachable in a fight; its arming is not,
+    and the flag is about the row rather than about the clause.
+
+    **`audit` reaches the arming and not the clause.** `#498`'s own
+    docstring: three class features and five feats were written against
+    this event, *"all audited green, and every one of them was dead"*,
+    because the board arms traits and then provokes rather than resting
+    -- and `audit._pose_rest` opens `World.resting` without emitting the
+    event, so that is still true. `drivers.vampire_rest` plays a real
+    `turns.short_rest`, which is the only thing that can see either
+    clause pay out.
+
+    **The order inside `short_rest` decides what the first clause can
+    do**, and it is worth writing down rather than discovering. The rest
+    arms traits, then spends surges to full, then emits `ShortRested` --
+    so by the time this fires the vampire has already healed as far as
+    its own pool reaches. An ally who pays when there is nothing left to
+    regain has paid for nothing, which is not what *"to allow you to
+    regain hit points"* describes, so the drain is gated on the vampire
+    still being hurt. That is weaker than print for a vampire who would
+    rather bank the surge, and exactly print otherwise.
+
+    **`c.spend_surge` and not `c.surge`**, for both clauses and for
+    opposite reasons. In the first the ally pays and *somebody else* is
+    healed, which is the paladin-touch shape that verb exists for. In the
+    second the surplus is **lost** rather than cashed -- the card says
+    "you lose any healing surges beyond that number" -- and spending for
+    nothing is what losing one is.
+
+    The bloodied value is `max(1, max_hp // 2)`, which is the expression
+    `content/loader.py` already maps the printed phrase to.
+    """
+    _vampire_feeding(c)
