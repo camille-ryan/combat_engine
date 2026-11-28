@@ -210,17 +210,41 @@ def _groups(world: Any, eid: int) -> set[str]:
     return {w.group for w in gear.held} if gear is not None else set()
 
 
-def _holding_ref(c: Cast, *refs: str) -> bool:
+def _holding(world: Any, eid: int, *refs: str) -> bool:
     """Is one of these exact things in hand?
 
     By **ref**, which is the only way to name one kind of implement: all
     eight share `group="implement"` and have to, because `dsl.usable` reads
     that group to mean "not something you can hit anybody with". #517.
+
+    **A superior implement counts as the base it is.** `chargen.SUPERIOR`
+    derives a `Weapon` per superior ref, so a character armed by
+    `BUILD_OPTIONS["f2624"]` holds `i3691` rather than `w:staff` -- and
+    `SUPERIOR_BASE`'s own note says a superior implement *"is one of the
+    eight with extra properties, not a ninth kind of thing"*. A card
+    reading "a staff implement" therefore means both, and matching the
+    base ref alone would have left 35 armable implements failing every
+    such test. `query.holding` cannot do this: it matches ref, slug,
+    group, category and properties, and a superior staff shares none of
+    those with the base beyond `group="implement"`.
+
+    World-level rather than `Cast`-level because a declared trigger's
+    predicate is handed `(world, me, ev)` and has no `Cast` -- which is
+    why `f3502` was asking `_groups` the wrong question. #1412.
     """
+    from combat_engine.chargen import SUPERIOR_BASE
     from combat_engine.engine.components import Gear
 
-    gear = c.world.get(c.me, Gear)
-    return gear is not None and any(w.ref in refs for w in gear.held)
+    gear = world.get(eid, Gear)
+    if gear is None:
+        return False
+    return any(w.ref in refs or SUPERIOR_BASE.get(w.ref, "") in refs
+               for w in gear.held)
+
+
+def _holding_ref(c: Cast, *refs: str) -> bool:
+    """`_holding` for a row that has a `Cast` and means itself."""
+    return _holding(c.world, c.me, *refs)
 
 
 def _keyword(ref: str, word: Keyword) -> bool:
@@ -879,8 +903,16 @@ def f3501(c: Cast) -> None:
 
     **A group, not a ref**, because the card says "a staff" and not one
     staff: the knockdown counts if the weapon the hold came through is in
-    the `staff` group, which is the same read `_close_arcane_staff` below
-    makes for this row's sibling.
+    the `staff` group, which is the read `f3497`, `f3498` and `f3499` make
+    too -- all four print "a **weapon** attack using a staff", so the
+    quarterstaff is the thing being asked about.
+
+    `_close_arcane_staff` below is **not** the same read, and this
+    paragraph used to say it was. `f3502` prints "a staff **implement**",
+    which is a different object with a different ref and `group =
+    "implement"`, so it asks `_holding(world, me, "w:staff")`. The two
+    sentences differ by one printed word and the group read is right for
+    exactly one of them. #1412.
 
     **Wielding the quarterstaff as a small weapon is written now**, and
     `c.counts_as(property=)` was the wrong verb for it: that one waives a
@@ -927,7 +959,7 @@ def _close_arcane_staff(world: Any, me: int, ev: Any) -> bool:
         and p is not None
         and Keyword.ARCANE in p.keywords
         and p.reach.kind in ("close_burst", "close_blast")
-        and "staff" in _groups(world, me)
+        and _holding(world, me, "w:staff")
     )
 
 
@@ -947,15 +979,17 @@ def f3502(c: Cast) -> None:
     `side="any"` minus the caster is right where `side="enemy"` would be too
     narrow: the card says "one adjacent creature", not one adjacent enemy.
 
-    **A second defect in this row is NOT fixed here**, and is worth not
-    forgetting: the trigger tests `"staff" in _groups(world, me)`, which
-    reads weapon groups. The card says "a staff **implement**", and
-    `_holding_ref`'s docstring a few lines below `_groups` records why that
-    cannot work -- all eight implements share `group="implement"`. Measured:
-    the `weapon` table has **no** implements at all and exactly one row with
-    `grp="staff"`, a quarterstaff. So the trigger fires for a weapon and can
-    never fire for the implement the card names. Fixing it needs the staff
-    implement's ref, which is not in that table. #1412."""
+    **The second defect is fixed too, and the note saying it could not be
+    was wrong about where the ref lives.** The trigger tested `"staff" in
+    _groups(world, me)`, which reads weapon **groups** -- and the card says
+    "a staff **implement**". Measured: the `weapon` table has no implements
+    at all and exactly one row with `grp="staff"`, a quarterstaff, so the
+    trigger fired for a weapon and could never fire for the implement the
+    card names. The old note concluded *"fixing it needs the staff
+    implement's ref, which is not in that table"* -- true of the `weapon`
+    table and beside the point, because an implement is not in it. The ref
+    is `chargen.STAFF`'s, `w:staff`, which is what `f3522` and `f3736`
+    already pass to `_holding_ref` for a rod and a tome. #1412."""
     beside = [w for w in c.within(1, side="any") if w != c.me]
     if not beside:
         return

@@ -143810,6 +143810,111 @@ def a_row_can_put_an_object_on_the_floor(out: Result) -> None:
              f"scenery {mid} -> {objects(world)}")
 
 
+def a_staff_implement_is_not_the_staff_weapon(out: Result) -> None:
+    """`f3502` prints *"a staff **implement**"*; its four siblings print
+    *"a **weapon** attack using a staff"*. `#1412`.
+
+    The row asked `"staff" in _groups(world, me)`, which reads weapon
+    groups -- so it fired for the quarterstaff and could never fire for
+    the implement the card names. Measured: the `weapon` table holds no
+    implements at all and exactly one row with `grp="staff"`.
+
+    All eight implements share `group="implement"` and have to, because
+    `dsl.usable` reads that group to mean "not something you can hit
+    anybody with" (`#517`), so the only handle is the **ref** --
+    `chargen.STAFF`'s `w:staff`, which `f3522` and `f3736` already pass
+    for a rod and a tome.
+
+    The second arm is the half a ref comparison alone gets wrong. A
+    superior implement is dealt under its **own** ref (`i3691`), and
+    `SUPERIOR_BASE`'s note says one *"is one of the eight with extra
+    properties, not a ninth kind of thing"* -- so a card naming a staff
+    means those four too, and 35 armable implements would otherwise fail
+    every such test.
+
+    `audit` cannot see any of this: the board arms no implement, so the
+    trigger is False either way and the row reports the same verdict on
+    both sides of the fix.
+    """
+    import audit as _audit
+    from combat_engine import chargen
+    from combat_engine.content.feats.general_v import _close_arcane_staff
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY
+
+    world, me, _ = _audit.board("f3502", 1, True)
+    gear = world.get(me, Gear)
+    if gear is None:
+        out.skip("the board armed no Gear, so nothing can be put in hand")
+        return
+
+    arcane = [
+        ref for ref, p in REGISTRY.items()
+        if getattr(p, "reach", None) is not None
+        and p.reach.kind in ("close_burst", "close_blast")
+        and any(k.name == "ARCANE" for k in (p.keywords or ()))
+    ]
+    if not arcane:
+        out.skip("no close arcane power is declared, so the trigger"
+                 " cannot be posed at all")
+        return
+
+    class _Used:
+        def __init__(self, who: int, ref: str) -> None:
+            self.actor, self.power = who, ref
+
+    ev = _Used(me, arcane[0])
+
+    def holding(*weapons: object) -> bool:
+        """Put exactly those in hand and ask the trigger."""
+        gear.weapons[:] = list(weapons)
+        gear.stowed.clear()
+        return _close_arcane_staff(world, me, ev)
+
+    staff = next((w for w in chargen.PRINTED.values()
+                  if (w.group or "") == "staff"), None)
+    out.that(staff is not None and staff.ref != chargen.STAFF.ref,
+             "the printed staff WEAPON and the staff IMPLEMENT are two"
+             " different refs, which is what makes the distinction"
+             " askable at all",
+             f"weapon {getattr(staff, 'ref', None)}"
+             f" vs implement {chargen.STAFF.ref}")
+
+    out.that(holding(chargen.STAFF),
+             "the trigger fires for the staff IMPLEMENT, which is the"
+             " printed word and what the group read could never match",
+             f"{chargen.STAFF.ref}, group {chargen.STAFF.group!r}")
+
+    out.that(staff is None or not holding(staff),
+             "and NOT for the quarterstaff weapon, which is the only"
+             " `grp=\"staff\"` row in the whole `weapon` table and is"
+             " what the row used to fire on",
+             f"{getattr(staff, 'ref', None)}, group"
+             f" {getattr(staff, 'group', None)!r}")
+
+    sup = [r for r, b in chargen.SUPERIOR_BASE.items()
+           if b == chargen.STAFF.ref and r in chargen.SUPERIOR]
+    out.that(len(sup) == 4,
+             "four superior staffs are armable, each under its own ref",
+             f"{sorted(sup)}")
+    out.that(all(holding(chargen.SUPERIOR[r]) for r in sup),
+             "a superior staff counts as the staff it is -- matching the"
+             " base ref alone would fail every one of them",
+             f"{len(sup)} of {len(sup)} fire")
+
+    other = next((r for r, b in chargen.SUPERIOR_BASE.items()
+                  if b and b != chargen.STAFF.ref and r in chargen.SUPERIOR),
+                 None)
+    out.that(other is not None and not holding(chargen.SUPERIOR[other]),
+             "and a superior implement of another kind does not --"
+             " the widening is per base, not per superior",
+             f"{other} -> base {chargen.SUPERIOR_BASE.get(other or '')}")
+
+    out.that(not holding(chargen.WAND) and not holding(),
+             "nor a wand, nor empty hands",
+             "both False")
+
+
 def a_once_per_roll_latch_does_not_outlive_its_board(out: Result) -> None:
     """`f2808` kept its once-per-roll latch in a **module-level dict keyed
     on `(c.me, world.round)`**. `#1412`.
@@ -144413,6 +144518,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "staff_implement": (
+        a_staff_implement_is_not_the_staff_weapon,
+        "f3502 reads the staff IMPLEMENT's ref and not the weapon group,"
+        " and a superior staff counts as one (#1412)",
     ),
     "board_latch_f2808": (
         a_once_per_roll_latch_does_not_outlive_its_board,
