@@ -166,10 +166,30 @@ RUNS = "~/.combat-engine-runs"
 #: `Instrument.heavy` -- that flag means "starts a server" (`api`,
 #: `browser`) and says nothing about cost.
 #:
-#: **`leaks` is deliberately absent and must stay absent.** It reads
-#: `/usr/share/dict/words` and `web2a` *directly, at runtime*, so its
-#: verdict is a property of the host and not of the tree. A clean `leaks`
-#: there would not be evidence about anything here. #1611.
+#: **Three instruments are deliberately absent and must stay absent**,
+#: each because its verdict is a property of the host rather than of the
+#: tree. Measured on the first completed remote sweep:
+#:
+#: * **`leaks`** reads `/usr/share/dict/words` and `web2a` *directly, at
+#:   runtime*, so a clean run there is not evidence about anything here.
+#:   #1611.
+#: * **`api` and `browser`** both start a server, and both failed with
+#:   *"the server did not come up"* — the desktop already runs a
+#:   `uvicorn` of Camille's, so the port is taken. A red that is about
+#:   somebody else's process is the kind that teaches people to ignore
+#:   red.
+#:
+#: And one to distrust rather than exclude: **`leaks-modules`** reported
+#: `ok` there with the reason *"no modules under modules/, so there is
+#: nothing to check against -- this machine"*. That is the same
+#: degradation `#1207` fixed in `leaks` itself — an instrument passing
+#: because its subject is absent — and it passes remotely for exactly
+#: that reason. Its verdict from a remote run means nothing.
+#:
+#: `check.py --all` runs all of them, so a remote **sweep** inherits
+#: these; the exclusions below only bind a single named instrument. Read
+#: a remote sweep's `api`, `browser` and `leaks-modules` lines as
+#: unmeasured rather than as results.
 WORTH_IT = {
     "sweep": "uv run scripts/check.py --all",
     "audit": "uv run scripts/audit.py",
