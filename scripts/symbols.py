@@ -1039,6 +1039,12 @@ CATEGORIES: dict[str, dict] = {
             ("actions and turns", [
                 "action_point", "action_points", "end_turn", "extra_action",
                 "extra_turn", "grant_action", "grant_action_point",
+                # **Beside `grant_action` because it is its mirror**, and
+                # the only verb here that takes an action *away*. The
+                # others in this group hand one out or end a turn; an
+                # author holding *"X spends a minor action to ..."* should
+                # find it next to the thing it reverses. #1227.
+                "spend_action",
                 "initiative", "once_per_board", "payment_window",
                 "swap_initiative",
             ]),

@@ -118,6 +118,8 @@ Things a creature spends, and the budget it spends them from.
   - True the first time this row asks on this board, False ever after.
 - `c.payment_window(self, *, per_turn: 'bool' = False) -> 'object'`
   - The window a "once per round" or "once per turn" payout sits in.
+- `c.spend_action(self, cost: 'ActionType', *, on: 'int | None' = None, purpose: 'str' = '') -> 'bool'`
+  - Bill a creature one action. False if it had none to give.
 - `c.swap_initiative(self, other: 'int') -> 'bool'`
   - "You and one ally switch places in the initiative order."
 

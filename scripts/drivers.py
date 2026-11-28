@@ -143106,7 +143106,84 @@ def a_passage_permission_is_not_a_destination(out: Result) -> None:
              f"{meld_total} destinations, {meld_occ} occupied")
 
 
+def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
+    """Four rows print *"X spends an action"* about a creature that is not
+    the one acting, and only granting an action was sayable. `#1227`.
+
+    **A parameter rather than a facility**, which the issue got right:
+    `Budget` is per-entity and `Encounter.spend` is already keyed on an
+    arbitrary creature. What was missing was a `Cast` door.
+
+    The surprising half is the **downgrade**, pinned below because it read
+    as a bug while probing: a minor can be paid out of the move and then
+    the standard, so three successive minors succeed and the fourth does
+    not. That is the printed rule, not a budget that fails to decrement.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.query import enemies as _enemies
+    from combat_engine.engine.types import ActionType
+
+    w, me, _ = _board("m5848a2", 1)
+    foes = sorted(_enemies(w, me))
+    out.that(bool(foes), "premise: somebody to bill", f"{foes[:3]}")
+    if not foes:
+        return
+    foe = foes[0]
+
+    off_turn = Cast(world=w, me=me, ref="drivers:bill", target=foe)
+    out.that(not off_turn.spend_action(ActionType.MINOR, on=foe),
+             "off its turn a creature has nothing to be billed, and the"
+             " verb says so rather than inventing a budget",
+             f"{off_turn.spend_action(ActionType.MINOR, on=foe)}")
+
+    w.turn = foe
+    c = Cast(world=w, me=me, ref="drivers:bill", target=foe)
+    budget = w.need(foe, Budget)
+    before = (budget.standard, budget.move, budget.minor)
+    out.that(c.spend_action(ActionType.MINOR, on=foe),
+             "THE arm: on its turn the verb bills a creature that is NOT"
+             " the caster",
+             f"{before} -> {(budget.standard, budget.move, budget.minor)}")
+    out.that(budget.minor == 0,
+             "and the budget really moved -- read off the component, since"
+             " a verb returning True while charging nothing is this"
+             " component's named failure mode",
+             f"minor {before[2]} -> {budget.minor}")
+
+    rest = [c.spend_action(ActionType.MINOR, on=foe) for _ in range(3)]
+    out.that(rest == [True, True, False],
+             "the DOWNGRADE: two more minors come out of the move and then"
+             " the standard, and the fourth is refused -- which is the"
+             " printed rule and read as a broken budget while probing",
+             f"{rest}  final {(budget.standard, budget.move, budget.minor)}")
+
+    out.that(not c.spend_action(ActionType.MINOR, on=c.me),
+             "CONTROL: the caster's own budget is untouched by all that --"
+             " `on=` names who pays, and it is not whoever swung",
+             "ok")
+
+    # -- the rows that land with it ---------------------------------------
+    for ref in ("m5848a2", "m1438a3"):
+        out.that(not REGISTRY[ref].unfinished,
+                 f"{ref} carries no marker: its printed clause bills"
+                 " another creature and now can",
+                 f"{REGISTRY[ref].unfinished}")
+    for ref in ("m4323a0", "m4624a4"):
+        out.that(REGISTRY[ref].unfinished == ("Budget.paid_by",),
+                 f"and {ref} is re-pointed -- it wants the STANDING form,"
+                 " every action paid from another creature's budget, which"
+                 " is a link and not a call",
+                 f"{REGISTRY[ref].unfinished}")
+
+
 DRIVERS = {
+    "bill_an_action": (
+        an_action_can_be_billed_to_somebody_else,
+        "c.spend_action bills a creature other than the caster, honours the"
+        " printed downgrade, and refuses an empty budget",
+    ),
     "passage_not_destination": (
         a_passage_permission_is_not_a_destination,
         "a permission to enter an occupied square buys the passage and not"

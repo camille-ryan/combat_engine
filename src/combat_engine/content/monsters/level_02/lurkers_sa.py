@@ -1672,7 +1672,6 @@ def m5848a1(c: Cast) -> None:
     keywords=[Keyword.CHARM],
     requires=_has_been_hurt,
     requires_text="must have taken damage this encounter",
-    dropped=("c.spend_action(who, cost)",),
 )
 def m5848a2(c: Cast) -> None:
     """A plain "+5 power bonus" against close and area attacks only, so the
@@ -1728,6 +1727,15 @@ def m5848a2(c: Cast) -> None:
         if _reach_kind(getattr(ev, "power", "")) in _SPREADING:
             return
         if ev.attacker not in enemies(c.world, me):
+            return
+        # **The check costs the looker a minor action**, which is the half
+        # of this sentence that had no verb: *"unless that enemy succeeds
+        # on a DC 20 Insight check **as a minor action**"*. An enemy with
+        # nothing left to spend cannot look, so the creature still reads
+        # as dead -- which is the printed condition failing rather than a
+        # second refusal bolted on. #1227.
+        if not c.spend_action(ActionType.MINOR, on=ev.attacker):
+            ev.cancel(f"{ref}: it looks dead")
             return
         if c.check("insight", 20, who=ev.attacker, against=me):
             convinced.add(ev.attacker)

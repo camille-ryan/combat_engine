@@ -501,6 +501,32 @@ def m115827a4(c: Cast) -> None:
 _M1438_BLED = "the m1438 is first bloodied"
 
 
+def _demon_beside(world: World, eid: int) -> int | None:
+    """**Which** adjacent demon, not merely whether there is one.
+
+    `_adjacent_demon` below answers the header gate; this answers the body,
+    which has to bill a specific creature a minor action. Same predicate,
+    one `any` turned into a `next`, so the two cannot disagree about what
+    counts as adjacent or as a demon.
+
+    Lowest id when several qualify -- arbitrary, and deliberately so: the
+    card says *"an adjacent demon"* and names no way to choose, so a
+    stable pick beats a random one for a replay fixture. #1227.
+    """
+    mine = team(world, eid)
+    return next(
+        (
+            other
+            for other in sorted(creatures(world))
+            if other != eid
+            and team(world, other) is mine
+            and distance_between(world, eid, other) <= 1
+            and _is_kind(world, other, "demon")
+        ),
+        None,
+    )
+
+
 def _adjacent_demon(world: World, eid: int) -> bool:
     """A printed "an adjacent demon" asked from a header gate.
 
@@ -593,7 +619,6 @@ def m1438a2(c: Cast) -> None:
     target=SELF,
     requires=_adjacent_demon,
     requires_text="an adjacent demon spurs the m1438 on",
-    dropped=("c.spend_action(who, cost)",),
 )
 def m1438a3(c: Cast) -> None:
     """Goaded into one more swing, and it costs blood.
@@ -612,6 +637,14 @@ def m1438a3(c: Cast) -> None:
     marker wants a `Cast` verb and an event to match the positive, and the
     three other rows on this symbol want the same one.
     """
+    # **The ally pays first**, which is the half that had no verb:
+    # *"an adjacent demon can spend a minor action to spur on"*. The
+    # header gate proved one is there; this names it and bills it, and a
+    # demon with nothing left to spend cannot spur -- so the row does
+    # nothing rather than paying out for free. #1227.
+    spur = _demon_beside(c.world, c.me)
+    if spur is None or not c.spend_action(ActionType.MINOR, on=spur):
+        return
     c.damage("1d10", on=c.me)
     c.extra_action(ActionType.STANDARD, on=c.me)
 

@@ -308,7 +308,7 @@ def m4624a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.spend_action(who, cost)",),
+    dropped=("Budget.paid_by",),
 )
 def m4624a4(c: Cast) -> None:
     """One command, every body: the row the commanded copy used is used again
@@ -327,6 +327,18 @@ def m4624a4(c: Cast) -> None:
     The action economy is the gap: nothing charges one creature for another's
     action, so each copy still has its own turn to spend rather than the one
     complement the card gives the set.
+    
+    **Re-pointed off `c.spend_action(who, cost)`, which has landed and is
+    not this.** That verb bills a named creature one action on demand --
+    `m1438a3`'s *"an adjacent demon can spend a minor action"* and
+    `m5848a2`'s Insight check are both written on it now. What this row
+    needs is the **standing** form: every action this creature takes is
+    paid out of somebody else's budget, which is a link rather than a
+    call. Nothing asks "whose budget pays for mine" when an action is
+    spent, so there is no hook for a per-action redirection.
+
+    `Budget.paid_by` is the symbol, shared with the other row that wants
+    the same link, so one gap carries one name. #1227.
     """
     me = c.me
     board = id(c.world)

@@ -7765,6 +7765,52 @@ class Cast:
         )
 
 
+    def spend_action(
+        self,
+        cost: ActionType,
+        *,
+        on: int | None = None,
+        purpose: str = "",
+    ) -> bool:
+        """Bill a creature one action. False if it had none to give.
+
+        The mirror of `c.grant_action` and the direction the engine could
+        not say. Four rows print it: *"an adjacent demon can spend a minor
+        action to spur on"*, *"unless that enemy succeeds on a DC 20
+        Insight check **as a minor action**"*, *"for it to take any action,
+        its master must spend the relevant action"*, and a pack sharing one
+        complement of actions.
+
+        **A parameter, not a facility**, which is why this is four lines.
+        `Budget` is per-entity, `Encounter.spend` is **already keyed on an
+        arbitrary creature** rather than on whoever is acting, and
+        `can_spend` is asked first and returns False rather than raising.
+        All that was missing was a `Cast` door reaching it for somebody
+        else.
+
+        **The three `spend_*` verbs beside this one do not do it.**
+        `spend_surge(on=)`, `spend_charge(on=)` and `spend_points(who=)`
+        each take a subject and each spend a **resource**; none touches the
+        action budget. Measured before writing this: no verb billed an
+        action from anybody.
+
+        `on=` rather than the marker's `(who, cost)`, because it defaults
+        through `_who` like every other subject in this class -- and the
+        default is the **target**, which is what all four cards mean: the
+        creature being billed is the other one, never the caster.
+
+        Returns False rather than raising when the budget is empty, which
+        is `Encounter.spend`'s own contract and lets a row print *"can
+        spend a minor action to ..."* as a real condition.
+        """
+        who = self._who(on)
+        if who is None:
+            return False
+        enc = getattr(self.world, "encounter", None)
+        if enc is None:
+            return False
+        return bool(enc.spend(who, cost, purpose=purpose or self.ref))
+
     def grant_action(
         self,
         what: str,
