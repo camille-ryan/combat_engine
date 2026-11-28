@@ -101910,6 +101910,39 @@ def a_resistance_lasts_an_extra_round(out: Result) -> None:
         )
         return world, me
 
+    # -- the guard against the next draw move, which is #1588's whole point
+    #
+    # **This rule has broken twice on an absolute count**, both times
+    # because something unrelated changed what the dealt character
+    # arrives carrying: once when `f3564` began arming a waiver whose
+    # label also ends `" resist"`, and once when writing `f951` and
+    # `f1252` put three resistance-granting feats into the pool.
+    # `_dealt` and `held` are the fix.
+    #
+    # **And the fix was unexercised until this arm.** Measured: today's
+    # dealt character brings **none**, so `_dealt` is empty and the
+    # subtraction is a no-op -- deleting it leaves all 16 arms green. A
+    # safeguard nothing exercises is the state this rule was in before
+    # each of its two breakages, so the baseline is staged here rather
+    # than waited for.
+    guard_world, guard_me = bare()
+    before = len(held(guard_world, guard_me))
+    Cast(world=guard_world, me=guard_me,
+         ref="drivers:pretend-dealt").resist(5, until=When.ENCOUNTER)
+    planted = [str(e.label) for e in guard_world.effects.of(guard_me)
+               if str(e.label).endswith(" resist")]
+    out.that(planted,
+             "premise: a resistance can be planted on the board at all --"
+             " without one there is no baseline to subtract",
+             f"{planted[-1:]}")
+    _dealt.update(planted)
+    out.that(len(held(guard_world, guard_me)) == before,
+             "THE guard: a resistance the character ARRIVED with is"
+             " subtracted, so every count below is a delta and survives"
+             " the draw moving -- which is what broke this rule twice",
+             f"{before} -> {len(held(guard_world, guard_me))}")
+    _dealt.clear()
+
     # -- the rung itself, on its own clock's turn ---------------------------
     world, me = bare()
     world.turn = me
