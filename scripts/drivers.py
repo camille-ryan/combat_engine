@@ -142894,7 +142894,73 @@ def a_dominate_is_findable_by_the_save_that_ends_it(out: Result) -> None:
              "ok")
 
 
+def a_spawned_summon_is_recorded_as_one(out: Result) -> None:
+    """`loader.spawn_associate` added no `Summon`, so `query.is_summoned`
+    answered False about every creature it placed. `#1289`.
+
+    **And the fix had to be conditional, where the issue asked for one
+    unconditional line.** That table holds mounts and companions as well
+    as summons, and `is_summoned`'s own docstring says the distinction is
+    load-bearing: `i3422p1` lists a beast and a summoned creature as two
+    different things, so a reading that counts both cannot be the card's.
+    26 of the 88 blocks would have started answering True.
+    """
+    from combat_engine.content.loader import spawn_associate
+    from combat_engine.db import game as _game
+    from combat_engine.engine.query import is_summoned
+
+    db = _game()
+    kinds = [r[0] for r in db.execute(
+        "SELECT DISTINCT kind FROM associate ORDER BY kind")]
+    out.that(len(kinds) >= 4,
+             "premise: the associate table really does hold more than"
+             " summons -- otherwise there is no distinction to protect",
+             f"{kinds}")
+
+    w, me, _ = _board("p1163", 1)
+    seen: dict[str, bool] = {}
+    for n, kind in enumerate(kinds):
+        row = db.execute("SELECT ref FROM associate WHERE kind = ? LIMIT 1",
+                         (kind,)).fetchone()
+        if row is None:
+            continue
+        eid = spawn_associate(w, row["ref"], (2 + n, 2), of=me)
+        seen[kind] = is_summoned(w, eid)
+
+    out.that(seen.get("summoned creature") is True,
+             "THE arm: a summoned creature placed by `spawn_associate` now"
+             " answers `is_summoned` -- it used to answer False, so the"
+             " four item rows reading it were blind to every one",
+             f"{seen.get('summoned creature')}")
+
+    others = {k: v for k, v in seen.items() if k != "summoned creature"}
+    out.that(others and not any(others.values()),
+             "THE control that the issue's own fix would have broken: a"
+             " mount and every companion kind answer False, because a"
+             " beast and a summon are two different things on the card",
+             f"{others}")
+
+    # `by=` is the half the four item rows actually read -- *"a creature
+    # YOU summoned"* -- so a component present but mis-attributed would
+    # pass the arm above and still be wrong.
+    row = db.execute("SELECT ref FROM associate WHERE kind = 'summoned creature'"
+                     " LIMIT 1").fetchone()
+    mine = spawn_associate(w, row["ref"], (8, 8), of=me)
+    out.that(is_summoned(w, mine, by=me),
+             "and it is recorded as summoned BY the summoner, which is the"
+             " half the printed cards read",
+             f"{is_summoned(w, mine, by=me)}")
+    out.that(not is_summoned(w, mine, by=me + 99),
+             "CONTROL: and not by anybody else, so `by=` really narrows",
+             f"{is_summoned(w, mine, by=me + 99)}")
+
+
 DRIVERS = {
+    "spawned_summon": (
+        a_spawned_summon_is_recorded_as_one,
+        "spawn_associate records a summoned creature as summoned, and a"
+        " mount or companion as not",
+    ),
     "dominate_save": (
         a_dominate_is_findable_by_the_save_that_ends_it,
         "c.dominate's hold is findable by the save that ends it, and both"

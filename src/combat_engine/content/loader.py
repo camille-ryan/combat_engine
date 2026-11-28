@@ -412,7 +412,12 @@ def spawn_associate(
     total and `Scaling` decides what the level term is worth.
     """
     from combat_engine.engine.basic import BEAST
-    from combat_engine.engine.components import Conditions, Defences, Mods
+    from combat_engine.engine.components import (
+        Conditions,
+        Defences,
+        Mods,
+        Summon,
+    )
     from combat_engine.engine.query import team as side_of
 
     db = game()
@@ -465,6 +470,35 @@ def spawn_associate(
         Powers(known=[], basic=BEAST),
     )
     place(world, eid, square)
+    # **Only a summoned creature gets `Summon`, which `#1289` asked for as
+    # one unconditional line.** `Cast` adds it at both of its own summon
+    # paths, and a row calling this directly -- correctly, since `c.summon`
+    # also joins the initiative order and a creature printing "it lacks
+    # actions of its own" must not -- produced a summon that
+    # `query.is_summoned` answered False about.
+    #
+    # Unconditional would have been wrong, and `is_summoned`'s own
+    # docstring says why: `i3422p1` lists a beast and a summoned creature
+    # as **two different things**, so the wider "every companion and
+    # servant" reading cannot be what the card means. This table holds
+    # both -- 62 `summoned creature` against 6 `mount`, 4 `animal
+    # companion`, 12 `elemental companion` and 4 `fey beast companion` --
+    # so 26 of the 88 would have started answering True to a question
+    # about summons.
+    #
+    # The `kind` is already read for `Ident.role` above, so this costs no
+    # second query.
+    #
+    # **`ref` is the associate block's, not the calling row's, and that
+    # differs from `Cast`'s two paths on purpose.** `Cast` records
+    # `Summon(by=self.me, ref=self.ref)` -- the row that summoned -- and
+    # this function does not know its caller. `by` is what `is_summoned`
+    # narrows on (*"a creature **you** summoned"*), and that is exact
+    # either way; `ref` is informational here. A row that wants its own
+    # ref recorded can add the component after calling this, which
+    # `i2714p1` already does and which overwrites rather than duplicating.
+    if (row["kind"] or "").strip().lower() == "summoned creature":
+        world.add(eid, Summon(by=of, ref=ref))
     return eid
 
 
