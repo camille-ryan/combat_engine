@@ -142965,7 +142965,67 @@ def a_spawned_summon_is_recorded_as_one(out: Result) -> None:
              f"{is_summoned(w, mine, by=me + 99)}")
 
 
+def a_passage_permission_is_not_a_destination(out: Result) -> None:
+    """*"`share` applies to the last square only. Along the way, entering an
+    occupied square is trampling ... on the final square it means something
+    else -- ending on top of somebody, which only a melding power may
+    do."*
+
+    `movement.shift`'s own docstring stated that rule and `_clear` did not
+    implement it: it consults `may_enter`, which is the **mover's**
+    permission to enter an occupied square, and applied it uniformly to
+    every square of a route. So a creature holding it for the *passage*
+    was offered the *destination* too. `#1170`.
+
+    The three cases have to be read together, because the fix is only
+    right if it leaves two of them alone.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.movement import reachable
+
+    w, me, _ = _board("p1163", 1)
+
+    def offers(**how: object) -> tuple[int, int]:
+        share = bool(how.get("share", False))
+        got = reachable(w, me, 3, kind="walk", share=share)
+        occupied = [sq for sq in got
+                    if w.grid.occupant(sq) not in (None, me)]
+        return len(got), len(occupied)
+
+    plain_total, plain_occ = offers()
+    out.that(plain_occ == 0,
+             "premise: an ordinary mover is offered no occupied square to"
+             " stop in, which was already true",
+             f"{plain_total} destinations, {plain_occ} occupied")
+
+    Cast(world=w, me=me, ref="drivers:may-enter").may_enter(on=me)
+    pass_total, pass_occ = offers()
+    out.that(pass_total > plain_total,
+             "premise: the passage permission really does widen the reach"
+             " -- it can route THROUGH an occupant now, which is what the"
+             " card grants",
+             f"{plain_total} -> {pass_total} destinations")
+    out.that(pass_occ == 0,
+             "THE arm: and still no occupied square is offered as somewhere"
+             " to STOP. Before the fix this was 7, the victim's own square"
+             " among them -- a passage permission was buying the"
+             " destination",
+             f"{pass_occ} occupied offered")
+
+    meld_total, meld_occ = offers(share=True)
+    out.that(meld_occ > 0,
+             "CONTROL: a MELDING mover is still offered them, which is the"
+             " half of the printed sentence the fix must not break -- only"
+             " a melding power may end on top of somebody",
+             f"{meld_total} destinations, {meld_occ} occupied")
+
+
 DRIVERS = {
+    "passage_not_destination": (
+        a_passage_permission_is_not_a_destination,
+        "a permission to enter an occupied square buys the passage and not"
+        " the destination; a melding one buys both",
+    ),
     "spawned_summon": (
         a_spawned_summon_is_recorded_as_one,
         "spawn_associate records a summoned creature as summoned, and a"

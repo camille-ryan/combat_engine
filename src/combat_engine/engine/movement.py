@@ -1862,6 +1862,40 @@ def reachable(
             for sq, path in paths.items()
             if _can_stop(world, eid, footprint(sq, pos.size), share=share)
         }
+    else:
+        # **Everybody else gets the occupancy half, which `#1170` is
+        # about.** `movement.shift`'s own docstring states the rule --
+        # *"`share` applies to the last square only. Along the way,
+        # entering an occupied square is trampling ... on the final square
+        # it means something else -- ending on top of somebody, which only
+        # a melding power may do"* -- and nothing implemented it for an
+        # ordinary mover.
+        #
+        # `_clear` consults `may_enter`, which is the **mover's**
+        # permission to enter an occupied square, so a creature holding it
+        # for the *passage* was being offered the *destination* too.
+        # Measured before the fix: with `c.may_enter` laid, `reachable`
+        # offered **7** occupied squares as somewhere to stop, the victim's
+        # own among them.
+        #
+        # **The terrain half is left in rather than waived, and a probe is
+        # why.** The first version passed `terrain=False`, reasoning that
+        # the search has already cleared every square it expanded to
+        # including its waivers -- so re-asking `passable` might newly
+        # forbid a creature from stopping in a porous door it had squeezed
+        # into. Staged: a blocking square with `Grid.porous` set and
+        # `c.squeeze_through` granted gives `_may_squeeze` True and
+        # `_clear` **False** for that square, so it is never offered as a
+        # destination by either reading. The distinction was unobservable,
+        # and a plant forcing `terrain=True` left the rule green -- which
+        # made the parameter an untested branch rather than a safeguard.
+        # Removed. (That `_clear` refuses a square the squeeze permits is
+        # its own question and not this one.)
+        paths = {
+            sq: path
+            for sq, path in paths.items()
+            if _can_stop(world, eid, footprint(sq, pos.size), share=share)
+        }
     # **A tether, applied to the destinations rather than to the search.**
     # Fourteen rows print "cannot move more than N squares from ...", and
     # filtering here means a square beyond the leash is never offered -- the
