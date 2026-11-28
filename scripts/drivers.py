@@ -127777,7 +127777,7 @@ def a_witch_confers_with_its_familiar_on_a_rest(out: Result) -> None:
     """
     from combat_engine.content import loader  # noqa: F401
     from combat_engine.engine.components import Powers
-    from combat_engine.engine.dsl import get
+    from combat_engine.engine.dsl import REGISTRY, get
     from combat_engine.engine.turns import extended_rest, short_rest
     from combat_engine.engine.types import Usage
 
@@ -127806,6 +127806,31 @@ def a_witch_confers_with_its_familiar_on_a_rest(out: Result) -> None:
     out.that("f738" in known.all,
              "the bonus feat is granted, so the half that already worked"
              " still does")
+
+    # **The hand and the book are STAGED, and they were the draw's.**
+    # The rule read whatever `_board` had dealt this witch, and the
+    # premise went false when ordinary content work moved the draw: a
+    # `--tries 40` sweep over the whole suite reported `0 prepared and 2
+    # in the book`, so the arm failed on a correct row. `replay` could
+    # not have warned -- it is blind to what the dealer deals, which
+    # `scripts/CLAUDE.md` states outright.
+    #
+    # Staged the way `mage_short_rest_swap` stages its mage, and for the
+    # same reason: the clause under test is a swap between two lists, so
+    # what matters is that each list has a swappable row in it, not which
+    # one the draw happened to pick. Real registry rows, so the filter is
+    # reading what a witch could really hold.
+    pool = sorted(
+        r for r, row in REGISTRY.items()
+        if row.cls == "wizard" and row.level
+        and not row.unfinished
+        and (row.usage is Usage.DAILY or not row.is_attack)
+    )
+    if len(pool) < 2:
+        out.skip(f"the registry holds {len(pool)} swappable wizard row(s)")
+        return
+    known.known = [pool[0]]
+    known.owned = [pool[1]]
 
     book = swappable(known, list(known.owned))
     hand = swappable(known, list(known.known))
