@@ -60,7 +60,12 @@ from combat_engine.engine.query import creatures, distance_between
 from . import wild_even
 from .ground import beside
 from .knives import dagger
-from .souls import rolled_energy, soul_damage, soul_of
+from .souls import (
+    rolled_energy,
+    rolled_face,
+    soul_damage,
+    soul_of,
+)
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
 
@@ -100,6 +105,21 @@ def p10319(c: Cast) -> None:
         c.resist(5, kind, on=c.me, until=When.EONT)
 
 
+#: `p1163`'s own d6 table, in printed order -- a DIFFERENT six from
+#: `_SIX_TYPES` above, and named so the body and `rolled_face` read one
+#: table rather than two copies. Its card determines an **effect** per face
+#: as well as an element, which is why `#1606`'s ruling matters here and
+#: not on `p10319`.
+_P1163_TYPES = (
+    DamageType.RADIANT,
+    DamageType.FIRE,
+    DamageType.POISON,
+    DamageType.LIGHTNING,
+    DamageType.COLD,
+    DamageType.PSYCHIC,
+)
+
+
 @power(
     "p1163",
     level=1,
@@ -115,15 +135,18 @@ def p1163(c: Cast) -> None:
     """One roll settles both the damage type and the rider, and the Miss
     line uses the same table -- so it is rolled before the attack and read
     twice rather than rolled twice."""
-    face = c.roll("1d6")
-    kind = (
-        DamageType.RADIANT,
-        DamageType.FIRE,
-        DamageType.POISON,
-        DamageType.LIGHTNING,
-        DamageType.COLD,
-        DamageType.PSYCHIC,
-    )[face - 1]
+    # `rolled_face` and not a bare roll: `f3435` lets a wild sorcerer
+    # aiming this in melee through `f1028` roll twice and choose -- and on
+    # THIS card the choice carries the rider too, because the printed
+    # sentence is *"roll a d6 to determine the attack's damage type **and
+    # effect**"*. Camille's ruling on `#1606`: *"the whole result moves"*.
+    #
+    # So the FACE is what moves, and everything below reads off it: the
+    # element from the tuple, and the rider from the `if face ==` chain.
+    # `p10319` takes the type alone through `rolled_energy`, because its
+    # card determines nothing else.
+    face = rolled_face(c, _P1163_TYPES, twice=c.feat("f3435"))
+    kind = _P1163_TYPES[face - 1]
     victim = c.target
 
     if c.strike():

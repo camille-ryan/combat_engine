@@ -142727,14 +142727,26 @@ def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     from combat_engine.engine.components import Gear as _Gear
     from combat_engine.engine.dsl import REGISTRY
 
-    out.that(REGISTRY["f3435"].unfinished == ("p1163.varies_rider",),
-             "f3435 is off `cf:sorcerer-f0s3` -- a ref the issue proved"
-             " could not finish it -- and its marker now names the one"
-             " clause awaiting a ruling",
+    # **These two arms have already been invalidated once by their own
+    # row landing**, which is worth a line because I wrote them an hour
+    # before it happened. They asserted `f3435` still carried
+    # `dropped=("p1163.varies_rider",)` and pointed only at `p10319`;
+    # Camille's second ruling on `#1606` finished the row and both went
+    # red. Same class as `thrown_rba`'s twice-invalidated arm -- a correct
+    # later commit against a correct older assertion.
+    #
+    # Pointed at what cannot drift now: the row is finished, and its
+    # pointer names **both** powers its clause lives in rather than a
+    # count or a marker string.
+    out.that(not REGISTRY["f3435"].unfinished,
+             "f3435 carries no marker -- it is off `cf:sorcerer-f0s3`, a"
+             " ref the issue proved could not finish it, and both"
+             " qualifying rows are written",
              f"{REGISTRY['f3435'].unfinished}")
-    out.that(REGISTRY["f3435"].implemented_in == ("p10319",),
-             "and it points at the power its clause lives in, which is"
-             " #550's convention for a feat naming a power",
+    out.that(set(REGISTRY["f3435"].implemented_in) == {"p10319", "p1163"},
+             "and it points at BOTH powers its clause lives in -- the one"
+             " whose d6 sets only a type, and the one whose d6 sets a type"
+             " and a rider",
              f"{REGISTRY['f3435'].implemented_in}")
 
     w, me, _ = _board("p10319", 1)
@@ -142805,6 +142817,47 @@ def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
              "CONTROL: two EQUAL faces offer nothing, so an identical"
              " re-roll does not put a pointless prompt on the page",
              f"offered={asked_same}")
+
+    # -- the FACE moves, not just the type, which is #1606's second ruling
+    #
+    # Camille: *"the whole result moves"*. `p1163`'s card determines an
+    # element **and** an effect per face, so choosing a roll has to carry
+    # its rider -- which is only sayable if the primitive returns the
+    # face. `rolled_energy` is a read off `rolled_face` for the rows whose
+    # card determines nothing else.
+    from combat_engine.content.powers.sorcerer.level_1 import _P1163_TYPES
+
+    def face_for(faces: list[int], pick_last: bool) -> int:
+        c = Cast(world=w, me=me, ref="p1163")
+        queue = list(faces)
+        c.roll = lambda dice: queue.pop(0)
+        c.choose = lambda options, prompt="", **k: (
+            options[-1] if pick_last else options[0])
+        was = _souls._aimed_through_f1028
+        _souls._aimed_through_f1028 = lambda _c: True
+        try:
+            return _souls.rolled_face(c, _P1163_TYPES, twice=True)
+        finally:
+            _souls._aimed_through_f1028 = was
+
+    out.that(face_for([1, 4], pick_last=True) == 4,
+             "THE ruling: taking the SECOND offered result returns its"
+             " FACE -- so p1163 reads both its element and its rider off"
+             " the chosen roll, which is what \"the whole result moves\""
+             " means",
+             f"{face_for([1, 4], pick_last=True)}")
+    out.that(face_for([1, 4], pick_last=False) == 1,
+             "and taking the FIRST returns that face, so the choice is a"
+             " real one in both directions rather than a relabelled"
+             " re-roll",
+             f"{face_for([1, 4], pick_last=False)}")
+    out.that(_souls.rolled_energy(
+                 Cast(world=w, me=me, ref="p10319"), _SIX_TYPES)
+             in _SIX_TYPES,
+             "and `rolled_energy` still answers a TYPE for the rows whose"
+             " card determines nothing else -- one roll-and-choose in the"
+             " tree, read two ways",
+             "ok")
 
     # -- the aiming test, which is what keeps this off other rows --------
     #

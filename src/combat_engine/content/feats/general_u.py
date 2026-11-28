@@ -618,8 +618,7 @@ def f3434(c: Cast) -> None:
 
 @power("f3435", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       implemented_in=("p10319",),
-       dropped=("p1163.varies_rider",))
+       implemented_in=("p10319", "p1163"))
 def f3435(c: Cast) -> None:
     """One hold left, and the missing trigger is no longer it.
 
@@ -788,17 +787,27 @@ def f3435(c: Cast) -> None:
     | `p5848` | no, it chooses | ranged | no roll to double |
     | `p13425` | no | melee | neither |
 
-    **`p1163` is dropped on a reading, not a facility**, which is why the
-    symbol is `p1163.varies_rider`. Its card prints *"roll a d6 to
-    determine the attack's damage type **and effect**"* -- the face sets
-    the type *and* a rider (dazed, an adjacent burst, ongoing damage).
-    `p10319`'s prints *"the attack's damage type"* and nothing else.
+    **`p1163` needed a second ruling and has it.** Its card prints *"roll
+    a d6 to determine the attack's damage type **and effect**"* -- the
+    face sets the type *and* a rider (dazed, an adjacent burst, ongoing
+    damage) -- where `p10319`'s prints *"the attack's damage type"* and
+    nothing else. So *"choose either result for the energy type"* was
+    genuinely ambiguous there: either the chosen face brings its rider, or
+    the type moves and the rider stays with the first roll, and the two
+    differ by a daily's worth of effect.
 
-    So on `p1163`, *"choose either result **for the energy type**"* is
-    genuinely ambiguous: either the chosen face brings its rider, or the
-    type moves and the rider stays on the first roll. The two readings
-    differ by a daily's worth of effect, so it is a ruling and not a
-    judgement call -- asked on `#1606`.
+    Camille, asked directly on `#1606`, 2026-11-27:
+
+    > *"the whole result moves"*
+
+    So the **face** is what the holder chooses, and the row reads both the
+    element and the rider off it. `souls.rolled_face` is that primitive and
+    `souls.rolled_energy` is a read off it, which is why there is one
+    roll-and-choose in the tree rather than two.
+
+    Both qualifying rows are written, so this row carries no marker --
+    only `implemented_in=`, which is `#550`'s convention and what
+    `audit.py` buckets as *"written into another row, not fired"*.
     """
 
 

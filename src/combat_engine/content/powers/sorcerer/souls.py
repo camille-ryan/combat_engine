@@ -460,6 +460,43 @@ def _aimed_through_f1028(c: Cast) -> bool:
     return gear is not None and any(w.ref == _F1028_WEAPON for w in gear.held)
 
 
+def rolled_face(c: Cast, among: tuple[DamageType, ...], *,
+                twice: bool = False) -> int:
+    """The printed d6 **face**, rolled twice and chosen when `f3435` applies.
+
+    `rolled_energy` below is this with the face resolved to a type, and
+    exists because most of these rows want only the type. `p1163` wants
+    the face, because its card reads *"roll a d6 to determine the attack's
+    damage type **and effect**"* -- the number carries a rider as well as
+    an element.
+
+    Camille's second ruling on `#1606`, asked directly, 2026-11-27:
+
+    > *"the whole result moves"*
+
+    So on that card choosing a roll brings its rider, not just its
+    element. Returning the face is what makes that sayable: the row maps
+    one number to a type and to an effect, exactly as the printed table
+    does.
+
+    The options offered are the two **types**, which is how a player
+    recognises a result -- the rider follows from the face and is not a
+    second choice.
+    """
+    first = c.roll("1d6")
+    if not (twice and _aimed_through_f1028(c)):
+        return first
+    second = c.roll("1d6")
+    if second == first:
+        return first
+    with c.credit(_F3435):
+        picked = c.choose([among[first - 1], among[second - 1]],
+                          f"{c.ref}: which energy type")
+    if picked is None:
+        return first
+    return first if picked is among[first - 1] else second
+
+
 def rolled_energy(c: Cast, among: tuple[DamageType, ...], *,
                   twice: bool = False) -> DamageType:
     """The printed d6 energy type -- rolled twice and chosen when `f3435`
@@ -488,18 +525,7 @@ def rolled_energy(c: Cast, among: tuple[DamageType, ...], *,
     enforced by `chargen.meets`, which is the convention for every
     printed prerequisite in this tree.
     """
-    first = among[c.roll("1d6") - 1]
-    # **`twice` is answered by the CALLER, and that is not style.**
-    # `lint.py` checks that a row carrying `implemented_in=` actually asks
-    # for the feat in its own source (`#553`); with the `c.feat` test
-    # hidden one level down in here, `p10319` was reported as a row whose
-    # pointer was "the only thing holding it up". So the body asks and
-    # passes the answer in, which is both visible and true.
-    if not (twice and _aimed_through_f1028(c)):
-        return first
-    second = among[c.roll("1d6") - 1]
-    if second == first:
-        return first
-    with c.credit(_F3435):
-        picked = c.choose([first, second], f"{c.ref}: which energy type")
-    return picked if picked is not None else first
+    # Delegates to `rolled_face`, so one roll-and-choose exists rather
+    # than two. `#1606`'s second ruling -- *"the whole result moves"* --
+    # made the face the primitive and the type a read off it.
+    return among[rolled_face(c, among, twice=twice) - 1]
