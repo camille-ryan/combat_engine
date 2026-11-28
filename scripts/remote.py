@@ -7,8 +7,43 @@ cannot be touched during, which is the real price: `CLAUDE.md`'s whole
 "batch the gate, not the proof" section exists because a sweep freezes
 work for half an hour.
 
-The desktop has 12 cores against this machine's 4+6, and more to the point
-it is **a different tree**, so a run there costs no local freeze at all.
+**And the desktop is SLOWER, which is the opposite of what this module was
+built on.** Measured 2026-11-27, after the first real run:
+
+```
+                        this Mac   desktop
+single-core py loop        0.38s     2.56s    6.7x slower
+pooled, 24 CPU jobs    29.85 j/s  5.83 j/s    5.1x slower in AGGREGATE
+read 925 files             0.03s     0.09s
+uv startup                    --     0.19s    fine
+```
+
+And per instrument, off the two ledgers:
+
+```
+ruff          126.3s -> 450.3s      refs      0.9s -> 18.2s
+symbols         9.2s ->  40.0s      seams     0.2s ->  3.4s
+cards-twice     0.7s ->  17.8s
+```
+
+So the premise -- *"12 cores against this machine's 4+6"* -- was a **core
+count compared against core speed**, which is the same error
+`CLAUDE.md` records about pricing `reroll_after` by counting board
+constructor calls: a core is not a unit of work. The desktop loses on
+aggregate throughput *with two more cores*, so pooling does not rescue
+`audit` or `drivers` either.
+
+**What survives is the one thing that was never about speed: a run here
+costs no local freeze.** The desktop is a different tree, so the Mac stays
+editable throughout -- which is what `CLAUDE.md`'s whole "batch the gate"
+section is organised around. That makes this worth having as a
+**non-blocking second opinion you do not wait on**, and makes it the
+wrong tool for:
+
+* **the gate before a push** -- ~55 minutes locally against several hours
+  here, and you need the verdict;
+* **`impact.py --record`** -- 1.3-3.0 hours locally, so a day there.
+  Do not.
 
 ## The transport is backwards on purpose
 
@@ -141,6 +176,7 @@ cd {THERE}
 export PATH="$HOME/.local/bin:$PATH"
 export PYTHONSAFEPATH=1
 export PYTHONPATH={THERE.replace("~", "$HOME")}
+export PYTHONUNBUFFERED=1
 """
 
 #: Digest one table at a time, ordered by every column.
@@ -335,6 +371,7 @@ cd {THERE}
 export PATH="$HOME/.local/bin:$PATH"
 export PYTHONSAFEPATH=1
 export PYTHONPATH={THERE.replace("~", "$HOME")}
+export PYTHONUNBUFFERED=1
 {argv}
 echo $? > "$0".rc
 RUNNER
