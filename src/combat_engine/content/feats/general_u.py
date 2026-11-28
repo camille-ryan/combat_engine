@@ -352,10 +352,17 @@ def f3425(c: Cast) -> None:
     |---|---|---|---|
     | `p661` | 3 | yes | yes |
     | `p1351` | 7 | yes | yes |
-    | `p4189` | 13 | no | no |
-    | `p1466` | 17 | no | no |
-    | `p426` | 23 | no | no |
-    | `p4298` | 27 | no | no |
+    | compendium `Power` 4189 | 13 | no | no |
+    | compendium `Power` 1466 | 17 | no | no |
+    | compendium `Power` 426 | 23 | no | no |
+    | compendium `Power` 4298 | 27 | no | no |
+
+    **The last four are written as source ids and not as refs, because
+    they are not refs.** A `pNNNN` ref is a thing in *this* tree, and an
+    above-ceiling compendium row has none -- so citing them that way
+    claimed something false, and `refs.py` was right to refuse it: *"4
+    refs named in prose resolving to nothing"*. The ids are kept because
+    they are the only record of which powers the page omits.
 
     **Two are in band and already declared.** The other four are paragon
     and epic, so they are absent by the level ceiling rather than by any

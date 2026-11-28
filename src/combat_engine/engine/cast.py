@@ -13323,6 +13323,25 @@ class Cast:
         names the dominator when it is not the caster for the same reason.
         `IMPLIES` supplies `Condition.DOMINATED`, so this lays one thing and
         gets both. #405.
+
+        **And the condition is written onto the effect as well, which
+        `IMPLIES` alone does not do.** The relation imposes the condition
+        by mirroring it into `Conditions`, so the creature really is
+        dominated -- but `Effect.conditions` stayed empty, and that is the
+        field a save selector reads: `c.save(against="dominated")` builds
+        `{c.value for c in effect.conditions}` and matches against it.
+
+        Measured before the fix: `c.dominate` gave `conditions=()` with
+        the creature dominated, where `c.condition(DOMINATED)` gave
+        `conditions=(DOMINATED,)`. So the same printed hold was findable
+        by a save when laid one way and invisible when laid the other --
+        **silently, in both directions**, which is this component's
+        documented failure mode.
+
+        `#1408` is what made it bite. Before that landed, `against=` could
+        never match anything, so both spellings were equally broken and
+        nothing distinguished them; with the selector working, 144 rows
+        got the hold and the 7 going through this verb did not. #1417.
         """
         who = self._who(on)
         if who is None:
@@ -13331,6 +13350,7 @@ class Cast:
         return self.world.effects.apply(
             who, self.me, until, label=f"{self.ref} dominate",
             relations=[(Relation.DOMINATED_BY, master, who)],
+            conditions=[Condition.DOMINATED],
             by=self.ref,
         )
 

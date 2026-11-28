@@ -142802,7 +142802,104 @@ def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
              f"{qualifies('p10321')}")
 
 
+def a_dominate_is_findable_by_the_save_that_ends_it(out: Result) -> None:
+    """`c.dominate` laid the hold and left `Effect.conditions` empty, so the
+    save that is supposed to end it could not find it. `#1417`.
+
+    **`#1408` is what made this bite**, which is why it is worth a rule
+    rather than a one-line fix. Before that landed,
+    `c.save(against="dominated")` could never match anything, so both ways
+    of laying a dominate were equally broken and nothing distinguished
+    them. With the selector working, the 144 rows going through
+    `c.condition` got their save and the 7 going through this verb did
+    not -- silently, and in both directions.
+
+    The assertion that matters is therefore **the two spellings agreeing**,
+    not either one in isolation: a rule pinning only `c.dominate` would go
+    green again the day somebody re-broke `c.condition`.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When as _When
+    from combat_engine.engine.query import enemies as _enemies
+    from combat_engine.engine.relations import Relation as _Rel
+    from combat_engine.engine.types import Condition as _Cond
+
+    def lay(how: str) -> tuple[object, int, object]:
+        w, me, _ = _board("p1163", 1)
+        foes = sorted(_enemies(w, me))
+        if not foes:
+            return None, 0, None
+        foe = foes[0]
+        c = Cast(world=w, me=me, ref="drivers:dominate", target=foe)
+        if how == "dominate":
+            eff = c.dominate(on=foe, until=_When.SAVE_ENDS)
+        else:
+            eff = c.condition(_Cond.DOMINATED, on=foe,
+                              until=_When.SAVE_ENDS)
+        return eff, foe, c
+
+    eff, foe, c = lay("dominate")
+    out.that(eff is not None and foe,
+             "premise: the board takes a dominate at all",
+             f"{eff is not None}")
+    if eff is None:
+        return
+
+    out.that(_Cond.DOMINATED in (eff.conditions or ()),
+             "THE arm: `c.dominate` writes the condition onto the EFFECT,"
+             " which is the field a save selector reads -- it used to lay"
+             " the hold and leave this empty",
+             f"{eff.conditions}")
+    out.that(c.is_(_Cond.DOMINATED, on=foe),
+             "and the creature really is dominated, so the condition is"
+             " not merely recorded",
+             f"{c.is_(_Cond.DOMINATED, on=foe)}")
+    out.that(bool(c.world.relations.sources(_Rel.DOMINATED_BY, foe)),
+             "and the RELATION is still filed -- `#405`'s whole point, so"
+             " a target line naming \"a creature dominated by it\" still"
+             " finds one",
+             "ok")
+
+    # -- the save finds it, which is the payout ---------------------------
+    def saves(how: str) -> tuple[bool, bool]:
+        eff2, foe2, c2 = lay(how)
+        if eff2 is None:
+            return False, False
+        c2.world.rng.loaded = 20                 # a save that passes
+        got = c2.save(against="dominated", on=foe2)
+        return got, c2.is_(_Cond.DOMINATED, on=foe2)
+
+    by_verb = saves("dominate")
+    by_cond = saves("condition")
+    out.that(by_verb == (True, False),
+             "a save against \"dominated\" FINDS the hold this verb laid"
+             " and ends it",
+             f"{by_verb}")
+    out.that(by_verb == by_cond,
+             "THE arm that cannot drift: both spellings behave"
+             " IDENTICALLY at the same duration -- pinning only this verb"
+             " would go green again the day `c.condition` broke",
+             f"verb={by_verb} condition={by_cond}")
+
+    # -- and it comes off cleanly -----------------------------------------
+    eff3, foe3, c3 = lay("dominate")
+    c3.world.effects.end(eff3)
+    out.that(not c3.is_(_Cond.DOMINATED, on=foe3),
+             "CONTROL: ending the effect clears the condition -- writing it"
+             " onto the effect must not leave a second copy behind",
+             f"{c3.is_(_Cond.DOMINATED, on=foe3)}")
+    out.that(not c3.world.relations.sources(_Rel.DOMINATED_BY, foe3),
+             "and clears the relation with it, so neither half outlives"
+             " the other",
+             "ok")
+
+
 DRIVERS = {
+    "dominate_save": (
+        a_dominate_is_findable_by_the_save_that_ends_it,
+        "c.dominate's hold is findable by the save that ends it, and both"
+        " ways of laying a dominate agree",
+    ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,
         "f3435 rolls a variable energy type twice and offers both, and only"
