@@ -5507,6 +5507,48 @@ def _pose_own_shadow(world, caster: int, declared) -> None:  # noqa: ANN001
             mods.items[:] = keep
 
 
+#: A row that wants a **wall** beside it, by its printed words or by the
+#: read its predicate makes. `#1357` names `p13216` -- *"an enemy hits you
+#: with a melee attack while you are beside blocking terrain"* -- and the
+#: board lays **one** blocking square on the whole map, nowhere near the
+#: caster.
+_WANTS_BLOCKING = re.compile(r"blocking terrain", re.I)
+
+
+def _pose_blocking(world, caster: int, declared) -> None:  # noqa: ANN001
+    """Put a wall against the caster, for a row whose card names one.
+
+    `Grid.blocking` is the map's own walls, which `terrain.dress` lays and
+    `_beside_blocking` reads -- *"any sq in world.grid.blocking for sq in
+    spread(mine, 1) - mine"*. So a single square touching the caster's
+    footprint is the whole pose.
+
+    **One square, not a wall**, and not under the caster: blocking the
+    square it stands in is not a board any card describes, and a row that
+    measures *away* from the wall needs somewhere to go.
+
+    **`#1357` warned this might buy nothing**, because `c2c4da99` built a
+    wall arrangement for the *cover* rows and removed it -- there the wall
+    was dead weight and only the move was load-bearing. The difference
+    here is that the sentence asks for the terrain itself rather than for
+    what it provides, and the gate is the printed phrase. Two rows ask:
+    `p13216` and `p10702`, both in `never_refs`.
+    """
+    from combat_engine.engine.components import Position as _Pos
+
+    asking = " ".join((
+        getattr(declared, "requires_text", "") or "",
+        getattr(declared, "trigger", "") or "",
+        getattr(getattr(declared, "on", None), "text", "") or "",
+    ))
+    if not _WANTS_BLOCKING.search(asking):
+        return
+    here = world.get(caster, _Pos)
+    if here is None:
+        return
+    world.grid.blocking.add((here.square[0], here.square[1] - 1))
+
+
 def _pose_flanking(world, caster: int, declared) -> None:  # noqa: ANN001
     """Put the caster and an ally on opposite sides of one enemy.
 
@@ -6508,6 +6550,7 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     _pose_rage(world, caster, declared)
     _pose_state(world, caster, declared)
     _pose_beast(world, caster, declared)
+    _pose_blocking(world, caster, declared)
     # **A trap on the floor is a pose, and it used to be a provocation.**
     # `#1402`: its one call site was inside `_provoke`, which a row that
     # already fires never reaches. Gated by `_wants_a_trap` as before, so

@@ -143546,6 +143546,77 @@ def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
              f"{moved}")
 
 
+def the_board_puts_a_wall_against_a_row_that_names_one(out: Result) -> None:
+    """*"...while you are beside blocking terrain"* -- and the board lays
+    one blocking square on the whole map, nowhere near the caster. `#1357`.
+
+    `Grid.blocking` is what `_beside_blocking` reads, over
+    `spread(mine, 1) - mine`, so a single square touching the caster's
+    footprint is the whole pose.
+
+    **`#1357` warned this might buy nothing**: `c2c4da99` built a wall
+    arrangement for the *cover* rows and removed it, the wall there being
+    dead weight while only the move was load-bearing. It pays here, and
+    the difference is that these cards ask for the terrain itself rather
+    than for what it provides -- `p13216` moves `never` -> `silent`, which
+    is `#1357`'s own taxonomy for "the board can pose it now".
+
+    **Silent and not firing, which is the honest report.** The row raises
+    the defence against the triggering blow and re-judges; `settle_attack`
+    announces `BlowTurned` only when the outcome actually changes, so it
+    needs a hit that cleared the defence by less than the bonus. Five of
+    the seven rows calling that verb fire, so the board does produce such
+    blows -- this one has not yet.
+    """
+    import audit as _audit
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY, get
+
+    REF = "p13216"
+    from combat_engine.content.powers.skills.dungeoneering import (
+        _beside_blocking,
+    )
+
+    world, me, _ = _audit.board(REF, 1, True)
+    here = world.get(me, Position).square
+    near = [sq for sq in world.grid.blocking
+            if max(abs(sq[0] - here[0]), abs(sq[1] - here[1])) <= 1]
+    out.that(bool(near),
+             "a row whose card names blocking terrain gets a wall square"
+             " touching its own footprint",
+             f"{REF}: caster at {here}, walls beside it {sorted(near)}")
+    out.that(_beside_blocking(world, me, None),
+             "and the row's OWN reader agrees -- asked of the predicate"
+             " rather than of the grid, because a square the row cannot"
+             " see is no pose",
+             f"_beside_blocking -> {_beside_blocking(world, me, None)}")
+
+    # -- the control: a row that does not ask gets no wall ---------------
+    plain = next((r for r in sorted(REGISTRY)
+                  if r.startswith("p") and get(r) is not None
+                  and not _audit._WANTS_BLOCKING.search(" ".join((
+                      getattr(get(r), "requires_text", "") or "",
+                      getattr(get(r), "trigger", "") or "",
+                      getattr(getattr(get(r), "on", None), "text", "") or "",
+                  )))), "")
+    world2, me2, _ = _audit.board(plain, 1, True)
+    here2 = world2.get(me2, Position).square
+    near2 = [sq for sq in world2.grid.blocking
+             if max(abs(sq[0] - here2[0]), abs(sq[1] - here2[1])) <= 1]
+    out.that(not near2,
+             "CONTROL: and a row that names none gets the board it always"
+             " had -- a wall beside every caster would change what every"
+             " move and every line of sight can do",
+             f"{plain}: walls beside it {sorted(near2)}")
+
+    # -- and the square under the caster is left clear -------------------
+    out.that(here not in world.grid.blocking,
+             "and the caster's OWN square is not blocked, which is not a"
+             " board any card describes and would take away everywhere a"
+             " row measuring from the wall could go",
+             f"{here} blocked: {here in world.grid.blocking}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -144065,6 +144136,11 @@ DRIVERS = {
         the_board_is_a_master_as_well_as_a_servant,
         "the audit board's caster is both a master and a servant, so a row"
         " asking about the creature it keeps can fire (#1356)",
+    ),
+    "wall_beside": (
+        the_board_puts_a_wall_against_a_row_that_names_one,
+        "the audit board puts a blocking square against a caster whose card"
+        " names blocking terrain, and nobody else's (#1357)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,
