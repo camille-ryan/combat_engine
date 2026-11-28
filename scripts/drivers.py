@@ -143856,6 +143856,290 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_shadow_attack_power_is_a_keyword_not_a_monster_ability(out: Result) -> None:
+    """`i3343p1` fires *"when you hit with a shadow attack power using
+    this ki focus"*, and its trigger named `m880a0`. `#1412`.
+
+    The spec prints *"a shadow attack power"* in lower case -- a keyword
+    and a category, not a title -- and somebody resolved those words to
+    the ref whose printed name is that phrase. It is a **monster
+    ability**, so `ev.power` could never equal it on any firing this row
+    can see.
+    """
+    import audit as _audit
+    from combat_engine.content.items.implement_d import _my_shadow_attack
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.types import Keyword
+
+    shadow = [r for r, p in REGISTRY.items()
+              if Keyword.SHADOW in (p.keywords or ())]
+    theirs = [r for r in shadow if r.startswith("m")]
+    ours = [r for r in shadow if not r.startswith("m")]
+    out.that(len(ours) >= 50,
+             "the keyword the card names is carried by many CHARACTER"
+             " rows, so the clause has something to fire on",
+             f"{len(ours)} character rows, {len(theirs)} monster rows")
+
+    out.that(REGISTRY.get("m880a0") is not None
+             and Keyword.SHADOW not in (REGISTRY["m880a0"].keywords or ()),
+             "and the ref the trigger used to name is a monster ability"
+             " that does not even carry the keyword -- so it was not a"
+             " narrow reading of the card, it was the wrong table",
+             f"m880a0 keywords: {sorted(k.name for k in (REGISTRY['m880a0'].keywords or ()))}")
+
+    world, me, _ = _audit.board("i3343p1", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    if not foes:
+        out.skip("no enemy on the board")
+        return
+    pick = ours[0]
+    out.that(_my_shadow_attack(
+                 world, me, Hit(attacker=me, target=foes[0], power=pick,
+                                critical=False)),
+             "the trigger answers True for a character row carrying the"
+             " keyword",
+             f"{pick} -> True")
+    out.that(not _my_shadow_attack(
+                 world, me, Hit(attacker=me, target=foes[0], power="m880a0",
+                                critical=False)),
+             "and False for the ref it used to name -- the control that"
+             " tells a repointed gate from one that matches anything",
+             "m880a0 -> False")
+    plain = next((r for r, p in REGISTRY.items()
+                  if not r.startswith("m")
+                  and Keyword.SHADOW not in (p.keywords or ())), "")
+    out.that(plain and not _my_shadow_attack(
+                 world, me, Hit(attacker=me, target=foes[0], power=plain,
+                                critical=False)),
+             "and False for a character row without the keyword",
+             f"{plain} -> False")
+    out.that(not _my_shadow_attack(
+                 world, me, Hit(attacker=foes[0], target=me, power=pick,
+                                critical=False)),
+             "and False when somebody else swung",
+             "another attacker -> False")
+
+
+def a_shroud_target_is_the_creature_not_the_power(out: Result) -> None:
+    """`f1787` fires *"when you miss your `p9400` target"*, and it was
+    declared `Miss` with `ev.power == "p9400"`. `#1412`.
+
+    `p9400` is the shroud **feature** -- an at-will free action that lays
+    shrouds and makes no attack roll at all, and whose own watch reads
+    every `Hit` and `Miss` the assassin makes. So that predicate is
+    false for every event that has ever existed, and the row sat in
+    `never_refs`.
+
+    *"Your `p9400` target"* is the creature carrying the shrouds, whatever
+    power the miss came through -- which is `Shrouds.on`, and **not** the
+    count: `p9400`'s watch spends the shrouds during the strike, so the
+    count is usually 0 by the time a `Miss` is announced.
+    """
+    import audit as _audit
+    from combat_engine.content.feats.assassin import _missed_my_shroud_target
+    from combat_engine.engine.components import Shrouds
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Miss
+
+    row = REGISTRY.get("p9400")
+    out.that(row is not None and row.attack_of(0) is None,
+             "the feature the card names rolls no attack, so a `Miss`"
+             " naming it is an event that cannot happen",
+             f"p9400 attack line: {getattr(row, 'attack', None)}")
+
+    world, me, _ = _audit.board("f1787", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    if len(foes) < 2:
+        out.skip("the board fielded fewer than two enemies")
+        return
+    foe, other = foes[0], foes[1]
+    cast = _audit_cast(world, me, "f1787")
+    cast.shroud(on=foe)
+
+    def asked(victim: int, power: str = "mba") -> bool:
+        return _missed_my_shroud_target(
+            world, me, Miss(attacker=me, target=victim, power=power))
+
+    out.that(asked(foe),
+             "a miss against the shrouded enemy fires it -- through an"
+             " ORDINARY power, which is the whole correction: the card"
+             " says *miss your target*, not *miss with that power*",
+             f"shroud target {foe}, power mba -> True")
+    out.that(not asked(other),
+             "a miss against a different enemy does not",
+             f"{other} -> False")
+    powers = ("mba", "p9400", "p9401", "rba")
+    out.that(all(asked(foe, pw) for pw in powers),
+             "and WHICH power missed makes no difference -- the new"
+             " predicate does not read `ev.power` at all, where the old"
+             " one demanded a single ref that can never appear on a"
+             " `Miss`",
+             f"True for all of {powers}")
+    held = world.get(me, Shrouds)
+    if held is not None:
+        held.count = 0
+    out.that(asked(foe),
+             "and it still fires once the shrouds have been SPENT, which"
+             " is the state `p9400`'s own watch leaves behind on every"
+             " strike -- a count read would be 0 here",
+             f"count={getattr(held, 'count', None)}, on={getattr(held, 'on', None)}")
+
+
+def a_proficient_scimitar_is_two_refs_and_not_a_group(out: Result) -> None:
+    """`f2803` prints *"attacking with a scimitar or a double scimitar
+    and you have proficiency with that weapon"*, and its gate asked
+    `ranger_c._holding(c, "scimitar")`. `#1412`.
+
+    That helper matches `w.group in groups`. Both weapons are
+    `grp="heavy blade"`, and **nothing in the game has a group called
+    scimitar** -- so the row returned on its first line in every fight.
+
+    It was also a printed name standing where a ref belongs, and
+    `query.holding` *would* have matched it through its slug fallback. So
+    the word was both a leak and the wrong question, and only the second
+    half showed anything.
+    """
+    import audit as _audit
+    from combat_engine import chargen
+    from combat_engine.content.feats.ranger_c import (
+        _SCIMITARS,
+        _holding,
+        _proficient_scimitar,
+    )
+    from combat_engine.engine.components import Gear
+
+    rows = _audit._weapon_rows()
+    out.that(all(r in rows for r in _SCIMITARS),
+             "both weapons the card names are in the table",
+             f"{_SCIMITARS}")
+    groups = {v["grp"] for v in rows.values()}
+    out.that("scimitar" not in groups,
+             "and there is no weapon GROUP of that name, so the old gate"
+             " was false for every creature in the game",
+             f"{len(groups)} groups, none called it")
+    out.that(len({rows[r]['grp'] for r in _SCIMITARS}) == 1,
+             "the two share one group, so no group read could have"
+             " separated them either",
+             f"{sorted({rows[r]['grp'] for r in _SCIMITARS})}")
+    out.that(all(not rows[r]["secondary_of"] for r in _SCIMITARS),
+             "and both are primary ends -- the double's second end is not"
+             " what \"attacking with\" asks about",
+             f"{[(r, rows[r]['secondary_of']) for r in _SCIMITARS]}")
+
+    world, me, _ = _audit.board("f2803", 1, True)
+    gear = world.get(me, Gear)
+    if gear is None:
+        out.skip("the board armed no Gear")
+        return
+    cast = _audit_cast(world, me, "f2803")
+    military = chargen.PRINTED.get(_SCIMITARS[0])
+    superior = chargen.PRINTED.get(_SCIMITARS[1])
+    out.that(military is not None and superior is not None,
+             "`chargen` can arm both, so the gate is reachable rather"
+             " than merely well-spelled",
+             f"{getattr(military, 'ref', None)}, {getattr(superior, 'ref', None)}")
+    if military is None or superior is None:
+        return
+
+    gear.weapons[:] = [military]
+    gear.stowed.clear()
+    out.that(_proficient_scimitar(cast),
+             "the military one in hand, trained with, fires the gate",
+             f"{military.ref} -> True")
+    out.that(not _holding(cast, "scimitar"),
+             "and the OLD group read says False on that very board --"
+             " which is the plant, written in rather than performed",
+             "_holding(c, 'scimitar') -> False")
+
+    gear.weapons[:] = [superior]
+    out.that(not _proficient_scimitar(cast),
+             "the SUPERIOR one in hand without the feat does not -- its"
+             " whole printed cost is a proficiency, which is the half of"
+             " the card the gate never asked",
+             f"{superior.ref}: proficient_with="
+             f"{gear.proficient_with(superior)}")
+    gear.trained = frozenset({*gear.trained, superior.ref})
+    out.that(_proficient_scimitar(cast),
+             "and does once the character is trained with it",
+             f"{superior.ref} in trained -> True")
+
+    other = next((w for w in chargen.PRINTED.values()
+                  if w.ref not in _SCIMITARS
+                  and (w.group or "") == rows[_SCIMITARS[0]]["grp"]), None)
+    if other is not None:
+        gear.weapons[:] = [other]
+        out.that(not _proficient_scimitar(cast),
+                 "and another weapon of the SAME group does not, which is"
+                 " the control a group read could not have",
+                 f"{other.ref} ({other.group}) -> False")
+
+
+def a_chosen_skill_bonus_lands_on_every_target_once(out: Result) -> None:
+    """`p4990` prints *"Choose a skill. Until the end of the encounter,
+    each target gains a +2 power bonus to his or her next check using
+    that skill."* It was `out_of_combat=True` with a `c.note`. `#1412`.
+
+    The flag was true when written -- nothing rolled a skill check in a
+    fight -- and stopped being true: climbing, swimming, escaping a grab
+    and a Heal check all roll one now, and `skills.modifier` reads a
+    `skill:<name>` modifier. `i2583x1` records the identical correction.
+
+    Two things are worth pinning rather than the payout alone. The choice
+    is made **once per use** and not once per target, because the body
+    runs per target and `c.choose` asked each time could hand back a
+    different skill -- one power granting several different bonuses where
+    the card grants one. And `once=True` is the printed *"next check"*.
+    """
+    import audit as _audit
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.skills import SKILLS, modifier
+
+    row = REGISTRY["p4990"]
+    out.that(not row.out_of_combat,
+             "the row is no longer declared complete-and-inert in a fight",
+             f"out_of_combat={row.out_of_combat}")
+
+    world, me, _ = _audit.board("p4990", 1, True)
+    mates = [a for a in _audit._allies_of(world, me) if a != me]
+    if not mates:
+        out.skip("the board fielded no ally, so the burst has one target")
+        return
+    targets = [me, *mates[:2]]
+    cast = _audit_cast(world, me, "p4990")
+    cast.targets = tuple(targets)
+
+    before = {w: {s: modifier(world, w, s) for s in sorted(SKILLS)}
+              for w in targets}
+    for i, who in enumerate(targets):
+        cast.index, cast.target = i, who
+        REGISTRY["p4990"].body(cast)
+    after = {w: {s: modifier(world, w, s) for s in sorted(SKILLS)}
+             for w in targets}
+
+    moved = {w: sorted(s for s in SKILLS if after[w][s] != before[w][s])
+             for w in targets}
+    out.that(all(moved[w] for w in targets),
+             "every target of the burst gets the bonus, which is the"
+             " printed \"you and each ally\"",
+             f"{ {w: moved[w] for w in targets} }")
+    picked = {tuple(moved[w]) for w in targets}
+    out.that(len(picked) == 1 and len(next(iter(picked))) == 1,
+             "and it is ONE skill, the same one for all of them -- the"
+             " choice is per use, not per target",
+             f"{sorted(picked)}")
+    one = next(iter(picked))[0]
+    out.that(after[targets[0]][one] - before[targets[0]][one] == 2,
+             "worth exactly the printed +2",
+             f"{one}: {before[targets[0]][one]} -> {after[targets[0]][one]}")
+    untouched = [s for s in SKILLS if s != one
+                 and after[targets[0]][s] != before[targets[0]][s]]
+    out.that(not untouched,
+             "and no other skill moved, which is the control that tells a"
+             " chosen skill from a blanket bonus",
+             f"{len(untouched)} others moved")
+
+
 def a_wielding_requirement_names_a_weapon_ref(out: Result) -> None:
     """`general_q.py`'s printed Requirements read *"you must be wielding
     <one weapon>"*, and its `_wielding` gate takes what `query.holding`
@@ -145269,6 +145553,26 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "shadow_keyword": (
+        a_shadow_attack_power_is_a_keyword_not_a_monster_ability,
+        "i3343p1's trigger reads the shadow KEYWORD, not the monster"
+        " ability whose printed name is that phrase (#1412)",
+    ),
+    "shroud_target_miss": (
+        a_shroud_target_is_the_creature_not_the_power,
+        "f1787 fires on missing the creature carrying your shrouds, not on"
+        " missing with the feature that lays them (#1412)",
+    ),
+    "scimitar_proficiency": (
+        a_proficient_scimitar_is_two_refs_and_not_a_group,
+        "f2803 asks for either printed scimitar by ref and for proficiency"
+        " with it, where its group read matched nothing (#1412)",
+    ),
+    "chosen_skill_bonus": (
+        a_chosen_skill_bonus_lands_on_every_target_once,
+        "p4990 grants ONE chosen skill a +2 to each target's next check"
+        " (#1412)",
     ),
     "wielding_ref": (
         a_wielding_requirement_names_a_weapon_ref,

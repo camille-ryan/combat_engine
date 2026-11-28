@@ -217,10 +217,48 @@ def p3117(c: Cast) -> None:
     reach=CloseBurst(5),
     target=YOU_AND_EACH_ALLY,
     keywords=[Keyword.ARCANE],
-    out_of_combat=True,
 )
 def p4990(c: Cast) -> None:
-    c.note("p4990: +2 to each target's next check with one chosen skill")
+    """"Choose a skill ... each target gains a +2 power bonus to his or
+    her next check using that skill."
+
+    **`out_of_combat=True` was true when written and stopped being
+    true.** The flag says a row is complete and inert in a fight, and it
+    was: nothing rolled a skill check in combat. The engine does now --
+    `movement.climbs` and `.swims` roll Athletics, `escape` rolls
+    Acrobatics or Athletics, `c.heal_check` rolls Heal -- and
+    `skills.modifier` reads a `skill:<name>` modifier off `Mods`, so the
+    bonus has somewhere to land. `i2583x1` records the identical
+    correction for the identical reason.
+
+    `lint.py`'s own gate for this could not see it, and that is not a
+    hole in the gate: it is scoped to an **empty** body whose card names
+    `athletics` or `endurance`, and this row had a `c.note` and names no
+    skill at all -- the card says *choose one*. Said here so the next
+    reader does not take a passing `lint` for evidence the flag was
+    still right.
+
+    **One choice for the whole use**, so everything is under `c.first`
+    and the loop is over `c.targets`. The body runs once per target, and
+    `c.choose` asked per target could hand back a different skill for
+    each -- which is one power granting five different bonuses where the
+    card grants one.
+
+    `once=True` is the printed *"next check"*: it is spent by the first
+    roll inside the window rather than standing for the encounter.
+    `kind="power"` is the printed word.
+
+    `#1412`."""
+    if not c.first:
+        return
+    from combat_engine.engine.skills import SKILLS
+
+    picked = c.choose(sorted(SKILLS), f"{c.ref}: which skill")
+    if picked is None:
+        return
+    for who in c.targets:
+        c.bonus(f"skill:{picked}", 2, kind="power", on=who,
+                until=When.ENCOUNTER, once=True)
 
 
 @power(

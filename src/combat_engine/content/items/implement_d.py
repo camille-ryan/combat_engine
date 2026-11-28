@@ -3000,6 +3000,11 @@ def i3343x1(c: Cast) -> None:
     )
 
 
+def _my_shadow_attack(world: World, me: int, ev: Hit) -> bool:
+    """This creature hit with a power carrying the shadow keyword."""
+    return ev.attacker == me and Keyword.SHADOW in _keywords_of(ev.power)
+
+
 @power(
     "i3343p1",
     level=10,
@@ -3009,13 +3014,47 @@ def i3343x1(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     keywords=[Keyword.FIRE, Keyword.NECROTIC],
-    trigger="you hit with a m880a0 power using this ki focus",
-    on=Trigger(Hit, _hit_with("m880a0"), "you hit with that power"),
+    trigger="you hit with a shadow attack power using this implement",
+    on=Trigger(Hit, _my_shadow_attack, "you hit with a shadow power"),
 )
 def i3343p1(c: Cast) -> None:
-    """The trigger is declared against the ref the spec prints. "Ongoing 5
-    fire and necrotic damage" is one number of two types, which is one
-    burn and one save. Paragon numbers are out of scope."""
+    """"A shadow attack power" is the **keyword**, and this was declared
+    against a monster ability.
+
+    **The old note said "the trigger is declared against the ref the spec
+    prints", and the spec prints no ref here.** It reads *"a shadow
+    attack power"* in lower case -- a keyword and a category, not a title
+    -- and somebody resolved those words to `m880a0`, whose printed name
+    is that phrase and which is a monster ability. `ev.power` is a
+    character's power on every firing this row can see, so the gate was
+    false in every fight.
+
+    The same mistake as `#1632`'s weapon gates and with the same tell:
+    the phrase is the printed name of **two** refs, both monster
+    abilities, and neither is a thing a character can use. `Keyword.SHADOW`
+    exists and 257 declared rows carry it.
+
+    **The trigger says "this implement" and not the base item's ref, on
+    purpose.** Citing that ref turns four pre-existing uses of the
+    implement's printed *name* in this file -- all of them in `trigger=`
+    strings the page renders -- into `leaks.py --cited` findings, which
+    is the gate working: a file may not print the name of a ref it also
+    cites. The name is also the engine's own category word
+    (`chargen.KI_FOCUS`, `w:ki-focus`), so whether it counts is a
+    judgement rather than a measurement, and `#1633` asks it rather than
+    this change deciding it.
+
+    **"Using this implement" is deliberately not asked**, which is the
+    majority convention in this file -- `i738p1` and `i929p1` print the
+    same narrowing and use the bare `HIT_BY_ME`. `AttackResult.implement`
+    is the key that could ask it (`#1609`, and `implement_b`'s
+    `_through_this_rod` does), and the reason not to is `f734`'s: a
+    character carries one implement, so the narrowing collapses. Said
+    out loud rather than left as an omission.
+
+    "Ongoing 5 fire and necrotic damage" is one number of two types,
+    which is one burn and one save. Paragon numbers are out of scope.
+    `#1412`."""
     foe = _struck(c)
     if foe is None:
         return

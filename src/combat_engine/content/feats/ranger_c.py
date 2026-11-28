@@ -438,6 +438,42 @@ def _knock_down(c: Cast, foe: int) -> None:
     c.watch(ConditionEnded, stood, on=foe, until=When.EONT, once=True)
 
 
+#: The two weapons this card names, by ref: the military one and the
+#: superior double. Both are `grp="heavy blade"`, which is why a group
+#: read cannot tell them from thirteen other things -- and why the gate
+#: below asks by ref. `w3677` is the double's second end and is not what
+#: "attacking with" asks about.
+_SCIMITARS = ("w3609", "w3668")
+
+
+def _proficient_scimitar(c: Cast) -> bool:
+    """One of the two named scimitars in hand, and trained with it.
+
+    **"You have proficiency with that weapon" is half this card**, and it
+    is not decoration: `w3668` is `category="superior"`, so its whole
+    printed cost is a feat. Measured on an audit board -- `w3609`
+    answers `proficient_with` True and `w3668` False for the same
+    character.
+
+    `Gear.trained` empty means **no record**, not "trained with
+    nothing" -- `Cast._trained_with`'s own rule, and a monster or a
+    hand-built probe board records nothing. So an absent record counts
+    as trained, exactly as the engine does it, rather than turning a
+    missing record into a refusal.
+    """
+    gear = c.world.get(c.me, Gear)
+    if gear is None:
+        return False
+    for w in gear.held:
+        if w.ref not in _SCIMITARS:
+            continue
+        if not (gear.trained or gear.bands):
+            return True
+        if gear.proficient_with(w) or w.ref in gear.trained:
+            return True
+    return False
+
+
 @power("f2803", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF, trigger="you hit an enemy",
        on=Trigger(Hit, _i_hit, "you hit"))
@@ -445,8 +481,28 @@ def f2803(c: Cast) -> None:
     """Both clauses close the distance, and both name where the shift
     ends, so `_shift_beside` picks the square rather than the decider.
     One trigger with two branches: a row declared `on=` lays no standing
-    modifiers, and neither half of this is one."""
-    if not _holding(c, "scimitar"):
+    modifiers, and neither half of this is one.
+
+    **The gate was `_holding(c, "scimitar")`, and nothing in the game
+    has that group.** This file's `_holding` matches `w.group in
+    groups`, and a scimitar's group is `heavy blade` -- so the row
+    returned on its first line in every fight. Measured: the group read
+    is False for both weapons the card names, where a ref read is True
+    for both. `#1412`.
+
+    It was also a printed weapon name standing in for a ref, which
+    `query.holding` would in fact have matched through its slug fallback
+    -- so the word was both a leak and the wrong question, and only the
+    second half showed. `#1632` is the same pair of faults across 28
+    other sites.
+
+    **The card names two weapons and the gate named one.** *"A scimitar
+    **or a double scimitar**"*, and the double is a different ref with
+    the same group, so no group read could have separated them either.
+
+    The proficiency half is in `_proficient_scimitar` above, with its own
+    measurement."""
+    if not _proficient_scimitar(c):
         return
     ev = c.trigger
     if ev.power in ("p10625", "p4385"):

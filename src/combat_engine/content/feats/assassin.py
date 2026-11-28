@@ -132,12 +132,40 @@ def _missed_with(ref: str):  # noqa: ANN202
     return when
 
 
+def _missed_my_shroud_target(world, me: int, ev: Any) -> bool:  # noqa: ANN001
+    """Did this creature miss the enemy carrying its shrouds?
+
+    `Shrouds.on` and **not** the count. `p9400`'s own watch spends the
+    shrouds during the strike, so the count is usually 0 by the time a
+    `Miss` is announced; `on` still names the creature, which is what
+    *"your `p9400` target"* means.
+    """
+    from combat_engine.engine.components import Shrouds
+
+    held = world.get(me, Shrouds)
+    return (ev.attacker == me
+            and held is not None
+            and held.on == ev.target)
+
+
 @power("f1787", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
-       trigger="you miss with p9400",
-       on=Trigger(Miss, _missed_with("p9400"), "you miss with that power"))
+       trigger="you miss your p9400 target",
+       on=Trigger(Miss, _missed_my_shroud_target,
+                  "you miss the enemy carrying your shrouds"))
 def f1787(c: Cast) -> None:
-    """A second use of a racial power after missing with p9400.
+    """A second use of a racial power after missing the shroud target.
+
+    **This was declared `_missed_with("p9400")`, which can never fire.**
+    `p9400` is the shroud *feature* -- an at-will free action that lays
+    shrouds and makes no attack roll at all, and whose own watch reads
+    every `Hit` and `Miss` the assassin makes. So `Miss.power ==
+    "p9400"` is false for every event that has ever existed.
+
+    The card does not say "miss **with** it": it says *"when you miss
+    your `p9400` target"*, which is the creature carrying the shrouds,
+    whatever power the miss came through. `_missed_my_shroud_target`
+    reads `Shrouds.on`. `#1412`.
 
     The spec names the racial power by ref now, which is the whole of
     what was dropped -- and the clause is not a restore after all:
