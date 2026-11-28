@@ -465,9 +465,20 @@ def _cited(src: sqlite3.Connection, game: sqlite3.Connection,
 #: property table rather than a power, which is the same reason 255 other
 #: no-block items are fine.
 #:
-#: So the real finding is **13**, every one an `Item Set`, and it is the
-#: roster gap already recorded: the set definitions are in the database
-#: and nothing holds which objects belong to which set.
+#: So the real finding is **13**, every one an `Item Set`, and the gap is
+#: narrower than a missing roster. **The roster exists**: `item_set(set_ref,
+#: member_ref, ord)` holds 68 membership rows across all 15 sets, and
+#: `Cast.item_set()` reads it. What these thirteen are is the set
+#: **definition** rows, whose `spec` carries the graduated payout --
+#: *"Pieces 2: ...; Pieces 4: ..."* -- and there is nowhere to declare
+#: that: a row is declared against an `item_block`, a set has none, and
+#: `c.item_set()` answers *how many pieces* rather than *what the set pays
+#: for having them*.
+#:
+#: Said at this length because `#1607`'s closing comment asserted the
+#: opposite -- *"the database has no set column and no set table"* -- in a
+#: commit about reachability, without running the one `select` that
+#: answers it.
 #:
 #: **What this proves and what it does not.** A ref named in a `.py` file
 #: is not necessarily *read* -- it could sit in a comment. What a ref
@@ -478,11 +489,11 @@ def _cited(src: sqlite3.Connection, game: sqlite3.Connection,
 #:
 #: Shrinks and never grows, like every baseline here.
 UNREACHABLE: frozenset[str] = frozenset({
-    # `i399`-`i411` less `i407`, and `i431`: printed item SETS. Their
-    # specs hold the payouts -- *"Pieces 2: a +2 item bonus to two named
-    # skills"* -- and `c.item_set()` exists since `#1479`, so what is
-    # missing is the roster: which objects belong to which set. The
-    # database has no set column and no set table.
+    # `i399`-`i411` less `i407`, and `i431`: printed item SETS, the
+    # definition rows rather than members. Their specs hold the graduated
+    # payout and nothing can declare it -- see the note above, and note
+    # that the **roster is not** what is missing: `item_set` holds 68
+    # membership rows across all 15 sets and `c.item_set()` reads them.
     "i399", "i400", "i401", "i402", "i403", "i404", "i405", "i406",
     "i408", "i409", "i410", "i411", "i431",
 })
