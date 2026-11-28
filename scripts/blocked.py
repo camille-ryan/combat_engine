@@ -773,6 +773,40 @@ def _queue(
             wanted[want.strip()][ref] = None
             if said:
                 described[want.strip()][said].append(ref)
+    # **A symbol an entry's prose merely CITES is not a gap**, and mining
+    # it as one is `#1197`. `blocked.json`'s `wants` is a sentence, so it
+    # names facilities as precedents, as near-misses and as the reader a
+    # gap would need -- `p13318:augment1` cites `c.cover_in` and
+    # `c.resist_in` in one sentence and both exist. Six phantom symbols
+    # out of one triage lane's 38 were that, two of them prose fragments
+    # that resolve to nothing and are still not symbols.
+    #
+    # So every mined token is resolved before it is queued, and one that
+    # already exists is dropped. The resolver was already here; the queue
+    # simply never asked it.
+    #
+    # **`_one`, not `_named_thing_exists`, which is what `#1197` proposed
+    # and is wrong for a parameterised want.** `_named_thing_exists`
+    # ignores arguments by design, so it answers True for
+    # `c.deals_half(when=)` and `c.ignore_resistance(dtype, up_to=)` --
+    # and a head that exists without the parameter it is asked for is
+    # **one parameter of work**, which `#677` says is the distinction the
+    # two functions exist to draw. Dropping those would delete real gaps.
+    #
+    # **And a container is never dropped**, for the reason `_readiness`
+    # already records: `dsl.REGISTRY`, `dsl.Summon` and `chargen.BUILDS`
+    # have existed since long before the entries citing them, and the wait
+    # is for an **entry in** them, which the container's existence cannot
+    # answer. Three of the first 22 this filter found were that, so
+    # without the guard it would have silenced real work.
+    #
+    # **Only for `blocked.json`**, never for a `todo=` marker. A marker
+    # naming a symbol that exists is `todo.py`'s whole subject -- it fires
+    # the day the symbol arrives -- so dropping those would delete the
+    # signal this project most relies on. The loop above is untouched.
+    have = _surface()
+    phantom: dict[str, list[str]] = defaultdict(list)
+    cited_only: list[str] = []
     for ref, entry in sorted(entries.items()):
         if ref in declared:
             continue
@@ -780,8 +814,25 @@ def _queue(
         if not named:
             mute += 1
             continue
+        gaps = []
         for want in named:
-            wanted[want.strip()][ref] = None
+            token = want.strip()
+            if _is_container(token, have):
+                gaps.append(token)
+            elif _one(token, have):
+                phantom[token].append(ref)
+            else:
+                gaps.append(token)
+        if not gaps:
+            # Every symbol this entry names already exists. Either the
+            # entry has landed and nobody deleted it -- `#1199` counts
+            # eight of those -- or its whole sentence was citation. Named
+            # rather than silently dropped, because those are different
+            # and only a reader can say which.
+            cited_only.append(ref)
+            continue
+        for want in gaps:
+            wanted[want][ref] = None
 
     if args.refs:
         # Space separated and nothing else, because the whole use is
@@ -810,6 +861,19 @@ def _queue(
     if mute:
         print(f"  {mute} blocked.json entr(ies) name no symbol at all "
               f"-- run without --group to see them")
+    if phantom:
+        total = sum(len(v) for v in phantom.values())
+        print(f"  {len(phantom)} symbol(s) named by a blocked.json "
+              f"sentence already EXIST, so {total} citation(s) were kept "
+              f"out of the queue above -- #1197:")
+        for token, who in sorted(phantom.items(),
+                                 key=lambda kv: (-len(kv[1]), kv[0]))[:12]:
+            print(f"      {token:<28} cited by {', '.join(sorted(who)[:4])}")
+    if cited_only:
+        print(f"  {len(cited_only)} blocked.json entr(ies) name ONLY things "
+              f"that exist, so either the work landed or the sentence was "
+              f"all citation -- #1199: {', '.join(cited_only[:8])}"
+              + (" ..." if len(cited_only) > 8 else ""))
     return 0
 
 
