@@ -106,7 +106,6 @@ def _my_daily_roll(world, me: int, ev: Any) -> bool:  # noqa: ANN001
 #: One call per daily power per round, keyed by caster. "For one attack
 #: roll" is the printed scope and a burst rolls once per target, so
 #: without this the choice would be offered -- and paid -- on every one.
-_CALLED: dict[int, tuple[str, int]] = {}
 
 
 # -- the soul, which has a ref and can therefore be read --------------------
@@ -368,10 +367,23 @@ def f2808(c: Cast) -> None:
     once per target and would otherwise pay on each.
     """
     ev = c.trigger
-    now = (ev.power, c.world.round)
-    if _CALLED.get(c.me) == now:
+    # **The latch lives on the world, and it used to live in a module
+    # dict keyed on `(c.me, world.round)`.** `#1412` measured the cost:
+    # `c.me` is 1 and `world.round` is 1 on every audit board, so the key
+    # was identical across boards -- the first row in a process fired and
+    # the next two did nothing. `content/CLAUDE.md` records the same
+    # failure for `id(world)` (`#907`), where it collided 3 times in 45
+    # boards **by accident**; keyed on an entity id it collides every
+    # time.
+    #
+    # `c.latched`/`c.latch` store on the `World`, so a second encounter
+    # cannot read the first one's answer. `per_turn=False` is the
+    # window the card prints -- *"for one attack roll"* of that power,
+    # which a burst rolling once per target would otherwise pay on each.
+    window = f"{c.ref}:{ev.power}"
+    if c.latched(window):
         return
-    _CALLED[c.me] = now
+    c.latch(window)
     pick = c.choose(["even", "odd"], f"{c.ref}: even or odd")
     if pick is None or (ev.natural % 2 == 0) != (pick == "even"):
         return

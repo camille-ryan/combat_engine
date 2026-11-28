@@ -143810,6 +143810,75 @@ def a_row_can_put_an_object_on_the_floor(out: Result) -> None:
              f"scenery {mid} -> {objects(world)}")
 
 
+def a_once_per_roll_latch_does_not_outlive_its_board(out: Result) -> None:
+    """`f2808` kept its once-per-roll latch in a **module-level dict keyed
+    on `(c.me, world.round)`**. `#1412`.
+
+    On every audit board `c.me` is 1 and `world.round` is 1, so the key is
+    identical across boards: the first row in a process paid and the next
+    two did nothing. `content/CLAUDE.md` records the same failure for
+    `id(world)` (`#907`), where it collided 3 times in 45 boards **by
+    accident** -- keyed on an entity id it collides every time.
+
+    **`audit` cannot see it**, which is why this rule exists: the row
+    reports `fired 16` with no events on every board before and after,
+    because its payout is a `c.bonus` gated on a `when=` and nothing on
+    the board spends it. Measured identical either side of the fix.
+
+    So the arms call the body directly on three successive boards in one
+    process and count the modifiers it lays -- and then check the latch
+    still does its printed job inside one board, which is the half a
+    naive fix would drop.
+    """
+    import audit as _audit
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.dsl import REGISTRY
+
+    REF, DAILY = "f2808", "p1163"
+
+    class _Roll:
+        """An `AttackRolled` for a daily sorcerer power, natural even."""
+
+        def __init__(self, me: int, foe: int) -> None:
+            self.actor = me
+            self.attacker = me
+            self.target = foe
+            self.power = DAILY
+            self.natural = 4
+
+    def pays(twice: bool = False) -> list[bool]:
+        """Lay the clause on a fresh board; report what each call paid."""
+        world, me, _ = _audit.board(REF, 1, True)
+        foes = sorted(_audit._foes(world, me))
+        cast = Cast(world=world, me=me, ref=REF)
+        cast.trigger = _Roll(me, foes[0])
+        world.decide = lambda *a, **k: "even"
+        out_: list[bool] = []
+        for _ in range(2 if twice else 1):
+            held = world.get(me, Mods)
+            was = len(held.items if held else [])
+            REGISTRY[REF].body(cast)
+            held = world.get(me, Mods)
+            out_.append(len(held.items if held else []) > was)
+        return out_
+
+    across = [pays()[0] for _ in range(3)]
+    out.that(all(across),
+             "the clause pays on three successive boards in ONE process,"
+             " where a latch keyed on `(c.me, world.round)` let only the"
+             " first through -- both are 1 on every board this harness"
+             " builds",
+             f"paid per board: {across}")
+
+    within = pays(twice=True)
+    out.that(within == [True, False],
+             "and the latch still does its printed job INSIDE one board:"
+             " *'for one attack roll'* of that power, so a burst rolling"
+             " once per target pays once",
+             f"two rolls on one board: {within}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -144344,6 +144413,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "board_latch_f2808": (
+        a_once_per_roll_latch_does_not_outlive_its_board,
+        "f2808's once-per-roll latch is stored on the world, so it does not"
+        " carry from one board to the next (#1412)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,
