@@ -570,7 +570,8 @@ def f3434(c: Cast) -> None:
 
 @power("f3435", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       todo=("cf:sorcerer-f0s3",))
+       implemented_in=("p10319",),
+       dropped=("p1163.varies_rider",))
 def f3435(c: Cast) -> None:
     """One hold left, and the missing trigger is no longer it.
 
@@ -714,6 +715,42 @@ def f3435(c: Cast) -> None:
     So the trigger's halves are satisfiable today -- `c.build("wild")` and
     `_through_an_offered_aiming` -- the keyword that says which powers
     qualify is **landed**, and what remains is the element itself. #1571.
+
+    ## Written for `p10319`, and the marker now names a ruling
+
+    Camille on `#1606`, 2026-11-27:
+
+    > *"Roll twice at the attack. This is for powers like `p10319` which
+    > roll attack damage type at time of attack."*
+
+    That settles the reading this note could not choose between. The Wild
+    Soul's d10 is rolled **once, at arming**, so a per-attack clause read
+    against it was asking to re-roll something already spent. The ruling
+    points at the rows that roll their type *in the body*, where there is
+    a roll to double -- and `souls.rolled_energy` is where it happens, so
+    this row stays a pointer under `#550` rather than carrying a body.
+
+    **Only two of the five candidates qualify at all**, measured:
+
+    | row | rolls a d6 | reach | qualifies |
+    |---|---|---|---|
+    | `p10319` | yes | ranged | **yes -- written** |
+    | `p1163` | yes | ranged | yes, and see below |
+    | `p10321` | yes | **melee** | no: `f1028` offers a melee aiming to a *ranged* power |
+    | `p5848` | no, it chooses | ranged | no roll to double |
+    | `p13425` | no | melee | neither |
+
+    **`p1163` is dropped on a reading, not a facility**, which is why the
+    symbol is `p1163.varies_rider`. Its card prints *"roll a d6 to
+    determine the attack's damage type **and effect**"* -- the face sets
+    the type *and* a rider (dazed, an adjacent burst, ongoing damage).
+    `p10319`'s prints *"the attack's damage type"* and nothing else.
+
+    So on `p1163`, *"choose either result **for the energy type**"* is
+    genuinely ambiguous: either the chosen face brings its rider, or the
+    type moves and the rider stays on the first roll. The two readings
+    differ by a daily's worth of effect, so it is a ruling and not a
+    judgement call -- asked on `#1606`.
     """
 
 

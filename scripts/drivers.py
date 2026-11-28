@@ -142666,7 +142666,148 @@ def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
                  f"{ok}")
 
 
+def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
+    """*"Roll twice and choose either result for the energy type"* -- `f3435`.
+
+    Camille's ruling on `#1606`, 2026-11-27: *"Roll twice at the attack.
+    This is for powers like `p10319` which roll attack damage type at time
+    of attack."*
+
+    The Wild Soul's own d10 is rolled once at arming, so a per-attack
+    clause read against it would have been doubling a spent roll. The rows
+    that roll in the body are where there is something to double, and
+    `souls.rolled_energy` is the one door.
+    """
+    from combat_engine.content.powers.sorcerer import souls as _souls
+    from combat_engine.content.powers.sorcerer.level_1 import _SIX_TYPES
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear as _Gear
+    from combat_engine.engine.dsl import REGISTRY
+
+    out.that(REGISTRY["f3435"].unfinished == ("p1163.varies_rider",),
+             "f3435 is off `cf:sorcerer-f0s3` -- a ref the issue proved"
+             " could not finish it -- and its marker now names the one"
+             " clause awaiting a ruling",
+             f"{REGISTRY['f3435'].unfinished}")
+    out.that(REGISTRY["f3435"].implemented_in == ("p10319",),
+             "and it points at the power its clause lives in, which is"
+             " #550's convention for a feat naming a power",
+             f"{REGISTRY['f3435'].implemented_in}")
+
+    w, me, _ = _board("p10319", 1)
+
+    def rolls_for(applies: bool, forced: list[int] | None = None) -> int:
+        """How many d6 the helper takes, with the gate on or off."""
+        c = Cast(world=w, me=me, ref="p10319")
+        taken: list[int] = []
+        real = c.roll
+        queue = list(forced or [])
+
+        def counted(dice: str | int) -> int:
+            got = queue.pop(0) if queue else real(dice)
+            taken.append(got)
+            return got
+
+        c.roll = counted                                  # type: ignore[method-assign]
+        was = _souls._aimed_through_f1028
+        feat = c.feat
+        if applies:
+            _souls._aimed_through_f1028 = lambda _c: True
+            c.feat = lambda ref, **k: True if ref == "f3435" else feat(ref, **k)
+        try:
+            _souls.rolled_energy(c, _SIX_TYPES)
+        finally:
+            _souls._aimed_through_f1028 = was
+        return len(taken)
+
+    out.that(rolls_for(False) == 1,
+             "without the feat it takes ONE d6 -- the printed roll, and"
+             " every other character's behaviour is unchanged",
+             f"{rolls_for(False)}")
+    out.that(rolls_for(True) == 2,
+             "THE arm: with the feat applying it takes TWO",
+             f"{rolls_for(True)}")
+
+    # -- the choice, which is the half a roll count cannot show ----------
+    def picked(faces: list[int]) -> tuple[object, int]:
+        c = Cast(world=w, me=me, ref="p10319")
+        queue = list(faces)
+        c.roll = lambda dice: queue.pop(0)                # type: ignore[method-assign]
+        asked: list[int] = []
+
+        def spy_choose(options: list, prompt: str = "",
+                       **k: object) -> object:
+            asked.append(len(options))
+            return options[-1]
+
+        c.choose = spy_choose                             # type: ignore[method-assign]
+        was = _souls._aimed_through_f1028
+        feat = c.feat
+        _souls._aimed_through_f1028 = lambda _c: True
+        c.feat = lambda ref, **k: True if ref == "f3435" else feat(ref, **k)
+        try:
+            got = _souls.rolled_energy(c, _SIX_TYPES)
+        finally:
+            _souls._aimed_through_f1028 = was
+        return got, (asked[0] if asked else 0)
+
+    got, asked = picked([1, 4])
+    out.that(asked == 2 and got is _SIX_TYPES[3],
+             "two DIFFERENT faces offer both results and the decider's"
+             " pick is what is used -- a printed \"can\" is a real choice,"
+             " not the first option taken",
+             f"offered={asked} got={got}")
+    _, asked_same = picked([2, 2])
+    out.that(asked_same == 0,
+             "CONTROL: two EQUAL faces offer nothing, so an identical"
+             " re-roll does not put a pointless prompt on the page",
+             f"offered={asked_same}")
+
+    # -- the aiming test, which is what keeps this off other rows --------
+    #
+    # **Staged so the RANGED test is the only thing left to fail.** The
+    # first draft just asked the helper about `p10321` and passed -- but it
+    # passed on the `c.feat("f1028")` test, which is False for this board's
+    # character anyway, so deleting the ranged clause left the arm green.
+    # A passing plant meant the assertion was unreachable, not strong.
+    def qualifies(ref: str) -> bool:
+        c = Cast(world=w, me=me, ref=ref)
+        row = REGISTRY[ref]
+        c.branch = len(row.branches)          # an aiming some feat added
+        feat = c.feat
+        c.feat = lambda r, **k: True if r == "f1028" else feat(r, **k)
+        gear = w.get(me, _Gear)
+        held = list(gear.weapons) if gear is not None else []
+        try:
+            if gear is not None and not any(
+                    x.ref == _souls._F1028_WEAPON for x in held):
+                from dataclasses import replace as _replace
+                gear.weapons = [*held,
+                                _replace(held[0],
+                                         ref=_souls._F1028_WEAPON)] if held else held
+            return _souls._aimed_through_f1028(c)
+        finally:
+            if gear is not None:
+                gear.weapons = held
+
+    out.that(qualifies("p10319"),
+             "premise: with f1028 held and the extra aiming in use, the"
+             " RANGED row qualifies -- so the next arm can only fail on"
+             " the reach",
+             f"{qualifies('p10319')}")
+    out.that(not qualifies("p10321"),
+             "and the MELEE row still does NOT -- `f1028` offers its extra"
+             " aiming to a *ranged* power, so p10321 is outside the card"
+             " however the d6 falls",
+             f"{qualifies('p10321')}")
+
+
 DRIVERS = {
+    "varies_twice": (
+        a_wild_sorcerer_rolls_the_energy_twice,
+        "f3435 rolls a variable energy type twice and offers both, and only"
+        " for a ranged row aimed in melee",
+    ),
     "poison_secondary": (
         the_feat_raises_only_a_poisons_own_attack,
         "f1307's +2 reaches a dose's own secondary attack and not the blow"

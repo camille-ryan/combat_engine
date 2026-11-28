@@ -418,3 +418,81 @@ def p3763(c: Cast) -> None:
         mate = c.choose(mates, f"{c.ref}: who shares the resistance")
         if mate is not None:
             c.resist(soul_resist(c.level), kind, on=mate, until=When.ENCOUNTER)
+
+
+#: The weapon `f1028` names, mirrored from `feats/general_u.py`.
+#:
+#: Duplicated deliberately rather than imported: nothing under
+#: `content/powers/` imports from `content/feats/` anywhere in the tree,
+#: and one ref constant is a smaller cost than opening that direction for
+#: a single card. `leaks.py --cited` keeps both honest, since this is a
+#: ref and not a name.
+_F1028_WEAPON = "w3594"
+_F1028 = "f1028"
+_F3435 = "f3435"
+
+
+def _aimed_through_f1028(c: Cast) -> bool:
+    """Is this use being aimed in melee through the aiming `f1028` offers?
+
+    The **pre-strike** form of `feats/general_u._through_an_offered_aiming`,
+    which reads a `branch` off an attack event and so can only answer after
+    the swing. A variable-energy row rolls its damage type *before*
+    `c.strike()`, so the question has to be answerable first.
+
+    `f1028` offers a **ranged** sorcerer power an extra melee aiming rather
+    than replacing its printed one (`#614`), and `dsl.branches_for` appends
+    contributed aimings after the printed ones -- so an index at or past
+    the printed count is by definition an aiming some feat added. That is
+    the same reasoning the event-side test uses; only the source of the
+    index differs.
+    """
+    from combat_engine.engine.dsl import get
+
+    row = get(c.ref)
+    if row is None or row.reach is None or row.reach.kind != "ranged":
+        return False
+    if c.branch < len(row.branches):
+        return False
+    if not c.feat(_F1028):
+        return False
+    gear = c.world.get(c.me, Gear)
+    return gear is not None and any(w.ref == _F1028_WEAPON for w in gear.held)
+
+
+def rolled_energy(c: Cast, among: tuple[DamageType, ...]) -> DamageType:
+    """The printed d6 energy type -- rolled twice and chosen when `f3435`
+    applies.
+
+    `f3435`: *"when you use `f1028` to make a melee attack using a `c128`
+    attack power that has a variable energy type, you can roll twice and
+    choose either result for the energy type."*
+
+    Camille's ruling on `#1606`, 2026-11-27:
+
+    > *"Roll twice at the attack. This is for powers like `p10319` which
+    > roll attack damage type at time of attack."*
+
+    That settles the reading the row could not choose between. The Wild
+    Soul's own d10 is rolled **once, at arming**, so a per-attack clause
+    read against it would have been asking to re-roll something already
+    spent. The ruling points instead at the rows that roll their type
+    *in the body*, where there is a roll to double.
+
+    **A printed "can" is a real choice**, so the second result is offered
+    through `c.choose` rather than taken. Two equal rolls offer nothing and
+    return at once, which keeps a pointless prompt off the page.
+
+    The prerequisite is not re-checked here: Wild Magic is a **column**
+    enforced by `chargen.meets`, which is the convention for every
+    printed prerequisite in this tree.
+    """
+    first = among[c.roll("1d6") - 1]
+    if not (c.feat(_F3435) and _aimed_through_f1028(c)):
+        return first
+    second = among[c.roll("1d6") - 1]
+    if second == first:
+        return first
+    with c.credit(_F3435):
+        picked = c.choose([first, second], f"{c.ref}: which energy type")
+    return picked if picked is not None else first
