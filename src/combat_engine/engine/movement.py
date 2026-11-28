@@ -97,6 +97,36 @@ def place(world: World, eid: int, square: Square) -> None:
         world.bus.emit(Note(text=f"{eid} placed on an occupied square {square}"))
 
 
+def standing_at(pos: Position, square: Square) -> frozenset[Square]:
+    """The squares this creature would fill standing at `square`.
+
+    `Position.spans` when it has an explicit footprint -- translated, so
+    the *shape* travels -- and `footprint(square, size)` otherwise.
+
+    **Hoisted out of `step`, because `reachable` was not part of that
+    fix and the two disagreed.** `step` learned to translate `spans`
+    when a five-square wall was slid and kept naming its old squares;
+    the search kept deriving from `pos.size` at three sites, so a
+    creature with a **disjoint** footprint was offered destinations the
+    step then refused. Measured on a medium creature at `(6,8)` with
+    `spans = {(6,8), (11,8)}` and somebody standing where its twin
+    would land: `reachable` offered the square, `step` returned False,
+    and the mover stayed put.
+
+    Latent rather than live when written -- all eight `spans` writers
+    are walls, zones and conjurations, none of which takes a move
+    action -- and live the moment a creature gets one, which
+    `p13051`'s two augments print. `#1626`, `#1634`.
+
+    One definition rather than two, which is the point: a second
+    translation beside the first is how the two came to differ.
+    """
+    if not pos.spans:
+        return footprint(square, pos.size)
+    dx, dy = square[0] - pos.square[0], square[1] - pos.square[1]
+    return frozenset((x + dx, y + dy) for x, y in pos.spans)
+
+
 def _neighbours(world: World, eid: int) -> set[int]:
     return {o for o in creatures(world) if o != eid and adjacent(world, eid, o)}
 
@@ -127,11 +157,7 @@ def step(
     # square in the index -- the two disagreed in both directions at
     # once. A `Barrier` carries `Health`, so it is in the target pool and
     # any burst that pushes can reach it.
-    if pos.spans:
-        dx, dy = to[0] - pos.square[0], to[1] - pos.square[1]
-        target = frozenset((x + dx, y + dy) for x, y in pos.spans)
-    else:
-        target = footprint(to, pos.size)
+    target = standing_at(pos, to)
     # `through` is trampling and melding: entering a square somebody else is
     # standing in. Terrain still blocks, which is what `overhead` already
     # means to `_clear`.
@@ -1789,7 +1815,7 @@ def reachable(
         for nxt in sorted(set(neighbours(here)) | world.grid.links.get(here, frozenset())):
             if nxt in shut:
                 continue
-            if not _clear(world, eid, footprint(nxt, pos.size),
+            if not _clear(world, eid, standing_at(pos, nxt),
                           overhead=overhead or share,
                           move={"kind": kind, "squares": budget, "by": by}):
                 continue
@@ -1860,7 +1886,7 @@ def reachable(
         paths = {
             sq: path
             for sq, path in paths.items()
-            if _can_stop(world, eid, footprint(sq, pos.size), share=share)
+            if _can_stop(world, eid, standing_at(pos, sq), share=share)
         }
     else:
         # **Everybody else gets the occupancy half, which `#1170` is
@@ -1894,7 +1920,7 @@ def reachable(
         paths = {
             sq: path
             for sq, path in paths.items()
-            if _can_stop(world, eid, footprint(sq, pos.size), share=share)
+            if _can_stop(world, eid, standing_at(pos, sq), share=share)
         }
     # **A tether, applied to the destinations rather than to the search.**
     # Fourteen rows print "cannot move more than N squares from ...", and

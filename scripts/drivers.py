@@ -143856,6 +143856,130 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_disjoint_footprint_travels_through_the_search_too(out: Result) -> None:
+    """`movement.step` reads `Position.spans` and `movement.reachable`
+    did not, so the two answered differently about where a creature with
+    a **disjoint** footprint may go. `#1626`, `#1634`.
+
+    `step` learned the translation when a five-square wall was slid and
+    kept naming its old squares; the search kept deriving the footprint
+    from `pos.size` at three sites. The cost is not corruption -- `step`
+    holds the line -- it is that the mover is **offered a move that does
+    nothing**, and `reachable` is what the action menu renders and what
+    the AI policy chooses from.
+
+    `standing_at` is the one definition both now call. A second
+    translation beside the first is how they came to differ.
+    """
+    import audit as _audit
+    from combat_engine.engine import movement
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import footprint
+
+    world, me, _ = _audit.board("p13051", 1, True)
+    pos = world.get(me, Position)
+    foes = sorted(_audit._foes(world, me))
+    if pos is None or not foes:
+        out.skip("the board gave no Position or no enemy")
+        return
+
+    # The helper on its own, which is the thing both callers share.
+    out.that(movement.standing_at(pos, pos.square)
+             == footprint(pos.square, pos.size),
+             "with no explicit footprint the helper is exactly the old"
+             " size-derived one, so nothing that has never touched"
+             " `spans` can move",
+             f"{sorted(movement.standing_at(pos, pos.square))}")
+
+    here = pos.square
+    twin = (here[0] + 5, here[1])
+    world.grid.lift(me)
+    pos.spans = frozenset({here, twin})
+    world.grid.place(me, pos.spans)
+
+    out.that(movement.standing_at(pos, here) == pos.spans,
+             "standing where it stands, the helper gives the footprint"
+             " back unchanged",
+             f"{sorted(movement.standing_at(pos, here))}")
+    one_left = (here[0] - 1, here[1])
+    out.that(movement.standing_at(pos, one_left)
+             == frozenset({one_left, (twin[0] - 1, twin[1])}),
+             "and a step sideways translates the whole SHAPE, both"
+             " squares, rather than collapsing it to one",
+             f"{sorted(movement.standing_at(pos, one_left))}")
+
+    offered = movement.reachable(world, me, 3)
+    dest = next((s for s in sorted(offered) if s != here), None)
+    out.that(dest is not None,
+             "the search offers somewhere to go, so the arms below are"
+             " not passing on an empty set",
+             f"{len(offered)} square(s)")
+    if dest is None:
+        return
+
+    dx, dy = dest[0] - here[0], dest[1] - here[1]
+    lands = (twin[0] + dx, twin[1] + dy)
+    foe = foes[0]
+    fpos = world.get(foe, Position)
+    world.grid.lift(foe)
+    fpos.square, fpos.spans = lands, frozenset()
+    world.grid.place(foe, footprint(lands, fpos.size))
+
+    out.that(dest not in movement.reachable(world, me, 3),
+             "with a creature standing where the mover's SECOND square"
+             " would land, the search stops offering that destination --"
+             " which it offered before this change",
+             f"{dest}, twin at {lands}, occupied")
+    out.that(not movement.step(world, me, dest),
+             "and `step` refuses it, which it always did: the two agree"
+             " now rather than one offering what the other declines",
+             f"step({dest}) -> False")
+    out.that(world.get(me, Position).square == here,
+             "and the mover has not moved",
+             f"{world.get(me, Position).square}")
+
+    # **The STOP half, which the path half hides.** Three sites inside
+    # `reachable` derived the footprint from the size, and the first
+    # version of this rule only exercised one of them: with the path
+    # site fixed the square is never expanded to, so reverting the two
+    # `_can_stop` sites alone left the rule green -- a passing plant.
+    #
+    # `c.may_enter` separates them. It is the *mover's* permission to
+    # enter an occupied square, so `_clear` says yes along the way and
+    # only the stop may refuse -- which is `#1170`'s distinction, used
+    # here as the one board where the two halves are distinguishable.
+    _audit_cast(world, me, "drivers:disjoint").may_enter()
+    out.that(movement._clear(world, me, movement.standing_at(pos, dest)),
+             "with `may_enter` laid, PASSING over the occupied square is"
+             " allowed, so the path site cannot be what refuses the"
+             " destination",
+             "_clear -> True")
+    out.that(not movement._can_stop(world, me,
+                                    movement.standing_at(pos, dest)),
+             "and STOPPING there is still refused, because the mover's"
+             " second square would end on top of somebody",
+             "_can_stop(standing_at) -> False")
+    out.that(movement._can_stop(world, me, footprint(dest, pos.size)),
+             "where the size-derived footprint says it is fine -- so"
+             " this arm fails if either `_can_stop` site goes back to"
+             " reading `pos.size`, which the path site alone could not"
+             " detect",
+             "_can_stop(footprint) -> True")
+    out.that(dest not in movement.reachable(world, me, 3),
+             "and the search still declines it, now on the stop rather"
+             " than on the path",
+             f"{dest} not offered")
+
+    world.grid.lift(foe)
+    fpos.square = (lands[0], lands[1] + 3)
+    world.grid.place(foe, footprint(fpos.square, fpos.size))
+    out.that(dest in movement.reachable(world, me, 3),
+             "move that creature out of the twin's way and the"
+             " destination comes back -- the control that tells a"
+             " footprint read from a search that refuses everything",
+             f"{dest} offered again")
+
+
 def a_shadow_attack_power_is_a_keyword_not_a_monster_ability(out: Result) -> None:
     """`i3343p1` fires *"when you hit with a shadow attack power using
     this ki focus"*, and its trigger named `m880a0`. `#1412`.
@@ -145553,6 +145677,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "disjoint_footprint": (
+        a_disjoint_footprint_travels_through_the_search_too,
+        "movement.reachable reads Position.spans, so it offers the same"
+        " destinations step will accept (#1634)",
     ),
     "shadow_keyword": (
         a_shadow_attack_power_is_a_keyword_not_a_monster_ability,
