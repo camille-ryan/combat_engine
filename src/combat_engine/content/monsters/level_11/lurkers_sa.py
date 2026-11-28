@@ -1314,7 +1314,7 @@ def m4770a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.CHARM],
-    dropped=("c.place_scenery()",),
+    dropped=("Scenery.takeable",),
 )
 def m5333a0(c: Cast) -> None:
     """A thing an enemy may choose to do to itself, which is what `c.give` is:
@@ -1327,9 +1327,21 @@ def m5333a0(c: Cast) -> None:
     drinking are two minor actions on the card and one spend here, because an
     `Item` carries a single cost.
 
-    What is missing is the fruit as objects standing on the board for anybody
-    at all to take, rather than handed to whoever comes within reach.
-    `c.place_scenery()` is the symbol m4620a2 carries for the same absence.
+    What is missing is the fruit as objects **anybody at all** can take,
+    rather than handed to whoever comes within reach.
+
+    **Not `c.place_scenery()`, which this used to name.** `#1594`
+    measured that symbol away twice over: a content row can already
+    stand an object up -- `m4620a2` drops its shackles through
+    `content.terrain.put` -- and a `Cast` door to that writer would be a
+    fifth `engine -> content` import the seam forbids. Placement is not
+    this row's gap either way: the fruit hang **on** the creature, which
+    is where the card puts them.
+
+    `Scenery.takeable` is the narrower thing: an object a creature can
+    spend an action to take and then use, where `Scenery` today is
+    something standing in a room. `c.give` already does the *using* half,
+    which is why this row plays.
     """
     me, ref = c.me, c.ref
     left = 3 + c.roll("1d5")

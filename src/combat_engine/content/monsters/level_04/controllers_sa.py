@@ -107,6 +107,8 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Size,
+    Square,
     Stats,
     Target,
     UpTo,
@@ -128,6 +130,7 @@ from combat_engine.engine.events import (
     Moved,
     MoveStart,
     PowerUsed,
+    SavingThrow,
     TurnEnd,
     TurnStart,
     ZoneExited,
@@ -1800,6 +1803,36 @@ def m4620a1(c: Cast) -> None:
         _crit_line(c, "1d8", 13)
 
 
+def _beside(c: Cast, who: int) -> Square | None:
+    """An empty square next to this creature, or None on a crowded board."""
+    from combat_engine.engine import query
+
+    mine = query.squares(c.world, who)
+    for square in sorted(spread(mine, 1) - mine):
+        # `occupant`, not an `at` that does not exist -- my first version
+        # named one and raised, which `audit` reported as a raise on this
+        # row. `passable` as well: the shackles land on the floor, so a
+        # square a creature could not stand in is not one they fall into.
+        if c.world.grid.occupant(square) is None and c.world.grid.passable(
+                square):
+            return square
+    return None
+
+
+def _drop_shackles(c: Cast, square: Square) -> None:
+    """Leave `m4620`'s shackles on the floor. `#1594`.
+
+    `content.terrain.put` is the writer and it is reachable from here --
+    content to content -- where `c.place_scenery()` would have been a
+    fifth `engine -> content` import. `by=0`, the default, because nobody
+    is holding them: the card has somebody pick them **up**.
+    """
+    from combat_engine.content.terrain import put
+
+    put(c.world, square, kind="object", size=Size.SMALL, weight=10,
+        fastened=False, ref=c.ref)
+
+
 @power(
     "m4620a2",
     level=4,
@@ -1809,17 +1842,55 @@ def m4620a1(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=7),
     damage=Damage("1d8", 6, kind=LIMITED),
-    dropped=("c.place_scenery()",),
+    dropped=("Scenery.recharges",),
 )
 def m4620a2(c: Cast) -> None:
-    """"Save ends both" is one hold carrying the immobilize and the burn. The
-    Special is the dropped half: the row would have to leave an object in a
-    square and recharge when somebody picks it up, and nothing a row can say
-    puts an object on the board -- `c.scenery` only reads what is already
-    there."""
-    if c.strike():
-        c.hit()
-        c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS, ongoing=(5, DamageType.UNTYPED))
+    """"Save ends both" is one hold carrying the immobilize and the burn.
+
+    **The Special's first half is written now, and the old marker asked
+    for a door that must stay shut.** It read `c.place_scenery()`, and
+    `#1594` measured both halves of that claim: `content.terrain.put`
+    already stands an object up mid-fight -- `story/objective.py` calls
+    it at runtime -- and a `Cast` door to it would be a **fifth**
+    `engine -> content` import, which `.importlinter` pins at four and
+    `engine/CLAUDE.md` forbids outright. A content row importing
+    `content.terrain` is content -> content, which 1,122 imports already
+    are.
+
+    So the object is placed from here: *"the shackles fall into a square
+    adjacent to the target"*, on a miss **or** when the target saves out
+    of the immobilise -- which is why the drop is armed on the save as
+    well as answered on the miss.
+
+    No `hp`, because nothing in the card attacks them, and `put`'s own
+    note says an unbreakable object is the common case and costs nothing.
+
+    **What is left is the recharge, and it is a different thing from
+    placement**: *"m4620 can recharge this power by picking them up"*
+    wants an object that knows which power it came from, and nothing
+    links one to the other. `m6606a1` prints the same mechanic for its
+    net, so `Scenery.recharges` is two rows' worth rather than one.
+    """
+    where = c.target
+    falls = None if where is None else _beside(c, where)
+    if not c.strike():
+        if falls is not None:
+            _drop_shackles(c, falls)
+        return
+    c.hit()
+    held = c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS,
+                       ongoing=(5, DamageType.UNTYPED))
+    if held is None or falls is None:
+        return
+
+    # The printed *"or the target saves"* half. Armed rather than
+    # answered: the save has not happened yet, and the shackles fall
+    # when it does.
+    def shaken(ev: Any) -> None:
+        if getattr(ev, "against", "") == str(held):
+            _drop_shackles(c, falls)
+
+    c.watch(SavingThrow, shaken, until=When.SAVE_ENDS, on=where)
 
 
 #: Who the burst caught, for the Effect line that swings at one of them.
@@ -3957,14 +4028,24 @@ def m6606a0(c: Cast) -> None:
     reach=AreaBurst(1, 5),
     target=EACH_CREATURE,
     attack=Attack(vs=REF, printed=7),
-    dropped=("c.place_scenery()",),
+    dropped=("Scenery.recharges",),
 )
 def m6606a1(c: Cast) -> None:
     """The hold and the toll for failing to shake it play, and the toll is
-    `escalate=`, which runs on every failed save as the card says. The printed
-    recharge is the dropped half: it needs the row to leave an object in a
-    square and come back when the creature walks over and picks it up, and
-    nothing a row can say puts an object on the board."""
+    `escalate=`, which runs on every failed save as the card says.
+
+    **The marker named the wrong half.** It said *"nothing a row can say
+    puts an object on the board"*, and `#1594` measured that: a content
+    row reaches `content.terrain.put` directly -- content to content --
+    and `m4620a2` now drops its shackles that way. What is left here is
+    the other half of the same sentence, and it is the same gap that row
+    carries: *"recharge when the net has no creatures restrained and the
+    m6606 moves adjacent to the net and takes a standard action to
+    retrieve it"* needs an object that knows which power it came from,
+    and nothing links one to the other.
+
+    So `Scenery.recharges`, which two rows want -- a symbol doing duty
+    for one need rather than the two `c.place_scenery()` was serving."""
     if not c.strike():
         return
 

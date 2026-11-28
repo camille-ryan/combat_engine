@@ -143691,6 +143691,94 @@ def a_paired_item_answers_only_for_the_other_wearer(out: Result) -> None:
              f"fired {got.fired}, events {sorted(got.events)[:3]}")
 
 
+def a_row_can_put_an_object_on_the_floor(out: Result) -> None:
+    """*"The shackles fall into a square adjacent to the target"* --
+    `m4620a2`, and three rows carried `dropped=("c.place_scenery()",)`.
+
+    **The symbol asked for a door that must stay shut.** `#1594` measured
+    both halves: `content.terrain.put` already stands an object up
+    mid-fight -- `story/objective.py` calls it at runtime -- and a `Cast`
+    door to it would be a **fifth** `engine -> content` import, which
+    `.importlinter` pins at four and `engine/CLAUDE.md` forbids outright.
+    A content row importing `content.terrain` is content to content,
+    which 1,122 imports already are.
+
+    Both printed branches are asserted, because the card has two: *"if
+    the attack misses **or** the target saves"*. The miss is answered
+    then and there; the save has not happened yet when the body runs, so
+    it is armed.
+
+    The control is a save against **something else**. The watch compares
+    `ev.against` to the hold it laid, and this tree has already paid for
+    reading that field as a loose label fragment -- a board carries
+    several effects on one creature and a bare truthiness test would
+    drop the shackles for any of them.
+    """
+    import audit as _audit
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Scenery
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import SavingThrow
+
+    REF = "m4620a2"
+
+    def objects(world) -> int:  # noqa: ANN001
+        return len(list(world.having(Scenery)))
+
+    def swing(face: int):  # noqa: ANN202
+        world, me, _ = _audit.board(REF, 1, True)
+        foes = sorted(_audit._foes(world, me))
+        c = Cast(world=world, me=me, ref=REF)
+        c.target = foes[0]
+        world.rng.loaded = face
+        before = objects(world)
+        REGISTRY[REF].body(c)
+        return world, me, foes[0], before, objects(world)
+
+    # -- the miss: answered on the spot ----------------------------------
+    _w, _me, _foe, before, after = swing(1)
+    out.that(after == before + 1,
+             "a MISS leaves one object on the floor, which is the printed"
+             " first branch and the thing `c.place_scenery()` was asked"
+             " for",
+             f"scenery {before} -> {after}")
+
+    # -- the hit: nothing yet, then the save ------------------------------
+    world, _caster, foe, before, mid = swing(20)
+    out.that(mid == before,
+             "a HIT leaves none yet -- the card's second branch is the"
+             " target saving, which has not happened when the body runs",
+             f"scenery {before} -> {mid}")
+    mine = [e for e in world.effects.of(foe) if REF in str(e.label)]
+    out.that(bool(mine),
+             "the hold the save is about is standing, which every arm"
+             " below reads against",
+             f"effects naming the row: {[str(e.label) for e in mine]}")
+    if not mine:
+        return
+
+    # A save against SOMETHING ELSE first: the control.
+    other = next((e for e in world.effects.of(foe)
+                  if REF not in str(e.label)), None)
+    if other is not None:
+        world.bus.emit(SavingThrow(actor=foe, natural=20, bonus=0,
+                                   saved=True, against=str(other)))
+        out.that(objects(world) == mid,
+                 "CONTROL: a save against a DIFFERENT effect drops"
+                 " nothing -- the board carries several on one creature,"
+                 " and a loose read of `against` would answer for any of"
+                 " them",
+                 f"after saving against {str(other.label)!r}:"
+                 f" {objects(world)}")
+
+    world.bus.emit(SavingThrow(actor=foe, natural=20, bonus=0,
+                               saved=True, against=str(mine[0])))
+    out.that(objects(world) == mid + 1,
+             "and the save against the row's OWN hold drops them, which"
+             " is the printed `or the target saves` half",
+             f"scenery {mid} -> {objects(world)}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -144220,6 +144308,11 @@ DRIVERS = {
         a_paired_item_answers_only_for_the_other_wearer,
         "i1492's interrupt answers only for an ally wearing the same item,"
         " and the board can pose the pair (#1619)",
+    ),
+    "object_on_the_floor": (
+        a_row_can_put_an_object_on_the_floor,
+        "a content row stands an object up mid-fight through"
+        " content.terrain.put, on both printed branches (#1594)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,
