@@ -49003,7 +49003,17 @@ MIGRATED = {
     "p315": {"Arena Fighting": ("f981", "f992")},
     "p620": {"Arena Fighting": ("f975",)},
     "p653": {"Arena Fighting": ("f981", "f994")},
-    "p917": {"Arena Fighting": ("f981",)},
+    # **Both branches, which is what the body declares.** This recorded
+    # `("f981",)` -- a chain of ONE -- and
+    # `drivers.at_most_one_applies` reads its chains out of here, so the
+    # exclusivity assertion on this row was **vacuous**: a chain of one
+    # cannot violate "at most one applies", and it had been passing by
+    # arithmetic rather than by the property holding.
+    #
+    # `powers/ranger/level_1.py:282` declares
+    # `c.declare("Arena Fighting", "f981", "f991")`, and whether those two
+    # are exclusive is the question the rule exists to ask. #1187.
+    "p917": {"Arena Fighting": ("f981", "f991")},
     # -- the last 4 registrations of #550, off two feat files --------------
     #
     # `f972` and `f994` joined `f985`'s chain when `p1061` stopped recording
@@ -49133,9 +49143,9 @@ NO_CHAIN_YET = {
 #:   `p10733`, `p10734`, `p10889`, `p10890` -- and `p992` has two written
 #:   Arena Fighting clauses that `f3188` stacks beside. A structural limit
 #:   of where the list is read, not a missing entry.
-#: * `MIGRATED["p917"]` records a chain of **one** where the body declares
-#:   two, so the exclusivity assertion on that row is vacuous whatever is
-#:   listed here. `#1187`.
+#: * `MIGRATED["p917"]` **used to** record a chain of one where the body
+#:   declares two, so the exclusivity assertion on that row was vacuous
+#:   whatever was listed here. Both branches are recorded now. `#1187`.
 #:
 #: Left as found rather than half-corrected: deriving it needs each feat's
 #: mechanism read against each row, which is a sweep of its own and not
