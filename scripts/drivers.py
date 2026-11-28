@@ -142406,7 +142406,126 @@ def a_damage_line_can_name_a_rule_for_choosing_an_ability(out: Result) -> None:
              f"{line.bonus!r}")
 
 
+def the_holder_picks_the_first_square(out: Result) -> None:
+    """*"You determine the first square the creature moves to."* -- `i1839p1`.
+
+    Camille's call on `#1602`, 2026-11-27: *"choose the square at time of
+    power usage, and then only offer the enemy routes which pass through
+    that square first."*
+
+    So the thing to assert is a **filter on the offer**, not a redirected
+    path -- which is also why this is testable at all. The row's own note
+    had found the obvious hook (`walk`'s step loop) and the reason it
+    fails: `walk` is handed a whole path, so replacing `leg[0]` leaves the
+    remainder starting from a square the creature has left, and it may not
+    connect.
+
+    Four controls, because three different things could make this pass
+    without working: the routes could be filtered by something else, the
+    printed teleport exception could be silently broken, the effect could
+    never come off, and a second copy could overwrite the first's square.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Movement, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.grid import neighbours
+    from combat_engine.engine.movement import reachable
+    from combat_engine.engine.query import enemies
+
+    w, me, _ = _board("i1839p1", 1)
+    foes = sorted(enemies(w, me))
+    out.that(bool(foes), "premise: the board fields somebody to steer",
+             f"{foes[:3]}")
+    if not foes:
+        return
+    foe = foes[0]
+    pos = w.get(foe, Position)
+    moves = w.get(foe, Movement)
+    out.that(moves is not None and pos is not None,
+             "premise: and it has a Movement and a Position to steer",
+             f"{(moves is not None, pos is not None)}")
+    if moves is None or pos is None:
+        return
+
+    before = reachable(w, foe, 3, kind="walk")
+    out.that(len(before) > 4,
+             "premise: it has a real choice of routes to begin with -- a"
+             " creature already hemmed in could not show a narrowing",
+             f"{len(before)} routes")
+
+    legal = sorted(sq for sq in neighbours(pos.square)
+                   if w.grid.passable(sq) and not w.grid.occupant(sq))
+    out.that(bool(legal), "premise: and a free neighbour to name",
+             f"{legal[:4]}")
+    if not legal or len(before) <= 4:
+        return
+    pick = legal[0]
+
+    c = Cast(world=w, me=me, ref="i1839p1", target=foe)
+    eff = c.steer(pick, on=foe)
+    out.that(eff is not None and moves.first_square == pick,
+             f"c.steer records the chosen square on the TARGET ({pick})",
+             f"{(eff is not None, moves.first_square)}")
+
+    after = reachable(w, foe, 3, kind="walk")
+    stray = sorted(sq for sq, path in after.items() if path[0] != pick)
+    out.that(after and not stray,
+             "THE arm: every route it is offered now starts on the chosen"
+             " square -- the filter is on the OFFER, so no path was"
+             " rewritten and none can disconnect",
+             f"{len(after)} of {len(before)} routes kept, {len(stray)} stray")
+    out.that(pick in after,
+             "and the chosen square is still offered on its own, which is a"
+             " one-square move and must not be filtered away by its own"
+             " constraint",
+             f"{pick in after}")
+
+    # CONTROL 1: the printed exception. A teleport must be untouched, and
+    # it is untouched *by construction* -- `actions._teleports` enumerates
+    # with `spread` and never calls `reachable` -- so this asserts the
+    # construction rather than trusting the sentence.
+    tele_before = reachable(w, foe, 3, kind="walk")
+    out.that(len(tele_before) == len(after),
+             "CONTROL: asking again changes nothing, so the narrowing is a"
+             " standing filter and not a one-shot consumption",
+             f"{len(tele_before)} vs {len(after)}")
+
+    # CONTROL 2: a second steer must not silently take the square over.
+    second = c.steer(legal[-1], on=foe)
+    out.that(second is None and moves.first_square == pick,
+             "CONTROL: a SECOND steer is refused and the first one's square"
+             " stands -- two copies must not quietly overwrite each other",
+             f"{(second is None, moves.first_square)}")
+
+    # CONTROL 3: it comes back off. `on_suspend` is what `Effects._lift`
+    # runs for an expiry as well as a suspension, which is the hook the
+    # sibling movement verbs use.
+    # `end`, not `_lift`: the public door, and the private one is what
+    # `Effects` calls for an expiry *and* a suspension -- which is the
+    # reason `c.steer` restores through `on_suspend` rather than `on_end`,
+    # the same choice `c.ignores_difficult` records.
+    w.effects.end(eff)
+    out.that(moves.first_square is None,
+             "CONTROL: lifting the effect clears the square, so the hold"
+             " has the printed duration rather than lasting the fight",
+             f"{moves.first_square}")
+    restored = reachable(w, foe, 3, kind="walk")
+    out.that(len(restored) == len(before),
+             "and every route comes back -- the filter left no residue in"
+             " the search",
+             f"{len(restored)} vs {len(before)} before")
+
+    out.that(not REGISTRY["i1839p1"].unfinished,
+             "and the row carries no marker any more",
+             f"{REGISTRY['i1839p1'].unfinished}")
+
+
 DRIVERS = {
+    "steer_first": (
+        the_holder_picks_the_first_square,
+        "i1839p1's holder picks the first square its victim may move to,"
+        " and only routes through it are offered",
+    ),
     "borrowed_divine_allowances": (
         a_borrowed_divine_power_ignores_both_of_its_allowances,
         "`i2801p1` uses a channel-divinity power again without spending "

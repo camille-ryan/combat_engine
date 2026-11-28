@@ -200,6 +200,16 @@ CATEGORIES: dict[str, dict] = {
                 # nearest unoccupied one. #1322.
                 "reappear",
                 "shift_as", "teleport", "teleport_as", "walk_toward",
+                # **Here rather than under "forced", and the distinction is
+                # load-bearing.** `c.steer` moves nobody: it constrains
+                # where a creature may move *itself*, by filtering what
+                # `movement.reachable` offers. Filing it as forced would
+                # read as a shove and would hide the thing that matters --
+                # push, pull and slide bypass `reachable` entirely, so they
+                # are exactly what `steer` does NOT touch. An author
+                # holding *"you determine the first square the creature
+                # moves to"* wants it beside the voluntary verbs it limits.
+                "steer",
             ]),
             ("forced -- somebody else moves it", [
                 "bull_rush", "pull", "push", "slide",

@@ -582,6 +582,34 @@ class Movement:
     #: discards exactly the token it added. Read by `Cast.burns`, which is
     #: where every hazard's teeth are.
     unharmed: set[str] = field(default_factory=set)
+    #: **Somebody else decides the first square of this creature's moves.**
+    #:
+    #: `i1839p1` prints *"when the target moves on its turn with a mode of
+    #: movement other than teleportation, you determine the first square the
+    #: creature moves to"*. Set by `Cast.steer` and taken back off by that
+    #: effect's own `on_suspend`, which is the shape `difficult_for` uses
+    #: one field over.
+    #:
+    #: **Read by `movement.reachable`, which drops every route whose first
+    #: step is not this square** -- so the constraint is on what is
+    #: *offered*, never on a path already chosen. Camille's call on `#1602`,
+    #: 2026-11-27:
+    #:
+    #:     "choose the square at time of power usage, and then only offer
+    #:     the enemy routes which pass through that square first."
+    #:
+    #: That ruling is what makes this writable at all. The row's own note
+    #: had the hook right -- `walk`'s step loop, where `n == 0` is the first
+    #: square -- and recorded why it was not enough: `walk` is handed a
+    #: whole path, so substituting `leg[0]` leaves the remainder starting
+    #: from a square the creature is no longer on, and it may not connect.
+    #: Filtering the offer never rewrites a path, so nothing can
+    #: disconnect.
+    #:
+    #: **Teleports are exempt without a test**, because they do not come
+    #: through `reachable` at all -- `actions._teleports` enumerates with
+    #: `spread` over a range. The printed exception costs nothing.
+    first_square: Square | None = None
     #: How the creature is moving **right now**, or "" between moves.
     #:
     #: `modes` says what it *can* do and never what it *is* doing, so

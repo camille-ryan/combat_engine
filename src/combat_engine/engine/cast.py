@@ -3151,6 +3151,98 @@ class Cast:
         target = self._who(who)
         return target is not None and is_trap(self.world, target)
 
+    def steer(
+        self,
+        square: Square | None = None,
+        *,
+        on: int | None = None,
+        until: When = When.EONT,
+    ) -> Effect | None:
+        """"You determine the first square the creature moves to."
+
+        `i1839p1`, and the printed clause in full is *"until the end of
+        your next turn, when the target moves on its turn with a mode of
+        movement other than teleportation, you determine the first square
+        the creature moves to"*.
+
+        **A filter on what is offered, not a redirection.** Camille's call
+        on `#1602`, 2026-11-27:
+
+            "choose the square at time of power usage, and then only offer
+            the enemy routes which pass through that square first."
+
+        That is what makes the clause writable. The row's own marker named
+        this verb and its note had already found the obvious hook and the
+        reason it fails: `walk`'s step loop is where `n == 0` lives, but
+        `walk` is handed a whole `path`, so replacing `leg[0]` leaves the
+        remainder starting from a square the creature is no longer on and
+        it may not connect -- "a wrong fix here either walks a creature
+        through a wall or hands it more squares than its speed". Filtering
+        `movement.reachable` rewrites nothing, so nothing can disconnect.
+
+        **The holder chooses, about somebody else's movement**, which is
+        the shape almost nothing else here has: `c.choose(..., who=self.me)`
+        asks the creature laying the effect rather than the one it lands
+        on. With `square` given it asks nobody, which is what a driver
+        rule wants.
+
+        The options are the target's own passable, unoccupied neighbours --
+        so the choice cannot name a square the creature could never step
+        into, and a creature already hemmed in offers nothing and returns
+        `None` rather than laying an effect that forbids all movement.
+
+        **Teleports are exempt for free.** `actions._teleports` enumerates
+        with `spread` over a range and never calls `reachable`, so the
+        printed exception needs no test here. Push, pull and slide are
+        likewise untouched -- the holder steers where the creature
+        *chooses* to go, which is the same distinction `kept_away_from`
+        draws about the printed word "willingly".
+
+        Returns `None` if there is no `Movement`, no neighbour to name, or
+        a steer already stands -- the last so that two copies do not
+        silently overwrite each other's square.
+        """
+        from .components import Movement as _Movement
+        from .grid import neighbours as _neighbours
+
+        who = on if on is not None else self.target
+        if who is None:
+            return None
+        moves = self.world.get(who, _Movement)
+        pos = self.world.get(who, Position)
+        if moves is None or pos is None:
+            return None
+        if moves.first_square is not None:
+            return None
+        if square is None:
+            here = pos.squares
+            near = sorted(
+                sq for one in here
+                for sq in _neighbours(one)
+                if sq not in here
+                if self.world.grid.passable(sq)
+                if not self.world.grid.occupant(sq)
+            )
+            if not near:
+                return None
+            square = self.choose(
+                near, "the first square it may move to", who=self.me)
+            if square is None:
+                return None
+        moves.first_square = square
+        chosen = square
+
+        def _off() -> None:
+            moves.first_square = None
+
+        def _on() -> None:
+            moves.first_square = chosen
+
+        return self.world.effects.apply(
+            who, self.me, until, label=f"{self.ref} steered",
+            on_suspend=[_off], on_resume=[_on], by=self.ref,
+        )
+
     def difficult_for(
         self,
         on: int | None = None,

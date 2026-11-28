@@ -6518,7 +6518,6 @@ def i1688p1(c: Cast) -> None:
     target=ONE_CREATURE,
     trigger="you hit with the weapon",
     on=Trigger(Hit, by_me, "you hit with the weapon"),
-    dropped=("c.steer()",),
 )
 def i1839p1(c: Cast) -> None:
     """"You determine the first square the creature moves to."
@@ -6546,18 +6545,53 @@ def i1839p1(c: Cast) -> None:
       *"other than teleportation"* costs nothing to honour, and
       `world.turn == eid` is *"on its turn"*.
 
-    **What is genuinely hard is not the hook, it is reconnection.**
+    **What was genuinely hard was not the hook, it was reconnection.**
     `walk` is handed a whole `path` by its caller. Substituting `leg[0]`
     leaves the rest of that path starting from a square the creature is
     no longer on, so the remainder may not connect -- and a wrong fix
-    here either walks a creature through a wall or hands it more squares
-    than its speed, neither of which raises. That is the design
-    question, and it is why this is not written yet rather than a
-    missing facility.
+    there either walks a creature through a wall or hands it more squares
+    than its speed, neither of which raises. That was the design question
+    and it is why this row waited.
 
-    So the marker stays, and `c.steer()` is still the right symbol: the
-    verb has to set the fact *and* the engine has to honour it, which is
-    one gap. #1578."""
+    ## Written: the ruling moved the question, it did not answer it
+
+    Camille, asked directly on `#1602`, 2026-11-27:
+
+    > *"choose the square at time of power usage, and then only offer the
+    > enemy routes which pass through that square first."*
+
+    That dissolves the reconnection problem rather than solving it. The
+    square is chosen **now**, while this power resolves, and the clause
+    then **filters what is offered** instead of rewriting a chosen path --
+    so no path is ever edited and nothing can disconnect. The hook moved
+    from `walk`'s step loop to the end of `movement.reachable`, beside the
+    tether and the keep-away filter, which are the same shape.
+
+    Three consequences worth stating, none of them obvious from the
+    ruling:
+
+    * **Teleports are exempt without a test.** `actions._teleports`
+      enumerates with `spread` over a range and never calls `reachable`,
+      so *"other than teleportation"* costs nothing -- the old note
+      guessed this and it turned out to be true for a different reason
+      than the one it gave.
+    * **A shove still works**, and should: push, pull and slide do not
+      come through `reachable` either. The holder steers where the
+      creature *chooses* to go, which is exactly the distinction
+      `kept_away_from` already draws about the printed word "willingly".
+    * **"On its turn" needs no test here.** `reachable` is asked when the
+      mover is choosing, so the filter can only bite a creature taking its
+      own move.
+
+    `c.steer()` asks the **holder** -- `c.choose(..., who=c.me)` -- which
+    is the one thing about this card that has no sibling in the tree: a
+    decision about somebody else's movement, made by the creature that hit
+    them. Measured on the audit board: a foe with **35** routes has **7**
+    once steered, every one of them starting on the chosen square, and the
+    chosen square itself still offered as a one-square move.
+
+    #1578, #1602."""
+    c.steer()
     if "construct" in c.kinds_of():
         c.damage("1d10")
 

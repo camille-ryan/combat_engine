@@ -1905,6 +1905,41 @@ def reachable(
             for sq, path in paths.items()
             if grid_distance(sq, anchor) >= now
         }
+    # **And somebody else may have chosen the first step.** `i1839p1`:
+    # *"when the target moves on its turn with a mode of movement other
+    # than teleportation, you determine the first square the creature moves
+    # to"*. Camille's call on `#1602`, 2026-11-27:
+    #
+    #     "choose the square at time of power usage, and then only offer
+    #     the enemy routes which pass through that square first."
+    #
+    # So it is a filter on the **offer**, which is why it sits here with
+    # the tether and the keep-away rather than inside the search. The row's
+    # own note had worked out that `walk`'s step loop is where `n == 0`
+    # lives and that reaching in there does not work: `walk` is handed a
+    # whole path, so replacing `leg[0]` leaves the remainder starting from
+    # a square the creature is no longer standing on, and it may not
+    # connect. Nothing is rewritten here, so nothing can disconnect.
+    #
+    # **Teleports never arrive here** -- `actions._teleports` enumerates
+    # with `spread` over a range -- so the printed exception needs no test.
+    # Push, pull and slide do not come through either, which is the same
+    # reason the keep-away filter above is right about "willingly": the
+    # holder steers where the creature *chooses* to go, and a shove still
+    # works.
+    #
+    # If the chosen square has since been taken or blocked, **nothing
+    # qualifies and the creature has no route** -- which is the printed
+    # sentence followed through rather than a lockdown bolted on: the first
+    # square was determined, and it is not available.
+    moves = world.get(eid, Movement)
+    first = moves.first_square if moves is not None else None
+    if first is not None:
+        paths = {
+            sq: path
+            for sq, path in paths.items()
+            if path and path[0] == first
+        }
     return paths
 
 
