@@ -142,25 +142,50 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+#: Where the work goes, and how it gets back. **Every one reads an
+#: environment variable and falls back to today's value**, so nothing
+#: changes unless one is set.
+#:
+#: Camille, asked directly, 2026-11-27, having noticed these were
+#: hardcoded in a tracked file: env vars with the current values as
+#: defaults.
+#:
+#: The coupling that prompted it is worth naming: `HERE` carried a
+#: **tailnet hostname and a username**, and `HERE_REPO` an absolute path
+#: under one home directory. That breaks silently if the tailnet is
+#: re-keyed or either machine renamed, and it only ever worked from one
+#: Mac. No names-rule problem -- nothing printed is in here -- but
+#: machine identity in git is still the wrong place for it.
+#:
+#: Load-bearing in one direction only, which makes the failure mode kind:
+#: `HERE` is what the **desktop** uses to pull from this Mac, so a wrong
+#: value fails at `git fetch` or `scp` rather than producing a subtly
+#: wrong run.
+
 #: The desktop, as `~/.ssh/config` names it (Tailscale behind the alias).
-HOST = "desktop"
+HOST = os.environ.get("CE_REMOTE_HOST", "desktop")
 #: Where its clone lives. Not a worktree of anything here -- a separate
 #: clone, so nothing it does can reach this tree.
-THERE = "~/proj/combat_engine"
+THERE = os.environ.get("CE_REMOTE_REPO", "~/proj/combat_engine")
 #: How the desktop reaches this Mac. The Tailscale DNS name rather than
 #: the 100.x address, because the address is only stable per node and the
 #: name survives a re-key.
-HERE = "camille@camilles-macbook-air.tail9115a7.ts.net"
-HERE_REPO = "/Users/camille/proj/combat_engine"
+HERE = os.environ.get(
+    "CE_LOCAL_SSH", "camille@camilles-macbook-air.tail9115a7.ts.net")
+#: This checkout, as the desktop must address it to fetch from it.
+#: Defaults to the directory this script lives in, which is almost always
+#: right and is one fewer thing to keep in step.
+HERE_REPO = os.environ.get("CE_LOCAL_REPO", str(ROOT))
 
 #: Where a remote run leaves its log and its exit code.
-RUNS = "~/.combat-engine-runs"
+RUNS = os.environ.get("CE_REMOTE_RUNS", "~/.combat-engine-runs")
 
 #: What is worth sending. Off `check.py --history` medians, not off
 #: `Instrument.heavy` -- that flag means "starts a server" (`api`,
