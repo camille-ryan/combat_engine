@@ -144051,6 +144051,129 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_boars_maximum_rises_and_says_so(out: Result) -> None:
+    """`f824`: *"if you select a boar as your beast companion, its maximum
+    hit points increase by an amount equal to your level."* `#1628`.
+
+    Two faults, one in the row and one in the board.
+
+    **The row moved `Health` directly** -- `health.max_hp += c.level` --
+    on a note saying *"there is no modifier for a maximum"*. `c.max_hp`
+    has existed since two feats printed the same sentence about a
+    character, and it lays an `Effect`: so the increase was unannounced
+    and the row reported SILENT while working, which is exactly what
+    `audit` should read of a body that emits nothing.
+
+    **And the board stamped the boar too late.** `_pose_beast` runs
+    inside `_pose`, ~70 lines below `Encounter.start()` -- and an
+    `action=NONE` trait reading the companion is armed *by* that start.
+    Measured with a body spy inside the sweep: `c.beast(category="comp:2")`
+    answered None on **48 attempts of 48**, so the row never reached its
+    own clause there. The same ordering fault as `#1630`'s build-choice
+    knob, one pose along.
+
+    So `#1628`'s own premise -- *"the board gap is closed and the row
+    reaches its last two statements"* -- was false, and fixing only the
+    announcement would have left it silent.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Companion, Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import EffectApplied
+
+    REF, BOAR = "f824", "comp:2"
+
+    world, me, _ = _audit.board(REF, 1, True)
+    cast = Cast(world=world, me=me, ref=REF)
+    pet = cast.beast()
+    out.that(pet is not None,
+             "the board fields a companion at all",
+             f"{pet}")
+    if pet is None:
+        return
+    held = world.get(pet, Companion)
+    out.that(held is not None and held.ref == BOAR,
+             "and its category is stamped",
+             f"Companion.ref={getattr(held, 'ref', None)!r}")
+
+    # **Stamped BEFORE the arming, which is the half a field read cannot
+    # see.** `_pose_beast` also runs inside `_pose`, after the start, so
+    # reading `Companion.ref` says the stamp happened and not when. What
+    # says when is whether the trait's own clause landed: the board arms
+    # every trait at `Encounter.start()`, so a boar whose maximum is
+    # already above its printed total is a boar that was a boar by then.
+    # Removing the hoist leaves every other arm of this rule green and
+    # turns `audit` silent -- so this is the only arm that holds it.
+    mine = [str(getattr(e, "label", "")) for e in world.effects.live.values()
+            if getattr(e, "owner", None) == pet
+            and REF in str(getattr(e, "label", ""))]
+    out.that(bool(mine),
+             "and stamped before `Encounter.start()` arms the trait: this"
+             " row's own effect is already standing on the boar on a board"
+             " nothing else has touched, so the clause ran at arming"
+             " rather than finding a companion of no category",
+             f"{mine}")
+
+    beast = world.get(pet, Health)
+    out.that(beast is not None,
+             "the companion has a Health to raise",
+             f"{beast is not None}")
+    if beast is None:
+        return
+
+    # Re-arm on a fresh board so the before and after are the row's.
+    fresh, me2, _ = _audit.board(REF, 1, True)
+    cast2 = Cast(world=fresh, me=me2, ref=REF)
+    pup = cast2.beast()
+    if pup is None:
+        out.skip("the fresh board fielded no companion")
+        return
+    pool = fresh.need(pup, Health)
+    pool.max_hp, pool.hp = 30, 30
+    n = len(fresh.bus.log)
+    REGISTRY[REF].body(cast2)
+    laid = [e for e in fresh.bus.log[n:] if isinstance(e, EffectApplied)]
+    out.that(pool.max_hp == 30 + cast2.level,
+             "the maximum goes up by the ranger's LEVEL, which is the"
+             " printed amount",
+             f"30 -> {pool.max_hp} at level {cast2.level}")
+    out.that(pool.hp == pool.max_hp,
+             "and the current total goes up with it -- a beast at full"
+             " stays at full, which `c.max_hp`'s own note argues and the"
+             " card's *its maximum hit points increase* leaves implied",
+             f"{pool.hp} of {pool.max_hp}")
+    out.that(bool(laid),
+             "and it is ANNOUNCED, which is the whole of `#1628`: a"
+             " maximum moved by hand emits nothing, so the sweep reads a"
+             " working row as doing nothing",
+             f"{len(laid)} EffectApplied")
+    out.that(any(getattr(e, "by", "") == REF
+                 or REF in str(getattr(e, "label", ""))
+                 for e in laid),
+             "and attributed to this row rather than to the board",
+             f"{[str(getattr(e, 'label', '')) for e in laid][:2]}")
+
+    # The category gate: a companion of another kind gets nothing.
+    other, me3, _ = _audit.board(REF, 1, True)
+    cast3 = Cast(world=other, me=me3, ref=REF)
+    mutt = cast3.beast()
+    if mutt is None:
+        return
+    kind = other.get(mutt, Companion)
+    if kind is not None:
+        kind.ref = "comp:9"
+    pool3 = other.need(mutt, Health)
+    pool3.max_hp, pool3.hp = 30, 30
+    REGISTRY[REF].body(cast3)
+    out.that(pool3.max_hp == 30,
+             "a companion of another category gains nothing -- the card"
+             " says *if you select a boar*, and this is the control a"
+             " board that stamps one category could not give",
+             f"comp:9 -> {pool3.max_hp}")
+
+
 def a_vampire_feeds_and_sheds_surges_over_a_short_rest(out: Result) -> None:
     """`cf:vampire-f1`'s two clauses, both of them about a short rest.
 
@@ -146073,6 +146196,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "boar_max_hp": (
+        a_boars_maximum_rises_and_says_so,
+        "f824 raises its boar's maximum through c.max_hp, which announces"
+        " it, and the board stamps the category before the arming (#1628)",
     ),
     "vampire_rest": (
         a_vampire_feeds_and_sheds_surges_over_a_short_rest,

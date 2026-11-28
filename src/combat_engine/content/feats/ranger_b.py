@@ -939,25 +939,35 @@ def f804(c: Cast) -> None:
 def f824(c: Cast) -> None:
     """Hit points for one category of beast, and only that one.
 
-    There is no modifier for a maximum, so this moves `Health` itself --
-    and then has to be safe to arm twice, because a world that runs two
-    encounters arms every trait again and the beast is not rebuilt between
-    them. The printed total is recomputed from the database and compared,
-    which is the only honest way to ask "has this already been added".
-    """
-    from combat_engine.content.loader import companion as _block
-    from combat_engine.engine.components import Health
+    **`c.max_hp` is the verb, and this row said there was none.** The old
+    note read *"there is no modifier for a maximum, so this moves
+    `Health` itself"* -- and `c.max_hp` has existed since `f171` and
+    `f3313` printed the same sentence about a character. Moving `Health`
+    directly is also why the row reported SILENT while working: nothing
+    in the log, so `audit` had nothing to find. `#1628`.
 
+    What the verb gives beyond the announcement, and what the hand-rolled
+    version had to do instead:
+
+    * **it lays an `Effect`**, so the increase is announced
+      (`EffectApplied`) and is attributable to this ref;
+    * **arming twice is handled by the clock rather than by a guard.**
+      The effect is `until=When.ENCOUNTER`, so the first fight's
+      increase is given back at its end and the next arming starts from
+      the base again -- which is what the old comparison against the
+      printed total was reconstructing by hand, and it needed the
+      companion block read back out of the database to do it;
+    * **the current total goes up with the maximum**, which the card's
+      *"its maximum hit points increase"* leaves implied and which the
+      verb's own note argues for: a beast at full stays at full.
+
+    `Health.bloodied`, `surge_value` and `dying_at` are all properties
+    over `max_hp`, so none of the three has to be told.
+    """
     pet = c.beast(category=_BOAR)
-    health = c.world.get(pet, Health) if pet is not None else None
-    if health is None:
+    if pet is None:
         return
-    block = _block(_BOAR)
-    printed = block.hp_base + block.hp_per_level * c.level
-    if health.max_hp >= printed + c.level:
-        return
-    health.max_hp += c.level
-    health.hp += c.level
+    c.max_hp(c.level, on=pet)
 
 
 @power("f828", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

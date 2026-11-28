@@ -4940,6 +4940,23 @@ def _board(ref: str, seed: int, pose: bool = False,
                   or world.add(caster, Afflictions()))
         caught.contracted[ref] = 1 + (seed % _worst_stage(ref))
     _make_marks(world).setup = set(world.effects.live)
+    # **The companion's category, before the arming and not after it.**
+    # `_pose_beast` runs inside `_pose`, which is ~70 lines below
+    # `Encounter.start()` -- and a `action=NONE` trait reading the
+    # companion is armed BY that start. So `f824` saw
+    # `Companion.ref == ""` on all 48 attempts, did nothing, and reported
+    # SILENT; the stamp it was waiting for arrived after the only moment
+    # it could read. Measured with a body spy: `c.beast(category="comp:2")`
+    # was None 48 times out of 48.
+    #
+    # Hoisted here rather than moved, for the reason the disease stage and
+    # the mark above are: it is state the row reads at arming, and set
+    # afterwards it is state the row never saw. `_pose_beast` stamps one
+    # field and is idempotent, so the call inside `_pose` is left where it
+    # is -- a triggered row that reads the companion gets it there, and a
+    # trait gets it here. #1628.
+    if pose:
+        _pose_beast(world, caster, declared)
     Encounter(world).start()
     # And again once every trait on the board is armed. Two snapshots,
     # because the two branches need different baselines: an ordinary row is
