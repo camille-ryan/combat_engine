@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.feats.general_v import triggering_victim
 from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.content.powers.avenger.oath import (
     OATH as OATH_LABEL,
@@ -565,13 +566,25 @@ def f2181(c: Cast) -> None:
        on=Trigger(PowerUsed, _used("p6189"), "you use that racial power"))
 def f1523(c: Cast) -> None:
     """"Used *against* your oath of enmity target" is who the power was
-    aimed at rather than who it landed on, so this is `PowerUsed` and
-    its `targets` rather than `Hit`: the penalty is printed off the
-    declaration and arrives even when the attack misses."""
-    me = c.me
-    for foe in c.trigger.targets:
-        if sworn(c.world, me, foe):
-            c.penalty("attack", 1, on=foe, until=When.SONT)
+    aimed at rather than who it landed on, so this is `PowerUsed` rather
+    than `Hit`: the penalty is printed off the declaration and arrives
+    even when the attack misses.
+
+    **It was `ev.targets`, which is empty for this power.** `p6189` is
+    `Personal` with no target line at all -- its printed trigger is
+    *"you hit an enemy with an attack"* and its whole Effect is extra
+    damage on that blow -- so `PowerUsed.targets` is `()` on every
+    firing, measured, and the loop never ran. The enemy the card is
+    about is the one the triggering `Hit` **struck**, which is
+    `triggering_victim`. `#1412`.
+
+    The attacker/victim distinction matters here and not on `f2102`:
+    this racial's trigger is *"you hit"*, where `p1452`'s and `p1628`'s
+    are *"you are hit"*. Same field on the same event, opposite ends of
+    the blow."""
+    victim = triggering_victim(c.trigger)
+    if victim is not None and sworn(c.world, c.me, victim):
+        c.penalty("attack", 1, on=victim, until=When.SONT)
 
 
 @power("f1555", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

@@ -1001,15 +1001,48 @@ def f3502(c: Cast) -> None:
 # -- halfling second chance -------------------------------------------------
 
 
-def _triggering_attacker(ev: Any) -> int | None:
+def triggering_attacker(ev: Any) -> int | None:
     """Who threw the blow the triggering power was used to answer.
 
     `PowerUsed`/`PowerResolved` carry `trigger` -- the event the power
     was used *in answer to* -- and `p1452` is declared on `Hit`, so the
     creature that swung is `ev.trigger.attacker`. The marker that stood
-    on both rows below wanted a method for a field the event has."""
+    on `f3503` and `f3504` wanted a method for a field the event has.
+
+    **Public, and read from two other files**, because `ev.targets` is
+    the wrong answer for every feat riding a `Personal` triggered racial
+    and three of them were using it. Measured, by firing each racial
+    through its own printed trigger:
+
+    ```
+    p6189   PowerUsed targets=()     trigger=Hit attacker=me target=foe
+    p1452   PowerUsed targets=(me,)  trigger=Hit attacker=foe target=me
+    p1628   PowerUsed targets=()     trigger=Hit attacker=foe target=me
+    ```
+
+    So a loop over `targets` runs zero times on two of them, and on the
+    third hands back **the caster** -- which is how `f2102` came to
+    compare a creature's size with its own. `#1412`.
+    """
     hit = getattr(ev, "trigger", None)
     return getattr(hit, "attacker", None)
+
+
+def triggering_victim(ev: Any) -> int | None:
+    """Who was *struck* by the blow the triggering power answered.
+
+    `triggering_attacker`'s mirror, for a racial whose printed trigger is
+    *"you hit an enemy"* rather than *"you are hit"* -- there the enemy
+    the card is about is the one on the receiving end. `p6189` is the
+    case and `f1523` reads it.
+    """
+    hit = getattr(ev, "trigger", None)
+    return getattr(hit, "target", None)
+
+
+def _triggering_attacker(ev: Any) -> int | None:
+    """The private spelling this file already used."""
+    return triggering_attacker(ev)
 
 
 @power("f3503", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

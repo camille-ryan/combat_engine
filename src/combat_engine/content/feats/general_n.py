@@ -40,6 +40,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.feats.general_v import triggering_attacker
 from combat_engine.content.features import CHANNEL_DIVINITY
 from combat_engine.content.features.builds import (
     SWORDMAGE_F1_OPTIONS,
@@ -437,18 +438,28 @@ def f2131(c: Cast) -> None:
     "Provokes opportunity attacks from your allies **when it attacks
     you**" is a window opened per attack, so it is a watch rather than a
     standing grant.
+
+    **"The target" is the triggering enemy, and this looped over
+    `ev.targets`.** `p1628` is declared `target=NO_TARGET` -- correctly,
+    since its printed Target line is *"the triggering enemy in the
+    burst"* and that creature is read off the event rather than chosen,
+    which that row's own body does. So `PowerResolved.targets` is `()`
+    on every firing, measured, and the loop body never ran: no watch was
+    ever armed. `#1412`.
     """
     me = c.me
+    foe = triggering_attacker(c.trigger)
+    if foe is None:
+        return
     friends = [a for a in allies(c.world, me) if a != me]
-    for foe in c.trigger.targets:
 
-        def open_up(ev: Any, foe: int = foe) -> None:
-            if ev.attacker != foe or ev.target != me:
-                return
-            for friend in friends:
-                c.provoke(friend, on=foe, why=c.ref)
+    def open_up(ev: Any) -> None:
+        if ev.attacker != foe or ev.target != me:
+            return
+        for friend in friends:
+            c.provoke(friend, on=foe, why=c.ref)
 
-        c.watch(Hit, open_up, on=me, until=When.EOTNT)
+    c.watch(Hit, open_up, on=me, until=When.EOTNT)
 
 
 @power("f2176", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
@@ -2195,12 +2206,22 @@ def f2102(c: Cast) -> None:
 
     `Size` is a `StrEnum` and carries no order of its own, so the
     printed ladder is spelled out in `_SIZES` and compared by index.
+
+    **"The enemy rerolling its attack" is the triggering ATTACKER, and
+    this looped over `ev.targets`.** `p1452` is `Personal`, so its
+    `PowerUsed`/`PowerResolved` names `(me,)` -- measured, on 26 of 26
+    firings -- and the size comparison was the caster against itself.
+    `_size_rank(c, me) > _size_rank(c, me)` is False for every creature
+    in the game, so the shift never happened once.
+
+    `triggering_attacker` is the read, and `f3503`/`f3504` -- the two
+    other feats on this same racial -- have used it all along. `#1412`.
     """
-    mine = _size_rank(c, c.me)
-    for foe in c.trigger.targets:
-        if _size_rank(c, foe) > mine:
-            c.shift(max(1, c.speed_of() // 2))
-            return
+    foe = triggering_attacker(c.trigger)
+    if foe is None:
+        return
+    if _size_rank(c, foe) > _size_rank(c, c.me):
+        c.shift(max(1, c.speed_of() // 2))
 
 
 @power("f2408", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

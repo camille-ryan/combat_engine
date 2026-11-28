@@ -143817,6 +143817,221 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_feat_on_a_personal_racial_reads_the_trigger_not_the_targets(out: Result) -> None:
+    """Three feats ride a `Personal` triggered racial and each read
+    `PowerUsed.targets` for the enemy its card names. `#1412`.
+
+    `targets` is the wrong field for all three, and wrong two different
+    ways. Measured by firing each racial through its own printed
+    trigger:
+
+    ```
+    p6189   targets=()     trigger=Hit attacker=me  target=foe
+    p1452   targets=(me,)  trigger=Hit attacker=foe target=me
+    p1628   targets=()     trigger=Hit attacker=foe target=me
+    ```
+
+    So `f1523` and `f2131` looped zero times, and `f2102` got **the
+    caster** -- which made its size comparison `rank(me) > rank(me)`,
+    False for every creature in the game.
+
+    The creature each card means is on the triggering `Hit`, and which
+    end depends on the printed trigger: *"you hit an enemy"* (`p6189`,
+    so the **victim**) against *"you are hit"* (`p1452`, `p1628`, so the
+    **attacker**). One field, opposite ends of the same blow, which is
+    why the two helpers are separate rather than one with a flag.
+    """
+    import audit as _audit
+    from combat_engine.content.feats.general_v import (
+        triggering_attacker,
+        triggering_victim,
+    )
+    from combat_engine.engine.events import Hit, PowerResolved, PowerUsed
+
+    #: (the racial, whose trigger is "you hit", the feat that rides it)
+    RIDERS = (
+        ("p6189", True, "f1523"),
+        ("p1452", False, "f2102"),
+        ("p1628", False, "f2131"),
+    )
+
+    for ref, i_hit, feat in RIDERS:
+        world, me, _ = _audit.board(ref, 1, True)
+        foes = sorted(_audit._foes(world, me))
+        if not foes:
+            out.skip(f"{ref}: the board fielded no enemy")
+            continue
+        foe = foes[0]
+        hit = (Hit(attacker=me, target=foe, power="mba", critical=False)
+               if i_hit else
+               Hit(attacker=foe, target=me, power="mba", critical=False))
+        n = len(world.bus.log)
+        world.bus.emit(hit)
+        fired = [e for e in world.bus.log[n:]
+                 if isinstance(e, PowerUsed | PowerResolved)
+                 and e.power == ref]
+        out.that(bool(fired),
+                 f"{ref} is offered by its own printed trigger, so there is"
+                 f" an announcement for {feat} to read",
+                 f"{len(fired)} announcement(s)")
+        if not fired:
+            continue
+        ev = fired[0]
+        out.that(tuple(ev.targets) != (foe,),
+                 f"and its `targets` is NOT the enemy the card names --"
+                 f" which is what {feat} was reading",
+                 f"targets={tuple(ev.targets)}, the enemy is {foe}")
+        want = triggering_victim(ev) if i_hit else triggering_attacker(ev)
+        out.that(want == foe,
+                 f"the triggering `Hit` names it:"
+                 f" {'victim' if i_hit else 'attacker'} is the"
+                 f" {'enemy you hit' if i_hit else 'enemy that hit you'}",
+                 f"{want} == {foe}")
+        wrong = triggering_attacker(ev) if i_hit else triggering_victim(ev)
+        out.that(wrong == me,
+                 "and the OTHER end of the blow is the caster, so reading"
+                 " the wrong helper would aim the clause at its own holder"
+                 " -- the control that tells the two apart",
+                 f"{wrong} == {me}")
+
+    # **And the bodies, because the field being right is not the row
+    # being right.** Each is run with the announcement staged, and what
+    # it lays is read off the board rather than off its return.
+    _bodies_of_the_racial_riders(out)
+
+
+def _bodies_of_the_racial_riders(out: Result) -> None:
+    """Run each of the three bodies on a staged announcement.
+
+    Separate so the field arms above read as one argument and these as
+    another; one rule, because they are one finding.
+    """
+    import audit as _audit
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.types import Size
+
+    class _Resolved:
+        """A `PowerResolved` carrying the triggering `Hit`."""
+
+        def __init__(self, me: int, ref: str, hit: object) -> None:
+            self.actor, self.power, self.targets = me, ref, ()
+            self.trigger, self.rolls = hit, ()
+
+    # f1523: an attack penalty on the sworn enemy this creature HIT.
+    from combat_engine.content.powers.avenger.oath import swear as _swear
+    from combat_engine.content.powers.avenger.oath import sworn as _sworn
+
+    world, me, _ = _audit.board("f1523", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    if len(foes) >= 2:
+        foe, other = foes[0], foes[1]
+        cast = _audit_cast(world, me, "f1523")
+        _swear(cast, foe)
+        out.that(_sworn(world, me, foe) and not _sworn(world, me, other),
+                 "f1523: the oath names one enemy and not the other, which"
+                 " is what makes the row's own gate testable",
+                 f"sworn({foe})=True, sworn({other})=False")
+
+        def mods_on(who: int) -> int:
+            held = world.get(who, Mods)
+            return len(held.items if held else [])
+
+        def ran(victim: int) -> tuple[int, int, int, int]:
+            """Mods on the victim and on the caster, either side of a run.
+
+            **The caster is counted before and after rather than against
+            zero.** Arming the board leaves 13 modifiers on it, so `== 0`
+            fails on a correct row -- which is what this arm did on its
+            first run.
+            """
+            cast.trigger = _Resolved(
+                me, "p6189", Hit(attacker=me, target=victim, power="mba",
+                                 critical=False))
+            was, me_was = mods_on(victim), mods_on(me)
+            REGISTRY["f1523"].body(cast)
+            return was, mods_on(victim), me_was, mods_on(me)
+
+        was, now, me_was, me_now = ran(foe)
+        out.that(now > was,
+                 "f1523 lays its attack penalty on the enemy the triggering"
+                 " blow STRUCK -- where the old `ev.targets` loop over a"
+                 " `Personal` racial ran zero times",
+                 f"mods on the sworn enemy: {was} -> {now}")
+        out.that(me_now == me_was,
+                 "and nothing on the caster, which is who `targets` named"
+                 " on the one racial of the three that populates it",
+                 f"mods on the caster: {me_was} -> {me_now}")
+        was2, now2, _, _ = ran(other)
+        out.that(now2 == was2,
+                 "and nothing on an enemy that is NOT the oath target,"
+                 " which is the row's own printed gate still holding",
+                 f"mods on the unsworn enemy: {was2} -> {now2}")
+
+    # f2102: a shift, and only when the attacker is larger.
+    world, me, _ = _audit.board("f2102", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    if foes:
+        foe = foes[0]
+        pos_me = world.get(me, _audit_position())
+        pos_foe = world.get(foe, _audit_position())
+        if pos_me is not None and pos_foe is not None:
+            pos_foe.size = Size.HUGE
+            pos_me.size = Size.MEDIUM
+            cast = _audit_cast(world, me, "f2102")
+            cast.trigger = _Resolved(
+                me, "p1452", Hit(attacker=foe, target=me, power="mba",
+                                 critical=False))
+            was = pos_me.square
+            REGISTRY["f2102"].body(cast)
+            out.that(pos_me.square != was,
+                     "f2102 shifts when the enemy that hit you is larger",
+                     f"{was} -> {pos_me.square}")
+            pos_foe.size = Size.TINY
+            back = pos_me.square
+            REGISTRY["f2102"].body(cast)
+            out.that(pos_me.square == back,
+                     "and not when it is smaller -- the comparison the old"
+                     " read made against the caster itself, which is never"
+                     " larger",
+                     f"{back} -> {pos_me.square}")
+
+    # f2131: a watch is armed, so an attack by that enemy provokes.
+    world, me, _ = _audit.board("f2131", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    if foes:
+        foe = foes[0]
+        cast = _audit_cast(world, me, "f2131")
+        cast.trigger = _Resolved(
+            me, "p1628", Hit(attacker=foe, target=me, power="mba",
+                             critical=False))
+        REGISTRY["f2131"].body(cast)
+        n = len(world.bus.log)
+        world.bus.emit(Hit(attacker=foe, target=me, power="mba",
+                           critical=False))
+        # **Counted by `why`, not by volume.** The first version asserted
+        # the log grew by more than one event, and a board answering that
+        # `Hit` emits 11 either way -- so the plant that put this row back
+        # on `ev.targets` passed. `c.provoke(why=c.ref)` stamps the
+        # opening, which is the one thing only this row can have done.
+        mine = [e for e in world.bus.log[n:]
+                if type(e).__name__ == "OpportunityWindow"
+                and getattr(e, "why", "") == "f2131"]
+        out.that(bool(mine),
+                 "f2131 arms a watch, so that enemy attacking you afterwards"
+                 " opens an opportunity for the party -- stamped with this"
+                 " row's own ref, where the old loop over an empty"
+                 " `targets` armed nothing at all",
+                 f"{len(mine)} opening(s) stamped f2131")
+
+
+def _audit_position():  # noqa: ANN202
+    from combat_engine.engine.components import Position
+
+    return Position
+
+
 def two_feats_narrow_a_racial_blast_to_enemies(out: Result) -> None:
     """`f1500` prints *"your `p1448` racial power targets only enemies"*
     and `f2176` *"targets enemies in the area, instead of all
@@ -144904,6 +145119,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "racial_trigger_rider": (
+        a_feat_on_a_personal_racial_reads_the_trigger_not_the_targets,
+        "f1523, f2102 and f2131 read the triggering Hit for the enemy their"
+        " cards name, not the Personal racial's empty targets (#1412)",
     ),
     "blast_narrowed": (
         two_feats_narrow_a_racial_blast_to_enemies,
