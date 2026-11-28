@@ -243,6 +243,39 @@ def main() -> int:
         print(f"recorded {len(live)} zero-dice `c.damage` site(s)")
         return 0
 
+    if "--record-dead-triggers" in sys.argv:
+        live = _hit_triggers_on_attackless()
+        known = (json.loads(DEAD_HIT_TRIGGERS.read_text())
+                 if DEAD_HIT_TRIGGERS.exists() else None)
+        if known is not None:
+            fresh = sorted(k for k in live if live[k] > known.get(k, 0))
+            if fresh:
+                for ref in fresh:
+                    print(f"  REFUSED {ref}: {known.get(ref, 0)} ->"
+                          f" {live[ref]} dead trigger ref(s). Point the"
+                          f" trigger at a ref that can emit the event")
+                return 1
+            # **A big drop is refused too, and the plant is why.** Removing
+            # the closure read takes this walk from 27 rows to 14, and a
+            # record that only refuses growth absorbed that silently -- a
+            # matcher going blind reports fewer and reads as progress,
+            # which `scripts/CLAUDE.md` names as the failure a shrinking
+            # count cannot distinguish. Two thirds at once is not a day's
+            # content work.
+            lost = sorted(set(known) - set(live))
+            if len(lost) > max(2, len(known) // 3):
+                print(f"  REFUSED: {len(lost)} of {len(known)} row(s)"
+                      f" vanished at once, which is more like a blind"
+                      f" matcher than a fix. Check the walk still reads"
+                      f" the predicate's CLOSURE -- 13 of the 27 are only"
+                      f" visible there -- then record a smaller step")
+                return 1
+        DEAD_HIT_TRIGGERS.parent.mkdir(parents=True, exist_ok=True)
+        DEAD_HIT_TRIGGERS.write_text(
+            json.dumps(live, indent=2, sort_keys=True) + "\n")
+        print(f"recorded {len(live)} row(s) with a dead Hit/Miss trigger")
+        return 0
+
     _ONLY = tuple(Path(a).resolve() for a in sys.argv[1:] if not a.startswith("-"))
     targets = [str(p) for p in _ONLY] or ["."]
     done = subprocess.run(["uv", "run", "ruff", "check", *targets], cwd=ROOT)
@@ -414,6 +447,29 @@ def main() -> int:
             print(f"  {len(gone)} zero-dice damage site(s) are gone, which"
                   f" is the good direction -- record it with"
                   f" `lint.py --record-flat-damage`: "
+                  + ", ".join(gone[:6]) + (" ..." if len(gone) > 6 else ""))
+
+    # **A `Hit` trigger naming a power with no attack line can never
+    # fire**, and the row audits green on its other clauses -- `#1409`.
+    # A baseline that may shrink and must not grow: 27 rows stand today
+    # and each is a per-card question, so the gate is about the 28th.
+    if DEAD_HIT_TRIGGERS.exists():
+        known = json.loads(DEAD_HIT_TRIGGERS.read_text())
+        live = _hit_triggers_on_attackless()
+        fresh = {k: n for k, n in live.items() if n > known.get(k, 0)}
+        for ref, now in sorted(fresh.items()):
+            print(f"{ref}: {now} trigger ref(s) that cannot emit a Hit or a"
+                  f" Miss, recorded {known.get(ref, 0)}. A power with"
+                  f" `attack=None` never calls `resolve.attack`, so no"
+                  f" `Hit` ever carries its ref and the trigger is dead in"
+                  f" play. Point it at the ref the card names, or at the"
+                  f" event the card really prints. #1409")
+            faults += 1
+        gone = sorted(k for k in known if live.get(k, 0) < known[k])
+        if gone:
+            print(f"  {len(gone)} dead `Hit` trigger(s) are gone, which is"
+                  f" the good direction -- record it with"
+                  f" `lint.py --record-dead-triggers`: "
                   + ", ".join(gone[:6]) + (" ..." if len(gone) > 6 else ""))
 
     for where, name, scope, first in _duplicate_defs():
@@ -3627,6 +3683,81 @@ def _dead_ref_handoffs() -> list[tuple[str, str, str, str]]:
                                         f"line {node.lineno}",
                                         "a declared trigger's predicate,"
                                         " so it never fires"))
+    return out
+
+
+#: Rows whose `Hit`/`Miss` trigger names a ref that cannot emit one. A
+#: baseline that may shrink and must not grow, the shape `flat_damage.json`
+#: and `suppressions.json` above use. `#1409`.
+DEAD_HIT_TRIGGERS = ROOT / "scripts" / "fixtures" / "dead_triggers.json"
+
+
+def _hit_triggers_on_attackless() -> dict[str, int]:
+    """Rows waiting on the `Hit` of a power that has no attack line.
+
+    `#1409`. A row declaring `Trigger(Hit, _hit_with("<ref>"))` waits for a
+    `Hit` carrying that ref, and a power with `attack=None` never calls
+    `resolve.attack`, so no `Hit` ever carries it. The trigger is dead in
+    play, not only on a board -- and nothing could see it, because the row
+    fires on its other clauses and audits green.
+
+    The sibling of `_dead_triggers` above, which asks whether the
+    predicate reads a field the **event** lacks. This asks whether the
+    **ref** can produce the event at all.
+
+    **The ref is usually in the predicate's closure, not its source**,
+    which is why `#1409` counted 7 and the tree holds 19:
+    `_hit_with("p1450")` builds a closure over the string, so
+    `inspect.getsource` of the returned function shows `ev.power in refs`
+    and no ref at all. Both are read here.
+
+    Two exclusions, each measured rather than assumed:
+
+    * **a row naming ITSELF** is not this fault -- `f761`, `m82a5` and ten
+      others close over `c.ref` to ask *"was it me"*, and an attackless
+      trait asking that is correct. Twelve of the 31 first found were
+      that;
+    * **a bare `m<id>`** is a stat block rather than a power, so
+      `m1012a3` comparing against `m1012` is asking about a creature.
+      Five more.
+    """
+    import dataclasses  # noqa: F401
+    import inspect
+    import sys as _sys
+
+    _sys.argv = _sys.argv[:1]
+    import combat_engine.content  # noqa: F401
+    from combat_engine.engine.dsl import REGISTRY
+
+    power_ref = re.compile(
+        r"^(?:x_)?(?:p\d+[a-z]*\d*|m\d+(?:c\d+)?a\d+|i\d+[px]\d+"
+        r"|f\d+b?|cf:[\w-]+)$"
+    )
+    out: dict[str, int] = {}
+    for ref, declared in sorted(REGISTRY.items()):
+        for trig in (getattr(declared, "triggers", None) or ()):
+            if getattr(trig.event, "__name__", "") not in ("Hit", "Miss"):
+                continue
+            when = getattr(trig, "when", None)
+            if when is None:
+                continue
+            try:
+                src = inspect.getsource(when)
+            except (OSError, TypeError):
+                src = ""
+            names = set(re.findall(r"[\"\']((?:x_)?[\w:-]+)[\"\']", src))
+            for cell in (getattr(when, "__closure__", None) or ()):
+                held = cell.cell_contents
+                if isinstance(held, str):
+                    names.add(held)
+                elif isinstance(held, (tuple, list, set, frozenset)):
+                    names |= {x for x in held if isinstance(x, str)}
+            for name in sorted(names):
+                if not power_ref.fullmatch(name) or name == ref:
+                    continue
+                other = REGISTRY.get(name)
+                if other is None or getattr(other, "attack", None) is None:
+                    out[ref] = out.get(ref, 0) + 1
     return out
 
 
