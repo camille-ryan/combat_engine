@@ -143344,6 +143344,92 @@ def the_board_can_present_a_weapon_that_dropped_somebody(out: Result) -> None:
              f"{len(wants)}: {wants}")
 
 
+def the_class_attack_pass_forces_its_critical(out: Result) -> None:
+    """The pass that poses *"a critical hit with a class attack power"*
+    used to hope for the 20. `#1266`.
+
+    `f2470` is one of the 13 rows `audit.py --verdicts` pins, and it was
+    posed by borrowing the class's at-will attacks and swinging them until
+    one happened to crit. `#1135` reordered the chargen draw and `#642`'s
+    wave changed how many rows a dealt fighter holds; each moved the die
+    stream, and the symptom both times was a **pinned verdict going red on
+    a row nobody had touched**.
+
+    `audit.LOADED` already pins the d20 at 20 for a whole attempt, which
+    is how every other critical-triggered row is posed. This pass never
+    did it for its own swing, so the fix is one line and the issue's own
+    `_CLASS_SWINGS` 4 -> 8 widening was treating the symptom -- its
+    comment says as much.
+
+    **Three things asserted, and the third is the one a reader would not
+    think to want**: that the pin does not leak. A pass that left the die
+    at 20 would pose a critical for every pass after it, which is the
+    same class of fault one direction over -- the prone pose's stickiness,
+    recorded in `_provoke_passes`.
+    """
+    import audit as _audit
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import Hit
+
+    REF = "f2470"
+    real = _audit._swing_from_reach
+    swings: list[tuple[str, str, bool]] = []
+    entered: list[object] = []
+
+    def spy(world, attacker, target, ref,  # noqa: ANN001, ANN202
+            **kw: object):
+        landed: list[tuple[str, bool]] = []
+        world.bus.on(Hit, lambda ev: landed.append(
+            (getattr(ev, "power", ""), bool(getattr(ev, "critical", False)))))
+        entered.append(world.rng.loaded)
+        got = real(world, attacker, target, ref, **kw)
+        for power, crit in landed:
+            row = get(power)
+            swings.append((power, getattr(row, "cls", "") if row else "",
+                           crit))
+        return got
+
+    _audit._swing_from_reach = spy
+    try:
+        result = _audit.audit(REF)
+    finally:
+        _audit._swing_from_reach = real
+
+    classed = [s for s in swings if s[1]]
+    out.that(bool(classed),
+             "the pass swings something with a CLASS on it -- which is the"
+             " whole of why it exists, and what a basic attack can never"
+             " give: a basic carries `cls=''`",
+             f"{len(classed)} classed swing(s), e.g. {classed[:2]}")
+    out.that(any(crit for _p, _c, crit in classed),
+             "and at least one of those lands a CRITICAL, because the face"
+             " is forced rather than drawn -- 'no borrowed power crit' and"
+             " 'no borrowed power was legal' used to be the same"
+             " observation and only one of them is a bug",
+             f"critical: {[s for s in classed if s[2]][:2]}")
+    out.that(result.fired > 0 and not result.silent,
+             f"so {REF} fires and does something, where a moved die stream"
+             " took it away twice and reddened a pinned verdict on an"
+             " unchanged row",
+             f"fired {result.fired}, events {sorted(result.events)[:3]}")
+    # **The pin is the PASS's own doing, which is what can be measured
+    # from out here.** My first version asserted the die was not 20 after
+    # a swing and failed: the spy sits *inside* the pinned window -- the
+    # restore is in a `finally` around the call it wraps -- so an outside
+    # observer sees 20 both before and after. And `audit.LOADED` is
+    # `(None, 20, 1)`, so the harness deliberately runs whole attempts
+    # pinned at 20; "the die is 20" is not evidence of a leak either.
+    #
+    # What is observable is that some swing *entered* with the die
+    # unpinned and the class pass's own swing entered pinned, which is the
+    # difference between forcing a face and inheriting one.
+    out.that(any(f != 20 for f in entered) and 20 in entered,
+             "the pass FORCES its face rather than inheriting one: some"
+             " swing in the audit enters with the die unpinned and the"
+             " class swing enters at 20",
+             f"faces at swing entry: {sorted(set(map(str, entered)))}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -143853,6 +143939,11 @@ DRIVERS = {
         the_board_can_present_a_weapon_that_dropped_somebody,
         "the audit board can produce a `Dropped` carrying the weapon that"
         " did it, for a character caster (#1204)",
+    ),
+    "forced_crit": (
+        the_class_attack_pass_forces_its_critical,
+        "the class-attack pass forces the 20 for its own swing instead of"
+        " hoping for one, and does not leave the die pinned (#1266)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,

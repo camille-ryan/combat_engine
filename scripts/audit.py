@@ -7413,7 +7413,28 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
             spender = world.get(attacker, Budget)
             if spender is not None:
                 spender.refresh()
-            _swing_from_reach(world, attacker, target, swung)
+            # **The face is forced, where it used to be hoped for.**
+            # `#1266`: `f2470`'s printed trigger is a **critical** with a
+            # class attack power, and this pass borrowed powers and swung
+            # them, posing the critical only when the die stream happened
+            # to land a 20. `_CLASS_SWINGS` was raised from 4 to 8 to make
+            # that likelier, and the issue says plainly that the
+            # fragility was untouched: the next thing to move the stream
+            # takes the row away again and the symptom is a *pinned*
+            # verdict going red on a row nobody touched.
+            #
+            # `LOADED` already pins the d20 at 20 for a whole attempt,
+            # which is how every other critical-triggered row is posed.
+            # This pass simply never did it for its own swing. Restored
+            # afterwards, so the passes below read the stream they would
+            # have read -- the pin is for this blow and not for the
+            # board.
+            _was = world.rng.loaded
+            world.rng.loaded = 20
+            try:
+                _swing_from_reach(world, attacker, target, swung)
+            finally:
+                world.rng.loaded = _was
             if probe():
                 return True
 
