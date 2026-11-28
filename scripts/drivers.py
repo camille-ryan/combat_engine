@@ -143454,7 +143454,7 @@ def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
     other ten want poses of their own.
     """
     import audit as _audit
-    from combat_engine.engine.dsl import get
+    from combat_engine.engine.dsl import REGISTRY, get
     from combat_engine.engine.query import distance_between
     from combat_engine.engine.types import Relation
 
@@ -143494,6 +143494,46 @@ def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
              " aimed at the caster -- asked of the row rather than of the"
              " relation, because a relation nobody reads is no pose at all",
              f"{REF}: when(...) {when(world, me, _Hurt())}")
+
+    # -- the other half: the master being HURT ---------------------------
+    # `m4885a3` reads *"the master takes damage"*, and every blow this
+    # harness strikes lands on the caster -- so `ev.target == owner` was
+    # false on every event it had ever produced. A point to the master
+    # and straight back, gated on the row.
+    hurt = "m4885a3"
+    # A damage-triggered row that reads no master, found rather than
+    # named: the gate must not take every row that answers a blow. My
+    # first version of this arm wrote `not ... is None`, which is a
+    # tautology and asserted nothing -- ruff caught it.
+    other = next(
+        (r for r in sorted(REGISTRY)
+         if getattr(getattr(get(r), "on", None), "when", None) is not None
+         and getattr(getattr(getattr(get(r), "on", None), "event", None),
+                     "__name__", "") == "DamageRolled"
+         and not _audit._wants_a_hurt_master(r)),
+        "",
+    )
+    # **A row the SHALLOW read misses**, which is what makes the helper
+    # walk load-bearing. `m4885a3` is not one: its own predicate reads
+    # `owner`, so removing the walk left this rule green the first time
+    # and the plant said nothing. Measured: 9 of the 14 are found by the
+    # predicate alone, and `m1742a5` is one of the five that are not.
+    deep = "m1742a5"
+    out.that(_audit._wants_a_hurt_master(hurt)
+             and _audit._wants_a_hurt_master(deep)
+             and bool(other),
+             "the gate finds a row whose trigger is somebody ELSE being"
+             f" hurt, including {deep}, whose predicate hands off to a"
+             " helper and keeps the word only there -- and it leaves an"
+             f" ordinary damage-triggered row ({other}) alone",
+             f"{hurt}: {_audit._wants_a_hurt_master(hurt)};"
+             f" {deep}: {_audit._wants_a_hurt_master(deep)};"
+             f" {other}: {_audit._wants_a_hurt_master(other)}")
+    got = _audit.audit(hurt)
+    out.that(got.fired > 0 and not got.silent,
+             f"and {hurt} fires, where it was in `never_refs`: the board"
+             " now lands a point on the caster's master",
+             f"fired {got.fired}, events {sorted(got.events)[:3]}")
 
     # -- and the rows it moved, through the real verdict ------------------
     moved = {}

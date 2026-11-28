@@ -5998,6 +5998,63 @@ def _pose_rest(world, caster: int, declared) -> None:  # noqa: ANN001
     world.resting = "short"
 
 
+def _reaches_a_master(when: object) -> bool:
+    """Does this trigger predicate ask about a master, owner or puppet?
+
+    **Follows the helpers it calls, one level**, and the measurement is
+    `9` against `14`: these predicates are two lines handing off to a
+    module helper -- `_master_is_struck` calls `_master_of`,
+    `_damaged_me_beside_puppet` calls `_puppet_of` -- and five of the
+    fourteen keep the word only in the helper. `i567p1`, `m1742a5`,
+    `m82a5`, `p13540` and `p16117` are those five.
+
+    **Not "0 of the 14", which is what this said first.** `m4885a3`'s own
+    predicate reads `owner` in its second line, so the shallow read finds
+    it -- which is why removing the helper walk left the rule green and
+    the plant said nothing. Corrected after the plant, not before.
+    """
+    if when is None:
+        return False
+    try:
+        src = inspect.getsource(when)  # ty: ignore[invalid-argument-type]
+    except (OSError, TypeError):
+        return False
+    import sys as _sys
+
+    whole = src
+    mod = _sys.modules.get(getattr(when, "__module__", "") or "")
+    for name in re.findall(r"\b(_[a-z_]+)\(", src):
+        helper = getattr(mod, name, None)
+        if helper is None:
+            continue
+        try:
+            whole += inspect.getsource(helper)
+        except (OSError, TypeError):
+            continue
+    return bool(re.search(r"MASTER_OF|\bmaster\b|\bowner\b|\bpuppet\b", whole))
+
+
+def _wants_a_hurt_master(ref: str) -> bool:
+    """Is this row's printed trigger *somebody else* being hurt? `#1356`.
+
+    The board's blows all land on the caster, so a row reading *"the
+    master takes damage"* saw `ev.target == owner` false on every event
+    the harness has ever produced -- `m4885a3` is the measured case and
+    is one of `#1356`'s three.
+
+    Gated on the event class as well, so this is 14 rows and not every
+    row that mentions a master: a trait reading one standing has nothing
+    to do with a blow landing on it.
+    """
+    declared = get(ref)
+    trigger = getattr(declared, "on", None) if declared is not None else None
+    event = getattr(trigger, "event", None)
+    if getattr(event, "__name__", "") not in (
+            "DamageRolled", "DamageApplied", "Hit"):
+        return False
+    return _reaches_a_master(getattr(trigger, "when", None))
+
+
 def _wants_a_weapon_drop(ref: str) -> bool:
     """Does this row ask **which weapon** dropped a creature? `#1204`.
 
@@ -7533,6 +7590,34 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
             caster_health.hp = hurt
         if probe():
             return True
+
+    # **And a point to the caster's MASTER**, for the rows whose printed
+    # trigger is that somebody else is hurt. `#1356`'s `m4885a3` is the
+    # case -- *"the master takes damage"* -- and every blow this harness
+    # strikes lands on the caster, so `ev.target == owner` was false on
+    # every event it has ever produced.
+    #
+    # One point and straight back, exactly as the loop above does and for
+    # the same reason: the trigger is *that* damage happened and not how
+    # much, and a real blow would drop a creature the passes below are
+    # about. Measured: damaging the master makes `m4885a3`'s own
+    # predicate answer True.
+    #
+    # Gated on the row, so the board is not perturbed for the corpus --
+    # 14 damage-triggered rows read a master or an owner.
+    if _wants_a_hurt_master(ref):
+        from combat_engine.engine.types import Relation as _Rel
+
+        for owner in sorted(world.relations.sources(_Rel.MASTER_OF,
+                                                    caster)):
+            held = world.get(owner, Health)
+            if held is None or held.hp <= 0:
+                continue
+            was_hp = held.hp
+            world.damage(foes[0], owner, 1, DamageType.FIRE)
+            held.hp = was_hp
+            if probe():
+                return True
 
     # **A typed attack, not typed damage.** The loop above deals a point of
     # each type and emits `DamageApplied`; thirty-eight never-usable rows are
