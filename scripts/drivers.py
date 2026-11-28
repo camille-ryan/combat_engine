@@ -144085,6 +144085,81 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_factory_built_rows_own_words_are_readable(out: Result) -> None:
+    """Every knob that decides what to pose reads a row's **source**, and
+    `inspect.getsource` on a closure returns the **factory**. `#1411`.
+
+    So a row built by `_feature(ref, what)` shows the parameter name and
+    never the word, and `_wanted_by_word`, `_wanted_by_field`,
+    `_wants_an_element` and `_wants_terrain` all searched text that could
+    not contain their needle.
+
+    `audit._closed_over` appends the strings the row closes over as
+    quoted literals, which widens exactly the **word**-matching knobs: a
+    knob matching an attribute (`w.ranged`, `c.terrain(`) cannot match a
+    bare string, so none of those moves.
+
+    Measured: 474 factory-built rows, 453 closing over a string, 41 of
+    them on `silent_refs`, and **1** leaves it. `#1411` reports 767 and
+    it is 474 -- a fact about how content is written rather than about
+    this file.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.dsl import REGISTRY
+
+    built = [r for r, p in REGISTRY.items()
+             if getattr(getattr(p, "body", None), "__closure__", None)]
+    out.that(len(built) >= 300,
+             "a large family of rows is factory-built, so this is a"
+             " standing blind spot rather than a one-row fix",
+             f"{len(built)} rows")
+
+    worded = [r for r in built
+              if _audit._closed_over(REGISTRY[r].body).strip()]
+    out.that(len(worded) >= 300,
+             "and most of them close over at least one STRING, which is"
+             " the thing a word-matching knob needs and could not see",
+             f"{len(worded)} of {len(built)}")
+
+    # The row the change moves, and WHY -- a word in the closure reaching
+    # the weapon knob.
+    REF = "f2387"
+    out.that(REF in built,
+             f"{REF} is factory-built, so its own source shows a"
+             f" parameter rather than the weapon words it names",
+             f"closure: {bool(getattr(REGISTRY[REF].body, '__closure__', None))}")
+    text = _audit._closed_over(REGISTRY[REF].body)
+    out.that('"bow"' in text and '"crossbow"' in text,
+             "and the words it closes over are the printed weapon groups"
+             " its gate asks about",
+             f"{text.split(chr(10))[1:4]}")
+    out.that(bool(_audit._wanted_by_word(REF)),
+             "so the weapon knob now arms one -- it answered nothing"
+             " before, and the row sat on `silent_refs` for it",
+             f"{_audit._wanted_by_word(REF)}")
+
+    # **The direction that matters: no attribute-matching knob widens.**
+    # A bare string cannot match `w.<column>` or `c.terrain(`, and the
+    # whole safety argument for appending text rests on that.
+    out.that(not _audit._wanted_by_field(REF),
+             "while the column knob still answers nothing for it -- a"
+             " bare string cannot match `w.<column>`, which is the whole"
+             " safety argument for appending text to a source read",
+             f"{_audit._wanted_by_field(REF)}")
+    out.that(not _audit._wants_terrain(REF),
+             "and neither does the terrain knob, which matches"
+             " `c.terrain(`",
+             f"{_audit._wants_terrain(REF)}")
+
+    # And the synthetic block is labelled, so a dump can be read.
+    out.that("audit._closed_over" in text,
+             "the appended block names where it came from, so a"
+             " `--verbose` dump or a diagnostic can tell the synthetic"
+             " text from the row's own",
+             f"{text.strip().splitlines()[0]}")
+
+
 def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
     """The two rows `#1556` could not explain, proved where the board
     cannot pose them.
@@ -146784,6 +146859,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "closed_over_words": (
+        a_factory_built_rows_own_words_are_readable,
+        "a factory-built row's closed-over words reach the word-matching"
+        " board knobs, and only those (#1411)",
     ),
     "wand_threshold_and_flanked": (
         a_wand_threshold_and_a_flanked_brutes_answer,

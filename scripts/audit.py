@@ -3392,13 +3392,66 @@ def _source_of(body: object, ref: str = "") -> str:
     if body is None:
         return ""
     try:
-        return _inspect.getsource(body)  # ty: ignore[invalid-argument-type]
+        got = _inspect.getsource(body)  # ty: ignore[invalid-argument-type]
     except (OSError, TypeError):
         return ""
     except (_tokenize.TokenError, SyntaxError, IndentationError) as why:
         if ref:
             UNREADABLE[ref] = f"{type(why).__name__}: {why}"
         return ""
+    return got + _closed_over(body)
+
+
+def _closed_over(body: object) -> str:
+    """The strings a **factory-built** row closes over, as quoted literals.
+
+    **A standing blind spot in every knob that reads a row's source.**
+    `inspect.getsource` on a closure returns the *factory*, so a row built
+    by `_feature(ref, what)` shows the parameter name and never the word
+    -- and `_wanted_by_word`, `_wanted_by_field`, `_wants_an_element` and
+    `_wants_terrain` all decide what to pose by searching that text.
+
+    Measured over the registry: **474** rows are factory-built, **453**
+    of them close over at least one string, and **41** of the 474 are on
+    `silent_refs`. `#1411` reports 767; it is 474 now, and the figure
+    moved because the number of factory-built rows is a fact about how
+    content is written rather than about this file.
+
+    Appended as `"<word>"` literals rather than merged into the source,
+    so the two kinds of knob are unaffected differently and on purpose:
+
+    * a knob matching an **attribute** -- `w.ranged`, `c.terrain(` --
+      cannot match a bare string, so none of them widens;
+    * a knob matching a printed **word** sees the word the row really
+      names, which is the whole point.
+
+    So the widening is exactly the word-matching knobs, which is where
+    the blind spot was.
+
+    Tuples and sets are flattened one level, because a run of rows
+    sharing a marker is the `_feature(ref, what)` shape `content/CLAUDE.md`
+    names as the one allowed factory, and `what` is usually a tuple.
+    """
+    cells = getattr(body, "__closure__", None)
+    if not cells:
+        return ""
+    words: list[str] = []
+    for cell in cells:
+        try:
+            value = cell.cell_contents
+        except ValueError:          # an unbound cell, mid-definition
+            continue
+        if isinstance(value, str):
+            words.append(value)
+        elif isinstance(value, tuple | list | set | frozenset):
+            words += [x for x in value if isinstance(x, str)]
+    if not words:
+        return ""
+    # One per line, quoted, under a comment that says what it is -- so a
+    # reader of a `--verbose` dump or a diagnostic can tell the synthetic
+    # text from the row's own.
+    return ("\n# closed-over values, appended by audit._closed_over\n"
+            + "".join(f'"{w}"\n' for w in sorted(set(words))))
 
 
 #: A ref as it appears inside a row's declared trigger **text**.
