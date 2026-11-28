@@ -1482,7 +1482,19 @@ def _unresolved_citations() -> int:
 #: *coincides* with some row's printed name and means something else. A
 #: genuine leak belongs in the baseline below, which is work owed, not in an
 #: allowance, which is a judgement made.
-UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {}
+UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {
+    # **A coincidence, read.** `#1604`'s candidate collapse made this
+    # phrase resolve for the first time -- `m4903a6` against its own
+    # `x_` alias, one card under two ids. The phrase is three ordinary
+    # words and the spec's sentence is about an altar: *"A snake sigil is
+    # chiseled lightly into the front of the altar."* Nothing is owed and
+    # swapping it would put a monster ability's ref inside a sentence
+    # about masonry.
+    ("trap", "t:529", "m4903a6"):
+        "the phrase sits inside 'into the front of the altar', which is"
+        " about the trap's own masonry and not the ability that shares"
+        " those three words -- #1604",
+}
 
 #: **60 spec rows when this walk was written; 10 now.** A per-row baseline
 #: that may shrink and must not grow -- `cards.KNOWN`'s contract and
@@ -1542,7 +1554,39 @@ UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {}
 #: So these 10 are **waived with a reason**, not work. The number can still
 #: only shrink and a new one is still red, which is the half worth having.
 #: #628.
+#: **Five more, from `#1604`'s candidate collapse, and they are NOT all
+#: the same kind.** The collapse made a phrase resolve when its only
+#: other candidates were an `x_` alias or a reprint with no row, which
+#: surfaced six findings where the uniqueness test had declined them. One
+#: is a coincidence and sits in `UNSWAPPED_KNOWN` above. The other five
+#: are real printed names, read one at a time:
+#:
+#: | entry | the sentence |
+#: |---|---|
+#: | `cf:warlock-binder-f12s0` | *"You can use `p13649` to summon a <creature>"* |
+#: | `cf:warlock-hexblade-f7s0` | the same sentence, the same creature |
+#: | `trap.t:125` | *"...being pushed into the `t:125` trap by the <sibling trap> attack"* |
+#: | `trap.t:127` | *"Once the <sibling trap> is activated, lightning strikes..."* |
+#: | `trap.t:482` | *"If the <sibling hazard> is closed, the hazard is deactivated"* |
+#:
+#: **The two class-feature entries are real debt and the three traps
+#: follow `t:30`'s reasoning.** Both class features print a creature's
+#: name into `class_feature.spec`, and a class feature *is* a thing
+#: authored from its spec -- so an author would read it, which is tier 2
+#: and wants the extraction fixed. `#1635`. The three traps are the same
+#: shape as the two trap entries already below: a sibling trap's printed
+#: name in a `trap.spec`, where the surrounding text is prose about the
+#: room rather than a clause anybody writes a row from.
+#:
+#: Baselined rather than fixed because the fix is in `etl/sanitise`, which
+#: needs a rebuild -- so it belongs to the ETL batch and not to the commit
+#: that made the gate able to see them.
 UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
+    ("class_feature", "cf:warlock-binder-f12s0", "x10_82"),
+    ("class_feature", "cf:warlock-hexblade-f7s0", "x10_82"),
+    ("trap", "t:125", "t:124"),
+    ("trap", "t:127", "t:124"),
+    ("trap", "t:482", "t:483"),
     ("feat", "f1355", "cf:cleric-warpriest-f0"),
     ("feat", "f1432b", "cf:cleric-warpriest-f0"),
     ("feat", "f1557", "cf:cleric-warpriest-f0"),
@@ -1629,6 +1673,71 @@ def _entitled_names() -> int:
     return 0
 
 
+def _one_real_owner(index: dict[str, list[str]]) -> dict[str, str]:
+    """Every phrase that names exactly one *implementable* ref, by owner.
+
+    `len(refs) == 1` was the whole test, and it declined a phrase whose
+    extra candidates are **not candidates**. `#1604` found three shapes
+    of spurious ambiguity:
+
+    * an **`x_<ref>` alias** -- the same card under a cross-reference id,
+      the same number, the name differing only in case, and no row of its
+      own. `trap.t:529` is the pure case: `m4903a6` against
+      `x_m4903a6`, two refs for one card.
+    * a **reprint with no row** -- a monster's copy of a character card,
+      or a `feat` and a `power` entry for one printed thing. Four of the
+      five findings are this.
+
+    So the test becomes *"how many of the candidates could an author
+    actually mean"*: drop an `x_` alias of a candidate already present,
+    then keep the ones a `_SPEC_TABLES` row exists for. One survivor is
+    as unambiguous as one candidate.
+
+    **Why preferring the rowed candidate is safe HERE and would not be in
+    a scrub.** This gate only *reports* that a spec prints a name it never
+    cites. If the preference picks the wrong referent of two, the finding
+    is still true and only the attributed ref is off. A scrub rewriting
+    the text has no such slack, which is what `#1604`'s own warning is
+    about -- so this reasoning does not transfer to `sanitise`.
+
+    Measured: five new findings at the live threshold, and **5 of 5 are
+    real printed card names** rather than generic combat phrases.
+
+    **It does NOT close `#1604`'s own three rows**, and that is worth
+    saying where the code is. Those print a two-word name, and the
+    `> 2` threshold at the call site excludes it independently -- at
+    `>= 2` the walk reports **797** findings, which is the coincidence
+    floor the docstring above predicts and a change of a different size.
+    """
+    rowed: set[str] = set()
+    for table in _SPEC_TABLES:
+        try:
+            rowed |= {r[0] for r in game().execute(f"SELECT ref FROM {table}")}
+        except sqlite3.OperationalError:
+            continue
+    out: dict[str, str] = {}
+    by_rowed = by_alias = 0
+    for phrase, refs in index.items():
+        pool = [r for r in refs
+                if not (r.startswith("x_") and r[2:] in refs)]
+        real = [r for r in pool if r in rowed]
+        if len(real) == 1:
+            out[phrase] = real[0]
+            by_rowed += len(refs) > 1
+        elif len(pool) == 1:
+            out[phrase] = pool[0]
+            by_alias += len(refs) > 1
+    # **Both halves are counted, because neither has a plant.** Reverting
+    # the whole collapse reports five baseline entries healed and exits 1.
+    # Reverting the `x_` half ALONE changed nothing: the phrases it
+    # resolves on its own yield no finding today, so a verdict cannot see
+    # it going dead. The honest gate for that branch is therefore
+    # arithmetic -- `browser.py`'s `(of N asked)` lesson, that a count of
+    # passes says nothing about how many questions were asked. #1604.
+    _one_real_owner.counts = (by_rowed, by_alias)  # type: ignore[attr-defined]
+    return out
+
+
 def _unswapped_names(index: dict[str, list[str]]) -> int:
     """A spec printing a name it never cites. The waiver-free question.
 
@@ -1659,8 +1768,8 @@ def _unswapped_names(index: dict[str, list[str]]) -> int:
     """
     db = game()
     unique = {
-        phrase: refs[0] for phrase, refs in index.items()
-        if len(refs) == 1 and len(phrase.split()) > 2
+        phrase: owner for phrase, owner in _one_real_owner(index).items()
+        if len(phrase.split()) > 2
     }
     found: list[tuple[str, str, str]] = []
     for table in _SPEC_TABLES:
@@ -1711,9 +1820,13 @@ def _unswapped_names(index: dict[str, list[str]]) -> int:
         for key in healed[:20]:
             print(f"  {key[0]}.{key[1]} no longer prints {key[2]}'s name")
         return 1
+    by_rowed, by_alias = getattr(_one_real_owner, "counts", (0, 0))
     print(f"no NEW spec prints a uniquely-resolving name it does not cite "
           f"({len(UNSWAPPED_BASELINE)} known and waived with a reason --"
           f" see UNSWAPPED_BASELINE, #628)")
+    print(f"  the candidate collapse resolves {by_rowed} ambiguous phrase(s)"
+          f" by preferring the one with a row and {by_alias} by dropping an"
+          f" `x_` alias of a candidate already present")
     return 0
 
 
