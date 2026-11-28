@@ -500,43 +500,24 @@ KNOWN_SILENT = {
     # banking and the payer it lays.
     "i1980p2": "spends a banked point, and the board's fallback class has "
                "no pool to have banked one -- see `drivers.points_banked`",
-    # **The board never poses a trap for a row that already fires, so no
-    # row about disarming one can do anything here.** `#1402`.
+    # **No entry for `i1371p1` any more, and the board is why rather than
+    # the row.** It carried one for the whole of `#1402`: the trap pose had
+    # exactly one call site, at the top of `_provoke`, and `_provoke` is
+    # not entered for a row that fires through the ordinary path --
+    # instrumented at `_pose_a_trap called: 0` over a whole audit of that
+    # ref. The pose is in `_pose` now, where the other poses are, and the
+    # row emits `SkillCheck` and disables the trap.
     #
-    # `_pose_a_trap` has exactly one call site, at the top of `_provoke`,
-    # and `_provoke` is not entered for a row that fires through the
-    # ordinary path. Instrumented on this ref:
+    # Kept as a note rather than deleted outright, because the second half
+    # of that fix is the part a reader will not guess: moving the pose
+    # alone changed **nothing**. `printed_trap` draws on `attack` and
+    # `damage` and says nothing about a countermeasure, so the posed trap
+    # arrived with no skill and no DC -- 501 of 631 printed traps have
+    # none -- and every row asking how to disarm one still returned on its
+    # first guard. `_pose_a_countermeasure` is the other half.
     #
-    #     _pose_a_trap called: 0
-    #     Result(fired=48, events={'ItemPowerUsed'}, held_it=True)
-    #
-    # So the body walks `world.each(Trap)`, finds nothing, and returns.
-    # `SkillCheck` **is** in `DID_SOMETHING`, so the verdict would be
-    # green the moment a trap were on the board -- posed by hand with
-    # `terrain.arm` and `found = True`, the same body emits
-    # `CheckDeclared` and `SkillCheck` and disables the trap.
-    #
-    # **This is a statement about the board, which is the only thing that
-    # licenses an entry here**, and `drivers.disable_a_trap` is the
-    # evidence: it poses the trap itself and holds all three printed
-    # bands -- made, missed, missed by 5 -- with two negative controls.
-    # Written against the drivers rule rather than against this excuse,
-    # so the row is covered while the board is not.
-    #
-    # Two wrong diagnoses were paid for before this one and are recorded
-    # on `#1402` so they are not re-tried: that the posed trap prints no
-    # countermeasure (true, and irrelevant -- the pose is never reached),
-    # and that its DC is unbeatable (also true at some levels, also
-    # irrelevant). A fix for the second was built, measured over all 84
-    # rows `_wants_a_trap` reaches, moved **no** verdict, and was
-    # reverted rather than landed.
-    #
-    # The wider half, and the reason this should not sit here long: the
-    # same gap means `actions.py`'s own `disable` branch -- the engine's
-    # standard action for taking a trap out of action -- is uncovered too.
-    "i1371p1": "disarms a trap with a Thievery check; the board poses a"
-               " trap only inside `_provoke`, which a firing row never"
-               " reaches. `drivers.disable_a_trap` proves the row. #1402",
+    # `drivers.disable_a_trap` still proves the row where no board can
+    # move it, which is why this was safe to excuse for as long as it was.
     # **The board provokes its all-missed `PowerResolved` with a BASIC
     # ATTACK, and a basic attack has no use to hand back.** `#1143`.
     #
@@ -5928,6 +5909,53 @@ def _pose_rest(world, caster: int, declared) -> None:  # noqa: ANN001
     world.resting = "short"
 
 
+def _category_asked(declared) -> str:  # noqa: ANN001
+    """A `comp:N` the row's **body** asks about, or `""`. `#1343`.
+
+    The board fields a companion with no category at all, so
+    `c.beast(category=K)` answers `None` for every one of the eight on
+    every seed -- measured over fourteen. `_pose_beast` above stamps the
+    category a printed **Requirement** names, and three of these rows name
+    theirs in a *clause* instead: *"if the target is a bear or a boar"*.
+    So the rider arm was unreachable on every board while the no-rider arm
+    was the only one ever measured.
+
+    **Resolved through the module's own constants, not matched in the
+    source.** A regex over the body finds **0** rows: all five write
+    `c.beast(category=_BEAR)` or loop `for kind in (_BOAR, _LIZARD)`, so
+    the literal is in a module-level name and never in the function. The
+    globals of the body's own module are where those live, and that is
+    also what keeps this narrow -- a name another file happens to share
+    cannot be read from here.
+
+    The lowest category, so two rows naming overlapping sets get a stable
+    answer and a fixture of either does not wobble.
+
+    Five rows ask, and only `f824` is silent today: the other four fire on
+    their no-rider arm, so `audit` cannot see this change and
+    `drivers.beast_category` is the evidence. A pose whose only proof is a
+    verdict that was already green is worth saying out loud.
+    """
+    import re as _re
+
+    body = getattr(declared, "body", None)
+    if body is None:
+        return ""
+    try:
+        source = inspect.getsource(body)
+    except (OSError, TypeError):
+        return ""
+    if "category" not in source:
+        return ""
+    held = getattr(body, "__globals__", {}) or {}
+    named = sorted(
+        value for name, value in held.items()
+        if isinstance(value, str) and _WANTS_BEAST.fullmatch(value)
+        and _re.search(rf"\b{_re.escape(name)}\b", source)
+    )
+    return named[0] if named else ""
+
+
 def _pose_beast(world, caster: int, declared) -> None:  # noqa: ANN001
     """Give the caster's companion the category its Requirement names.
 
@@ -5949,9 +5977,9 @@ def _pose_beast(world, caster: int, declared) -> None:  # noqa: ANN001
 
     req = getattr(declared, "requires_text", "") or ""
     found = _WANTS_BEAST.search(req)
-    if not found:
+    want = found.group(1) if found else _category_asked(declared)
+    if not want:
         return
-    want = found.group(1)
     for who in list(world.having(Companion)):
         mine = world.get(who, Companion)
         if mine is None or mine.owner != caster:
@@ -6272,6 +6300,11 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     _pose_rage(world, caster, declared)
     _pose_state(world, caster, declared)
     _pose_beast(world, caster, declared)
+    # **A trap on the floor is a pose, and it used to be a provocation.**
+    # `#1402`: its one call site was inside `_provoke`, which a row that
+    # already fires never reaches. Gated by `_wants_a_trap` as before, so
+    # it reaches the same 84 rows and no others.
+    _pose_a_trap(world, caster, getattr(declared, "ref", "") or "")
     _pose_rest(world, caster, declared)
     for what, pattern in _WANTS:
         if not pattern.search(asking):
@@ -7965,6 +7998,25 @@ def _pose_a_trap(world: World, caster: int, ref: str) -> int | None:
     rather than arming a second one -- one pose, one trap, which is also
     what keeps `m1523a3`'s "a trap it is aware of" pointing at something the
     movement passes have already had a chance to walk onto.
+
+    **Find-or-arm, and called from `_pose` as well, which is `#1402`.**
+    This had exactly one call site, at the top of `_provoke` -- and
+    `_provoke` is never entered for a row that already fires through its
+    ordinary path. So `i1371p1` disarmed nothing on 48 boards and reported
+    SILENT, its first guard walking `world.each(Trap)` and finding an empty
+    floor. Measured: `_pose_a_trap` called **0** times on that ref's whole
+    audit.
+
+    It is a pose, not a provocation -- the row needs a *thing on the
+    board*, like `_hand_it_the_weapon` -- so it belongs with the poses and
+    is now called there. The `_provoke` call stays and finds the trap this
+    one laid, because arming a second would give `m1523a3` two to be aware
+    of.
+
+    **And nothing that asks about taking a trap out of action could fire**,
+    which is the half worth more than one row: `actions.py`'s own `disable`
+    branch, with `traps.disable` behind it, is the engine's standard action
+    for it.
     """
     if not _wants_a_trap(ref):
         return None
@@ -7972,6 +8024,20 @@ def _pose_a_trap(world: World, caster: int, ref: str) -> int | None:
     from combat_engine.engine.components import Position as _Pos
     from combat_engine.engine.components import Trap as _Trap
 
+    # Already posed this board. Returned rather than re-armed: two traps
+    # beside one caster is not a board any card describes, and
+    # `m1523a3`'s "a trap it is aware of" would have a choice to make.
+    #
+    # **Stashed on the world, not recognised by ref.** The first version
+    # matched `Trap.ref == "audit:trap"` -- the string `arm` is *called*
+    # with -- and that is not what lands in the component: `arm` reads a
+    # printed row and the ref comes out `t:10`. So the guard never
+    # matched and the `_provoke` call armed a second trap behind the one
+    # the pose had just laid. `audit_cls` above is carried the same way
+    # and for the same reason.
+    already = getattr(world, "audit_trap", None)
+    if already is not None and world.get(already, _Trap) is not None:
+        return already
     here = world.get(caster, _Pos)
     if here is None:
         return None
@@ -7983,7 +8049,48 @@ def _pose_a_trap(world: World, caster: int, ref: str) -> int | None:
     # The printed "aware of". `arm` leaves it hidden, which is right for a
     # board and wrong for a row that asks about a trap it knows about.
     trap.found = True
+    _pose_a_countermeasure(trap)
+    setattr(world, "audit_trap", laid)  # noqa: B010
     return laid
+
+
+def _pose_a_countermeasure(trap) -> None:  # noqa: ANN001
+    """Give the posed trap a printed way of being taken out of action.
+
+    **The second half of `#1402`, and moving the pose alone fixed
+    nothing.** With a trap on the floor beside it, `i1371p1` still
+    reported SILENT: `printed_trap` draws on `attack` and `damage` being
+    present and says nothing about a countermeasure, so the posed trap
+    came out with `disable_skill=''` and `disable_dc=None` and every row
+    that asks how to disarm one returned on its first guard. Measured:
+    **130 of the 631** printed traps carry a countermeasure, so 8 in 10
+    poses could not pose the question.
+
+    The numbers come off a printed row, like every other number on this
+    board -- `(skill, DC)` from the trap table, taken at the **lowest
+    printed DC** at or under this level. Lowest because that poses the
+    check in *both* directions: a roll can beat it and the fail-by-5 rule
+    is still reachable, where a high DC poses only failure. The issue
+    recorded that choice before this was written.
+
+    `thievery` at DC 10 is what the heroic band gives. Not written here,
+    read: a literal would be a second claim about the table.
+    """
+    if trap.disable_dc is not None and (trap.disable_skill or ""):
+        return
+    from combat_engine.db import game
+
+    try:
+        row = game().execute(
+            "SELECT disable_skill, disable_dc FROM trap "
+            "WHERE disable_dc IS NOT NULL AND disable_skill IS NOT NULL "
+            "AND disable_skill != '' ORDER BY disable_dc, ref LIMIT 1"
+        ).fetchone()
+    except Exception:            # no database, or a build without the table
+        return
+    if row is None:
+        return
+    trap.disable_skill, trap.disable_dc = row[0], row[1]
 
 
 def _wants_expended(ref: str) -> bool:

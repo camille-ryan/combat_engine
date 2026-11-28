@@ -143007,6 +143007,129 @@ def a_cosmic_phase_carries_one_resistance_and_pierces_it(out: Result) -> None:
              f" psychic {pierces('psychic', arcane)}")
 
 
+def the_board_deals_a_beast_of_the_category_the_row_asks_about(
+        out: Result) -> None:
+    """A board whose companion has no category can only ever measure the
+    no-rider arm. `#1343`.
+
+    Three ranger rows turn on what the beast **is** -- *"if the target is
+    a bear or a boar"*, and two more read one category each. The board
+    fielded a companion whose `Companion.ref` was the empty string, so
+    `c.beast(category=K)` answered `None` for every one of the eight
+    categories on every seed, measured over fourteen. Every rider arm was
+    unreachable and only the arithmetic without it was ever verified.
+
+    **`audit` cannot see this fix, which is why the rule exists.** Four of
+    the five rows already *fire* -- on the no-rider arm -- so the verdict
+    was green before and is green after. Only `f824` is silent, and it
+    stays silent for a different reason: the board hands a **feat** no
+    companion at all, which is `#1411`.
+
+    The pose resolves the category through the row's own module constants
+    rather than matching the body text: all five write
+    `c.beast(category=_BEAR)` or loop over a tuple of such names, so a
+    regex over the source finds **0** of them.
+    """
+    import audit as _audit
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Companion
+    from combat_engine.engine.dsl import REGISTRY, get
+
+    CATS = tuple(f"comp:{n}" for n in range(1, 9))
+    # The three rows whose clause names several, and the one that names
+    # one. Listed because each is a different printed sentence; the
+    # assertion below is about every row the pose reaches, which is found
+    # from the registry rather than from this tuple.
+    ASKS = ("p4381", "p4398", "p4399", "f2031", "f824")
+
+    # **Resolved here, independently of the function under test.** The
+    # first version compared the posed category against
+    # `_audit._category_asked` -- the thing the pose uses -- so a plant
+    # making that return a fixed `comp:1` for every row moved both sides
+    # together and the rule stayed green. A rule that reads the constant
+    # under test shrinks with the plant.
+    def asked(ref: str) -> list[str]:
+        """Every `comp:N` this row's own module constants give it."""
+        import inspect
+        import re as _re
+
+        body = getattr(get(ref), "body", None)
+        if body is None:
+            return []
+        try:
+            src = inspect.getsource(body)
+        except (OSError, TypeError):
+            return []
+        held = getattr(body, "__globals__", {}) or {}
+        return sorted(
+            v for k, v in held.items()
+            if isinstance(v, str) and _re.fullmatch(r"comp:\d+", v)
+            and _re.search(rf"\b{_re.escape(k)}\b", src)
+        )
+
+    reached = [ref for ref in ASKS if asked(ref)]
+    out.that(len(reached) >= 4,
+             "the pose resolves a category for the rows that ask about one"
+             " -- through their module constants, since none of them"
+             " writes `comp:N` in its body",
+             f"{len(reached)} of {len(ASKS)}: {reached}")
+
+    got = {}
+    for ref in reached:
+        world, me, _ = _audit.board(ref, 1, True)
+        mine = [world.get(x, Companion) for x in world.having(Companion)
+                if getattr(world.get(x, Companion), "owner", None) == me]
+        c = Cast(world=world, me=me, ref=ref)
+        matched = [k for k in CATS if c.beast(category=k) is not None]
+        got[ref] = (sorted(m.ref for m in mine if m), matched)
+
+    # **The category the ROW asks about, not merely some category.** A
+    # pose stamping `comp:1` on everything would satisfy "the companion
+    # has a category" and leave four of the five rows reading the
+    # no-rider arm exactly as before.
+    #
+    # Scoped to the rows the board actually gives a companion, because
+    # two of the five get none: the board withholds one from a **feat**,
+    # which is `#1411`, and there is nothing for a category to go on.
+    # The split is asserted below rather than waved at, so this arm
+    # cannot quietly cover nothing.
+    staged = {ref: v for ref, v in got.items() if v[0]}
+    wrong = {
+        ref: (refs, matched) for ref, (refs, matched) in staged.items()
+        if len(matched) != 1 or matched[0] not in asked(ref)
+    }
+    out.that(staged and not wrong,
+             "and the companion it fields matches the category that row's"
+             " own clause reads, so the rider arm is reachable -- exactly"
+             " one, since a beast is one kind of animal",
+             f"{wrong or staged}")
+    # **The uncovered half, named.** `#1411` is the board withholding a
+    # companion from every feat. When it lands these two join the arm
+    # above automatically and this one reds, which is the right way round:
+    # a line recording what is not covered should fail when it becomes
+    # untrue.
+    bare = sorted(ref for ref, v in got.items() if not v[0])
+    out.that(bare and all(ref.startswith("f") for ref in bare),
+             "and the rows the pose cannot reach are exactly the FEATS,"
+             " which get no companion at all -- #1411, not this pose",
+             f"no companion: {bare}")
+
+    # -- the control: a row that asks about none is left alone -----------
+    plain = next(r for r in sorted(REGISTRY)
+                 if r.startswith("p") and _audit._category_asked(get(r)) == ""
+                 and "companion" in str(getattr(get(r), "requires_text", "")
+                                        or "").lower())
+    world, me, _ = _audit.board(plain, 1, True)
+    untouched = [getattr(world.get(x, Companion), "ref", None)
+                 for x in world.having(Companion)
+                 if getattr(world.get(x, Companion), "owner", None) == me]
+    out.that(all(not r for r in untouched),
+             "CONTROL: a row that asks about no category still gets the"
+             " board's own category-less companion, so the pose cannot"
+             " move a verdict it was not asked about",
+             f"{plain}: {untouched}")
+
+
 def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     """*"Roll twice and choose either result for the energy type"* -- `f3435`.
 
@@ -143501,6 +143624,11 @@ DRIVERS = {
         a_cosmic_phase_carries_one_resistance_and_pierces_it,
         "a cosmic phase carries one resistance, pierces that type for arcane"
         " powers only, and both move together when the cycle turns",
+    ),
+    "beast_category": (
+        the_board_deals_a_beast_of_the_category_the_row_asks_about,
+        "the audit board fields a beast of the category the row under test"
+        " actually reads, so a species rider arm can fire (#1343)",
     ),
     "varies_twice": (
         a_wild_sorcerer_rolls_the_energy_twice,
