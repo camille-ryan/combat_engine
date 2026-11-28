@@ -413,11 +413,33 @@ fi
 
 
 def collect(name: str) -> None:
-    """Report a remote run's state, and its verdict once it has one."""
-    sha = _local("git", "rev-parse", "HEAD")
+    """Report a remote run's state, and its verdict once it has one.
+
+    **Finds the run by name, not by current HEAD**, and that is a fix
+    rather than a convenience. The first version keyed the log on
+    `git rev-parse HEAD`, so the moment anything was committed locally the
+    collector reported `NO SUCH RUN` about a sweep running perfectly --
+    and committing while it runs is the entire reason to run it remotely.
+    A run is identified by what it ran; which sha that was is something to
+    **report**, not to assume.
+
+    **Progress comes from the desktop's `logs/instruments.jsonl`, not from
+    the log file**, which stays empty for most of a run even with
+    `PYTHONUNBUFFERED=1` -- `check.py` prints its table at the end. The
+    ledger gains a row per instrument as each finishes, so it is the only
+    live signal, and reading it by hand over ssh was the first thing this
+    module made me do twice.
+
+    The ledger is parsed **here**, not over there. The first attempt
+    embedded a Python heredoc inside an f-string inside a shell script and
+    the markers were read as Python -- the same nested-quoting fault that
+    broke the digest probe and the launcher. One `cat` and a local loop
+    cannot have it.
+    """
     out = _ssh(f"""
-log={RUNS}/{name}-{sha[:9]}.log
-if [ ! -f "$log" ]; then echo "NO SUCH RUN"; exit 0; fi
+log=$(ls -1t {RUNS}/{name}-*.log 2>/dev/null | head -1)
+if [ -z "$log" ]; then echo "NO SUCH RUN"; exit 0; fi
+echo "RUN $(basename "$log")"
 if [ -f "$log".sh.rc ]; then echo "EXIT $(cat "$log".sh.rc)";
 elif [ -f "$log".pid ] && kill -0 "$(cat "$log".pid)" 2>/dev/null; then
   echo "STILL RUNNING pid=$(cat "$log".pid)";
@@ -428,6 +450,34 @@ echo "---- baseline moved? ----"
 git status --porcelain scripts/fixtures/ | head
 """)
     print(out)
+    if "NO SUCH RUN" in out:
+        return
+
+    sha = ""
+    for line in out.splitlines():
+        if line.startswith("RUN "):
+            sha = line.split("-")[-1].removesuffix(".log")
+    if sha:
+        ledger = _ssh("cat logs/instruments.jsonl 2>/dev/null | tail -400")
+        rows = []
+        for line in ledger.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+        mine = [r for r in rows
+                if str(r.get("commit", "")).startswith(sha[:9])]
+        red = [r["name"] for r in mine if not r.get("ok")]
+        print(f"  {len(mine)} instrument(s) recorded for {sha[:9]}")
+        print(f"  red so far: {', '.join(red) if red else 'none'}")
+        for r in mine[-6:]:
+            mark = "ok " if r.get("ok") else "RED"
+            print(f"    {r.get('name', '?'):14} {r.get('seconds', 0):8.1f}s"
+                  f" {mark}")
+
     if "STILL RUNNING" in out:
         return
     print("# a baseline listed above is the desktop's file. Bring it back\n"
