@@ -98612,6 +98612,23 @@ def a_companion_walked_for_a_minor_action(out: Result) -> None:
         mate = sorted(allies(world, me))[0]
         if pet:
             world.add(mate, Companion(owner=me, kind="familiar"))
+        else:
+            # **Taken away, where this used to rely on the board not
+            # having one.** `#1411`'s companion gate fields one for any
+            # row whose body CALLS `c.companion`/`c.familiar`, and this
+            # row is one -- so the arm below found the board's familiar
+            # and the negative control passed over a board carrying the
+            # very thing it asserts absent. This helper's own comment
+            # said *"the board deals none"*, which was true when
+            # written.
+            #
+            # Stripping it rather than asking the board for a plainer
+            # one also makes the rule independent of what the board
+            # happens to field: verified by reverting the gate, where
+            # the arm still holds.
+            for who in list(world.having(Companion)):
+                if getattr(world.get(who, Companion), "owner", None) == me:
+                    world.drop(who, Companion)
         # **The board arms this feat on its own dealt character**, so the
         # "without it" arm has to be made rather than found.
         mods = world.get(me, Mods)
