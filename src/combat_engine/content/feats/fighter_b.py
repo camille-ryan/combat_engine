@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.racial import _holds
+from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -934,7 +935,15 @@ def f1736(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def f2180(c: Cast) -> None:
     """Extra damage of the racial power's own type, which is a build
-    choice `c.element` records -- the same read `p1448` itself makes.
+    choice `breath_type` reads -- the same read `p1448` itself makes.
+
+    **The reading moved, and the sentence above it used to name the wrong
+    store.** The breath's chosen type is `option:p1448:<type>`, read with
+    `c.chosen_option`; `c.element` reads `element:<type>`, written from
+    `leg.element` on 5 of 107 build legs and **never from a race**. So
+    this asked a question that is `None` for every `r1` character who is not
+    also an elemental sorcerer. `#1325` repointed `p1448` itself and
+    `breath_type` is where that reading now lives. `#1630`.
 
     A separate packet rather than a damage modifier, because the type
     differs from the swing's and `deal_damage` takes one type per
@@ -942,7 +951,7 @@ def f2180(c: Cast) -> None:
     """
     def after(ev: Any) -> None:
         for foe in _challenged(c, ev):
-            c.flat(3, dtype=c.element(on=c.me) or DamageType.UNTYPED, on=foe)
+            c.flat(3, dtype=breath_type(c) or DamageType.UNTYPED, on=foe)
 
     c.watch(PowerResolved, after, until=When.ENCOUNTER, on=c.me,
             label=f"{c.ref} riposte damage")

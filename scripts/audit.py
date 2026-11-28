@@ -4210,6 +4210,19 @@ def _board(ref: str, seed: int, pose: bool = False,
             if ref_ not in held.vestiges_used:
                 held.vestiges_used.append(ref_)
 
+    # **And the same knob arms a recorded `option:<ref>:<value>`**, which
+    # is the other half of "a build-time choice this row reads back".
+    # `#1630` repointed nine rows off `c.element` -- which answers for a
+    # *class* build and is set on 5 of 107 legs -- onto the choice
+    # `BUILD_OPTIONS` records for the power the card actually names, and
+    # two of them went SILENT because this knob only knew the one key.
+    #
+    # **It has to be here and not in `_pose`**, which is the thing that
+    # cost an hour. `Encounter(world).start()` arms every `action=NONE`
+    # trait, and it runs ~70 lines *above* the `_pose` call -- so a
+    # choice written in a pose is written after the body that reads it
+    # has already run. Measured: the option was recorded on 24 of 24
+    # posed boards and the body saw `None` on all 48.
     if element:
         from combat_engine.engine.components import Build as _Build
 
@@ -4217,6 +4230,23 @@ def _board(ref: str, seed: int, pose: bool = False,
         if mine is not None and not any(
                 c.startswith("element:") for c in mine.choices):
             mine.choices.add(f"element:{_ARMED_ELEMENT}")
+        if mine is not None:
+            from combat_engine import chargen as _chargen
+
+            for want in _reads_a_choice(ref):
+                if want not in _chargen.BUILD_OPTIONS:
+                    continue
+                # Never overwrite: an entry already in `Build.choices` is
+                # the draw's, so a row whose own prereq earned one --
+                # `f2175`'s names `p1448` -- keeps it.
+                if any(c.startswith(f"option:{want}:") for c in mine.choices):
+                    continue
+                # The resolver's **fixed** answer, with no stream, so the
+                # arming is reproducible. `BUILD_OPTIONS`' own note on
+                # `p1448` records that this is deliberate and is `acid`.
+                took = _chargen.deal_build_option(None, want)
+                if took:
+                    mine.choices.add(f"option:{want}:{took}")
 
     # **A price in another class's power, for the rows that charge one.**
     # Eight item rows print "expend an unused wizard daily attack power of
@@ -11220,9 +11250,46 @@ def _wants_an_element(ref: str) -> bool:
             src = inspect.getsource(body.body)
         except (OSError, TypeError):
             continue
-        if _ELEMENT_CALL.search(_without_docstrings(src)):
+        code = _without_docstrings(src)
+        if _ELEMENT_CALL.search(code):
+            return True
+        if _reads_a_choice(who):
             return True
     return False
+
+
+#: A `c.chosen_option(ref)` / `c.chosen_options(ref)` read, by ref.
+_CHOICE_CALL = re.compile(r'c\.chosen_options?\(\s*"([^"]+)"')
+#: Content helpers that wrap one fixed `BUILD_OPTIONS` ref, so the ref is
+#: in the helper and never at the call site. `_CHOICE_CALL` cannot see
+#: those, and nine rows across eight files reach `p1448`'s chosen damage
+#: type that way. #1630.
+_CHOICE_HELPERS = {"breath_type(": "p1448"}
+
+
+@cache
+def _reads_a_choice(ref: str) -> tuple[str, ...]:
+    """Which `BUILD_OPTIONS` refs this row reads a recorded choice for.
+
+    The companion to `_ELEMENT_CALL` and part of the same knob: both
+    questions are *"which build-time choice does this body read back"*,
+    and the board has to have made it before `Encounter.start()` arms the
+    row.
+
+    Docstrings stripped, for the reason `_wants_an_element` strips them --
+    a note *explaining* that a row reads a choice would otherwise arm
+    one, and `#1630` wrote exactly such notes into nine rows.
+    """
+    body = REGISTRY.get(ref)
+    if body is None:
+        return ()
+    try:
+        src = _without_docstrings(inspect.getsource(body.body))
+    except (OSError, TypeError):
+        return ()
+    found = set(_CHOICE_CALL.findall(src))
+    found |= {want for call, want in _CHOICE_HELPERS.items() if call in src}
+    return tuple(sorted(found))
 
 
 def _without_docstrings(text: str) -> str:

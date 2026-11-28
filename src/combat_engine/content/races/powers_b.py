@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from combat_engine.content.powers.augment import lent
 from combat_engine.content.powers.avenger.oath import oath_target
+from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1484,9 +1485,10 @@ def p8278(c: Cast) -> None:
         types.add(DamageType.FIRE)
     if c.feat("f1646"):
         # `f1646`'s type is the build-time choice its own `p1448` half
-        # reads, so both halves ask `c.element` rather than one copying
-        # the other -- see that row.
-        picked = c.element(on=c.me)
+        # reads, so both halves ask `breath_type` rather than one copying
+        # the other -- see that row, which also records why this is the
+        # breath's choice standing in for the feat's own. `#1630`.
+        picked = breath_type(c)
         if picked is not None:
             types.add(picked)
     # Sorted, so the tuple is stable across processes: `DamageType` is a

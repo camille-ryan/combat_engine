@@ -39,6 +39,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features import CHANNEL_DIVINITY
+from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1646,11 +1647,19 @@ def f1870(c: Cast) -> None:
     shape.
 
     "The type you initially chose for your p1448 racial power" is the
-    build's own element, which `c.element` is the reader for. A character
-    whose build recorded none leaves the die untyped, which is what it
-    was before there was anywhere to put a type."""
+    build choice `breath_type` is the reader for. A character whose build
+    recorded none leaves the die untyped, which is what it was before
+    there was anywhere to put a type.
+
+    **The reading moved, and the sentence above it used to name the wrong
+    store.** The breath's chosen type is `option:p1448:<type>`, read with
+    `c.chosen_option`; `c.element` reads `element:<type>`, written from
+    `leg.element` on 5 of 107 build legs and **never from a race**. So
+    this asked a question that is `None` for every `r1` character who is not
+    also an elemental sorcerer. `#1325` repointed `p1448` itself and
+    `breath_type` is where that reading now lives. `#1630`."""
     me = c.me
-    element = c.element(on=me)
+    element = breath_type(c, on=me)
 
     def flare(ev: Any) -> None:
         if ev.actor == me:

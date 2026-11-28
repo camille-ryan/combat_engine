@@ -164,6 +164,40 @@ def _vs_ac_or_ref(world: World, me: int, ev: Any) -> bool:
 # -- r1 ---------------------------------------------------------------------
 
 
+def breath_type(c: Cast, *, on: int | None = None) -> DamageType | None:
+    """The damage type this character chose for `p1448`, if any.
+
+    *"You also choose the power's damage type"* -- recorded by
+    `chargen.BUILD_OPTIONS["p1448"]` as `option:p1448:<type>` and read
+    back with `c.chosen_option`, which is the facility that dict exists
+    for.
+
+    **Here rather than in each caller because `c.element` is NOT this
+    question and eight rows were asking it.** `c.element` reads
+    `element:<type>`, written from `leg.element` -- set on 5 of 107 build
+    legs across 26 classes, four sorcerer and one warlock, and **none of
+    them a race**. So it is `None` for every `r1` character who is not also
+    an elemental sorcerer, and for the ones who are it returns a type
+    chosen for a different reason that happens to overlap four of the
+    five printed here.
+
+    `p1448`'s own docstring records the same conclusion for itself --
+    *"`c.element` was the proxy and is gone"*, `#1325` -- and the eight
+    other rows that name `p1448` in print were left on the proxy that
+    removed. `#1630`.
+
+    Returns `None` rather than a default, because the callers differ on
+    what to do with an unbound breath: `p1448` deals `acid` (the first
+    printed type, which is what the resolver deals), `f1870` lays
+    nothing, and `f2179` declines its retype so the power keeps its own
+    type. A default here would have picked one of those for all of them.
+    """
+    word = c.chosen_option("p1448", on=on)
+    if not word:
+        return None
+    return {d.value: d for d in DamageType}.get(word)
+
+
 @power(
     "p1448",
     level=0,
@@ -238,7 +272,7 @@ def p1448(c: Cast) -> None:
     if c.strike():
         c.damage(
             "1d6", c.con_mod,
-            dtype=DamageType(c.chosen_option(c.ref) or "acid"),
+            dtype=breath_type(c) or DamageType.ACID,
         )
 
 
@@ -256,10 +290,18 @@ def p1448(c: Cast) -> None:
 def p16381(c: Cast) -> None:
     """The bound type is read off the build, the way `p1448` reads it. A
     character who never bound one takes the resistance against whatever is
-    landing, which is the only reading left."""
+    landing, which is the only reading left.
+
+    **"The way `p1448` reads it" was false when written and is true
+    now.** This asked `c.element`, which answers for a character whose
+    *class* build bound an element -- and `p1448` had already been
+    repointed onto `c.chosen_option` by `#1325`, so the two rows read two
+    different stores while this sentence claimed they read one. Measured
+    on this row's own board: `c.element` is `None` and nothing else was
+    asked. `#1630`."""
     ev = c.trigger
     took = getattr(ev, "dtype", None)
-    mine = c.element(on=c.me)
+    mine = breath_type(c, on=c.me)
     if took is None or (mine is not None and took is not mine):
         return
     c.resist(5 + c.level // 2, took, until=When.ENCOUNTER, on=c.me)

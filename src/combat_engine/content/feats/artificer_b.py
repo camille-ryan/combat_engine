@@ -34,6 +34,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.features.martial_leaders import BANKED_LABEL
+from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -1301,11 +1302,17 @@ def f3029(c: Cast) -> None:
     rather than the first by entity id. Nothing happens when nobody is
     adjacent -- which is the printed reading and not a shortfall.
 
-    The damage type is read the way `p1448` reads its own: `c.element`, and
-    untyped for a character who never bound one. A racial choice has
-    nowhere to be recorded -- `p1448` carries `c.race_option(damage_type=)`
-    for that -- so this is the nearest standing reading and it is the same
-    one the power itself uses, which is what keeps the two from disagreeing.
+    The damage type is read the way `p1448` reads its own, which is what
+    keeps the two from disagreeing: `breath_type`, and untyped for a
+    character who never bound one.
+
+    **The reading moved, and the sentence above it used to name the wrong
+    store.** The breath's chosen type is `option:p1448:<type>`, read with
+    `c.chosen_option`; `c.element` reads `element:<type>`, written from
+    `leg.element` on 5 of 107 build legs and **never from a race**. So
+    this asked a question that is `None` for every `r1` character who is not
+    also an elemental sorcerer. `#1325` repointed `p1448` itself and
+    `breath_type` is where that reading now lives. `#1630`.
     """
     from combat_engine.engine.events import Boosted
 
@@ -1329,7 +1336,7 @@ def f3029(c: Cast) -> None:
             # no dice, and this is a rider on somebody else's blow rather
             # than a blow of its own.
             c.flat(c.con_mod,
-                   dtype=c.element(on=me) or DamageType.UNTYPED,
+                   dtype=breath_type(c, on=me) or DamageType.UNTYPED,
                    on=victim)
 
         c.watch(Hit, landed, until=When.EOT, once=True)

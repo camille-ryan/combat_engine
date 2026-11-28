@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -277,11 +278,19 @@ def f754(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def f760(c: Cast) -> None:
     """`p1448` is declared and the damage type it deals is the build
-    choice `c.element` records -- the same reader `p1448`'s own body
-    uses. No element recorded is no resistance rather than resistance to
-    everything, which is what `dtype=None` would have meant."""
+    choice `breath_type` reads -- the same reader `p1448`'s own body
+    uses. No type recorded is no resistance rather than resistance to
+    everything, which is what `dtype=None` would have meant.
+
+    **The reading moved, and the sentence above it used to name the wrong
+    store.** The breath's chosen type is `option:p1448:<type>`, read with
+    `c.chosen_option`; `c.element` reads `element:<type>`, written from
+    `leg.element` on 5 of 107 build legs and **never from a race**. So
+    this asked a question that is `None` for every `r1` character who is not
+    also an elemental sorcerer. `#1325` repointed `p1448` itself and
+    `breath_type` is where that reading now lives. `#1630`."""
     pet = c.beast()
-    dtype = c.element(on=c.me)
+    dtype = breath_type(c)
     if pet is not None and dtype is not None:
         c.resist(5 + c.level // 2, dtype, on=pet, until=When.ENCOUNTER)
 

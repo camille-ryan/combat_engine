@@ -294,7 +294,7 @@ def p2230(c: Cast) -> None:
 )
 def p4329(c: Cast) -> None:
     """The fighter pays one off its own guard and hands two to whoever
-    stands beside it. The dragonborn line is a race the engine does not
+    stands beside it. The `r1` line is a race the engine does not
     have; see the report."""
     me = c.me
     stance = c.stance(label=c.ref)

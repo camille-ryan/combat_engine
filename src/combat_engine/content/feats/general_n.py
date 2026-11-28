@@ -45,6 +45,7 @@ from combat_engine.content.features.builds import (
     SWORDMAGE_F1_OPTIONS,
     another_legs_option,
 )
+from combat_engine.content.races.powers_c import breath_type
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -2199,7 +2200,7 @@ def f2408(c: Cast) -> None:
 
     `by=c.me` rather than letting `c.knows` search the board: the price
     is the caster's own racial use, so the caster is the owner, and a
-    bare search would find any dragonborn standing nearby.
+    bare search would find any `r1` creature standing nearby.
     """
     foe = c.trigger.target
     if foe is None or not c.expend_row("p1448", on=c.me):
@@ -2327,7 +2328,7 @@ def f2244(c: Cast) -> None:
 def f2175(c: Cast) -> None:
     """Both halves play, and the marker outlived the second one.
 
-    p1448's type is `c.element`, which is where the racial choice is
+    p1448's type is `breath_type`, which is where the racial choice is
     recorded and what p1448's own body rolls with, and "the type you have
     resistance to" is asked of `c.resistances` rather than of the one
     feature the card names -- `cf:sorcerer-f0s1` has no row, so naming it
@@ -2345,7 +2346,7 @@ def f2175(c: Cast) -> None:
     still undeclared, but nothing here is waiting for it.
     """
     me = c.me
-    mine = c.element(on=me)
+    mine = breath_type(c, on=me)
     if mine is None or c.resistances(on=me).get(mine, 0) <= 0:
         return
     if c.trigger.dtype is not mine:
@@ -2367,7 +2368,7 @@ def f2179(c: Cast) -> None:
     premise that `p1448`'s type is a fact only that row can answer. It is
     not: the type is a **build-time** choice -- the card's own Special says
     it "remains throughout your character's life" -- and `p1448`'s body
-    reads it as `c.element(on=c.me) or UNTYPED`. Reading the same
+    reads it as `breath_type(c) or ACID`. Reading the same
     expression here is what "the same damage type as your `p1448`" says,
     and the two cannot disagree because there is one reading rather than a
     copy of one. `f2175`, forty lines up, reads `c.element` for the same
@@ -2402,14 +2403,18 @@ def f2179(c: Cast) -> None:
     `cf:warlock-f1s1` shared the symbol and carries no marker any more,
     so nothing else is waiting on it.
 
-    `p1448` itself still carries `c.race_option(damage_type=)`: a race has
-    no leg to record *which* option within it was taken, so `c.element`
-    answers for a character whose **class** build bound an element. That is
-    that row's gap, not this one's, and this line follows whatever `p1448`
-    reads rather than asserting a type of its own.
+    **`p1448` carries no marker any more and this paragraph argued from
+    the one it used to.** It said the row *"still carries
+    `c.race_option(damage_type=)`"* because a race has no leg to record
+    which option within it was taken -- which `#1325` settled by
+    attaching the choice to the **power** rather than to the race:
+    `option:p1448:<type>`. `c.element` was the proxy for that and is gone
+    from both rows. This line still follows whatever `p1448` reads rather
+    than asserting a type of its own, which is the half that was right.
+    `#1630`.
     """
     me = c.me
-    mine = c.element(on=me)
+    mine = breath_type(c, on=me)
     if mine is None:
         return
 

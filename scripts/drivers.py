@@ -143810,6 +143810,104 @@ def a_row_can_put_an_object_on_the_floor(out: Result) -> None:
              f"scenery {mid} -> {objects(world)}")
 
 
+def the_breath_type_comes_from_the_power_not_the_class_build(out: Result) -> None:
+    """Nine rows print *"the type you chose for your `p1448` power"* and
+    read it with `breath_type`, which is `c.chosen_option("p1448")`.
+    `#1630`.
+
+    They read `c.element` until then -- which answers `element:<type>`,
+    written from `leg.element`. `p1448`'s own docstring already said why
+    that is wrong, having been repointed itself by `#1325`:
+
+    > *"`c.element` was the proxy and is gone. It answers for a character
+    > whose class build bound an element, which for this row is somebody
+    > else's choice."*
+
+    So the arms check the two stores are distinct, that the proxy is dead
+    for the race in question, that the real store answers, and that no
+    row whose card names `p1448` is still on the proxy -- the last being
+    the only one that catches a tenth row written tomorrow.
+    """
+    import inspect
+    import re
+
+    import audit as _audit
+    from combat_engine import chargen
+    from combat_engine.content.races.powers_c import breath_type
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.dsl import REGISTRY
+
+    REF = "p1448"
+    NAMES_IT = ("f3029", "f2180", "f1646", "f1870", "f2175", "f2179",
+                "p16381", "f760", "p8278")
+
+    bound = [(cls, leg.name) for cls, legs in chargen.BUILDS.items()
+             for leg in legs if leg.element is not None]
+    total = sum(len(v) for v in chargen.BUILDS.values())
+    out.that(bound and len(bound) < total // 10,
+             "`leg.element` -- the only writer of what `c.element` reads --"
+             " is set on a small minority of build legs, so the proxy is"
+             " `None` for most characters outright",
+             f"{len(bound)} of {total} legs: {bound}")
+    out.that(all(cls in chargen.BUILDS for cls, _ in bound),
+             "and every one of them is a CLASS build, never a race -- which"
+             " is why no `r1` character can reach the proxy through its"
+             " race at all",
+             f"classes: {sorted({cls for cls, _ in bound})}")
+
+    out.that(REF in chargen.BUILD_OPTIONS
+             and len(chargen.BUILD_OPTIONS[REF]) > 1,
+             "the real store is a `BUILD_OPTIONS` entry on the POWER, which"
+             " is where the card attaches the choice",
+             f"{REF} -> {chargen.BUILD_OPTIONS.get(REF)}")
+
+    world, me, _ = _audit.board("f2175", 1, True)
+    held = world.get(me, Build)
+    cast = Cast(world=world, me=me, ref="f2175")
+    recorded = sorted(x for x in (held.choices if held else ())
+                      if x.startswith(f"option:{REF}:"))
+    out.that(bool(recorded),
+             "a board for a row whose prereq names the power records the"
+             " choice",
+             f"{recorded}")
+    got = breath_type(cast)
+    out.that(got is not None and got.value in chargen.BUILD_OPTIONS[REF],
+             "`breath_type` reads it back, and the answer is one of the"
+             " printed types",
+             f"{got}")
+    out.that(cast.element(on=me) is None,
+             "and `c.element` answers NOTHING on the very board that has"
+             " the choice recorded -- the two stores do not overlap, so the"
+             " old reading could not have been right by luck",
+             f"c.element -> {cast.element(on=me)}")
+
+    call = re.compile(r"\bc\.element\(")
+    still = []
+    for ref in NAMES_IT:
+        row = REGISTRY.get(ref)
+        if row is None:
+            continue
+        try:
+            src = _audit._without_docstrings(inspect.getsource(row.body))
+        except (OSError, TypeError):
+            continue
+        if call.search(src):
+            still.append(ref)
+    out.that(not still,
+             "and no row whose printed card names the power reads the proxy"
+             " any more -- docstrings stripped, since `#1630` wrote the"
+             " words `c.element` INTO nine of them",
+             f"{len(NAMES_IT)} rows checked, still on the proxy: {still}")
+
+    out.that(bool(_audit._reads_a_choice("f760")),
+             "`audit`'s build-choice knob sees a read made through a"
+             " content helper, where the ref is in the helper and never at"
+             " the call site -- without it the board arms nothing and the"
+             " row is silent while being correct",
+             f"f760 -> {_audit._reads_a_choice('f760')}")
+
+
 def a_staff_implement_is_not_the_staff_weapon(out: Result) -> None:
     """`f3502` prints *"a staff **implement**"*; its four siblings print
     *"a **weapon** attack using a staff"*. `#1412`.
@@ -144518,6 +144616,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "breath_type": (
+        the_breath_type_comes_from_the_power_not_the_class_build,
+        "the p1448 damage type is read off the power's own recorded choice,"
+        " not off a class build's element (#1630)",
     ),
     "staff_implement": (
         a_staff_implement_is_not_the_staff_weapon,

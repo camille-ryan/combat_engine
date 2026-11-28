@@ -507,7 +507,7 @@ def p2005(c: Cast) -> None:
 def p4335(c: Cast) -> None:
     """"Until you are no longer bloodied" is a second ending on the clock, so
     it is watched rather than timed. The Athletics and Endurance halves are
-    skill checks the engine does not roll; the dragonborn line is a race it
+    skill checks the engine does not roll; the `r1` line is a race it
     does not have. Both are in the report.
     """
     me = c.me
