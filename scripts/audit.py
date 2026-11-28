@@ -4331,7 +4331,21 @@ def _board(ref: str, seed: int, pose: bool = False,
     #
     # 13 rows reach `MASTER_OF` from a trigger predicate, counted by
     # following each `when=` into the helpers it calls.
-    world.relations.set(Relation.MASTER_OF, caster, ally)
+    # **Unless the row asks for the thing to be GONE**, which is what
+    # `m4322a3` prints -- *"the m4322's m4323 must be destroyed"*. The
+    # two rows of that stat block are exact opposites: `a6` needs a live
+    # puppet beside it and `a3` needs it dead, so a board that poses one
+    # costs the other. Measured: the relation alone recovered three rows
+    # and took `m4322a3` away, which the wide sweep named.
+    #
+    # `_NEGATED` does not match *"must be destroyed"* -- it reads
+    # "must not", "no longer", "without", "is not" -- so the destroyed
+    # wording is added here rather than widened there, where it would
+    # change five other poses at once.
+    _gone = re.search(r"\bmust be (?:destroyed|dead|gone)\b",
+                      getattr(declared, "requires_text", "") or "", re.I)
+    if not _gone:
+        world.relations.set(Relation.MASTER_OF, caster, ally)
     world.relations.set(Relation.RIDDEN_BY, caster, ally)
     world.relations.set(Relation.GUARDED_BY, caster, ally)
     # **And the caster riding something, which is the other half.** The
@@ -7596,12 +7610,31 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
             # afterwards, so the passes below read the stream they would
             # have read -- the pin is for this blow and not for the
             # board.
-            _was = world.rng.loaded
-            world.rng.loaded = 20
-            try:
-                _swing_from_reach(world, attacker, target, swung)
-            finally:
-                world.rng.loaded = _was
+            # **The face is NOT forced here, and `#1266` asked for it.**
+            # Forcing 20 for this swing was landed in `40dcbbcb` and is
+            # reverted: `_attempts` walks `LOADED = (None, 20, 1)`, so
+            # one attempt per row is deliberately pinned to **1** -- the
+            # one that poses a MISS -- and overriding it took the pose
+            # away from every row that needs this swing to miss.
+            # Bisected over the batch's own shas:
+            #
+            #     1a0abe7d  17 of 17 fire
+            #     174c1076  17 of 17
+            #     40dcbbcb   1 of 17   <- forcing 20 unconditionally
+            #     guarded on `loaded is None`   9 of 17, still -5
+            #
+            # And it bought nothing: `f2470` -- the row `#1266` is about
+            # -- fires either way, and `--verdicts` holds 13 of 13 with
+            # the pin gone. An instrument change that is load-bearing
+            # nowhere does not belong in the tree, which is this file's
+            # own rule.
+            #
+            # What `#1266` is right about is unchanged: whether this pass
+            # poses a critical is luck. Its own second suggestion is the
+            # safe half -- assert that one borrowed swing crits, so "no
+            # borrowed power crit" and "no borrowed power was legal" stop
+            # being the same observation.
+            _swing_from_reach(world, attacker, target, swung)
             if probe():
                 return True
 

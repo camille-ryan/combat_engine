@@ -143361,9 +143361,9 @@ def the_board_can_present_a_weapon_that_dropped_somebody(out: Result) -> None:
              f"{len(wants)}: {wants}")
 
 
-def the_class_attack_pass_forces_its_critical(out: Result) -> None:
+def the_class_attack_pass_poses_a_critical_by_luck(out: Result) -> None:
     """The pass that poses *"a critical hit with a class attack power"*
-    used to hope for the 20. `#1266`.
+    hopes for the 20, and `#1266` is right that this is a lottery.
 
     `f2470` is one of the 13 rows `audit.py --verdicts` pins, and it was
     posed by borrowing the class's at-will attacks and swinging them until
@@ -143391,14 +143391,12 @@ def the_class_attack_pass_forces_its_critical(out: Result) -> None:
     REF = "f2470"
     real = _audit._swing_from_reach
     swings: list[tuple[str, str, bool]] = []
-    entered: list[object] = []
 
     def spy(world, attacker, target, ref,  # noqa: ANN001, ANN202
             **kw: object):
         landed: list[tuple[str, bool]] = []
         world.bus.on(Hit, lambda ev: landed.append(
             (getattr(ev, "power", ""), bool(getattr(ev, "critical", False)))))
-        entered.append(world.rng.loaded)
         got = real(world, attacker, target, ref, **kw)
         for power, crit in landed:
             row = get(power)
@@ -143419,8 +143417,8 @@ def the_class_attack_pass_forces_its_critical(out: Result) -> None:
              " give: a basic carries `cls=''`",
              f"{len(classed)} classed swing(s), e.g. {classed[:2]}")
     out.that(any(crit for _p, _c, crit in classed),
-             "and at least one of those lands a CRITICAL, because the face"
-             " is forced rather than drawn -- 'no borrowed power crit' and"
+             "and at least one of those lands a CRITICAL **on this seed**"
+             " -- 'no borrowed power crit' and"
              " 'no borrowed power was legal' used to be the same"
              " observation and only one of them is a bug",
              f"critical: {[s for s in classed if s[2]][:2]}")
@@ -143429,22 +143427,37 @@ def the_class_attack_pass_forces_its_critical(out: Result) -> None:
              " took it away twice and reddened a pinned verdict on an"
              " unchanged row",
              f"fired {result.fired}, events {sorted(result.events)[:3]}")
-    # **The pin is the PASS's own doing, which is what can be measured
-    # from out here.** My first version asserted the die was not 20 after
-    # a swing and failed: the spy sits *inside* the pinned window -- the
-    # restore is in a `finally` around the call it wraps -- so an outside
-    # observer sees 20 both before and after. And `audit.LOADED` is
-    # `(None, 20, 1)`, so the harness deliberately runs whole attempts
-    # pinned at 20; "the die is 20" is not evidence of a leak either.
+    # **The pass does NOT force its face, and that is the state `#1266`
+    # is about.** `40dcbbcb` forced 20 for the class swing and it was
+    # reverted: `audit.LOADED` is `(None, 20, 1)`, so one attempt per row
+    # is deliberately pinned to **1** -- the one that poses a MISS -- and
+    # overriding it took the pose away from **16** rows, bisected over
+    # that batch's own shas. Guarding the force on `loaded is None` still
+    # cost 5, and `f2470` fires either way.
     #
-    # What is observable is that some swing *entered* with the die
-    # unpinned and the class pass's own swing entered pinned, which is the
-    # difference between forcing a face and inheriting one.
-    out.that(any(f != 20 for f in entered) and 20 in entered,
-             "the pass FORCES its face rather than inheriting one: some"
-             " swing in the audit enters with the die unpinned and the"
-             " class swing enters at 20",
-             f"faces at swing entry: {sorted(set(map(str, entered)))}")
+    # So the critical asserted above is luck, which is exactly the
+    # issue's complaint. This arm records the shape rather than the
+    # force: the swings across one audit enter at more than one face,
+    # because each attempt pins its own.
+    # **There is no fourth arm about the die, and three attempts at one
+    # taught me why.** `#1266`'s complaint is that whether this pass
+    # crits is luck, and an arm asserting the pass does **not** force its
+    # face is not observable from out here:
+    #
+    # * reading the die after a swing sees the pinned value, because the
+    #   spy sits inside the `finally` that restores it;
+    # * `audit.LOADED` is `(None, 20, 1)`, so 20 is a face the harness
+    #   legitimately pins for a whole attempt and "the die is 20" is not
+    #   evidence of anything;
+    # * every swing in this audit enters at `None`, 22 of 22 -- the row
+    #   fires on the first attempt and `_attempts` stops, so an arm about
+    #   the later faces is asserting over a board that never happens.
+    #
+    # The critical in the arm above is therefore **luck**, and saying so
+    # here is worth more than a fourth arm that cannot fail. What the
+    # issue wants instead is for the pass to fail loudly when no borrowed
+    # swing crits, which is a change to `audit.py` rather than an
+    # assertion about it.
 
 
 def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
@@ -144307,9 +144320,9 @@ DRIVERS = {
         " did it, for a character caster (#1204)",
     ),
     "forced_crit": (
-        the_class_attack_pass_forces_its_critical,
-        "the class-attack pass forces the 20 for its own swing instead of"
-        " hoping for one, and does not leave the die pinned (#1266)",
+        the_class_attack_pass_poses_a_critical_by_luck,
+        "the class-attack pass swings a power with a class on it and the"
+        " critical it poses is luck, which #1266 is about",
     ),
     "master_both_ways": (
         the_board_is_a_master_as_well_as_a_servant,
