@@ -2819,6 +2819,25 @@ def _helpers() -> dict[str, str]:
     return out
 
 
+@cache
+def _helper_globals() -> tuple[dict, ...]:
+    """Every `content/` module's namespace, for resolving a constant.
+
+    `_wanted_groups` reads `w.group in BLADES` and has to turn the name
+    into the set. The modules are already imported -- `audit` imports
+    `combat_engine.content` to fill the registry -- so this is a walk of
+    `sys.modules` rather than an import of anything.
+
+    Cached, like `_helpers`, because the question is asked per row.
+    """
+    import sys as _sys
+
+    return tuple(
+        vars(mod) for name, mod in sorted(_sys.modules.items())
+        if name.startswith("combat_engine.content") and mod is not None
+    )
+
+
 def _triggered_by(ref: str) -> list[str]:
     """Rows this one's declared trigger waits for, by ref.
 
@@ -11507,6 +11526,25 @@ def _wanted_by_field(ref: str) -> tuple[str, ...]:
         pass
     text = "\n".join(reached)
     out: list[str] = []
+    # **The POLARITY of the read, which this knob used to ignore.** A gate
+    # saying `not weapon.ranged` wants a weapon that is **not** ranged, and
+    # arming a projectile for it is arming the one thing it refuses. Both
+    # bladesinger class features read exactly that -- *"a one-handed melee
+    # weapon"*, written `not weapon.ranged and not weapon.two_handed` --
+    # and both were handed a hand crossbow and sat on `silent_refs` for
+    # it. `#1488`.
+    #
+    # Measured over the whole registry: **6** rows read a `_BY_FIELD`
+    # column under `not`, and 2 of the 6 are on `silent_refs`. Small, and
+    # the two are the ones `#1488` is about.
+    #
+    # **Asked together rather than one column per attempt**, which is the
+    # other half. The loop appended one weapon per matched column
+    # independently, so a gate wanting *not ranged* **and** *not
+    # two-handed* got an attempt satisfying each alone and none
+    # satisfying both. One weapon per polarity set is what a conjunction
+    # needs.
+    wanted: dict[str, bool] = {}
     for column in _BY_FIELD:
         # **`w.<field>`, not any `.<field>`.** The loose form matched
         # `p992` and `f1841`, which have nothing to do with how a weapon
@@ -11515,14 +11553,119 @@ def _wanted_by_field(ref: str) -> tuple[str, ...]:
         # never asked for, which is the direction that matters.
         if not re.search(rf"\b(?:w|weapon|held|wp)\.{column}\b", text):
             continue
-        for other, weapon in sorted(chargen.PRINTED.items()):
-            if not getattr(weapon, column, None):
-                continue
-            if column == "ranged" and weapon.group not in _PROJECTILE_GROUPS:
-                continue
-            out.append(other)
-            break
+        negated = bool(re.search(
+            rf"\bnot\s+(?:w|weapon|held|wp)\.{column}\b", text))
+        plain = bool(re.search(
+            rf"(?<!not )\b(?:w|weapon|held|wp)\.{column}\b", text))
+        # Both spellings present means the helper reads it each way --
+        # `_throws`' docstring did, which is why the docstrings are
+        # stripped above. Take the plain reading, which is what this knob
+        # did before and is the safe direction: it arms what the row can
+        # use rather than what it refuses.
+        wanted[column] = not (negated and not plain)
+    if not wanted:
+        return ()
+    if all(wanted.values()):
+        # The original behaviour, unchanged: one weapon per column.
+        for column, _want in wanted.items():
+            for other, weapon in sorted(chargen.PRINTED.items()):
+                if not getattr(weapon, column, None):
+                    continue
+                if column == "ranged" and weapon.group not in _PROJECTILE_GROUPS:
+                    continue
+                out.append(other)
+                break
+        return tuple(out)
+    # At least one column is read negated: one weapon satisfying the whole
+    # set, plus the **groups** the gate names if it names any.
+    groups = _wanted_groups(reached)
+    for other, weapon in sorted(chargen.PRINTED.items()):
+        if any(bool(getattr(weapon, col, None)) is not want
+               for col, want in wanted.items()):
+            continue
+        if groups and (weapon.group or "") not in groups:
+            continue
+        out.append(other)
+        break
     return tuple(out)
+
+
+def _reads_a_negated_weapon_column(ref: str) -> tuple[str, ...]:
+    """Which `_BY_FIELD` columns this row's gate reads under `not`.
+
+    Public-ish so `drivers.weapon_polarity` can assert the population
+    rather than quoting a number this file measured once. Six rows today.
+    """
+    row = REGISTRY.get(ref)
+    src = _source_of(getattr(row, "body", None), ref)
+    if not src:
+        return ()
+    import ast as _ast
+    import textwrap as _tw
+
+    reached = [src]
+    try:
+        for node in _ast.walk(_ast.parse(_tw.dedent(src))):
+            if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Name):
+                helper = _helpers().get(node.func.id)
+                if helper:
+                    reached.append(helper)
+    except (SyntaxError, ValueError):
+        return ()
+    text = "\n".join(reached)
+    return tuple(
+        col for col in _BY_FIELD
+        if re.search(rf"\bnot\s+(?:w|weapon|held|wp)\.{col}\b", text)
+        and not re.search(rf"(?<!not )\b(?:w|weapon|held|wp)\.{col}\b", text)
+    )
+
+
+def _wanted_groups(reached: list[str]) -> frozenset[str]:
+    """The weapon groups a gate names through `w.group in <NAME>`.
+
+    **36 rows read that shape**, measured over the registry, and the
+    collection is always a module constant -- `BLADES`, `_SHOOTERS`,
+    `_SNEAK_GROUPS`. So the groups are readable without running
+    anything: resolve the name in the helper's own globals.
+
+    Used only beside a negated column read, which is the one case where
+    this knob has to pick a weapon satisfying a conjunction rather than
+    one per column. `cf:wizard-bladesinger-f0` is the row that needs
+    both halves: *"a one-handed melee weapon ... that is a light blade or
+    a heavy blade"* is two negated columns and a group set, and any one
+    of the three alone arms the wrong thing.
+    """
+    import ast as _ast
+    import textwrap as _tw
+
+    names: set[str] = set()
+    for chunk in reached:
+        try:
+            tree = _ast.parse(_tw.dedent(chunk))
+        except (SyntaxError, ValueError):
+            continue
+        for node in _ast.walk(tree):
+            if not (isinstance(node, _ast.Compare) and node.ops
+                    and isinstance(node.ops[0], _ast.In)):
+                continue
+            left = node.left
+            if not (isinstance(left, _ast.Attribute)
+                    and isinstance(left.value, _ast.Name)
+                    and left.value.id in ("w", "weapon", "held", "wp")
+                    and left.attr == "group"):
+                continue
+            right = node.comparators[0]
+            if isinstance(right, _ast.Name):
+                names.add(right.id)
+    if not names:
+        return frozenset()
+    out: set[str] = set()
+    for holder in _helper_globals():
+        for name in names:
+            got = holder.get(name)
+            if isinstance(got, (set, frozenset, tuple, list)):
+                out |= {str(x) for x in got if isinstance(x, str)}
+    return frozenset(out)
 
 
 def _wanted_by_declaration(ref: str) -> tuple[str, ...]:

@@ -144085,6 +144085,106 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def the_weapon_knob_reads_the_polarity_of_the_gate(out: Result) -> None:
+    """`audit._wanted_by_field` arms a weapon for the printed `Weapon`
+    **column** a row's gate reads, and it ignored whether the gate read
+    it under `not`. `#1488`.
+
+    Both bladesinger class features are *"a one-handed melee weapon"*,
+    written `not weapon.ranged and not weapon.two_handed` -- so the knob
+    matched `ranged`, armed a **hand crossbow**, and both rows sat on
+    `silent_refs` holding the one thing their gate refuses.
+
+    Three things are asserted, because any one of them alone arms the
+    wrong object for `cf:wizard-bladesinger-f0`:
+
+    * the **polarity** -- a negated read wants a weapon without the
+      column;
+    * the columns **together** -- the old loop appended one weapon per
+      matched column independently, so a conjunction got an attempt
+      satisfying each half and none satisfying both;
+    * the **group**, where the gate names one. *"...that is a light
+      blade or a heavy blade"* is `w.group in BLADES`, a module
+      constant, and 36 rows read that shape.
+
+    And the control that matters: the two rows the knob was built for
+    read `ranged` and `thrown` **positively**, and must keep getting a
+    projectile and a thrown blade.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine import chargen
+    from combat_engine.content.features.bladesinger import BLADES
+
+    BLADE_ROW, PLAIN_ROW = ("cf:wizard-bladesinger-f0",
+                            "cf:wizard-bladesinger-f6")
+
+    def armed(ref: str):  # noqa: ANN202
+        got = _audit._wanted_by_field(ref)
+        return chargen.PRINTED.get(got[0]) if got else None
+
+    blade = armed(BLADE_ROW)
+    out.that(blade is not None,
+             "the knob arms something at all for the row whose gate reads"
+             " three things at once",
+             f"{getattr(blade, 'ref', None)}")
+    if blade is None:
+        return
+    out.that(not blade.ranged,
+             "and it is NOT a ranged weapon -- the gate says `not"
+             " weapon.ranged`, and the knob used to hand it a hand"
+             " crossbow for saying so",
+             f"{blade.ref}: ranged={blade.ranged}")
+    out.that(not blade.two_handed,
+             "nor two-handed, which is the second negated column and the"
+             " half a one-column-at-a-time pick could not satisfy"
+             " together with the first",
+             f"two_handed={blade.two_handed}")
+    out.that((blade.group or "") in BLADES,
+             "and it IS one of the groups the gate names -- *a light"
+             " blade or a heavy blade*, read off the module constant the"
+             " comparison points at",
+             f"group={blade.group!r} of {sorted(BLADES)}")
+
+    plain = armed(PLAIN_ROW)
+    out.that(plain is not None and not plain.ranged
+             and not plain.two_handed,
+             "the sibling row names no group, so it gets any one-handed"
+             " melee weapon -- the group read is applied where the gate"
+             " has one and not invented where it does not",
+             f"{getattr(plain, 'ref', None)}:"
+             f" group={getattr(plain, 'group', None)!r}")
+
+    # -- the control: a POSITIVE read still arms what it asks for -------
+    shooter = armed("f139")
+    thrower = armed("f140")
+    out.that(shooter is not None and bool(shooter.ranged),
+             "a row reading `w.ranged` POSITIVELY still gets a ranged"
+             " weapon -- the two rows this knob was built for must not"
+             " move, which is what makes the polarity read a narrowing"
+             " rather than an inversion",
+             f"f139 -> {getattr(shooter, 'ref', None)},"
+             f" ranged={getattr(shooter, 'ranged', None)}")
+    out.that(thrower is not None and bool(thrower.thrown),
+             "and a row reading `w.thrown` gets a thrown one",
+             f"f140 -> {getattr(thrower, 'ref', None)},"
+             f" thrown={getattr(thrower, 'thrown', None)}")
+
+    # -- and the population, so the change is not wider than measured --
+    negated = sorted(
+        ref for ref in _audit.REGISTRY
+        if _audit._reads_a_negated_weapon_column(ref)
+    )
+    out.that(2 <= len(negated) <= 12,
+             "and the rows this reaches are a handful rather than a"
+             " corpus -- a knob that moved hundreds of boards would be a"
+             " different change and would want a different gate",
+             f"{len(negated)} row(s): {negated}")
+    out.that({BLADE_ROW, PLAIN_ROW} <= set(negated),
+             "both bladesingers among them, which is what `#1488` is",
+             f"{sorted({BLADE_ROW, PLAIN_ROW} & set(negated))}")
+
+
 def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
     """Two more item dailies the sweep moved, and the other direction:
     usable to **never usable**.
@@ -146487,6 +146587,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "weapon_polarity": (
+        the_weapon_knob_reads_the_polarity_of_the_gate,
+        "audit's weapon knob arms a weapon the gate accepts rather than one"
+        " it refuses, groups included (#1488)",
     ),
     "thunder_daze_and_long_move": (
         a_thunder_daze_and_a_long_move_ward_on_a_staged_board,
