@@ -1811,7 +1811,8 @@ def i876p1(c: Cast) -> None:
 
 
 @power("i3475x1", level=5, cls=ITEM, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF,
+       declined="campaign-specific item; Camille's call on #1610, 2026-11-27")
 def i3475x1(c: Cast) -> None:
     """A standing defence bonus, and a daze for one creature in particular.
 
@@ -1832,6 +1833,31 @@ def i3475x1(c: Cast) -> None:
     the exception this file's header names: a property that is a standing
     modifier **and** answers a printed trigger is one of the two that are
     both.
+    
+    ## Declined, not unfinished
+
+    Camille, asked directly on `#1610`, 2026-11-27:
+
+    > *"i3475 should be declined. It looks like a campaign specific
+    > item."*
+
+    So this is a scope decision and not a gap. What had held the row was
+    *"or another of its maker's creations"* -- a set the compendium
+    defines only in prose, with nothing on a stat block recording who
+    built a creature. Checked rather than assumed (`#611`): the `Monster`
+    table has thirteen columns and not one could hold a maker, **zero**
+    pages contain the word for such creations, and all 22 saying "created
+    by" mean it *in a fight*, which is `c.made_by`'s sense and not this
+    one.
+
+    `declined=` rather than `dropped=`, because `dropped=` names a symbol
+    and `todo.py` reports the row ready the day that symbol lands -- and
+    no symbol can land here.
+
+    **Both blocks carry it, because the unit is the thing and not the
+    row.** `i3475x1` is written and works; it is declined anyway, for the
+    same reason `i3333x1` is -- a bonus on an item nobody can otherwise
+    use is not worth keeping, and the ruling is about the item.
     """
     me = c.me
 
@@ -1853,7 +1879,7 @@ def i3475x1(c: Cast) -> None:
        target=Target("enemy", 1, label="one construct",
                      kinds=frozenset({"construct"})),
        attack=Attack(vs=WILL, printed=8),
-       dropped=("compendium.creature_maker",))
+       declined="campaign-specific item; Camille's call on #1610, 2026-11-27")
 def i3475p1(c: Cast) -> None:
     """Domination that lasts longer against one named creature.
 
@@ -1896,6 +1922,31 @@ def i3475p1(c: Cast) -> None:
     the prefix is the whole of the claim. `compendium.` is the tree's
     existing word for it, beside `compendium.associated_powers(f3425)`
     and `compendium.shared_trait_ref`.
+    
+    ## Declined, not unfinished
+
+    Camille, asked directly on `#1610`, 2026-11-27:
+
+    > *"i3475 should be declined. It looks like a campaign specific
+    > item."*
+
+    So this is a scope decision and not a gap. What had held the row was
+    *"or another of its maker's creations"* -- a set the compendium
+    defines only in prose, with nothing on a stat block recording who
+    built a creature. Checked rather than assumed (`#611`): the `Monster`
+    table has thirteen columns and not one could hold a maker, **zero**
+    pages contain the word for such creations, and all 22 saying "created
+    by" mean it *in a fight*, which is `c.made_by`'s sense and not this
+    one.
+
+    `declined=` rather than `dropped=`, because `dropped=` names a symbol
+    and `todo.py` reports the row ready the day that symbol lands -- and
+    no symbol can land here.
+
+    **Both blocks carry it, because the unit is the thing and not the
+    row.** `i3475x1` is written and works; it is declined anyway, for the
+    same reason `i3333x1` is -- a bonus on an item nobody can otherwise
+    use is not worth keeping, and the ruling is about the item.
     """
     victim = c.target
     if not c.strike():

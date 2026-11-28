@@ -33126,7 +33126,6 @@ def named_in_prose(out: Result) -> None:
     # which is the clause that was missing rather than the one that worked.
     from combat_engine.engine import When
     from combat_engine.engine.components import Conditions
-    from combat_engine.engine.dsl import use
     from combat_engine.engine.durations import Effects
     from combat_engine.engine.types import Condition, Team
 
@@ -33158,25 +33157,45 @@ def named_in_prose(out: Result) -> None:
     # exception does not name, which is `m6272`. Poking `.targets` would
     # have bypassed the target line and the control would have been
     # meaningless while looking right.
-    for ref, foe_ref, longer in (("i3475p1", "m6273", True),
-                                 ("i3475p1", "m6272", False)):
-        w, wearer, _ = _board(ref, 1)
-        cw = Cast(world=w, me=wearer, ref="drivers:i3475")
-        mark = cw.summon(foe_ref, team=Team.ENEMY)
-        if mark == 0:
-            out.skip(f"the board would not take a {foe_ref}")
-            continue
-        w.rng.loaded = 20                      # the hold needs the hit
-        use(w, wearer, ref, targets=[mark], spend=False)
-        holds = dominated_when(w, mark)
-        want = When.SAVE_ENDS if longer else When.EONT
-        why = ("the printed exception" if longer else
-               "the control -- another construct, which the exception does"
-               " not name, must get the ordinary hold")
-        out.that(holds == {want},
-                 f"i3475p1 dominates {foe_ref} until"
-                 f" {want.name.lower().replace('_', ' ')}: {why}",
-                 f"{sorted(h.name for h in holds)}")
+    # **Both blocks are declined now, so the two arms that PLAYED `i3475p1`
+    # are gone rather than re-pointed.** They asserted the printed
+    # exception -- `m6273` held until save-ends where another construct got
+    # the ordinary end-of-next-turn -- and they went red the moment the
+    # marker landed, because `usable` refuses a declined row and `use`
+    # produced no effects at all. Camille, asked directly on `#1610`,
+    # 2026-11-27:
+    #
+    #     "i3475 should be declined. It looks like a campaign specific
+    #     item."
+    #
+    # Asserting the decision instead of the behaviour, which is the thing
+    # that now cannot drift. The opaque-token resolution these arms were
+    # really for is still covered: the `i3475x1` pair below reaches the
+    # body directly, so it proves `m6273` is recognised and `m499` is not
+    # without going through `usable`.
+    for ref in ("i3475p1", "i3475x1"):
+        said = REGISTRY[ref].declined or ""
+        out.that(said and "2026-11-27" in said and "#1610" in said,
+                 f"{ref} is declined, with the date and the issue in its"
+                 " reason -- `declined=` refuses the whole entry, so BOTH"
+                 " blocks carry it: the unit is the thing, not the row",
+                 f"{said!r}")
+        out.that(not REGISTRY[ref].unfinished,
+                 f"and {ref} is off the owed list -- a declined row is a"
+                 " decision, not work, so `blocked.py` must not count it",
+                 f"{REGISTRY[ref].unfinished}")
+    from combat_engine.engine.dsl import usable as _usable
+
+    w, wearer, _ = _board("i3475p1", 1)
+    # `(ok, why)`, not a bool -- the `declined` rule above reads the second
+    # value for exactly this reason, and treating the tuple as truthy would
+    # make this arm pass whatever the marker said.
+    ok, why = _usable(w, wearer, REGISTRY["i3475p1"])
+    out.that(not ok and "not being built" in (why or ""),
+             "and i3475p1 is REFUSED in play, giving the declined reason --"
+             " which is what makes the two arms that used to swing it"
+             " impossible rather than merely stale",
+             f"{(ok, why)}")
 
     # i3475x1's daze, and the control: a creature the card does not name
     for foe_ref, dazes in (("m6273", True), ("m499", False)):
