@@ -142708,14 +142708,16 @@ def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
             taken.append(got)
             return got
 
-        c.roll = counted                                  # type: ignore[method-assign]
+        c.roll = counted
         was = _souls._aimed_through_f1028
-        feat = c.feat
         if applies:
             _souls._aimed_through_f1028 = lambda _c: True
-            c.feat = lambda ref, **k: True if ref == "f3435" else feat(ref, **k)
         try:
-            _souls.rolled_energy(c, _SIX_TYPES)
+            # `twice=` is the caller's answer now -- `p10319` asks
+            # `c.feat("f3435")` in its own body so `lint.py` can see the
+            # pointer is real (#553), which means this harness supplies it
+            # rather than patching `c.feat`.
+            _souls.rolled_energy(c, _SIX_TYPES, twice=applies)
         finally:
             _souls._aimed_through_f1028 = was
         return len(taken)
@@ -142732,7 +142734,7 @@ def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
     def picked(faces: list[int]) -> tuple[object, int]:
         c = Cast(world=w, me=me, ref="p10319")
         queue = list(faces)
-        c.roll = lambda dice: queue.pop(0)                # type: ignore[method-assign]
+        c.roll = lambda dice: queue.pop(0)
         asked: list[int] = []
 
         def spy_choose(options: list, prompt: str = "",
@@ -142740,13 +142742,11 @@ def a_wild_sorcerer_rolls_the_energy_twice(out: Result) -> None:
             asked.append(len(options))
             return options[-1]
 
-        c.choose = spy_choose                             # type: ignore[method-assign]
+        c.choose = spy_choose
         was = _souls._aimed_through_f1028
-        feat = c.feat
         _souls._aimed_through_f1028 = lambda _c: True
-        c.feat = lambda ref, **k: True if ref == "f3435" else feat(ref, **k)
         try:
-            got = _souls.rolled_energy(c, _SIX_TYPES)
+            got = _souls.rolled_energy(c, _SIX_TYPES, twice=True)
         finally:
             _souls._aimed_through_f1028 = was
         return got, (asked[0] if asked else 0)

@@ -460,7 +460,8 @@ def _aimed_through_f1028(c: Cast) -> bool:
     return gear is not None and any(w.ref == _F1028_WEAPON for w in gear.held)
 
 
-def rolled_energy(c: Cast, among: tuple[DamageType, ...]) -> DamageType:
+def rolled_energy(c: Cast, among: tuple[DamageType, ...], *,
+                  twice: bool = False) -> DamageType:
     """The printed d6 energy type -- rolled twice and chosen when `f3435`
     applies.
 
@@ -488,7 +489,13 @@ def rolled_energy(c: Cast, among: tuple[DamageType, ...]) -> DamageType:
     printed prerequisite in this tree.
     """
     first = among[c.roll("1d6") - 1]
-    if not (c.feat(_F3435) and _aimed_through_f1028(c)):
+    # **`twice` is answered by the CALLER, and that is not style.**
+    # `lint.py` checks that a row carrying `implemented_in=` actually asks
+    # for the feat in its own source (`#553`); with the `c.feat` test
+    # hidden one level down in here, `p10319` was reported as a row whose
+    # pointer was "the only thing holding it up". So the body asks and
+    # passes the answer in, which is both visible and true.
+    if not (twice and _aimed_through_f1028(c)):
         return first
     second = among[c.roll("1d6") - 1]
     if second == first:

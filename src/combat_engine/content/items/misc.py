@@ -4180,4 +4180,17 @@ def i2838p1(c: Cast) -> None:
     if ally is None or ally not in c.allies() or not c.can_see(ally):
         return
     c.shift(1, who=ally)
-    c.basic(who=ally)
+    # **`on=` as well as `who=`, which is the whole of `#1404`.** `who=`
+    # says who swings and `on=` says who is hit, and `on=` defaults to
+    # `c.target` -- which on this `target=SELF` row is the **bearer**. So
+    # a bare `c.basic(who=ally)` had the ally attacking the person whose
+    # item it is.
+    #
+    # Adjacency is measured from the **ally**, not from the bearer: the
+    # ally is the one swinging, and a foe beside the bearer may be out of
+    # the ally's reach entirely. `content/CLAUDE.md` records that exact
+    # distinction.
+    beside = c.within(1, of=ally, side="enemy")
+    if not beside:
+        return
+    c.basic(who=ally, on=c.choose(beside, f"{c.ref}: who the ally hits"))

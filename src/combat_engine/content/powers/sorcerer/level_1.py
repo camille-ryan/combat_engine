@@ -94,7 +94,7 @@ def p10319(c: Cast) -> None:
     # `rolled_energy` and not a bare roll: `f3435` lets a wild sorcerer
     # aiming this in melee through `f1028` roll twice and choose. The
     # helper is a plain roll for everybody else. #1606.
-    kind = rolled_energy(c, _SIX_TYPES)
+    kind = rolled_energy(c, _SIX_TYPES, twice=c.feat("f3435"))
     if c.strike():
         c.damage("1d10", c.cha_mod, dtype=kind)
         c.resist(5, kind, on=c.me, until=When.EONT)

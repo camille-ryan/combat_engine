@@ -248,6 +248,17 @@ def main() -> int:
         )
         faults += 1
 
+    for where, ref, verb in _swings_at_its_own_bearer():
+        print(
+            f"{where}: {ref} declares target=SELF and calls c.{verb}()"
+            f" with no `on=`. `who=` says who swings; `on=` says who is"
+            f" HIT, and it defaults to `c.target` -- which on a SELF row is"
+            f" the row's own bearer. So the swing lands on the creature"
+            f" granting it. Name the victim, and measure adjacency from the"
+            f" ATTACKER rather than the bearer."
+        )
+        faults += 1
+
     for where, kind, name in _dead_weapon_refs():
         print(
             f"{where}: {kind}={name!r} names no weapon in the tables, so the"
@@ -952,6 +963,86 @@ def _subjectless_calls() -> list[tuple[str, str, str]]:
     return out
 
 
+#: The verbs that make somebody swing and land the blow on `on=`.
+#:
+#: **Named, and a signature heuristic was tried first and measured
+#: wrong.** The shape looks derivable -- a `who=` beside a keyword-only
+#: `on=` -- and reading it off `Cast` gives eleven verbs and **26** hits,
+#: nearly all of them `c.use_power` and `c.cast_from`. Those are not
+#: swings lent: on a `SELF` row a bare `c.use_power(x)` targets the
+#: bearer, which for a self-power is exactly right. So the heuristic was
+#: 26 false positives dressed as a finding.
+#:
+#: What is never right is an **attack** landing on the bearer, and only
+#: these two land one through `on=`. `c.charge_at` takes no `on=` at all
+#: and so cannot have the fault.
+_LENDS_A_SWING = frozenset({"basic", "grant_attack"})
+
+
+def _swings_at_its_own_bearer() -> list[tuple[str, str, str]]:
+    """A `target=SELF` row lending a swing with no `on=`.
+
+    **Narrower than `_subjectless_calls`, and it has to be.** That check
+    takes `target=NO_TARGET`, where a bare call is dead by construction
+    and needs no card to judge. On a `SELF` row `c.target` **is** set --
+    to the row's own bearer -- so a bare call is usually *correct*: a
+    self-buff means the bearer, which is the whole point of the header.
+
+    What is never correct is lending a swing. `c.basic`'s `on=` is who
+    gets **hit**, so on a `SELF` row `c.basic()` with no `on=` is the
+    bearer attacking the bearer. `content/CLAUDE.md` states the trap --
+    *"naming the attacker does not name the victim"* -- and records ten
+    rows that lent a swing with no `on=`; this is the provable half of it.
+
+    `i2122p1` is the case that prompted the check, measured on its own
+    board:
+
+        before   AttackDeclared(attacker=1, target=1, power='mba')
+                 wearer hit points 54 -> -15
+        after    AttackDeclared(attacker=1, target=2, power='mba')
+
+    **And nothing caught it for a reason worth keeping.** `audit.py` read
+    that row `UNUSED` -- its Requirement is two hits from two hands under
+    one power and `_provoke` swings once -- so its body had never been
+    executed by any instrument. A row the audit cannot pose is a row only
+    a static check can speak about. #1404.
+    """
+    verbs = _LENDS_A_SWING
+    out: list[tuple[str, str, str]] = []
+    for path in _asked_for():
+        try:
+            tree = ast.parse(path.read_text())
+        except SyntaxError:
+            continue
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            ref = ""
+            is_self = False
+            for dec in fn.decorator_list:
+                if not isinstance(dec, ast.Call):
+                    continue
+                for kw in dec.keywords:
+                    if kw.arg == "target" and isinstance(kw.value, ast.Name):
+                        is_self = kw.value.id == "SELF"
+                if dec.args and isinstance(dec.args[0], ast.Constant):
+                    ref = str(dec.args[0].value)
+            if not is_self or not ref:
+                continue
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.Call):
+                    continue
+                f = node.func
+                if not isinstance(f, ast.Attribute) or f.attr not in verbs:
+                    continue
+                if not (isinstance(f.value, ast.Name) and f.value.id == "c"):
+                    continue
+                if any(k.arg == "on" for k in node.keywords):
+                    continue
+                out.append((f"{path}:{node.lineno}", ref, f.attr))
+    return out
+
+
 def _keyword_only_subject() -> frozenset[str]:
     """Of `_subjectless_verbs`, those whose `on` is **keyword-only**.
 
@@ -1285,6 +1376,22 @@ def _dropped_but_empty() -> list[tuple[str, str]]:
         for start, _end, ref, node in _rows(tree):
             dec = " ".join(ast.unparse(d) for d in node.decorator_list)
             if "dropped=" not in dec:
+                continue
+            # **`implemented_in=` is the one case where an empty body is
+            # correct**, and this check reported `f3435` for it. That
+            # keyword is `#550`'s convention: a feat naming one power has
+            # its clause written into *that power* and stays declared as a
+            # pointer, so its own body is meant to do nothing and
+            # `audit.py` buckets it separately -- `1 written into another
+            # row, not fired`. It can still be `dropped=`, because the
+            # row genuinely plays through the power it points at while a
+            # second clause is missing, which is exactly `f3435`: written
+            # for `p10319`, waiting on a ruling for `p1163`.
+            #
+            # So the reasoning above holds for every row whose clause is
+            # supposed to be in its own body, and says nothing about one
+            # whose clause is somewhere else by design. #553, #550.
+            if "implemented_in=" in dec:
                 continue
             real = [
                 n for n in node.body

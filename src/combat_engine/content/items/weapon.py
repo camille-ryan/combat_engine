@@ -1679,8 +1679,20 @@ def i3060p1(c: Cast) -> None:
     """`Bloodied` names its subject `actor`, so the predicate reads that
     and nothing else."""
     allies = c.within(5, side="ally")
-    if allies:
-        c.grant_attack(c.choose(allies, "who takes the free attack"))
+    if not allies:
+        return
+    helper = c.choose(allies, "who takes the free attack")
+    if helper is None:
+        return
+    # `on=` too -- see `#1404`. This is a `target=SELF` row, so `on=`
+    # defaults to the bearer and the granted attack landed on the very
+    # creature the trigger just bloodied. Adjacency is the helper's, not
+    # the bearer's.
+    beside = c.within(1, of=helper, side="enemy")
+    if not beside:
+        return
+    c.grant_attack(helper,
+                   on=c.choose(beside, f"{c.ref}: who they hit"))
 
 
 @power(
