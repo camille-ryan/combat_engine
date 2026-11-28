@@ -1250,6 +1250,7 @@ def m115824a1(c: Cast) -> None:
     damage=Damage("1d4", 4),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
+    dropped=("x5_11",),
 )
 def m115824a2(c: Cast) -> None:
     """The burn is gated on the target granting the drop, which is read off
@@ -1258,7 +1259,6 @@ def m115824a2(c: Cast) -> None:
     result = c.strike()
     if result:
         c.hit()
-        c.contract("x5_23")
         if result.advantage:
             c.ongoing(5)
 

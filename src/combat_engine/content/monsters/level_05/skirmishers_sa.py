@@ -2094,6 +2094,7 @@ def m5599a1(c: Cast) -> None:
     damage=Damage("1d6", 5),
     requires=_shapes("rat", "hybrid"),
     requires_text="it must be in its beast or hybrid form",
+    dropped=("x5_21",),
 )
 def m5599a2(c: Cast) -> None:
     if c.strike():
@@ -2101,7 +2102,6 @@ def m5599a2(c: Cast) -> None:
         victim = c.target
         if victim is not None and has_combat_advantage(c.world, c.me, victim):
             c.ongoing(5, on=victim)
-            c.contract("x5_23")
 
 
 @power(

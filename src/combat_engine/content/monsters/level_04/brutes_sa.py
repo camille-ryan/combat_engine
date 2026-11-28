@@ -1846,6 +1846,7 @@ def m5952a1(c: Cast) -> None:
     damage=Damage("2d6", 4),
     requires=_shapes("rat", "hybrid"),
     requires_text="it must be in one of two of its forms",
+    dropped=("x5_11",),
 )
 def m5952a2(c: Cast) -> None:
     """"Save ends both" is one effect carrying the condition and the burn, which
@@ -1861,7 +1862,6 @@ def m5952a2(c: Cast) -> None:
             Condition.SLOWED, until=When.SAVE_ENDS,
             ongoing=(5, DamageType.UNTYPED),
         )
-        c.contract("x5_23")
 
 
 @power(

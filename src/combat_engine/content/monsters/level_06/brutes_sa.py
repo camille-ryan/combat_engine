@@ -2635,12 +2635,12 @@ def m5591a1(c: Cast) -> None:
     damage=Damage("2d6", 6),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
+    dropped=("x5_52",),
 )
 def m5591a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.ongoing(10 if c.bloodied(c.me) else 5)
-        c.contract("x5_36")
 
 
 @power(
@@ -3904,12 +3904,12 @@ def m6550a1(c: Cast) -> None:
     damage=Damage("2d6", 6),
     requires=_shapes("beast", "hybrid"),
     requires_text="it must be in beast or hybrid form",
+    dropped=("x5_52",),
 )
 def m6550a2(c: Cast) -> None:
     if c.strike():
         c.hit()
         c.ongoing(10 if c.bloodied(c.me) else 5)
-        c.contract("x5_36")
 
 
 @power(

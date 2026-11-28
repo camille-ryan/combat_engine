@@ -50394,13 +50394,14 @@ CONTRACTION_OWED: dict[str, str] = {
     "m4755a1": "x5_30 has no declared row (#948)",
     # Contracts a declared substitute for an undeclared printed disease.
     # Also collapses a printed throw in six of the seven. #1180.
-    "m115824a2": "x5_11 has no declared row; contracts x5_23 instead (#1180)",
-    "m5952a2": "x5_11 has no declared row; contracts x5_23 instead (#1180)",
-    "m5599a2": "x5_21 has no declared row; contracts x5_23 instead (#1180)",
-    "m5591a2": "x5_52 has no declared row; contracts x5_36 instead (#1180)",
-    "m6550a2": "x5_52 has no declared row; contracts x5_36 instead (#1180)",
-    "m115863a2": "x5_26 has no declared row; contracts x5_23 instead (#1180)",
-    "m115864a3": "x5_26 has no declared row; contracts x5_23 instead (#1180)",
+    "m115824a2": "x5_11 has no declared row, substitute removed, marked"
+                 " (#1180)",
+    "m5952a2": "x5_11 has no declared row, substitute removed, marked (#1180)",
+    "m5599a2": "x5_21 has no declared row, substitute removed, marked (#1180)",
+    "m5591a2": "x5_52 has no declared row, substitute removed, marked (#1180)",
+    "m6550a2": "x5_52 has no declared row, substitute removed, marked (#1180)",
+    "m115863a2": "x5_26 has no declared row, substitute removed, marked (#1180)",
+    "m115864a3": "x5_26 has no declared row, substitute removed, marked (#1180)",
 }
 
 

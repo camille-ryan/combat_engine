@@ -450,6 +450,7 @@ def m115864a2(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("2d6", 7),
+    dropped=("x5_26",),
 )
 def m115864a3(c: Cast) -> None:
     """Two damage lines, one of them conditional, so the bigger one is rolled
@@ -472,7 +473,6 @@ def m115864a3(c: Cast) -> None:
     else:
         c.hit()
     c.ongoing(5, DamageType.NECROTIC)
-    c.contract("x5_23")
 
 
 @power(
