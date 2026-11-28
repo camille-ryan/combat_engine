@@ -1276,6 +1276,7 @@ def m3379a3(c: Cast) -> None:
     "m3615a0", level=7, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
     reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=10), damage=Damage("2d6", 2, kind=LIMITED),
+    dropped=("x5_56",),
 )
 def m3615a0(c: Cast) -> None:
     """"Contracts worms" is a disease track outside combat; noted on the

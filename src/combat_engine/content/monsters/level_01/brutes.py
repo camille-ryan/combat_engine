@@ -62,6 +62,7 @@ _ITS_OPPORTUNITY_ATTACK = "this creature makes an opportunity attack"
     target=ONE_CREATURE,
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d10", 5),
+    dropped=("x5_19",),
 )
 def m145a0(c: Cast) -> None:
     if c.strike():

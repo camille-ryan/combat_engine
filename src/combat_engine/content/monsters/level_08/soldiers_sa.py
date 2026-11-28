@@ -1935,6 +1935,7 @@ def m4755a0(c: Cast) -> None:
     target=ONE_CREATURE, keywords=[Keyword.DISEASE],
     attack=Attack(vs=FORT, printed=13), damage=Damage("2d6", 5),
     requires=_hands_free, requires_text="it must not be grabbing a creature",
+    dropped=("x5_30",),
 )
 def m4755a1(c: Cast) -> None:
     """The disease itself is out of combat's reach -- nothing here tracks

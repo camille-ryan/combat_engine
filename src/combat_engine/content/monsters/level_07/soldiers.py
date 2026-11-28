@@ -1204,6 +1204,7 @@ def m364a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 8),
+    dropped=("x5_29",),
 )
 def m364a2(c: Cast) -> None:
     """A creature already in its grip swaps the expression rather than adding

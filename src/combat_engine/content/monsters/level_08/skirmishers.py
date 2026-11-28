@@ -544,6 +544,7 @@ def m4981a1(c: Cast) -> None:
     keywords=[Keyword.DISEASE, Keyword.NECROTIC],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d6", 9, kind=LIMITED),
+    dropped=("x5_41",),
 )
 def m4981a2(c: Cast) -> None:
     """The necrotic is a second expression on the same hit, so it is rolled in
