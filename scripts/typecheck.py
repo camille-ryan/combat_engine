@@ -169,6 +169,62 @@ BASELINE = ROOT / "scripts" / "fixtures" / "types.json"
 DRIFT = 4
 
 
+#: The key `types.json` records the checker's own version under.
+#:
+#: Underscore-led so neither `_baseline` nor `_unmigrated` can mistake it
+#: for a file entry: the first keeps only `dict` values and the second only
+#: `int`, and this is a `str`. Checked, not assumed.
+CHECKER_KEY = "_checker"
+
+
+def _checker_version() -> str:
+    """What `ty` calls itself right now, or "" if it cannot be asked."""
+    try:
+        done = subprocess.run(["uvx", "ty", "--version"], cwd=ROOT,
+                              capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (done.stdout or done.stderr or "").strip().splitlines()[0] \
+        if (done.stdout or done.stderr).strip() else ""
+
+
+def _recorded_checker() -> str:
+    """The version the baseline was written against, or ""."""
+    if not BASELINE.exists():
+        return ""
+    try:
+        raw = json.loads(BASELINE.read_text())
+    except (OSError, ValueError):
+        return ""
+    got = raw.get(CHECKER_KEY, "")
+    return got if isinstance(got, str) else ""
+
+
+def _checker_moved() -> str:
+    """A line to print when the checker is not the one the baseline knows.
+
+    **The baseline is keyed on `rule|message` and nothing else**, so it
+    cannot tell three things apart: a new fault, a renamed rule, and the
+    same diagnostic rendered differently. `#1202` is the first kind of
+    event (a `ty` upgrade renaming 36 rules read as 118 new errors) and
+    `#1583` is the second (one inferred type rendered
+    `dict[Any, None | Any]` instead of `dict[Any | LiteralString, None |
+    Any]`, so one entry read as fixed and one as new, net zero).
+
+    Recording the version does not fix either, and is not meant to: it
+    makes them **attributable**. A reader seeing "the checker moved" knows
+    to suspect the renderer before the tree, which is the half hour each
+    of those two issues spent.
+    """
+    was, now = _recorded_checker(), _checker_version()
+    if not was or not now or was == now:
+        return ""
+    return (f"the checker moved since this baseline was written"
+            f" ({was} -> {now}), so a diagnostic reading NEW may be the"
+            f" same fault under a new rule name or a new rendering --"
+            f" see #1202 and #1583 before treating it as a regression")
+
+
 def _baseline() -> dict[str, dict[str, int]]:
     """The recorded diagnostics, `{file: {fingerprint: count}}`.
 
@@ -384,6 +440,7 @@ def _migrate(stale: dict[str, int]) -> int:
     # --all` already does to them and for the same reason: this instrument
     # never checks them, so their counts could never go red or be lowered.
     outside = {f: n for f, n in stale.items() if f not in in_scope}
+    fresh[CHECKER_KEY] = _checker_version()
     BASELINE.write_text(json.dumps(fresh, indent=2, sort_keys=True) + "\n")
     print(f"migrated {len(fresh)} entry(ies), {_total(fresh)} error(s) across"
           f" {sum(len(d) for d in fresh.values())} distinct diagnostic(s)")
@@ -510,6 +567,11 @@ def _compare(text: str, targets: list[str], wide: bool) -> int:
         print(f"\n{total} error(s) above the baseline in {len(over)} file(s),"
               f" named above -- each one is a diagnostic the baseline does"
               f" not hold")
+        # Printed **with** the count rather than instead of it: the count
+        # is still true, and this says what else it could mean. #1202.
+        moved = _checker_moved()
+        if moved:
+            print(f"  NOTE: {moved}")
         # **`--all` reports drift rather than failing on it.** The drift
         # happened in whichever commit caused it, and a red that is not
         # about your work is how red gets ignored -- `_sweep_owed`'s
