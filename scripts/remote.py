@@ -89,7 +89,7 @@ awkwardness. Asked directly, 2026-11-27:
 
 So the awkwardness stays here, where it is cheap.
 
-## Five things make a remote verdict mean the same as a local one
+## Six things make a remote verdict mean the same as a local one
 
 A verdict from another machine is worth nothing unless it was measured on
 the same code against the same data. Each of these refuses rather than
@@ -115,10 +115,18 @@ nothing -- the shape `CLAUDE.md` calls out for the old nightly's skips.
 5. **The same Python minor.** The desktop first resolved 3.14.5 against
    this Mac's 3.13.14, because `requires-python` only says `>=3.13`. Two
    interpreters are two measurements.
+6. **The same packages.** `uv pip freeze` on both sides, compared by name
+   and version, with editable installs dropped -- this repo is one and
+   its path differs per machine. Two `drivers` runs died over there for
+   declared dependencies the desktop did not have, each after a full
+   launch and a collect, and the first printed `red so far: none` beside
+   `EXIT 1`. `--sync --venv` brings them into line instead of refusing.
+   #1629.
 
-(Five, not four. The heading said four and the list grew; the two added
-themselves on the first real run, which is the honest account of how much
-a second machine has to agree about.)
+(Six, not four. The heading said four and the list grew; the first two
+added themselves on the first real run and the sixth on the first week of
+real use, which is the honest account of how much a second machine has to
+agree about.)
 
 ## What it must never do
 
@@ -279,6 +287,27 @@ for t in [r[0] for r in con.execute(
 """
 
 
+def _packages(text: str) -> dict[str, str]:
+    """`uv pip freeze` output as `{name: version}`, lower-cased.
+
+    Editable installs are **dropped**, not compared: this very repo is
+    one, and it resolves to a different absolute path on each machine, so
+    including it would make the sets differ on every run forever.
+    """
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line.startswith("-e "):
+            continue
+        if " @ " in line:          # a path or URL install, not a version
+            continue
+        if "==" not in line:
+            continue
+        name, _, ver = line.partition("==")
+        out[name.strip().lower().replace("_", "-")] = ver.strip()
+    return out
+
+
 def _ssh(script: str) -> str:
     """Run a shell script on the desktop, by stdin. Returns its output.
 
@@ -324,7 +353,7 @@ def _parse_tables(text: str) -> dict[str, str]:
     return out
 
 
-def sync(*, rebuild: bool = False) -> str:
+def sync(*, rebuild: bool = False, venv: bool = False) -> str:
     """Bring the desktop to this tree's commit and data. Returns the sha.
 
     Refuses on a dirty tree before doing any work, because everything
@@ -341,7 +370,17 @@ def sync(*, rebuild: bool = False) -> str:
     # The desktop fetches from here and detaches. **Detached deliberately**
     # -- a checked-out branch on the remote invites somebody to commit on
     # it, and the remote is not an owner of anything.
+    # **Discard the fixtures the remote wrote, before checking out.**
+    # A sweep over there rewrites `scripts/fixtures/audited.json` by
+    # design, so the next `--sync` met git's "Please commit your
+    # changes" and refused -- a correct refusal about a file whose
+    # authority is *this* machine, and which `--baseline` is the way to
+    # bring back. So the remote's copy is thrown away rather than
+    # blocking the sync. Scoped to that directory: anything else dirty
+    # over there is somebody editing the remote, which is not a thing
+    # the remote is for, and the checkout below will still refuse. #1629.
     out = _ssh(f"""
+git checkout --quiet -- scripts/fixtures 2>/dev/null || true
 git fetch --quiet "{HERE}:{HERE_REPO}" HEAD 2>&1 | tail -3
 git checkout --quiet --detach {sha} 2>&1 | tail -3
 echo "SHA $(git rev-parse HEAD)"
@@ -406,8 +445,75 @@ fi
                       f" desktop={got.get(t, '-')}\n" for t in differ) +
             "\nIf these are the spec tables plus `common_word`, it is the\n"
             "word-list divergence in #1611 and not a stale build.")
+    _check_venv(fix=venv)
     print(f"# desktop at {sha[:9]}, all {len(want)} tables match")
     return sha
+
+
+def _check_venv(*, fix: bool = False) -> None:
+    """The sixth axis: the desktop can actually import what it needs.
+
+    **The one thing `--sync` checked nothing about, and the one that
+    silently decides whether an instrument can run at all.** `#1629`:
+    two `drivers` runs died there for declared dependencies the desktop
+    did not have -- `regex` from the `modules` extra, then `pydantic`
+    through `api/dto.py` -- each after a full launch and a collect, so
+    each cost a ~40 minute round trip that reported nothing. The first
+    one printed `red so far: none` beside `EXIT 1`, which reads like a
+    clean run to anything that looks only at the summary line.
+
+    **The resolved set, not "a venv exists".** `uv.lock` is tracked and
+    both sides share it, so the honest question is whether the installed
+    packages agree -- and `uv pip freeze` answers it on both sides with
+    no network. Editable installs are dropped by `_packages`, because
+    this repo is one and its path differs per machine.
+
+    Reports **what** differs rather than a count, which is the whole
+    value: `regex` missing and `pydantic` missing are two different
+    errors 40 minutes apart, and a digest comparison would have said
+    only "the venvs differ" both times.
+    """
+    here = _packages(_local("uv", "pip", "freeze"))
+    if not here:
+        print("# venv: could not read this machine's packages, so the"
+              " comparison is SKIPPED rather than passed")
+        return
+    there = _packages(_ssh("uv pip freeze 2>&1"))
+    if not there:
+        raise SystemExit(
+            "the desktop returned no package list, so nothing can be said\n"
+            "about whether an instrument can import what it needs. Run\n"
+            "  uv sync --all-extras --all-groups\n"
+            "over there, or `--sync --venv` to do it from here.")
+    absent = sorted(n for n in here if n not in there)
+    moved = sorted(n for n in here
+                   if n in there and here[n] != there[n])
+    if not absent and not moved:
+        print(f"# venv: {len(here)} package(s) match")
+        return
+    if not fix:
+        raise SystemExit(
+            "the desktop's venv is not this one, so an instrument there may\n"
+            "die on an import after the whole run has been paid for. #1629.\n"
+            + "".join(f"  ABSENT  {n} {here[n]}\n" for n in absent)
+            + "".join(f"  VERSION {n} here={here[n]}"
+                      f" desktop={there[n]}\n" for n in moved)
+            + "\nFix from here with `--sync --venv`, which runs\n"
+              "`uv sync --all-extras --all-groups` over there.")
+    print(f"# venv: {len(absent)} absent, {len(moved)} at another version"
+          " -- syncing")
+    out = _ssh("uv sync --all-extras --all-groups 2>&1 | tail -4")
+    print(out.strip())
+    there = _packages(_ssh("uv pip freeze 2>&1"))
+    still = sorted(n for n in here
+                   if n not in there or here[n] != there[n])
+    if still:
+        raise SystemExit(
+            "the sync ran and the sets still differ, which is a lock or an\n"
+            "extra this repo does not declare rather than a stale venv:\n"
+            + "".join(f"  {n} here={here[n]}"
+                      f" desktop={there.get(n, 'ABSENT')}\n" for n in still))
+    print(f"# venv: {len(here)} package(s) match now")
 
 
 def launch(name: str, extra: list[str]) -> None:
@@ -565,11 +671,21 @@ def baseline(name: str) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("instrument", nargs="?", help="what to run over there")
-    ap.add_argument("rest", nargs="*", help="arguments for it")
+    # **`REMAINDER`, so a flag for the instrument reaches it.**
+    # `remote.py drivers --tries 40` was rejected with
+    # `unrecognized arguments: --tries`: with `nargs="*"` argparse claims
+    # any leading dash for itself, so the separator was mandatory and
+    # undocumented. `--` still works and is still the clearer spelling.
+    # #1629.
+    ap.add_argument("rest", nargs=argparse.REMAINDER,
+                    help="arguments for it; a leading `--` is optional now")
     ap.add_argument("--sync", action="store_true",
                     help="bring the desktop to this commit and stop")
     ap.add_argument("--rebuild", action="store_true",
                     help="rebuild the desktop's game.db during --sync")
+    ap.add_argument("--venv", action="store_true",
+                    help="bring the desktop's packages into line during "
+                         "--sync, instead of refusing")
     ap.add_argument("--collect", metavar="NAME", help="report a run's state")
     ap.add_argument("--baseline", metavar="FILE",
                     help="fetch a fixture the remote wrote")
@@ -580,7 +696,7 @@ def main() -> None:
     elif args.baseline:
         baseline(args.baseline)
     elif args.sync:
-        sync(rebuild=args.rebuild)
+        sync(rebuild=args.rebuild, venv=args.venv)
     elif args.instrument:
         launch(args.instrument, args.rest)
     else:
