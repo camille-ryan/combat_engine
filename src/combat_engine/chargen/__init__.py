@@ -6665,7 +6665,33 @@ def _build_options(taken: list[str], rng: Random | None = None,
     held = set(taken)
     return {
         f"option:{ref}:{took}"
-        for ref in taken if ref in BUILD_OPTIONS
+        # **Each fork once, however many copies of its ref `taken`
+        # holds.** `taken` is a list and one fork is in it twice:
+        # `cf:warlord-marshal-f3` is the fork's key *and* one of its own
+        # three options, so the hand carries both and this comprehension
+        # drew it twice -- two independent draws recording two values
+        # under one single-pick key. The row then read whichever the set
+        # iterated first, which is salted per process, and that is the
+        # whole of `#1598`'s every-other-sweep flip.
+        #
+        # **`dict.fromkeys`, not `set` and NOT `sorted`, because these
+        # draws share one stream.** Every fork's `deal_build_options`
+        # consumes from the same `rng`, so the iteration ORDER decides
+        # which numbers each fork gets. `sorted(set(taken))` was the
+        # first version and it re-rolled the option of every fork on
+        # every character -- `drivers.build_option` caught it, asserting
+        # that a dealt avenger records the first of its two printed
+        # damage types and finding the other one.
+        #
+        # First-seen order drops the duplicate draw and leaves every
+        # other fork reading the same stream position it always did, so
+        # a character with no duplicated fork is byte-identical.
+        # Measured: 1 of the 90 forks is one of its own options.
+        #
+        # `replay` is green either way and is no evidence here -- its
+        # no-party path builds each character with no `build=`, so it is
+        # blind to the draw. `scripts/CLAUDE.md` has the measurement.
+        for ref in dict.fromkeys(taken) if ref in BUILD_OPTIONS
         for took in deal_build_options(
             rng, ref, leg,
             # The hand, for a pool that is a filter over it rather than a

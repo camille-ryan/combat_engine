@@ -49973,20 +49973,54 @@ def _gate_census() -> tuple[list[tuple[str, str, str]], list[str]]:
                 if isinstance(n, ast.FunctionDef)}
 
     def imported(path: pathlib.Path) -> dict[str, pathlib.Path]:
-        """Name -> the file under `content/` it was imported from."""
+        """Name -> the file under `content/` it was imported from.
+
+        **Relative imports as well, which is how this tree writes them.**
+        This read only the absolute spelling, so `from .souls import
+        rolled_face` resolved to nothing and the helper's own
+        `c.credit` block was invisible -- the census reported `p10319`
+        and `p1163` as crediting nobody while `souls.rolled_face` opens a
+        block for the very ref they gate on.
+
+        The docstring above promises *"it follows helpers, across
+        files"*, and it did -- for the minority spelling. Measured when
+        this was fixed: 70 of the 72 `ImportFrom` nodes the census cares
+        about are relative, so what it followed was the exception.
+        """
         out_: dict[str, pathlib.Path] = {}
         for node in ast.walk(trees[path]):
-            if not isinstance(node, ast.ImportFrom) or not node.module:
+            if not isinstance(node, ast.ImportFrom):
                 continue
-            if not node.module.startswith("combat_engine.content"):
+            if node.level:
+                # `.souls` from `powers/sorcerer/level_1.py` is
+                # `powers/sorcerer/souls.py`; `..ground` goes one more up.
+                # `from . import wild_even` carries no module at all, and
+                # the package itself is the base.
+                base = path.parent
+                for _ in range(node.level - 1):
+                    base = base.parent
+                rel = (node.module or "").split(".")
+            elif node.module and node.module.startswith("combat_engine.content"):
+                base = root
+                rel = node.module[len("combat_engine.content"):] \
+                    .lstrip(".").split(".")
+            else:
                 continue
-            rel = node.module[len("combat_engine.content"):].lstrip(".")
-            cand = root.joinpath(*rel.split(".")).with_suffix(".py")
-            if cand not in trees:
-                cand = root.joinpath(*rel.split("."), "__init__.py")
+            parts = [p for p in rel if p]
+            cand = base.joinpath(*parts).with_suffix(".py") if parts else None
+            if cand is None or cand not in trees:
+                cand = base.joinpath(*parts, "__init__.py")
             if cand in trees:
                 for alias in node.names:
                     out_[alias.asname or alias.name] = cand
+            elif not parts:
+                # `from . import souls` -- the NAME is the module, so each
+                # alias resolves to its own file rather than to a symbol
+                # inside one.
+                for alias in node.names:
+                    sib = base / f"{alias.name}.py"
+                    if sib in trees:
+                        out_[alias.asname or alias.name] = sib
         return out_
 
     CONSTS = {p: consts(p) for p in trees}
@@ -56077,6 +56111,34 @@ def the_marshals_two_choices(out: Result) -> None:
         # cannot be a `c.bonus` -- so an arm watching `bonus` sees 0 and
         # reads as the feature doing nothing.
         was = getattr(world.get(me, Initiative), "rolled", 0)
+
+        def insight_mods() -> int:
+            """`skill:insight` mods one of THESE rows has laid, counted."""
+            held = world.get(me, Mods)
+            return len([
+                m for m in (held.items if held else [])
+                if m.what == "skill:insight" and m.label in set(THREE)
+            ])
+
+        # **A COUNT before and after, not a membership test, and the
+        # reason is `#1598`.** The board arms these traits itself at
+        # `Encounter.start` with whatever option it recorded -- so if that
+        # option is `-f2`, a `skill:insight` mod labelled `-f2` is already
+        # standing before this arm forces anything, and a membership test
+        # reads it as the fork working whichever leader is chosen. Two of
+        # the three arms failed exactly that way.
+        #
+        # It used to pass because the recorded option was a coin-flip:
+        # the fork was drawn twice and `chosen_option` read set iteration
+        # order, so the board armed `-f2` in some processes and not
+        # others. Pinning the draw made the collision reliable, which is
+        # the board pre-setting the number being measured.
+        #
+        # This is NOT the delta the docstring above warns off: that one
+        # compared the set of `what` keys, which `f3199` already occupied.
+        # A count restricted to these three labels rises only when one of
+        # these bodies lays one.
+        was_insight = insight_mods()
         # **Read by LABEL, which is the fork's own signature.** Three
         # readings were tried and the first two were wrong in opposite
         # directions. Asking whether a `skill:insight` modifier existed
@@ -56098,11 +56160,6 @@ def the_marshals_two_choices(out: Result) -> None:
         # failing.
         for ref in THREE:
             REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
-        mods = world.get(me, Mods)
-        carried = {
-            m.what for m in (mods.items if mods else [])
-            if m.label in set(THREE)
-        }
         return {
             "initiative": getattr(world.get(me, Initiative), "rolled", 0) - was,
             # **Not forbidden, rather than granted.** `c.grant_row` returns
@@ -56114,7 +56171,7 @@ def the_marshals_two_choices(out: Result) -> None:
             # because the chassis dealt it. An arm watching for a grant
             # read False with the feature chosen and working.
             "rally": _RALLY_ROW not in known.forbidden,
-            "insight": "skill:insight" in carried,
+            "insight": insight_mods() > was_insight,
         }
 
     # ------------------------------------------- and the archer clause
@@ -56140,6 +56197,97 @@ def the_marshals_two_choices(out: Result) -> None:
         " other -- laid unconditionally it would hand every warlord a"
         " Strength-rolled bow",
         f"archer {archer('archer')}, plain {archer('plain')}",
+    )
+
+    # ------------------- the fork is one of its own options, so it is in
+    # the hand twice -- #1598
+    #
+    # **This is what oscillated for six wide sweeps, and the diagnosis on
+    # the issue was wrong.** `cf:warlord-marshal-f3` is the fork's key AND
+    # its first option, so a dealt marshal's `taken` holds the ref twice
+    # and `_build_options` drew it twice -- two values under one
+    # single-pick key. `Cast.chosen_option` then returned whichever the
+    # **set** iterated first, which is salted per process, so the row
+    # fired in one run and returned early in the next with the same seeds.
+    #
+    # The arm above could not see it: its hand is `[*THREE, ARCH]`, where
+    # the ref appears once. The dealt hand is what has the duplicate.
+    out.that(
+        FORK in chargen.options_for(FORK),
+        "the fork is one of its own options, which is why its ref can be"
+        " in a hand twice -- the structural fact #1598 came from",
+        f"options: {chargen.options_for(FORK)}",
+    )
+    doubled = [f"seed {seed}: {keys}"
+               for seed in range(24)
+               for keys in [sorted(
+                   k for k in chargen._build_options(
+                       [FORK, FORK, *THREE, ARCH], Random(seed))
+                   if k.startswith(f"option:{FORK}:"))]
+               if len(keys) != 1]
+    out.that(
+        not doubled,
+        "and a hand holding the fork TWICE still records exactly one"
+        " leader option, over 24 seeds -- a duplicate ref is one fork",
+        f"seeds that recorded two: {doubled[:3]}",
+    )
+
+    # **The reader must not depend on the container's order**, which is
+    # the other half of the same bug and the half that made it per-process.
+    # Asserted against an iterable that yields reverse-sorted, so it goes
+    # red for a reader returning the first match it walks past whatever
+    # this process's string hashes happen to be.
+    def reads(order: list[str]) -> str | None:
+        from combat_engine.engine.cast import Cast
+        from combat_engine.engine.components import Build
+
+        world, me, _ = _board(FORK)
+        build = world.need(me, Build)
+        rest = sorted(c for c in build.choices
+                      if not c.startswith(f"option:{FORK}:"))
+        walk = [f"option:{FORK}:{v}" for v in order] + rest
+
+        class Walked(set):
+            """A store that walks in a fixed order of this arm's choosing."""
+
+            def __iter__(self):  # noqa: ANN204
+                return iter(walk)
+
+        # **Built in one call, not `Walked(...) | other`.** A set
+        # operator on a subclass returns a plain `set`, so the union form
+        # threw the custom walk away and this arm passed against the
+        # order-dependent reader it was written to catch.
+        build.choices = Walked(walk)
+        return Cast(world=world, me=me, ref=FORK).chosen_option(FORK)
+
+    forward = reads(["cf:warlord-marshal-f1", "cf:warlord-marshal-f3"])
+    backward = reads(["cf:warlord-marshal-f3", "cf:warlord-marshal-f1"])
+    out.that(
+        forward == backward == "cf:warlord-marshal-f1",
+        "`c.chosen_option` answers the same value whichever order the"
+        " store walks, so two recorded values cannot make it a coin-flip",
+        f"walked forward {forward!r}, backward {backward!r}",
+    )
+
+    # **And the board itself, which is where the red was read.** One value
+    # under the fork on every seed `_attempts` walks.
+    import audit as _audit
+    from combat_engine.engine.components import Build as _Build
+
+    spread_board: dict[int, int] = {}
+    for seed in range(1, 9):
+        world, me, _ = _audit.board(FORK, seed)
+        build = world.get(me, _Build)
+        spread_board[seed] = len([
+            c for c in (build.choices if build else ())
+            if c.startswith(f"option:{FORK}:")
+        ])
+    out.that(
+        set(spread_board.values()) == {1},
+        "and the audit board records exactly ONE leader option on every"
+        " seed it walks, which is what reddened audited.json every other"
+        " wide sweep",
+        f"per seed: {spread_board}",
     )
 
     want = {

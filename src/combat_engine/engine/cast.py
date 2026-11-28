@@ -1998,17 +1998,23 @@ class Cast:
         as a choice that then *withholds* something. So a row asking this
         falls back to the reading it already had and gates a clause **on**,
         never off. #758.
-        """
-        from .components import Build
 
-        held = self.world.get(self.me if on is None else on, Build)
-        if held is None:
-            return None
-        want = f"option:{ref}:"
-        for choice in held.choices:
-            if choice.startswith(want):
-                return choice[len(want):]
-        return None
+        **The first in sorted order when there are several**, which is
+        `chosen_options`' own order rather than a second rule. This walked
+        `Build.choices` and returned the first match in **set iteration
+        order**, so a fork with two values recorded answered differently
+        in every process -- string hashes are salted per run. That is
+        `#1598`: `cf:warlord-marshal-f3` was drawn twice by `chargen`
+        (fixed there too) and this reader turned the duplicate into a
+        coin-flip, which reddened `audited.json` every other wide sweep
+        and was diagnosed for six sweeps as the chargen draw moving.
+
+        A row wanting *all* of them asks `chosen_options`; 0 of the 19
+        refs read through here is a multi-pick fork today, so sorting
+        changes no answer in the tree and removes the salt.
+        """
+        got = self.chosen_options(ref, on=on)
+        return got[0] if got else None
 
     def chosen_weapons(self, *, on: int | None = None) -> frozenset[str]:
         """The weapon refs this character's build settled on, by ref.
