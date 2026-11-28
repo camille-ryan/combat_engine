@@ -21663,6 +21663,45 @@ def half_damage_can_be_narrowed(out: Result) -> None:
                  " its basic alone -- the printed line, gated on the power",
                  f"basic {basic}, other {other}")
 
+    # -- p12958's gate is the SAME question, answered the other way ------
+    # **The complement, and it is here rather than in a rule of its own
+    # because the pair is the assertion.** `p12958`'s Augment 1 prints
+    # *"the target's basic attacks deal half damage"* and carried a marker
+    # saying it could not be written -- on the correct observation that
+    # `query.deals_half` reads `Condition.WEAKENED` off the creature, and
+    # the wrong conclusion that `c.deals_half` therefore could not narrow
+    # it. `p12947` above had already closed that gap. #1199, #1626.
+    #
+    # Two rows laying opposite gates through one verb is the thing worth
+    # pinning: a `when=` that was ignored, or a `total()` that summed
+    # every modifier regardless of context, would make BOTH arms pass by
+    # halving everything.
+    world4, me4, _ = _board("p12958", 1)
+    foes4 = sorted(enemies(world4, me4))
+    out.that(bool(foes4), "a victim for the mirror clause", f"{foes4}")
+    if foes4:
+        c4 = Cast(world=world4, me=me4, ref="p12958")
+        c4.target = foes4[0]
+        # **`augment_spend`, not `augment`.** Neither this row nor
+        # `p12947` declares its augments in the header, so `augment()`
+        # never reads `c.augment` -- it offers the costs to `c.choose`,
+        # which takes the largest affordable one. Setting `c.augment = 1`
+        # left the board choosing 2, the body took its Augment 2 branch,
+        # and the arm read `basic 0, other 0` as if the clause were
+        # missing. `augment_spend` is the short circuit `augment()`
+        # checks first.
+        c4.augment_spend = 1
+        world4.rng.loaded = 20
+        REGISTRY["p12958"].body(c4)
+        m4 = world4.get(foes4[0], Mods)
+        basic4 = m4.total("deals_half", {"power": "mba"}) if m4 else -1
+        other4 = m4.total("deals_half", {"power": "p9999"}) if m4 else -1
+        out.that(basic4 > 0 and other4 == 0,
+                 "and p12958's Augment 1 halves the victim's BASIC attacks"
+                 " and leaves everything else alone -- the same verb, the"
+                 " complementary gate",
+                 f"basic {basic4}, other {other4}")
+
     # -- p14137's gate is the target -------------------------------------
     world3, me3, _ = _board("p14137", 1)
     foes3 = sorted(enemies(world3, me3))
