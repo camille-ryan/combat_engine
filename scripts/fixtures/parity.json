@@ -1,5 +1,2378 @@
 {
   "ceiling": 10,
+  "cited": {
+    "dead": {
+      "m1664": {
+        "reason": "Monster: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "monster_power.m1664c0a1"
+        ]
+      },
+      "m1925": {
+        "reason": "Monster: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "monster_power.m1925c0a1"
+        ]
+      },
+      "m1933": {
+        "reason": "Monster: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "monster_power.m1933c0a1",
+          "monster_power.m1933c0a2"
+        ]
+      },
+      "m509": {
+        "reason": "Monster: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "monster_power.m509c0a2",
+          "monster_power.m509c0a3"
+        ]
+      },
+      "p1021": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2370",
+          "feat.f2376"
+        ]
+      },
+      "p1022": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2383"
+        ]
+      },
+      "p1025": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1320"
+        ]
+      },
+      "p1026": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1318",
+          "feat.f2332",
+          "feat.f2340"
+        ]
+      },
+      "p1027": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2360",
+          "feat.f2381",
+          "feat.f2709",
+          "feat.f2715"
+        ]
+      },
+      "p10520": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2374"
+        ]
+      },
+      "p1058": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1310",
+          "feat.f2329",
+          "feat.f2345",
+          "feat.f2358",
+          "feat.f2364",
+          "feat.f2709"
+        ]
+      },
+      "p1059": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2351",
+          "feat.f2370"
+        ]
+      },
+      "p1062": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2345"
+        ]
+      },
+      "p10641": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2334",
+          "feat.f2337"
+        ]
+      },
+      "p10655": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1309"
+        ]
+      },
+      "p10657": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2334",
+          "feat.f2346"
+        ]
+      },
+      "p10668": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2328",
+          "feat.f2367",
+          "feat.f2373",
+          "feat.f2708"
+        ]
+      },
+      "p10669": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2346",
+          "feat.f2803"
+        ]
+      },
+      "p1067": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1322"
+        ]
+      },
+      "p10670": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2334",
+          "feat.f2337"
+        ]
+      },
+      "p10679": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2337"
+        ]
+      },
+      "p10680": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1309",
+          "feat.f2803"
+        ]
+      },
+      "p10681": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2341"
+        ]
+      },
+      "p1069": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2374",
+          "feat.f2709"
+        ]
+      },
+      "p10779": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2354"
+        ]
+      },
+      "p1079": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2070",
+          "feat.f2336",
+          "feat.f2348",
+          "feat.f2372"
+        ]
+      },
+      "p10795": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2354"
+        ]
+      },
+      "p10810": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2354"
+        ]
+      },
+      "p10812": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2380"
+        ]
+      },
+      "p1082": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2348",
+          "feat.f2353",
+          "feat.f2357",
+          "feat.f2372"
+        ]
+      },
+      "p10822": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2354"
+        ]
+      },
+      "p10823": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2369"
+        ]
+      },
+      "p1085": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1312",
+          "feat.f2368",
+          "feat.f2377"
+        ]
+      },
+      "p1086": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2357",
+          "feat.f2711"
+        ]
+      },
+      "p1090": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2070",
+          "feat.f2072",
+          "feat.f2368",
+          "feat.f2385",
+          "feat.f2710"
+        ]
+      },
+      "p10954": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2327"
+        ]
+      },
+      "p10958": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2711"
+        ]
+      },
+      "p10985": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1312"
+        ]
+      },
+      "p10994": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2711"
+        ]
+      },
+      "p11017": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1318",
+          "feat.f2374"
+        ]
+      },
+      "p128": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2369"
+        ]
+      },
+      "p130": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2369",
+          "feat.f2380"
+        ]
+      },
+      "p1335": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3429"
+        ]
+      },
+      "p1345": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3427"
+        ]
+      },
+      "p1369": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3421"
+        ]
+      },
+      "p1388": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2708",
+          "feat.f2803"
+        ]
+      },
+      "p1463": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3419"
+        ]
+      },
+      "p1464": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3421"
+        ]
+      },
+      "p1465": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3427"
+        ]
+      },
+      "p1467": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3419"
+        ]
+      },
+      "p1468": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3421"
+        ]
+      },
+      "p1469": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3421"
+        ]
+      },
+      "p1470": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3427"
+        ]
+      },
+      "p1491": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2369"
+        ]
+      },
+      "p1493": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2380"
+        ]
+      },
+      "p1513": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1322",
+          "feat.f2340"
+        ]
+      },
+      "p1514": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1320",
+          "feat.f2709"
+        ]
+      },
+      "p1516": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2351",
+          "feat.f2376",
+          "feat.f2383"
+        ]
+      },
+      "p1517": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2802"
+        ]
+      },
+      "p1518": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2340",
+          "feat.f2370",
+          "feat.f2376",
+          "feat.f2381"
+        ]
+      },
+      "p1519": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2360"
+        ]
+      },
+      "p1532": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2349",
+          "feat.f2384"
+        ]
+      },
+      "p1533": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2367",
+          "feat.f2708",
+          "feat.f2803"
+        ]
+      },
+      "p1534": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2349",
+          "feat.f2361",
+          "feat.f2373"
+        ]
+      },
+      "p1537": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2355",
+          "feat.f2712"
+        ]
+      },
+      "p1542": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2325",
+          "feat.f2387"
+        ]
+      },
+      "p1547": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2328",
+          "feat.f2349",
+          "feat.f2367",
+          "feat.f2373",
+          "feat.f2384"
+        ]
+      },
+      "p1549": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2387",
+          "feat.f2712"
+        ]
+      },
+      "p1552": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2334",
+          "feat.f2361"
+        ]
+      },
+      "p1557": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2342"
+        ]
+      },
+      "p1558": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2385",
+          "feat.f2710"
+        ]
+      },
+      "p1559": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2333",
+          "feat.f2365"
+        ]
+      },
+      "p1560": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2327"
+        ]
+      },
+      "p1562": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2327",
+          "feat.f2336",
+          "feat.f2353",
+          "feat.f2716"
+        ]
+      },
+      "p1563": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2333"
+        ]
+      },
+      "p1564": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2336",
+          "feat.f2342",
+          "feat.f2348",
+          "feat.f2365",
+          "feat.f2372"
+        ]
+      },
+      "p1876": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3429"
+        ]
+      },
+      "p1879": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3423"
+        ]
+      },
+      "p1888": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3423"
+        ]
+      },
+      "p1931": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1320",
+          "feat.f2332",
+          "feat.f2358"
+        ]
+      },
+      "p1983": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1322",
+          "feat.f2345",
+          "feat.f2364"
+        ]
+      },
+      "p1996": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2364",
+          "feat.f2376"
+        ]
+      },
+      "p2137": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2351"
+        ]
+      },
+      "p2140": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2802"
+        ]
+      },
+      "p2178": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1310",
+          "feat.f2364",
+          "feat.f2370",
+          "feat.f2381"
+        ]
+      },
+      "p2179": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2329"
+        ]
+      },
+      "p2306": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2388"
+        ]
+      },
+      "p2307": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2350"
+        ]
+      },
+      "p2313": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2362",
+          "feat.f2388"
+        ]
+      },
+      "p2315": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2338",
+          "feat.f2350"
+        ]
+      },
+      "p2316": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3249"
+        ]
+      },
+      "p2319": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2350"
+        ]
+      },
+      "p2334": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2333",
+          "feat.f2716"
+        ]
+      },
+      "p2335": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1312",
+          "feat.f2353"
+        ]
+      },
+      "p2336": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2710"
+        ]
+      },
+      "p2437": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2072",
+          "feat.f2377",
+          "feat.f2710"
+        ]
+      },
+      "p2438": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2372"
+        ]
+      },
+      "p2439": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2070",
+          "feat.f2342",
+          "feat.f2348",
+          "feat.f2385"
+        ]
+      },
+      "p2442": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2716"
+        ]
+      },
+      "p2456": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2360"
+        ]
+      },
+      "p2459": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2802"
+        ]
+      },
+      "p2461": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2715"
+        ]
+      },
+      "p2510": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2362"
+        ]
+      },
+      "p2589": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2713"
+        ]
+      },
+      "p2590": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2333",
+          "feat.f2365"
+        ]
+      },
+      "p286": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2338"
+        ]
+      },
+      "p3412": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3423"
+        ]
+      },
+      "p35": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3427"
+        ]
+      },
+      "p4296": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3419"
+        ]
+      },
+      "p4303": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3417",
+          "feat.f3429"
+        ]
+      },
+      "p4343": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2332",
+          "feat.f2345"
+        ]
+      },
+      "p4345": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2715"
+        ]
+      },
+      "p4347": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2358"
+        ]
+      },
+      "p4353": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1310"
+        ]
+      },
+      "p4354": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1318",
+          "feat.f2340",
+          "feat.f2360"
+        ]
+      },
+      "p4359": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1318",
+          "feat.f1322",
+          "feat.f2332",
+          "feat.f2374",
+          "feat.f2383"
+        ]
+      },
+      "p4360": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2715"
+        ]
+      },
+      "p4361": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1320"
+        ]
+      },
+      "p4416": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f1309",
+          "feat.f2328",
+          "feat.f2712"
+        ]
+      },
+      "p4419": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2341"
+        ]
+      },
+      "p4420": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2361",
+          "feat.f2373"
+        ]
+      },
+      "p4432": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2341"
+        ]
+      },
+      "p4433": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2325",
+          "feat.f2328",
+          "feat.f2387"
+        ]
+      },
+      "p4436": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2367",
+          "feat.f2384"
+        ]
+      },
+      "p4450": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2355",
+          "feat.f2712"
+        ]
+      },
+      "p4451": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2361",
+          "feat.f2384"
+        ]
+      },
+      "p4460": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2708"
+        ]
+      },
+      "p4501": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2350"
+        ]
+      },
+      "p4502": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2388"
+        ]
+      },
+      "p4512": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2338"
+        ]
+      },
+      "p4513": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2362"
+        ]
+      },
+      "p4537": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2338",
+          "feat.f2380"
+        ]
+      },
+      "p4577": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2072",
+          "feat.f2357",
+          "feat.f2377"
+        ]
+      },
+      "p4578": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2344"
+        ]
+      },
+      "p4579": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2365",
+          "feat.f2368"
+        ]
+      },
+      "p4586": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2070",
+          "feat.f2072",
+          "feat.f2336",
+          "feat.f2342",
+          "feat.f2713",
+          "feat.f2716"
+        ]
+      },
+      "p4587": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2385",
+          "feat.f2711"
+        ]
+      },
+      "p4597": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2344",
+          "feat.f2368"
+        ]
+      },
+      "p4604": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2357"
+        ]
+      },
+      "p4606": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2353"
+        ]
+      },
+      "p520": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2325",
+          "feat.f2355",
+          "feat.f2387"
+        ]
+      },
+      "p5924": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3417"
+        ]
+      },
+      "p5930": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3423"
+        ]
+      },
+      "p5933": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3417"
+        ]
+      },
+      "p5946": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3429"
+        ]
+      },
+      "p5947": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3417"
+        ]
+      },
+      "p600": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2713"
+        ]
+      },
+      "p6864": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f3419"
+        ]
+      },
+      "p996": {
+        "reason": "Power: above the level ceiling",
+        "rows": [
+          "feat.f2362",
+          "feat.f2388"
+        ]
+      },
+      "w2": {
+        "reason": "Item: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "power.p4109"
+        ]
+      },
+      "x12_00cc456d": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m195a2",
+          "monster_power.m2817a2",
+          "monster_power.m4013a2",
+          "monster_power.m4717a1",
+          "monster_power.m4806a4",
+          "monster_power.m5438a2",
+          "monster_power.m5559a3"
+        ]
+      },
+      "x12_0bcbd995": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m2348a4"
+        ]
+      },
+      "x12_0e289365": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m3842a3"
+        ]
+      },
+      "x12_0efd0e79": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m932a3"
+        ]
+      },
+      "x12_10f088de": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m4211a1"
+        ]
+      },
+      "x12_153e99bd": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m6513a1"
+        ]
+      },
+      "x12_2a058af2": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m999a2"
+        ]
+      },
+      "x12_390165ba": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m2235a2"
+        ]
+      },
+      "x12_589e7aef": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m3465a2"
+        ]
+      },
+      "x12_635681de": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m1874a4",
+          "monster_power.m6574a2",
+          "monster_power.m6574a7"
+        ]
+      },
+      "x12_6571b555": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m3650a4",
+          "monster_power.m445a5"
+        ]
+      },
+      "x12_6a12ffbe": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m1741a2",
+          "monster_power.m2071a3",
+          "monster_power.m2250a4",
+          "monster_power.m297a0",
+          "monster_power.m3308a2",
+          "monster_power.m3790a2",
+          "monster_power.m6452a3"
+        ]
+      },
+      "x12_84fc81cc": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m2507a6"
+        ]
+      },
+      "x12_8c9fe0a0": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m3299a5",
+          "monster_power.m3828a4"
+        ]
+      },
+      "x12_9cd1f935": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m115822a3"
+        ]
+      },
+      "x12_9d258d58": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m6077a1"
+        ]
+      },
+      "x12_bdc36d58": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m1107a0",
+          "monster_power.m1107a1",
+          "monster_power.m1107a2"
+        ]
+      },
+      "x12_c7eb53bb": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m4227a3"
+        ]
+      },
+      "x12_ca846960": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m983a3"
+        ]
+      },
+      "x12_d806d1f4": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m821a5"
+        ]
+      },
+      "x12_fe7c5adc": {
+        "reason": "minted for a shared ability with no table behind it -- #1392",
+        "rows": [
+          "monster_power.m3571a3"
+        ]
+      },
+      "x3_1004": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:181"
+        ]
+      },
+      "x3_1005": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:23"
+        ]
+      },
+      "x3_1035": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:46"
+        ]
+      },
+      "x3_14": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:259"
+        ]
+      },
+      "x3_19": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:1018"
+        ]
+      },
+      "x3_199": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:275"
+        ]
+      },
+      "x3_200": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:200"
+        ]
+      },
+      "x3_362": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:363"
+        ]
+      },
+      "x3_365": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:366"
+        ]
+      },
+      "x3_375": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:376"
+        ]
+      },
+      "x3_377": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:378"
+        ]
+      },
+      "x3_397": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:398"
+        ]
+      },
+      "x3_403": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:417"
+        ]
+      },
+      "x3_405": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:406"
+        ]
+      },
+      "x3_407": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:408"
+        ]
+      },
+      "x3_459": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:459"
+        ]
+      },
+      "x3_47": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:270",
+          "trap.t:48"
+        ]
+      },
+      "x3_50": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:50"
+        ]
+      },
+      "x3_67": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:67"
+        ]
+      },
+      "x3_8": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:1099",
+          "trap.t:254"
+        ]
+      },
+      "x3_80": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "monster_power.m1822a4"
+        ]
+      },
+      "x3_903": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:911"
+        ]
+      },
+      "x3_915": {
+        "reason": "Trap: the row IS built, under another ref spelling -- #1625",
+        "rows": [
+          "trap.t:255",
+          "trap.t:300",
+          "trap.t:9"
+        ]
+      },
+      "x7_1000": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16569",
+          "power.p16570",
+          "power.p16571",
+          "power.p16572",
+          "power.p16573"
+        ]
+      },
+      "x7_1001": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16574",
+          "power.p16575",
+          "power.p16576",
+          "power.p16577"
+        ]
+      },
+      "x7_1002": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16578",
+          "power.p16579",
+          "power.p16580",
+          "power.p16581"
+        ]
+      },
+      "x7_1003": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16582",
+          "power.p16584",
+          "power.p16585",
+          "power.p16586"
+        ]
+      },
+      "x7_1004": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16588",
+          "power.p16589",
+          "power.p16590",
+          "power.p16591"
+        ]
+      },
+      "x7_1005": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16592",
+          "power.p16593",
+          "power.p16594",
+          "power.p16595"
+        ]
+      },
+      "x7_1006": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16596",
+          "power.p16597",
+          "power.p16598",
+          "power.p16599"
+        ]
+      },
+      "x7_1008": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16613",
+          "power.p16614",
+          "power.p16615"
+        ]
+      },
+      "x7_1009": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16616",
+          "power.p16617",
+          "power.p16618"
+        ]
+      },
+      "x7_1010": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16619",
+          "power.p16620",
+          "power.p16621",
+          "power.p16622"
+        ]
+      },
+      "x7_1012": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16626",
+          "power.p16627",
+          "power.p16628",
+          "power.p16629"
+        ]
+      },
+      "x7_1013": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16630",
+          "power.p16631",
+          "power.p16632",
+          "power.p16633"
+        ]
+      },
+      "x7_1014": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16644",
+          "power.p16646",
+          "power.p16647",
+          "power.p16648"
+        ]
+      },
+      "x7_1015": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16649",
+          "power.p16650",
+          "power.p16652",
+          "power.p16653"
+        ]
+      },
+      "x7_1016": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16668",
+          "power.p16669",
+          "power.p16670"
+        ]
+      },
+      "x7_1017": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16671",
+          "power.p16672",
+          "power.p16673"
+        ]
+      },
+      "x7_1018": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16675",
+          "power.p16676",
+          "power.p16677",
+          "power.p16678"
+        ]
+      },
+      "x7_1019": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16679",
+          "power.p16680",
+          "power.p16681",
+          "power.p16682"
+        ]
+      },
+      "x7_1021": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16691",
+          "power.p16692",
+          "power.p16693",
+          "power.p16694"
+        ]
+      },
+      "x7_1022": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16695",
+          "power.p16696",
+          "power.p16697",
+          "power.p16698"
+        ]
+      },
+      "x7_642": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p11749",
+          "power.p11750",
+          "power.p11751",
+          "power.p11754",
+          "power.p11762",
+          "power.p11763",
+          "power.p11766",
+          "power.p11769"
+        ]
+      },
+      "x7_643": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p11778",
+          "power.p11781",
+          "power.p11782",
+          "power.p11786",
+          "power.p11789",
+          "power.p11790",
+          "power.p11793",
+          "power.p11796"
+        ]
+      },
+      "x7_654": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p11804",
+          "power.p11807",
+          "power.p11808",
+          "power.p11811",
+          "power.p11814",
+          "power.p11815",
+          "power.p11818",
+          "power.p11821"
+        ]
+      },
+      "x7_655": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p11868",
+          "power.p11869",
+          "power.p11870",
+          "power.p11871",
+          "power.p12234",
+          "power.p12235",
+          "power.p12236",
+          "power.p12237"
+        ]
+      },
+      "x7_658": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p12244",
+          "power.p12245",
+          "power.p12246",
+          "power.p12247",
+          "power.p12248",
+          "power.p12249",
+          "power.p12250",
+          "power.p12251"
+        ]
+      },
+      "x7_661": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p12258",
+          "power.p12259",
+          "power.p12260",
+          "power.p12261",
+          "power.p12262",
+          "power.p12263",
+          "power.p12264",
+          "power.p12265"
+        ]
+      },
+      "x7_664": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p12315",
+          "power.p12316",
+          "power.p12318",
+          "power.p12319",
+          "power.p12320",
+          "power.p12321",
+          "power.p12322",
+          "power.p12323"
+        ]
+      },
+      "x7_670": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p12338",
+          "power.p12339",
+          "power.p12340",
+          "power.p12341",
+          "power.p12342",
+          "power.p12343",
+          "power.p12344",
+          "power.p12345"
+        ]
+      },
+      "x7_673": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p12360",
+          "power.p12361",
+          "power.p12362",
+          "power.p12363",
+          "power.p12364",
+          "power.p12365",
+          "power.p12366",
+          "power.p12367"
+        ]
+      },
+      "x7_676": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p12375",
+          "power.p12376",
+          "power.p12377",
+          "power.p12378",
+          "power.p12379",
+          "power.p12380",
+          "power.p12381",
+          "power.p12382"
+        ]
+      },
+      "x7_768": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p13431",
+          "power.p13432",
+          "power.p13433",
+          "power.p13434",
+          "power.p13435",
+          "power.p13436",
+          "power.p13437",
+          "power.p13438"
+        ]
+      },
+      "x7_849": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14095",
+          "power.p14096",
+          "power.p14097"
+        ]
+      },
+      "x7_850": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14099",
+          "power.p14100",
+          "power.p14102",
+          "power.p14103"
+        ]
+      },
+      "x7_851": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14123",
+          "power.p14124",
+          "power.p14125",
+          "power.p14126"
+        ]
+      },
+      "x7_852": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14127",
+          "power.p14128",
+          "power.p14129",
+          "power.p14130"
+        ]
+      },
+      "x7_853": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14131",
+          "power.p14132",
+          "power.p14134",
+          "power.p14135",
+          "power.p14136"
+        ]
+      },
+      "x7_854": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14137",
+          "power.p14138",
+          "power.p14139",
+          "power.p14140"
+        ]
+      },
+      "x7_855": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14141",
+          "power.p14142",
+          "power.p14143",
+          "power.p14144"
+        ]
+      },
+      "x7_856": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14145",
+          "power.p14146",
+          "power.p14147",
+          "power.p14148"
+        ]
+      },
+      "x7_859": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14154",
+          "power.p14155",
+          "power.p14156",
+          "power.p14157"
+        ]
+      },
+      "x7_860": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14159",
+          "power.p14160",
+          "power.p14161",
+          "power.p14162"
+        ]
+      },
+      "x7_861": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14163",
+          "power.p14164",
+          "power.p14165",
+          "power.p14166"
+        ]
+      },
+      "x7_862": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14167",
+          "power.p14168",
+          "power.p14169",
+          "power.p14170"
+        ]
+      },
+      "x7_863": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14171",
+          "power.p14172",
+          "power.p14173",
+          "power.p14174"
+        ]
+      },
+      "x7_864": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14175",
+          "power.p14176",
+          "power.p14177",
+          "power.p14178"
+        ]
+      },
+      "x7_865": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14180",
+          "power.p14181",
+          "power.p14182",
+          "power.p14183"
+        ]
+      },
+      "x7_866": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14184",
+          "power.p14185",
+          "power.p14186",
+          "power.p14187",
+          "power.p14188"
+        ]
+      },
+      "x7_867": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14189",
+          "power.p14190",
+          "power.p14191"
+        ]
+      },
+      "x7_868": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14192",
+          "power.p14193",
+          "power.p14195",
+          "power.p14196",
+          "power.p14197"
+        ]
+      },
+      "x7_869": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14198",
+          "power.p14199",
+          "power.p14200"
+        ]
+      },
+      "x7_870": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14201",
+          "power.p14202",
+          "power.p14203",
+          "power.p14204"
+        ]
+      },
+      "x7_871": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14205",
+          "power.p14206",
+          "power.p14207",
+          "power.p14208"
+        ]
+      },
+      "x7_872": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14209",
+          "power.p14210",
+          "power.p14211"
+        ]
+      },
+      "x7_874": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14212",
+          "power.p14213",
+          "power.p14214",
+          "power.p14216"
+        ]
+      },
+      "x7_875": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14217",
+          "power.p14218",
+          "power.p14219",
+          "power.p14220"
+        ]
+      },
+      "x7_876": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14221",
+          "power.p14222",
+          "power.p14223",
+          "power.p14224"
+        ]
+      },
+      "x7_877": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14226",
+          "power.p14227",
+          "power.p14228",
+          "power.p14229",
+          "power.p14230"
+        ]
+      },
+      "x7_885": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14312",
+          "power.p14313",
+          "power.p14314",
+          "power.p14317",
+          "power.p14318",
+          "power.p14321"
+        ]
+      },
+      "x7_886": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14322",
+          "power.p14323",
+          "power.p14324",
+          "power.p14325"
+        ]
+      },
+      "x7_887": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14326",
+          "power.p14327",
+          "power.p14328",
+          "power.p14329"
+        ]
+      },
+      "x7_889": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14363",
+          "power.p14364",
+          "power.p14365"
+        ]
+      },
+      "x7_897": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14374",
+          "power.p14376",
+          "power.p14377",
+          "power.p14378"
+        ]
+      },
+      "x7_898": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p14379",
+          "power.p14380",
+          "power.p14381"
+        ]
+      },
+      "x7_915": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15881",
+          "power.p15882",
+          "power.p15883"
+        ]
+      },
+      "x7_916": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15885",
+          "power.p15886",
+          "power.p15887",
+          "power.p15888"
+        ]
+      },
+      "x7_917": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15889",
+          "power.p15890",
+          "power.p15891",
+          "power.p15892",
+          "power.p15893",
+          "power.p15894"
+        ]
+      },
+      "x7_918": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15895",
+          "power.p15896",
+          "power.p15897",
+          "power.p15898",
+          "power.p15899",
+          "power.p15900"
+        ]
+      },
+      "x7_920": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15920",
+          "power.p15921",
+          "power.p15922",
+          "power.p15923"
+        ]
+      },
+      "x7_921": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15928",
+          "power.p15929",
+          "power.p15930",
+          "power.p15931",
+          "power.p15932"
+        ]
+      },
+      "x7_923": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15935",
+          "power.p15936",
+          "power.p15937",
+          "power.p15938"
+        ]
+      },
+      "x7_924": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15940",
+          "power.p15941",
+          "power.p15942",
+          "power.p15943"
+        ]
+      },
+      "x7_925": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15944",
+          "power.p15945",
+          "power.p15946",
+          "power.p15947"
+        ]
+      },
+      "x7_926": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15949",
+          "power.p15950",
+          "power.p15951",
+          "power.p15952"
+        ]
+      },
+      "x7_927": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p15953",
+          "power.p15954",
+          "power.p15955",
+          "power.p15956"
+        ]
+      },
+      "x7_935": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16000",
+          "power.p16001",
+          "power.p16002",
+          "power.p16003"
+        ]
+      },
+      "x7_936": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16005",
+          "power.p16006",
+          "power.p16007",
+          "power.p16008"
+        ]
+      },
+      "x7_937": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16018",
+          "power.p16019",
+          "power.p16020"
+        ]
+      },
+      "x7_938": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16022",
+          "power.p16023",
+          "power.p16024",
+          "power.p16025"
+        ]
+      },
+      "x7_939": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16026",
+          "power.p16027",
+          "power.p16046"
+        ]
+      },
+      "x7_940": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16029",
+          "power.p16030",
+          "power.p16031"
+        ]
+      },
+      "x7_941": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16047",
+          "power.p16048",
+          "power.p16049",
+          "power.p16050"
+        ]
+      },
+      "x7_942": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16052",
+          "power.p16053",
+          "power.p16054",
+          "power.p16055"
+        ]
+      },
+      "x7_943": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16057",
+          "power.p16058",
+          "power.p16059",
+          "power.p16060"
+        ]
+      },
+      "x7_944": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16061",
+          "power.p16062",
+          "power.p16063",
+          "power.p16064"
+        ]
+      },
+      "x7_945": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16065",
+          "power.p16066",
+          "power.p16067",
+          "power.p16068"
+        ]
+      },
+      "x7_946": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16069",
+          "power.p16070",
+          "power.p16073",
+          "power.p16076"
+        ]
+      },
+      "x7_947": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16081",
+          "power.p16082",
+          "power.p16083",
+          "power.p16084"
+        ]
+      },
+      "x7_948": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16085",
+          "power.p16086",
+          "power.p16087",
+          "power.p16088"
+        ]
+      },
+      "x7_949": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16089",
+          "power.p16090",
+          "power.p16091",
+          "power.p16092"
+        ]
+      },
+      "x7_950": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16093",
+          "power.p16094",
+          "power.p16095",
+          "power.p16096",
+          "power.p16097",
+          "power.p16098",
+          "power.p16099"
+        ]
+      },
+      "x7_951": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16109",
+          "power.p16110",
+          "power.p16111",
+          "power.p16112"
+        ]
+      },
+      "x7_955": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16113",
+          "power.p16114",
+          "power.p16115",
+          "power.p16116"
+        ]
+      },
+      "x7_973": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16366",
+          "power.p16367",
+          "power.p16368",
+          "power.p16369"
+        ]
+      },
+      "x7_974": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16370",
+          "power.p16371",
+          "power.p16372",
+          "power.p16373"
+        ]
+      },
+      "x7_977": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16374",
+          "power.p16375",
+          "power.p16376",
+          "power.p16377"
+        ]
+      },
+      "x7_978": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16391",
+          "power.p16392",
+          "power.p16393",
+          "power.p16394"
+        ]
+      },
+      "x7_979": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16397",
+          "power.p16398",
+          "power.p16399",
+          "power.p16400"
+        ]
+      },
+      "x7_980": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16402",
+          "power.p16403",
+          "power.p16404",
+          "power.p16405"
+        ]
+      },
+      "x7_982": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16407",
+          "power.p16408",
+          "power.p16409",
+          "power.p16410"
+        ]
+      },
+      "x7_983": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16411",
+          "power.p16412",
+          "power.p16413",
+          "power.p16414"
+        ]
+      },
+      "x7_985": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16429",
+          "power.p16430",
+          "power.p16431",
+          "power.p16432"
+        ]
+      },
+      "x7_986": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16433",
+          "power.p16434",
+          "power.p16435",
+          "power.p16436"
+        ]
+      },
+      "x7_987": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16438",
+          "power.p16439",
+          "power.p16440",
+          "power.p16441"
+        ]
+      },
+      "x7_988": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16442",
+          "power.p16443",
+          "power.p16444",
+          "power.p16445"
+        ]
+      },
+      "x7_989": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16446",
+          "power.p16447",
+          "power.p16448",
+          "power.p16449"
+        ]
+      },
+      "x7_990": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16450",
+          "power.p16451",
+          "power.p16452",
+          "power.p16453"
+        ]
+      },
+      "x7_991": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16454",
+          "power.p16455",
+          "power.p16456",
+          "power.p16457"
+        ]
+      },
+      "x7_992": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16525",
+          "power.p16527",
+          "power.p16528",
+          "power.p16529"
+        ]
+      },
+      "x7_993": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16530",
+          "power.p16532",
+          "power.p16533",
+          "power.p16534"
+        ]
+      },
+      "x7_994": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16535",
+          "power.p16537",
+          "power.p16538",
+          "power.p16539"
+        ]
+      },
+      "x7_997": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16557",
+          "power.p16558",
+          "power.p16559"
+        ]
+      },
+      "x7_998": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16562",
+          "power.p16563",
+          "power.p16564",
+          "power.p16565"
+        ]
+      },
+      "x7_999": {
+        "reason": "Theme: no built table -- not modelled",
+        "rows": [
+          "power.p16566",
+          "power.p16567",
+          "power.p16568"
+        ]
+      },
+      "x8_323": {
+        "reason": "ParagonPath: no built table -- not modelled",
+        "rows": [
+          "feat.f2269"
+        ]
+      }
+    },
+    "seen": 15094
+  },
   "tables": {
     "Associate": {
       "above_band": 0,

@@ -131,6 +131,67 @@ EXCUSED: dict[str, str] = {
 }
 
 
+#: Which source table a ref's **prefix** names, for the citation pass.
+#: `w` is `Item` because a base weapon is built as `w3593` from
+#: `Item.ID = 3593`, which `measure`'s own note records as the mistake a
+#: prefix test makes if it assumes otherwise.
+#:
+#: `cf:`, `rt:`, `t:` and `comp:` are deliberately absent: those are refs
+#: the **tree** coins rather than ids the importer mints, so there is no
+#: source row to ask about and a citation of one is `refs.py`'s question,
+#: not this file's.
+PREFIX: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^p(\d+)"), "Power"),
+    (re.compile(r"^m(\d+)"), "Monster"),
+    (re.compile(r"^i(\d+)"), "Item"),
+    (re.compile(r"^w(\d+)$"), "Item"),
+    (re.compile(r"^f(\d+)b?$"), "Feat"),
+    (re.compile(r"^r(\d+)$"), "Race"),
+)
+
+#: A ref-shaped token as a **spec** spells them. Anchored on the prefixes
+#: the importer mints, like `refs.py`'s pattern and for its stated reason:
+#: `d20` and `1d6` are letter-then-digits and are not refs.
+#:
+#: **The left boundary is `(?<![\w:-])` and not `\b`**, which is the
+#: difference between 11 findings and 0. A `\b` matches inside a longer
+#: ref: `cf:fighter-slayer-f10` ends in `-f10`, and `-` is a word
+#: boundary, so the walk reported `f10` as a cited feat that resolves to
+#: nothing -- nine of its eleven first findings were that, one per class
+#: feature suffix. The same trap this tree has recorded twice, under
+#: *"a stem matched without a left boundary hits words ending in it"*.
+CITED = re.compile(
+    r"(?<![\w:-])(?:m\d+(?:c\d+)?a\d+|m\d+c\d+|m\d+"
+    r"|p\d+|i\d+[px]\d+|i\d+|f\d+b?"
+    r"|x\d+_[0-9a-f]+|r\d+|w\d+)\b"
+)
+
+
+def _alias_tables() -> tuple[str, ...]:
+    """The source tables the `x<n>_` prefixes index, from the importer.
+
+    Read rather than typed, for `_ceiling`'s reason: the prefix **is** the
+    tuple position, so a copy here would be a second source of truth for
+    a mapping that is already load-bearing in `etl/build.py`. Its own note
+    records the cost of getting one entry wrong by hand.
+    """
+    sys.path.insert(0, str(ROOT / "src"))
+    from combat_engine.etl.build import _ALIAS_TABLES
+
+    return _ALIAS_TABLES
+
+
+def _minted_hash() -> re.Pattern[str]:
+    """`x12_<sha1[:8]>` -- a shared monster ability with no table behind it.
+
+    The one `x<n>_` prefix `_ALIAS_TABLES` does not produce, which
+    `etl/build.py` says in so many words after this was got wrong once.
+    Its index is past the end of that tuple, so it is told apart by
+    position rather than by the hash shape.
+    """
+    return re.compile(rf"^x{len(_alias_tables()) + 1}_")
+
+
 def _source() -> sqlite3.Connection:
     sys.path.insert(0, str(ROOT / "src"))
     from combat_engine.db import SOURCE
@@ -206,7 +267,170 @@ def measure() -> dict:
             "no_table": not tables,
             "excused": EXCUSED.get(table, ""),
         }
+    report["cited"] = _cited(src, game, ceiling)
     return report
+
+
+def _spec_tables(game: sqlite3.Connection) -> list[str]:
+    """Every built table carrying both a `ref` and a `spec` column.
+
+    **Asked of the schema rather than listed.** The root `CLAUDE.md`
+    records a list of eleven going stale against a schema of fifteen, and
+    a reader diffing eleven of them missed four. A list here would grow
+    the same way: a table gains a `spec` column whenever an importer
+    lands.
+    """
+    out = []
+    for (name,) in game.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+        cols = {c[1] for c in game.execute(f"PRAGMA table_info({name})")}
+        if {"ref", "spec"} <= cols:
+            out.append(name)
+    return sorted(out)
+
+
+def _every_ref(game: sqlite3.Connection) -> set[str]:
+    """Every ref `game.db` holds, in any table that has the column.
+
+    **Every table, not a list of them.** `refs.py` carries 19 names and
+    `game.db` has 25 tables with a `ref` column, so a citation of a
+    ritual, a deity, a poison or a condition resolves there and not here
+    -- and `refs.py`'s own comment records that exact failure happening
+    once before, when 110 refs were flagged and most were races in a
+    table it had not loaded.
+    """
+    out: set[str] = set()
+    for (name,) in game.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall():
+        try:
+            out |= {r[0] for r in game.execute(f"SELECT ref FROM {name}")
+                    if r[0]}
+        except sqlite3.OperationalError:
+            continue
+    return out
+
+
+def _cited(src: sqlite3.Connection, game: sqlite3.Connection,
+           ceiling: int) -> dict:
+    """Every ref a **spec** names, and why a non-resolving one is excused.
+
+    The mirror of `measure` on the other axis. That one asks whether a
+    source row reached `game.db`; this asks whether a ref the built specs
+    **cite** can be followed -- and a spec is what an author is handed, so
+    an unfollowable citation is a row referring to something it cannot
+    name.
+
+    **The classification is the whole of the work, and a count is 83%
+    noise without it.** Measured over every spec column: 308 distinct
+    tokens resolve to nothing across 640 spec rows, and most are
+    decisions:
+
+    ```
+    p     145 tokens / 259 rows   all present in the source, all above the ceiling
+    x7_   113 / 495               Theme: present in the source, no built table
+    x8_     1 / 1                 ParagonPath, the same
+    x3_    23 / 27                Trap: the row IS built, under `t:<id>` -- #1625
+    x12_   21 / 39                minted for a shared ability, no table -- #1392
+    m       4 / 6                 2 of the 4 are in the source
+    w       1 / 1                 one token
+    ```
+
+    So a pass reporting the 308 could not pass, which this project
+    forbids outright. The three excuses below each name a measured
+    population, exactly as `EXCUSED` does for the row axis.
+    """
+    aliases, minted = _alias_tables(), _minted_hash()
+    have = _every_ref(game)
+    ids = {t: _ids(game, g) for t, g in GROUPS.items()}
+    # The source level of a row, per table, loaded once: the walk asks
+    # about a few hundred ids and a query per id is a few hundred queries.
+    levels: dict[str, dict[int, int]] = {}
+    for table, col in LEVEL.items():
+        try:
+            rows = src.execute(f"SELECT ID, [{col}] FROM [{table}]").fetchall()
+        except sqlite3.OperationalError:
+            continue
+        levels[table] = {r[0]: _level(r, col) for r in rows}
+    known_ids: dict[str, set[int]] = {}
+    for table in GROUPS:
+        try:
+            known_ids[table] = {
+                r[0] for r in src.execute(f"SELECT ID FROM [{table}]")}
+        except sqlite3.OperationalError:
+            known_ids[table] = set()
+
+    def source_of(token: str) -> tuple[str, int] | None:
+        """`(source table, id)` for a token, or None if the tree coined it."""
+        got = re.match(r"^x(\d+)_(\d+)$", token)
+        if got:
+            idx = int(got.group(1))
+            if idx < len(aliases):
+                return aliases[idx], int(got.group(2))
+            return "", 0
+        for rx, table in PREFIX:
+            m = rx.match(token)
+            if m:
+                return table, int(m.group(1))
+        return None
+
+    seen = 0
+    tokens: dict[str, dict] = {}
+    for table in _spec_tables(game):
+        rows = src and game.execute(
+            f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL").fetchall()
+        for ref, spec in rows:
+            for token in set(CITED.findall(spec or "")):
+                seen += 1
+                if token in have:
+                    continue
+                entry = tokens.setdefault(
+                    token, {"rows": set(), "reason": ""})
+                entry["rows"].add(f"{table}.{ref}")
+    for token, entry in tokens.items():
+        if minted.match(token):
+            entry["reason"] = ("minted for a shared ability with no table"
+                               " behind it -- #1392")
+            continue
+        where = source_of(token)
+        if where is None:
+            entry["reason"] = "coined by the tree, not minted -- refs.py asks"
+            continue
+        table, ident = where
+        if not table:
+            entry["reason"] = "an alias prefix past the end of _ALIAS_TABLES"
+            continue
+        if not GROUPS.get(table, ()):
+            entry["reason"] = f"{table}: no built table -- not modelled"
+            continue
+        # **"IS built" is asked FIRST, and the order cost two wrong
+        # answers while it was not.** Asking the ceiling first excused 14
+        # of the 23 trap citations as a level decision when their rows are
+        # present, hiding the spelling bug in most of its own population.
+        # Asking "is the id in the source" first left `m1664` and `m509`
+        # unexplained: neither is a compendium `Monster` id -- both are
+        # conjurations whose parent entry is an **item** -- and both are
+        # built, as `m1664c0` and `m509c0`, with the parent id in
+        # `monster.id`. All six orphan conjuration parents are like that.
+        #
+        # A row that is present is present whatever its level and whatever
+        # table its id came from. Absence is the only thing the ceiling
+        # and the source can explain.
+        if ident in ids.get(table, set()):
+            entry["reason"] = (f"{table}: the row IS built, under another"
+                               " ref spelling -- #1625")
+            continue
+        if ident not in known_ids.get(table, set()):
+            entry["reason"] = ""
+            continue
+        if levels.get(table, {}).get(ident, 0) > ceiling:
+            entry["reason"] = f"{table}: above the level ceiling"
+            continue
+        entry["reason"] = ""
+    return {
+        "seen": seen,
+        "dead": {k: {"rows": sorted(v["rows"]), "reason": v["reason"]}
+                 for k, v in sorted(tokens.items())},
+    }
 
 
 def main() -> int:
@@ -245,6 +469,21 @@ def main() -> int:
 
     print(f"\n  {len(exact)} table(s) at EXACT parity: {', '.join(exact)}")
 
+    # ---- the citation axis -------------------------------------------
+    cited = got.get("cited") or {"seen": 0, "dead": {}}
+    dead = cited["dead"]
+    bare = sorted(k for k, v in dead.items() if not v["reason"])
+    if not args.quiet:
+        why: dict[str, int] = {}
+        for v in dead.values():
+            if v["reason"]:
+                why[v["reason"]] = why.get(v["reason"], 0) + 1
+        print(f"\n  {cited['seen']} ref(s) cited in a spec,"
+              f" {len(dead)} resolving to nothing:")
+        for reason, n in sorted(why.items(), key=lambda kv: -kv[1]):
+            print(f"      {n:4} excused -- {reason}")
+        print(f"      {len(bare):4} with NO recorded reason")
+
     # **`--record` has to work with no baseline**, which the first draft
     # got wrong: this branch returned before reaching the write below, so
     # the one invocation meant to create the file could never create it.
@@ -279,8 +518,32 @@ def main() -> int:
               " say which, and re-record only once it is explained.")
         return 1
 
+    # **Per token, and the baseline may shrink and never grow**, which is
+    # `keywords.json`'s shape and is stricter than the count beside it: a
+    # count cannot tell one citation healing from another arriving.
+    was_cited = (was.get("cited") or {}).get("dead") or {}
+    had_bare = {k for k, v in was_cited.items() if not (v or {}).get("reason")}
+    new_bare = sorted(set(bare) - had_bare)
+    gone_bare = sorted(had_bare - set(bare))
+    if gone_bare:
+        print(f"\n  {len(gone_bare)} citation(s) now followable or excused,"
+              f" which is the good direction: {', '.join(gone_bare[:6])}"
+              f"{' ...' if len(gone_bare) > 6 else ''}")
+    if new_bare:
+        print(f"\n  {len(new_bare)} ref(s) NEWLY cited by a spec and"
+              f" resolving to nothing:")
+        for token in new_bare[:20]:
+            print(f"      {token} <- "
+                  + ", ".join(dead[token]["rows"][:3]))
+        print("\n  A spec names a ref an author cannot follow. Either the"
+              " mint and the importer disagree about the spelling, or the"
+              " entity is genuinely absent -- say which. #1392, #1625.")
+        return 1
+
     print(f"  {owed} row(s) absent with no recorded reason, and none of them"
           " is new")
+    print(f"  {len(bare)} cited ref(s) resolve to nothing with no recorded"
+          f" reason, and none of them is new")
     if args.record:
         _write(got)
     return 0
