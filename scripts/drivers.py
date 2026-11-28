@@ -104399,10 +104399,19 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
     for a character with no affinity. The bound-and-consented arm is what
     separates them.
 
-    The affinity is staged into `Build.choices` as `element:<type>`,
-    which is where `chargen` records it and what `c.element` reads -- the
-    posed character has none, so without this every arm reads untyped and
-    the rule proves nothing.
+    The affinity is staged into `Build.choices` as
+    `option:p1448:<type>`, which is where `chargen.BUILD_OPTIONS` records
+    it and what `breath_type` reads -- the posed character has none, so
+    without this every arm reads untyped and the rule proves nothing.
+
+    **It was `element:<type>` and that key is the wrong one**, which is
+    `#1630` arriving here. `f2179` read `c.element` for a type the card
+    attaches to `p1448`, and `c.element` answers for a character whose
+    *class* build bound an element -- set on 5 of 107 build legs, none of
+    them a race. Repointing the row left this rule staging a key nothing
+    reads, so three arms went red in the next wide sweep: a correct later
+    commit invalidating an older rule's assertion, which is the shape
+    `drivers`' own cadence rule describes.
     """
     import audit as A
     from combat_engine.engine.cast import Cast
@@ -104421,7 +104430,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
             budget.refresh()
         build = world.get(me, Build)
         if bound and build is not None:
-            build.choices.add("element:fire")
+            build.choices.add("option:p1448:fire")
         known = world.get(me, Powers)
         if NAMED not in known.known:
             known.known.append(NAMED)
@@ -104475,7 +104484,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
         budget.refresh()
     build = world.get(me, Build)
     if build is not None:
-        build.choices.add("element:fire")
+        build.choices.add("option:p1448:fire")
     known = world.get(me, Powers)
     if NAMED not in known.known:
         known.known.append(NAMED)
