@@ -81,14 +81,30 @@ class Printed:
 
 #: The fourth weapon category, which the compendium has no rows for.
 #:
-#: **Hand-written because there is nothing to extract.** The page prints
-#: these profiles against `Any*` -- *"anything you happen to pick up, from
-#: a rock to a chair"* -- so they are not items and the compendium holds
-#: no row for them. ETL is *extraction, never rules*, so synthesising
-#: these into the `weapon` table would be the importer authoring a printed
-#: table; and `chargen` is a component, where this is a table every layer
-#: may want. That leaves here, which is the `armour.py` and `dc.py`
-#: argument one table over. #1240, #1582.
+#: **Hand-written, and the reason first given here was wrong.** This said
+#: *"they are not items and the compendium holds no row for them"*. The
+#: compendium has **four**, and `parity.py` names them: `i3624`, `i3625`,
+#: `i3626` and `i3634`, `Category='Weapon'`, `LevelSort=0`, carrying
+#: exactly these profiles. They are four of the six `Item` rows
+#: `parity.py` reports absent from `game.db` with no recorded reason.
+#:
+#: So this is the mistake `CLAUDE.md` names -- *"an absence in `game.db`
+#: is a claim about ETL, never about the source"* -- made while writing a
+#: table to work around it, and `f1843`'s own note had already got it
+#: right before I overrode it: *"Four `Item` rows carry these same
+#: profiles and ETL drops all four on the level-0 clause."*
+#:
+#: **The numbers below are unaffected**: they were transcribed from the
+#: PDF and the glossary, not inferred from an absence, and the two
+#: printings agree on every column a `Weapon` carries.
+#:
+#: What the correction changes is the *status*: this is an interim table,
+#: not a permanent home. The level-0 exclusion that drops those four rows
+#: is `#1581`'s remainder, and if they are imported into `weapon` this
+#: constant should go rather than become a second source for the same
+#: numbers. Until then `chargen` is still the wrong home -- it is a
+#: component and the kernel wants these too -- so the `armour.py`/`dc.py`
+#: argument for living below every component stands. #1240, #1582, #1581.
 #:
 #: **Read from both printings, which disagree, and the mechanics agree.**
 #: Verified against `resources/` and the compendium rather than quoted
