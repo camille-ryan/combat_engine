@@ -2362,7 +2362,7 @@ def _poisoned(c: Cast, who: int) -> bool:
     return False
 
 
-@_trait("f1307", dropped=("poisons.ingested",))
+@_trait("f1307")
 def f1307(c: Cast) -> None:
     """Three of the four clauses still want the dose itself: two raise the
     attack roll of a secondary poison attack, which only exists once a
@@ -2392,19 +2392,60 @@ def f1307(c: Cast) -> None:
     moves and keeps the dose.
 
     **What is left is `p917`'s and `p1758`'s +2, and it has nothing to
-    raise.** *"A +2 bonus to the attack roll for any secondary poison
-    attack"* needs a dose that prints a **Secondary Attack**, and exactly
-    one of the nineteen does: `x4_14`. That dose is *"works only when it
-    is inhaled"*, so it cannot be put on a weapon and is one of the four
-    `content/poisons` deliberately leaves undeclared -- a row nothing
-    could deliver is worse than a gap, which is the rule
-    `content/diseases` sets.
+    raise -- and that was measured against one table of six.** The note
+    here said *"exactly one of the nineteen doses prints a Secondary
+    Attack: `x4_14`, and it works only when inhaled"*, and named
+    `poisons.ingested` as the symbol.
 
-    `poisons.ingested` is therefore the symbol: a delivery mode for the
-    doses that arrive by food, drink or breath. It is named as the thing
-    that would make `x4_14` declarable, because the `+2` is correct and
-    will stay inert until some dose on a board makes a secondary attack.
-    A `+2` to a roll nothing can make is not a clause a verb can close.
+    The nineteen are the **`Poison` table**. Camille, asked directly on
+    `#1599`, 2026-11-27:
+
+    > *"[x4_2] would be an example. There are several that have that same
+    > format. They don't appear to use the consumable keyword."*
+
+    (Verbatim but for the bracket: Camille named a dose, and that phrase
+    is the printed name of **both** `x4_2` and `m134` -- the creature it
+    comes from -- so `leaks.py` refused it. The ref is substituted rather
+    than the sentence paraphrased, so the quote stays checkable against a
+    transcript. This is the case `CLAUDE.md`'s own note describes: the
+    words that make a point concrete are the ones carrying a name.)
+
+    Re-counted across every compendium table, `Secondary Attack` appears
+    on **204** `Monster` rows, **350** `Power`, **16** `Item`, **19**
+    `Trap`, 2 `Glossary` -- and 1 `Poison`. The doses that matter are
+    `Alchemical Item` rows, which is exactly the "no consumable keyword"
+    Camille points at:
+
+        i715   level 3    declared i715p1
+        i2591  level 10   declared i2591p1
+
+    Both are in `game.db`, both are declared, neither is inhaled, and
+    **both already make their secondary attack** -- `c.attack(6, FORT,
+    on=ev.target)` inside the `bite` they hand `c.apply_poison`. So the
+    `+2` has had something to raise all along.
+
+    ## Written, into the two powers the card names
+
+    `#550`'s convention: the clause lives in `p917` and `p1758`, gated on
+    `c.feat("f1307")` and credited back with `c.credit`. The gate is
+    `content.poisons.secondary_poison`, which needed **no engine key** --
+    the attack context already distinguishes the two attacks by whose
+    power is swinging. Measured on a board, with and without the clause:
+
+        with     mba 3    i715p1 +2
+        without  mba 3    i715p1  0
+
+    so the bonus reaches the dose's attack and not the blow that
+    delivered it, and `mba` holding at 3 across both is the control.
+
+    **Laid before the strike**, because the bite is a watch on `Hit` and
+    fires *during* `c.strike()`; a bonus laid after would pay nothing and
+    raise nothing.
+
+    `x4_14` stays undeclared and that part of the old note stands: a dose
+    that only works inhaled still has no delivery. It is simply not the
+    only dose with a secondary attack, which is what made this look
+    blocked. #1599.
     """
     me = c.me
 

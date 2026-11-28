@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.poisons import secondary_poison
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -279,6 +280,23 @@ def p917(c: Cast) -> None:
     move -- a modifier of 0 or less pays nothing.
     """
     arena = c.declare("Arena Fighting", "f981", "f991")
+    if c.feat("f1307"):
+        with c.credit("f1307"):
+            # *"If you hit with this exploit, you also gain a +2 bonus to
+            # the attack roll for any secondary poison attack."*
+            #
+            # **Laid BEFORE the strike, and that is not style.** A coated
+            # weapon's `bite` is a watch on `Hit`, so it fires *during*
+            # `c.strike()` and makes its secondary attack there -- a bonus
+            # laid after the strike returns is already too late and would
+            # pay nothing, silently. The "if you hit" half costs nothing
+            # here: the bite only runs on a hit, so on a miss this is laid
+            # and never read.
+            #
+            # Untyped, because the card prints "a +2 bonus" with no type
+            # word. `once=True` so one hit buys one secondary attack.
+            c.bonus("attack", 2, on=c.me, when=secondary_poison,
+                    once=True, until=When.EONT)
     if not c.strike():
         if arena == "f991" and _has_ranged(c.world, c.me):
             with c.credit("f991"):

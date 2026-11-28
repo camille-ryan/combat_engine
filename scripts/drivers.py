@@ -142520,7 +142520,158 @@ def the_holder_picks_the_first_square(out: Result) -> None:
              f"{REGISTRY['i1839p1'].unfinished}")
 
 
+def the_feat_raises_only_a_poisons_own_attack(out: Result) -> None:
+    """*"A +2 bonus to the attack roll for any secondary poison attack"* --
+    `f1307`, written into `p917` and `p1758` under `#550`.
+
+    The thing worth asserting is **which** attack it raises. A coated
+    weapon produces two attacks from one swing -- the blow and the dose's
+    own -- and a gate that caught the wrong one, or both, would pay a
+    bonus print does not give and raise nothing.
+
+    Camille's pointer on `#1599` is what made this writable: the issue had
+    measured the `Poison` table alone and concluded the only dose with a
+    secondary attack was inhaled-only. The usable doses are
+    `Alchemical Item` rows.
+    """
+    import inspect as _inspect
+
+    from combat_engine.content.poisons import (
+        _poison_attackers,
+        secondary_poison,
+    )
+    from combat_engine.engine import resolve as _resolve
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.durations import When as _When
+    from combat_engine.engine.query import enemies as _enemies
+
+    out.that(not REGISTRY["f1307"].unfinished,
+             "f1307 carries no marker any more",
+             f"{REGISTRY['f1307'].unfinished}")
+
+    # -- the gate's shape, which is where this could go silently wrong ----
+    members = _poison_attackers()
+    for ref in ("i715p1", "i2591p1", "x4_1"):
+        out.that(secondary_poison({"power": ref}),
+                 f"{ref} counts: it coats a weapon and attacks nobody"
+                 " itself, so an attack bearing its ref IS the dose's",
+                 f"{ref in members}")
+    out.that(not secondary_poison({"power": "mba"}),
+             "and the weapon blow does NOT count -- the control, since a"
+             " gate catching it would pay the bonus on the delivery",
+             f"{secondary_poison({'power': 'mba'})}")
+    out.that(not secondary_poison({"power": "p971"}),
+             "nor does p971, which coats a weapon AND makes its own"
+             " attack -- `Target.side == 'self'` is what excludes it, and"
+             " a draft reading a non-existent `who` attribute let every"
+             " installer through",
+             f"{secondary_poison({'power': 'p971'})}")
+    out.that(not secondary_poison({}),
+             "and an empty context is False rather than an error",
+             f"{secondary_poison({})}")
+
+    # -- the payout, with the blow as its own control ---------------------
+    #
+    # Read through `resolve._mods`, which is the reader: a `c.bonus` mod
+    # sits on an effect, so `Mods.items` would report 0 for a bonus that
+    # works, and a `total()` with no context cannot pose the gate at all.
+    seen: list[tuple[str, int]] = []
+    plain = _resolve._mods
+
+    def spy(world, eid, what, ctx) -> int:               # noqa: ANN001
+        got = plain(world, eid, what, ctx)
+        if what == "attack":
+            seen.append((str(ctx.get("power") or ""), got))
+        return got
+
+    def swing(when_laid: str, seed: int) -> dict[str, int]:
+        """`"before"`, `"after"` or `"never"`, mirroring the real orders."""
+        seen.clear()
+        w, me, _ = _board("i715p1", seed)
+        _use(w, me, "i715p1", spend=False)               # coat the weapon
+        foes = sorted(_enemies(w, me))
+        if not foes:
+            return {}
+        w.rng.loaded = 20
+        c = Cast(world=w, me=me, ref="p917", target=foes[0])
+
+        def lay() -> None:
+            c.bonus("attack", 2, on=me, when=secondary_poison,
+                    once=True, until=_When.EONT)
+
+        if when_laid == "before":
+            lay()
+        _resolve._mods = spy
+        try:
+            c.basic(on=foes[0])
+            if when_laid == "after":
+                lay()
+        finally:
+            _resolve._mods = plain
+        return dict(seen)
+
+    got = swing("before", 1)
+    out.that("i715p1" in got,
+             "premise: the swing really produced the dose's own attack --"
+             " without it there is nothing to measure",
+             f"{sorted(got)}")
+    if "i715p1" in got:
+        out.that(got["i715p1"] == 2,
+                 "THE arm: the dose's secondary attack carries the printed"
+                 " +2",
+                 f"{got['i715p1']}")
+        before = swing("never", 1)
+        out.that(before.get("i715p1") == 0,
+                 "CONTROL: without the clause it carries nothing, so the"
+                 " +2 is this feat's and not something the board lays",
+                 f"{before.get('i715p1')}")
+        out.that(got.get("mba") == before.get("mba"),
+                 "CONTROL: and the weapon blow is identical either way --"
+                 " the bonus does not leak onto the attack that delivered"
+                 " the poison",
+                 f"with={got.get('mba')} without={before.get('mba')}")
+
+    # -- the ordering, which is the subtle half ---------------------------
+    # **And the ordering claim, demonstrated rather than asserted.** The
+    # arms below read the source order; this one lays the same bonus AFTER
+    # the swing and shows it pays nothing, which is what makes the source
+    # check worth having.
+    late = swing("after", 1)
+    out.that(late.get("i715p1") == 0,
+             "THE ordering arm: the same bonus laid AFTER the swing pays"
+             " the dose's attack NOTHING -- the bite already fired inside"
+             " `c.strike()`, so this is why the clause goes above it",
+             f"{late.get('i715p1')}")
+
+    # **The executable part only.** Reading the whole of `getsource`
+    # compares against the DOCSTRING, and `p1758`'s prose mentions
+    # `c.strike()` above its code -- so the first draft of this arm failed
+    # on a row that is correct, which is the wrong direction for a check
+    # to be wrong in.
+    def code_of(ref: str) -> str:
+        whole = _inspect.getsource(REGISTRY[ref].body)
+        end = whole.rfind('"""')
+        return whole[end + 3:] if end > 0 else whole
+
+    for ref in ("p917", "p1758"):
+        body = code_of(ref)
+        ok = body.index('c.feat("f1307")') < body.index("c.strike()")
+        out.that(ok,
+                 f"the clause sits BEFORE `c.strike()` in {ref} -- the"
+                 " bite is a watch on `Hit` and fires during the strike,"
+                 " so a bonus laid after it would pay nothing and raise"
+                 " nothing",
+                 f"{ok}")
+
+
 DRIVERS = {
+    "poison_secondary": (
+        the_feat_raises_only_a_poisons_own_attack,
+        "f1307's +2 reaches a dose's own secondary attack and not the blow"
+        " that delivered it",
+    ),
     "steer_first": (
         the_holder_picks_the_first_square,
         "i1839p1's holder picks the first square its victim may move to,"
