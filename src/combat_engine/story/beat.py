@@ -215,7 +215,7 @@ class Intent:
 #: the table chatter is: 'That's 26 against AC,' 'You hit, now roll damage,'
 #: '31 points'"* -- and prescribes using the numbers as narration material
 #: instead: *"If 26 is barely a hit [...] say: 'You swing wildly, and the
-#: dragonborn brings his shield up just a second too late.'"*
+#: [r1] brings his shield up just a second too late.'"*
 #:
 #: **A closed set, like every other model input here.** The DM is given the
 #: manner and never the arithmetic: a margin is not a truth claim, so this is
