@@ -76,12 +76,21 @@ def _wielding(name: str):  # noqa: ANN202
 
     **These rows displayed a requirement they did not apply.** `usable` returns
     `requires_text` only as the words a refusal prints; with no `requires` beside
-    it the card said "you must be wielding a garrote" and the row was offered to
-    anybody. #236.
+    it the card named a weapon and the row was offered to anybody. #236.
 
     `query.holding` matches by ref as well as by group, which is what makes this
-    one line: a garrote has no group of its own and a short sword shares `light
+    one line: `w3663` has a group holding only itself and `w3611` shares `light
     blade` with thirteen other things, so the group is not the question.
+
+    **The argument is a REF, and it was the printed name.** `holding`
+    falls back to `w.slug`, and a slug *is* the name with its spaces
+    hyphenated -- so the name worked and was a tier-2 leak behaving
+    correctly, which is why neither leak gate saw it: one ordinary word
+    or two is the tree-wide walk's blind spot, and `--cited` could not
+    look because the file cited no weapon ref. Measured, the collision a
+    name invites: the word behind `w3594` is the printed name of **185**
+    refs and the one behind `w3611` of 151. `drivers.wielding_ref` is
+    the gate. `#1412`, `#1632`.
     """
     from combat_engine.engine.query import holding
 
@@ -399,7 +408,7 @@ def p14399(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
-    requires=_wielding("garrote"),
+    requires=_wielding("w3663"),
     requires_text="must use a garrote, against a creature you are hidden from",
 )
 def p13793(c: Cast) -> None:
@@ -461,7 +470,7 @@ def p13793(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
-    requires=_wielding("dagger"),
+    requires=_wielding("w3594"),
     requires_text="must use a dagger",
 )
 def p13794(c: Cast) -> None:
@@ -501,7 +510,7 @@ def p13795(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
-    requires=_wielding("bola"),
+    requires=_wielding("w3661"),
     requires_text="must use a bola",
 )
 def p13796(c: Cast) -> None:
@@ -520,7 +529,7 @@ def p13796(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=REF),
-    requires=_wielding("blowgun"),
+    requires=_wielding("w3662"),
     requires_text="must use a blowgun",
 )
 def p13797(c: Cast) -> None:
@@ -539,7 +548,7 @@ def p13797(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
     no_provoke=True,
-    requires=_wielding("hand crossbow"),
+    requires=_wielding("w3627"),
     requires_text="must use a hand crossbow",
 )
 def p13798(c: Cast) -> None:
@@ -669,7 +678,7 @@ def p13806(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
-    requires=_wielding("short sword"),
+    requires=_wielding("w3611"),
     requires_text="must use a short sword",
 )
 def p15911(c: Cast) -> None:
@@ -690,7 +699,7 @@ def p15911(c: Cast) -> None:
     target=UpTo(3),
     keywords=MARTIAL_WEAPON,
     attack=Attack(DEX, vs=AC),
-    requires=_wielding("shuriken"),
+    requires=_wielding("w3632"),
     requires_text="must use shuriken",
 )
 def p15912(c: Cast) -> None:

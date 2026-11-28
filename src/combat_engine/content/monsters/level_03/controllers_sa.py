@@ -191,9 +191,20 @@ def _block_of(world: World, who: int) -> str:
 def _wielding(word: str) -> Callable[[World, int], bool]:
     """A printed Requirement about what is in the creature's own hand.
 
-    `query.holding` matches by slug as well as by group, which is what a card
-    naming one weapon needs. Asked as a `requires=` rather than in the body:
-    a body that checks and returns has already spent the standard action.
+    `query.holding` matches by ref as well as by slug and by group, which is
+    what a card naming one weapon needs. Asked as a `requires=` rather than in
+    the body: a body that checks and returns has already spent the standard
+    action.
+
+    **The argument is a REF, and it was the printed name.** `holding`
+    falls back to `w.slug`, and a slug *is* the name with its spaces
+    hyphenated -- so the name worked and was a tier-2 leak behaving
+    correctly, which is why neither leak gate saw it: one ordinary word
+    or two is the tree-wide walk's blind spot, and `--cited` could not
+    look because the file cited no weapon ref. Measured, the collision a
+    name invites: the word behind `w3594` is the printed name of **185**
+    refs and the one behind `w3611` of 151. `drivers.wielding_ref` is
+    the gate. `#1412`, `#1632`.
     """
 
     def check(world: World, eid: int) -> bool:
@@ -1065,7 +1076,7 @@ def m115819a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=6),
     damage=Damage("1d4", 3),
-    requires=_wielding("net"),
+    requires=_wielding("w3660"),
     requires_text="it must be wielding a net",
 )
 def m115819a1(c: Cast) -> None:
@@ -3983,7 +3994,7 @@ def m930a0(c: Cast) -> None:
     keywords=[Keyword.LIGHTNING, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("2d10", 4, dtype=DamageType.LIGHTNING, kind=LIMITED),
-    requires=_wielding("quarterstaff"),
+    requires=_wielding("w3601"),
     requires_text="it must be wielding a quarterstaff",
 )
 def m930a1(c: Cast) -> None:

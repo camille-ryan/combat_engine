@@ -241,7 +241,38 @@ def _wielding(what: str):  # noqa: ANN202
     which is what lets a row name one weapon without writing the printed
     name into a tracked file -- the reason the wrong ref was reached for.
     `w3712` is the same weapon's second end and is not what "wielding" asks
-    about."""
+    about.
+
+    **Every other site in this file was wrong too, and the two shapes are
+    one fault.** `#1412` named the first group; the rest were found beside
+    it:
+
+    | rows | passed | is | now |
+    |---|---|---|---|
+    | 4 | `m5495a1` | a monster ability | `w3720` |
+    | 3 | the printed name | a slug lookup | `w3716` |
+    | 3 | the printed name | a slug lookup | `w3719` |
+    | 3 | the printed name | a slug lookup | `w3721` |
+
+    The three name cases **worked**, which is why nothing caught them:
+    `holding` falls back to `w.slug`, and a slug *is* the printed name
+    with its spaces hyphenated. So they were a tier-2 leak that behaved
+    correctly. `leaks.py` passed them -- one is a single ordinary word
+    and another is two, the tree-wide walk's known blind spot -- and
+    `--cited` could not see them either, because the file did not cite
+    the weapon's ref. It does now, which is the lasting part of this
+    change: the narrow gate can see these from here on.
+
+    **The collision is measurable and is why a name was the wrong handle
+    in the first place.** In `localization/names.json` the word behind
+    `w3720` resolves to **two** refs -- `m5495a1` *and* `w3720` -- so a
+    name-to-ref resolution had a coin flip and lost it on four rows. The
+    word behind `w3719` resolves to three, two of them monster
+    abilities.
+
+    All four replacements are the **primary** end, never a `secondary_of`
+    row, for the reason the `w3711`/`w3712` sentence above gives: three of
+    the four are double weapons."""
 
     def gate(world, eid: int) -> bool:  # noqa: ANN001
         return bool(holding(world, eid, what))
@@ -809,7 +840,7 @@ _swap("f3192", "f3192b", Swap(6, utility=True))
 @power("f3192b", level=1, cls="", usage=DAILY, action=MINOR,
        reach=PERSONAL, target=SELF,
        keywords=[Keyword.MARTIAL, Keyword.STANCE],
-       requires=_wielding("dragon paw"),
+       requires=_wielding("w3716"),
        requires_text="wielding the weapon this chain names")
 def f3192b(c: Cast) -> None:
     """`Hit` does not declare `opportunity`; `resolve.attack` sets it as
@@ -828,7 +859,7 @@ _swap("f3193", "f3193b", Swap(3, Usage.ENCOUNTER))
 
 @power("f3193b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("dragon paw"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3716"),
        requires_text="wielding the weapon this chain names")
 def f3193b(c: Cast) -> None:
     """"2[W] if you target only one creature with the secondary attack"
@@ -848,7 +879,7 @@ _swap("f3194", "f3194b", Swap(9, Usage.DAILY))
 
 @power("f3194b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("dragon paw"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3716"),
        requires_text="wielding the weapon this chain names")
 def f3194b(c: Cast) -> None:
     """The printed Miss line covers both attacks, so the secondary pays
@@ -1062,7 +1093,7 @@ _swap("f3206", "f3206b", Swap(6, utility=True))
 
 @power("f3206b", level=1, cls="", usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=SELF, keywords=MARTIAL,
-       requires=_wielding("gouge"),
+       requires=_wielding("w3719"),
        requires_text="wielding the weapon this chain names",
        trigger="you hit an enemy with a gouge",
        on=Trigger(Hit, _i_hit, "you hit an enemy"))
@@ -1079,7 +1110,7 @@ _swap("f3207", "f3207b", Swap(3, Usage.ENCOUNTER))
 
 @power("f3207b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(1), target=UpTo(2), keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("gouge"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3719"),
        requires_text="wielding the weapon this chain names")
 def f3207b(c: Cast) -> None:
     """One or two creatures, so the body runs once each."""
@@ -1094,7 +1125,7 @@ _swap("f3208", "f3208b", Swap(9, Usage.DAILY))
 
 @power("f3208b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("gouge"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3719"),
        requires_text="wielding the weapon this chain names")
 def f3208b(c: Cast) -> None:
     """"Cannot stand up" is `c.prone(held=...)`: the condition is pinned
@@ -1296,7 +1327,7 @@ _swap("f3211", "f3211b", Swap(6, utility=True))
 
 @power("f3211b", level=1, cls="", usage=ENCOUNTER, action=FREE,
        reach=PERSONAL, target=SELF, keywords=MARTIAL,
-       requires=_wielding("m5495a1"),
+       requires=_wielding("w3720"),
        requires_text="wielding the weapon this chain names",
        trigger="you hit an enemy with the weapon this chain names",
        on=Trigger(Hit, _i_hit, "you hit an enemy"))
@@ -1319,7 +1350,7 @@ _swap("f3212", "f3212b", Swap(3, Usage.ENCOUNTER))
 
 @power("f3212b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("m5495a1"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3720"),
        requires_text="wielding the weapon this chain names")
 def f3212b(c: Cast) -> None:
     """Both attacks are against the same creature, off-hand first, and
@@ -1342,7 +1373,7 @@ _swap("f3213", "f3213b", Swap(9, Usage.DAILY))
 @power("f3213b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE,
        keywords=[Keyword.MARTIAL, Keyword.RELIABLE, Keyword.WEAPON],
-       attack=Attack(STR, vs=AC), requires=_wielding("m5495a1"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3720"),
        requires_text="wielding the weapon this chain names")
 def f3213b(c: Cast) -> None:
     """"Slide 3 squares to a square adjacent to you" is a pull: a slide
@@ -1357,7 +1388,7 @@ def f3213b(c: Cast) -> None:
 @power("f3213c", level=1, cls="", usage=DAILY, action=INTERRUPT,
        reach=Melee(1), target=ONE_CREATURE,
        keywords=[Keyword.MARTIAL, Keyword.RELIABLE, Keyword.WEAPON],
-       attack=Attack(STR, vs=AC), requires=_wielding("m5495a1"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3720"),
        requires_text="wielding the weapon this chain names",
        trigger="the target stands up",
        on=Trigger(ConditionEnded, lambda w, me, ev: (
@@ -1545,7 +1576,7 @@ _swap("f3222", "f3222b", Swap(6, utility=True))
 
 @power("f3222b", level=1, cls="", usage=ENCOUNTER, action=INTERRUPT,
        reach=PERSONAL, target=SELF, keywords=MARTIAL,
-       requires=_wielding("lotulis"),
+       requires=_wielding("w3721"),
        requires_text="wielding the weapon this chain names",
        trigger="you are hit by a melee or a ranged attack",
        on=Trigger(Hit, lambda w, me, ev: ev.target == me,
@@ -1563,7 +1594,7 @@ _swap("f3223", "f3223b", Swap(3, Usage.ENCOUNTER))
 
 @power("f3223b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(1), target=ONE_CREATURE, keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("lotulis"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3721"),
        requires_text="wielding the weapon this chain names")
 def f3223b(c: Cast) -> None:
     """"Strength or Dexterity" is one line with two abilities: the header
@@ -1592,7 +1623,7 @@ _swap("f3224", "f3224b", Swap(9, Usage.DAILY))
 
 @power("f3224b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=CloseBurst(1), target=EACH_ENEMY, keywords=WEAPON,
-       attack=Attack(STR, vs=AC), requires=_wielding("lotulis"),
+       attack=Attack(STR, vs=AC), requires=_wielding("w3721"),
        requires_text="wielding the weapon this chain names")
 def f3224b(c: Cast) -> None:
     """"You can move through enemies' spaces" is rendered as phasing for

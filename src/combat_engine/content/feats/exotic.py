@@ -69,11 +69,21 @@ _hit_with_a_whip = _hit_with("whip")
 
 
 def _wielding(what: str):  # noqa: ANN202
-    """A printed Requirement naming one weapon.
+    """A printed Requirement naming one weapon, by **ref**.
 
     False for every character `chargen` can build today, because it deals
     no such weapon -- which is why every row using this reports UNUSED
     rather than silent.
+
+    **The argument is a REF, and it was the printed name.** `holding`
+    falls back to `w.slug`, and a slug *is* the name with its spaces
+    hyphenated -- so the name worked and was a tier-2 leak behaving
+    correctly, which is why neither leak gate saw it: one ordinary word
+    or two is the tree-wide walk's blind spot, and `--cited` could not
+    look because the file cited no weapon ref. Measured, the collision a
+    name invites: the word behind `w3594` is the printed name of **185**
+    refs and the one behind `w3611` of 151. `drivers.wielding_ref` is
+    the gate. `#1412`, `#1632`.
     """
 
     def gate(world, eid: int) -> bool:  # noqa: ANN001
@@ -171,7 +181,7 @@ _swap("f960", "f960b")
 @power("f960b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Ranged(10, by_weapon=True), target=ONE_CREATURE, keywords=WEAPON,
        attack=Attack(Ability.DEX, vs=REF),
-       requires=_wielding("bola"), requires_text="you must be wielding a bola")
+       requires=_wielding("w3661"), requires_text="you must be wielding a bola")
 def f960b(c: Cast) -> None:
     """The 11th and 21st steps are out of scope."""
     if c.strike().hit:
@@ -197,7 +207,7 @@ _swap("f962", "f962b")
 @power("f962b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Ranged(10, by_weapon=True), target=ONE_CREATURE, keywords=WEAPON,
        attack=Attack(Ability.DEX, vs=REF),
-       requires=_wielding("bola"), requires_text="you must be wielding a bola")
+       requires=_wielding("w3661"), requires_text="you must be wielding a bola")
 def f962b(c: Cast) -> None:
     """"Knocked prone and cannot stand" is prone plus the rooted-to-the-
     floor half, which is what `Condition.PINNED` says."""
@@ -232,7 +242,7 @@ _swap("f964", "f964b")
 @power("f964b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=CloseBurst(1), target=EACH_OTHER, keywords=WEAPON,
        attack=Attack(Ability.STR, vs=FORT),
-       requires=_wielding("net"), requires_text="you must be wielding a net")
+       requires=_wielding("w3660"), requires_text="you must be wielding a net")
 def f964b(c: Cast) -> None:
     if c.strike().hit:
         c.damage(c.w(1), c.str_mod)
@@ -245,7 +255,7 @@ _swap("f965", "f965b")
 
 @power("f965b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
        reach=PERSONAL, target=SELF, keywords=WEAPON,
-       requires=_wielding("net"), requires_text="you must be wielding a net")
+       requires=_wielding("w3660"), requires_text="you must be wielding a net")
 def f965b(c: Cast) -> None:
     c.bonus(AC, 2, on=c.me, until=When.EONT, kind="power")
     c.bonus(REF, 2, on=c.me, until=When.EONT, kind="power")
@@ -257,7 +267,7 @@ _swap("f966", "f966b")
 @power("f966b", level=1, cls="", usage=DAILY, action=STANDARD,
        reach=Melee(5), target=ONE_CREATURE, keywords=WEAPON,
        attack=Attack(Ability.STR, vs=REF),
-       requires=_wielding("net"), requires_text="you must be wielding a net")
+       requires=_wielding("w3660"), requires_text="you must be wielding a net")
 def f966b(c: Cast) -> None:
     """Reach 5 whatever the weapon says, which the header carries rather
     than the body -- `Melee(5)` is the printed Special line."""
@@ -317,7 +327,7 @@ _swap("f968", "f968b")
 @power("f968b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
        reach=Melee(2), target=ONE_CREATURE, keywords=WEAPON,
        attack=Attack(Ability.DEX, vs=REF),
-       requires=_wielding("whip"), requires_text="you must be wielding a whip")
+       requires=_wielding("w3622"), requires_text="you must be wielding a whip")
 def f968b(c: Cast) -> None:
     """"Knock prone **or** pull 1" is a choice, and the scorer has no way
     to weigh one against the other -- prone is taken, because it costs the

@@ -6608,6 +6608,36 @@ def _pose_kinds(world, declared, foe_team) -> None:  # noqa: ANN001
     )
 
 
+def _read_text(path: str) -> str:
+    """A tracked file's source, for a rule that asks about an argument."""
+    import pathlib
+
+    return pathlib.Path(path).read_text()
+
+
+def _content_source() -> str:
+    """Every content module's source, concatenated.
+
+    For a rule asking about an **argument** that appears in several
+    files. Cheap enough to do per call -- 677 modules read once is
+    milliseconds against a rule's 2s -- and not cached, so a plant in any
+    one of them is seen.
+    """
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    here = root / "src" / "combat_engine" / "content"
+    return "\n".join(f.read_text() for f in sorted(here.rglob("*.py")))
+
+
+def _weapon_rows() -> dict:
+    """The `weapon` table by ref, for a rule checking a ref resolves."""
+    from combat_engine.db import game
+
+    return {r["ref"]: dict(r) for r in game().execute(
+        "SELECT ref, slug, grp, hands, secondary_of FROM weapon")}
+
+
 def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     """Put a configured dummy on the board when the row asks for one.
 

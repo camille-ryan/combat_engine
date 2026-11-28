@@ -143856,6 +143856,117 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_wielding_requirement_names_a_weapon_ref(out: Result) -> None:
+    """`general_q.py`'s printed Requirements read *"you must be wielding
+    <one weapon>"*, and its `_wielding` gate takes what `query.holding`
+    will be asked. `#1412`.
+
+    Four rows passed `m5495a1`, a **monster ability** that shares the
+    weapon's printed name, so `holding` -- which matches a group, a
+    property, a category, a slug or a ref -- could never answer True.
+    The Requirement was false for every creature in the game and the
+    rows sat in `never_refs`.
+
+    Nine more passed the printed **name**. Those worked, because
+    `holding` falls back to `w.slug` and a slug *is* the name with its
+    spaces hyphenated -- so they were a tier-2 leak behaving correctly,
+    invisible to both leak gates: one word and two ordinary words are the
+    tree-wide walk's blind spot, and `--cited` saw nothing because the
+    file cited no weapon ref.
+
+    The arms are about the **argument**, which is where both faults live,
+    plus the collision that explains why a name was the wrong handle.
+    """
+    import re
+
+    import audit as _audit
+    from combat_engine.db import localisation
+    from combat_engine.engine.query import holding
+
+    # **Every file, not one.** The first version read `general_q.py`
+    # alone, because that is where `#1412` pointed -- and 24 of the 41
+    # sites in the tree are in four other files, every one of them
+    # passing a printed name. A rule scoped to where the bug was found
+    # cannot see the same bug next door.
+    args = sorted(set(re.findall(r'_wielding\("([^"]+)"\)',
+                                 _audit._content_source())))
+    out.that(len(args) >= 12,
+             "the tree still gates rows on wielding one named weapon --"
+             " the floor, so the arms below cannot pass on an empty set",
+             f"{len(args)} distinct argument(s): {args}")
+
+    bad = [a for a in args if not re.fullmatch(r"w\d+", a)]
+    out.that(not bad,
+             "every one is a WEAPON ref -- not a printed name, which is a"
+             " tier-2 leak, and not another table's ref, which can never"
+             " match",
+             f"{len(bad)} are not: {bad}")
+
+    rows = _audit._weapon_rows()
+    for a in args:
+        if not re.fullmatch(r"w\d+", a):
+            continue
+        row = rows.get(a)
+        out.that(row is not None and not row["secondary_of"],
+                 f"{a} is a weapon the table holds, and the PRIMARY end --"
+                 " a double weapon's second end is not what \"wielding\""
+                 " asks about",
+                 f"{a}: hands={(row or {}).get('hands')},"
+                 f" secondary_of={(row or {}).get('secondary_of')}")
+
+    # The collision, which is the argument for a ref over a name.
+    loc = localisation()
+    by_name: dict[str, list[str]] = {}
+    for ref, d in loc.items():
+        name = ((d or {}).get("name") or "").lower()
+        if name:
+            by_name.setdefault(name, []).append(ref)
+    shared = {}
+    for a in args:
+        row = rows.get(a)
+        if row is None:
+            continue
+        name = ((loc.get(a) or {}).get("name") or "").lower()
+        refs = by_name.get(name, [])
+        if len(refs) > 1:
+            shared[a] = sorted(refs)
+    out.that(bool(shared),
+             "at least one of these weapons SHARES its printed name with"
+             " another ref, which is why a name-to-ref resolution had a"
+             " coin flip to lose -- and lost it on four rows",
+             f"{ {k: v for k, v in list(shared.items())[:3]} }")
+
+    # And the gate answers on a board holding the thing.
+    from combat_engine.engine.components import Gear
+
+    world, me, _ = _audit.board("f3212b", 1, True)
+    gear = world.get(me, Gear)
+    if gear is None:
+        out.skip("the board armed no Gear")
+        return
+    from combat_engine import chargen
+
+    weapon = chargen.PRINTED.get("w3720")
+    out.that(weapon is not None,
+             "the weapon the four repointed rows name is one `chargen`"
+             " can actually arm, so the Requirement is reachable rather"
+             " than merely well-spelled",
+             f"w3720 -> {getattr(weapon, 'ref', None)}")
+    if weapon is None:
+        return
+    gear.weapons[:] = [weapon]
+    gear.stowed.clear()
+    out.that(bool(holding(world, me, "w3720")),
+             "and `holding` answers True for it by ref",
+             "holding(w3720) -> True")
+    out.that(not holding(world, me, "m5495a1"),
+             "and False for the monster ability that shares its name,"
+             " which is what the four rows were asking -- the control"
+             " that tells a repointed gate from a gate that matches"
+             " anything",
+             "holding(m5495a1) -> False")
+
+
 def a_feat_on_a_personal_racial_reads_the_trigger_not_the_targets(out: Result) -> None:
     """Three feats ride a `Personal` triggered racial and each read
     `PowerUsed.targets` for the enemy its card names. `#1412`.
@@ -145158,6 +145269,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "wielding_ref": (
+        a_wielding_requirement_names_a_weapon_ref,
+        "general_q's wielding Requirements name a weapon ref, not a monster"
+        " ability and not a printed name (#1412)",
     ),
     "racial_trigger_rider": (
         a_feat_on_a_personal_racial_reads_the_trigger_not_the_targets,
