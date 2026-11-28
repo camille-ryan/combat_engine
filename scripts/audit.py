@@ -188,6 +188,18 @@ SOMETIMES: dict[str, tuple[str, str]] = {
         "ripostes a melee MISS by the caster, so it needs the"
         " provocation to miss",
     ),
+    "i3406p2": (
+        "wand_threshold_and_flanked",
+        "finishes a creature the wand left on 15 or fewer hit points, so"
+        " it needs a blow that lands in that window -- a threshold, which"
+        " is one of the two shapes `scripts/CLAUDE.md` names",
+    ),
+    "m2908a3": (
+        "wand_threshold_and_flanked",
+        "answers a flanker's swing, so it needs two enemies the draw"
+        " happened to stand opposite each other -- a positional reaction,"
+        " the other shape",
+    ),
     "p13984": (
         "school_summon",
         "its branch needs a cf:wizard-mage-f4s3/s4 school benefit and"
@@ -203,6 +215,23 @@ SOMETIMES: dict[str, tuple[str, str]] = {
 
 
 KNOWN_SILENT = {
+    # **`#1556`'s two unexplained rows.** Both were firing at one sha and
+    # silent at the next, and that issue ruled out the leading suspect
+    # (`movement._into_hindering`, probed by forcing it False -- both
+    # stayed silent) without finding a cause. Both have a shape
+    # `scripts/CLAUDE.md` names as draw-dependent: a **threshold** and a
+    # **positional reaction**.
+    #
+    # Proved where a draw cannot move them --
+    # `drivers.wand_threshold_and_flanked`, 12 assertions and three
+    # plants -- so these are statements about the board, and they are in
+    # `SOMETIMES` as well: neither verdict is a regression for either.
+    "i3406p2": "finishes a creature the wand left on 15 or fewer hit"
+               " points, so it needs a blow that lands in that window --"
+               " see `drivers.wand_threshold_and_flanked`",
+    "m2908a3": "answers a flanker's swing, so it needs two enemies the"
+               " draw stood opposite each other -- see"
+               " `drivers.wand_threshold_and_flanked`",
     # **Two item dailies the board stopped arranging, and a rule that
     # proves both where a draw cannot reach.** Both went newly silent in
     # the wide sweep at `6db0db008`, both report `usable=True` on a fresh

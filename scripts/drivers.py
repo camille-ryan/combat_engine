@@ -144085,6 +144085,203 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
+    """The two rows `#1556` could not explain, proved where the board
+    cannot pose them.
+
+    `i3406p2`: *"when you reduce a creature to 15 or fewer hit points
+    with this wand, it dies."*
+
+    `m2908a3`: *"when an enemy flanking it attacks, the m2908 attacks
+    that enemy and whoever is flanking with it."*
+
+    Both were firing at one sha and silent at the next, and `#1556`
+    ruled out the leading suspect (`movement._into_hindering`, probed by
+    forcing it False -- both stayed silent) without finding a cause.
+    Both have the shape `scripts/CLAUDE.md` records as draw-dependent: a
+    **threshold** and a **positional reaction**. So the answer this repo
+    asks for is proof where a draw cannot move it, and then the board
+    reason written down rather than chased.
+
+    Each is driven with its trigger staged -- a `DamageApplied` leaving a
+    known number of hit points, and an `AttackDeclared` by a creature put
+    on the far side of the monster -- because the window is the thing the
+    board cannot be made to arrange.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import AttackRolled, Dropped, Hit
+    from combat_engine.engine.grid import footprint
+    from combat_engine.engine.query import flanked_by
+    from combat_engine.engine.query import squares as _squares_of
+
+    # ---- i3406p2: the threshold ---------------------------------------
+    world, me, _ = _audit.board("i3406p2", 1, True)
+    foes = sorted(_audit._foes(world, me))
+    out.that(bool(foes), "the board fields an enemy to finish",
+             f"{foes[:3]}")
+    if not foes:
+        return
+    class _Damaged:
+        """A `DamageApplied` naming the hit points it left behind."""
+
+        def __init__(self, victim: int, left: int) -> None:
+            self.source, self.target, self.hp = me, victim, left
+            self.amount, self.power = 5, "i3406p2"
+
+    def finishes(left: int) -> bool:
+        w, mine, _ = _audit.board("i3406p2", 1, True)
+        victim = sorted(_audit._foes(w, mine))[0]
+        pool = w.need(victim, Health)
+        pool.max_hp, pool.hp = 80, max(1, left)
+        cast = Cast(world=w, me=mine, ref="i3406p2")
+        cast.trigger = _Damaged(victim, left)
+        n = len(w.bus.log)
+        REGISTRY["i3406p2"].body(cast)
+        return any(isinstance(e, Dropped) for e in w.bus.log[n:]) \
+            or w.need(victim, Health).hp <= 0
+
+    out.that(finishes(15),
+             "a creature left on exactly 15 hit points dies -- *15 or"
+             " FEWER*, so the boundary is inclusive and an exclusive"
+             " comparison would miss the printed number itself",
+             "15 -> dead")
+    out.that(finishes(1),
+             "and one left on 1 dies",
+             "1 -> dead")
+    out.that(not finishes(16),
+             "while one left on 16 does not, which is the control that"
+             " tells a threshold from a row that kills whatever it hits",
+             "16 -> alive")
+
+    class _AtZero:
+        def __init__(self, victim: int) -> None:
+            self.source, self.target, self.hp = me, victim, 0
+            self.amount, self.power = 5, "i3406p2"
+
+    w2, me2, _ = _audit.board("i3406p2", 1, True)
+    v2 = sorted(_audit._foes(w2, me2))[0]
+    pool2 = w2.need(v2, Health)
+    pool2.max_hp, pool2.hp = 80, 1
+    cast2 = Cast(world=w2, me=me2, ref="i3406p2")
+    cast2.trigger = _AtZero(v2)
+    n = len(w2.bus.log)
+    REGISTRY["i3406p2"].body(cast2)
+    out.that(not any(isinstance(e, Dropped) for e in w2.bus.log[n:]),
+             "and a blow that left ZERO does nothing -- the row's `0 <"
+             " left` guard, which matters because the card is about"
+             " finishing a creature that is still standing",
+             "0 -> no second kill")
+
+    # ---- m2908a3: the flanked reaction --------------------------------
+    brute, boss, _ = _audit.board("m2908a3", 1, True)
+    enemies = sorted(_audit._foes(brute, boss))
+    out.that(len(enemies) >= 2,
+             "the board fields two enemies, so a flanking PAIR can be"
+             " staged -- the whole point of the row is the partner",
+             f"{enemies[:4]}")
+    if len(enemies) < 2:
+        return
+    one, two = enemies[0], enemies[1]
+    mid = brute.get(boss, Position)
+    if mid is None:
+        out.skip("the brute has no Position")
+        return
+    # **Opposite across the whole BODY, not across its origin square.**
+    # This monster is Large -- `squares` is four -- so `(origin ± 1, y)`
+    # puts one enemy beside it and the other inside its own footprint,
+    # and `flanked_by` answered False for both. The first version of this
+    # arm failed on a correct row for that, which is the
+    # `grid.flanks(sq, b, space)` signature read properly: the third
+    # argument is the target's whole space.
+    body = sorted(_squares_of(brute, boss))
+    at, far = body[0], body[-1]
+    for who, where in ((one, (at[0] - 1, at[1])),
+                       (two, (far[0] + 1, far[1]))):
+        pos = brute.get(who, Position)
+        if pos is None:
+            continue
+        brute.grid.lift(who)
+        pos.square, pos.spans = where, frozenset()
+        brute.grid.place(who, footprint(where, pos.size))
+    out.that(flanked_by(brute, boss, one) and flanked_by(brute, boss, two),
+             "staged so BOTH enemies flank it, which is the arrangement"
+             " the card is about and the one the board deals by chance",
+             f"{one} and {two} opposite across {body}")
+
+    class _Declared:
+        def __init__(self, who: int, victim: int) -> None:
+            self.attacker, self.target, self.power = who, victim, "mba"
+
+    cast3 = Cast(world=brute, me=boss, ref="m2908a3")
+    cast3.trigger = _Declared(one, boss)
+    n = len(brute.bus.log)
+    REGISTRY["m2908a3"].body(cast3)
+    swung = [e for e in brute.bus.log[n:]
+             if isinstance(e, AttackRolled | Hit)]
+    hit_at = {getattr(e, "target", None) for e in swung}
+    out.that(bool(swung),
+             "the brute answers the flanker's swing",
+             f"{[type(e).__name__ for e in swung][:4]}")
+    out.that(one in hit_at,
+             "against the enemy that attacked it",
+             f"{sorted(x for x in hit_at if x is not None)}")
+    out.that(two in hit_at,
+             "AND against the one flanking with it -- the second victim"
+             " the event never names, found by recomputing the flank",
+             f"the partner {two} is among {sorted(x for x in hit_at if x is not None)}")
+
+    # The control: one flanker only, so there is no partner to find.
+    alone, boss2, _ = _audit.board("m2908a3", 1, True)
+    solo = sorted(_audit._foes(alone, boss2))
+    spot = alone.get(boss2, Position)
+    if spot is None:
+        return
+    # **The second enemy stands WITHIN REACH and does not flank**, which
+    # is what makes this a control at all. The first version put it
+    # across the room, where `c.within(2, side="enemy")` excluded it
+    # anyway -- so deleting the `flanked_by` filter from the partner
+    # search left the arm green. A passing plant is a finding about the
+    # check, and this is the staging it wanted: beside the first
+    # attacker rather than opposite it.
+    shape = sorted(_squares_of(alone, boss2))
+    here, tail = shape[0], shape[-1]
+    beside = (here[0] - 1, here[1] + 1)
+    for i, who in enumerate(solo):
+        pos = alone.get(who, Position)
+        if pos is None:
+            continue
+        where = ((here[0] - 1, here[1]) if i == 0
+                 else beside if i == 1 else (2 + i, 2))
+        alone.grid.lift(who)
+        pos.square, pos.spans = where, frozenset()
+        alone.grid.place(who, footprint(where, pos.size))
+    _ = tail
+    out.that(len(solo) > 1
+             and alone.get(solo[1], Position).square == beside
+             and not flanked_by(alone, boss2, solo[1]),
+             "the control's second enemy is in REACH and not flanking --"
+             " across the room it would be excluded by the reach filter"
+             " anyway, and the arm below would pass with the flank test"
+             " deleted",
+             f"{solo[1]} at {beside}, flanking="
+             f"{flanked_by(alone, boss2, solo[1])}")
+    cast4 = Cast(world=alone, me=boss2, ref="m2908a3")
+    cast4.trigger = _Declared(solo[0], boss2)
+    n = len(alone.bus.log)
+    REGISTRY["m2908a3"].body(cast4)
+    only = {getattr(e, "target", None) for e in alone.bus.log[n:]
+            if isinstance(e, AttackRolled | Hit)}
+    out.that(only <= {solo[0], None},
+             "with one flanker and a second enemy IN REACH that is not"
+             " flanking, it swings once -- the control that tells a"
+             " partner search from a row that hits every enemy in reach",
+             f"{sorted(x for x in only if x is not None)}")
+
+
 def the_weapon_knob_reads_the_polarity_of_the_gate(out: Result) -> None:
     """`audit._wanted_by_field` arms a weapon for the printed `Weapon`
     **column** a row's gate reads, and it ignored whether the gate read
@@ -146587,6 +146784,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "wand_threshold_and_flanked": (
+        a_wand_threshold_and_a_flanked_brutes_answer,
+        "i3406p2 finishes a creature left on 15 or fewer and m2908a3"
+        " answers both flankers (#1556)",
     ),
     "weapon_polarity": (
         the_weapon_knob_reads_the_polarity_of_the_gate,
