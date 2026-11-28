@@ -3209,6 +3209,40 @@ def _hand_it_the_weapon(world: World, caster: int, declared: object) -> None:
 UNREADABLE: dict[str, str] = {}
 
 
+#: The three verbs that ask the board for a companion. Calls, with the
+#: bracket, so a row *mentioning* one in prose is not one asking for one --
+#: which is the whole of why the companion pose can be widened at all.
+#: `#1411`.
+#:
+#: `c.beast(` is in the list for `#1343`'s sake: that verb asks what the
+#: companion **is**, so a row calling it needs one standing before the
+#: question means anything, and the category pose has nothing to stamp
+#: without one. None of the four casualties calls it either -- none of
+#: them so much as has the word "companion" in its body source, which is
+#: the measurement that retired the "both mention a companion" argument.
+_COMPANION_CALLS = ("c.companion(", "c.mount(", "c.familiar(", "c.beast(")
+
+
+def _reads_a_companion(declared: object) -> bool:
+    """Does this row's body ask the board for a companion?
+
+    `#1411`'s first sub-fault. The pose was gated on `declared.cls`, which
+    is `""` on all 2,536 feats, so it had never fired for one -- and 34 of
+    the 188 rows that call these verbs are feats.
+
+    **Measured against the four rows widening it cost last time.**
+    `f1425b`, `f1491`, `f2150` and `f3236` each went from firing to UNUSED
+    when the knob was opened to every row, because two of them trigger on
+    a companion being *called* and a pre-fielded one makes that call
+    no-op. None of the four **calls** any of these verbs: all four merely
+    mention a companion, in prose or in a trigger's text. So this gate
+    excludes every casualty by construction.
+    """
+    return any(call in _source_of(getattr(declared, "body", None),
+                                  getattr(declared, "ref", "") or "")
+               for call in _COMPANION_CALLS)
+
+
 def _source_of(body: object, ref: str = "") -> str:
     """`inspect.getsource`, or `""` and a note of why it could not be read.
 
@@ -4350,7 +4384,30 @@ def _board(ref: str, seed: int, pose: bool = False,
     # when a row joins `never_refs`, so all four were invisible in a run that
     # read `0 raise, 2 newly silent` and only the per-ref diff of
     # `audited.json` found them. #1411.
-    if declared.cls:
+    #
+    # **The widening is in, on the CALL rather than on the class, and the
+    # paragraph above says that cannot work. It was wrong.** It concluded
+    # this "wants gating on the row's **trigger**, not on its class and not
+    # on its body" because `_source_of(body)` "cannot tell those apart --
+    # both mention a companion". Measured:
+    #
+    #     rows whose body CALLS c.companion/c.mount/c.familiar     188
+    #     f1425b, f1491, f2150, f3236 -- reads a companion         0 of 4
+    #
+    # All four casualties *mention* one, in prose or in a trigger text, and
+    # **none of them calls the verb**. So a gate on the call excludes every
+    # one of them by construction, where the substring test the paragraph
+    # argued against would indeed have caught them. The distinction is
+    # mention against call, not body against trigger.
+    #
+    # Of the 188: 160 already fire, 17 silent, 6 never, 1 quiet, 4 refused
+    # -- so the verdict upside is at most 23 rows, plus an amount of branch
+    # coverage no verdict can show, which is `#1343`'s shape.
+    #
+    # And the cost is now measurable where it was not: `#1414` landed the
+    # `never_refs` report, so a row this pose makes unusable is named and
+    # reddens the run rather than being found by a hand diff.
+    if declared.cls or _reads_a_companion(declared):
         pet = Cast(world=world, me=caster, ref="audit:setup")
         companion = pet.call_companion(at=(5, 9))
         # And something for it to shake off, for the same reason the caster

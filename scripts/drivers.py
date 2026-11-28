@@ -143103,15 +143103,18 @@ def the_board_deals_a_beast_of_the_category_the_row_asks_about(
              " own clause reads, so the rider arm is reachable -- exactly"
              " one, since a beast is one kind of animal",
              f"{wrong or staged}")
-    # **The uncovered half, named.** `#1411` is the board withholding a
-    # companion from every feat. When it lands these two join the arm
-    # above automatically and this one reds, which is the right way round:
-    # a line recording what is not covered should fail when it becomes
-    # untrue.
+    # **This arm used to record the uncovered half and the half is
+    # covered now**, which is the line doing its job rather than a
+    # finding: `#1411`'s first sub-fault landed one commit later, so
+    # `f824` and `f2031` get a companion and joined the arm above
+    # automatically. The arm reddened, as a line recording what is not
+    # covered should when it becomes untrue, and is now the assertion
+    # that nothing is left out.
     bare = sorted(ref for ref, v in got.items() if not v[0])
-    out.that(bare and all(ref.startswith("f") for ref in bare),
-             "and the rows the pose cannot reach are exactly the FEATS,"
-             " which get no companion at all -- #1411, not this pose",
+    out.that(not bare,
+             "and every row that asks about a category gets a companion to"
+             " ask about -- the feats did not until #1411's companion gate"
+             " read the CALL rather than the row's class",
              f"no companion: {bare}")
 
     # -- the control: a row that asks about none is left alone -----------
