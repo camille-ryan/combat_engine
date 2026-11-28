@@ -13425,6 +13425,51 @@ def main() -> int:
     # 2026-10-16 reported the row as doing something now.
     healed = sorted((base & looked) - quiet_now) if graded else []
 
+    # **The same per-ref question, asked of `never_refs`, which had no
+    # report in either direction.** The file has stored the list since
+    # `#1008` and only the *count* was ever compared, so a sweep could
+    # not tell four rows becoming unusable from four others becoming
+    # usable. Both directions bit within hours of each other: a
+    # typed-keyword fix moved 25 rows out of `never` and printed no
+    # headline, and a board pose took `f1425b`, `f1491`, `f2150` and
+    # `f3236` from firing to UNUSED under a summary reading
+    # `0 raise, 2 newly silent`. #1414.
+    base_never = set(mark.get("never_refs") or ())
+    graded_never = bool(base_never)
+    # **Every bucket that means "did nothing", not just `never`.** A row
+    # moving `silent` -> `never` has not regressed in the sense this
+    # section is about -- both buckets are the row doing nothing -- and
+    # three diagnostic agents independently found that for a *triggered*
+    # row the two are nearly one bucket, because a failed provocation
+    # falls back to a plain action with no event. So moves between them
+    # are common and are not faults; only a row that was **firing** and
+    # now cannot be used at all is news.
+    #
+    # `refused_refs` is in here for `healed`'s reason one bucket over: a
+    # row refused in play is not audited, so its absence from `never`
+    # says nothing about the clause.
+    was_quiet = (base | base_never
+                 | set(mark.get("known_quiet_refs") or ())
+                 | set(mark.get("refused_refs") or ()))
+    never_now = {r.ref for r in never}
+    refused_now = {ref for ref, _w, how in partial if how in ("TODO", "DEFECT")}
+    broke_never = sorted(never_now - was_quiet) if graded_never else []
+    moved_never = sorted((never_now - base_never) & was_quiet) if graded_never else []
+    # Rows that were `never` and are not any more. A row now **raising**
+    # is not usable again -- that is already red on its own line -- and a
+    # row now refused in play has stopped being asked rather than healed.
+    left_never = ((base_never & looked) - never_now - refused_now
+                  - {r.ref for r in broken}) if graded_never else set()
+    # `never -> silent` is progress and reads as a regression today: it
+    # is the `f753` case in #1414, reported as "newly silent" for a row
+    # that had got better. Named here instead, and taken out of `fresh`
+    # below so the verdict stops calling it one.
+    thawed = sorted(left_never & ({r.ref for r in silent}
+                                  | {r.ref for r in known_quiet}))
+    usable_now = sorted(left_never - set(thawed))
+    if graded_never:
+        fresh = [r for r in fresh if r.ref not in base_never]
+
     for r in fresh:
         print(f"  SILENT  {r.ref:<10} fired {r.fired}/{TRIES} times and did nothing")
     for r in carried:
@@ -13613,6 +13658,30 @@ def main() -> int:
         print(f"  {len(never)} never usable here -- often a Requirement the board cannot meet")
         if args.never:
             _why_never(never)
+    # **Symmetry with the three lines above, which is the whole of #1414.**
+    # Red for the regression, green for the repair, and a third word for a
+    # bucket move so that the common case stops wearing the other two's
+    # clothes.
+    if broke_never:
+        print(f"  {len(broke_never)} row(s) can no longer be used at all -- "
+              f"add to `never_refs` in {WATERMARK.name}: "
+              + ", ".join(broke_never[:8])
+              + (" ..." if len(broke_never) > 8 else ""))
+    if usable_now:
+        print(f"  {len(usable_now)} row(s) are usable now -- remove from "
+              f"`never_refs` in {WATERMARK.name}: " + ", ".join(usable_now[:8])
+              + (" ..." if len(usable_now) > 8 else ""))
+    if thawed:
+        print(f"  {len(thawed)} row(s) moved never -> silent, which is"
+              f" progress and not a regression: " + ", ".join(thawed[:8])
+              + (" ..." if len(thawed) > 8 else ""))
+    if moved_never:
+        print(f"  {len(moved_never)} row(s) moved silent -> never, which is"
+              f" one quiet bucket for another: " + ", ".join(moved_never[:8])
+              + (" ..." if len(moved_never) > 8 else ""))
+    if not graded_never and never:
+        print(f"  (no `never_refs` in {WATERMARK.name}, so a row becoming"
+              f" unusable cannot be seen. A full sweep writes one.)")
     if refused:
         print(f"  {len(refused)} negotiable event(s) ignored a refusal")
     if known_quiet:
@@ -13744,7 +13813,15 @@ def main() -> int:
     # `awake` fails for `outgrown`'s reason and #633's: a row that declares
     # it has nothing to say in a fight and then does something has excused
     # itself from the audit on a claim that is no longer true.
-    return 1 if (broken or fresh or healed or refused or outgrown or awake) else 0
+    # `broke_never` joins them: a row that was firing and can no longer be
+    # used at all is a regression of the same kind as a newly silent one,
+    # and the four rows in #1414 were invisible under a summary that read
+    # exactly like a clean sweep. `usable_now` and `thawed` are the other
+    # direction and are green, deliberately -- a repair should not redden
+    # the run that proves it, and a full sweep rewrites `never_refs`
+    # anyway, so neither can go stale the way a `KNOWN_SILENT` entry can.
+    return 1 if (broken or fresh or healed or refused or outgrown or awake
+                 or broke_never) else 0
 
 
 if __name__ == "__main__":
