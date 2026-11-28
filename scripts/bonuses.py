@@ -323,6 +323,43 @@ _ADDED_TO = (r"\badd(?:s|ing)?\s+(?:the\s+)?(?:"
 _RETYPED = re.compile(r"\bas\s+an?\s+[a-z]+\s+bonus\b")
 
 
+#: Refs whose card names a bonus type that is a **magnitude, not the type
+#: of the bonus being granted** -- so an `untyped` call is correct and this
+#: checker's reading of the card is the thing that is wrong.
+#:
+#: Camille, asked directly on `#1605`, about `i1964x1`'s *"Add the
+#: enhancement bonus of this implement to your Will defense"*:
+#:
+#:      "what a niche item. I'd say this one is untyped since it doesn't
+#:      specify."
+#:
+#: **A general matcher rule was built, measured and rejected**, which is
+#: why this is a named ref rather than a pattern. The construction
+#: `<kind> bonus of` appears on **54** cards across the 15 spec tables (52
+#: `enhancement`, 2 `power`), and reading five of them it splits three
+#: ways:
+#:
+#: | card | what `... bonus of ...` is | the granted type |
+#: |---|---|---|
+#: | `i1964x1` | the magnitude | **none stated** -- this row |
+#: | `i917x1` | the magnitude | `item`, stated separately in the sentence |
+#: | `i526x1`, `p10144` | the magnitude | no bonus is granted at all |
+#: | `i3679` | the type itself | `enhancement` -- it *extends* that bonus |
+#: | `m5740a0` | the type itself | `power` -- "maximum power bonus of +4" |
+#:
+#: So the distinguishing sense is *"add a number equal to that bonus"*
+#: against *"apply that same bonus to more rolls"*, and both are written
+#: "... bonus of X to Y". A regex that got it wrong in the permissive
+#: direction would let a row carry a colliding type -- which is worth
+#: nothing under the non-stacking rule and is the exact bug `i1964x1`'s
+#: own comment records (`Mods.total` read 1 before and 1 after).
+#:
+#: Naming one ref costs one row's check; a wrong pattern would cost 54.
+#: Revisit if a second row lands here -- two is the point at which the
+#: per-sentence read this file keeps asking for becomes the cheaper answer.
+MAGNITUDE = frozenset({"i1964x1"})
+
+
 def _names_type(text: str, t: str) -> bool:
     """Does the card name this as a bonus **type**?
 
@@ -496,7 +533,7 @@ def main() -> int:
                 # measured against the *other* bonus's word. Untyped is
                 # right whenever the card says "bonus" with no type
                 # somewhere, or types nothing at all.
-                if typed and not plain:
+                if typed and not plain and ref not in MAGNITUDE:
                     wrong.append((ref, code, sorted(typed), path))
             elif code not in typed and (ref, code) not in BORROWED:
                 wrong.append((ref, code, sorted(typed) or ["untyped"], path))

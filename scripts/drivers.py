@@ -47775,11 +47775,36 @@ def a_weapons_range_is_a_field_a_row_can_write(out: Result) -> None:
                  " gate opened once a throw cost a copy, and the clause"
                  " landed",
                  f"{REGISTRY[ref].unfinished}")
-    out.that(REGISTRY["f1843"].unfinished == ("chargen.IMPROVISED",),
-             "and f1843 waits on an **improvised weapon existing** instead,"
-             " which is a different gap and was hidden under the shared"
-             " marker -- its card excludes the unarmed one that does exist",
+
+    # **And this arm has now gone red for the same reason TWICE**, which
+    # is worth saying rather than quietly re-pointing a second time. It
+    # first asserted `f1841`/`f3641` were blocked; they landed and it went
+    # red. It was then re-pointed to assert `f1843` still carried
+    # `chargen.IMPROVISED`; that landed in `30f5f5b4` and it went red
+    # again. Both times a correct later commit invalidated a correct older
+    # assertion -- the exact class `#1465` measured at 17 rules and 35
+    # arms, and no narrow gate can see it.
+    #
+    # So it asserts the SPLIT by what cannot change: `f1843` did not need
+    # the gate, it needed a printed table the compendium has no rows for.
+    # That sentence stays true whoever writes what next.
+    from combat_engine import weapons as _weapons
+
+    out.that(not REGISTRY["f1843"].unfinished,
+             "f1843 is written too, and by a different route from the two"
+             " above -- it never waited on the ranged-basic gate",
              f"{REGISTRY['f1843'].unfinished}")
+    its_own = ("w:improvised-one-handed", "w:improvised-two-handed")
+    out.that(all(r in _weapons.IMPROVISED for r in its_own),
+             "the route being a hand-written printed table: both profiles"
+             " f1843 names are in `weapons.IMPROVISED`",
+             f"{[r for r in its_own if r not in _weapons.IMPROVISED]}")
+    out.that(all(r not in _weapons.printed() for r in its_own),
+             "and NEITHER is in the `weapon` table, which is what made it a"
+             " different gap -- the page prints these against `Any*`, so"
+             " the compendium has no row to import and the other two rows'"
+             " weapons were there all along",
+             f"{[r for r in its_own if r in _weapons.printed()]}")
 
 def a_marks_penalty_is_the_markers_to_set(out: Result) -> None:
     """"A -3 penalty instead of the normal -2" -- four feats, one number.

@@ -1236,6 +1236,19 @@ CTX_KEYS: dict[str, str] = {
         "prints *\"you deliver a coup de grace ... 1[W] extra damage\"*."),
     "hand": "which hand the weapon is in.",
     "how": "the kind of forced movement -- push, pull, slide.",
+    "implement": (
+        "the implement ref this attack was made through, `\"\"` for any "
+        "attack that was not an implement power or whose wielder holds "
+        "none.\n\n"
+        "The counterpart to `weapon`/`group`, and it exists because those "
+        "two are set only by a **weapon** attack and are empty for every "
+        "implement power -- which left *\"attacks made with the "
+        "implement\"* and *\"an attack power using this rod\"* with "
+        "nothing to read. Written by `resolve._implement_for` onto both "
+        "the attack context and the damage context, because a card naming "
+        "what the attack was made with names it on both halves of the "
+        "same sentence; six of the thirteen superior-implement properties "
+        "are damage riders. #1609."),
     "ignore_cover": (
         "was this swing told to ignore cover OUTRIGHT, as an argument to "
         "`c.strike` rather than through a standing waiver.\n\n"
