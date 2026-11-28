@@ -142,6 +142,66 @@ def _corpus() -> list[str]:
 #: A row not on this list that goes silent fails the run. That is the point:
 #: the list is short, visible, and has to be argued with, where a check that
 #: could not fire was none of those things.
+#: Rows that fire on the hands that pose them and are silent on the hands
+#: that do not -- the **third state** `audited.json` and `KNOWN_SILENT`
+#: between them cannot say. `#1624`.
+#:
+#: Both existing answers redden about half the time, which is the thing
+#: `scripts/CLAUDE.md` forbids outright:
+#:
+#: | the entry | on a hand that poses the row |
+#: |---|---|
+#: | nothing | `SILENT` -> red, and it is not silent |
+#: | `KNOWN_SILENT` | `OUTGROWN` -> red, and the excuse is still true |
+#:
+#: `OUTGROWN` is in the verdict's `return 1`, so an excuse on a
+#: draw-dependent row reddens every sweep whose draw lands -- and
+#: `scripts/CLAUDE.md` records one being *"deleted on Monday and restored
+#: on Wednesday"* for exactly that.
+#:
+#: **The population is why this is built rather than priced and left.**
+#: `#1624` measured **three** and said a reader should price three before
+#: building anything. One session of content work added **two** more, and
+#: it will keep adding them: every one is a board *arrangement* -- an ally
+#: standing where a flank exists, a provocation that happens to miss, a
+#: wizard dealt one build rather than another -- and an arrangement moves
+#: whenever anything upstream of the draw does. Three is a judgement call;
+#: five that grow with ordinary work is a check that cannot pass.
+#:
+#: **An entry names the `drivers` rule that proves the row**, and the
+#: verdict asserts that rule exists. That is what stops this being a
+#: loophole: `scripts/CLAUDE.md`'s condition for excusing a draw-dependent
+#: row at all is *"ask whether a driver proves the row where a draw cannot
+#: move it"*, so the entry is admissible only with one, and a rule renamed
+#: or deleted reddens rather than silently widening the allowance.
+#:
+#: Neither verdict is a regression for a ref in here. What IS still red:
+#: a raise, and an entry whose rule has gone.
+SOMETIMES: dict[str, tuple[str, str]] = {
+    "i1271p1": (
+        "flank_teleport_and_riposte",
+        "teleports to a square from which it and an ALLY flank the"
+        " target, so it needs an ally standing where a flank exists",
+    ),
+    "i1437p1": (
+        "flank_teleport_and_riposte",
+        "ripostes a melee MISS by the caster, so it needs the"
+        " provocation to miss",
+    ),
+    "p13984": (
+        "school_summon",
+        "its branch needs a cf:wizard-mage-f4s3/s4 school benefit and"
+        " the board's wizard is usually another build -- measured"
+        " alternating across three runs in one session",
+    ),
+    "i465p1": (
+        "stowed_item",
+        "stows only a weapon coating, 6 of 193 in the pool, and a dealt"
+        " hand is two items -- 0 of 78 hands held one",
+    ),
+}
+
+
 KNOWN_SILENT = {
     # **Two item dailies the board stopped arranging, and a rule that
     # proves both where a draw cannot reach.** Both went newly silent in
@@ -14028,7 +14088,11 @@ def main() -> int:
             #
             # The same shape as `todo.py` failing when a symbol it waits for
             # arrives. A row that works needs no argument for why it does not.
-            if r.ref in KNOWN_SILENT:
+            # **A `SOMETIMES` ref firing is not an outgrown excuse.**
+            # That is the whole of the third state: the row fires on the
+            # hands that pose it, which the entry already says, so
+            # neither verdict is a regression. `#1624`.
+            if r.ref in KNOWN_SILENT and r.ref not in SOMETIMES:
                 outgrown.append(r)
             if args.verbose:
                 print(f"  ok      {r.ref:<10} {', '.join(sorted(r.events & DID_SOMETHING))}")
@@ -14353,6 +14417,47 @@ def main() -> int:
               "hazard in `_changed`'s note.")
     if outgrown:
         print(f"  {len(outgrown)} excuse(s) outlived the thing they excused")
+
+    # **The third state's own two gates, so it cannot become a bare
+    # allowance.** `#1624`. An entry claims the row fires on some hands
+    # and is silent on others; that claim is admissible only with a
+    # driver proving the row where a draw cannot move it, which is
+    # `scripts/CLAUDE.md`'s own condition for excusing one at all.
+    #
+    # Both are checked on every run rather than only a full one: they are
+    # questions about the lists, which cost nothing and are wrong
+    # whatever the scope.
+    sometimes_broken: list[str] = []
+    for ref, (rule, _why) in sorted(SOMETIMES.items()):
+        if ref not in KNOWN_SILENT:
+            sometimes_broken.append(
+                f"{ref}: in SOMETIMES with no KNOWN_SILENT entry, so the"
+                f" silent half of its claim is unexcused and reds")
+        if ref not in REGISTRY:
+            sometimes_broken.append(
+                f"{ref}: in SOMETIMES and not declared, so the entry"
+                f" excuses nothing")
+        try:
+            import drivers as _drivers
+
+            if rule not in _drivers.DRIVERS:
+                sometimes_broken.append(
+                    f"{ref}: names `drivers.{rule}`, which does not"
+                    f" exist -- the proof the entry rests on is gone")
+        except ImportError:  # pragma: no cover -- drivers is a sibling
+            pass
+    if sometimes_broken:
+        print(f"\n  {len(sometimes_broken)} SOMETIMES entr"
+              f"{'y' if len(sometimes_broken) == 1 else 'ies'} is broken:")
+        for line in sometimes_broken:
+            print(f"      {line}")
+        print("  An entry says a row fires on some hands and not others."
+              " It is admissible only with a driver that proves the row"
+              " where a draw cannot move it -- #1624.")
+    elif SOMETIMES:
+        print(f"  {len(SOMETIMES)} row(s) fire on some hands and not"
+              f" others, each proved by a named driver rule -- neither"
+              f" verdict is a regression for them (#1624)")
     # **A full sweep leaves its watermark.** Only a full one: a narrowed run
     # has not looked at the rest of the tree and recording it as though it had
     # is how a coverage number becomes a lie. Written whatever the verdict,
@@ -14473,7 +14578,8 @@ def main() -> int:
     # direction and are green, deliberately -- a repair should not redden
     # the run that proves it, and a full sweep rewrites `never_refs`
     # anyway, so neither can go stale the way a `KNOWN_SILENT` entry can.
-    return 1 if (broken or fresh or healed or refused or outgrown or awake
+    return 1 if (sometimes_broken
+                 or broken or fresh or healed or refused or outgrown or awake
                  or broke_never) else 0
 
 
