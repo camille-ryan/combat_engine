@@ -433,6 +433,103 @@ def _cited(src: sqlite3.Connection, game: sqlite3.Connection,
     }
 
 
+#: Imported mechanics no code names, by ref. `#1607`.
+#:
+#: **The second axis, and `parity.py` could not answer it.** Everything
+#: above compares the source against the built database -- *present?* A
+#: row can be imported, at exact parity, and read by nothing, which is
+#: the question `#1607` is titled for and which that issue was closed
+#: against its own last paragraph for.
+#:
+#: Asked of the **items with printed mechanics and no `item_block`**,
+#: which is the population that issue measured: nothing is declarable
+#: from them, so no author is ever handed one, and no reader takes
+#: `item.spec` for behaviour.
+#:
+#: **"No `item_block`" is not "unreachable", and the difference is 41 of
+#: 54.** `#1607` reports *"54 item rows carry printed text nothing can
+#: read"*. Measured by asking whether each ref is **named anywhere** in
+#: `src/` or `scripts/`:
+#:
+#: ```
+#: spec-carrying, no block        54
+#:   named somewhere              41     39 Weapon + 2 Item Set
+#:   named NOWHERE                13     all Item Set
+#: ```
+#:
+#: The 39 are the **superior implements**, reached through
+#: `chargen.SUPERIOR_IMPLEMENTS` and `SUPERIOR_BASE` -- hand-transcribed
+#: tables keyed by these very refs, with `chargen.SUPERIOR` deriving a
+#: `Weapon` for each and `BUILD_OPTIONS["f2624"]` offering the armable
+#: ones. They have no `item_block` because an implement's benefit is a
+#: property table rather than a power, which is the same reason 255 other
+#: no-block items are fine.
+#:
+#: So the real finding is **13**, every one an `Item Set`, and it is the
+#: roster gap already recorded: the set definitions are in the database
+#: and nothing holds which objects belong to which set.
+#:
+#: **What this proves and what it does not.** A ref named in a `.py` file
+#: is not necessarily *read* -- it could sit in a comment. What a ref
+#: named **nowhere** proves is the stronger half and the one that
+#: matters: no code can reach it, whatever it says. So the number is a
+#: floor on reachable and an exact count of unreachable, which is the
+#: direction the gate needs.
+#:
+#: Shrinks and never grows, like every baseline here.
+UNREACHABLE: frozenset[str] = frozenset({
+    # `i399`-`i411` less `i407`, and `i431`: printed item SETS. Their
+    # specs hold the payouts -- *"Pieces 2: a +2 item bonus to two named
+    # skills"* -- and `c.item_set()` exists since `#1479`, so what is
+    # missing is the roster: which objects belong to which set. The
+    # database has no set column and no set table.
+    "i399", "i400", "i401", "i402", "i403", "i404", "i405", "i406",
+    "i408", "i409", "i410", "i411", "i431",
+})
+
+
+def _unreachable() -> tuple[list[str], list[str]]:
+    """`(named nowhere, newly named)` among the spec-carrying no-block items.
+
+    Both directions, because a baseline that only grows catches nothing:
+    a ref that becomes reachable has to come **out** of `UNREACHABLE`, or
+    the list stops meaning what it says.
+    """
+    import re as _re
+
+    game = _built()
+    items = {r["ref"]: (r["spec"] or "")
+             for r in game.execute("SELECT ref, spec FROM item")}
+    blocks = {r["ref"] for r in game.execute("SELECT ref FROM item_block")}
+    subject = sorted(
+        ref for ref, spec in items.items()
+        if spec.strip()
+        and not any(b.startswith(ref) and b != ref for b in blocks)
+    )
+    # **This file is excluded, and leaving it in made the check
+    # vacuous.** `UNREACHABLE` lists the refs by name, so the first run
+    # after the baseline was written reported **0 orphans** and then
+    # reported all 13 as *"named now -- take it out"*: the list had made
+    # its own subject reachable. `scripts/CLAUDE.md`'s *"a check that
+    # passes over its own subject matter is the one to distrust"*,
+    # arriving through the baseline rather than the matcher.
+    #
+    # Only this file. A ref named in `drivers.py` is named by a rule that
+    # drives it, which is a real reader for this question; a ref named in
+    # the list of things nothing reads is not.
+    here = (ROOT / "scripts" / "parity.py").resolve()
+    source: list[str] = []
+    for root in ("src/combat_engine", "scripts"):
+        for f in (ROOT / root).rglob("*.py"):
+            if f.resolve() == here:
+                continue
+            source.append(f.read_text())
+    blob = "\n".join(source)
+    orphan = [ref for ref in subject
+              if not _re.search(rf'"{_re.escape(ref)}"', blob)]
+    return orphan, sorted(set(orphan) - UNREACHABLE)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--quiet", action="store_true", help="counts only")
@@ -540,6 +637,28 @@ def main() -> int:
               " entity is genuinely absent -- say which. #1392, #1625.")
         return 1
 
+    # ---- the reachability axis, which is a different question --------
+    orphan, fresh_orphan = _unreachable()
+    healed_orphan = sorted(UNREACHABLE - set(orphan))
+    if fresh_orphan:
+        print(f"\n  {len(fresh_orphan)} imported row(s) with printed"
+              f" mechanics are named NOWHERE in src/ or scripts/, so no"
+              f" code can reach them:")
+        for ref in fresh_orphan[:20]:
+            print(f"      {ref}")
+        print("  Either something has to read it or the reason belongs in"
+              " `parity.UNREACHABLE`. #1607.")
+        return 1
+    if healed_orphan:
+        print(f"\n  {len(healed_orphan)} entr"
+              f"{'y' if len(healed_orphan) == 1 else 'ies'} in"
+              f" `UNREACHABLE` is named now -- take it out, or the list"
+              f" stops meaning what it says:")
+        for ref in healed_orphan[:20]:
+            print(f"      {ref}")
+        return 1
+    print(f"  {len(orphan)} imported row(s) with printed mechanics are"
+          f" named nowhere, all of them recorded (#1607)")
     print(f"  {owed} row(s) absent with no recorded reason, and none of them"
           " is new")
     print(f"  {len(bare)} cited ref(s) resolve to nothing with no recorded"
