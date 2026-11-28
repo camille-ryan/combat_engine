@@ -312,7 +312,7 @@ def f3424(c: Cast) -> None:
 
 @power("f3425", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       dropped=("compendium.associated_powers(f3425)",),
+       dropped=("c.cannot_target(me)",),
        trigger="you drop an enemy you have cursed to 0 hit points",
        on=Trigger(Dropped, both(by_me, cursed_by_me),
                   "you drop an enemy you have cursed"))
@@ -341,6 +341,47 @@ def f3425(c: Cast) -> None:
     drops a working row, and `declined_clause=` records a decision nobody
     made. `dropped=` with a per-ref symbol is the least wrong of the six
     until that is ruled on.
+
+    ## Camille supplied the list, so the gap is no longer permanent
+
+    Asked on `#1610`, 2026-11-27, Camille named the six associated
+    powers. Resolved against `compendium.sqlite` and checked against the
+    build:
+
+    | ref | level | in `game.db` | declared |
+    |---|---|---|---|
+    | `p661` | 3 | yes | yes |
+    | `p1351` | 7 | yes | yes |
+    | `p4189` | 13 | no | no |
+    | `p1466` | 17 | no | no |
+    | `p426` | 23 | no | no |
+    | `p4298` | 27 | no | no |
+
+    **Two are in band and already declared.** The other four are paragon
+    and epic, so they are absent by the level ceiling rather than by any
+    fault -- the same split a corpus-wide count found for every feat: 737
+    associated-power references in the compendium, 478 edges in
+    `game.db`, and all 259 lost ones paragon or epic with **zero** heroic
+    among them.
+
+    So *"this row's gap is permanent"*, above, is **false** as of that
+    answer, and `compendium.associated_powers(f3425)` is the wrong
+    symbol: the page does lack the block, and it no longer matters,
+    because the list is known and a hand-written edge list is how this
+    tree records a printed fact an import cannot supply.
+
+    **What is genuinely left is one verb.** The clause is *"when you hit
+    an enemy with an associated power augmented by this feat, the target
+    cannot include you as a target in its attacks until the start of your
+    next turn."* The augment half needs nothing -- `c.spend_charge` on
+    `features.warlock.FELL`, as the paragraph below already says. What has
+    no reader is the restriction: nothing excludes one creature from
+    another's target pool. `c.cannot_act` and `c.cannot_approach` are the
+    near neighbours and neither says it.
+
+    Re-pointed to that verb, so the symbol names something that can
+    arrive, and the clause goes into `p661` and `p1351` the day it does.
+    #1610.
 
     **The augment marker is gone from this row too, and it was never its
     gap.** `c.augment_with(resource)` named nothing missing -- the spend is
