@@ -480,8 +480,68 @@ def _trusted_vocabulary() -> frozenset[str]:
                         out.add(item.value.lower().replace("_", " "))
                     out.add(item.name.lower().replace("_", " "))
         out |= set(_dictionary())
+        out |= _property_words()
         _TRUSTED = frozenset(out)
     return _TRUSTED
+
+
+def _property_words() -> frozenset[str]:
+    """The printed weapon and implement **property** words, by their own data.
+
+    `#1584`: `Empowered Crit` is a printed item property and this walk
+    reported it as a name, because a capitalised multi-word phrase is
+    digested unless **every** word is trusted -- and `crit` was not.
+    `Light Thrown` and `Holy Symbol` were correctly waived beside it, and
+    `accurate`, the sibling property on the very same items, was already
+    in. So the vocabulary accepted one word of this family and not the
+    others.
+
+    **Read off the engine's own tables rather than added to
+    `RULES_TERMS`**, which is the whole reason this is safe.
+    `sanitise.py` reads `RULES_TERMS` at two sites that decide what counts
+    as a mechanic *while scrubbing*, so a word added there can change spec
+    text corpus-wide and owes an old-against-new A/B over all 3,752 item
+    pages. `weapon.properties` and `chargen.SUPERIOR_IMPLEMENTS` are read
+    by nothing in the ETL, so this cannot move a single character of a
+    spec.
+
+    Measured: 15 distinct `weapon.properties` values and 21 across the
+    superior implements, **40** distinct words between them, of which
+    exactly **4** were not already trusted -- `crit`, `empowered`,
+    `energized`, `off-hand`. `#1584` names the first two and the other
+    two are the same class.
+
+    So this answers the question that issue asks -- *whether item and
+    weapon property names belong in the trusted vocabulary as a class* --
+    with yes, and the cost of being wrong is four words that are printed
+    mechanics in the book.
+
+    `energized:<type>` is split on the colon, because `chargen` carries
+    the damage type in the value and the property word is the half a spec
+    prints.
+    """
+    import json as _json
+
+    from combat_engine import chargen
+    from combat_engine.db import game
+
+    raw: set[str] = set()
+    try:
+        for (text,) in game().execute(
+                "SELECT properties FROM weapon WHERE properties IS NOT NULL"):
+            try:
+                raw |= {str(x).lower() for x in _json.loads(text)}
+            except (ValueError, TypeError):
+                continue
+    except Exception:
+        pass
+    for values in getattr(chargen, "SUPERIOR_IMPLEMENTS", {}).values():
+        raw |= {str(x).lower() for x in values}
+    return frozenset(
+        word
+        for value in raw
+        for word in value.replace(":", " ").replace("_", " ").split()
+    )
 
 
 def _dictionary() -> frozenset[str]:

@@ -144085,6 +144085,111 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_printed_item_property_is_trusted_vocabulary(out: Result) -> None:
+    """`leaks.py --ingest` digests a capitalised multi-word phrase unless
+    **every** word is trusted vocabulary, and `crit` was not -- so
+    `Empowered Crit`, a printed item property, was reported as a name.
+    `#1584`.
+
+    `Light Thrown` and `Holy Symbol` were waived correctly beside it, and
+    `accurate` -- the sibling property on the very same items -- was
+    already in. The vocabulary accepted one word of the family and not
+    the others.
+
+    **The words come off the engine's own tables, and that is the whole
+    safety argument.** `sanitise.py` reads `RULES_TERMS` at two sites that
+    decide what counts as a mechanic *while scrubbing*, so a word added
+    there can change spec text corpus-wide and owes an A/B over 3,752
+    item pages. `weapon.properties` and `chargen.SUPERIOR_IMPLEMENTS` are
+    read by nothing in the ETL.
+    """
+    import json
+
+    import leaks as _leaks
+    from combat_engine import chargen
+    from combat_engine.db import game
+
+    trusted = _leaks._trusted_vocabulary()
+    props = _leaks._property_words()
+    out.that(len(props) >= 20,
+             "a real set of property words came out of the tables -- a"
+             " read that silently found nothing would make every"
+             " assertion below vacuous",
+             f"{len(props)} words")
+
+    NAMED = ("crit", "empowered", "energized", "off-hand")
+    out.that(all(w in trusted for w in NAMED),
+             "the four words that were outside the vocabulary are in it"
+             " -- `#1584` names the first two and the other two are the"
+             " same class",
+             f"{[w for w in NAMED if w in trusted]}")
+    out.that("accurate" in trusted,
+             "beside `accurate`, which was already trusted and is the"
+             " sibling property on the very same items -- the asymmetry"
+             " that made this a hole rather than a judgement",
+             "accurate -> True")
+
+    # **Off the data, not off a list here.** A property added to the
+    # table tomorrow is trusted without anybody editing `leaks.py`, which
+    # is the difference between this and a hand-kept set.
+    live: set[str] = set()
+    for (text,) in game().execute(
+            "SELECT properties FROM weapon WHERE properties IS NOT NULL"):
+        try:
+            live |= {str(x).lower() for x in json.loads(text)}
+        except (ValueError, TypeError):
+            continue
+    for values in chargen.SUPERIOR_IMPLEMENTS.values():
+        live |= {str(x).lower() for x in values}
+    words = {w for v in live
+             for w in v.replace(":", " ").replace("_", " ").split()}
+    out.that(words <= props,
+             "every word the live tables print is in the set, so the"
+             " source is the data and not a list in the instrument",
+             f"{len(words)} live words, {len(words - props)} missing")
+
+    # The colon split, which is `chargen`'s own spelling.
+    out.that(any(":" in v for v in live),
+             "at least one property carries a damage type after a colon,"
+             " which is the spelling the split exists for",
+             f"{sorted(v for v in live if ':' in v)[:3]}")
+    out.that(not any(":" in w for w in props),
+             "and no colon survives into the vocabulary -- a spec prints"
+             " the property word, not `chargen`'s keyed form",
+             f"{sorted(w for w in props if ':' in w)}")
+
+    # **And it must not have trusted a NAME.** The direction that matters.
+    from combat_engine.db import localisation
+
+    printed = {((d or {}).get("name") or "").lower()
+               for d in localisation().values()}
+    out.that(not [w for w in NAMED if w in printed],
+             "and not one of the four words this change ADDS is the whole"
+             " printed name of a row -- the direction that would matter,"
+             " because trusting such a word waives a real leak",
+             f"{[(w, w in printed) for w in NAMED]}")
+
+    # **Three property words ARE a printed name, and all three were
+    # already trusted by the dictionary.** `light`, `spear` and
+    # `unstoppable` are each the whole printed name of a row *and* an
+    # ordinary English word, so `_dictionary()` seated them long before
+    # this change -- which is `#494`'s blind spot in the tree-wide walk,
+    # arriving in the ingest vocabulary. Asserted so the number cannot
+    # grow quietly: a fourth would be a new collision and worth reading.
+    both = sorted(w for w in props if w in printed)
+    out.that(len(both) <= 3,
+             "and the property words that ARE a printed name are the"
+             " three the dictionary already seated -- an ordinary English"
+             " word that is also a title, which is `#494`'s blind spot"
+             " rather than this change's",
+             f"{both}")
+    out.that(all(w in _leaks._dictionary() for w in both),
+             "every one of them being in the system dictionary, which is"
+             " what makes it a pre-existing seat rather than one this"
+             " change granted",
+             f"{[(w, w in _leaks._dictionary()) for w in both]}")
+
+
 def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
     """`#1411`'s last sub-fault: a row with a plain `ONE_CREATURE` header
     that asks `c.is_kind("undead")` inside its body never got aimed at an
@@ -146966,6 +147071,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "property_vocabulary": (
+        a_printed_item_property_is_trusted_vocabulary,
+        "printed weapon and implement property words are trusted"
+        " vocabulary, read off the engine's own tables (#1584)",
     ),
     "kind_in_body": (
         a_body_level_creature_kind_gets_a_creature,
