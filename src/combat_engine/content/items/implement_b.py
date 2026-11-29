@@ -418,6 +418,39 @@ def _has_keyword(*words: Keyword):  # noqa: ANN202
     return gate
 
 
+def _through_this(item: str, gate=None):  # noqa: ANN001, ANN202
+    """Narrowed to a blow made **through this implement**. `#1600`.
+
+    31 cards print *"when you use an attack power through this
+    <rod|wand|staff|orb|totem|tome|holy symbol>"* and the attack context
+    had no `implement` key, so the narrowing could not be written: every
+    one of them laid its effect while the implement was *held* rather
+    than when a power actually went through it. Print's case for a
+    character wielding one implement, and wider than print for one
+    wielding two.
+
+    `#1609` added the key and `resolve._implement_for` fills it. It names
+    the **magic item**, which is why the test is against the item's own
+    ref rather than against a group or a word.
+
+    `gate` is composed rather than replaced, so the two halves of the
+    printed sentence still cannot disagree about when they apply --
+    `i2301x1`'s `_through_this_rod` is the worked example one file over
+    and this is it made general for the four rows here.
+
+    The item ref is the block's own with the `p`/`x` suffix cut:
+    `i2724x1` is a block of item `i2724`, and `_implement_for` names the
+    item.
+    """
+
+    def when(ctx: dict[str, Any]) -> bool:
+        if ctx.get("implement") != item:
+            return False
+        return gate is None or gate(ctx)
+
+    return when
+
+
 def _of_type(*types: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
         return ctx.get("dtype") in types
@@ -3790,7 +3823,7 @@ def i2898x1(c: Cast) -> None:
     board."""
     c.bonus(
         "crit_range", 1, on=c.me, until=When.ENCOUNTER,
-        when=_has_keyword(Keyword.LIGHTNING),
+        when=_through_this("i2898", _has_keyword(Keyword.LIGHTNING)),
     )
 
 
@@ -3886,6 +3919,12 @@ def i2912x1(c: Cast) -> None:
             return
         if not ev.label.startswith("ongoing"):
             return
+        # **"Through this totem" is NOT gated here**, and that is a
+        # reading rather than an omission. `#1600`'s key is on the
+        # *attack* context; this penalty is read when the victim rolls a
+        # **saving throw**, which carries no implement and never will --
+        # the blow that laid the burn is over. The gate belongs on the
+        # burn, which is `i2912p1`'s, not on the save it modifies.
         c.penalty(
             "save", c.enhancement, on=ev.target, until=When.SAVE_ENDS,
             when=ends_my_primal_burn,
@@ -3919,13 +3958,16 @@ def i3017x1(c: Cast) -> None:
     """
     c.bonus(
         "range", 2, on=c.me, until=When.ENCOUNTER,
-        when=_has_keyword(Keyword.CHARM),
+        when=_through_this("i3017", _has_keyword(Keyword.CHARM)),
     )
     c.ignore_cover(
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: bool(ctx.get("ranged"))
-        and Keyword.CHARM in _keywords_of(ctx),
+        when=_through_this(
+            "i3017",
+            lambda ctx: bool(ctx.get("ranged"))
+            and Keyword.CHARM in _keywords_of(ctx),
+        ),
     )
 
 
@@ -5436,7 +5478,8 @@ def i2724x1(c: Cast) -> None:
     power's keywords -- which is the printed wording."""
     c.bonus(
         "damage", c.enhancement, kind="item", on=c.me, until=When.ENCOUNTER,
-        when=_of_type(DamageType.RADIANT, DamageType.FIRE),
+        when=_through_this("i2724",
+                           _of_type(DamageType.RADIANT, DamageType.FIRE)),
     )
 
 

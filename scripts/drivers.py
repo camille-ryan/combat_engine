@@ -76262,6 +76262,97 @@ def a_zone_bonus_may_run_its_own_clock(out: Result) -> None:
                  f"{REGISTRY[ref].unfinished}")
 
 
+def through_this_implement_is_narrowed(out: Result) -> None:
+    """#1600. 31 cards print *"when you use an attack power through this
+    <implement>"* and the attack context had no `implement` key, so every
+    one of them laid its effect while the implement was **held** rather
+    than when a power went through it.
+
+    Print's case for a character wielding one implement, and wider than
+    print for one wielding two -- which is why `#1600` records that the
+    difference *"never bites on any board the harness builds"*: 0 of 18
+    boards had two implements in hand. So the narrowing cannot be shown
+    by a verdict and this rule asks the gate directly.
+
+    Four rows in `implement_b.py` are narrowed, through one helper
+    composed with each row's existing gate rather than replacing it --
+    `i2301x1`'s `_through_this_rod` one file over is the worked example
+    and this is it made general.
+
+    **The implement is a magic ITEM ref**, which is what
+    `resolve._implement_for` fills the key with, so the test is against
+    the block's own item and not against a group or a word.
+
+    `i2912x1` is deliberately NOT narrowed and the rule says so: its
+    penalty is read when the victim rolls a **saving throw**, which
+    carries no implement and never will -- the blow that laid the burn
+    is over. The gate belongs on the burn, not on the save.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
+
+    lit = next(r for r, p in sorted(REGISTRY.items())
+               if Keyword.LIGHTNING in (p.keywords or ())
+               and p.attack is not None)
+    out.that(bool(lit),
+             "premise: some declared row really carries LIGHTNING and an"
+             " attack line, so the keyword half of the gate can be"
+             " satisfied by a real ref rather than a made-up one",
+             f"{lit}")
+
+    world, me, _ = _board("i2898x1", 1)
+    c = Cast(world=world, me=me, ref="i2898x1")
+    REGISTRY["i2898x1"].body(c)
+    mods = must(world.get(me, Mods), "the caster has modifiers")
+    crit = [m for m in mods.items if str(m.what) == "crit_range"]
+    out.that(bool(crit),
+             "the row lays its crit-range bonus",
+             f"{len(crit)} crit_range mod(s)")
+    if not crit:
+        return
+    mod = crit[-1]
+
+    def asks(implement: str, power: str) -> bool:
+        return bool(mod.applies(
+            {"actor": me, "implement": implement, "power": power}))
+
+    out.that(asks("i2898", lit),
+             "THE arm: a lightning power through THIS tome gets it",
+             f"{asks('i2898', lit)}")
+    out.that(not asks("i9999", lit),
+             "CONTROL: the same power through a DIFFERENT implement does"
+             " not -- which is the whole of the narrowing, and the arm a"
+             " character wielding two implements is the printed case for",
+             f"{asks('i9999', lit)}")
+    out.that(not asks("", lit),
+             "CONTROL: nor one through no implement at all",
+             f"{asks('', lit)}")
+    out.that(not asks("i2898", "p1"),
+             "CONTROL: and the row's OWN gate still holds -- a"
+             " non-lightning power through this tome gets nothing, so the"
+             " helper composed with it rather than replacing it",
+             f"{asks('i2898', 'p1')}")
+
+    # ---- and the four rows carry it ------------------------------------
+    import ast
+    import inspect
+    import textwrap
+
+    for ref in ("i2724x1", "i2898x1", "i3017x1"):
+        tree = ast.parse(textwrap.dedent(
+            inspect.getsource(REGISTRY[ref].body)))
+        named = {
+            node.func.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        out.that("_through_this" in named,
+                 f"{ref} is narrowed through the shared helper",
+                 f"{sorted(named)}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -150844,6 +150935,11 @@ DRIVERS = {
         a_zone_bonus_may_run_its_own_clock,
         "a zone's bonus may run its own duration instead of the"
         " geometry, and two runepriest rows stop hand-rolling it (#1121)",
+    ),
+    "through_this_implement": (
+        through_this_implement_is_narrowed,
+        "a 'through this <implement>' clause is gated on the implement"
+        " the attack really went through (#1600)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,
