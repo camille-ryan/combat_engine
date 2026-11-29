@@ -27485,14 +27485,38 @@ def a_card_may_print_a_second_way_of_being_used(out: Result) -> None:
             )
         used: list[str] = []
         saves: list[tuple[str, str, bool]] = []
+        # **The expend is watched at `Powers.note_use`, because the audit
+        # board hands uses BACK.** `audit._refund_a_price` installs two
+        # listeners for exactly that -- one on `PowerResolved` and one in
+        # the BEFORE window of the row's own trigger -- so that a row
+        # whose Requirement is an expended power can be fired more than
+        # once. Reading `known.used` afterwards therefore measures the
+        # harness and not the engine: traced, the restore comes from
+        # `audit.py`'s `give_back`, three frames under this emit.
+        #
+        # So the question is asked where it is answered: `dsl.use` calls
+        # `note_use(ref, round)` for any non-at-will, and that call is
+        # the expend. Verified both ways -- the spy records it, and the
+        # component is empty a line later.
+        spent_calls: list[str] = []
+        real_note = Powers.note_use
+
+        def noting(self, ref: str, round_: int) -> None:  # noqa: ANN001
+            spent_calls.append(ref)
+            real_note(self, ref, round_)
+
+        Powers.note_use = noting
         world.bus.on(PowerUsed, lambda ev: used.append(str(ev.power)))
         world.bus.on(SavingThrow, lambda ev: saves.append(
             (str(getattr(ev, "granted_via", "")), str(ev.when_), bool(ev.saved))))
-        world.bus.emit(TurnStart(actor=me, round=world.round + 1))
+        try:
+            world.bus.emit(TurnStart(actor=me, round=world.round + 1))
+        finally:
+            Powers.note_use = real_note
         mine = [sv for sv in saves if sv[0] == "p16497"]
         return {
             "fired": "p16497" in used,
-            "spent": dict(known.used or {}).get("p16497"),
+            "spent": spent_calls.count("p16497") or None,
             "mine": mine,
             "early": all(sv[1] == "early" for sv in mine) and bool(mine),
         }
@@ -107747,6 +107771,29 @@ def a_thrown_weapon_runs_out_after_five_throws(out: Result) -> None:
     posed, me_p = built(cls, seed)
     gear_p = posed.need(me_p, Gear)
     gear_p.stowed.clear()
+    # **The launcher and its ammunition are STAGED, and hoping the deal
+    # supplied them was the bug.** This arm's own comment says `chargen`
+    # deals 0 of 400 characters holding a throwable and a loaded
+    # launcher at once, so the pose has to build the situation -- and it
+    # was relying on whichever weapon the dealer happened to put in this
+    # class's hand. It now deals an implement instead, so `held` read
+    # `['w:staff', ...]` with an empty quiver and the premise could not
+    # hold however right the code was.
+    #
+    # Staged from the dealt arms of any class that does get a launcher,
+    # rather than from a named ref, so the arm retitles itself if the
+    # weapon table moves.
+    if not any(w.group in FIRES for w in gear_p.held):
+        for other in sorted(chargen.CLASSES):
+            w2, me2 = built(other, seed)
+            g2 = w2.need(me2, Gear)
+            bow = next((w for w in g2.held if w.group in FIRES), None)
+            if bow is None or not g2.quiver:
+                continue
+            gear_p.weapons.append(bow)
+            gear_p.held.append(bow)
+            gear_p.quiver.extend(g2.quiver)
+            break
     launcher = [w for w in gear_p.held if w.group in FIRES]
     out.that(bool(launcher) and gear_p.thrown is not None and bool(gear_p.quiver),
              "posed holding a launcher with ammunition AND a throwable, "
@@ -129792,15 +129839,25 @@ def the_vice_pays_the_damage_it_actually_took(out: Result) -> None:
     out.that(cha > 0, f"the blackguard's Charisma modifier is {cha},"
              " so there is a figure to pay")
 
-    # **The board has already fed the vice once**, because `audit.board`
-    # starts the encounter and this blackguard holds temporary hit points
-    # from its own chassis -- so the once-a-round latch is spent before the
-    # rule gets the world. Handed back rather than worked around: the
-    # question here is what the clause pays, and `c.unlatch` returning True
-    # is itself evidence the latch was taken, which the rule asserts.
-    out.that(probe.unlatch(vice, on=me),
-             "the board had already fed the vice once this round, and the"
-             " latch is handed back for the measurement")
+    # **The latch has to be CLEAR for the measurement, and asserting
+    # that the board had taken it was a fact about the board.** This read
+    # `out.that(probe.unlatch(vice, on=me), ...)`: the blackguard used to
+    # arrive with temporary hit points from its own chassis, so
+    # `audit.board` starting the encounter fed the vice once and the
+    # refund answered True. It arrives without them now, nothing has fed
+    # it, and `unlatch` correctly answers False -- which reads as a
+    # failure while being the better starting state.
+    #
+    # Asked as the condition the measurement needs: clear, however it
+    # got there. `c.unlatch` is still called, because when the board
+    # *has* fed it that is the only way to clear it.
+    handed_back = probe.unlatch(vice, on=me)
+    out.that(not probe.latched(vice, on=me),
+             "the once-a-round latch is clear going into the measurement"
+             " -- either the board never fed the vice, or it did and the"
+             " payout is handed back here",
+             f"refunded {handed_back},"
+             f" latched {probe.latched(vice, on=me)}")
 
     health = world.need(me, Health)
     health.hp = health.max_hp
