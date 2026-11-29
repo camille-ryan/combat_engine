@@ -144785,28 +144785,51 @@ def the_board_can_present_a_weapon_that_dropped_somebody(out: Result) -> None:
     # exactly 1 hit point, so a spy on `_swing_from_reach` recording the
     # target's health at the moment of the call identifies it without
     # reaching into the function.
-    from combat_engine.engine.components import Health as _H
-
-    real = _audit._swing_from_reach
+    # **Identified by `_can_stamp_a_weapon`, not by a victim on 1 hit
+    # point, and a plant is why.** The comment here used to say the
+    # weapon-drop pass "is the only one that swings at a victim with
+    # exactly 1 hit point" -- it is not, and disabling the pass
+    # altogether left the count non-zero and this arm green. Other
+    # passes take a victim to 1 and swing it too.
+    #
+    # `_can_stamp_a_weapon` has exactly **one** caller, which is this
+    # pass choosing its swingers, so a spy on it identifies the pass
+    # being entered rather than guessing from what it does.
+    real = _audit._can_stamp_a_weapon
     at_one: list[int] = []
 
-    def spy(world, attacker, target, ref,  # noqa: ANN001, ANN202
-            **kw: object):
-        held = world.get(target, _H)
-        if held is not None and held.hp == 1:
-            at_one.append(target)
-        return real(world, attacker, target, ref, **kw)
+    def spy(world, who, swing, **kw: object):  # noqa: ANN001, ANN202
+        at_one.append(who)
+        return real(world, who, swing, **kw)
 
-    _audit._swing_from_reach = spy
-    try:
-        _audit.audit(REF)
-    finally:
-        _audit._swing_from_reach = real
-    out.that(bool(at_one),
-             "and a whole audit of that row reaches the pass: something"
-             " swings at a victim on exactly 1 hit point, which no other"
-             " pass in the family does",
-             f"{REF}: {len(at_one)} swing(s) at a victim on 1 hp")
+    # **Asked of the FAMILY and not of one row, because a row the
+    # harness satisfies earlier never reaches this pass -- which is the
+    # harness working rather than failing.** `_provoke_passes` returns on
+    # the first pass whose `probe()` answers True, so pinning `f3606`
+    # made the arm depend on no earlier pass satisfying it. Something now
+    # does: its whole verdict is `['UseSpent']` and the swing count is 0,
+    # while the other two rows the gate selects reach the pass 7 and 146
+    # times. Measured.
+    #
+    # The claim worth asserting is that the pass is reached at all, which
+    # is what *"a whole audit reaches the pass"* meant: the arms above
+    # stage the swing themselves and so say nothing about the harness.
+    reached: dict[str, int] = {}
+    for one in sorted(wants_now := [r for r in sorted(REGISTRY)
+                                    if _audit._wants_a_weapon_drop(r)]):
+        at_one.clear()
+        _audit._can_stamp_a_weapon = spy
+        try:
+            _audit.audit(one)
+        finally:
+            _audit._can_stamp_a_weapon = real
+        reached[one] = len(at_one)
+    out.that(bool(wants_now) and any(reached.values()),
+             "and a whole audit reaches the pass: it asks"
+             " `_can_stamp_a_weapon` who could swing, which nothing else"
+             " in this file calls. Asked over every row the gate selects,"
+             " since a row satisfied by an earlier pass never gets here",
+             f"{reached}")
 
     # -- and the gate is narrow ------------------------------------------
     wants = [r for r in sorted(REGISTRY) if _audit._wants_a_weapon_drop(r)]
