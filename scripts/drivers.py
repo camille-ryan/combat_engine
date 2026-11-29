@@ -144244,6 +144244,104 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def an_implement_is_armable_and_findable(out: Result) -> None:
+    """`chargen.PRINTED` holds 117 weapons and **zero** implements, so a
+    row naming `w:tome` or `w:staff` was handed nothing. `#1167`.
+
+    Two halves, and each alone is useless:
+
+    * **`_put_in_hand` could not arm one.** It read `PRINTED` only, where
+      all eight implements live in `chargen.IMPLEMENTS` under an invented
+      ref and the 35 armable superior ones in `chargen.SUPERIOR`.
+    * **`_wanted_weapon` could not find one.** It filtered its finds
+      through `PRINTED`, so a ref it had matched was silently declined --
+      the shape `#1068` and `#629` were each about -- and it read the
+      row's own body only, where these gates sit **one hop out**: in a
+      helper, or in the predicate a declared trigger *passes*.
+
+    The second is why the read is by `Name` rather than by `Call`.
+    `on=Trigger(PowerUsed, _close_arcane_staff, ...)` passes the
+    predicate, so it is a bare name in the decorator and never a call,
+    and `getsource` on a decorated function returns its decorators --
+    which is what makes it readable at all.
+
+    **Docstrings stripped**, and `f3501` is why: its card is the staff
+    **weapon**, and its sibling's docstring one hop away spells the
+    implement's ref to draw exactly that distinction. A substring match
+    over the text armed it an implement.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine import chargen
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY
+
+    out.that(not any((w.group or "") == "implement"
+                     for w in chargen.PRINTED.values()),
+             "`PRINTED` really holds no implement, which is the premise --"
+             " if one appeared there this knob would need nothing",
+             f"{len(chargen.PRINTED)} printed weapons, 0 implements")
+    out.that(len(chargen.IMPLEMENTS) == 8 and len(chargen.SUPERIOR) >= 30,
+             "and the two tables that do hold them are populated",
+             f"IMPLEMENTS {len(chargen.IMPLEMENTS)},"
+             f" SUPERIOR {len(chargen.SUPERIOR)}")
+
+    # ---- arming one ---------------------------------------------------
+    superior = sorted(chargen.SUPERIOR)[0]
+    for ref in ("w:tome", "w:staff", superior):
+        world, me, _ = _audit.board("f3502", 1, True)
+        armed = _audit._put_in_hand(world, me, ref)
+        held = {w.ref for w in (world.get(me, Gear) or Gear()).held}
+        out.that(armed and ref in held,
+                 f"the board can put {ref} in a caster's hand -- and it is"
+                 " read off `Gear` afterwards rather than off the return",
+                 f"{ref}: armed={armed} held={sorted(held)}")
+
+    # ---- finding one --------------------------------------------------
+    out.that(_audit._wanted_weapon("f3502") == ("w:staff",),
+             "a row whose gate names a staff implement in a predicate the"
+             " decorator PASSES is offered one -- by `Name`, because a"
+             " passed predicate is never a call",
+             f"{_audit._wanted_weapon('f3502')}")
+    out.that(_audit._wanted_weapon("f3736") == ("w:tome",),
+             "and one naming a tome in its own gate likewise",
+             f"{_audit._wanted_weapon('f3736')}")
+
+    import inspect
+
+    from combat_engine.engine.dsl import REGISTRY as _R
+    hop = [r for r in _R
+           if (w := _audit._wanted_weapon(r))
+           and not any(x in _audit._without_docstrings(
+               inspect.getsource(_R[r].body)) for x in w)]
+    out.that(len(hop) >= 20,
+             "and the hop is load-bearing rather than a nicety -- these"
+             " rows name their weapon NOWHERE in their own code, only in"
+             " a helper one hop out",
+             f"{len(hop)} rows reached only through a helper")
+    out.that(not _audit._wanted_weapon("f3501"),
+             "while `f3501` -- whose card is the staff WEAPON, and whose"
+             " sibling's docstring spells the implement's ref to draw the"
+             " distinction -- is offered no implement. The docstring"
+             " strip, and the control that tells a read from a substring"
+             " match",
+             f"{_audit._wanted_weapon('f3501')}")
+
+    # ---- and the population, so the widening is not wider than measured
+    reached = sorted(r for r in REGISTRY if _audit._wanted_weapon(r))
+    implements = sorted(r for r in reached
+                        if any(w.startswith("w:")
+                               for w in _audit._wanted_weapon(r)))
+    out.that(len(implements) >= 20,
+             "a real family of rows names an implement, so this is not a"
+             " one-row fix",
+             f"{len(implements)} of {len(reached)} rows the knob arms for")
+    out.that(len(implements) * 3 < len(REGISTRY),
+             "and it is a family rather than the corpus -- a knob that"
+             " armed thousands of boards would be a different change",
+             f"{len(implements)} of {len(REGISTRY)} declared rows")
+
+
 def a_printed_item_property_is_trusted_vocabulary(out: Result) -> None:
     """`leaks.py --ingest` digests a capitalised multi-word phrase unless
     **every** word is trusted vocabulary, and `crit` was not -- so
@@ -147238,6 +147336,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "implement_armable": (
+        an_implement_is_armable_and_findable,
+        "the board can arm an implement and the weapon knob can name one,"
+        " where PRINTED holds none (#1167)",
     ),
     "property_vocabulary": (
         a_printed_item_property_is_trusted_vocabulary,

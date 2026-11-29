@@ -3125,7 +3125,21 @@ def _put_in_hand(world, caster: int, ref: str) -> bool:  # noqa: ANN001
     from combat_engine.engine import Gear
 
     gear = world.get(caster, Gear)
-    arm = chargen.PRINTED.get(ref)
+    # **`IMPLEMENTS` and `SUPERIOR` as well as `PRINTED`**, because an
+    # implement is in none of them. `chargen.PRINTED` holds 117 weapons
+    # and **0** implements -- all eight live in `IMPLEMENTS`, keyed by an
+    # invented ref, and the 35 armable superior ones in `SUPERIOR` -- so
+    # a row naming `w:tome` or `w:staff` was handed nothing and the knob
+    # that found the ref could not act on it. `#1167`.
+    #
+    # Measured: 39 rows name an implement ref, 1 on `silent_refs` and 2
+    # on `never_refs`, so the verdict upside is three rows. Worth the
+    # four lines because the alternative is a knob that reads a ref and
+    # then silently declines it, which is the shape `#1068` and `#629`
+    # were each about.
+    arm = (chargen.PRINTED.get(ref)
+           or chargen.IMPLEMENTS.get(ref)
+           or chargen.SUPERIOR.get(ref))
     if gear is None or arm is None:
         return False
     held = _replace(arm)
@@ -12262,6 +12276,36 @@ def _asks_a_bloodied_ally(ref: str) -> bool:
     return any("c.me" not in arg for arg in asks)
 
 
+def _called_helpers(src: str) -> list[str]:
+    """The source of every `content/` helper this text calls by name.
+
+    One hop, not transitive, which is what `_wanted_by_field` does
+    inline. Hoisted so `_wanted_weapon` can make the same read rather
+    than a second copy of the walk.
+    """
+    import ast as _ast
+    import textwrap as _tw
+
+    try:
+        tree = _ast.parse(_tw.dedent(src))
+    except (SyntaxError, ValueError):
+        return []
+    out: list[str] = []
+    known = _helpers()
+    for node in _ast.walk(tree):
+        # **Any `Name` that resolves to a helper, not only a Call.** A
+        # declared trigger's predicate is *passed* --
+        # `on=Trigger(PowerUsed, _close_arcane_staff, ...)` -- so it is a
+        # bare name in the decorator and never a call. `getsource` on a
+        # decorated function returns its decorators, which is what makes
+        # this readable at all, and `f3502`'s staff test is exactly there.
+        if isinstance(node, _ast.Name):
+            got = known.get(node.id)
+            if got and got not in out:
+                out.append(got)
+    return out
+
+
 def _wanted_weapon(ref: str) -> tuple[str, ...]:
     """Weapon refs this row names, in source order. Cached.
 
@@ -12272,9 +12316,35 @@ def _wanted_weapon(ref: str) -> tuple[str, ...]:
         return _WANTED_WEAPON[ref]
     row = get(ref)
     seen: list[str] = []
-    named = _WEAPON_REF.findall(_source_of(getattr(row, "body", None), ref))
+    src = _source_of(getattr(row, "body", None), ref)
+    # **And the helpers the body calls**, which is the two-hop read
+    # `_wanted_by_field` already makes and for the same reason: a gate
+    # written as `_holding_ref(c, "w:rod")` in a helper leaves no ref in
+    # the row's own source. `f3502`'s staff test and
+    # `cf:wizard-arcanist-f0s4`'s tome test are both one hop out.
+    src += "\n" + "\n".join(_called_helpers(src))
+    # **Docstrings stripped before the ref search**, which is the trap
+    # `_wanted_by_field` and `_wants_an_element` both record: a note
+    # *explaining* that a row reads a staff implement names `w:staff`,
+    # and a substring match over the text then arms one. `f3501` is the
+    # live case -- its card is the staff **weapon** and its sibling's
+    # docstring, one hop away, spells the implement's ref to draw the
+    # distinction.
+    src = _without_docstrings(src)
+    named = _WEAPON_REF.findall(src)
+    # **Implement refs too, which `_WEAPON_REF` cannot match.** All eight
+    # implements are keyed `w:<name>` -- a colon, where that pattern wants
+    # `w\d+` -- and they are in `chargen.IMPLEMENTS` rather than
+    # `PRINTED`, so a row naming one got nothing from either half of this
+    # function. `#1167`.
+    #
+    # Read off the live table, so a ninth implement is offered without
+    # anybody editing a pattern.
+    named += [key for key in sorted(chargen.IMPLEMENTS)
+              if f'"{key}"' in src]
+    armable = {**chargen.PRINTED, **chargen.IMPLEMENTS}
     for found in [*named, *_required_weapon(row)]:
-        if found not in seen and found in chargen.PRINTED:
+        if found not in seen and found in armable:
             seen.append(found)
     _WANTED_WEAPON[ref] = tuple(seen)
     return _WANTED_WEAPON[ref]
