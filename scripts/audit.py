@@ -57,7 +57,7 @@ import traceback
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache, lru_cache
+from functools import cache, lru_cache, wraps
 from pathlib import Path
 from typing import Any
 
@@ -3080,6 +3080,28 @@ class Result:
     #: because `audit` runs in a pool and the dict is per worker -- the
     #: parent that prints the diagnosis would have found it empty.
     class_swings: tuple[int, int, int] | None = None
+    #: **How many times the row's BODY actually ran.** `fired` beside it
+    #: counts attempts that reached the `use`, which is a different number
+    #: and was the only one printed. Measured on `#1637`:
+    #:
+    #: ```
+    #: f3482                  fired=21   body runs 0
+    #: cf:fighter-knight-f15  fired= 6   body runs 0
+    #: f1704                  fired= 1   body runs 1
+    #: m6086a5                fired=80   body runs 80
+    #: ```
+    #:
+    #: So *"fired 21 times and did nothing"* read as "the body ran 21
+    #: times and declined", and for `f3482` the truth is that it never
+    #: ran -- which changes the diagnosis completely. A reader deciding
+    #: whether a silent row is a board limitation or a broken row asks
+    #: exactly this, and the number that looked like the answer was a
+    #: different number. #1647.
+    #:
+    #: Counted by wrapping `.body` for the duration of one audit, which is
+    #: one list append per run. `_body_runs` had to build that wrapper to
+    #: answer the question once; it reads this field now.
+    runs: int = 0
 
     @property
     def silent(self) -> bool:
@@ -3632,11 +3654,13 @@ def _body_runs(refs: list[str]) -> int:
     from the verdict: wrap `.body` in a counter, audit, and report every
     ref that comes out non-silent having run **zero** times.
 
-    **`get(ref) is REGISTRY[ref]`**, so replacing `.body` reaches the
-    object the harness fires -- which is what makes this a measurement
-    rather than a guess. Verified on the known case before being
-    trusted: `f3482` runs 0 of 21 firings, `f1704` runs once, and
-    `m6086a5` runs 20 times and emits `DamageSpared`.
+    **The counting moved into `audit` itself and this reads
+    `Result.runs`.** It used to install its own `.body` wrapper, which is
+    the right measurement in the wrong place: the number answers a
+    question every SILENT verdict raises, so it belongs on the verdict
+    rather than behind a flag. `#1647`. Verified on the known case before
+    being trusted either way: `f3482` runs 0 of 21 firings, `f1704` runs
+    once, and `m6086a5` runs 20 times and emits `DamageSpared`.
 
     About **0.95s a row**, so the whole corpus is a little over six
     hours and this takes a ref list. It is not in `check.py`: the
@@ -3651,26 +3675,15 @@ def _body_runs(refs: list[str]) -> int:
         row = REGISTRY.get(ref)
         if row is None or getattr(row, "body", None) is None:
             continue
-        real = row.body
-        runs: list[int] = []
-
-        def counted(c: object, _real: object = real,
-                    _runs: list[int] = runs) -> object:
-            _runs.append(1)
-            return _real(c)
-
-        object.__setattr__(row, "body", counted)
         try:
             got = audit(ref)
         except Exception as exc:                 # a raising row reports itself
             print(f"  RAISED   {ref}: {exc}", flush=True)
             continue
-        finally:
-            object.__setattr__(row, "body", real)
         looked += 1
-        if got.events and not runs:
+        if got.events and not got.runs:
             bad.append((ref, got.fired, sorted(got.events)))
-            print(f"  GREEN, BODY NEVER RAN   {ref}  fired={got.fired}"
+            print(f"  GREEN, BODY NEVER RAN   {ref}  offered={got.fired}"
                   f"  credited={sorted(got.events)}", flush=True)
     print(f"\n{len(bad)} of {looked} row(s) audit non-silent with 0 body"
           f" runs -- each is a green nothing in the row earned")
@@ -14321,6 +14334,93 @@ def _save_this_worker() -> None:
 
 
 def audit(ref: str) -> Result:
+    """One row, audited, with its body runs counted.
+
+    **The counter is here rather than behind a flag**, because the number
+    it produces is the one a reader of a SILENT verdict wants and the one
+    `fired` was being mistaken for. `#1647`:
+
+    ```
+    f3482                  fired=21   body runs 0
+    cf:fighter-knight-f15  fired= 6   body runs 0
+    f1704                  fired= 1   body runs 1
+    ```
+
+    `fired` counts attempts that reached the `use` -- three `out.fired +=
+    1` sites, each after a successful `use`/`_provoke`/
+    `_use_with_any_grip` -- so it is honest about what it counts and the
+    prose around it was not. *"fired 21 times and did nothing"* reads as
+    "ran 21 times and declined", and `f3482` never ran at all.
+
+    Cheap, which is why it is not a flag: one list append per body run,
+    and the wrapper is installed once per audited row. `--body-runs` costs
+    0.95s a row because it audits **serially**, not because counting is
+    expensive -- and it reads this field now instead of building its own
+    wrapper.
+
+    `get(ref) is REGISTRY[ref]`, so replacing `.body` reaches the object
+    the harness fires. Restored in a `finally`, and the mutation is
+    process-local: `audit` runs in a pool worker with its own registry.
+
+    **`runs` is not "of `fired`" and can exceed it**, which is why no
+    message prints them as a ratio. A body runs **once per target**, so
+    one use of a burst runs it several times: `m6086a5` measures
+    `offered=12, runs=20`. The two count different events and the only
+    honest reading of the pair is side by side.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    row = REGISTRY.get(ref)
+    real = getattr(row, "body", None) if row is not None else None
+    if real is None:
+        return _audit_once(ref)
+    runs: list[int] = []
+
+    # **`functools.wraps`, and without it the counter changed the thing it
+    # counts.** Six sites read `inspect.getsource(body)` -- `dsl` twice,
+    # `query` twice (one of them `_does_more_than_damage`, which decides a
+    # chargen draw term) -- so a bare wrapper hands all six **the
+    # wrapper's** source instead of the row's. Measured: `f1742` came out
+    # `offered 48` wrapped and `offered 96` unwrapped, so the number was
+    # halved by the instrument.
+    #
+    # `wraps` sets `__wrapped__`, which `inspect.getsourcelines` follows
+    # (`object = unwrap(object)`), so every one of those six reads the
+    # row's real code again. Verified against the unwrapped run: the
+    # offered counts match.
+    @wraps(real)
+    def counted(c: object, _real: object = real,
+                _runs: list[int] = runs) -> object:
+        _runs.append(1)
+        return _real(c)
+
+    # **`body_alt` too, or a two-branch row reports a body that never
+    # ran.** `dsl` picks `(self.body_alt or self.body)` on the alt
+    # branch, so that call bypasses a wrapper on `body` alone -- and the
+    # verdict would then print "its body never ran" of a row that ran.
+    # One row in the tree carries one today, which is exactly the size of
+    # population a wrapper quietly misses.
+    alt = getattr(row, "body_alt", None)
+    if alt is not None:
+        @wraps(alt)
+        def counted_alt(c: object, _real: object = alt,
+                        _runs: list[int] = runs) -> object:
+            _runs.append(1)
+            return _real(c)
+
+        object.__setattr__(row, "body_alt", counted_alt)
+    object.__setattr__(row, "body", counted)
+    try:
+        out = _audit_once(ref)
+    finally:
+        object.__setattr__(row, "body", real)
+        if alt is not None:
+            object.__setattr__(row, "body_alt", alt)
+    out.runs = len(runs)
+    return out
+
+
+def _audit_once(ref: str) -> Result:
     _label_this_row(ref)
     out = Result(ref=ref)
     declared = get(ref)
@@ -15328,9 +15428,30 @@ def main() -> int:
         fresh = [r for r in fresh if r.ref not in base_never]
 
     for r in fresh:
-        print(f"  SILENT  {r.ref:<10} fired {r.fired}/{TRIES} times and did nothing")
+        # **"offered", not "fired", and the body-run count beside it.**
+        # `fired` counts attempts that reached the use, so "fired 21 times
+        # and did nothing" read as "ran 21 times and declined" -- and for
+        # `f3482` the body ran **zero** times, which is a different
+        # finding and a different fix. #1647.
+        #
+        # **And `/{TRIES}` is gone, because it was never a ratio.**
+        # `fired` accumulates across every pose, so the line printed
+        # `fired 48/8` -- forty-eight out of eight -- on five of the five
+        # rows it was first read on. The denominator was `TRIES`, which
+        # bounds the attempts within **one** pose and six poses run.
+        ran = (f"body ran {r.runs}" if r.runs
+               else "its body never ran -- it did not decline, it was "
+                    "never reached")
+        print(f"  SILENT  {r.ref:<10} offered {r.fired} time(s), {ran}")
     for r in carried:
-        print(f"  carried {r.ref:<10} silent at the last full sweep too")
+        # **The body-run count on the carried line too**, which is where
+        # most silent rows live -- 392 at the last sweep against 92 fresh.
+        # A reader deciding whether a carried silence is a board
+        # limitation or a broken row asks exactly this, and the line said
+        # only that the silence was not new. #1647.
+        print(f"  carried {r.ref:<10} offered {r.fired} time(s), "
+              f"{'body ran ' + str(r.runs) if r.runs else 'body never ran'}"
+              f" -- silent at the last full sweep too")
     for r in never:
         print(f"  UNUSED  {r.ref:<10} could not be used on the test board at all")
     for r in known_quiet:
