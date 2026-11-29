@@ -210,7 +210,27 @@ def modifier(
         if natural is not None:
             ctx["natural"] = natural
         out += mods.total(f"skill:{skill.lower()}", ctx) + mods.total("skill", ctx)
-    return out + _armour_penalty(world, eid, skill)
+    # **The LENDER's armour, when a loan is standing.** `f3777` prints
+    # *"the mount can make Acrobatics, Athletics, Endurance, or Stealth
+    # checks using your modifier (**not including any temporary bonuses
+    # or penalties**)"*, and an armour or shield check penalty is not
+    # temporary -- it is a property of what is worn and held. So the
+    # number lent is the rider's number, penalty and all.
+    #
+    # Read off the lender for exactly the reason training is: it is part
+    # of the number being lent rather than a modifier laid on top. The
+    # borrower's own armour does not also apply, because the loan is a
+    # substitution and not an addition -- which is the same choice the
+    # three terms above make.
+    #
+    # Found by `drivers.mount_uses_riders_numbers` going red when the
+    # dealer started giving the rider a **heavy shield**: the mount read
+    # 2 above the rider on acrobatics, athletics and stealth and level
+    # on endurance, which is `SHIELD_CHECK["heavy"]` exactly and is the
+    # one penalty that skips endurance. Latent until then -- the rule was
+    # green while the rider wore scale (penalty 0) and no shield. #1644.
+    return out + _armour_penalty(
+        world, whose if whose is not None else eid, skill)
 
 
 def ability_check(
