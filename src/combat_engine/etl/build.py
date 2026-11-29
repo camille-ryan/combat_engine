@@ -3463,7 +3463,8 @@ def _skill_of(plain: str, names: list[str]) -> str:
     ways over all 144 rows:
 
         `^` removed                   144 rows unchanged, 0 unparsed
-        `(?:attack|utility) \d+` gone  90 unparsed, and p9299 wrong again
+        the `attack|utility <digits>` suffix gone
+                                      90 unparsed, p9299 wrong again
         `utility` dropped             144 unparsed
 
     A printed name does not happen to be followed by `attack|utility`

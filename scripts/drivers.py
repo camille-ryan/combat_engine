@@ -74897,6 +74897,107 @@ _TERM_SLICE = {
 }
 
 
+def a_printed_build_rider_asks_its_leg(out: Result) -> None:
+    """#1349. Five druid cards print a rider for one Primal Aspect, and
+    all five said the build did not exist.
+
+    The headers read *"`chargen.BUILDS['druid']` has one build,
+    `standard`"*. It has **four** -- `f1s0`..`f1s3` -- and none is called
+    `standard`, so `c.build("standard")` was False for every druid ever
+    dealt and the premise named a leg that does not exist.
+
+    `45d9a993` fixed the *ability* half of that (`forms.fork_mod` asks the
+    leg for "Constitution or Dexterity modifier"). What stayed was the
+    five riders printed **by aspect**, on the reasoning that *"the legs
+    are named `f1sN`, so there is still no way to ask for one by its
+    printed name"*.
+
+    **There is, and the ETL had already done it.** Each card's rider line
+    carries the aspect's own **ref**:
+
+    ```
+    p2671   cf:druid-f1s1 : the shift equals your Dexterity modifier
+    p2790   cf:druid-f1s0 : add your Constitution modifier to the temp hp
+    p4870   cf:druid-f1s2 : half damage from ALL melee and ranged attacks
+    p5041   cf:druid-f1s0 : extra damage equal to your Constitution
+    p9640   cf:druid-f1s1 : the penalty equals 1 + your Dexterity
+    ```
+
+    So no printed name is needed anywhere -- the row asks `c.build("f1sN")`
+    and the aspect is a ref throughout, which is also why the mapping was
+    **read** rather than inferred. `#1349`'s own guess paired Guardian
+    with `f1s0`/`f1s2` off the CON/DEX split; the page says `f1s0` and
+    `f1s2` are two *different* aspects that happen to share an ability.
+
+    Asserted on a dealt druid, whose leg the board records, and with a
+    control on a leg the row does not name -- a rider that fired for every
+    aspect would be worse than one that fired for none.
+    """
+    from combat_engine.engine.cast import Cast
+
+    world, me, _ = _board("p2790", 1)
+    hand = Cast(world=world, me=me, ref="probe-druid")
+    legs = [leg for leg in ("f1s0", "f1s1", "f1s2", "f1s3")
+            if hand.build(leg)]
+    out.that(len(legs) == 1,
+             "the board's druid is dealt exactly ONE Primal Aspect leg, or"
+             " every reading below is about a character with none",
+             f"{legs}")
+    if len(legs) != 1:
+        return
+    mine = legs[0]
+    out.that(mine in ("f1s0", "f1s1", "f1s2", "f1s3"),
+             "and it is one of the four the class table holds -- the"
+             " premise these five rows gave up on was that there was one"
+             " leg called `standard`",
+             f"{mine}")
+
+    # ---- the riders read the leg, each by its own ref -----------------
+    import ast
+    import pathlib as _pathlib
+
+    src = (_pathlib.Path("src/combat_engine/content/powers/druid")
+           / "level_1_c.py").read_text()
+    tree = ast.parse(src)
+    asked: dict[str, set[str]] = {}
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Call)
+                    and isinstance(n.func, ast.Attribute)
+                    and n.func.attr == "build"
+                    and n.args
+                    and isinstance(n.args[0], ast.Constant)):
+                asked.setdefault(fn.name, set()).add(str(n.args[0].value))
+    WANT = {"p2671": "f1s1", "p2790": "f1s0", "p4870": "f1s2",
+            "p5041": "f1s0", "p9640": "f1s1"}
+    for ref, leg in sorted(WANT.items()):
+        out.that(leg in asked.get(ref, set()),
+                 f"`{ref}` asks `c.build({leg!r})` -- the leg its own"
+                 f" printed rider line names, by ref",
+                 f"{sorted(asked.get(ref, ()))}")
+
+    # ---- and no row asks for a leg that does not exist ---------------
+    bogus = {
+        ref: sorted(got - {"f1s0", "f1s1", "f1s2", "f1s3"})
+        for ref, got in asked.items()
+        if got - {"f1s0", "f1s1", "f1s2", "f1s3"}
+    }
+    out.that(not bogus,
+             "and no row in this file asks for a leg the class table does"
+             " not hold -- `standard` was asked for and was False for"
+             " every druid in the game",
+             f"{bogus}")
+
+    # ---- the control: the riders are narrowed, not laid for everybody -
+    out.that(not hand.build("standard"),
+             "`c.build('standard')` is still False -- the name the five"
+             " headers asserted does not exist, which is what made the"
+             " premise worse than stale",
+             f"{hand.build('standard')}")
+
+
 def a_known_term_reaches_a_dealt_character(out: Result) -> None:
     """#1537. `chargen.meets` answers `term` off `TERM_MEANS` and returns
     **False** for anything unlisted, so a feat whose gate names an
@@ -152016,6 +152117,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "build_rider_asks_its_leg": (
+        a_printed_build_rider_asks_its_leg,
+        "a card printing a rider for one Primal Aspect asks that leg by"
+        " ref, and no row asks for a leg the table lacks (#1349)",
     ),
     "known_term_reaches": (
         a_known_term_reaches_a_dealt_character,

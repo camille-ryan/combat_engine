@@ -181,14 +181,19 @@ def p2671(c: Cast) -> None:
     runs once per target against one `Cast` and a local cannot count across
     the calls.
 
-    The Primal Predator rider -- the shift is your Dexterity modifier instead
-    of two squares -- is a build the class table does not have.
+    **The `cf:druid-f1s1` rider is written now, and this paragraph said
+    the build did not exist.** It read *"is a build the class table does
+    not have"*. `chargen.BUILDS["druid"]` carries four legs and the ETL
+    already resolves each printed aspect to its own ref -- this card's
+    rider line is `cf:druid-f1s1 : The number of squares you can shift
+    equals your Dexterity modifier`. So the leg is askable by ref and
+    needs no printed name. #1349.
     """
     landed = bool(c.strike())
     if landed:
         c.damage("1d10", c.wis_mod)
     if c.last and (landed or hit_anybody(c)):
-        c.shift(2)
+        c.shift(c.dex_mod if c.build("f1s1") else 2)
 
 
 @power(
@@ -226,8 +231,9 @@ def p2688(c: Cast) -> None:
 )
 def p2790(c: Cast) -> None:
     """Half the druid's level, which is nothing at all at this one -- printed,
-    and not an omission. The Primal Guardian rider would add Constitution to
-    it and there is no such build.
+    and not an omission. **The `cf:druid-f1s0` rider adds Constitution to
+    it and is written now** -- this said *"there is no such build"* and
+    there are four. #1349.
 
     "Reduced to 0 hit points by this attack" is asked after the damage: a
     creature that is down is no longer bloodied, so the two halves of the
@@ -240,8 +246,10 @@ def p2790(c: Cast) -> None:
     from combat_engine.engine.query import alive
 
     felled = victim is not None and not alive(c.world, victim)
-    if (felled or (victim is not None and c.bloodied(victim))) and c.level // 2:
-        c.temp_hp(c.level // 2, on=c.me)
+    extra = c.con_mod if c.build("f1s0") else 0
+    if (felled or (victim is not None and c.bloodied(victim))) and (
+            c.level // 2 + extra):
+        c.temp_hp(c.level // 2 + extra, on=c.me)
 
 
 @power(
@@ -285,18 +293,28 @@ def p4870(c: Cast) -> None:
     not `c.insubstantial`: that halves everything, including the burst this
     row is meant to leave out.
 
-    The Primal Swarm rider -- half damage from every melee and ranged attack
-    until the end of your next turn -- is a build the class table lacks.
+    **The `cf:druid-f1s2` rider is written now**, and it is the *whole*
+    clause rather than the one blow: *"half damage from all melee attacks
+    and ranged attacks until the end of your next turn"*. So on that leg
+    the watch is not one-shot and the hold runs to `EONT`, which is why
+    the spend latch is skipped rather than the watch being laid twice.
+    This paragraph said the leg did not exist; there are four. #1349.
     """
     if c.strike():
         c.damage("2d6", c.wis_mod)
     if not c.first:
         return
     me = c.me
+    # **The leg widens the clause from one blow to every blow**, so the
+    # latch is simply not armed there: the printed sentence is *"half
+    # damage from all melee attacks and ranged attacks until the end of
+    # your next turn"*, and `until=When.EONT` below is already that
+    # window. One watch, two readings.
+    every = c.build("f1s2")
     spent: list[bool] = []
 
     def soften(ev: DamageRolled) -> None:
-        if ev.target != me or ev.amount <= 0 or spent:
+        if ev.target != me or ev.amount <= 0 or (spent and not every):
             return
         p = get(ev.detail)
         if p is None or p.reach.kind not in ("melee", "ranged"):
@@ -322,10 +340,14 @@ def p4870(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p5041(c: Cast) -> None:
-    """The Primal Guardian rider -- extra damage equal to Constitution -- is
-    a build the class table does not have."""
+    """The `cf:druid-f1s0` rider adds Constitution to the damage, and is
+    written now: this said *"a build the class table does not have"* and
+    `chargen.BUILDS["druid"]` has four. The ETL already resolves the
+    printed aspect to its ref, so the leg is askable without its name.
+    #1349."""
     if c.strike():
-        c.damage("1d6", c.wis_mod, dtype=DamageType.COLD)
+        c.damage("1d6", c.wis_mod + (c.con_mod if c.build("f1s0") else 0),
+                 dtype=DamageType.COLD)
         c.immobilized()
 
 
@@ -393,10 +415,12 @@ def p9637(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p9640(c: Cast) -> None:
-    """The Primal Predator rider -- the penalty is 1 + Dexterity instead of
-    2 -- is a build the class table does not have."""
+    """The `cf:druid-f1s1` rider makes the penalty `1 + Dexterity`, and is
+    written now: this said *"a build the class table does not have"* and
+    there are four. #1349."""
     if not c.strike():
         return
     c.damage("1d6", c.wis_mod)
+    size = 1 + c.dex_mod if c.build("f1s1") else 2
     for d in (AC, FORT, REF, WILL):
-        c.penalty(d, 2, until=When.EONT)
+        c.penalty(d, size, until=When.EONT)
