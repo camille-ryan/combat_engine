@@ -53,5 +53,5 @@ def p2977b(c: Cast) -> None:
     left the line as the attack's own damage roll, so the implement's
     enhancement applies now as it did before. #1225."""
     if c.strike():
-        c.damage(0, c.cha_mod)
+        c.flat(c.cha_mod)
         c.cannot_shift(until=When.EONT)

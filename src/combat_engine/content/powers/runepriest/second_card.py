@@ -83,7 +83,7 @@ def p11394b(c: Cast) -> None:
         if foe == victim:
             continue
         if c.strike(on=foe, from_=victim):
-            c.damage(0, c.str_mod, dtype=DamageType.LIGHTNING, on=foe)
+            c.flat(c.str_mod, dtype=DamageType.LIGHTNING, on=foe)
             if protection:
                 c.slide(2, on=foe)
 

@@ -188,7 +188,7 @@ def p11171(c: Cast) -> None:
         if spent == 2:
             c.damage(c.w(), c.con_mod)
         else:
-            c.damage(0, c.con_mod + c.wis_mod)
+            c.flat(c.con_mod + c.wis_mod)
         c.prone()
     if spent == 1 and victim is not None:
         shift_beside(c, 2, victim)

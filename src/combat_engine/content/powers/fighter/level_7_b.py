@@ -365,7 +365,7 @@ def p2133(c: Cast) -> None:
     friend = getattr(ev, "target", None)
     if not c.strike():
         return
-    c.damage(0, c.str_mod + heavy_rider(c))
+    c.flat(c.str_mod + heavy_rider(c))
     if swinging is None or friend is None:
         return
     me = c.me

@@ -106,7 +106,7 @@ def p11289(c: Cast) -> None:
         if c.target is not None:
             struck.append(c.target)
     else:
-        c.damage(0, c.wis_mod, dtype=DamageType.RADIANT)
+        c.flat(c.wis_mod, dtype=DamageType.RADIANT)
     if c.last and len(struck) == 2:
         for who in struck:
             c.ongoing(10, DamageType.RADIANT, on=who)

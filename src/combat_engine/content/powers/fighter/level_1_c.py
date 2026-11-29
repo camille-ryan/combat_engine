@@ -431,7 +431,7 @@ def p2620(c: Cast) -> None:
 )
 def p7400(c: Cast) -> None:
     if c.strike():
-        c.damage(0, c.str_mod)
+        c.flat(c.str_mod)
         c.prone()
 
 

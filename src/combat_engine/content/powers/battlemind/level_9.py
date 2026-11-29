@@ -352,7 +352,7 @@ def p13059(c: Cast) -> None:
     roll, so the weapon's enhancement belongs to it. The 2d6 below is a rider
     on somebody else's attack and is `c.flat`, which is the distinction. #1225."""
     if c.strike():
-        c.damage(0, c.con_mod)
+        c.flat(c.con_mod)
         held = c.weakened(until=When.SAVE_ENDS)
     else:
         held = c.weakened(until=When.EONT)

@@ -46,7 +46,7 @@ def p11108(c: Cast) -> None:
     if not c.strike():
         return
     victim = c.target
-    c.damage(0, c.cha_mod, dtype=DamageType.THUNDER)
+    c.flat(c.cha_mod, dtype=DamageType.THUNDER)
     c.push(2, on=victim)
     mates = [a for a in c.within(1, of=victim, side="ally") if a != c.me]
     pick = c.choose(mates, "which ally makes the free melee basic attack", optional=True)

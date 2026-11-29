@@ -371,7 +371,7 @@ def p12732(c: Cast) -> None:
 )
 def p12733(c: Cast) -> None:
     if c.strike():
-        c.damage(0, c.int_mod, dtype=DamageType.PSYCHIC)
+        c.flat(c.int_mod, dtype=DamageType.PSYCHIC)
         c.push(3)
 
 

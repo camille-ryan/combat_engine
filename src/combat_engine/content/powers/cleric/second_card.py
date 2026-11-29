@@ -53,5 +53,5 @@ def p14293b(c: Cast) -> None:
     if foe in getattr(c.trigger, "targets", ()):
         return
     if c.strike():
-        c.damage(0, c.cha_mod, dtype=DamageType.RADIANT)
+        c.flat(c.cha_mod, dtype=DamageType.RADIANT)
         c.push(3 + c.cha_mod)

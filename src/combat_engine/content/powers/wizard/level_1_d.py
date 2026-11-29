@@ -495,7 +495,7 @@ def p7406(c: Cast) -> None:
     critical to maximise.
     """
     if c.strike():
-        c.damage(0, c.int_mod, dtype=DamageType.COLD)
+        c.flat(c.int_mod, dtype=DamageType.COLD)
     if not c.first:
         return
     area = c.area()

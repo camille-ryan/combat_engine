@@ -308,7 +308,7 @@ def p10773(c: Cast) -> None:
     if victim is not None:
         for _ in range(2):
             if c.attack(c.dex_, AC, on=victim):
-                c.damage(0, c.dex_mod, on=victim)
+                c.flat(c.dex_mod, on=victim)
     c.result = primary
 
 

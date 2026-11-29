@@ -95,7 +95,7 @@ def p11354(c: Cast) -> None:
     victim = c.target
     destruction = _rune(c, _DESTRUCTION)
     if c.strike():
-        c.damage(0, c.str_mod)
+        c.flat(c.str_mod)
         held = c.immobilized(until=When.EONT)
         if held is not None and victim is not None:
 

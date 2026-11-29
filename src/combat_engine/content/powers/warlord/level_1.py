@@ -458,7 +458,7 @@ def p315(c: Cast) -> None:
             c.bonus("attack", 2, on=c.me, until=When.EOT,
                     when=lambda ctx: bool(c.hurt_me_since(ctx.get("target"))))
     if c.strike():
-        c.damage(0, c.str_mod)
+        c.flat(c.str_mod)
         foe = c.target
         if arena == "f992" and c.crit and foe is not None:
             with c.credit("f992"):

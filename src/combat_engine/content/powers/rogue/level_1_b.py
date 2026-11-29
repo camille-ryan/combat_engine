@@ -270,7 +270,7 @@ def p10165(c: Cast) -> None:
     outside any damage roll, as `f2478` deals on a *miss*. #1225.
     """
     if c.strike():
-        c.damage(0, c.dex_mod)
+        c.flat(c.dex_mod)
         c.slide(1)
         c.shift(1)
 
@@ -384,7 +384,7 @@ def p10734(c: Cast) -> None:
     card prints one damage line and not two. #1225.
     """
     if c.strike():
-        c.damage(0, c.dex_mod + c.int_mod)
+        c.flat(c.dex_mod + c.int_mod)
         c.grants_advantage()
 
 
@@ -517,7 +517,7 @@ def p10739(c: Cast) -> None:
     if second is None:
         return
     if c.attack(c.dex_, AC, on=second):
-        c.damage(0, c.dex_mod, on=second)
+        c.flat(c.dex_mod, on=second)
         c.dazed(on=second)
 
 

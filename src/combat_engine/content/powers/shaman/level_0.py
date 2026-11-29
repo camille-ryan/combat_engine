@@ -188,7 +188,7 @@ def p5389(c: Cast) -> None:
     a quantity the card states outright and already pays nothing extra.
     Measured at enhancement 1: 5 dealt against 4 through `c.flat`. #1225."""
     if c.strike(from_=c.companion()):
-        c.damage(0, c.wis_mod)
+        c.flat(c.wis_mod)
     mates = [a for a in friends(c) if near_spirit(c, a, 5)]
     if mates and c.wis_mod > 0:
         c.heal(c.wis_mod, on=mates[0])

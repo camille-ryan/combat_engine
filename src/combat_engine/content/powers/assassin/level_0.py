@@ -733,7 +733,7 @@ def p15913(c: Cast) -> None:
     """
     if not c.strike():
         return
-    c.damage(0, c.dex_mod)
+    c.flat(c.dex_mod)
     c.prone()
     c.shift(1)
     if c.attack(c.dex_, AC):

@@ -361,7 +361,7 @@ def p10475(c: Cast) -> None:
 def p10476(c: Cast) -> None:
     if not c.strike():
         return
-    c.damage(0, c.str_mod)
+    c.flat(c.str_mod)
     c.grants_advantage(until=When.EONT)
     if c.attack(c.str_, AC):
         c.damage(c.w(2, hand="off"), c.str_mod)
@@ -608,7 +608,7 @@ def p12191(c: Cast) -> None:
     others = sorted(e for e in c.within(1, side="enemy") if e != c.target)
     second = c.choose(others, "who the shield catches next") if others else None
     if second is not None and c.attack(c.str_ + 3, FORT, on=second):
-        c.damage(0, c.str_mod, on=second)
+        c.flat(c.str_mod, on=second)
         c.dazed(until=When.SAVE_ENDS, on=second)
 
 

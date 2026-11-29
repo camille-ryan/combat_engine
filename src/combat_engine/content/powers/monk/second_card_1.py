@@ -281,7 +281,7 @@ def p13141b(c: Cast) -> None:
     damage roll and takes the implement's enhancement, as the Miss line's
     2d8 does -- a hit must not pay less than a miss. #1225."""
     if c.strike():
-        c.damage(0, c.dex_mod)
+        c.flat(c.dex_mod)
         c.stunned(until=When.SAVE_ENDS)
     else:
         c.damage("2d8", c.dex_mod)

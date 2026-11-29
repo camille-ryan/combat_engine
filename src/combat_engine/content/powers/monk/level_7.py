@@ -131,7 +131,7 @@ def p13165(c: Cast) -> None:
         if foe in c.targets or not c.can_see(foe):
             continue
         if c.strike(on=foe):
-            c.damage(0, c.dex_mod, on=foe)
+            c.flat(c.dex_mod, on=foe)
             c.push(2, on=foe)
 
 
