@@ -74883,6 +74883,118 @@ _SPLIT_GROUPS = {
 }
 
 
+#: The `TERM_MEANS` entries `#1537`'s first slice added, with the class
+#: whose hand can satisfy each and the feats that gate on it. Named so
+#: the rule can assert both halves: the entry resolves, AND a dealt
+#: character of that class becomes eligible for a feat behind it.
+_TERM_SLICE = {
+    # every chassis of the class has the feature, under a different ref
+    "q107": ("monk", ["f1985", "f2589"]),
+    "q103": ("fighter", ["f1969", "f1970", "f1971"]),
+    # one named power, by ref
+    "q69": ("cleric", ["f1089"]),
+    "q196": ("artificer", ["f2111"]),
+}
+
+
+def a_known_term_reaches_a_dealt_character(out: Result) -> None:
+    """#1537. `chargen.meets` answers `term` off `TERM_MEANS` and returns
+    **False** for anything unlisted, so a feat whose gate names an
+    unknown term is dealt to nobody and nothing says so.
+
+    Ten entries were added for the two shapes the data makes unambiguous:
+
+    * **a feature every chassis of the class has**, under a different ref
+      per chassis -- the monk's flurry (5 arms, one per Monastic
+      Tradition), the fighter's weapon talent (3, and the weaponmaster's
+      is itself a fork arm), the wizard's spellbook (3). Those resolve to
+      `{"class": ...}`, because a character of the class has one by
+      construction and a ref list would need re-counting whenever a
+      chassis lands.
+    * **one named power, by ref** -- the cleric's channelled row and three
+      artificer Healing Infusion options.
+
+    And two that are printed on *some* chassis only, where a ref list is
+    the right answer precisely because `{"class": ...}` would deal the
+    feat to a character the card excludes.
+
+    ```
+    feats blocked by an unknown term   274 -> 237
+    ```
+
+    **Eligibility is asserted with the character's real hand**, which is
+    the half a careless probe gets wrong: `_legal_feats` builds its
+    `powers` from `taken` alone, and `feats_for(powers=)` is where a
+    caller hands in the dealt class powers. Asked without them, every
+    `ref` atom is False and this slice measures 0 of 18 -- which is what
+    my first three probes reported, about themselves.
+
+    Measured either side of the ten entries, same probe:
+
+    ```
+    with the real hand, before   0 of 18 sampled feats eligible
+    after                        8 of 18
+    ```
+
+    The ten that stay blocked are blocked by **other** atoms in their own
+    gates, which `#1537`'s own census predicts -- 21 of its 310 were
+    "blocked by something else too".
+    """
+    from combat_engine.chargen import (
+        BUILDS,
+        TERM_MEANS,
+        choices,
+        dealt_hand,
+    )
+
+    missing = [t for t in _TERM_SLICE if t not in TERM_MEANS]
+    out.that(not missing,
+             "every entry this slice added is still in `TERM_MEANS` -- a"
+             " stale name here would make every arm below vacuous",
+             f"{missing}")
+    if missing:
+        return
+
+    for term, (cls, feats) in sorted(_TERM_SLICE.items()):
+        legs = [leg for leg in (BUILDS.get(cls) or []) if leg is not None]
+        out.that(bool(legs),
+                 f"`{cls}` has a build leg to deal, or the eligibility"
+                 f" arm below is unposed",
+                 f"{len(legs)} leg(s)")
+        if not legs:
+            continue
+        eligible: set[str] = set()
+        for leg in legs[:3]:
+            for seed in (1, 2):
+                hand = dealt_hand(seed, cls, 3, leg)
+                eligible |= set(choices.legal_feats(
+                    cls, level=3, build=leg, taken=hand))
+        reached = sorted(set(feats) & eligible)
+        out.that(bool(reached),
+                 f"`{term}` reaches a dealt {cls}: at least one feat"
+                 f" gated on it is eligible with the character's own hand"
+                 f" in `taken`",
+                 f"{len(reached)} of {len(feats)}: {reached}")
+
+    # **The negative control, and it is the whole safety of this slice.**
+    # `meets` answers False for an unlisted term on purpose: admitting
+    # them unconditionally would deal every one of the 237 still-blocked
+    # feats to characters that do not qualify, and a wrongly dealt feat
+    # fires its clauses.
+    from combat_engine.chargen import Character, meets
+
+    nobody = Character(cls="fighter", level=3, build="", race="")
+    out.that(not meets({"term": "q-no-such-term"}, nobody, []),
+             "and an UNLISTED term is still False -- the table grows a"
+             " kind at a time, and a blanket True would deal 237 feats"
+             " to characters that do not qualify",
+             "False")
+    out.that(not meets(TERM_MEANS["q107"], nobody, []),
+             "and a listed term is False for the wrong class -- so the"
+             " `{class: ...}` entries narrow rather than widen",
+             f"{meets(TERM_MEANS['q107'], nobody, [])}")
+
+
 def a_feat_with_its_own_printed_choice_records_one(out: Result) -> None:
     """#1631. `f1646` chooses its own damage type and nothing recorded it.
 
@@ -151904,6 +152016,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "known_term_reaches": (
+        a_known_term_reaches_a_dealt_character,
+        "a TERM_MEANS entry reaches a dealt character of its class, and"
+        " an unlisted term is still False (#1537)",
     ),
     "own_printed_choice": (
         a_feat_with_its_own_printed_choice_records_one,

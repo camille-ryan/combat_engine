@@ -4883,6 +4883,51 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     "q207": {"all": [{"class": "swordmage"}, {"leg": "shielding"}]},
     # One class's first leg, the one `#1533` and `#1535` are both about.
     "q222": {"all": [{"class": "sorcerer"}, {"leg": "wild"}]},
+    # ---- terms naming a CLASS FEATURE every chassis of the class has --
+    #
+    # **`{"class": ...}` and not a list of refs**, which is a judgement
+    # and was checked per class rather than assumed. Each of these names
+    # a feature that exists on **every** chassis of its class under a
+    # different ref, so a character of the class has one by construction
+    # and a ref list would have to enumerate the forks and be re-counted
+    # whenever a chassis lands:
+    #
+    #   the monk's flurry   5 refs, one per Monastic Tradition arm
+    #   the fighter's       3, and the weaponmaster's is itself a fork
+    #                       arm (one-handed / two-handed)
+    #   the wizard's book   3, one per chassis
+    #
+    # 25 feats between them, which is the largest answerable slice left
+    # on `#1537` -- the monk term alone is used by 15.
+    "q107": {"class": "monk"},
+    "q108": {"class": "monk"},
+    "q103": {"class": "fighter"},
+    "q202": {"class": "wizard"},
+    # ---- terms naming one POWER, by ref ------------------------------
+    #
+    # The `ref` atom answers "does this character hold that row", which
+    # is what each of these terms says. Three are the artificer's
+    # Healing Infusion options and one is the cleric's channelled row --
+    # `f1089`'s own body gates on it, which is how the ref was confirmed
+    # rather than matched on a name alone.
+    "q69": {"ref": "p146"},
+    "q196": {"ref": "p10187"},
+    "q75": {"ref": "p4128"},
+    "q193": {"ref": "p7635"},
+    # ---- a feature printed on several chassis but not all of them ----
+    #
+    # Here a ref list IS right, and the difference from the four above is
+    # the point: these are printed on *some* chassis, so `{"class": ...}`
+    # would deal the feat to a character the card excludes. Both levels
+    # of each are listed because the heroic one is the level-3 rung and
+    # the paragon one is level 13.
+    "q124": {"any": [{"ref": "cf:rogue-thief-f6"},
+                     {"ref": "cf:rogue-thief-f12"}]},
+    "q125": {"any": [{"ref": "cf:fighter-knight-f6"},
+                     {"ref": "cf:fighter-knight-f13"},
+                     {"ref": "cf:fighter-slayer-f3"},
+                     {"ref": "cf:fighter-slayer-f8"},
+                     {"ref": "cf:ranger-scout-f4"}]},
     # -- one `other` term that is plainly a race --------------------------
     # **`q60` is kind `other` and is a race**, which is worth one line
     # because it shows what that bucket holds. It did not match a race
