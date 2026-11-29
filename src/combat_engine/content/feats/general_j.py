@@ -1767,25 +1767,29 @@ def f1646(c: Cast) -> None:
     than a copy of one. `implemented_in` names the second site, so
     `blocked.py` can see that this row is finished in two places.
 
-    **`breath_type` is a proxy here and is not one on the other eight
-    rows**, which is worth separating because `#1630` repointed all nine
-    together. They print *"the type you chose for your `p1448`"*; this one
-    prints *"**Choose** a damage type available in the `r1` breath
-    racial power"* -- its own choice, from the breath's menu, and there is
-    no `BUILD_OPTIONS["f1646"]` to record it.
+    **`breath_type` was a proxy here and is not one any more.** `#1630`
+    repointed all nine rows together, and the other eight are right to
+    read the breath's entry: they print *"the type you chose for your
+    `p1448`"*. This one prints *"**Choose** a damage type available in
+    the `r1` breath racial power"* -- its **own** choice, from the
+    breath's menu -- and there was no `BUILD_OPTIONS["f1646"]` to record
+    it.
 
-    What that costs is small and worth naming. The necrotic half is
-    exact. The *"that damage type"* half follows the breath instead of a
-    separate choice, so the `p1448` clause retypes the breath to the type
-    it already deals -- a no-op rather than a wrong answer -- and the
-    `p8278` clause gets the breath's type where the card allows a
-    different one. Both are strictly closer to print than `c.element`,
-    which answered for a class build and was `None` for every `r1`
-    character.
-    Unmarked, because the row plays and the gap is a chargen entry rather
-    than a missing symbol. `#1631`."""
+    There is now, so `chosen_for="f1646"` reads the feat's entry and
+    falls through to the breath when the build has none. That closes both
+    inexactnesses in one reading rather than two: the `p1448` clause
+    below is a real retype where the two choices differ (it was a no-op
+    whenever they agreed), and the `p8278` clause gets the feat's type
+    rather than the breath's.
+
+    The menu is the breath's five words, which is the card -- "available
+    in" that power -- so the entry copies `p1448`'s tuple deliberately
+    rather than inventing a list.
+
+    Unmarked throughout, because the row played at every stage of this:
+    `c.element` -> the breath's choice -> its own. `#1631`."""
     me = c.me
-    picked = breath_type(c, on=me)
+    picked = breath_type(c, on=me, chosen_for="f1646")
     if picked is None:
         return
 

@@ -74883,6 +74883,98 @@ _SPLIT_GROUPS = {
 }
 
 
+def a_feat_with_its_own_printed_choice_records_one(out: Result) -> None:
+    """#1631. `f1646` chooses its own damage type and nothing recorded it.
+
+    Eight sibling rows print *"the type you chose for your `p1448`"* and
+    are right to read the breath's entry. This one prints
+
+    > *"**Choose** a damage type available in the dragon breath `r1`
+    > racial power. Your `p8278` racial power and `p1448` racial power
+    > deal that damage type and necrotic damage."*
+
+    -- its **own** choice, from the breath's menu. With no
+    `BUILD_OPTIONS` entry it read the breath's, so its `p1448` clause
+    retyped the breath to the type it already dealt: a no-op whenever the
+    two agreed, which is always when there is only one choice to read.
+
+    `chosen_for=` on `breath_type` is the reader and it **falls through**
+    to the breath when the build records nothing for the feat -- not a
+    default but the printed menu, since a character who took the feat
+    still has a breath type.
+
+    **The menu is `p1448`'s own five words**, deliberately copied rather
+    than invented: the card says "available in" that power.
+
+    **And the arm-row guard is inert here, which is the thing to check
+    before adding any entry.** `ladder_row` refuses a sub-option whose
+    parent is a `BUILD_OPTIONS` entry unless the parent is in
+    `ARMS_IN_THE_HAND`, and adding entries for 21 parents once took 8
+    arms to zero hands. `f1646` has no `f1646sN` rows at all.
+    """
+    import audit as A
+    from combat_engine import chargen
+    from combat_engine.content.races.powers_c import breath_type
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.dsl import REGISTRY
+
+    menu = chargen.BUILD_OPTIONS.get("f1646")
+    out.that(menu == chargen.BUILD_OPTIONS.get("p1448"),
+             "`f1646`'s menu is `p1448`'s own five words -- the card says"
+             " the type is one 'available in' that power, so the menu is"
+             " the breath's and only the choice is not",
+             f"{menu} vs {chargen.BUILD_OPTIONS.get('p1448')}")
+
+    subs = [r for r in REGISTRY if r.startswith("f1646s")]
+    out.that(not subs and "f1646" not in chargen.ARMS_IN_THE_HAND,
+             "and the entry costs no arm row: `f1646` has no sub-options,"
+             " so `ladder_row`'s BUILD_OPTIONS guard has nothing to"
+             " refuse -- the check `ARMS_IN_THE_HAND` paid 8 arms to learn",
+             f"{subs}")
+
+    world, me, _ = _board("f1646", 1)
+    hand = Cast(world=world, me=me, ref="probe-f1646")
+    picked = hand.chosen_option("f1646")
+    out.that(bool(picked) and picked in (menu or ()),
+             "a dealt character holding the feat has its OWN choice"
+             " recorded, from the printed menu",
+             f"{picked!r}")
+    out.that(breath_type(hand, chosen_for="f1646") is not None,
+             "and `breath_type(chosen_for='f1646')` reads it, which is"
+             " what both of the feat's clauses now ask",
+             f"{breath_type(hand, chosen_for='f1646')}")
+
+    # ---- the fall-through, posed by taking the entry off the build ----
+    build = world.get(me, Build)
+    out.that(build is not None,
+             "the board's character carries a Build, or the fall-through"
+             " below is unposed",
+             f"{build is not None}")
+    if build is None:
+        return
+    kept = list(build.choices)
+    try:
+        build.choices = [
+            x for x in kept if not str(x).startswith("option:f1646:")
+        ] + ["option:p1448:cold"]
+        out.that(breath_type(hand, chosen_for="f1646") is not None,
+                 "with nothing recorded for the FEAT it falls through to"
+                 " the breath's entry -- the eight siblings' reading, and"
+                 " the right one for a build that recorded no separate"
+                 " pick",
+                 f"{breath_type(hand, chosen_for='f1646')}")
+    finally:
+        build.choices = kept
+
+    # ---- and the row still plays -------------------------------------
+    got = A.audit("f1646")
+    out.that(got.fired > 0,
+             "and the row is still offered after the repoint -- it played"
+             " at every stage of this, which is why it carries no marker",
+             f"fired {got.fired}")
+
+
 def a_printed_group_is_read_from_both_columns(out: Result) -> None:
     """#1222. Three printed group words are split across two columns, and
     a `.group ==` test sees only one of them.
@@ -151812,6 +151904,12 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "own_printed_choice": (
+        a_feat_with_its_own_printed_choice_records_one,
+        "a feat printing its OWN build choice has a BUILD_OPTIONS entry,"
+        " and its reader falls through to the power it borrows the menu"
+        " from (#1631)",
     ),
     "printed_group_both_columns": (
         a_printed_group_is_read_from_both_columns,

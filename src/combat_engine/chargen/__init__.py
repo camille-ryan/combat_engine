@@ -5430,6 +5430,24 @@ BUILD_OPTIONS: dict[
     # creature is best at, which is a proxy for a recorded choice rather
     # than the choice -- see the row's docstring.
     "p1448": ("acid", "cold", "fire", "lightning", "poison"),
+    # **`f1646`'s own choice, from the breath's menu.** Its card prints
+    # *"**Choose** a damage type available in the dragon breath `r1`
+    # racial power"* -- a separate choice -- where the eight sibling rows
+    # print *"the type you chose for your `p1448`"* and want the entry
+    # above. With no entry of its own the feat read the breath's, so its
+    # `p1448` clause retyped the breath to the type it already dealt: a
+    # no-op rather than a wrong answer, and a narrowing left on the table.
+    #
+    # The same five words as `p1448`, deliberately -- the card says
+    # "available in" that power, so the **menu** is the breath's and only
+    # the choice is not.
+    #
+    # Safe for the arms guard: `ladder_row` refuses a sub-option whose
+    # parent is a `BUILD_OPTIONS` entry unless the parent is in
+    # `ARMS_IN_THE_HAND`, and adding entries for 21 parents once took 8
+    # arms to zero hands. `f1646` has **no** `f1646sN` rows, so there is
+    # no arm to refuse. #1631.
+    "f1646": ("acid", "cold", "fire", "lightning", "poison"),
     "cf:warlord-marshal-f3": (
         "cf:warlord-marshal-f3",
         "cf:warlord-marshal-f1",

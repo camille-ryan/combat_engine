@@ -164,8 +164,23 @@ def _vs_ac_or_ref(world: World, me: int, ev: Any) -> bool:
 # -- r1 ---------------------------------------------------------------------
 
 
-def breath_type(c: Cast, *, on: int | None = None) -> DamageType | None:
+def breath_type(
+    c: Cast, *, on: int | None = None, chosen_for: str = "p1448"
+) -> DamageType | None:
     """The damage type this character chose for `p1448`, if any.
+
+    **`chosen_for=` is for the one row that chooses separately.** `f1646`
+    prints *"**Choose** a damage type available in the dragon breath `r1`
+    racial power"* -- its own choice, from the breath's menu -- where the
+    eight siblings print *"the type you chose for your `p1448`"* and
+    really do want the breath's. `chargen.BUILD_OPTIONS["f1646"]` records
+    it now, and this reads it back.
+
+    **It falls through to the breath when the build has no entry for the
+    feat**, which is not a default but the printed menu: a character who
+    took the feat and whose build recorded no separate pick still has a
+    breath type, and the eight siblings' reading is the right one for it.
+    #1631.
 
     *"You also choose the power's damage type"* -- recorded by
     `chargen.BUILD_OPTIONS["p1448"]` as `option:p1448:<type>` and read
@@ -192,7 +207,9 @@ def breath_type(c: Cast, *, on: int | None = None) -> DamageType | None:
     nothing, and `f2179` declines its retype so the power keeps its own
     type. A default here would have picked one of those for all of them.
     """
-    word = c.chosen_option("p1448", on=on)
+    word = c.chosen_option(chosen_for, on=on)
+    if not word and chosen_for != "p1448":
+        word = c.chosen_option("p1448", on=on)
     if not word:
         return None
     return {d.value: d for d in DamageType}.get(word)

@@ -1515,11 +1515,14 @@ def p8278(c: Cast) -> None:
     if c.feat("f1659"):
         types.add(DamageType.FIRE)
     if c.feat("f1646"):
-        # `f1646`'s type is the build-time choice its own `p1448` half
-        # reads, so both halves ask `breath_type` rather than one copying
-        # the other -- see that row, which also records why this is the
-        # breath's choice standing in for the feat's own. `#1630`.
-        picked = breath_type(c)
+        # **The FEAT's own recorded choice**, not the breath's. Its card
+        # prints *"Choose a damage type available in the dragon breath
+        # `r1` racial power"*, so `chargen.BUILD_OPTIONS["f1646"]` records
+        # it and `chosen_for=` reads that entry -- falling through to the
+        # breath when the build has none. `#1630` repointed all nine rows
+        # off `c.element` together and left this one reading the breath,
+        # which was a no-op whenever the two agreed. `#1631`.
+        picked = breath_type(c, chosen_for="f1646")
         if picked is not None:
             types.add(picked)
     # Sorted, so the tuple is stable across processes: `DamageType` is a
