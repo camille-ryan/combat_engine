@@ -144377,6 +144377,73 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_one_shot_skill_bonus_is_spent_where_it_is_read(out: Result) -> None:
+    """A `once=True` skill bonus is spent by a check its own gate matches,
+    and not by any other. `#1400`.
+
+    `Cast.bonus(..., once=True)` on a skill key spent the hold on **any**
+    `SkillCheck` the owner made, without asking the modifier's own `when=`
+    gate -- where the damage branch twenty lines above has always asked.
+    So a bonus written as *"+2 to your next Athletics check to climb"* was
+    consumed by the owner's next **swim** check and was gone before the
+    climb it was laid for.
+
+    Sixth branch of that method to spend a modifier somewhere other than
+    where it is read; the method's own comments count the five before it.
+
+    The context is the one `skills.modifier` builds -- `actor`, `skill`,
+    `target`, `purpose` -- and it is built from the event's own fields
+    rather than guessed, because `#1245` is the issue about a `when=` gate
+    handed one of three different contexts. `SkillCheck` carries every
+    key.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+
+    def staged(gate):  # noqa: ANN001, ANN202
+        world, me, _ = _board()
+        setup = Cast(world=world, me=me, ref="probe")
+        setup.bonus("skill:athletics", 2, on=me, until=When.ENCOUNTER,
+                    once=True, when=gate)
+        return world, me, setup
+
+    def standing(world, me) -> bool:  # noqa: ANN001
+        return any(e.by == "probe" for e in world.effects.of(me))
+
+    # ---- gated on the SKILL: another skill's check must not spend it ----
+    world, me, setup = staged(lambda ctx: ctx.get("skill") == "athletics")
+    out.that(standing(world, me),
+             "the hold is laid, which is the floor -- a bonus that never"
+             " existed would satisfy every assertion below",
+             "laid")
+    world.rng.loaded = 10
+    setup.check("stealth", 5)
+    out.that(standing(world, me),
+             "a STEALTH check does not spend a hold gated on athletics --"
+             " the bug was that any check by the owner spent it",
+             "survived the wrong skill")
+    setup.check("athletics", 5)
+    out.that(not standing(world, me),
+             "and the ATHLETICS check does spend it, so the hold is still"
+             " a hold rather than having been made permanent",
+             "spent by the right skill")
+
+    # ---- gated on the PURPOSE, which is the printed shape -------------
+    # `c.check` passes no purpose, so an ordinary call is the "wrong
+    # purpose" case -- which is `#1400`'s own example: "+2 to your next
+    # Athletics check **to climb**" spent by a swim.
+    world, me, setup = staged(lambda ctx: ctx.get("purpose") == "climb")
+    world.rng.loaded = 10
+    setup.check("athletics", 5)
+    out.that(standing(world, me),
+             "a purposeless athletics check does not spend a hold gated on"
+             " a purpose -- the printed narrowing `#1111` put in the"
+             " context, now honoured when the hold is spent as well as"
+             " when it is read",
+             "survived the wrong purpose")
+
+
 def a_condition_can_charge_a_skill(out: Result) -> None:
     """BLINDED and DEAFENED each cost 10 Perception, which `Rules` had no
     field to say. `#1440`.
@@ -148795,6 +148862,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "one_shot_skill_hold": (
+        a_one_shot_skill_bonus_is_spent_where_it_is_read,
+        "a once=True skill bonus is spent by a check its own gate matches"
+        " and not by any other (#1400)",
     ),
     "condition_skill_penalty": (
         a_condition_can_charge_a_skill,

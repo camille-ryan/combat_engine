@@ -20018,7 +20018,34 @@ class Cast:
                 from .events import SkillCheck
 
                 def spend_check(ev: SkillCheck) -> None:
-                    if ev.actor == who:
+                    # **The modifier's own gate is asked**, which the
+                    # damage branch above has always done and this one did
+                    # not. `#1400`: a bonus written as *"+2 to your next
+                    # Athletics check to climb"* was consumed by the
+                    # owner's next **swim** check and was gone before the
+                    # climb it was laid for.
+                    #
+                    # The context is the one `skills.modifier` builds --
+                    # `actor`, `skill`, `target`, `purpose` -- and it is
+                    # built from the event's own fields rather than
+                    # guessed, because `#1245` is the issue about a `when=`
+                    # gate handed one of three different contexts. The
+                    # event carries every key: `SkillCheck` has `actor`,
+                    # `skill`, `target` and `purpose`.
+                    #
+                    # Sixth branch of this method to spend a modifier
+                    # somewhere other than where it is read; the five
+                    # before it are counted in the comments above.
+                    if ev.actor != who:
+                        return
+                    ctx = {
+                        "actor": ev.actor,
+                        "skill": (ev.skill or "").lower(),
+                        "target": ev.target,
+                        "purpose": getattr(ev, "purpose", ""),
+                        "natural": ev.natural,
+                    }
+                    if mod.applies(ctx):
                         self.world.effects.end(effect, "used")
 
                 effect.subs.append(
