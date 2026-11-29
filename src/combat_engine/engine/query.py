@@ -2815,9 +2815,48 @@ def can_run(world: World, eid: int) -> bool:
 # -- combat advantage -------------------------------------------------------
 
 
-def grants_ca(world: World, eid: int) -> bool:
-    """True when the creature grants combat advantage to everyone."""
-    return any(rules_for(world, eid, c).grants_ca for c in active(world, eid))
+#: The attack shapes that are **not** a melee attack, named rather than
+#: derived as "anything but melee". `#1201`.
+#:
+#: `Range.kind` takes seven values across the corpus -- `personal` 11,075,
+#: `melee` 6,996, `ranged` 2,820, `close_burst` 1,788, `close_blast` 633,
+#: `area_burst` 576, `wall` 9 -- and `personal` is the reason this is a
+#: list. A personal-range row is usually a trait rather than an attack,
+#: and a `not == "melee"` test would have called one a ranged attack and
+#: taken combat advantage away from a swing that is melee in everything
+#: but its header. Measured: replacing the negation with this list moves
+#: **no** fixture and no sampled row, so nothing in the corpus relies on
+#: either reading -- which is exactly when the narrower one is free.
+_NOT_MELEE = frozenset({
+    "ranged", "close_burst", "close_blast", "area_burst", "wall",
+})
+
+
+def grants_ca(world: World, eid: int, mode: str = "") -> bool:
+    """True when the creature grants combat advantage to everyone.
+
+    `mode` is the attack's `Range.kind` -- `"melee"`, `"ranged"`,
+    `"close"`, `"area"` -- when the question is about a **swing**, and
+    `""` when it is about a pair of creatures.
+
+    **Why that distinction rather than a default.** `#1201`. Prone grants
+    combat advantage to a *melee* attacker only, which is the one printed
+    restriction in the family: `BLINDED`, `DAZED`, `DOMINATED`, `DYING`,
+    `HELPLESS`, `RESTRAINED` and `STUNNED` print it unrestricted. So a
+    condition carrying `melee_ca_only` is skipped when the mode is known
+    and is not melee, and counted when the mode is unknown -- because the
+    callers that pass nothing are asking *"does this creature grant combat
+    advantage at all"*, which for a prone creature is yes.
+
+    The one caller that decides a roll -- `resolve.attack` -- passes the
+    mode, so the answer that reaches a die is the narrow one.
+    """
+    narrow = mode in _NOT_MELEE
+    return any(
+        rules.grants_ca and not (narrow and rules.melee_ca_only)
+        for c in active(world, eid)
+        if (rules := rules_for(world, eid, c))
+    )
 
 
 @cache
@@ -3243,7 +3282,7 @@ _IN_FLIGHT: set[tuple[int, int]] = set()
 
 def has_combat_advantage(
     world: World, attacker: int, target: int, power: str = "",
-    hand: str = "",
+    hand: str = "", mode: str = "",
 ) -> bool:
     """Does `attacker` have combat advantage against `target`.
 
@@ -3275,14 +3314,15 @@ def has_combat_advantage(
         return False
     _IN_FLIGHT.add((attacker, target))
     try:
-        return _has_combat_advantage(world, attacker, target, power, hand)
+        return _has_combat_advantage(world, attacker, target, power, hand,
+                                     mode)
     finally:
         _IN_FLIGHT.discard((attacker, target))
 
 
 def _has_combat_advantage(
     world: World, attacker: int, target: int, power: str = "",
-    hand: str = "",
+    hand: str = "", mode: str = "",
 ) -> bool:
     # "You do not grant combat advantage to any of your enemies" suppresses
     # every route at once, so it is asked first -- unlike `unflankable`
@@ -3335,7 +3375,12 @@ def _has_combat_advantage(
     if blocked is not None and blocked.items \
             and blocked.total("no_ca_gained", ca_ctx) > 0:
         return False
-    if grants_ca(world, target):
+    # **The mode, for the one condition that narrows by it.** `#1201`:
+    # prone grants combat advantage to a melee attacker only. `mode` is
+    # empty for the callers asking about a pair rather than a swing, and
+    # `grants_ca` counts the grant in that case -- a prone creature does
+    # grant combat advantage, just not to everybody.
+    if grants_ca(world, target, mode):
         return True
     if world.relations.holds(Relation.GRANTS_CA_TO, target, attacker):
         return True

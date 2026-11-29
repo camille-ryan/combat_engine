@@ -740,8 +740,14 @@ def attack(
                     _owed, on=target)
             return
 
+        # **The swing's mode travels with it**, which is `#1201`. Prone
+        # grants combat advantage to a melee attacker only, and this is
+        # the one caller that decides a roll -- so it is the one that
+        # owes the narrow answer. `branch` is already in scope here and
+        # is read the same way thirty lines below for `ctx["reach"]`.
         ca = (
-            has_combat_advantage(world, attacker, target, power, hand)
+            has_combat_advantage(world, attacker, target, power, hand,
+                                 _reach_kind(power, branch, world, attacker))
             if advantage is None else advantage
         )
         # `opportunity` is in the context because "+2 to AC against

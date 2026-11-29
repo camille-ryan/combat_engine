@@ -22,6 +22,23 @@ from .types import DEFENCES, Condition, Defense
 class Rules:
     #: The creature grants combat advantage to everyone.
     grants_ca: bool = False
+    #: ...unless this is set, and then only to a **melee** attacker.
+    #:
+    #: `#1201`. One member, `PRONE`, whose printed bullet reads *"you grant
+    #: combat advantage to enemies making melee attacks against you"*.
+    #: `BLINDED`, `DAZED`, `DOMINATED`, `DYING`, `HELPLESS`, `RESTRAINED`
+    #: and `STUNNED` all print the sentence with no restriction, so this
+    #: cannot be a reading of `grants_ca` and has to be its own axis.
+    #:
+    #: A second flag rather than a `grants_ca_when=` gate, which is the
+    #: same call `ranged_defences` above makes about itself and for the
+    #: same reason: one printed instance, so a closed list beats an
+    #: extension point nobody else reaches.
+    #:
+    #: **It narrows and never grants.** A condition with this set and
+    #: `grants_ca=False` grants nothing at all, which is what the field
+    #: name says and what `query.grants_ca` relies on.
+    melee_ca_only: bool = False
     #: Penalty to the creature's own attack rolls.
     attack: int = 0
     #: Flat change to the creature's defences, applied to every attack.
@@ -121,15 +138,26 @@ RULES: dict[Condition, Rules] = {
     # and it is not small: without it every prone creature in every fight
     # was 2 easier to shoot from range than the page says. #1198.
     #
-    # `grants_ca=True` is still wider than print, which restricts the grant
-    # to **melee** attackers. That half is not fixable here --
-    # `query.grants_ca` is a creature-level question and
-    # `_has_combat_advantage` does not know whether the attack is melee or
-    # ranged -- so it is filed as #1201 rather than guessed at. Until it
-    # lands, an adjacent archer still gets a combat-advantage +2 it should
-    # not.
+    # **And the grant is to a MELEE attacker only**, which is the other
+    # half of the same printed bullet list and is `#1201`. It said the
+    # half was not fixable here, because `query.grants_ca` is a
+    # creature-level question and `_has_combat_advantage` did not know
+    # whether the attack was melee or ranged. The second clause was
+    # wrong: `resolve.attack` -- the one caller that decides a roll --
+    # already has `power`, `hand` **and** `branch`, so the mode is one
+    # `_reach_kind` call away and now travels as `mode=`.
+    #
+    # The three cases this makes correct together, which the issue is
+    # right that nothing else does:
+    #
+    #   a melee attacker            gets the combat-advantage +2
+    #   a nonadjacent ranged one    meets the +2 defences from #1198
+    #   an ADJACENT ranged one      gets neither
+    #
+    # Only the middle one was right before.
     Condition.PRONE: Rules(
-        grants_ca=True, attack=-2, no_shift=True, halve_crawl=True,
+        grants_ca=True, melee_ca_only=True, attack=-2, no_shift=True,
+        halve_crawl=True,
         ranged_defences={d: 2 for d in DEFENCES},
     ),
     Condition.REMOVED: Rules(cannot_act=True, cannot_move=True),

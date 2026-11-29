@@ -126114,16 +126114,113 @@ def prone_defences(out: Result) -> None:
         ", ".join(f"{d.name} {defence(world, caster, d)}" for d in DEFENCES),
     )
 
-    # -- the half that is NOT fixed, asserted so nobody reads it as done ---
+    # -- the other half of the printed bullet list, now landed ------------
+    #
+    # **This assertion used to pin the gap**: it asserted `grants_ca` was
+    # still unrestricted and said `_has_combat_advantage` could not know an
+    # attack's mode, so that `#1198` could not be mistaken for finished.
+    # `#1201` landed and the second clause was wrong -- `resolve.attack`
+    # has `power`, `hand` and `branch`, so the mode is one `_reach_kind`
+    # call away -- so this is rewritten rather than deleted, which is what
+    # the issue asked for.
+    import audit as _audit
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.query import enemies as _enemies
+    from combat_engine.engine.query import has_combat_advantage
+    from combat_engine.engine.types import Relation as _Rel
+
     out.that(
-        RULES[Condition.PRONE].grants_ca,
-        "prone still grants combat advantage to **everyone**, where the page"
-        " restricts it to melee attackers. Left alone deliberately --"
-        " `_has_combat_advantage` does not know an attack's mode and sixty"
-        " callers pass no power, so it is #1201 -- and asserted here so a"
-        " later reader cannot mistake #1198 for finished",
-        "grants_ca is still True; the melee restriction is filed separately",
+        RULES[Condition.PRONE].grants_ca
+        and RULES[Condition.PRONE].melee_ca_only,
+        "prone grants combat advantage AND narrows it to a melee attacker,"
+        " which is two flags because the other seven conditions carrying"
+        " `grants_ca` print the sentence with no restriction",
+        f"grants_ca={RULES[Condition.PRONE].grants_ca},"
+        f" melee_ca_only={RULES[Condition.PRONE].melee_ca_only}",
     )
+    # The board hands the caster `HIDDEN_FROM` on one foe, and being hidden
+    # grants combat advantage by its own route whatever the mode -- so
+    # without clearing it the next two assertions are about that and not
+    # about prone. It cost a probe.
+    world.relations.clear(_Rel.HIDDEN_FROM, foe, caster)
+    world.relations.clear(_Rel.HIDDEN_FROM, caster, foe)
+    out.that(
+        has_combat_advantage(world, foe, caster, "", "", "melee"),
+        "a melee attacker has combat advantage against it",
+        "melee",
+    )
+    out.that(
+        not has_combat_advantage(world, foe, caster, "", "", "ranged"),
+        "and a ranged one does NOT -- the printed restriction, which was"
+        " costing an adjacent archer a +2 it should never have had",
+        "ranged",
+    )
+    out.that(
+        has_combat_advantage(world, foe, caster, "", "", ""),
+        "while a caller asking about the PAIR rather than a swing still"
+        " gets True: a prone creature does grant combat advantage, and the"
+        " ~60 callers that pass no mode are asking exactly that",
+        "no mode",
+    )
+    for other in (Condition.RESTRAINED, Condition.DAZED, Condition.BLINDED,
+                  Condition.STUNNED, Condition.HELPLESS):
+        out.that(
+            RULES[other].grants_ca and not RULES[other].melee_ca_only,
+            f"and `{other.name}` is untouched -- its page prints the"
+            f" sentence with no restriction, so narrowing it would be the"
+            f" opposite error",
+            f"{other.name}",
+        )
+
+    # **Behaviour, not only the flag.** A plant that applied the narrowing
+    # to EVERY condition passed every assertion above, because they read
+    # `melee_ca_only` rather than asking what a ranged attacker gets. So
+    # one of the five is asked for real.
+    cast.cure(Condition.PRONE, on=caster)
+    cast.condition(Condition.RESTRAINED, on=caster)
+    out.that(
+        has_combat_advantage(world, foe, caster, "", "", "ranged"),
+        "a RESTRAINED creature still grants combat advantage to a ranged"
+        " attacker, which is the direction the narrowing must not reach",
+        "restrained, ranged",
+    )
+    cast.cure(Condition.RESTRAINED, on=caster)
+
+    # **And through a real swing**, because the mode has to travel from
+    # `resolve.attack` and nothing above exercises that: a plant removing
+    # the `_reach_kind` argument at that one call site passed all of it.
+    from combat_engine.engine.events import AttackRolled
+
+    for mode_ref, expected in (("melee", True), ("ranged", False)):
+        fresh, me2, _ = _audit.board("f3626", 1)
+        enemy = sorted(_enemies(fresh, me2))[0]
+        fresh.relations.clear(_Rel.HIDDEN_FROM, me2, enemy)
+        fresh.relations.clear(_Rel.HIDDEN_FROM, enemy, me2)
+        _audit._stand_off(fresh, me2, enemy, 1)
+        Cast(world=fresh, me=me2, ref="probe").condition(
+            Condition.PRONE, on=enemy)
+        rolls: list[bool] = []
+        fresh.bus.on(AttackRolled,
+                     lambda ev, into=rolls: into.append(bool(ev.advantage)))
+        # Two ordinary attack powers, picked for their `reach.kind` and
+        # lent to the caster -- the printed rows do not matter, only that
+        # one is melee and one is ranged, which is the axis under test.
+        from combat_engine.engine.components import Powers as _Powers
+        swing = "p10274" if mode_ref == "melee" else "p10189"
+        known = fresh.get(me2, _Powers)
+        if known is not None and swing not in known.known:
+            known.known.append(swing)
+        fresh.rng.loaded = 10
+        _audit._use(fresh, me2, swing, targets=[enemy], spend=False)
+        fresh.rng.loaded = None
+        out.that(
+            rolls and rolls[0] is expected,
+            f"a real {mode_ref} swing at a prone creature rolls with"
+            f" advantage={expected} -- the mode reaching"
+            f" `has_combat_advantage` from `resolve.attack`, which no"
+            f" direct call can prove",
+            f"{swing}: {rolls}",
+        )
 
 
 def deals_when(out: Result) -> None:
