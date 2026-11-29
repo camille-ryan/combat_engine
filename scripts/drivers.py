@@ -78390,6 +78390,48 @@ def ongoing_damage_is_not_attack_output(out: Result) -> None:
              "`p12205`'s ongoing 2 to zero in two replay fixtures",
              f"{ticked(weaken=True, penalty=4)} against {plain}")
 
+    # --- and the one-shot is not SPENT by the tick either ----------------
+    #
+    # The half the first fix did not reach, and the half the fixtures found.
+    # `c.penalty(once=True)` spends itself on the owner's next
+    # `DamageRolled` -- **any** of them -- so an ongoing tick consumed a
+    # penalty printed for *"the next attack the target makes"* and the
+    # attack that followed took none. Stopping the penalty from APPLYING to
+    # a tick left it still being spent by one, which is the fifth time a
+    # branch of `Cast.bonus`'s one-shot code has spent a modifier somewhere
+    # other than where it is read.
+    world, me, _ = _board("m145a0", 3)
+    c = Cast(world=world, me=me, ref="drivers:burn")
+    foe = sorted(enemies(world, me))[0]
+    hp = must(world.get(me, Health), "the caster has hit points")
+    hp.max_hp = hp.hp = 400
+    # **The penalty holder must be the burn's SOURCE, which is the
+    # arrangement `level-1-full` has and the first draft of this arm did
+    # not.** `spend_damage` fires on `ev.source == who`, so laying the
+    # penalty on the victim and the burn on somebody else made the arm
+    # pass with the fix reverted -- a plant that stayed green because the
+    # board could not reach the case, not because the assertion held.
+    #
+    # Creature 7 in that fixture both carries `p12205`'s penalty and is
+    # the source of the `ongoing 2` on creature 4. So: the penalty on
+    # `foe`, and `foe` as the source of a burn on `me`.
+    one_shot = c.penalty("damage", 2, on=foe, until=When.EOTNT, once=True)
+    out.that(one_shot is not None,
+             "the premise: a one-shot damage penalty is laid on the foe")
+    world.effects.apply(me, foe, When.SAVE_ENDS, label="drivers ongoing 10",
+                        ongoing=(10, DamageType.POISON), by="drivers:burn")
+    was = hp.hp
+    world.turn = me
+    world.bus.emit(TurnStart(actor=me, round=1))
+    out.that(was - hp.hp > 0,
+             "and the premise that the tick happens at all",
+             f"{was - hp.hp}")
+    out.that(one_shot is not None and not one_shot.ended,
+             "the foe's own ongoing tick does NOT spend its one-shot "
+             "damage penalty -- the card says 'the next attack', and a "
+             "burn is not one",
+             f"ended={one_shot.ended if one_shot else None}")
+
 
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
