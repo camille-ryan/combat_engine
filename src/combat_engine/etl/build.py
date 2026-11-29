@@ -1331,6 +1331,15 @@ class Report:
     companions: int = 0
     #: Stat blocks printed inside an item's own entry, imported by
     #: `_conjured` with an `m<item id>c<n>` ref. #601.
+    #:
+    #: **The digits are an ITEM id behind a monster prefix**, which is
+    #: deliberate and is a known nuisance rather than a bug: 12 such refs
+    #: exist and **10** of them land on a real monster id naming a
+    #: different creature, so looking one up as a monster is misleading.
+    #: Camille hit it on `#1290` and ruled on `#1651` to leave the
+    #: spelling and document it -- *"a minor nuisance ... not worth
+    #: fixing right now"*. `etl/CLAUDE.md` has the rule and the price of
+    #: changing it.
     conjured: int = 0
     traps: int = 0
     #: How many trap blocks print an initiative **modifier**. Reported

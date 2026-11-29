@@ -32,6 +32,38 @@ the column held 15 printed reward titles -- `f1087` and `x9_765` among them
 **allow-list** of the words the column may hold, because writing the deny
 list would itself have been the leak.
 
+## A ref's prefix is the table it was minted from, not the kind of thing
+
+Worth a section because it has cost a real lookup. A ref is
+`<prefix><compendium id>`, and the prefix says **which compendium table
+the id came from** — it does not say what sort of thing you are holding,
+and in one case it does not even name the right table.
+
+* **A conjuration is `m<ITEM id>c<n>`.** The `m` is a monster prefix and
+  the digits are an **item** id, because the creature is a stat block cut
+  out of the item's own entry (`_conjured`, `#601`). So looking the number
+  up as a monster finds something unrelated: there are **12** such refs and
+  **10** of them land on a real monster id naming a different creature.
+  Camille hit it directly on `#1290`, checking two refs in a web compendium
+  and finding they did not match the card the issue described.
+
+* **`i` is every kind of item.** Weapons, implements and armour are all
+  `Item` rows in the compendium, so they all take `i`:
+  620 `Weapon`, 580 `Implement`, 408 `Armor`, 372 `Wondrous`, and more.
+  The prefix is honest about the table and silent about the kind.
+
+Camille's ruling on `#1651`, asked whether to re-prefix the conjurations:
+
+> *"can just leave them and explain it for now. It's a minor nuisance and
+> I have a similar problem looking up i for item versus implement (and I
+> think it includes weapons too). Not worth fixing right now."*
+
+So: **leave the spelling, and know the rule when you look a ref up.** The
+re-prefix would cost a rebuild, 98 source occurrences across 8 files, a
+localisation regen and a wide sweep, to buy lookup-ability — which this
+paragraph buys for nothing. `#1651` holds the measurement if the trade ever
+changes.
+
 ## Rules
 
 * **The build is destructive and idempotent.** `data/game.db` is recreated
