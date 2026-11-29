@@ -41,6 +41,31 @@ class Rules:
     melee_ca_only: bool = False
     #: Penalty to the creature's own attack rolls.
     attack: int = 0
+    #: Change to a named skill's checks, by the skill's bare name.
+    #:
+    #: `#1440`. Two printed conditions charge a Perception check --
+    #: BLINDED's third bullet and DEAFENED's second, both *"you take a -10
+    #: penalty to Perception checks"* (PHB p278) -- and `Rules` had no
+    #: field that touched a skill, so there was nowhere to write it and
+    #: nothing in `skills.modifier` to read it. A blinded creature rolled
+    #: Perception at its full modifier with three of BLINDED's four
+    #: clauses honoured.
+    #:
+    #: **The bare name, which is the key `skills.py` is keyed on.** `#1399`
+    #: is the issue about the other spelling: `SKILLS.get("skill:perception")`
+    #: is `None`, so a prefixed key here would be read by nothing.
+    #:
+    #: **A field and not a verb.** Every other skill modifier already
+    #: lands in `skills.modifier`'s sum, and a condition's penalty is a
+    #: property of the condition rather than an effect somebody laid --
+    #: the same argument this file's `attack` and `defences` make, and the
+    #: same one `skills.modifier` makes for training not being a `Mods`
+    #: entry.
+    #:
+    #: `default_factory`, so this leaves no class attribute for
+    #: `blocked.py` to find -- the trap `Defences.immune` already carries,
+    #: recorded on `#1440` before the work.
+    skills: dict[str, int] = field(default_factory=dict)
     #: Flat change to the creature's defences, applied to every attack.
     #: One user -- `UNCONSCIOUS: {AC: -5}`.
     defences: dict[Defense, int] = field(default_factory=dict)
@@ -112,9 +137,17 @@ class Rules:
 NOTHING = Rules()
 
 RULES: dict[Condition, Rules] = {
-    Condition.BLINDED: Rules(grants_ca=True, attack=-2, blind=True),
+    # The third printed bullet, which had nowhere to go until `#1440`:
+    # *"you take a -10 penalty to Perception checks"*.
+    Condition.BLINDED: Rules(grants_ca=True, attack=-2, blind=True,
+                             skills={"perception": -10}),
     Condition.DAZED: Rules(grants_ca=True, one_action=True, no_reactions=True),
-    Condition.DEAFENED: Rules(),
+    # **Was a bare `Rules()`, so an entirely inert condition** -- 70
+    # content sites apply it and neither printed clause was written.
+    # `#1440` pays the Perception half; *"you can't hear anything"* is the
+    # other and is not a modifier, so it stays unwritten and is named here
+    # rather than looking paid.
+    Condition.DEAFENED: Rules(skills={"perception": -10}),
     Condition.DOMINATED: Rules(grants_ca=True, one_action=True, no_reactions=True),
     Condition.DYING: Rules(cannot_act=True, cannot_move=True, grants_ca=True, helpless=True),
     Condition.GRABBED: Rules(cannot_move=True),

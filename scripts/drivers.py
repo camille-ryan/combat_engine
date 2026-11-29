@@ -144377,6 +144377,80 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_condition_can_charge_a_skill(out: Result) -> None:
+    """BLINDED and DEAFENED each cost 10 Perception, which `Rules` had no
+    field to say. `#1440`.
+
+    PHB p278, verbatim on both conditions: *"You take a -10 penalty to
+    Perception checks."* `conditions.Rules` carried 18 fields and not one
+    of them touched a skill, so there was nowhere to write it and nothing
+    in `skills.modifier` to read it. A blinded creature rolled Perception
+    at its full modifier with three of BLINDED's four printed clauses
+    honoured.
+
+    **`Condition.DEAFENED` was a bare `Rules()`** -- an entirely inert
+    condition, applied at 70 content sites. Its other printed clause
+    (*"you can't hear anything"*) is not a modifier and stays unwritten,
+    which the table now says rather than looking paid.
+
+    The key is the **bare** skill name, which is what `skills.py` is keyed
+    on -- `#1399` is the issue about the other spelling, where
+    `SKILLS.get("skill:perception")` is `None` and a prefixed key would be
+    read by nothing.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.conditions import RULES
+    from combat_engine.engine.skills import modifier
+    from combat_engine.engine.types import Condition
+
+    for cond in (Condition.BLINDED, Condition.DEAFENED):
+        out.that(RULES[cond].skills.get("perception") == -10,
+                 f"`{cond.name}` carries the printed -10 on the table, by"
+                 f" the bare skill name",
+                 f"{RULES[cond].skills}")
+
+    base = {}
+    for cond in (None, Condition.BLINDED, Condition.DEAFENED):
+        world, me, _ = _board()
+        setup = Cast(world=world, me=me, ref="probe")
+        if cond is not None:
+            setup.condition(cond, on=me, until=When.ENCOUNTER)
+            out.that(setup.is_(cond, on=me),
+                     f"the creature really is {cond.name} -- asserted"
+                     f" because a condition that does not stick compares"
+                     f" equal to none at all",
+                     "laid")
+        base[cond] = (modifier(world, me, "perception"),
+                      modifier(world, me, "stealth"))
+
+    clean, _ = base[None]
+    for cond in (Condition.BLINDED, Condition.DEAFENED):
+        seen, other = base[cond]
+        out.that(seen == clean - 10,
+                 f"and a {cond.name} creature's Perception is 10 lower"
+                 f" than the same creature's without it",
+                 f"{clean} -> {seen}")
+        out.that(other == base[None][1],
+                 "while every OTHER skill is untouched -- the penalty is"
+                 " keyed on the skill and not a blanket check penalty",
+                 f"stealth {base[None][1]} -> {other}")
+
+    # **Two conditions are two penalties**, which is not the non-stacking
+    # rule: that one is about modifiers of a named kind, and these are
+    # properties of the conditions themselves.
+    world, me, _ = _board()
+    setup = Cast(world=world, me=me, ref="probe")
+    setup.condition(Condition.BLINDED, on=me, until=When.ENCOUNTER)
+    setup.condition(Condition.DEAFENED, on=me, until=When.ENCOUNTER)
+    out.that(modifier(world, me, "perception") == clean - 20,
+             "both at once cost 20, because two printed penalties are two"
+             " penalties -- the non-stacking rule is about modifiers of a"
+             " kind and these are the conditions' own",
+             f"{clean} -> {modifier(world, me, 'perception')}")
+
+
 def firing_a_trap_records_that_it_sprang(out: Result) -> None:
     """`traps.fire` sets `Trap.sprung` for a single-shot trap and leaves an
     ongoing one alone. `#1403`.
@@ -148721,6 +148795,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "condition_skill_penalty": (
+        a_condition_can_charge_a_skill,
+        "BLINDED and DEAFENED each cost 10 Perception, which conditions.Rules"
+        " had no field to say (#1440)",
     ),
     "trap_sprung_on_fire": (
         firing_a_trap_records_that_it_sprang,

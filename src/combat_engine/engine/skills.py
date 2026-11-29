@@ -161,6 +161,27 @@ def modifier(
     if trained is not None and skill.lower() in trained.trained:
         out += TRAINING
 
+    # **A condition's own penalty to this skill.** `#1440`. BLINDED's
+    # third printed bullet and DEAFENED's second are both *"you take a -10
+    # penalty to Perception checks"* (PHB p278), and `conditions.Rules`
+    # had no field that touched a skill -- so a blinded creature rolled
+    # Perception at its full modifier with three of BLINDED's four clauses
+    # honoured.
+    #
+    # Read off the **creature being asked about**, not the lender: a
+    # borrowed modifier lends *"half level, ability, training"* and a
+    # condition on the borrower is the borrower's own, the same way its
+    # `Mods` are. `f3777`'s loan is the precedent one block up.
+    #
+    # Summed rather than taking the worst, because two conditions each
+    # printing a penalty are two penalties -- this is not the
+    # non-stacking rule, which is about *modifiers* of a named kind.
+    from .conditions import rules_for as _rules_for
+    from .query import active as _active_conditions
+
+    for live in _active_conditions(world, eid):
+        out += _rules_for(world, eid, live).skills.get(skill.lower(), 0)
+
     mods = world.get(eid, Mods)
     if mods is not None:
         ctx: dict[str, object] = {
