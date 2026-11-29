@@ -217,6 +217,20 @@ def _recorded_checker() -> str:
     return got if isinstance(got, str) else ""
 
 
+def _version_of(line: str) -> str:
+    """`0.0.113` out of `ty 0.0.113 (de148df54 2026-11-28)`.
+
+    The version alone, because that is what a reader means by "the
+    checker moved": the build hash and date differ between a release's
+    per-platform builds, and comparing them made a pinned checker report
+    a move on a second machine. Falls back to the whole line when no
+    version is found, which keeps a strange `--version` output comparable
+    rather than silently equal to everything.
+    """
+    got = re.search(r"\b\d+\.\d+\.\d+\b", line or "")
+    return got.group(0) if got else (line or "").strip()
+
+
 def _checker_moved() -> str:
     """A line to print when the checker is not the one the baseline knows.
 
@@ -242,7 +256,17 @@ def _checker_moved() -> str:
     moved. See `TY`.
     """
     was, now = _recorded_checker(), _checker_version()
-    if not was or not now or was == now:
+    # **Compared on the VERSION, not the whole string, because the build
+    # hash is not what "the checker moved" means.** `ty --version` prints
+    # `ty 0.0.113 (de148df54 2026-11-28)` -- a version, a build hash and a
+    # build date -- and the desktop running the same pinned `ty@0.0.113`
+    # reported a string that differed from this Mac's, so the note fired
+    # on every remote sweep while the pin was doing its job. A note that
+    # cannot stop firing is the thing `--history` exists to prevent.
+    #
+    # The full string stays in the baseline: a reader wanting the build
+    # can see it, and only the comparison narrows. `#1398`.
+    if not was or not now or _version_of(was) == _version_of(now):
         return ""
     return (f"the checker moved since this baseline was written"
             f" ({was} -> {now}), so a diagnostic reading NEW may be the"
