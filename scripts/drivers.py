@@ -77540,7 +77540,7 @@ def a_grab_ends_the_four_printed_ways(out: Result) -> None:
     )
     from combat_engine.engine.types import ActionType, Condition
 
-    def grabbing() -> tuple[object, int, object, int]:
+    def grabbing() -> tuple[World, int, Cast, int]:
         """A caster holding an adjacent enemy."""
         world, me, _ = _board("m145a0", 1)
         c = Cast(world=world, me=me, ref="drivers:grab")
@@ -79311,7 +79311,7 @@ def a_cast_time_clause_reads_the_implement(out: Result) -> None:
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import enemies
 
-    def staged(item: str) -> tuple[object, int, int]:
+    def staged(item: str) -> tuple[World, int, int]:
         """`p259` cast with that magic item as the implement in hand."""
         world, me, _ = _board("p259", 1)
         gear = must(world.get(me, Gear), "the caster has gear")
@@ -111052,7 +111052,7 @@ def raised_grant_allowance(out: Result) -> None:
 
     PICK = {True: playable(True), False: playable(False)}
 
-    def posed(*, feat: bool, martial: bool) -> tuple[object, int, str]:
+    def posed(*, feat: bool, martial: bool) -> tuple[World, int, str]:
         """Run the trait with the feat held or not and the pick forced.
 
         Returns the world, the character, and the ref taken.
@@ -141386,7 +141386,7 @@ def a_fumbled_swing_restrains_until_a_hard_check(out: Result) -> None:
     from combat_engine.engine.query import sees_in
     from combat_engine.engine.types import ActionType, Condition, Light
 
-    def fumbled(seed: int, natural: int) -> tuple[object, int, bool]:
+    def fumbled(seed: int, natural: int) -> tuple[World, int, bool]:
         """A board where the wearer's own attack rolled `natural`."""
         world, me, _ = _board("i3484x1", seed)
         foe = _hardiest(world, me)
