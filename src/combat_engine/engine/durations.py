@@ -630,8 +630,37 @@ class Effects:
                 ongoing = None
                 ongoing_types = ()
             else:
+                # **Only the burn is superseded, not the hold carrying it**,
+                # and this used to `end` the whole effect. Camille's rule on
+                # `#1326`, asked for directly:
+                #
+                #   "Must handle overlapping properly. For example, a
+                #    ongoing 10 fire + grants combat advantage and an
+                #    ongoing 5 fire with -2 to attacks should cause ongoing
+                #    10 damage, grants CA, and -2 to attacks while both
+                #    conditions are active."
+                #
+                # Ending the standing hold took its conditions, its mods and
+                # its relations with it -- and the saving throw that was
+                # supposed to end *those* had not been made. The branch
+                # above already gets this right in the other direction
+                # ("only the burn is" dropped), so the two orders disagreed
+                # about the same pair of effects:
+                #
+                #   the worse burn second   attack total -4   the -2 stands
+                #   the worse burn first    attack total -2   the -2 is gone
+                #
+                # So the burn is stripped and the hold is left standing with
+                # whatever else it carries. A hold with *nothing* else left
+                # is ended as before -- an empty save-ends effect would
+                # otherwise sit there asking for a saving throw against
+                # nothing.
                 for e in standing:
-                    self.end(e, "superseded by worse of the same type")
+                    e.ongoing = None
+                    e.ongoing_types = ()
+                    if not (e.conditions or e.mods or e.relations
+                            or e.subs or e.on_end or e.escalate):
+                        self.end(e, "superseded by worse of the same type")
 
         # "You cannot be slowed until the end of your next turn" is refused
         # here rather than by the callers, because every route to a

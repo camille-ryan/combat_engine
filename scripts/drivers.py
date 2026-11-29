@@ -74765,6 +74765,136 @@ def a_row_that_halves_the_trigger_declares_on_damage(out: Result) -> None:
              f"{dict(readers).get('m6086a5')}")
 
 
+def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
+    """#1326. Ongoing damage of one type does not stack -- the highest
+    applies -- and the hold **carrying** it is not what gets superseded.
+
+    Camille's rule, asked for directly on `#1326`:
+
+    > *"Must handle overlapping properly. For example, a ongoing 10 fire +
+    > grants combat advantage and an ongoing 5 fire with -2 to attacks
+    > should cause ongoing 10 damage, grants CA, and -2 to attacks while
+    > both conditions are active."*
+
+    `Effects.apply` got the first direction right from the start -- a
+    *weaker* burn arriving drops only its own burn, *"so a row that
+    applies a condition alongside its burn is not silently dropped"* --
+    and the other direction ended the standing hold outright, taking its
+    conditions, its mods and its relations with it. The saving throw that
+    was meant to end those had not been made.
+
+    So the two orders disagreed about the same pair of effects, which is
+    the measurement that found it:
+
+    ```
+    the worse burn second   attack total -4   the -2 stands
+    the worse burn first    attack total -2   the -2 is gone
+    ```
+
+    **No new symbol**, which is the other half of the ruling (*"try to
+    avoid singleton symbols"*). `Effect` is already the compound effect
+    Camille's suggestion describes: one hold carrying conditions, mods,
+    relations and a burn, ended by one save. `c.condition(ongoing=)` and
+    `c.bonus(onto=)` (`#1312`) are the two doors into it. What was
+    missing was this teardown, not a verb.
+
+    A hold left with **nothing** is still ended, because an empty
+    save-ends effect would otherwise sit there asking for a saving throw
+    against nothing.
+    """
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Condition, DamageType
+
+    def both_ways(worse_first: bool) -> tuple[list, list, int, int]:
+        """`(burns, conditions, attack total, holds)` for one order."""
+        world, me, _ = _board()
+        foe = sorted(enemies(world, me))[0]
+        base = Cast(world=world, me=me, ref="probe-base")
+        held0 = base.condition(Condition.DAZED, on=foe, until=When.SAVE_ENDS)
+        out.that(held0 is not None,
+                 "the board's foe can be given a save-ends hold at all,"
+                 " or every reading below is about nothing",
+                 f"{held0 is not None}")
+        was = world.get(foe, Mods)
+        before = was.total("attack") if was else 0
+
+        def worse() -> None:
+            Cast(world=world, me=me, ref="probe-worse").condition(
+                Condition.SLOWED, on=foe, until=When.SAVE_ENDS,
+                ongoing=(10, DamageType.FIRE))
+
+        def weaker() -> None:
+            hand = Cast(world=world, me=me, ref="probe-weaker")
+            hold = hand.condition(on=foe, until=When.SAVE_ENDS,
+                                  ongoing=(5, DamageType.FIRE))
+            if hold is not None:
+                hand.penalty("attack", 2, on=foe, onto=hold)
+
+        if worse_first:
+            worse()
+            weaker()
+        else:
+            weaker()
+            worse()
+
+        live = [e for e in world.effects.of(foe) if not e.ended]
+        burns = sorted(
+            (e.ongoing[0], getattr(e.ongoing[1], "value", e.ongoing[1]))
+            for e in live if e.ongoing is not None)
+        conds = sorted({c.value for e in live for c in (e.conditions or ())})
+        now = world.get(foe, Mods)
+        return burns, conds, (now.total("attack") if now else 0) - before, len(live)
+
+    worse_second = both_ways(worse_first=False)
+    worse_first = both_ways(worse_first=True)
+
+    out.that(worse_second[0] == [(10, "fire")] == worse_first[0],
+             "exactly one fire burn stands either way, and it is the worse"
+             " one -- the printed no-stacking rule",
+             f"{worse_second[0]} / {worse_first[0]}")
+    out.that(worse_second[2] == -2 and worse_first[2] == -2,
+             "and the weaker hold's -2 to attacks stands in BOTH orders,"
+             " which is the whole of the fix: its own save has not been"
+             " made, so superseding the burn must not take it away",
+             f"worse second {worse_second[2]}, worse first {worse_first[2]}")
+    out.that("slowed" in worse_second[1] and "slowed" in worse_first[1],
+             "the worse hold's own condition lands either way",
+             f"{worse_second[1]} / {worse_first[1]}")
+    out.that("dazed" in worse_second[1] and "dazed" in worse_first[1],
+             "and the unrelated save-ends hold already standing is"
+             " untouched -- a control, so the rule cannot pass by keeping"
+             " everything alive indiscriminately",
+             f"{worse_second[1]} / {worse_first[1]}")
+
+    # ---- a burn-only hold IS still ended ------------------------------
+    world, me, _ = _board()
+    foe = sorted(enemies(world, me))[0]
+    hand = Cast(world=world, me=me, ref="probe-burn-only")
+    first = hand.condition(on=foe, until=When.SAVE_ENDS,
+                           ongoing=(5, DamageType.COLD))
+    out.that(first is not None,
+             "a burn-only save-ends hold can be laid, or the arm below"
+             " proves nothing",
+             f"{first is not None}")
+    Cast(world=world, me=me, ref="probe-burn-worse").condition(
+        on=foe, until=When.SAVE_ENDS, ongoing=(9, DamageType.COLD))
+    out.that(first is not None and first.ended,
+             "a superseded hold carrying NOTHING but its burn is still"
+             " ended -- an empty save-ends effect would ask for a saving"
+             " throw against nothing",
+             f"ended={getattr(first, 'ended', None)}")
+    cold = sorted(
+        e.ongoing[0] for e in world.effects.of(foe)
+         if e.ongoing is not None
+         and getattr(e.ongoing[1], "value", "") == "cold")
+    out.that(cold == [9],
+             "and exactly the worse cold burn is left",
+             f"{cold}")
+
+
 def a_green_row_ran_its_own_body(out: Result) -> None:
     """#1637. A non-silent verdict must rest on something the row did, and
     seven rows had one resting on the harness's own staging.
@@ -151303,6 +151433,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "burn_supersedes_burn": (
+        a_worse_burn_supersedes_only_the_burn,
+        "a worse burn of the same type supersedes the BURN and not the"
+        " hold carrying it, in either order (#1326)",
     ),
     "green_ran_its_body": (
         a_green_row_ran_its_own_body,
