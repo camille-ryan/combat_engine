@@ -102100,6 +102100,75 @@ def mark_knows_its_row(out: Result) -> None:
              f"{bare.marked(on=foe, via='p3323')}")
 
 
+def a_disease_is_not_amplified_by_its_victims_gear(out: Result) -> None:
+    """A wielder's "increase the ongoing damage" property does not raise a
+    burn standing on the wielder.
+
+    `turns.arm_afflictions` runs a disease's row with the **diseased
+    character as the caster** -- the only creature on the board it relates
+    to, since whatever infected it is usually absent and often never
+    existed. So every effect a stage lays is sourced to its own victim, and
+    an `EffectApplied` watcher gated on `ev.source == c.me` fires for the
+    disease eating the wielder. `#1172` measured a stage printing ongoing 5
+    superseded by ongoing 7 labelled `by i1633x1`: a weapon property
+    helping the thing attacking you, silently, on the non-stacking rule.
+
+    Camille's ruling:
+
+    > *"I think attributing it to the original caster is risky because
+    > diseases persist outside of combat. Do fix the extra modifiers on it
+    > though."*
+
+    So the source stays the victim and the guard lives in
+    `items/weapon_b._raise_ongoing`, the one helper all three such cards
+    share.
+
+    **Measured larger than the issue's example.** On this board the
+    weapon's plus is 4, so without the guard the stage's ongoing 5 becomes
+    **9**, not 7.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import DamageType
+
+    world, me, _ = _board("i1633x1")
+    c = Cast(world=world, me=me, ref="i1633x1")
+    REGISTRY["i1633x1"].body(c)
+
+    out.that(not [e for e in world.effects.of(me) if e.ongoing],
+             "the wielder carries no burn before the stage runs -- the"
+             " premise, without which the number below is somebody else's",
+             f"{[str(e) for e in world.effects.of(me) if e.ongoing]}")
+
+    # The disease stage, armed the way `arm_afflictions` arms it: the
+    # victim is the caster, so the burn is sourced to the creature it is
+    # eating.
+    Cast(world=world, me=me, ref="x5_11").ongoing(
+        5, DamageType.UNTYPED, on=me, until=When.SAVE_ENDS)
+    worst = max((e.ongoing[0] for e in world.effects.of(me) if e.ongoing),
+                default=0)
+    out.that(worst == 5,
+             "the stage's own ongoing 5 stands unraised on its victim --"
+             " the wielder's property is about damage it DEALS",
+             f"worst burn on the wielder: {worst}")
+
+    # -- the control: the same property on an ENEMY's burn still works ----
+    foe = next(iter(c.enemies()), None)
+    out.that(foe is not None, "an enemy to burn", f"{foe}")
+    if foe is None:
+        return
+    Cast(world=world, me=me, ref="p1").ongoing(
+        5, DamageType.FIRE, on=foe, until=When.SAVE_ENDS)
+    theirs = max((e.ongoing[0] for e in world.effects.of(foe) if e.ongoing),
+                 default=0)
+    out.that(theirs > 5,
+             "**and an enemy's burn IS raised** -- without this arm the"
+             " guard above would pass just as well for a property that"
+             " stopped working altogether",
+             f"worst burn on the enemy: {theirs}")
+
+
 def enhancement_needs_the_keyword_it_is_a_bonus_of(out: Result) -> None:
     """A row declaring neither WEAPON nor IMPLEMENT collects no
     enhancement, however enchanted the thing in its hands is.
@@ -158291,6 +158360,10 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "disease_not_amplified": (
+        a_disease_is_not_amplified_by_its_victims_gear,
+        "a wielder's ongoing-damage property does not raise a burn"
+        " standing on the wielder (#1172)"),
     "enhancement_needs_a_keyword": (
         enhancement_needs_the_keyword_it_is_a_bonus_of,
         "a row declaring neither WEAPON nor IMPLEMENT collects no"

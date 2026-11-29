@@ -500,7 +500,36 @@ def _raise_ongoing(c: Cast, who: int, extra: int) -> bool:
     Ongoing damage of one type does not stack -- the highest applies -- so
     "increase the ongoing damage" is written by reading what is there and
     laying a stronger one of the same type, which supersedes it.
+
+    **Never the wielder's own burn**, which is `#1172`. A disease is armed
+    by `turns.arm_afflictions` with the **diseased character as the
+    caster** -- the only creature on the board it relates to, since
+    whatever infected it is usually absent and often never existed -- so
+    every effect a stage lays is sourced to its own victim. An
+    `EffectApplied` watcher gated on `ev.source == c.me` therefore fires
+    for the disease eating the wielder, and this helper raised it:
+
+        the stage lays            ongoing 5
+        immediately superseded    ongoing 7, labelled `by i1633x1`
+
+    A weapon property helping the thing attacking you, silently, on the
+    non-stacking rule. Camille's ruling:
+
+    > *"I think attributing it to the original caster is risky because
+    > diseases persist outside of combat. Do fix the extra modifiers on it
+    > though."*
+
+    So the source stays the victim -- recording an infector is state
+    nothing else needs and a creature that no longer exists cannot be one
+    -- and the fix is here, at the **one helper all three of these cards
+    share**, rather than as a gate repeated per item. Every printed line
+    this serves says *"ongoing damage you deal"* or raises what the
+    wielder inflicted; none of them is about the wielder's own suffering,
+    so the guard is the cards' own reading and not a special case for
+    diseases.
     """
+    if who == c.me:
+        return False
     standing = [e for e in c.world.effects.of(who) if e.ongoing is not None]
     if not standing:
         return False
