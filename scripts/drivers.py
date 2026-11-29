@@ -18236,7 +18236,18 @@ def zone_crossing_tax(out: Result) -> None:
         if why is None:
             continue
         try:
-            world.zones.create(me, "bad", one, When.ENCOUNTER, **kwargs)
+            # **`ty: ignore`, and here it is the honest answer rather
+            # than a silencer.** Every dict in the loop above is
+            # deliberately *invalid* -- a misspelled direction, a side
+            # with no number, a negative tax -- because the assertion
+            # is that `Zones.create` **refuses** them. The checker
+            # reported 48 diagnostics for this one call, one per typed
+            # parameter the heterogeneous `**kwargs` might not match:
+            # 8% of this whole file's total, saying nothing, because
+            # arguments that type-check would defeat the test. #1398.
+            world.zones.create(
+                me, "bad", one, When.ENCOUNTER,
+                **kwargs)  # ty: ignore[invalid-argument-type]
             out.that(False, f"{why} is refused at `Zones.create`", "accepted")
         except ValueError:
             out.that(True, f"{why} is refused at `Zones.create` -- it would"
