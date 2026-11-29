@@ -58525,20 +58525,39 @@ def replaying_a_resolved_outcome(out: Result) -> None:
             actor=me5, power="p9435", targets=(foes5[0],), rolls=[whiffed],
         )
         spent_before = "p6186" in (held.used or set())
+        # **Counted at `Powers.note_use`, because the audit board hands
+        # uses BACK.** `audit._refund_a_price` installs a listener in the
+        # BEFORE window of the row's own trigger so a row whose
+        # Requirement is an expended power can be fired more than once --
+        # so reading `held.used` afterwards measures the harness, not the
+        # engine. Traced: the restore comes from `audit.py`, three frames
+        # under this `use`. `second_mode` had the identical fault and
+        # carries the same note. #1644.
+        paid: list[str] = []
+        real_note = Powers.note_use
+
+        def noting(self, ref: str, round_: int) -> None:  # noqa: ANN001
+            paid.append(ref)
+            real_note(self, ref, round_)
+
+        Powers.note_use = noting
+        try:
+            fired5 = use(world5, me5, "f2448", trigger=landed5)
+        finally:
+            Powers.note_use = real_note
         out.that(
-            use(world5, me5, "f2448", trigger=landed5),
+            fired5,
             "f2448 fires when every roll of a reliable power missed",
             "f2448 refused its own trigger",
         )
         out.that(
-            not spent_before and "p6186" in (held.used or set()),
+            not spent_before and paid.count("p6186") == 1,
             "and it SPENDS the racial power the card names -- paid once and"
             " before any rerolling, because the card spends it *to* reroll:"
             " a row that rerolled and then failed to pay would be a free"
             " reroll, and one paying per roll would charge a burst several"
             " times for one printed sentence",
-            f"p6186 spent: {spent_before} -> "
-            f"{'p6186' in (held.used or set())}",
+            f"p6186 spent: {spent_before} -> {paid.count('p6186')} time(s)",
         )
         out.that(
             whiffed.natural != 2 and whiffed.hit,
