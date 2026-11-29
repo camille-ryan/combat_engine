@@ -22638,7 +22638,20 @@ def a_chosen_shape_brings_its_own_modes(out: Result) -> None:
         REGISTRY["p14130"].body(Cast(world=world, me=me, ref="p14130"))
         mv = must(world.get(me, Movement), "the caster moves")
         mods = world.get(me, Mods)
-        return dict(mv.modes), (mods.total("low_light", {}) if mods else 0)
+        # **This row's OWN low-light, by label, not the creature's
+        # total.** The board deals a character who may already hold a
+        # feat granting it -- `f3521` grants 100 -- so the total reads
+        # 100 before any shape is taken and the arm below, which asserted
+        # the dull shape gives `== 0`, red the moment the draw moved
+        # enough to deal that feat.
+        #
+        # `audit-board-pre-sets-the-numbers-you-measure` in one line: the
+        # question is what the shape contributed, and only the label can
+        # say. #1055.
+        granted = sum(
+            m.amount() for m in (mods.items if mods else [])
+            if m.what == "low_light" and m.label == "p14130")
+        return dict(mv.modes), granted
 
     as_bird = wearing(flying[0])
     as_beast = wearing(grounded[0])
@@ -54612,6 +54625,26 @@ def a_prerequisite_term_resolves(out: Result) -> None:
                 return None
             return Character(cls=cls, level=10, race="r2",
                               chassis=leaf["build"]), []
+        if "ref" in leaf:
+            # **A character who HOLDS that row**, which is what `meets`'
+            # `ref` atom asks: `node["ref"] in powers`, or the recorded
+            # `feature_alias` of it. So the hand is the posing and the
+            # `Character` is a filler.
+            #
+            # Added with `#1537`'s first slice, which resolved six terms
+            # to one named power or a list of chassis features -- the
+            # cleric's channelled row, three artificer Healing Infusion
+            # options and two per-chassis features. All six read as
+            # *never satisfiable* until this arm existed, which is the
+            # arm doing its job: the builder is the thing that has to
+            # learn each new kind.
+            #
+            # `any` of several `ref` leaves is handled by the caller,
+            # which poses each leaf in turn -- so a term naming five
+            # chassis features is satisfied by holding one of them,
+            # which is what the printed sentence means.
+            return Character(cls="fighter", level=10, race="r2"), [
+                str(leaf["ref"])]
         if "shield_prof" in leaf:
             cls = next((c for c in sorted(chargen.CLASSES)
                         if int(getattr(chargen.CLASSES[c], "shield", 0) or 0)
@@ -148838,7 +148871,18 @@ def a_row_naming_no_chassis_gets_one_board_each(out: Result) -> None:
 
     reached = [r for r in REGISTRY if _audit._wanted_chassis(r)]
     extra = sum(len(_audit._wanted_chassis(r)) - 1 for r in reached)
-    out.that(200 <= len(reached) <= 400,
+    # **The band moved when the reader stopped reading prose**, and the
+    # band is the thing that has to move rather than the reader: 289 rows
+    # reached the axis while a `cf:` ref in a *docstring* counted, and 164
+    # do now. 125 of the 289 were on it for a sentence, and a sentence
+    # cannot change what a row does -- so those boards could not have
+    # changed a verdict.
+    #
+    # Still "a measured few hundred rather than all 2,192", which is what
+    # the assertion is for. `f3583` -- the issue's own worked case -- is
+    # asserted above and survives, which is what says the narrowing took
+    # the right rows.
+    out.that(100 <= len(reached) <= 400,
              "the axis reaches a measured few hundred rows rather than all"
              " 2,192 -- the restriction is what makes it affordable",
              f"{len(reached)} rows")

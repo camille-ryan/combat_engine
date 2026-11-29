@@ -272,11 +272,25 @@ def p13128(c: Cast) -> None:
     object"* -- the pool unions the scenery in, and `loose=` is the printed
     word. #1216.
 
-    What is left is narrower and is why the clause still cannot be
-    written: a scenery object carries no `Defences`, so `+X vs FORT` has
-    nothing to roll against -- `query.defence` raises `KeyError` on it,
-    measured. That is `Scenery.defences`, which `p465`, `i1145p1` and
-    `x2_117` wait on for the same reason. #855.
+    **And the clause is written, which this paragraph said it could not
+    be.** It read *"a scenery object carries no `Defences`, so `+X vs
+    FORT` has nothing to roll against -- `query.defence` raises
+    `KeyError` on it, measured"*. That was true when measured and
+    `terrain.put` lays `object_defences(size)` now: DMG page 65's Object
+    Properties table, by size, transcribed cell for cell. So an object
+    has an AC, a Reflex and a Fortitude to roll against, and this row
+    carries no marker.
+
+    The extra damage below reads `Scenery` directly rather than asking
+    for a defence, so it never needed one -- the unattended-object test
+    is about what the target *is*.
+
+    `p465` is written too and for a reason of its own: its card says
+    *"you don't need to make an attack roll to hit an unattended object
+    with this power"*, so it prices no defence at all. `x2_117` is the
+    one still waiting, and on `#1393`'s region interface rather than on
+    this symbol -- it prints `AC 5`, which is not a size default.
+    #855, #1217.
     """
     from combat_engine.engine.components import Scenery as _Scenery
 

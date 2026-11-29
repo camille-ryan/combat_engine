@@ -6691,7 +6691,14 @@ def _wanted_chassis(ref: str) -> tuple[str, ...]:
 
     The third is the restriction Camille approved rather than paying one
     board per chassis for all 2,192: *"your pick is good"*, `#1638`.
-    Measured at 156 extra boards, 0.65% of the corpus.
+
+    **And it reads the row's CODE.** Measured at 156 extra boards (0.65%)
+    when written; a batch replacing printed names with their refs took it
+    to **501 (2.10%)** and red the rule that asserts under 2%, because
+    every such rewrite puts a `cf:` match into a docstring. Stripping
+    docstrings takes it to **297 (1.24%)** and drops 204 boards that
+    could not have changed a verdict -- a docstring cannot reach a
+    feature. Do not quote 156 either: it moves with the corpus.
 
     A row whose ref **does** name a chassis is already narrowed inside
     `_board` and gets nothing here -- it has one correct answer, not
@@ -6700,7 +6707,29 @@ def _wanted_chassis(ref: str) -> tuple[str, ...]:
     declared = get(ref)
     if declared is None or _chassis_of_ref(ref):
         return ()
-    src = _source_of(getattr(declared, "body", None), ref)
+    # **The row's CODE, not its prose**, and the distinction is the third
+    # condition's own wording: *"its own source reaches a `cf:` ref ... so
+    # the union can actually change what it does"*. A docstring cannot
+    # change what a row does.
+    #
+    # Measured the day a batch of printed names was replaced by their
+    # refs -- which is correct work, and every such rewrite put a `cf:`
+    # match into a row's prose:
+    #
+    #     reached       289 rows, 501 extra boards, 2.10% of the corpus
+    #     prose-only    118 rows, 204 extra boards
+    #     after this    297 extra boards, 1.24%
+    #
+    # `drivers.a_row_naming_no_chassis_gets_one_board_each` asserts the
+    # axis costs under 2% and went red on exactly that batch. The
+    # threshold was right and the reader was reading the wrong half of
+    # the file -- so this is a tightening, not a threshold move: 204 of
+    # the boards it drops could not have changed a verdict.
+    #
+    # `_wanted_weapon` strips docstrings before its own ref search and
+    # records the same reason three times. #1638.
+    src = _without_docstrings(
+        _source_of(getattr(declared, "body", None), ref))
     if not (re.search(r"cf:[a-z]", src) or "c.feature(" in src
             or "c.chassis" in src):
         return ()

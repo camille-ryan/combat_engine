@@ -276,18 +276,22 @@ def p465(c: Cast) -> None:
     is an `"object"` side in `_SIDES`, `candidates` fills it from
     `query.scenery`, and the audit board places a loose Medium one. What is
     true is narrower and is why the clause still cannot be written: a
-    scenery object carries **no `Defences` and no `Health`**, so there is
-    nothing for `+X vs REF` to roll against and nothing for 2d8 force to
-    come off.
+    scenery object carried **no `Defences` and no `Health`**, so there
+    was nothing for `+X vs REF` to roll against and nothing for 2d8 force
+    to come off.
 
-    `Scenery.defences` is the symbol, shared with `i1145p1`, whose own
-    note states the same two halves -- an unattended object as the target,
-    "with its Reflex of 10 + level". **Aiming at it is no longer part of
-    the gap**: `Target(objects=True)` unions the scenery into the pool and
+    **Both halves have since arrived and this row carries no marker.**
+    `terrain.put` lays `object_defences(size)` -- DMG page 65's Object
+    Properties table, by size -- and `hp` is the caller's, opt-in, so a
+    thing a module states hit points for has `Health`. `Scenery.defences`
+    was the symbol and is no longer this row's.
+
+    Aiming at it stopped being part of the gap earlier:
+    `Target(objects=True)` unions the scenery into the pool and
     `p11358`/`p11273` are already paid by it, a slide needing no
-    defences. #1216. Found by `scripts/targets.py`, which had
-    nothing to say about the premise and everything to say about the
-    declaration. #855.
+    defences. #1216. Found by `scripts/targets.py`, which had nothing to
+    say about the premise and everything to say about the declaration.
+    #855, #1217.
     """
     primary = c.target
     if not c.strike():
