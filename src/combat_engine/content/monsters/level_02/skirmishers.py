@@ -68,7 +68,6 @@ from combat_engine.engine.events import (
     Miss,
     MoveEnd,
     RelationCleared,
-    TurnStart,
     ZoneEntered,
     ZoneExited,
 )
@@ -119,36 +118,45 @@ def _conceal(c: Cast) -> None:
 
 
 def _hides_with_cover(c: Cast) -> None:
-    """Hides on anything better than open ground, and keeps doing it.
+    """Lowers what hiding *requires* -- the permission, as printed.
 
-    The printed line lowers what hiding *requires* -- cover or concealment
-    rather than superior cover or total concealment. What is said here is
-    the consequence rather than the permission: wherever it could try, it
-    has. Asked again at the top of each of its own turns, because getting
-    back out of sight is the whole of a lurker's turn.
+    The printed line is *"can make a Stealth check to become hidden with
+    any cover or concealment"*: cover or concealment instead of superior
+    cover or total concealment. One verb says exactly that, and nothing
+    else here does.
 
-    **The premise this was written on is no longer true, and the behaviour
-    is deliberately left alone.** It said *"there is no requirement in the
-    engine to lower and no skill check to roll"*. Both halves have since
-    arrived: `actions._hiding` reads a per-creature degree through
-    `c.hides_with_cover` (#1250), and `c.hide(check=True)` rolls against
-    what the watchers notice.
+    **This used to say the consequence instead, and that was right when it
+    was written and wrong for months afterwards.** The note read *"there is
+    no requirement in the engine to lower and no skill check to roll, so
+    what is left that can be said is the consequence: wherever it could
+    try, it has"* -- so it granted the hidden state against every enemy
+    whose line was blocked, and again at the top of each of its own turns.
+    Both halves of that premise have since arrived: `actions._hiding` reads
+    a per-creature degree through `c.hides_with_cover` (#1250) and
+    `c.hide(check=True)` rolls against what the watchers notice.
 
-    So these 10 rows now play **stronger than print in two ways** that
-    could be written faithfully: the hidden state is granted outright
-    rather than attempted, and it costs no action. Converting them makes
-    ten lurkers measurably weaker and moves fixtures, so it is its own
-    change with its own measurement rather than a side effect of the verb
-    landing. #1254.
+    That made these ten rows stronger than print in two ways at once -- the
+    state was **granted** rather than attempted, so a lurker could not fail
+    its own trait, and it cost **no action**, where `_hiding` offers hiding
+    as a minor. Camille's call, asked directly on `#1254` whether the
+    balance cost should be measured first:
+
+    > *"Just fix it."*
+
+    which follows her standing rule that a win rate is for AI policy work
+    and the only question about a row is whether it does what the card
+    says.
+
+    **No `after_moving=`, and that is a judgement rather than an
+    omission.** The verb's summary line warns that calling it bare is how
+    the wider-than-print version gets written a second time, but that
+    parameter is for a card printing a movement condition
+    (`cf:rogue-scoundrel-f1s2`). These ten print none, so passing one would
+    invent a requirement. Bare is also correct for `on=`: the verb reads
+    `on if on is not None else self.me`, so the permission lands on the
+    creature whose trait it is. #1254.
     """
-    me = c.me
-
-    def each_turn(ev: TurnStart) -> None:
-        if ev.actor == me and not ev.ghost:
-            _conceal(c)
-
-    _conceal(c)
-    c.watch(TurnStart, each_turn, until=When.ENCOUNTER, on=me, label=f"{c.ref} unseen")
+    c.hides_with_cover()
 
 
 def _still_hidden_on_a_miss(c: Cast, reaches: tuple[str, ...]) -> None:

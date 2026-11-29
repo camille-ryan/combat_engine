@@ -131079,6 +131079,86 @@ def restore_per_day(out: Result) -> None:
     )
 
 
+def lurker_attempts_the_hide_it_used_to_be_given(out: Result) -> None:
+    """The ten lowered-threshold traits lower the requirement; they do not
+    grant the hidden state, and hiding still costs an action.
+
+    `_hides_with_cover` in `monsters/level_02/skirmishers.py` is called by
+    ten rows across nine files, levels 1 to 9, and until `#1254` it
+    hand-rolled its printed clause -- *"can make a Stealth check to become
+    hidden with any cover or concealment"* -- as the **consequence**: it
+    laid `HIDDEN_FROM` against every enemy whose line was blocked, and
+    again at the top of each of the creature's own turns.
+
+    That was right when it was written. Its note said *"there is no
+    requirement in the engine to lower and no skill check to roll"* and
+    both halves arrived afterwards (`#1250`, `#784`), leaving ten rows
+    stronger than print in two separate ways -- the state was granted
+    rather than attempted, so a lurker could not fail its own trait, and
+    it cost **no action** where `actions._hiding` offers hiding as a
+    minor. Camille's call, asked whether to measure the balance cost
+    first: *"Just fix it."*
+
+    So this rule pins the two things the conversion is, and a revert to
+    either older shape reds it.
+
+    **The negative control is a row on a stat block with no such trait,
+    not a count off the same board.** `audit.board` stages one
+    `HIDDEN_FROM` relation of its own -- `m145a0`, which lowers nothing,
+    reports `hidden_from=1` exactly as the converted rows do -- so an
+    assertion that the creature *"is hidden from nobody"* would be about
+    the board and would pass whatever these rows did. What separates them
+    is the modifier total and whether hiding is **offered**.
+
+    And the offer is read off `_hiding`'s own action list rather than
+    recomputed, which is the trap the sibling rule at `p14032` records:
+    a rule that re-derives the predicate it is testing cannot fail when
+    the predicate changes.
+    """
+    from combat_engine.engine import actions
+    from combat_engine.engine.actions import HIDE_COVER
+    from combat_engine.engine.resolve import _mods
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Cover
+
+    #: The nine that pose on the audit board. `m6341a0` is the tenth and is
+    #: `defect=` for an unrelated reason -- the card defers its statistics
+    #: and the compendium entry prints no block -- so it is refused in play
+    #: and cannot be posed. Named rather than silently dropped.
+    ROWS = ("m1126a6", "m4886a0", "m4901a0", "m4992a0", "m4995a0",
+            "m5026a0", "m5053a0", "m6342a0", "m6552a0")
+    LOWERED = int(Cover.SUPERIOR) - int(Cover.PARTIAL)
+
+    def seen(ref: str) -> tuple[int, list[str]]:
+        world, me, _ = _board(ref)
+        acts = actions._hiding(world, Encounter(world), me)
+        return int(_mods(world, me, HIDE_COVER, {})), [a.kind for a in acts]
+
+    for ref in ROWS:
+        lowered, offered = seen(ref)
+        out.that(lowered == LOWERED,
+                 f"{ref} lowers what hiding requires by exactly the printed"
+                 f" step -- superior cover down to any cover",
+                 f"HIDE_COVER total {lowered}, wanted {LOWERED}")
+        out.that("hide" in offered,
+                 f"{ref} is OFFERED the hide rather than given it, so it"
+                 f" costs the minor `actions._hiding` prices it at",
+                 f"actions offered: {offered}")
+
+    # -- the control: a stat block that lowers nothing ---------------------
+    plain, plain_offered = seen("m145a0")
+    out.that(plain == 0,
+             "a row on a stat block with no such trait lowers nothing --"
+             " without this the modifier arms above would pass on a board"
+             " that lowered the requirement for everybody",
+             f"HIDE_COVER total {plain}")
+    out.that("hide" not in plain_offered,
+             "and is offered no hide at all, which is the printed floor:"
+             " `_hiding` asks for superior cover and this creature has"
+             " none",
+             f"actions offered: {plain_offered}")
+
+
 def hide_skill(out: Result) -> None:
     """A card may substitute the skill a hide is rolled with, and nothing else.
 
@@ -156495,6 +156575,11 @@ DRIVERS = {
     "hide_skill": (
         hide_skill,
         "a card may substitute the skill a hide is rolled with (#613)",
+    ),
+    "lurker_hides_as_printed": (
+        lurker_attempts_the_hide_it_used_to_be_given,
+        "the ten lowered-threshold traits lower the requirement and do not"
+        " grant the hidden state, and hiding still costs an action (#1254)",
     ),
     "restore_per_day": (
         restore_per_day,
