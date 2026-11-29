@@ -3806,6 +3806,24 @@ class _Marks:
     armed: set[Any] = field(default_factory=set)
     #: Where in the bus log the fight proper begins.
     cursor: int = 0
+    #: **Effects the harness laid while carrying the row's OWN ref**, which
+    #: `setup` and `armed` cannot hold because they are snapshots taken
+    #: before the provocation runs.
+    #:
+    #: Three provocation passes build a `Cast` with `ref=ref` on purpose --
+    #: *"so a rider reading 'an effect **your** attack bestowed' has the
+    #: ref it is looking for"* -- and that is right for the pass and a lie
+    #: to the verdict, which attributes an effect by exactly that field
+    #: (`Effect.by`, #580). Two of the three end their hold afterwards; the
+    #: one that returns on success does not, so a forged `Condition.DAZED`
+    #: was left standing and read as the row's own work.
+    #:
+    #: Measured: five of the six rows `#1637` names were credited
+    #: `ConditionApplied` off it with their bodies run **0 times**, `f3482`
+    #: on 0 of 21 firings. So the harness records what it forged and the
+    #: verdict subtracts it -- which keeps the pass's reason intact rather
+    #: than taking the ref away from it. #1637.
+    staged: set[Any] = field(default_factory=set)
 
 
 #: One entry per live board. See `_Marks`.
@@ -6948,6 +6966,27 @@ def _pose_beast(world, caster: int, declared) -> None:  # noqa: ANN001
         return
 
 
+#: **Who the harness says laid a staged state, and it must not be the row
+#: under test.** `_pose_state` built its `Cast` with
+#: `getattr(declared, "ref", "")`, so the daze it lays to satisfy *"an
+#: effect dazes you"* came out carrying `Effect.by == ref` -- and the
+#: verdict's own attribution test, `{i for i, e in live if e.by == ref}`,
+#: then read the harness's staging as the row's own work. Five of the six
+#: rows `#1637` names were credited `ConditionApplied` that way, every one
+#: with its body run **0 times**.
+#:
+#: The failure is exactly the one `audit.py` keeps re-learning in the other
+#: direction: an attribution test is only as good as the thing being
+#: attributed, and here the harness was *forging the signature*. `by` is
+#: the exact test (#580) and it was asking the right question of a lie.
+#:
+#: `audit:` prefixed, like `audit:setup`, `audit:pose`, `audit:lamp` and
+#: `audit:provoke`, so no attribution test anywhere can mistake it for a
+#: declared row -- those four conventions existed and this one path did
+#: not use them. #1637.
+_POSED_BY = "audit:pose"
+
+
 def _pose_state(world, caster: int, declared) -> None:  # noqa: ANN001
     """Put the board into a STATE a printed Requirement asks for.
 
@@ -7016,7 +7055,7 @@ def _pose_state(world, caster: int, declared) -> None:  # noqa: ANN001
                 if hp is None or mate == caster:
                     continue
                 hp.hp = 0
-                _Cast(world, caster, getattr(declared, "ref", "")).condition(
+                _Cast(world, caster, _POSED_BY).condition(
                     _Cond.DYING, on=mate, until=When.ENCOUNTER
                 )
                 break
@@ -7042,11 +7081,11 @@ def _pose_state(world, caster: int, declared) -> None:  # noqa: ANN001
             }
             named = [c for w, c in words.items() if w in req.lower()]
             if named:
-                _Cast(world, caster, getattr(declared, "ref", "")).condition(
+                _Cast(world, caster, _POSED_BY).condition(
                     *named, on=caster, until=When.ENCOUNTER
                 )
         elif what == "concealed_me":
-            _Cast(world, caster, getattr(declared, "ref", "")).conceal(
+            _Cast(world, caster, _POSED_BY).conceal(
                 until=When.ENCOUNTER
             )
         elif what == "marked_me":
@@ -7055,7 +7094,7 @@ def _pose_state(world, caster: int, declared) -> None:  # noqa: ANN001
                 # Marked **by an enemy**, which is the only direction the
                 # printed sentence can mean: a creature does not mark
                 # itself, and `c.mark` is relational.
-                _Cast(world, foes[0], getattr(declared, "ref", "")).mark(
+                _Cast(world, foes[0], _POSED_BY).mark(
                     on=caster, until=When.ENCOUNTER
                 )
 
@@ -10619,6 +10658,16 @@ def _rolls_saves(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: AN
                 )
                 if held is None:
                     continue
+                # Forged with the row's ref, so the verdict is told. See
+                # `_Marks.staged`. This is the pass that `return True`s
+                # without ending its hold, which is why the forgery
+                # outlives the provocation.
+                # **By id, not by object.** `mine_eff` holds the keys of
+                # `world.effects.live`, and an `Effect` is unhashable --
+                # `TypeError` on the first row measured. One reverse
+                # lookup, by identity, so the sets compare.
+                _marks(world).staged.update(
+                    i for i, e in world.effects.live.items() if e is held)
                 world.rng.loaded = face
                 world.bus.emit(TurnEnd(actor=roller, round=world.round))
                 if _fired(world, ref, cursor):
@@ -10684,6 +10733,13 @@ def _starts_a_turn_held(world, caster: int, ref: str, cursor: int) -> bool:  # n
                  Condition.WEAKENED, Condition.STUNNED, Condition.DOMINATED):
         hand = _Cast(world=world, me=caster, ref=ref)
         held = hand.condition(cond, until=When.SAVE_ENDS, on=caster)
+        if held is not None:
+            # **By id, not by object.** `mine_eff` holds the keys of
+            # `world.effects.live`, and an `Effect` is unhashable --
+            # `TypeError` on the first row measured. One reverse
+            # lookup, by identity, so the sets compare.
+            _marks(world).staged.update(
+                i for i, e in world.effects.live.items() if e is held)
         world.bus.emit(TurnStart(actor=caster, round=world.round))
         if _fired(world, ref, cursor):
             return True
@@ -10692,6 +10748,13 @@ def _starts_a_turn_held(world, caster: int, ref: str, cursor: int) -> bool:  # n
 
     hand = _Cast(world=world, me=caster, ref=ref)
     held = hand.ongoing(5, on=caster, until=When.SAVE_ENDS)
+    if held is not None:
+        # **By id, not by object.** `mine_eff` holds the keys of
+        # `world.effects.live`, and an `Effect` is unhashable --
+        # `TypeError` on the first row measured. One reverse
+        # lookup, by identity, so the sets compare.
+        _marks(world).staged.update(
+            i for i, e in world.effects.live.items() if e is held)
     world.bus.emit(TurnStart(actor=caster, round=world.round))
     if _fired(world, ref, cursor):
         return True
@@ -14304,8 +14367,16 @@ def audit(ref: str) -> Result:
                     {"DamageApplied"} if dealt_now else set()
                 ) | _claimed(world, ref, _marks(world).cursor,
                              nested_now, own=own_now) | _own_unbinding(
-                    own_now if own_now is not None
-                    else world.bus.log[_marks(world).cursor:]
+                    # **`None` is no evidence here too.** Every other term
+                    # on this expression already treats a missing mark that
+                    # way -- `mine_now` is `set()`, `_payout` returns an
+                    # empty set -- and this one read the whole fight
+                    # instead. `cf:fighter-knight-f15` was credited with
+                    # `RelationCleared` and nothing else while its body ran
+                    # **0 times out of 6 firings**, off a 190-event window
+                    # that was every creature's work from
+                    # `Encounter.start()` onward. #1637.
+                    own_now if own_now is not None else []
                 )
                 # A trait's effect was installed by arming, so it is measured
                 # against the board before that.
@@ -14335,7 +14406,7 @@ def audit(ref: str) -> Result:
                 mine_eff = {
                     i for i, e in world.effects.live.items()
                     if _its_own(str(getattr(e, "by", "") or ""), ref)
-                }
+                } - _marks(world).staged
                 if mine_eff - _marks(world).setup:
                     out.events.add("ConditionApplied")
                 continue
@@ -14385,7 +14456,18 @@ def audit(ref: str) -> Result:
                 # the grab the provoking row laid. #690, and it is #216
                 # arriving a fourth time by the one route the depth bound
                 # had been left out of.
-                window = own if own is not None else world.bus.log[cursor:]
+                # **And `None` is no evidence, which is the fourth and last
+                # place the raw window was reachable.** `own` comes from
+                # `_payout`, which returns `None` when the row left no
+                # `PowerUsed` mark -- and `cursor` here is
+                # `_marks(world).cursor`, the top of the fight, so the
+                # fallback was *every* event from `Encounter.start()`
+                # onward. `p16483` and `i1805p2` were credited
+                # `MoveStart, Moved, MoveEnd` off it while their bodies ran
+                # **0 times**: the caster's own walk, attributed to them
+                # because `_own_movement` asks about the creature and not
+                # about the row. #1637.
+                window = own if own is not None else []
                 out.events |= _own_movement(window, caster)
                 out.events |= _own_unbinding(window)
                 # **By `Effect.by`, not by a diff of what is live.** The diff
@@ -14393,10 +14475,15 @@ def audit(ref: str) -> Result:
                 # modifiers answered for the row. `Effect.by` is the laying
                 # ref outright (#580) and the last-resort branch below
                 # already uses it, for this exact fault on `p14262`.
+                # **Minus what the harness forged**, which is the whole
+                # of `#1637`: three provocation passes lay a hold carrying
+                # this row's own ref, so `by == ref` is exact and asking
+                # the right question of a staged lie. `_Marks.staged` is
+                # where they say so.
                 mine_eff = {
                     i for i, e in world.effects.live.items()
                     if getattr(e, "by", "") == ref
-                }
+                } - _marks(world).staged
                 if mine_eff - had:
                     out.events.add("ConditionApplied")
                 continue
@@ -14428,7 +14515,7 @@ def audit(ref: str) -> Result:
             mine_eff = {
                 i for i, e in world.effects.live.items()
                 if getattr(e, "by", "") == ref
-            }
+            } - _marks(world).staged
             laid = bool(mine_eff - had)
             # **The row's own slice, not the raw window, and this branch
             # was the last one still reading the window wholesale.** Every
@@ -14454,8 +14541,26 @@ def audit(ref: str) -> Result:
             # this change is about, reached by the shorter route.
             # `_its_own_slice`'s own docstring is about keeping those two
             # answers apart.
+            # **And `None` credits nothing either, which is the last place
+            # the raw window was still reachable.** The paragraph above
+            # draws the line between an *empty* slice and a `None` one and
+            # then sent `None` straight back to `world.bus.log[cursor:]`
+            # -- which here is the whole fight from `Encounter.start()`,
+            # every creature's `InitiativeRolled` included. Measured on
+            # the six rows `#1637` names: all six take this branch, all
+            # six get `None`, and their "slices" are **154 to 190
+            # events** of other creatures' work. `f3482` was credited
+            # with a `ConditionApplied` while its body ran **0 times out
+            # of 21 firings**.
+            #
+            # `_payout` has done the right thing with `None` all along
+            # (`return set(), None, (), False`), so this is the same rule
+            # arriving at the branch that was exempted from it. A row
+            # with no mark of its own has not been *shown* to do
+            # anything, and a verdict that cannot tell that from a row
+            # that did is the thing this instrument is for. #1637.
             own = _its_own_slice(world, ref, cursor)
-            window = own if own is not None else world.bus.log[cursor:]
+            window = own if own is not None else []
             out.events |= (
                 {e.kind for e in window}
                 - {"RelationCleared", "EffectApplied"}

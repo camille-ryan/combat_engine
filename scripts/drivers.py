@@ -74765,6 +74765,111 @@ def a_row_that_halves_the_trigger_declares_on_damage(out: Result) -> None:
              f"{dict(readers).get('m6086a5')}")
 
 
+def a_green_row_ran_its_own_body(out: Result) -> None:
+    """#1637. A non-silent verdict must rest on something the row did, and
+    seven rows had one resting on the harness's own staging.
+
+    `f3482` audited **green for its whole life** with its body executed
+    **0 times out of 21 firings**. Its credited event was a
+    `ConditionApplied` it cannot have caused -- its two branches are
+    `c.cancel()` and `c.cure(PRONE)`.
+
+    Two causes, both found by measuring rather than by reading:
+
+    * **The raw-window fallback.** `_its_own_slice` returns `None` for a
+      row that left no `PowerUsed` mark, and four call sites answered
+      that with `world.bus.log[cursor:]` -- which, since `cursor` is
+      `_marks(world).cursor`, is **every event from `Encounter.start()`
+      onward**. The six rows' "slices" were 154 to 190 events of other
+      creatures' work. `_payout` has returned an empty set for `None`
+      all along, so this was one rule arriving at three branches that
+      were exempt from it.
+    * **A forged signature.** Three provocation passes build a `Cast`
+      with `ref=ref` deliberately -- *"so a rider reading 'an effect
+      **your** attack bestowed' has the ref it is looking for"* -- and
+      the verdict attributes an effect by exactly that field. The pass
+      that `return True`s on success never ends its hold, so a staged
+      `Condition.DAZED` stood there wearing the row's ref.
+
+    The second is the interesting one: `by` is the **exact** test
+    (`#580`), chosen over a label prefix because a prefix over-credits,
+    and it was asking the right question of a lie. An attribution test is
+    only as good as the attribution. So the harness records what it
+    forged (`_Marks.staged`) and the verdict subtracts it, which leaves
+    the pass's reason intact instead of taking the ref away from it.
+
+    **Asserted through `audit.audit`, the real verdict**, with the body
+    wrapped in a counter -- a rule that fired the row and watched the bus
+    would pass while the auditor's own window was wrong, which is the
+    fault. Two controls that genuinely run, so the rule cannot pass by
+    silencing everything.
+    """
+    import audit as A
+    from combat_engine.engine.dsl import REGISTRY
+
+    # The seven `#1637` named, measured one at a time.
+    WAS_FALSE = ["f3482", "p16483", "i1805p2", "f3318", "m4846a6",
+                 "cf:fighter-knight-f15", "p14385"]
+    # Rows that really do run, so "nothing is green" cannot pass this.
+    CONTROLS = ["f1704", "m6086a5"]
+
+    def verdict(ref: str) -> tuple[int, bool, list[str]]:
+        """`(body runs, non-silent, credited kinds)` for one ref."""
+        row = REGISTRY[ref]
+        real, runs = row.body, []
+        try:
+            row.body = lambda c, _r=real, _k=runs: (_k.append(1), _r(c))[1]
+            got = A.audit(ref)
+        finally:
+            row.body = real
+        return len(runs), bool(got.events & A.DID_SOMETHING), sorted(got.events)
+
+    liars = []
+    for ref in WAS_FALSE:
+        runs, green, kinds = verdict(ref)
+        if runs == 0 and green:
+            liars.append(f"{ref} runs=0 credited={kinds}")
+    out.that(not liars,
+             "none of the seven rows is credited with anything while its"
+             " body runs zero times -- a green nothing in the row earned",
+             f"{len(liars)}: {liars[:2]}")
+
+    for ref in CONTROLS:
+        runs, green, kinds = verdict(ref)
+        out.that(runs > 0 and green,
+                 f"and {ref}, which really does run, is still credited --"
+                 " so this rule cannot be satisfied by silencing the"
+                 " corpus",
+                 f"runs={runs} green={green} {kinds}")
+
+    # ---- the forged hold is recorded, not merely absent ---------------
+    world, _me, _ = A.board("f3318", 1)
+    out.that(A._marks(world) is not None,
+             "the board carries marks, or `staged` cannot be read",
+             "marked")
+    out.that(isinstance(A._marks(world).staged, set),
+             "`_Marks.staged` exists as a set -- the bucket the three"
+             " forging passes write their effect ids into",
+             f"{type(A._marks(world).staged).__name__}")
+
+    # ---- and no call site reaches the raw log for a `None` slice -------
+    import ast
+    import inspect
+
+    src = inspect.getsource(A.audit)
+    fell_back = [
+        ast.unparse(n) for n in ast.walk(ast.parse(src.lstrip()))
+        if isinstance(n, ast.IfExp)
+        and "bus.log" in ast.unparse(n)
+        and "is not None" in ast.unparse(n)
+    ]
+    out.that(not fell_back,
+             "and `audit` holds no `own if own is not None else"
+             " world.bus.log[...]` any more -- the expression that made a"
+             " missing mark mean the whole fight",
+             f"{len(fell_back)}: {fell_back[:1]}")
+
+
 def a_resource_ceiling_moves_through_one_verb(out: Result) -> None:
     """#1183. `c.ceiling` owns the clamp that eleven content sites each
     decided for themselves, and announces a move nothing could see.
@@ -151198,6 +151303,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "green_ran_its_body": (
+        a_green_row_ran_its_own_body,
+        "a non-silent verdict rests on something the row did, not on the"
+        " harness's own staging or the whole fight (#1637)",
     ),
     "resource_ceiling": (
         a_resource_ceiling_moves_through_one_verb,
