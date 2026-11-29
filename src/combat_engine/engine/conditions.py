@@ -96,6 +96,25 @@ class Rules:
     one_action: bool = False
     #: No immediate or opportunity actions.
     no_reactions: bool = False
+    #: **Off the board, not merely unable to act.** `#1329`: `REMOVED`
+    #: carried `cannot_act` and `cannot_move` and nothing else, which is
+    #: indistinguishable from stunned-and-immobilised -- a creature
+    #: removed from play could be attacked, blocked the square it was
+    #: standing in, and had line of effect traced to it.
+    #:
+    #: Read in two places and no more: `Effects` lifts the footprint off
+    #: the grid while the condition stands and puts it back, and
+    #: `query.targetable` answers False. `Position` is deliberately
+    #: **kept**, which is what lets `c.reappear(at=)` read the vacated
+    #: square back -- the same half-present state `terrain.put`'s
+    #: `solid=False` branch already relies on, and its note is where the
+    #: distinction is spelled out.
+    #:
+    #: `query.combatants` is deliberately NOT gated on this: a swallowed
+    #: character is still in the fight and must not let the encounter
+    #: end. That was the third of the issue's three questions and it is
+    #: the one whose answer was already right.
+    off_the_board: bool = False
     #: No standard actions. A shape you assume rather than a thing
     #: done to you -- it still moves, and it still acts otherwise.
     no_standard: bool = False
@@ -193,7 +212,8 @@ RULES: dict[Condition, Rules] = {
         halve_crawl=True,
         ranged_defences={d: 2 for d in DEFENCES},
     ),
-    Condition.REMOVED: Rules(cannot_act=True, cannot_move=True),
+    Condition.REMOVED: Rules(cannot_act=True, cannot_move=True,
+                             off_the_board=True),
     Condition.RESTRAINED: Rules(grants_ca=True, attack=-2, cannot_move=True),
     # "Cannot shift" on its own. Named for what it does rather than
     # after any one power, because three classes impose it.

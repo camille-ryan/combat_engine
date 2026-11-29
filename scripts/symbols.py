@@ -1568,6 +1568,14 @@ READERS: dict[str, list[str]] = {
         "is_summoned",
         "race_of", "race_sizes", "race_skills", "races_sized", "scenery",
         "stat_block", "targetable", "team",
+        # **`off_the_board` beside `targetable`, which is its one
+        # reader.** `#1329`: *"removed from play"* is a fact about
+        # whether the creature is on the board at all, which is the same
+        # question `targetable`, `combatants` and `creatures` are three
+        # cuts of -- and the reason it is a reader rather than a
+        # condition test is that two cards could reach the state by
+        # different words.
+        "off_the_board",
         # Beside `combatants` and `creatures`, which are the other two cuts
         # of the same question -- the target pool, the win condition and
         # now the initiative roster. #956.

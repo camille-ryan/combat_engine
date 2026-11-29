@@ -960,6 +960,58 @@ class Effects:
             if told.cancelled:
                 conds.remove(c)
                 eff.conditions = tuple(x for x in eff.conditions if x != c)
+                continue
+            self._off_the_board(eff.owner, c)
+
+    def _off_the_board(self, who: int, c: Condition) -> None:
+        """Lift the footprint of a creature removed from play. `#1329`.
+
+        `REMOVED` carried `cannot_act` and `cannot_move` and nothing
+        else, so a creature off the board still **blocked its square**
+        and could be walked into. `p15831` prints the proof that this
+        was wrong: *"you return to play in the space you vacated **or
+        the nearest unoccupied space**"*, and that fallback can never be
+        reached while the square is never freed.
+
+        **The footprint goes, the `Position` stays.** That is the
+        half-present state `terrain.put`'s `solid=False` branch already
+        relies on and its note spells out -- `Position.square` names the
+        square while `grid.squares_of` is empty -- and it is what lets
+        `c.reappear(at=)` read the vacated square back without anywhere
+        else having to remember it.
+
+        Asked through `Rules.off_the_board`, so a second printed way of
+        leaving the board needs no edit here. `_lift` puts it back.
+        """
+        from .conditions import rules_for as _rules_for
+
+        if not _rules_for(self.world, who, c).off_the_board:
+            return
+        self.world.grid.lift(who)
+
+    def _back_on_the_board(self, who: int) -> None:
+        """Put a returning creature's footprint back. `#1329`.
+
+        Only when nothing is standing in the way: the square may have
+        been walked into while the creature was away, which is the whole
+        point of freeing it. A caller that cares -- `c.reappear(at=)` --
+        chooses the nearest unoccupied space itself, and this is the
+        quiet restore for a hold that simply expired.
+        """
+        from .components import Position as _Pos
+        from .grid import footprint as _footprint
+        from .query import off_the_board as _away
+
+        if _away(self.world, who):
+            return                     # another hold still has it away
+        spot = self.world.get(who, _Pos)
+        if spot is None or self.world.grid.squares_of(who):
+            return
+        want = _footprint(spot.square, spot.size)
+        if any(self.world.grid.occupant(sq) not in (None, who)
+               for sq in want):
+            return
+        self.world.grid.place(who, frozenset(want))
 
     def _lift(self, eff: Effect, why: str) -> None:
         """Take off everything the effect installed. It stays standing.
@@ -983,6 +1035,15 @@ class Effects:
             self.world.relations.clear(kind, s, t, why)
         for fn in eff.on_suspend:
             fn()
+        # **And a creature removed from play comes back onto the grid.**
+        # `#1329`. Here rather than in `end` for `_lift`'s own reason:
+        # this runs once whether the hold is suspended or expired, and
+        # putting it in both would double-restore.
+        from .conditions import rules_for as _rules
+
+        if any(_rules(self.world, eff.owner, c).off_the_board
+               for c in eff.conditions):
+            self._back_on_the_board(eff.owner)
 
     def pin(self, eff: Effect, eid: int, mod: Mod) -> bool:
         """Hang a modifier on a hold that is already standing. `worsen` for a

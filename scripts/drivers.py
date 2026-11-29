@@ -75940,6 +75940,120 @@ def a_grab_ends_the_four_printed_ways(out: Result) -> None:
              f"holding {holding(world, me)}, holds {still}")
 
 
+def removed_from_play_is_off_the_board(out: Result) -> None:
+    """#1329. `REMOVED` meant `cannot_act` plus `cannot_move`, which is
+    indistinguishable from stunned-and-immobilised.
+
+    Measured before anything was written, with the condition applied and
+    nothing else changed: the creature was still in
+    `query.targetable`, still blocked the square it stood in, still had
+    line of effect traced to it, and still had a vote on whether the
+    fight was over. So a swallowed victim could be attacked **inside**
+    the monster.
+
+    `p15831` prints the proof that the square must be freed: *"you
+    return to play in the space you vacated **or the nearest unoccupied
+    space**"*. That fallback can never be reached while the square is
+    never vacated, so the row's `c.reappear(at=)` was correct, built,
+    and unreachable.
+
+    **The footprint goes and the `Position` stays**, which is the
+    half-present state `terrain.put`'s `solid=False` branch already
+    relies on: `Position.square` names the square while
+    `grid.squares_of` is empty. That is what lets `c.reappear` read the
+    vacated square back without anywhere else having to remember it.
+
+    **`query.combatants` is deliberately unchanged**, which was the
+    third of the issue's three questions and the one whose answer was
+    already right: a swallowed character is still in the fight and must
+    not let the encounter end.
+
+    Asked through `Rules.off_the_board` rather than by naming the
+    condition, so a second printed way of leaving the board needs no
+    second edit.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import (
+        combatants,
+        enemies,
+        off_the_board,
+        targetable,
+    )
+    from combat_engine.engine.types import Condition
+
+    world, me, _ = _board("m145a0", 1)
+    c = Cast(world=world, me=me, ref="drivers:removed")
+    foe = sorted(enemies(world, me))[0]
+    seat = world.need(foe, Position).square
+
+    out.that(targetable(world, foe)
+             and world.grid.occupant(seat) == foe
+             and not off_the_board(world, foe),
+             "premise: the creature is on the board, aimable at, and"
+             " holding its square",
+             f"targetable {targetable(world, foe)},"
+             f" occupant {world.grid.occupant(seat)}")
+
+    held = c.condition(Condition.REMOVED, on=foe, until=When.SAVE_ENDS)
+    out.that(held is not None and off_the_board(world, foe),
+             "removed from play, the reader says so -- through"
+             " `Rules.off_the_board`, not by naming the condition",
+             f"{off_the_board(world, foe)}")
+    out.that(not targetable(world, foe),
+             "it is not a target: a swallowed victim could be attacked"
+             " INSIDE the monster before this",
+             f"{targetable(world, foe)}")
+    out.that(world.grid.occupant(seat) is None
+             and not world.grid.squares_of(foe),
+             "and its square is free, which is what `p15831`'s printed"
+             " *'or the nearest unoccupied space'* needs to be reachable",
+             f"occupant {world.grid.occupant(seat)},"
+             f" squares_of {sorted(world.grid.squares_of(foe))}")
+    out.that(world.need(foe, Position).square == seat,
+             "while its `Position` still names the square it vacated --"
+             " the half-present state `c.reappear(at=)` reads back",
+             f"{world.need(foe, Position).square}")
+    out.that(foe in combatants(world),
+             "and it is STILL a combatant, deliberately: a swallowed"
+             " character has not left the fight and must not let the"
+             " encounter end",
+             f"{foe in combatants(world)}")
+
+    # ---- and it comes back ---------------------------------------------
+    world.effects.end(held, "driver")
+    out.that(not off_the_board(world, foe) and targetable(world, foe)
+             and world.grid.occupant(seat) == foe,
+             "the hold ending puts it back on the grid, aimable at again",
+             f"targetable {targetable(world, foe)},"
+             f" occupant {world.grid.occupant(seat)}")
+
+    # ---- the square can be taken while it is away ----------------------
+    world, me, _ = _board("m145a0", 1)
+    c = Cast(world=world, me=me, ref="drivers:removed")
+    foes = sorted(enemies(world, me))
+    away, other = foes[0], foes[1]
+    seat = world.need(away, Position).square
+    held = c.condition(Condition.REMOVED, on=away, until=When.SAVE_ENDS)
+    from combat_engine.engine.movement import place as _place
+
+    world.grid.lift(other)
+    _place(world, other, seat)
+    out.that(world.grid.occupant(seat) == other,
+             "somebody else walks into the vacated square, which nothing"
+             " could do before",
+             f"{world.grid.occupant(seat)}")
+    world.effects.end(held, "driver")
+    out.that(world.grid.occupant(seat) == other
+             and not world.grid.squares_of(away),
+             "and the returning creature does NOT overwrite them -- the"
+             " quiet restore declines an occupied square, and choosing"
+             " the nearest free one is `c.reappear`'s job",
+             f"occupant {world.grid.occupant(seat)},"
+             f" returner {sorted(world.grid.squares_of(away))}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -150507,6 +150621,11 @@ DRIVERS = {
         a_grab_ends_the_four_printed_ways,
         "a grab ends all four printed ways -- escape, a free action, a"
         " condition barring opportunity actions, and moving away (#1595)",
+    ),
+    "removed_from_play": (
+        removed_from_play_is_off_the_board,
+        "a creature removed from play is off the grid and out of the"
+        " target pool, and still a combatant (#1329)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

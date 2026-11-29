@@ -55,6 +55,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - What this creature's level is worth, under the current setting.
 - `query.living(world: 'World', eid: 'int') -> 'bool'`
   - Is this a living creature? Ten rows print the word as a restriction.
+- `query.off_the_board(world: 'World', eid: 'int') -> 'bool'`
+  - Is this creature removed from play? `#1329`.
 - `query.on_build(world: 'World', eid: 'int', choice: 'str') -> 'bool'`
   - Does this character stand on that leg of its class's fork?
 - `query.printed_kinds() -> 'frozenset[str]'`

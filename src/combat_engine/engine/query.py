@@ -637,8 +637,30 @@ def targetable(world: World, eid: int) -> bool:
     Medium or smaller object" is a printed target line -- and `alive` is
     false for it forever, so a row aimed at a crate was dropped between
     being chosen and being run without a word.
+
+    **And a creature removed from play is not a target**, which is
+    `#1329`: `REMOVED` meant `cannot_act` plus `cannot_move`, so a
+    swallowed victim could be attacked *inside* the monster. Asked
+    through `Rules.off_the_board` rather than by naming the condition,
+    so a second printed way of leaving the board needs no edit here.
     """
+    if off_the_board(world, eid):
+        return False
     return alive(world, eid) or world.get(eid, Scenery) is not None
+
+
+def off_the_board(world: World, eid: int) -> bool:
+    """Is this creature removed from play? `#1329`.
+
+    Any standing condition whose `Rules` say so, which today is
+    `REMOVED` alone. A reader rather than a condition test, because the
+    printed phrase is about the *state* and two cards could reach it by
+    different words.
+    """
+    from .conditions import rules_for as _rules_for
+
+    return any(_rules_for(world, eid, c).off_the_board
+               for c in active(world, eid))
 
 
 #: The label a `c.considered_bloodied` hold carries. One string, read in
