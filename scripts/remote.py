@@ -524,7 +524,15 @@ def launch(name: str, extra: list[str]) -> None:
             f"{', '.join(sorted(WORTH_IT))}.\n"
             "The others cost less than the round trip.")
     sha = sync()
-    argv = WORTH_IT[name] + ("" if not extra else " " + " ".join(extra))
+    # **A flag the canned command already carries is dropped**, so
+    # `remote.py sweep --all` does not run `check.py --all --all`. Since
+    # `#1629` made `rest` an `argparse.REMAINDER`, passing the flag is the
+    # natural spelling and `sweep` already means `--all` -- harmless to
+    # argparse, and a confusing line in `ps` on the far end, which is
+    # where somebody checks whether the run is the one they launched.
+    base = WORTH_IT[name]
+    rest = [a for a in extra if a not in base.split()]
+    argv = base + ("" if not rest else " " + " ".join(rest))
     # `nohup ... &` and not `setsid`: `setsid` is absent on macOS and this
     # script is read here, so keeping one spelling that works on both ends
     # avoids a launcher that fails silently and leaves the previous run
