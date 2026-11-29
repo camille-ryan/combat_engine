@@ -324,7 +324,7 @@ CATEGORIES: dict[str, dict] = {
                 "bind", "cannot_approach", "command", "condition", "control",
                 "dominate", "grab", "grab_attempt", "latch", "leash", "link",
                 "move_grabbed",
-                "mark", "unlatch", "worsen",
+                "mark", "unlatch", "unpin", "worsen",
                 # **Beside `grab`, which is the relation it is modelled
                 # on.** `swallow` records that one creature is inside
                 # another and imposes nothing itself -- the three printed

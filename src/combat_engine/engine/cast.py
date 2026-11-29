@@ -5454,6 +5454,49 @@ class Cast:
             return not worn
         return worn in WORN[prop]
 
+    def unpin(self, eff: Effect, what: str, *, label: str = "") -> bool:
+        """Take **this row's** modifier for `what` back off a standing hold.
+
+        The reverse of `c.bonus(onto=)` / `c.penalty(onto=)`, and the
+        printed shape is *"First Failed Saving Throw: the target is
+        blinded **instead of** taking the -2 penalty (save ends)"*.
+        `f1295b` is the row: one saving throw governs both halves of its
+        original sentence, and failing it drops one half and keeps the
+        other.
+
+        Without this the row's only option was `c.end_effect` plus a fresh
+        condition -- which on a hold carrying the burn as well stops the
+        burn too, strictly worse than the extra saving throw the row had.
+        So it was left as two holds and named in
+        `drivers.one_save_ends_both`'s waiver list. `#1312`, `#1648`.
+
+        **Selected by `what` and this row's label, not by a `Mod`
+        handle**, because a row cannot get one: `c.bonus(onto=)` returns
+        the *hold*, so the modifier it pinned is not a value the body
+        holds. Both halves of the selector are needed -- `what` because a
+        hold may carry several modifiers, and the label because it may
+        carry another row's, and taking that one off would be a row
+        reaching into somebody else's clause.
+
+        `label=` narrows further, to a modifier laid with
+        `c.bonus(label=)`, whose `Mod.label` is `"<ref>:<label>"`. Empty
+        means any of this row's.
+
+        Returns whether anything came off. False means the hold never
+        carried such a modifier of this row's -- which is the honest
+        answer and not an error, since the hold may have been superseded
+        or the clause may never have been laid.
+        """
+        want = f"{self.ref}:{label}" if label else self.ref
+        mine = [m for _, m in eff.mods
+                if m.what == what
+                and (m.label == want
+                     or (not label and m.label.startswith(f"{self.ref}:")))]
+        took = False
+        for mod in mine:
+            took = self.world.effects.unpin(eff, mod) or took
+        return took
+
     def through_implement(self, item: str = "", *, ref: str = "",
                           ev: object | None = None) -> bool:
         """Is this use going through that magic implement? `#1600`.
@@ -7529,6 +7572,7 @@ class Cast:
         dtypes: Sequence[DamageType] = (),
         on: int | None = None,
         until: When = When.SAVE_ENDS,
+        onto: Effect | None = None,
     ) -> Effect | None:
         """Ongoing damage. **Of one type, only the highest applies.**
 
@@ -7544,7 +7588,38 @@ class Cast:
 
         A weaker one is refused outright; a stronger one replaces what is
         there, so the save still comes.
+
+        **`onto=` puts the burn on a hold that is already standing**, the
+        same door `c.bonus(onto=)` is for a modifier and the half `pin`
+        did not have. `m195a1` is the row: *"the target gains vulnerable
+        10 fire, and any attack that deals fire damage to the target also
+        deals ongoing 5 fire damage (save ends both)"* -- the
+        vulnerability lands at once and the burn is laid **later**, by a
+        watcher, whenever fire next arrives. One saving throw should end
+        both, and without this the row laid a second save-ends effect and
+        the victim got two throws against one printed sentence. `#1648`.
+
+        `until` and `on` mean nothing with `onto=` -- the hold already has
+        a duration and an owner -- so passing either is refused rather
+        than ignored, which is this file's house rule for a parameter that
+        cannot mean anything: silently dropping `until` would read as a
+        duration the clause does not have.
+
+        It returns the hold either way, so a caller cannot tell "the burn
+        went on" from "it lost to a stronger one" off the return value.
+        That is deliberate and matches `c.ongoing`'s existing contract --
+        a weaker burn is refused and the row is not told -- and
+        `Effects.graft` is the door that answers it for anybody who needs
+        to know.
         """
+        if onto is not None:
+            if on is not None or until is not When.SAVE_ENDS:
+                raise ValueError(
+                    "ongoing(onto=) takes neither `on` nor `until`: the "
+                    "hold already has an owner and a duration")
+            self.world.effects.graft(
+                onto, amount, dtypes[0] if dtypes else dtype, tuple(dtypes))
+            return onto
         who = self._who(on)
         if who is None:
             return None

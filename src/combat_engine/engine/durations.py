@@ -610,68 +610,21 @@ class Effects:
         # condition on one saving throw, which is the commonest shape at
         # paragon. So the same blade swung twice laid two burns here while
         # `c.ongoing` correctly refused the second.
-        if ongoing is not None:
-            amount, dtype = ongoing
-            # **Same type** means the same *set* of types. A burn that is
-            # fire and radiant at once is not the fire burn already
-            # standing -- neither supersedes the other, and the printed
-            # rule only ever compares like with like.
-            mine = tuple(ongoing_types) or (dtype,)
-            standing = [
-                e for e in self.of(owner)
-                if e.ongoing is not None
-                and (tuple(e.ongoing_types) or (e.ongoing[1],)) == mine
-            ]
-            worst = max((e.ongoing[0] for e in standing), default=0)
-            if worst >= amount:
-                # Nothing to add. The caller still gets an effect back, so a
-                # row that applies a condition alongside its burn is not
-                # silently dropped -- only the burn is.
-                ongoing = None
-                ongoing_types = ()
-            else:
-                # **Only the burn is superseded, not the hold carrying it**,
-                # and this used to `end` the whole effect. Camille's rule on
-                # `#1326`, asked for directly:
-                #
-                #   "Must handle overlapping properly. For example, a
-                #    ongoing 10 fire + grants combat advantage and an
-                #    ongoing 5 fire with -2 to attacks should cause ongoing
-                #    10 damage, grants CA, and -2 to attacks while both
-                #    conditions are active."
-                #
-                # Ending the standing hold took its conditions, its mods and
-                # its relations with it -- and the saving throw that was
-                # supposed to end *those* had not been made. The branch
-                # above already gets this right in the other direction
-                # ("only the burn is" dropped), so the two orders disagreed
-                # about the same pair of effects:
-                #
-                #   the worse burn second   attack total -4   the -2 stands
-                #   the worse burn first    attack total -2   the -2 is gone
-                #
-                # So the burn is stripped and the hold is left standing with
-                # whatever else it carries. A hold with *nothing* else left
-                # is ended as before -- an empty save-ends effect would
-                # otherwise sit there asking for a saving throw against
-                # nothing.
-                #
-                # **The end comes BEFORE the strip, and only the survivors
-                # are stripped.** Clearing `ongoing` first and then ending
-                # left the event identical in every way but its display
-                # string -- `Effect.__str__` reads `ongoing`, so
-                # `EffectExpired.what` lost the burn it was naming and one
-                # `replay` fixture diverged on a label with no behaviour
-                # behind it. Ordering it this way keeps the burn-only case
-                # byte-identical to what it has always emitted, so the net
-                # owes no re-record for a change it cannot see.
-                for e in standing:
-                    if not (e.conditions or e.mods or e.relations
-                            or e.subs or e.on_end or e.escalate):
-                        self.end(e, "superseded by worse of the same type")
-                        continue
-                    e.ongoing = None
-                    e.ongoing_types = ()
+        #
+        # **The rule itself is `_burn_wins`**, which both answers this and
+        # strips what the new burn supersedes. It was inline here until
+        # `graft` needed the identical rule: a burn laid onto a standing
+        # hold *later* has to compare against the same board, and a second
+        # copy of the comparison would let the two orders disagree about
+        # one pair of effects -- which is the measured bug in that method's
+        # own note.
+        if ongoing is not None and not self._burn_wins(
+                owner, *ongoing, ongoing_types):
+            # Nothing to add. The caller still gets an effect back, so a
+            # row that applies a condition alongside its burn is not
+            # silently dropped -- only the burn is.
+            ongoing = None
+            ongoing_types = ()
 
         # "You cannot be slowed until the end of your next turn" is refused
         # here rather than by the callers, because every route to a
@@ -1127,6 +1080,168 @@ class Effects:
         if holder is None:
             holder = self.world.add(eid, Mods())
         holder.items.append(mod)
+        return True
+
+    def _burn_wins(self, owner: int, amount: int, dtype: DamageType,
+                   types: tuple[DamageType, ...] = ()) -> bool:
+        """Does a new burn of `amount` beat what is already standing?
+
+        **The printed no-stacking rule for ongoing damage, in one place.**
+        Ongoing damage of one type does not stack -- the highest applies --
+        and this both answers that and strips the burns it supersedes, so a
+        caller only has to decide whether to carry its own.
+
+        Lifted out of `apply` when `graft` needed the identical rule.
+        `pin`'s own argument is that a second **teardown** path is the
+        thing to fear here ("that symmetry is the whole correctness
+        argument"); a second copy of the *supersession* rule is the same
+        mistake pointed the other way, and the paragraph below is a
+        measured case of two orders disagreeing about one pair of effects.
+
+        True means "carry the burn, and the weaker ones are dealt with".
+        False means "do not carry it", and the caller keeps whatever else
+        it has -- which is why `apply` still returns an effect for a row
+        applying a condition alongside a superseded burn.
+
+        **Same type** means the same *set* of types. A burn that is fire
+        and radiant at once is not the fire burn already standing --
+        neither supersedes the other, and the printed rule only ever
+        compares like with like.
+
+        **Only the burn is superseded, not the hold carrying it**, and
+        this used to `end` the whole effect. Camille's rule on `#1326`,
+        asked for directly:
+
+          "Must handle overlapping properly. For example, a ongoing 10
+           fire + grants combat advantage and an ongoing 5 fire with -2 to
+           attacks should cause ongoing 10 damage, grants CA, and -2 to
+           attacks while both conditions are active."
+
+        Ending the standing hold took its conditions, its mods and its
+        relations with it -- and the saving throw that was supposed to end
+        *those* had not been made. The `return False` branch already got
+        this right in the other direction ("only the burn is" dropped), so
+        the two orders disagreed about the same pair of effects:
+
+          the worse burn second   attack total -4   the -2 stands
+          the worse burn first    attack total -2   the -2 is gone
+
+        So the burn is stripped and the hold is left standing with
+        whatever else it carries. A hold with *nothing* else left is ended
+        -- an empty save-ends effect would otherwise sit there asking for a
+        saving throw against nothing.
+
+        **The end comes BEFORE the strip, and only the survivors are
+        stripped.** Clearing `ongoing` first and then ending left the event
+        identical in every way but its display string -- `Effect.__str__`
+        reads `ongoing`, so `EffectExpired.what` lost the burn it was
+        naming and one `replay` fixture diverged on a label with no
+        behaviour behind it. Ordering it this way keeps the burn-only case
+        byte-identical to what it has always emitted, so the net owes no
+        re-record for a change it cannot see.
+        """
+        mine = tuple(types) or (dtype,)
+        standing = [
+            e for e in self.of(owner)
+            if e.ongoing is not None
+            and (tuple(e.ongoing_types) or (e.ongoing[1],)) == mine
+        ]
+        if max((e.ongoing[0] for e in standing), default=0) >= amount:
+            return False
+        for e in standing:
+            if not (e.conditions or e.mods or e.relations
+                    or e.subs or e.on_end or e.escalate):
+                self.end(e, "superseded by worse of the same type")
+                continue
+            e.ongoing = None
+            e.ongoing_types = ()
+        return True
+
+    def unpin(self, eff: Effect, mod: Mod) -> bool:
+        """Take one modifier back off a standing hold. The inverse of `pin`.
+
+        **"First Failed Saving Throw: the target is blinded INSTEAD of
+        taking the -2 penalty (save ends)"** is the printed shape, and
+        `f1295b` is the row. One saving throw governs both halves of the
+        original sentence, and failing it drops one half and keeps the
+        other -- so `pin` had a forward direction and no reverse, and the
+        row's only option was `c.end_effect` plus a fresh condition, which
+        on a merged hold stops the burn too. That is strictly worse than
+        the extra saving throw the row had, so the row was left as two
+        holds and named in `drivers.one_save_ends_both`'s waiver list.
+        `#1312`, `#1648`.
+
+        Teardown is the **same** removal `_lift` does, deliberately: it
+        drops the entry from `eff.mods` and the `Mod` from the holder's
+        `items`, which are the two places `pin` put it. `pin`'s own note
+        says a second teardown path is what to fear here, and this is why
+        the body is three lines -- there is no new path, only a narrower
+        reach into the one that exists.
+
+        **A suspended hold has already had its mods lifted**, so the entry
+        is dropped from `eff.mods` and nothing is removed from the holder.
+        Returning False there would be wrong in the way `pin`'s return
+        value is documented to avoid: the modifier really is gone from the
+        hold, and a `resume` will not bring it back.
+
+        Identity, not equality: `Mod` is a dataclass, so two `-2 to attack
+        rolls` penalties from different rows compare equal and `list.remove`
+        would take whichever came first. `f1295b`'s own hold carries one of
+        each, which is exactly the case that would go wrong.
+
+        Returns whether the modifier was found on this hold.
+        """
+        found = [(eid, m) for eid, m in eff.mods if m is mod]
+        if not found:
+            return False
+        eff.mods[:] = [(eid, m) for eid, m in eff.mods if m is not mod]
+        if eff.suspended:
+            return True
+        for eid, _ in found:
+            holder = self.world.get(eid, Mods)
+            if holder is None:
+                continue
+            holder.items[:] = [m for m in holder.items if m is not mod]
+        return True
+
+    def graft(self, eff: Effect, amount: int, dtype: DamageType,
+              types: tuple[DamageType, ...] = ()) -> bool:
+        """Put a burn onto a hold that has none. `pin` for ongoing damage.
+
+        **"The target gains vulnerable 10 fire, and any attack that deals
+        fire damage to the target also deals ongoing 5 fire damage (save
+        ends both)"** is the printed shape and `m195a1` is the row. The
+        vulnerability is laid at once; the burn is laid *later*, by a
+        `DamageApplied` watcher, whenever fire next lands. One saving throw
+        should end both -- and `pin` hangs a **modifier** on a hold, so
+        nothing attached ongoing damage to one. The row laid a second
+        save-ends effect and the victim got two saving throws against one
+        printed sentence. `#1648`.
+
+        **The no-stacking rule is asked HERE rather than at apply time**,
+        which is the half `#1648` said was worth designing rather than
+        guessing. It has to be: the burn's amount is known now and was not
+        known when the hold was laid, so asking earlier would compare
+        against nothing. `_burn_wins` is the one copy of that rule and it
+        strips what this supersedes, exactly as `apply` does.
+
+        Refuses a hold that already carries a burn rather than raising or
+        replacing. Two burns on one hold is not a thing `Effect` can hold
+        (`ongoing` is one tuple), and silently replacing would let a
+        *weaker* second burn overwrite a stronger first -- the direction
+        `_burn_wins` exists to prevent. A caller wanting to worsen an
+        existing burn wants `apply`, which already does it.
+
+        Returns whether the burn went on. False means the hold is dead, or
+        already burning, or the new burn loses to one standing elsewhere --
+        three different noes, and none of them is an error.
+        """
+        if eff.ended or eff.ongoing is not None:
+            return False
+        if not self._burn_wins(eff.owner, amount, dtype, types):
+            return False
+        eff.ongoing = (amount, dtype)
+        eff.ongoing_types = tuple(types)
         return True
 
     def suspend(self, eff: Effect, why: str = "suspended") -> bool:

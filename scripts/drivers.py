@@ -75103,22 +75103,16 @@ _TWO_SAVES_ON_PURPOSE = {
     # and the AC penalty the wielder may trade it for.
     "p7649": "two printed clauses, each with its own (save ends)",
     "burns": "p7649's inner helper, same card, same two clauses",
-    # **A real remaining gap, and it is not a content fault.** The card is
-    # *"the target gains vulnerable 10 fire, and any attack that deals fire
-    # damage to the target also deals ongoing 5 fire damage (save ends
-    # both)"* -- so the burn is laid LATER, by a watcher, and `onto=` hangs
-    # a *modifier* on a hold rather than a burn. Nothing attaches ongoing
-    # damage to a standing effect.
-    "m195a1": "the burn is laid later by a watcher; onto= takes a mod, "
-              "not a burn",
-    # **The other real gap, and the more interesting one.** *"First Failed
-    # Saving Throw: the target is blinded INSTEAD of taking the -2
-    # penalty"* -- so a failed save must drop one half of the hold and keep
-    # the other. The escalation calls `c.end_effect`, which on a merged
-    # hold would stop the burn too, and that is strictly worse than the
-    # extra saving throw. Wants a way to lift one mod off a hold.
-    "f1295b": "an aftereffect replaces ONE half of the hold; nothing "
-              "lifts a single mod off an effect",
+    # **`m195a1` and `f1295b` were here and are GONE**, which is the
+    # waiver list working rather than shrinking by convenience. Both were
+    # named as real gaps that were not content faults -- "the burn is laid
+    # later by a watcher; onto= takes a mod, not a burn" and "an
+    # aftereffect replaces ONE half of the hold; nothing lifts a single
+    # mod off an effect" -- and `#1648` built the two missing halves:
+    # `c.ongoing(onto=)` over `Effects.graft`, and `c.unpin`.
+    #
+    # Left as a comment because the next reader's question is whether the
+    # two entries were deleted or earned, and a removed line cannot say.
 }
 
 
@@ -78190,6 +78184,124 @@ def a_consequence_clause_is_narrowed_to_its_implement(out: Result) -> None:
              "i2921x1: a heal from a power not through the totem grants no "
              "speed")
     out.that(quickened(THROUGH), "and one through it grants +1")
+
+
+############################################################
+
+def a_compound_hold_is_edited_after_it_is_laid(out: Result) -> None:
+    """#1648. Two printed shapes couple something to a save-ends burn and
+    `onto=` could reach neither, so both rows laid **two** save-ends
+    effects and the victim rolled twice against one printed sentence.
+
+    ```
+    f1295b  "-2 to attack rolls and ongoing 10 poison (save ends both).
+             First Failed Saving Throw: blinded INSTEAD of the -2 (save
+             ends)."                                  -> take a mod OFF
+    m195a1  "vulnerable 10 fire, and any attack that deals fire damage
+             also deals ongoing 5 fire (save ends both)"
+                                                      -> put a burn ON
+    ```
+
+    Both were named in `one_save_ends_both`'s waiver list as real gaps
+    rather than content faults, and that rule is what keeps this honest
+    from the census side: it asserts no *other* row has the shape and that
+    every named waiver is still matched. This rule is the behaviour side --
+    that the two rows now do what their cards say.
+
+    **The hard half is `f1295b`'s "instead".** `c.end_effect` on a merged
+    hold would stop the burn too, which is strictly worse than the extra
+    saving throw the row was getting -- which is exactly why it was
+    waived rather than merged. So the aftereffect has to drop **one**
+    component and keep the rest, and the arms below assert all three
+    things separately: the penalty is gone, the burn is **still there**,
+    and it is still one hold.
+
+    **The victim is given 400 hit points first**, deliberately and not as
+    a convenience: on `f1295b`'s own board the borrowed at-will kills the
+    target, every hold on it is cleared, and the rule would measure an
+    empty effect list and pass. Found by the first draft doing that.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Condition, DamageType
+
+    def staged(ref: str) -> tuple:
+        world, me, _ = _board(ref, 1)
+        foe = sorted(enemies(world, me))[0]
+        hp = must(world.get(foe, Health), f"{ref}'s victim has hit points")
+        hp.max_hp = hp.hp = 400
+        c = Cast(world=world, me=me, ref=ref, target=foe, targets=[foe])
+        must(REGISTRY.get(ref), f"{ref} is declared").body(c)
+        return world, me, c, foe
+
+    def saves(world, foe: int) -> list:  # noqa: ANN001
+        return [e for e in world.effects.of(foe)
+                if not e.ended and e.when is When.SAVE_ENDS]
+
+    # --- f1295b: one hold, and the aftereffect takes one component off --
+    world, me, c, foe = staged("f1295b")
+    held = saves(world, foe)
+    out.that(len(held) == 1,
+             "f1295b lays ONE save-ends hold, where it laid two -- a "
+             "printed '(save ends both)' is one saving throw",
+             f"{[(e.label, e.ongoing) for e in held]}")
+    hold = held[0] if held else None
+    out.that(hold is not None and hold.ongoing is not None
+             and hold.ongoing[1] is DamageType.POISON,
+             "and that hold carries the burn",
+             f"{hold.ongoing if hold else None}")
+    out.that(hold is not None
+             and any(m.what == "attack" and m.value < 0 for _, m in hold.mods),
+             "and the -2 penalty, pinned onto the same hold",
+             f"{[(m.what, m.value) for _, m in hold.mods] if hold else None}")
+    out.that(hold is not None and hold.escalate is not None,
+             "and it carries the printed aftereffect")
+
+    if hold is not None:
+        hold.escalate(hold)
+        out.that(not any(m.what == "attack" and m.value < 0
+                         for _, m in hold.mods),
+                 "first failed save: the -2 penalty is OFF -- 'blinded "
+                 "instead of taking the -2 penalty'",
+                 f"{[(m.what, m.value) for _, m in hold.mods]}")
+        out.that(hold.ongoing is not None,
+                 "and the BURN is still standing, which is the assertion "
+                 "the whole facility exists for -- `c.end_effect` here "
+                 "would have taken it too",
+                 f"{hold.ongoing}")
+        out.that(c.is_(Condition.BLINDED, on=foe),
+                 "the blindness is on")
+        out.that(not hold.ended and len(saves(world, foe)) == 1,
+                 "and it is STILL one hold, so one saving throw governs "
+                 "all of it",
+                 f"{len(saves(world, foe))}")
+        out.that(hold.escalate is not None,
+                 "with the second aftereffect armed on the same hold")
+
+    # --- m195a1: the burn is grafted on when fire lands ------------------
+    world, me, c, foe = staged("m195a1")
+    held = saves(world, foe)
+    out.that(len(held) == 1 and held[0].ongoing is None,
+             "m195a1 lays the vulnerability and no burn yet -- the card "
+             "says the burn arrives when fire next lands",
+             f"{[(e.label, e.ongoing) for e in held]}")
+    hp = must(world.get(foe, Health), "the victim has hit points")
+    world.bus.emit(DamageApplied(source=me, target=foe, amount=5,
+                                 dtype=DamageType.FIRE, absorbed=0, hp=hp.hp))
+    after = saves(world, foe)
+    out.that(len(after) == 1,
+             "fire lands and there is STILL one save-ends hold, where the "
+             "row used to lay a second one",
+             f"{[(e.label, e.ongoing) for e in after]}")
+    out.that(after and after[0].ongoing is not None
+             and after[0].ongoing[1] is DamageType.FIRE,
+             "and the burn is on that hold -- grafted, not applied beside "
+             "it",
+             f"{after[0].ongoing if after else None}")
 
 
 def through_this_implement_is_narrowed(out: Result) -> None:
@@ -153140,6 +153252,12 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "compound_hold_edited": (
+        a_compound_hold_is_edited_after_it_is_laid,
+        "a save-ends hold can have a modifier taken off and a burn put"
+        " on after it is laid, so two rows stop giving two saving throws"
+        " against one printed sentence (#1648)",
     ),
     "implement_consequence_rows": (
         a_consequence_clause_is_narrowed_to_its_implement,

@@ -74,6 +74,8 @@ The 24 `Condition` members and the states next to them. Every writer takes a dur
   - Record that one creature is **inside** another.
 - `c.unlatch(self, label: 'str', *, on: 'int | None' = None) -> 'bool'`
   - Hand the payout back, so it may be spent again this window.
+- `c.unpin(self, eff: 'Effect', what: 'str', *, label: 'str' = '') -> 'bool'`
+  - Take **this row's** modifier for `what` back off a standing hold.
 - `c.worsen(self, eff: 'Effect', cond: 'Condition') -> 'bool'`
   - "First Failed Saving Throw: the target is **also** dazed (save ends
 

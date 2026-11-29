@@ -358,6 +358,19 @@ def m195a1(c: Cast) -> None:
     "Save ends both" is one saving throw, so the watch is hung on the
     vulnerability's own hold rather than given a clock of its own -- the
     victim rolls once and both halves go together.
+
+    **And the burn goes on that same hold, which it could not until
+    `#1648`.** The watch was always hung correctly and the burn it laid
+    was not: `c.ongoing` applied a **second** save-ends effect, so the
+    victim rolled once against the vulnerability and again against the
+    fire. Two saving throws against one printed sentence, which is the
+    thing `Effects.pin` exists to prevent for a modifier and had no
+    equivalent for ongoing damage.
+
+    `c.ongoing(onto=weakness)` is that equivalent. The no-stacking rule
+    is asked at the moment the burn is grafted rather than when the hold
+    was laid, which it has to be -- the amount is known now and was not
+    known then.
     """
     me, ref, victim = c.me, c.ref, c.target
     if victim is None:
@@ -368,7 +381,7 @@ def m195a1(c: Cast) -> None:
 
     def sticks(ev: DamageApplied) -> None:
         if ev.target == victim and ev.amount > 0 and ev.dtype is DamageType.FIRE:
-            c.ongoing(5, DamageType.FIRE, on=victim)
+            c.ongoing(5, DamageType.FIRE, onto=weakness)
 
     rider = c.watch(
         DamageApplied, sticks, until=When.ENCOUNTER, on=me, label=f"{ref} clinging"

@@ -37,7 +37,7 @@ Points off and points back on, and the dice behind them.
   - The next damage this creature rolls comes out maximum.
 - `c.no_miss_damage(self, *, half: 'bool' = False, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`
   - "The creature takes no damage from an attack that misses."
-- `c.ongoing(self, amount: 'int', dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, *, dtypes: 'Sequence[DamageType]' = (), on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>) -> 'Effect | None'`
+- `c.ongoing(self, amount: 'int', dtype: 'DamageType' = <DamageType.UNTYPED: 'untyped'>, *, dtypes: 'Sequence[DamageType]' = (), on: 'int | None' = None, until: 'When' = <When.SAVE_ENDS: 'save ends'>, onto: 'Effect | None' = None) -> 'Effect | None'`
   - Ongoing damage. **Of one type, only the highest applies.**
 - `c.quarry_damage(self) -> 'str'`
   - The dice the ranger's quarry rider pays out, as an expression.

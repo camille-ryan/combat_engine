@@ -1562,10 +1562,24 @@ def f1295b(c: Cast) -> None:
     set on the hold that comes back, which is how f1279b reaches
     `on_end` two rows up.
 
-    "Blinded **instead of** taking the penalty" is the end of the old
-    effect and the start of the new one in the same breath -- unlike
-    f1291b's daze-into-stun, where the card prints "instead" and the
-    heavier condition swallows the lighter one anyway.
+    **"Save ends both" is one hold now, and it was two.** The penalty and
+    the burn were laid as separate save-ends effects, so the victim rolled
+    twice against one printed sentence -- the thing `Effects.pin` exists
+    to prevent and the reason this row sat in
+    `drivers.one_save_ends_both`'s waiver list. The burn is laid first and
+    the penalty is pinned onto it with `c.penalty(onto=)`.
+
+    **"Blinded *instead of* taking the penalty" is why the waiver was
+    there**, and it is what `#1648` built. On a merged hold the row's old
+    `c.end_effect(eff)` would have stopped the **burn** too, which is
+    strictly worse than the second saving throw it was getting -- so the
+    row was deliberately left as two holds until there was a way to take
+    one modifier off a hold without ending it. `c.unpin(eff, "attack")`
+    is that way, and `c.worsen` adds the blindness to the same hold, so
+    one saving throw governs all of it exactly as printed.
+
+    Unlike f1291b's daze-into-stun, where the card prints "instead" and
+    the heavier condition swallows the lighter one anyway.
 
     The printed "Miss: half damage" belongs to the borrowed row's own
     damage roll and is not this row's to halve."""
@@ -1577,19 +1591,21 @@ def f1295b(c: Cast) -> None:
     c.use_power(chosen, on=c.target)
 
     def twice_over(eff: Effect) -> None:
-        c.end_effect(eff)
-        c.condition(Condition.BLINDED, Condition.WEAKENED,
-                    until=When.SAVE_ENDS, on=eff.owner)
+        c.worsen(eff, Condition.WEAKENED)
 
     def blinded_instead(eff: Effect) -> None:
-        c.end_effect(eff)
-        c.condition(Condition.BLINDED, until=When.SAVE_ENDS, on=eff.owner,
-                    escalate=twice_over)
+        # The penalty comes off and the blindness goes on, both on the
+        # SAME hold -- so the burn it also carries is untouched and one
+        # saving throw still governs everything. `c.end_effect` here would
+        # have taken the burn with it.
+        c.unpin(eff, "attack")
+        c.worsen(eff, Condition.BLINDED)
+        eff.escalate = twice_over
 
-    hold = c.penalty("attack", 2, until=When.SAVE_ENDS)
+    hold = c.ongoing(10 if c.landed else 5, DamageType.POISON)
     if hold is not None:
+        c.penalty("attack", 2, onto=hold)
         hold.escalate = blinded_instead
-    c.ongoing(10 if c.landed else 5, DamageType.POISON)
 
 
 # -- the Associated Powers family -------------------------------------------
