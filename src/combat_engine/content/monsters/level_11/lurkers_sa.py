@@ -47,12 +47,17 @@ unreachable, because `actions.legal` offers a creature that cannot act nothing
 but the end of its turn. So the attacks are taken away instead and handed back
 when the form ends.
 
-**m5333a0's fruit are handed out as they come within reach.** `c.give` is the
+**m5333a0's fruit stand on the board for anybody to take.** `c.give` is the
 one-shot a creature spends on its own clock, which is exactly what a creature
-drinking something that dominates it is; the pool is rolled once and counted
-down, and `AdjacencyGained` is the moment somebody could pick one. What is
-missing is the fruit as objects standing on the board for anybody to take,
-which is `c.place_scenery()`, the symbol m4620a2 carries for the same absence.
+drinking something that dominates it is -- and `c.give(onto=)` hangs one on a
+`Scenery(takeable=True)` unowned, so the taking is an offered action to any
+creature within reach rather than a hand-out to whoever came close.
+
+This paragraph said the missing piece was `c.place_scenery()`, "the symbol
+m4620a2 carries for the same absence". Both halves were wrong: `#1594`
+measured that symbol away -- a content row stands an object up through
+`content.terrain.put`, which `m4620a2` itself does -- and the gap was
+`Scenery.takeable`, which is `#1642` and has landed.
 
 **"+4 power bonus against ranged and area attacks"** is a gate on the range
 kind of the row that swung, which the attack context does not carry as a word
@@ -110,7 +115,6 @@ from combat_engine.engine import (
     STANDARD,
     WILL,
     ActionType,
-    AdjacencyGained,
     Attack,
     AttackDeclared,
     AttackRolled,
@@ -1314,7 +1318,6 @@ def m4770a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.CHARM],
-    dropped=("Scenery.takeable",),
 )
 def m5333a0(c: Cast) -> None:
     """A thing an enemy may choose to do to itself, which is what `c.give` is:
@@ -1323,12 +1326,19 @@ def m5333a0(c: Cast) -> None:
     creature.
 
     The pool is rolled once -- four to eight -- and counted down, and
-    `AdjacencyGained` is the moment a creature could reach one. Picking and
-    drinking are two minor actions on the card and one spend here, because an
-    `Item` carries a single cost.
+    The pool is rolled once and each fruit is stood up as its own object,
+    so "anybody at all" is the board rather than a watch on who comes
+    close.
 
-    What is missing is the fruit as objects **anybody at all** can take,
-    rather than handed to whoever comes within reach.
+    **And the fruit are objects anybody at all can take now**, which is
+    what this note said was missing and is the printed sentence rather
+    than the narrower one. `Scenery.takeable` is the flag,
+    `actions._commands` offers the taking to **any** creature within
+    reach -- a second walk beside `#1641`'s, which asks who *placed* the
+    thing and whether its power is spent, neither of which this card is
+    about -- and `c.give(onto=)` hangs the one-shot on the object
+    unowned. Taking it moves the `Item`, so the drinking half is the
+    machinery that already worked. `#1642`.
 
     **Not `c.place_scenery()`, which this used to name.** `#1594`
     measured that symbol away twice over: a content row can already
@@ -1338,32 +1348,33 @@ def m5333a0(c: Cast) -> None:
     this row's gap either way: the fruit hang **on** the creature, which
     is where the card puts them.
 
-    `Scenery.takeable` is the narrower thing: an object a creature can
-    spend an action to take and then use, where `Scenery` today is
-    something standing in a room. `c.give` already does the *using* half,
-    which is why this row plays.
+    **Picking and drinking are two minors on the card and two here**, which
+    they were not before: the taking is its own action now and the `Item`
+    carries the cost of the drinking.
+
+    **`solid=False`, and the fruit hang where the creature stood.** The
+    card hangs them *on* the creature, so a thing it carries about -- and
+    scenery does not move with anybody. Several in one square is what
+    `solid=False` is for, and the honest reading of a stationary plant is
+    that the fruit are where it is. A fruit that followed a walking
+    creature would need the objects parented to it, which no printed
+    clause here asks for.
     """
+    from combat_engine.content.terrain import put
+
     me, ref = c.me, c.ref
     left = 3 + c.roll("1d5")
+    here = c.world.get(me, Position)
+    if here is None:
+        return
 
     def drink(spender: int) -> None:
         c.condition(Condition.DOMINATED, until=When.SAVE_ENDS, on=spender)
 
-    def offer(taker: int) -> None:
-        nonlocal left
-        if left <= 0 or c.carrying(ref, on=taker):
-            return
-        left -= 1
-        c.give(ref, drink, on=taker, cost=MINOR)
-
-    def arrived(ev: AdjacencyGained) -> None:
-        if ev.actor == me and ev.other in c.enemies():
-            offer(ev.other)
-
-    c.watch(AdjacencyGained, arrived, until=When.ENCOUNTER, on=me, label=ref)
-    for foe in sorted(c.enemies()):
-        if c.adjacent(foe):
-            offer(foe)
+    for _ in range(left):
+        hung = put(c.world, here.square, kind="object", solid=False,
+                   takeable=True, by=me, from_power=ref)
+        c.give(ref, drink, onto=hung, cost=MINOR)
 
 
 @power(

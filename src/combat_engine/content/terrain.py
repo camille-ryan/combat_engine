@@ -444,7 +444,7 @@ def put(world: World, square: Square, *, kind: str = "object",
         solid: bool = True, by: int = 0, ref: str = "",
         weight: int = 0, category: str = "", material: str = "",
         from_power: str = "", take_cost: str = "minor",
-        item_ref: str = "") -> int:
+        item_ref: str = "", takeable: bool = False) -> int:
     """Stand something in the room that no power put there. #988.
 
     A crate, a statue, a barricade. `Scenery` has been declared and
@@ -496,7 +496,7 @@ def put(world: World, square: Square, *, kind: str = "object",
         Scenery(kind=kind, fastened=fastened, by=by, weight=weight,
                 category=category, material=material,
                 from_power=from_power, take_cost=take_cost,
-                item_ref=item_ref),
+                item_ref=item_ref, takeable=takeable),
         # **The printed defences, so the thing can be attacked at
         # all.** Five rows carried `Scenery.defences` and each said
         # the same: aiming at an object was written and there was

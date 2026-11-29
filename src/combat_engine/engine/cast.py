@@ -30306,6 +30306,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         on: int | None = None,
         uses: int = 1,
         cost: ActionType = ActionType.MINOR,
+        onto: int | None = None,
     ) -> int:
         """Put a one-shot in somebody's hands for them to spend later.
 
@@ -30315,9 +30316,49 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         -- it needs a row that already exists and it has no charges -- so
         `fn` is the payout, handed whoever spent it, and it closes over this
         caster. `actions.legal` offers spending it to whoever is carrying it.
+
+        **`onto=` hangs it on a thing instead of a creature**, unowned, so
+        the first creature to spend an action taking that thing ends up
+        holding it. `m5333a0` is the card: *"fruit anybody at all can
+        take"*, where this verb's ordinary form hands one to whoever comes
+        within reach -- a narrower sentence than the printed one, and the
+        reason that row carried `dropped=("Scenery.takeable",)`.
+
+        The thing has to be `Scenery(takeable=True)` for the taking to be
+        offered; this verb does not stand one up, because `terrain.put` is
+        the writer and lives in `content/` -- a `Cast` door to it would be
+        a fifth `engine -> content` import the seam forbids, which is what
+        `#1594` measured away. So a row stands the object and then hangs
+        the one-shot on it. `#1642`.
+
+        `on` and `onto` together is an error rather than a precedence
+        rule: a one-shot is either in somebody's hands or on a thing.
         """
         from .components import Item
 
+        if onto is not None:
+            if on is not None:
+                raise ValueError(
+                    "give takes `on` or `onto`, not both: a one-shot is "
+                    "either in somebody's hands or on a thing")
+            label = ref or self.ref
+            if fn is None and ref:
+                def fn(spender: int, _ref: str = ref) -> None:
+                    from .dsl import use
+
+                    use(self.world, spender, _ref, targets=[spender],
+                        spend=False)
+            self.world.add(onto, Item(
+                ref=label, owner=0, by=self.me, uses=uses, spend=fn,
+                cost=cost.value,
+            ))
+            from .events import OneShotGiven
+
+            self.world.bus.emit(Note(
+                text=f"{label} hangs on {onto} ({uses} left)"))
+            self.world.bus.emit(
+                OneShotGiven(who=0, label=label, uses=uses, by=self.ref))
+            return onto
         who = self._who(on)
         if who is None:
             return 0

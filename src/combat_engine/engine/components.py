@@ -1135,6 +1135,22 @@ class Scenery:
     #: menu is built from the board and the row that knew the cost ran
     #: turns ago. #1641.
     take_cost: str = "minor"
+    #: **Anybody within reach may take this, not only whoever placed it.**
+    #:
+    #: `actions._manoeuvres` has offered `take_object` since `#1641`, and
+    #: only to the placer and only to recharge the power that placed it:
+    #: `prop.by != actor or prop.from_power not in spent` is the gate.
+    #: `m5333a0` wants the other case -- fruit hanging on a creature that
+    #: *anybody at all* may pick and drink -- and carried
+    #: `dropped=("Scenery.takeable",)` for exactly that difference.
+    #:
+    #: **Taking it moves an `Item`, which is what makes this small.** A
+    #: takeable thing carries an unowned `Item` on the same entity, so
+    #: `perform` sets `item.owner` and everything downstream is already
+    #: written: `actions.legal` offers spending it to whoever holds it and
+    #: `Item.spend` is the payout `c.give` has always built. Nothing about
+    #: one-shots is duplicated for the floor. `#1642`.
+    takeable: bool = False
 
 
 @dataclass

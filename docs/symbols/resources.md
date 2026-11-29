@@ -133,7 +133,7 @@ Things a creature spends, and the budget it spends them from.
   - Take a stowed weapon up, paying nothing for it.
 - `c.draws_free(self, *, cost: 'ActionType' = <ActionType.FREE: 'free'>, per_turn: 'int' = -1, only: 'str' = '', on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
   - Make taking a weapon up cost less than the printed minor action.
-- `c.give(self, ref: 'str' = '', fn: 'Callable[[int], None] | None' = None, *, on: 'int | None' = None, uses: 'int' = 1, cost: 'ActionType' = <ActionType.MINOR: 'minor'>) -> 'int'`
+- `c.give(self, ref: 'str' = '', fn: 'Callable[[int], None] | None' = None, *, on: 'int | None' = None, uses: 'int' = 1, cost: 'ActionType' = <ActionType.MINOR: 'minor'>, onto: 'int | None' = None) -> 'int'`
   - Put a one-shot in somebody's hands for them to spend later.
 - `c.item_set(self, *, on: 'int', carried: 'bool' = False) -> 'int'`
   - How many items of **this row's own set** that creature has.

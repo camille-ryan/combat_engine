@@ -1083,7 +1083,16 @@ def _subjectless_calls() -> list[tuple[str, str, str]]:
                     continue
                 # `on=` is the author saying who, which is all this check
                 # wants.
-                if any(k.arg == "on" for k in node.keywords):
+                #
+                # **And `onto=` says it too**, which this missed. Three
+                # verbs take one: `c.bonus`/`c.penalty` hang a modifier on
+                # a standing hold, `c.ongoing` hangs a burn on one, and
+                # `c.give(onto=)` hangs a one-shot on a **thing** -- and
+                # none of the three goes through `Cast._who` at all, so
+                # `self.target` being empty cannot reach them. Reported
+                # `m5333a0` for a `c.give(onto=hung)` that names its
+                # subject more precisely than `on=` could. `#1642`.
+                if any(k.arg in ("on", "onto") for k in node.keywords):
                     continue
                 # **A positional argument is only a subject where `on` can
                 # actually be passed as one, and for 107 of these 122 verbs

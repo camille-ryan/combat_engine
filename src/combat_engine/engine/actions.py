@@ -1554,6 +1554,7 @@ def _commands(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # Offered only while the row is actually **spent**, because a
     # recharge of a row that is not expended is not a move anybody would
     # make and a menu entry for it is noise.
+    from .components import Item as _Item
     from .components import Position as _Pos
     from .components import Scenery as _Scenery
 
@@ -1594,6 +1595,34 @@ def _commands(world: World, encounter: Encounter, actor: int) -> list[Action]:
                 continue
             out.append(Action(kind="take_object", cost=cost,
                               targets=(thing,), ref=prop.from_power))
+
+    # **And the other kind of taking, which is anybody's.** The pass above
+    # is `#1641`'s: the creature that *placed* a thing retrieving it to
+    # recharge the power. `Scenery.takeable` is `#1642`'s and asks neither
+    # question -- *"fruit anybody at all can take"* -- so it is a second
+    # walk rather than a widening of the first, which would have had to
+    # drop both of that one's gates and with them its printed condition.
+    here = world.get(actor, _Pos)
+    for thing, prop in sorted(world.each(_Scenery), key=lambda p: p[0]):
+        if not prop.takeable or prop.fastened:
+            continue
+        loose = world.get(thing, _Item)
+        # Already in somebody's hands, or not a thing with a one-shot in
+        # it. An unowned `Item` is what taking moves; without one there is
+        # nothing for the taker to end up holding.
+        if loose is None or loose.owner or loose.uses <= 0:
+            continue
+        where = world.get(thing, _Pos)
+        if here is None or where is None:
+            continue
+        if distance_between(world, actor, thing) > 1:
+            continue
+        cost = (ActionType.STANDARD if prop.take_cost == "standard"
+                else ActionType.MINOR)
+        if not encounter.can_spend(actor, cost):
+            continue
+        out.append(Action(kind="take_object", cost=cost, targets=(thing,),
+                          ref=loose.ref))
 
     return out
 
@@ -4798,9 +4827,50 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
         thing = action.targets[0] if action.targets else None
         prop = world.get(thing, _Scenery) if thing is not None else None
-        if thing is None or prop is None or prop.by != actor:
+        if thing is None or prop is None:
             return False
         if prop.fastened or distance_between(world, actor, thing) > 1:
+            return False
+        # **`Scenery.takeable` is the other kind of taking and it comes
+        # first**, because it asks neither of the two questions below:
+        # *"fruit anybody at all can take"* is not about who placed the
+        # thing and not about recharging the power that did. `#1642`.
+        #
+        # What moves is the `Item` the thing carries -- its owner becomes
+        # the taker -- and everything downstream is already written:
+        # `actions.legal` offers spending it to whoever holds it, and
+        # `Item.spend` is the payout `c.give` has always built. The object
+        # itself is despawned the same way, through the same event, so a
+        # listener sees one shape of taking rather than two.
+        if prop.takeable:
+            from .components import Item as _Item
+
+            loose = world.get(thing, _Item)
+            if loose is None or loose.owner or loose.uses <= 0:
+                return False
+            loose.owner = actor
+            where = world.get(thing, _Pos)
+            square = where.square if where is not None else None
+            named = world.get(thing, _Ident)
+            world.grid.lift(thing)
+            # **The `Item` is re-spawned on its own entity, because the
+            # one it rode on is about to go.** `despawn` takes every
+            # component with it, so moving the owner on a component of a
+            # dying entity would hand the taker nothing -- found by the
+            # thing vanishing out of `c.carrying` the moment it was taken.
+            world.spawn(_Item(
+                ref=loose.ref, owner=actor, by=loose.by, uses=loose.uses,
+                spend=loose.spend, cost=loose.cost,
+            ))
+            world.despawn(thing)
+            world.bus.emit(_Taken(
+                actor=actor, thing=thing, square=square,
+                thing_kind=prop.kind,
+                ref=getattr(named, "ref", "") or "",
+                from_power=prop.from_power,
+            ))
+            return True
+        if prop.by != actor:
             return False
         from .query import lingers as _lingers
 

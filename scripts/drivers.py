@@ -78667,6 +78667,110 @@ def a_credit_block_reaches_forced_movement(out: Result) -> None:
                  f"ordinary shove in the game", f"{bare}")
 
 
+############################################################
+
+def anybody_may_take_a_takeable_object(out: Result) -> None:
+    """#1642. `m5333a0` hangs fruit and *"an adjacent enemy can take and
+    drink one"* -- which the row played as `c.give`, a one-shot handed to
+    whoever came within reach. The card is wider: the fruit are objects
+    **anybody at all** can take, and the row carried
+    `dropped=("Scenery.takeable",)` for that difference.
+
+    Three pieces, and the smallness is the design: `Scenery.takeable`,
+    a second walk in `actions._commands` that asks neither of `#1641`'s
+    two questions, and `c.give(onto=)` hanging the one-shot on the object
+    **unowned**. Taking it moves the `Item` -- so `actions.legal` offering
+    it to whoever holds it, and `Item.spend` paying out, are the machinery
+    that already worked.
+
+    The whole chain is driven, because the value of it is that the chain
+    closes: hung, offered, taken, held, offered again, spent, and the
+    payout reaching the **taker** rather than the maker.
+
+    **Two controls.** An object with no `takeable` must not be offered --
+    otherwise this is "every crate on the board is a free action" -- and
+    `#1641`'s taking, which is gated on who placed the thing and on its
+    power being spent, must still answer its own question.
+    """
+    from combat_engine.content.terrain import put
+    from combat_engine.engine import actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Item, Position, Scenery
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import ActionType, Size
+
+    REF = "drivers:fruit"
+
+    world, me, _ = _board("m145a0", 1)
+    c = Cast(world=world, me=me, ref=REF)
+    foe = sorted(enemies(world, me))[0]
+    where = must(world.get(foe, Position), "the foe stands somewhere").square
+
+    hung = put(world, where, kind="object", size=Size.MEDIUM, solid=False,
+               takeable=True, by=me, from_power=REF)
+    crate = put(world, where, kind="object", size=Size.MEDIUM, solid=False)
+    # **The control that matters, and the first draft did not have it.**
+    # A bare crate is filtered by having no `Item` at all, so removing the
+    # `takeable` test left the rule green -- a plant that passed, which is
+    # a finding either way. This object carries an unowned one-shot and is
+    # NOT takeable, so it isolates the flag: it is the only thing standing
+    # between "anybody may take this" and "an object with a one-shot on
+    # it", which are different sentences.
+    sealed = put(world, where, kind="object", size=Size.MEDIUM, solid=False)
+    Cast(world=world, me=me, ref="drivers:sealed").give(
+        "drivers:sealed", lambda who: None, onto=sealed,
+        cost=ActionType.MINOR)
+    spent: list[int] = []
+    c.give(REF, lambda who: spent.append(who), onto=hung,
+           cost=ActionType.MINOR)
+
+    thing = must(world.get(hung, Item), "the one-shot hangs on the object")
+    out.that(thing.owner == 0,
+             "the one-shot hangs on the thing unowned, which is what makes "
+             "it anybody's", f"owner={thing.owner}")
+    out.that(must(world.get(hung, Scenery), "it is scenery").takeable,
+             "and the object says it may be taken")
+
+    # The board's turn is the caster's, so the foe has spent nothing yet.
+    world.turn = foe
+    offers = actions.legal(world, world.encounter, foe)
+    takes = [a for a in offers if a.kind == "take_object"]
+    out.that(len(takes) == 1 and takes[0].ref == REF,
+             "an adjacent creature that placed nothing is offered the "
+             "taking -- which is the printed sentence and the thing "
+             "`#1641`'s pass could not say",
+             f"{[(a.kind, a.ref) for a in takes]}")
+    out.that(all(a.targets != (crate,) for a in takes),
+             "and the crate beside it is NOT offered -- otherwise every "
+             "object on the board is a free action")
+    out.that(all(a.targets != (sealed,) for a in takes),
+             "nor is an object carrying an unowned one-shot that is not "
+             "marked takeable -- which is the assertion that isolates the "
+             "flag, since a bare crate is excluded by having no `Item`",
+             f"{[a.targets for a in takes]}")
+
+    out.that(actions.perform(world, world.encounter, foe, takes[0]),
+             "the taking succeeds")
+    held = [i for _, i in world.each(Item) if i.owner == foe and i.ref == REF]
+    out.that(len(held) == 1 and held[0].uses == 1,
+             "and the taker is holding it, with its uses intact -- the "
+             "`Item` is re-spawned on its own entity, because `despawn` "
+             "takes every component of the thing it rode on",
+             f"{[(i.ref, i.uses) for i in held]}")
+
+    later = actions.legal(world, world.encounter, foe)
+    spends = [a for a in later if a.kind == "item" and a.ref == REF]
+    out.that(len(spends) == 1,
+             "it is offered for spending to whoever holds it, which is "
+             "machinery `c.give` already had",
+             f"{[(a.kind, a.ref) for a in later if a.kind == 'item']}")
+    out.that(actions.perform(world, world.encounter, foe, spends[0]),
+             "the spending succeeds")
+    out.that(spent == [foe],
+             "and the payout is handed the TAKER, not the creature that "
+             "hung the fruit", f"{spent}")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153615,6 +153719,11 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "take_a_takeable_object": (
+        anybody_may_take_a_takeable_object,
+        "any creature within reach may spend an action to take a"
+        " takeable object and then spend the one-shot on it (#1642)",
     ),
     "credit_reaches_movement": (
         a_credit_block_reaches_forced_movement,
