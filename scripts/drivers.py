@@ -102100,6 +102100,94 @@ def mark_knows_its_row(out: Result) -> None:
              f"{bare.marked(on=foe, via='p3323')}")
 
 
+def an_arcane_daily_can_be_rerolled_at_the_allies_expense(
+        out: Result) -> None:
+    """The arcane feature written from a page the compendium does not have.
+
+    `p16699` is the only row in this tree written from a card that is in
+    **no** table of the import: `#1618` measured 0 `Power` rows naming the
+    mechanic and 29 citations of it, every one a prerequisite or a rider.
+    Camille supplied the page -- *"I just dropped p16699 in the resources
+    folder as a .txt"* -- so the row exists, and its ref is minted one past
+    the compendium's highest `Power` id (16698).
+
+    **Which is why it needs this rule rather than an audit verdict.**
+    Nothing in the heroic band grants it: the feat that does (`f3262`) is
+    paragon, and the three heroic feats that mention it take it as a
+    *prerequisite*. So `audit.py` reports it NEVER -- correctly, the board
+    cannot pose it -- and the only way to show the row works is to grant it
+    and play it, which is what this does.
+
+    Four printed sentences, each its own arm:
+
+    * *"You can reroll the triggering roll but must use the second
+      result"* -- `keep="new"`, which is that sentence and not "the
+      better of two";
+    * *"each ally ... within 20 squares takes necrotic damage equal to
+      half his or her healing surge value"*;
+    * the Special, *"once for any arcane daily attack power you use"* --
+      per power, not per board;
+    * `i694x1`'s *"+2 item bonus to the rerolled attack roll"*, which is
+      why `#1618` was filed at all.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.types import Keyword, Usage
+
+    daily = sorted(
+        r for r, p in REGISTRY.items()
+        if p.usage is Usage.DAILY and p.attack is not None
+        and Keyword.ARCANE in (p.keywords or ())
+    )
+    out.that(len(daily) > 1,
+             "the tree declares more than one arcane daily attack power,"
+             " which the Special arm below needs two of",
+             f"{len(daily)} declared")
+    if len(daily) < 2:
+        return
+    ref = daily[0]
+
+    def play(grant: bool, which: str = ref) -> tuple[list[str], dict[int, int], int]:
+        """Use an arcane daily, with or without the feature granted."""
+        world, me, _ = _board(which)
+        c = Cast(world=world, me=me, ref="drivers:defiling")
+        if grant:
+            c.grant_row("p16699", on=me)
+        mates = [a for a in c.allies() if a != me]
+        was = {a: world.need(a, Health).hp for a in mates}
+        foe = sorted(c.enemies())[0]
+        world.rng.loaded = 3
+        start = len(world.bus.log)
+        use(world, me, which, targets=[foe], spend=False)
+        used = [getattr(e, "power", "") for e in world.bus.log[start:]
+                if type(e).__name__ == "PowerUsed"]
+        lost = {a: was[a] - world.need(a, Health).hp for a in mates}
+        surge = max((c.surge_value(of=a) for a in mates), default=0)
+        return used, lost, surge
+
+    # -- granted: it fires, and the allies pay exactly half a surge ------
+    used, lost, surge = play(True)
+    out.that("p16699" in used,
+             "granted, the feature answers an arcane daily's attack roll",
+             f"powers used: {used}")
+    paid = {a: n for a, n in lost.items() if n}
+    out.that(paid and all(n == surge // 2 for n in paid.values()),
+             "**and each ally pays exactly half its healing surge value**"
+             " -- the number the card prints, not a guess",
+             f"lost {paid}, half a surge is {surge // 2}")
+
+    # -- the control: without it, nobody pays ----------------------------
+    used_no, lost_no, _ = play(False)
+    out.that("p16699" not in used_no,
+             "ungranted it does not fire, which is the control that keeps"
+             " the arm above about this row rather than about the board",
+             f"powers used: {used_no}")
+    out.that(not any(lost_no.values()),
+             "and no ally loses anything",
+             f"{lost_no}")
+
+
 def a_rider_occupies_its_mounts_space_but_its_burst_does_not(
         out: Result) -> None:
     """A rider holds its mount's squares for reach, and its close burst
@@ -158453,6 +158541,10 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "arcane_defiling": (
+        an_arcane_daily_can_be_rerolled_at_the_allies_expense,
+        "an arcane daily's roll can be rerolled at the allies' expense,"
+        " from a page the compendium does not have (#1618)"),
     "rider_space": (
         a_rider_occupies_its_mounts_space_but_its_burst_does_not,
         "a rider holds its mount's squares for reach and its close burst"

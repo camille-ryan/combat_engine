@@ -5224,33 +5224,23 @@ def i456p1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    todo=("compendium.character_power_absent",),
+    implemented_in=("p16699",),
 )
 def i694x1(c: Cast) -> None:
-    """**Re-aimed: the spec prints a name because there is no ref to
-    print.** The marker read `spec.power_ref()`, as though the spec were
-    withholding an id the tree holds -- which is what `i1690x1` turned
-    out to be, where the five refs were already in
-    `powers/monk/level_0.FLURRIES` and only needed importing.
+    """*"When you use the <arcane feature> power, you gain a +2 item bonus
+    to the rerolled attack roll."*
 
-    Measured here instead of assumed, across every table that carries a
-    name:
+    A pointer. The clause lives in `p16699`'s body, gated on this weapon
+    being in hand, which is the arrangement `#550` settled for a card that
+    names one power: the power is the only place that knows a reroll is
+    happening, and `c.reroll_attack(bonus=)` takes the number at the
+    moment the die is thrown.
 
-        power          4,401 rows   0 name the mechanic
-        class_feature              0
-        racial_trait               0
-        feat                       9   they NAME it in their own text
-        monster_power              1   a creature's version of it
-
-    So no character row exists for the mechanic this card triggers on,
-    and the one row that has it is a monster ability.
-
-    **Re-pointed from `etl.power.absent`, which blamed the importer for
-    something the source does not hold.** Those counts are of `game.db`,
-    which is the built output and can only ever report what ETL already
-    takes -- so they could not tell a missing importer from a missing
-    page. Re-measured against `compendium.sqlite` itself, which is the
-    only file that can answer it:
+    **This carried `todo=("compendium.character_power_absent",)` and the
+    marker was right until Camille supplied the page.** The measurement
+    behind it holds and is worth keeping, because it is the reason this
+    row sat still for so long: no character-side row for the mechanic
+    exists anywhere in the import --
 
         compendium `Power` rows naming it      0
         every other table, by name             0
@@ -5258,35 +5248,31 @@ def i694x1(c: Cast) -> None:
                                                ParagonPath 3, EpicDestiny 2,
                                                Power 2, Terrain 2, Trap 1
 
-    Every one of those citations is a **prerequisite or a rider** -- "you
-    gain the … power", "Prerequisite: … power" -- which is evidence the
-    mechanic exists, never evidence of what it does. The same distinction
-    the root file draws about a quoted table.
+    -- and every one of those citations is a prerequisite or a rider,
+    which is evidence the mechanic exists and never evidence of what it
+    does. The one full text in the import is a **creature's** triggered
+    action carrying that stat block's own necrotic damage and square
+    count, so writing a character's version off it would have invented
+    two numbers no page prints. The marker was re-aimed twice before it
+    settled, and both earlier spellings blamed the wrong thing:
+    `spec.power_ref()` (as though the spec withheld an id the tree holds)
+    and `etl.power.absent` (which blamed the importer for a missing
+    page).
 
-    The full text exists in exactly one place, a single creature's
-    triggered action, and it is **not derivable from there**: that version
-    carries the stat block's own necrotic damage and its own square count,
-    so writing a character's version off it would invent two numbers no
-    page prints for a character. The project rule forbids exactly that.
+    What closed it was not work on this side. Camille, on `#1618`:
 
-    And the character-side rule is in a campaign-setting book. `ls
-    resources/` is 18 PDFs and that book is not among them, so the source
-    is absent in both places a source can be. Hence `compendium.*` rather
-    than `etl.*`: there is no importer that could carry this, and a symbol
-    saying otherwise would have left the row waiting on work nobody could
-    do.
+    > *"I just dropped p16699 in the resources folder as a .txt"*
 
-    `c.reroll_attack(bonus=)` is still the payout and still exists. What
-    is missing is the thing to watch for.
+    so the page is in `resources/` -- git-ignored, which is where printed
+    prose belongs -- and `features/arcane.py` is written from it.
 
-    **`todo=` stays and `defect=` was considered and refused.** The
-    vocabulary fits -- *"the compendium is missing what the row would be
-    written from"* -- but `dsl.entry_defect` drops the whole **entry**
-    on Camille's 2026-10-15 rule, and `i694p1` beside this one is
-    written and works. Defecting the entry to mark one property would
-    take a working Power out of the game. #1546.
+    The old note also recorded that `defect=` was considered and refused
+    here, which is still the right call for the right reason:
+    `dsl.entry_defect` drops the whole **entry** on Camille's 2026-10-15
+    rule, and `i694p1` beside this one is written and works, so defecting
+    to mark one property would have taken a working Power out of the
+    game. #1546, #1618.
     """
-
 
 @power(
     "i694p1",
