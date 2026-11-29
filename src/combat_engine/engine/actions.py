@@ -2037,24 +2037,6 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # and nothing put it on the menu, so `f2258`'s "a free action instead
     # of a minor" had no cost to cheapen. #1472.
     #
-    # The cheaper cost **replaces** the minor rather than joining it, for
-    # `_manoeuvres`' reason: two entries differing only in what they
-    # spend is a choice no player makes the expensive way round.
-    for (what, cost), far in _granted(world, actor).items():
-        if what != "shed_light":
-            continue
-        if not encounter.can_spend(actor, cost):
-            continue
-        if any(e.label == _SHED for e in world.effects.of(actor)):
-            continue
-        # **The radius is not carried on the `Action`.** That dataclass
-        # has thirteen fields and none of them means a distance of this
-        # kind; `execute` re-reads the grant with the same `_granted`
-        # call, which is one lookup and keeps the menu entry the same
-        # shape as every other granted word.
-        del far
-        out.append(Action(kind="shed_light", cost=cost))
-
     # **Dragging what you already hold, which is a granted action and not a
     # flag on the grab.** `f970b` prints "while you have the target grabbed
     # you can pull it 1 square as a minor action", and the marker for it
@@ -3025,6 +3007,15 @@ def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
     effect is yours, it is not going to expire on its own, and stepping out
     of it costs something. Nothing could say that before -- an effect was
     only ever ended by its duration running out.
+
+    **It also hosts the two worn-light offers**, which are neither
+    endings nor movements: `shed_light` lights a worn lantern and
+    `hang_up` puts it down working. Both lived in `_movement`, which
+    returns early for a prone creature, so neither was offered to anybody
+    lying down -- `#1486`. They are here rather than in a function of
+    their own because `hang_up` genuinely *is* an ending and the pair
+    belongs together; splitting them would put one offer about a lantern
+    two functions away from the other.
     """
     from .components import Conjuration
 
@@ -3090,6 +3081,30 @@ def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
         out.append(
             Action(kind="drop", cost=cost, subject=eff.id, ref=eff.label)
         )
+    # **Lighting one, moved here for the same reason and found by the
+    # enumeration `#1486`'s close promised.** `shed_light` sat after
+    # `_movement`'s prone early return too, so a prone creature could not
+    # light a worn lantern -- and lighting one is no more a movement than
+    # hanging it up. Measured both ways on one board: standing the offer
+    # appears, prone it did not.
+    # The cheaper cost **replaces** the minor rather than joining it, for
+    # `_manoeuvres`' reason: two entries differing only in what they
+    # spend is a choice no player makes the expensive way round.
+    for (what, cost), far in _granted(world, actor).items():
+        if what != "shed_light":
+            continue
+        if not encounter.can_spend(actor, cost):
+            continue
+        if any(e.label == _SHED for e in world.effects.of(actor)):
+            continue
+        # **The radius is not carried on the `Action`.** That dataclass
+        # has thirteen fields and none of them means a distance of this
+        # kind; `execute` re-reads the grant with the same `_granted`
+        # call, which is one lookup and keeps the menu entry the same
+        # shape as every other granted word.
+        del far
+        out.append(Action(kind="shed_light", cost=cost))
+
     # **Hanging a lit worn item up, moved here from `_movement`.**
     # `#1486`. It lived beside the other light offers, and `_movement`
     # returns early for a prone creature -- correctly, a printed line bars

@@ -144370,6 +144370,7 @@ def a_prone_character_can_still_hang_up_and_switch(out: Result) -> None:
     `_board()` gives takes it, and the proof is in the menu: `shift`,
     `move` and `run` vanish and `crawl` and `stand` appear.
     """
+    from combat_engine.engine import When as _When
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.turns import Encounter
@@ -144414,6 +144415,32 @@ def a_prone_character_can_still_hang_up_and_switch(out: Result) -> None:
              " is not a movement",
              "prone")
 
+    # **`shed_light`, the third case, found by the enumeration `#1486`'s
+    # close promised.** It sat after the same early return, so a prone
+    # creature could not light a worn lantern -- and lighting one is no
+    # more a movement than hanging it up. Asked through the menu rather
+    # than the source, because unlike `hang_up` this one's precondition is
+    # a *granted word*, which a probe can hand over.
+    from combat_engine.engine.types import ActionType as _Act
+    lit = {}
+    for state in ("standing", "prone"):
+        world, me, _ = _board()
+        setup = Cast(world=world, me=me, ref="probe")
+        setup.grant_action("shed_light", _Act.MINOR, on=me,
+                           until=_When.ENCOUNTER)
+        if state == "prone":
+            setup.prone(on=me)
+        lit[state] = {a.kind for a in legal(world, Encounter(world), me)}
+    out.that("shed_light" in lit["standing"],
+             "`shed_light` is offered to a standing creature once the word"
+             " is granted -- the control, since an ungranted offer is"
+             " absent in both states",
+             "standing")
+    out.that("shed_light" in lit["prone"],
+             "and to a prone one, which it was not before: lighting a worn"
+             " lantern is not a movement either",
+             "prone")
+
     # `hang_up` needs a lit worn item, which no board dresses. Asked of
     # the function rather than of a menu, because the alternative is
     # arranging a lantern on a monster -- and the claim is about which
@@ -144422,6 +144449,7 @@ def a_prone_character_can_still_hang_up_and_switch(out: Result) -> None:
 
     from combat_engine.engine import actions as _actions
     for home, kind in (("_dropping", "hang_up"),
+                       ("_dropping", "shed_light"),
                        ("_commands", "familiar_switch")):
         src = inspect.getsource(getattr(_actions, home))
         out.that(f'kind="{kind}"' in src,
@@ -144431,9 +144459,10 @@ def a_prone_character_can_still_hang_up_and_switch(out: Result) -> None:
                  f"{home}")
     moving = inspect.getsource(_actions._movement)
     out.that('kind="hang_up"' not in moving
-             and 'kind="familiar_switch"' not in moving,
-             "and neither is left behind in `_movement`",
-             "both gone")
+             and 'kind="familiar_switch"' not in moving
+             and 'kind="shed_light"' not in moving,
+             "and none of the three is left behind in `_movement`",
+             "all gone")
 
 
 def an_all_missed_resolution_comes_from_a_real_power(out: Result) -> None:
