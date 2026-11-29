@@ -144341,6 +144341,101 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_prone_character_can_still_hang_up_and_switch(out: Result) -> None:
+    """Two offers that are not movements are no longer withheld from a
+    creature lying down. `#1486`.
+
+    `hang_up` and `familiar_switch` were appended inside
+    `actions._movement`, and `_movement` **returns early for a prone
+    creature** -- correctly, because a printed line bars a prone creature
+    shifting. So every offer appended after that point was withheld from
+    anybody lying down, and neither of these is a movement: putting a lit
+    lantern on a hook and changing a familiar's mode are both things you
+    can do on your back.
+
+    Moved to the home each subject already has -- `_dropping`, which
+    already offers a free action to end a hold, and `_commands`, which is
+    where companion commands live.
+
+    **This owed a replay re-record and did not need one.** `legal()`
+    promises a deterministic order and the AI walks that list, so moving
+    an offer can move a choice. Measured: no fixture ever chooses either
+    offer -- all eight grepped for both kinds, zero hits -- and
+    `replay verify` is 8 of 8 after the move.
+
+    **The board matters here and cost a probe.** `c.prone` does not stick
+    on the *character* board -- `is_(PRONE)` comes back False and
+    `query.active` is empty -- so a rule built on one would have compared
+    two standing menus and passed on nothing. It did. The monster board
+    `_board()` gives takes it, and the proof is in the menu: `shift`,
+    `move` and `run` vanish and `crawl` and `stand` appear.
+    """
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition
+
+    seen = {}
+    for state in ("standing", "prone"):
+        world, me, _ = _board()
+        setup = Cast(world=world, me=me, ref="probe")
+        familiar = setup.call_companion(kind="familiar")
+        out.that(familiar is not None,
+                 f"a familiar is standing, so `familiar_switch` has a"
+                 f" subject ({state})",
+                 f"{familiar}")
+        if state == "prone":
+            setup.prone(on=me)
+            out.that(setup.is_(Condition.PRONE, on=me),
+                     "the creature really is prone -- asserted because"
+                     " `c.prone` silently does not stick on every board,"
+                     " and two standing menus compare equal",
+                     "c.prone laid it")
+        seen[state] = {a.kind for a in legal(world, Encounter(world), me)}
+
+    out.that({"shift", "move", "run"} & seen["standing"]
+             and not ({"shift", "move", "run"} & seen["prone"]),
+             "the movement offers really are withheld when prone, which is"
+             " the early return doing its own job -- and is the control"
+             " that proves the board took the condition",
+             f"standing {sorted({'shift','move','run'} & seen['standing'])},"
+             f" prone {sorted({'shift','move','run'} & seen['prone'])}")
+    out.that({"crawl", "stand"} <= seen["prone"],
+             "and the prone-only offers appear, which no standing menu has",
+             f"{sorted({'crawl','stand'} & seen['prone'])}")
+
+    out.that("familiar_switch" in seen["standing"],
+             "`familiar_switch` is offered to a standing creature, which"
+             " is the control -- an offer missing in both states would"
+             " satisfy the next assertion by saying nothing",
+             "standing")
+    out.that("familiar_switch" in seen["prone"],
+             "and to a PRONE one too, because changing a familiar's mode"
+             " is not a movement",
+             "prone")
+
+    # `hang_up` needs a lit worn item, which no board dresses. Asked of
+    # the function rather than of a menu, because the alternative is
+    # arranging a lantern on a monster -- and the claim is about which
+    # function the offer lives in, which the source answers exactly.
+    import inspect
+
+    from combat_engine.engine import actions as _actions
+    for home, kind in (("_dropping", "hang_up"),
+                       ("_commands", "familiar_switch")):
+        src = inspect.getsource(getattr(_actions, home))
+        out.that(f'kind="{kind}"' in src,
+                 f"`{kind}` is appended inside `{home}`, not inside"
+                 f" `_movement` -- which is the move, and the only way to"
+                 f" assert it for an offer no board can dress",
+                 f"{home}")
+    moving = inspect.getsource(_actions._movement)
+    out.that('kind="hang_up"' not in moving
+             and 'kind="familiar_switch"' not in moving,
+             "and neither is left behind in `_movement`",
+             "both gone")
+
+
 def an_all_missed_resolution_comes_from_a_real_power(out: Result) -> None:
     """A row handing back the use of the power that just missed gets a
     real power to hand back. `#1143`.
@@ -148471,6 +148566,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "prone_non_movement_offers": (
+        a_prone_character_can_still_hang_up_and_switch,
+        "hang_up and familiar_switch are offered to a prone creature,"
+        " because neither is a movement (#1486)",
     ),
     "all_missed_real_power": (
         an_all_missed_resolution_comes_from_a_real_power,

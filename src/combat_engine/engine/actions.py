@@ -1503,6 +1503,38 @@ def _commands(world: World, encounter: Encounter, actor: int) -> list[Action]:
                         subject=eid,
                     )
                 )
+    # **Switching a familiar between active and passive, moved here from
+    # `_movement`.** `#1486`. It sat beside the light offers and
+    # `_movement` returns early for a prone creature, so a prone
+    # character was never offered it -- and changing a familiar's mode is
+    # not a movement. Here beside the other companion commands, which is
+    # the home its subject already has.
+    cheap_switch = next(
+        (cost for (what, cost) in _granted(world, actor)
+         if what == "familiar_switch" and cost is not ActionType.MINOR),
+        None,
+    )
+    # **The cheaper cost FALLS BACK to the minor rather than replacing
+    # it, which is the opposite of the aid manoeuvres above and the bug
+    # a probe caught.** `f2258` grants a free switch *once per turn*; it
+    # does not take the printed minor away. Written as a replacement, the
+    # menu offered the free one, the turn's use was spent, and then
+    # **nothing** was offered -- a character strictly worse off for
+    # holding the feat.
+    #
+    # Aid differs because its grant carries no per-turn cap: there the
+    # cheap cost is always available, so a second entry at the standard
+    # would be a choice nobody makes the expensive way round.
+    pick = (cheap_switch
+            if cheap_switch is not None
+            and _switch_open(world, actor, cheap_switch)
+            else ActionType.MINOR)
+    from .cast import Cast as _CastFor
+    if (_CastFor(world=world, me=actor, ref="actions:familiar_switch")
+            .familiar() is not None
+            and encounter.can_spend(actor, pick)):
+        out.append(Action(kind="familiar_switch", cost=pick))
+
     return out
 
 
@@ -2008,47 +2040,6 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # The cheaper cost **replaces** the minor rather than joining it, for
     # `_manoeuvres`' reason: two entries differing only in what they
     # spend is a choice no player makes the expensive way round.
-    # **Hanging a lit worn item up, which the card prints no cost for.**
-    # `i1321x1`'s lantern *"hangs where you leave it"* -- a property, not
-    # a priced action -- so the cost is read off this engine's own
-    # treatment of putting a light down rather than invented:
-    # `shed_light`'s hold carries `drop_cost = ActionType.FREE`, which is
-    # the printed *"until you end the light as a free action"*. Same
-    # thing one layer over, so the same price. #1475.
-    #
-    # Offered only to a creature actually wearing something it has lit,
-    # which is `Gear.lit_worn` -- otherwise every character would carry
-    # an entry for a lantern nobody has.
-    for lit in sorted(_lit_worn(world, actor)):
-        if encounter.can_spend(actor, ActionType.FREE):
-            out.append(Action(kind="hang_up", cost=ActionType.FREE,
-                              ref=lit))
-
-    cheap_switch = next(
-        (cost for (what, cost) in _granted(world, actor)
-         if what == "familiar_switch" and cost is not ActionType.MINOR),
-        None,
-    )
-    # **The cheaper cost FALLS BACK to the minor rather than replacing
-    # it, which is the opposite of the aid manoeuvres above and the bug
-    # a probe caught.** `f2258` grants a free switch *once per turn*; it
-    # does not take the printed minor away. Written as a replacement, the
-    # menu offered the free one, the turn's use was spent, and then
-    # **nothing** was offered -- a character strictly worse off for
-    # holding the feat.
-    #
-    # Aid differs because its grant carries no per-turn cap: there the
-    # cheap cost is always available, so a second entry at the standard
-    # would be a choice nobody makes the expensive way round.
-    pick = (cheap_switch
-            if cheap_switch is not None
-            and _switch_open(world, actor, cheap_switch)
-            else ActionType.MINOR)
-    if (_CastFor(world=world, me=actor, ref="actions:familiar_switch")
-            .familiar() is not None
-            and encounter.can_spend(actor, pick)):
-        out.append(Action(kind="familiar_switch", cost=pick))
-
     for (what, cost), far in _granted(world, actor).items():
         if what != "shed_light":
             continue
@@ -3099,6 +3090,31 @@ def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
         out.append(
             Action(kind="drop", cost=cost, subject=eff.id, ref=eff.label)
         )
+    # **Hanging a lit worn item up, moved here from `_movement`.**
+    # `#1486`. It lived beside the other light offers, and `_movement`
+    # returns early for a prone creature -- correctly, a printed line bars
+    # a prone creature shifting -- so every offer appended after that
+    # point was withheld from anybody lying down. Lying down does not stop
+    # you putting a lantern on a hook.
+    #
+    # The cost, which the card prints none for: it is read off this
+    # engine's own treatment of putting a light down rather than
+    # invented.
+    # `i1321x1`'s lantern *"hangs where you leave it"* -- a property, not
+    # a priced action -- so the cost is read off this engine's own
+    # treatment of putting a light down rather than invented:
+    # `shed_light`'s hold carries `drop_cost = ActionType.FREE`, which is
+    # the printed *"until you end the light as a free action"*. Same
+    # thing one layer over, so the same price. #1475.
+    #
+    # Offered only to a creature actually wearing something it has lit,
+    # which is `Gear.lit_worn` -- otherwise every character would carry
+    # an entry for a lantern nobody has.
+    for lit in sorted(_lit_worn(world, actor)):
+        if encounter.can_spend(actor, ActionType.FREE):
+            out.append(Action(kind="hang_up", cost=ActionType.FREE,
+                              ref=lit))
+
     return out
 
 
