@@ -2286,6 +2286,11 @@ DID_SOMETHING = {
     "SurgeSpent", "ActionGranted", "ZoneResized", "WeaponChanged",
     "EffectSuspended", "WeaponHeld", "Rerolled", "Boosted", "Cushioned",
     "CritChanged", "BlowTurned", "BlowRedirected", "UseRestored", "UseSpent",
+    # **A refusal, which `Decision.cancel` announced as nothing.** `#1338`:
+    # seven rows call `c.cancel` and no other verb, and six were silent at
+    # the last full sweep for that reason alone -- a row that stops the
+    # thing that triggered it has plainly done something.
+    "Refused",
     # **Two verbs that mutated state and announced nothing**, so every row
     # whose whole Effect was one of them was silent by construction: 26
     # feat/item rows call `c.initiative` and nothing else, and 38 call

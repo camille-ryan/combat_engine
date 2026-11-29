@@ -810,6 +810,26 @@ class Cast:
         if self._refusing_an_attack() and not self._declared_as_interrupt():
             return False
         stop()
+        # **And it says so**, which it did not until `#1338`. A row whose
+        # whole printed Effect is a refusal was silent by construction:
+        # `Decision.cancel` sets a flag, and a flag is not on the bus. Seven
+        # rows call this and nothing else, and six were silent at the last
+        # full sweep for that reason alone.
+        #
+        # An event rather than a diff of the flag, which is this project's
+        # standing answer to an unobservable effect -- and emitted here
+        # rather than in `Decision.cancel`, because `audit.py` cancels
+        # `MoveStart`, `ForcedMove`, `DamageRolled` and `AttackDeclared` to
+        # probe a board and a row must not be credited with the harness's
+        # doing.
+        from .events import Refused
+
+        self.world.bus.emit(Refused(
+            actor=self.me,
+            what=type(self.trigger).__name__,
+            power=self.ref,
+            reason=str(getattr(self.trigger, "reason", "") or ""),
+        ))
         return True
 
     #: Refusing one of these *is* refusing the attack, which the printed rule

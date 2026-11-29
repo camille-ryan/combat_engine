@@ -144377,6 +144377,90 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_refusal_is_announced(out: Result) -> None:
+    """A row that stops the thing that triggered it says so. `#1338`.
+
+    `Decision.cancel` sets a flag and announces nothing, so a row whose
+    whole printed Effect is a refusal was **silent by construction**.
+    Measured: seven rows call `c.cancel` and no other `Cast` verb, and
+    six of them were silent at the last full sweep for that reason alone.
+
+    An **event**, not a diff of the flag -- this project's standing answer
+    to an unobservable effect, and the reason `DID_SOMETHING` can read it
+    like everything else.
+
+    **Emitted from `Cast.cancel` and not from `Decision.cancel`.**
+    `audit.py` cancels `MoveStart`, `ForcedMove`, `DamageRolled` and
+    `AttackDeclared` to probe a board; announcing those would credit a row
+    for the harness's own doing, which is the failure `#216` was.
+
+    `what` carries the refused event's class name, because *"you ignore
+    the triggering forced movement"* and *"the triggering attack misses"*
+    are different sentences and a row answering one should be able to
+    tell.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.events import ForcedMove, Refused
+
+    out.that("Refused" in _audit.DID_SOMETHING,
+             "the verdict counts a refusal as doing something",
+             "DID_SOMETHING")
+
+    # ---- the event is emitted, and carries what was refused -----------
+    world, me, _ = _board()
+    seen: list[Refused] = []
+    world.bus.on(Refused, lambda ev: seen.append(ev))
+
+    from combat_engine.engine.cast import Cast
+    asker = Cast(world=world, me=me, ref="probe")
+    from combat_engine.engine.types import Forced
+    asker.trigger = ForcedMove(source=me, target=me, how=Forced.PUSH,
+                               squares=1)
+    out.that(asker.cancel(),
+             "a refusable trigger really is refused, which is the floor --"
+             " a `cancel` that returned False would make the next"
+             " assertion pass by saying nothing",
+             "cancelled")
+    out.that(len(seen) == 1,
+             "and exactly one `Refused` is announced",
+             f"{len(seen)}")
+    out.that(seen and seen[0].what == "ForcedMove"
+             and seen[0].power == "probe" and seen[0].actor == me,
+             "carrying what was refused, which row refused it and who did"
+             " -- the three things a reader of the bus needs",
+             f"{seen[0] if seen else None}")
+
+    # ---- a refusal that is NOT allowed announces nothing --------------
+    world, me, _ = _board()
+    blocked: list[Refused] = []
+    world.bus.on(Refused, lambda ev: blocked.append(ev))
+    from combat_engine.engine.events import Hit
+    # **A DECLARED free-action row**, not `"probe"`. `_declared_as_interrupt`
+    # reads the row's own action and answers True when `get(ref)` is None
+    # -- so a `Cast` with an undeclared ref is treated as an interrupt and
+    # the refusal is allowed. The first version of this arm used `"probe"`
+    # and reported `returned True, events 1`, which is the probe's
+    # artefact and not the engine's answer.
+    asker = Cast(world=world, me=me, ref="p12965")
+    asker.trigger = Hit(attacker=me, target=me, power="p12965",
+                        critical=False)
+    refused = asker.cancel()
+    out.that(not refused and not blocked,
+             "a window that may not refuse an attack announces nothing --"
+             " the event follows the refusal rather than the attempt, so a"
+             " row that was turned down is not credited",
+             f"returned {refused}, events {len(blocked)}")
+
+    # ---- the rows it was for --------------------------------------
+    for ref in ("p9733", "i1149p1", "p11176"):
+        ran = _audit.audit(ref)
+        out.that(ran.fired > 0 and not ran.silent,
+                 f"`{ref}` fires and does something -- it is one of the"
+                 f" rows whose whole Effect is a refusal",
+                 f"fired {ran.fired}, silent {ran.silent}")
+
+
 def a_small_character_gets_no_two_handed_weapon(out: Result) -> None:
     """The printed size rule, asked of the dealer rather than of a sample.
     `#1246`.
@@ -149202,6 +149286,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "refusal_announced": (
+        a_refusal_is_announced,
+        "a row that stops the thing that triggered it announces it"
+        " (#1338)",
     ),
     "small_no_two_handed": (
         a_small_character_gets_no_two_handed_weapon,

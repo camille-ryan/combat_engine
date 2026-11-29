@@ -291,6 +291,39 @@ class Decision(Event):
 
 
 @dataclass
+class Refused(Event):
+    """A row stopped the thing that triggered it. `#1338`.
+
+    `Decision.cancel` sets a flag and announces nothing, so a row whose
+    whole printed Effect is a refusal was **silent by construction** --
+    seven rows in the tree call `c.cancel` and nothing else, and six of
+    them were silent at the last full sweep for that reason alone.
+
+    An event rather than teaching the harness to diff a flag, which is
+    this project's standing answer: an unobservable effect gets an event
+    and the verdict reads the bus like everything else.
+
+    `what` is the refused event's class name -- *"you ignore the
+    triggering forced movement"* and *"the triggering attack misses"* are
+    different sentences and a row answering one should be able to tell.
+
+    Emitted from `Cast.cancel` and **not** from `Decision.cancel`, which
+    is the engine's own primitive: `audit.py` cancels `MoveStart`,
+    `ForcedMove`, `DamageRolled` and `AttackDeclared` to probe a board,
+    and announcing those would credit a row for the harness's doing.
+    """
+
+    #: **All four carry defaults**, which is not a style choice: `Event`
+    #: declares defaulted fields of its own, and a dataclass cannot put a
+    #: required field after a defaulted one. `SkillCheck.purpose` records
+    #: the same constraint one class over.
+    actor: int = -1
+    what: str = ""
+    power: str = ""
+    reason: str = ""
+
+
+@dataclass
 class SwingOffered(Decision):
     """A creature is about to be handed somebody else's attack.
 
