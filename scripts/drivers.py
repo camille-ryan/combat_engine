@@ -144377,6 +144377,81 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_summoned_body_fits_the_square_it_is_given(out: Result) -> None:
+    """`Cast._free_square_near` offers a square the whole body fits in.
+    `#1288`.
+
+    It tested `occupant(sq) is None` for **one** square, so a Large summon
+    was offered a corner and placed overlapping two occupied squares --
+    one of them its summoner's. Measured before: origin `(6,8)` returned
+    `(5,8)`, which is clear as a Medium body and collides on `(6,8)` and
+    `(6,9)` as a Large one.
+
+    `movement.step` is the authority -- it refuses an arrival unless the
+    whole footprint is clear -- and a content helper already obeyed it,
+    saying why: *"a Large creature offered one free square would have been
+    sent to a square it could not stand in and would simply not have
+    moved."*
+
+    **`size` is required, with no default.** `#1288`'s own caution: a
+    `Size.MEDIUM` default would silently keep the old behaviour at any
+    call site that forgot it, which is the fault being fixed. Five call
+    sites, all in `cast.py`, so nothing can forget.
+
+    **And the search widened by ring**, which the footprint test alone
+    made necessary rather than optional. A Large body wants a clear 2x2
+    and the eight adjacent squares rarely hold one -- `p5375`, a druid's
+    Large bear, **stopped arriving at all** with the test and no widening.
+    Medium is unchanged because radius 1 is still tried first.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast, _associate_size
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import Size, footprint
+
+    world, me, _ = _board()
+    asker = Cast(world=world, me=me, ref="probe")
+    here = must(world.get(me, Position), "the caster has a Position").square
+
+    got = {}
+    for size in (Size.MEDIUM, Size.LARGE, Size.HUGE):
+        square = asker._free_square_near(here, size=size)
+        got[size] = square
+        out.that(square is not None,
+                 f"a {size.value} body is offered a square at all -- the"
+                 f" widening is what makes this true for the big ones",
+                 f"{square}")
+        bad = [part for part in footprint(square, size)
+               if world.grid.occupant(part) not in (None, me)
+               or not world.grid.passable(part)] if square else ["none offered"]
+        out.that(not bad,
+                 f"and every square of its {size.value} footprint is clear"
+                 f" -- which the one-square test could not say",
+                 f"{square}: colliding {bad}")
+
+    out.that(got[Size.MEDIUM] in sorted(
+                 {(here[0] + dx, here[1] + dy)
+                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - {here}),
+             "a MEDIUM body still lands in the adjacent ring, so this"
+             " moved no ordinary summon -- radius 1 is tried first",
+             f"{here} -> {got[Size.MEDIUM]}")
+
+    out.that(_associate_size("x10_1") is Size.MEDIUM
+             and _associate_size("x10_nope") is Size.MEDIUM,
+             "and an associate's size is read off its own row, falling"
+             " back to medium for a ref with no row -- the same fallback"
+             " `loader.spawn_associate` takes",
+             "x10_1 and an unknown ref")
+
+    import audit as _audit
+    ran = _audit.audit("p5375")
+    out.that(ran.fired > 0 and not ran.silent,
+             "`p5375`'s Large bear arrives: it went SILENT with the"
+             " footprint test and no widening, which is what made the"
+             " widening part of this change rather than a nicety",
+             f"fired {ran.fired}, silent {ran.silent}")
+
+
 def ignoring_resistance_is_spent_once(out: Result) -> None:
     """An ignore-resistance modifier is spent once across both resistance
     arms. `#1237`.
@@ -148979,6 +149054,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "summon_fits_its_square": (
+        a_summoned_body_fits_the_square_it_is_given,
+        "a summoned body is offered a square its whole footprint fits in"
+        " (#1288)",
     ),
     "ignore_resistance_once": (
         ignoring_resistance_is_spent_once,

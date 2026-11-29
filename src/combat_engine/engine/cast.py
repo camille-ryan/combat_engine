@@ -444,6 +444,36 @@ WORN: dict[str, frozenset[str]] = {
 }
 
 
+def _associate_size(ref: str) -> Size:
+    """The printed size of an associate, for choosing a square before it
+    is spawned. `#1288`.
+
+    `loader.spawn_associate` reads this column itself a moment later and
+    builds the `Position` from it. Read here too rather than threaded
+    through, because `Cast` may not import `content` -- this reaches
+    `db.game()`, which sits below every component and is what
+    `query.conjurable_weapons` already does for the same reason.
+
+    `Size.MEDIUM` for a ref with no row, which is the same fallback
+    `spawn_associate` takes.
+    """
+    from combat_engine.db import game
+
+    from .grid import Size as _Size
+
+    try:
+        row = game().execute(
+            "SELECT size FROM associate WHERE ref = ?", (ref,)
+        ).fetchone()
+    except Exception:
+        return _Size.MEDIUM
+    word = (row[0] if row and row[0] else "medium").strip().lower()
+    for member in _Size:
+        if member.value == word:
+            return member
+    return _Size.MEDIUM
+
+
 @dataclass
 class Cast:
     """One use of one power, aimed at one target."""
@@ -11278,7 +11308,11 @@ class Cast:
         from .movement import place
         from .types import Size
 
-        where = at or self._free_square_near(self.here)
+        # The conjuration this places is MEDIUM -- stated at its own
+        # `Position(...)` below -- so one square is the right test
+        # here, and saying so is what makes it checked rather than
+        # assumed. `#1288`.
+        where = at or self._free_square_near(self.here, size=Size.MEDIUM)
         if where is None:
             return 0
         name = label or self.ref
@@ -11410,10 +11444,59 @@ class Cast:
         if self.world.get(eid, Position) is not None:
             self.world.despawn(eid)
 
-    def _free_square_near(self, origin: Square) -> Square | None:
-        for sq in sorted(spread({origin}, 1) - {origin}):
-            if self.world.grid.passable(sq) and self.world.grid.occupant(sq) is None:
-                return sq
+    def _free_square_near(self, origin: Square, *, size: Size) -> Square | None:
+        """A square beside `origin` that a body of `size` actually fits in.
+
+        **The whole footprint, not the one square.** `#1288`: this tested
+        `occupant(sq) is None` for a single square, so a Large summon was
+        offered a corner and placed overlapping two occupied squares --
+        one of them its summoner's. Measured on a board: origin `(6,8)`
+        returned `(5,8)`, which is clear as a Medium body and collides on
+        `(6,8)` and `(6,9)` as a Large one.
+
+        `movement.step` is the authority -- it refuses an arrival unless
+        the whole footprint is clear -- and a content helper already obeys
+        it, saying why: *"a Large creature offered one free square would
+        have been sent to a square it could not stand in and would simply
+        not have moved."*
+
+        **`size` is required and has no default**, which is the issue's
+        own caution: a `Size.MEDIUM` default would silently keep the old
+        behaviour at any call site that forgot it, and that is the fault
+        being fixed. There are five call sites and all five are in this
+        file, so nothing can forget.
+
+        `occupant(part) in (None, self.me)` because a creature re-placing
+        itself must not collide with the square it is standing in --
+        `familiar_mode` is exactly that case.
+        """
+        from .grid import footprint
+
+        # **Outward by ring, nearest first.** The adjacent eight squares
+        # are tried before anything further out, so a MEDIUM body lands
+        # exactly where it always did -- that is what keeps this change
+        # from moving every summon in the game.
+        #
+        # Looking further is what a Large body needs: it wants a clear
+        # 2x2, and the audit board's eight neighbours rarely hold one.
+        # `p5375` is the measured case -- a druid's Large bear, which
+        # arrives Large since `#1341` -- and with the footprint test and
+        # no widening it stopped arriving at all.
+        #
+        # Three rings, which is `spread`'s own cost curve: 8, 16 and 24
+        # squares. A printed summon says *"an unoccupied square within
+        # range"* and the range is usually 5 or 10, so three is still
+        # narrower than print rather than wider.
+        for radius in (1, 2, 3):
+            ring = sorted(spread({origin}, radius)
+                          - spread({origin}, radius - 1))
+            for sq in ring:
+                if all(
+                    self.world.grid.passable(part)
+                    and self.world.grid.occupant(part) in (None, self.me)
+                    for part in footprint(sq, size)
+                ):
+                    return sq
         return None
 
     def scenery(
@@ -15719,7 +15802,12 @@ class Cast:
 
         from .events import Summoned
 
-        where = at or self._free_square_near(self.here)
+        # **The associate's own printed size**, read off the same column
+        # `loader.spawn_associate` reads a moment later -- so the square
+        # chosen here is one the body it is about to put there fits in.
+        # `#1288`: a single-square test offered a Large summon a corner.
+        where = at or self._free_square_near(
+            self.here, size=_associate_size(ref))
         if where is None:
             return 0
         from .query import team as side_of
@@ -15831,7 +15919,10 @@ class Cast:
         from .grid import Size
         from .query import team as side_of
 
-        where = at or self._free_square_near(self.here)
+        # A companion is MEDIUM on every row this reaches -- `associate`
+        # holds no larger one among them -- and saying so is what makes it
+        # checked rather than assumed. `#1288`.
+        where = at or self._free_square_near(self.here, size=Size.MEDIUM)
         if where is None:
             return 0
         # The kind this call will actually produce, which is not always the
@@ -16008,7 +16099,11 @@ class Cast:
         from .grid import Size
         from .query import team as side_of
 
-        where = at or self._free_square_near(self.here)
+        # **The spec's own size**, which this method already reads for the
+        # `Position` it builds below -- so the square is chosen for the
+        # body that goes in it. `#1288`.
+        where = at or self._free_square_near(self.here,
+                                             size=Size(spec.size))
         if where is None:
             return 0
         mine = self.world.need(self.me, Defenses)
@@ -16499,7 +16594,13 @@ class Cast:
         back = mine.stowed or Position(square=self.here)
         anchor = self.world.get(mine.owner or self.me, Position)
         if anchor is not None:
-            back.square = self._free_square_near(anchor.square) or back.square
+            # The creature's own size: it exists already and is being put
+            # back, so there is no guessing to do. `#1288`.
+            back.square = self._free_square_near(
+                anchor.square,
+                size=(spot.size if (spot := self.world.get(who, Position))
+                      else Size.MEDIUM),
+            ) or back.square
         self.world.add(who, back)
         mine.stowed = None
         mine.passive = False
