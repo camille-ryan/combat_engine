@@ -3309,7 +3309,7 @@ _IN_FLIGHT: set[tuple[int, int]] = set()
 
 def has_combat_advantage(
     world: World, attacker: int, target: int, power: str = "",
-    hand: str = "", mode: str = "",
+    hand: str = "", mode: str = "", weapon: str = "",
 ) -> bool:
     """Does `attacker` have combat advantage against `target`.
 
@@ -3342,14 +3342,14 @@ def has_combat_advantage(
     _IN_FLIGHT.add((attacker, target))
     try:
         return _has_combat_advantage(world, attacker, target, power, hand,
-                                     mode)
+                                     mode, weapon)
     finally:
         _IN_FLIGHT.discard((attacker, target))
 
 
 def _has_combat_advantage(
     world: World, attacker: int, target: int, power: str = "",
-    hand: str = "", mode: str = "",
+    hand: str = "", mode: str = "", weapon: str = "",
 ) -> bool:
     # "You do not grant combat advantage to any of your enemies" suppresses
     # every route at once, so it is asked first -- unlike `unflankable`
@@ -3380,8 +3380,28 @@ def _has_combat_advantage(
     # rather than about a swing, and a gate wanting a hand is then
     # correctly False -- nothing can claim an off-hand narrowing when no
     # hand has been named. Same bargain `power` strikes. #1311.
+    # **`weapon` is here for the reason `hand` above is, and the row that
+    # wanted it had its clause silently dead.** `p11750` prints *"the
+    # first target you attack with a weapon affected by this power"*, and
+    # `_one_shot_advantage`'s gate reads `ctx.get("weapon")` -- laid on
+    # `gains_ca_when`, which is read with **this** dict and not with the
+    # attack context.
+    #
+    # Measured before the fix: the gate answers `True` when handed a
+    # context carrying the named weapon, `False` when handed another
+    # weapon, and `False` on `ca_ctx` as built -- so the grant never paid
+    # on any swing. That row's own docstring argued the opposite (*"the
+    # attack context carries `weapon` ... so the gate can compare"*) and
+    # its marker was removed on that reading. The attack context does
+    # carry it; this is a different context, which is exactly what
+    # `#1245` is about.
+    #
+    # Empty for the sixty-odd callers asking about a pair of creatures
+    # rather than a swing, and a gate wanting a weapon is then correctly
+    # False. Same bargain `power` and `hand` strike.
     ca_ctx = {
         "attacker": attacker, "target": target, "power": power, "hand": hand,
+        "weapon": weapon,
     }
     denied = world.get(target, Mods)
     if denied is not None and denied.items and denied.total("no_advantage", ca_ctx) > 0:

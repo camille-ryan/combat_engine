@@ -295,11 +295,20 @@ def _one_shot_advantage(
 
     **`weapon` narrows it to one weapon in hand**, which `p11750` prints:
     *"the first target you attack with a weapon affected by this power"*.
-    The attack context carries `weapon` -- it did not when that row's
-    marker was written, which is what the marker said and is no longer
-    true -- so the gate can compare, and the spend reads the same key off
-    the event's own `ctx`. Empty means any weapon of the keyword, which is
-    what the other callers want.
+
+    **And this paragraph named the wrong context, which made the narrowing
+    silently dead.** It read *"the attack context carries `weapon` ... so
+    the gate can compare"*. The attack context does carry it; the gate is
+    laid on `gains_ca_when`, which `query.has_combat_advantage` reads with
+    **`ca_ctx`** -- a different and much smaller dict. Measured before the
+    fix: the gate answered True on a context carrying the named weapon,
+    False on another weapon, and **False on `ca_ctx` as built**, so the
+    grant never paid on any swing. `#1245` is the issue about exactly this
+    confusion, and `ca_ctx` carries `weapon` now. The spend reads the same
+    key off the event's own `ctx`, which is the attack one and always did.
+
+    Empty means any weapon of the keyword, which is what the other callers
+    want.
     """
     spent: list[int] = []
 
@@ -448,9 +457,18 @@ def p11750(c: Cast) -> None:
 
     **The weapon narrowing is written, and the marker named the right
     thing: the key, not the verb.** It said the attack context "is built
-    without it -- 23 keys and no weapon". It has 26 now and `weapon` is
-    among them, beside `group`, so a `when=` gate can compare and the
-    marker is paid rather than re-pointed.
+    without it -- 23 keys and no weapon". It has 35 now and `weapon` is
+    among them, beside `group`.
+
+    **But the attack context is not the one this gate is handed**, and
+    reading the marker as being about it is what left the clause dead for
+    as long as it looked finished. `c.gains_advantage` lays a
+    `gains_ca_when` modifier, which `query.has_combat_advantage` reads
+    with `ca_ctx` -- four keys, not 35. Measured: the gate answered False
+    on every real swing. `ca_ctx` carries `weapon` now and the clause
+    pays, with the narrowing intact: on this row's board the caster has
+    no advantage against foe 3, gains it swinging the named weapon, and
+    does not swinging another. `#1245`.
 
     So the row names the weapon it was cast on: `query.holding` is what the
     printed target line comes to -- *"one weapon you're holding"* -- and

@@ -747,7 +747,8 @@ def attack(
         # is read the same way thirty lines below for `ctx["reach"]`.
         ca = (
             has_combat_advantage(world, attacker, target, power, hand,
-                                 _reach_kind(power, branch, world, attacker))
+                                 _reach_kind(power, branch, world, attacker),
+                                 weapon)
             if advantage is None else advantage
         )
         # `opportunity` is in the context because "+2 to AC against

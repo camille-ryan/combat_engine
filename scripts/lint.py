@@ -737,6 +737,25 @@ _CONTEXT_OF = {
     "attack": "attack",
     "damage": "damage",
     "save": "save",
+    # **The third context, which had no entry and so fell to the wide
+    # union.** `query.has_combat_advantage` builds `ca_ctx` -- four keys
+    # against the attack context's 35 -- and reads six modifier keys with
+    # it. A gate laid on one of those and reading `as_`, `branch`,
+    # `weapon` or any of the other thirty-one was **legal, lint-clean and
+    # permanently False**, which is this engine's documented signature
+    # failure. `#1245`.
+    #
+    # Six, where that issue says four: it lists `no_advantage`,
+    # `grants_ca_to`, `gains_ca_when` and `unflankable`, and
+    # `no_ca_gained` and `climbs_steadily` are read with the same dict.
+    # Counted off `total("<key>", ca_ctx)` in `query.py` rather than from
+    # the issue.
+    "no_advantage": "advantage",
+    "no_ca_gained": "advantage",
+    "climbs_steadily": "advantage",
+    "grants_ca_to": "advantage",
+    "gains_ca_when": "advantage",
+    "unflankable": "advantage",
 }
 
 #: Verbs whose context is named by the **call** rather than by a `what`
@@ -828,12 +847,26 @@ def _context_keys(which: str = "") -> frozenset[str]:
     So: every dict literal handed to `_mods(...)`, `.total(...)` or a
     `_ctx_forwarders()` helper anywhere in `engine/`, unioned. Add a key
     at any of those sites and this sees it on the next run.
+
+    **A named context is narrowed by the file AND by the variable name,
+    and the first pass is only narrowed by the file.** An *inline* literal
+    -- `total("familiar_past_death", {"owner": eid})` -- is counted toward
+    whichever named context shares its file, so the `"advantage"` set is
+    the four `ca_ctx` keys plus `owner`, which is `query.py:807` and
+    belongs to no context a `when=` gate ever sees. Five against the
+    attack context's 35, so it closes almost all of the hazard `#1245` is
+    about and leaves one key of slack. Said rather than fixed because
+    narrowing the first pass by enclosing function would also move the
+    `"save"` set, which is 21 keys and partly built from inline literals
+    -- a change with its own measurement to take, and not this one.
     """
     #: Where each named context is built, so `which` can narrow to one.
     homes = {
         "attack": ("resolve.py",),
         "damage": ("resolve.py",),
         "save": ("cast.py", "durations.py"),
+        # `query.has_combat_advantage`'s `ca_ctx`. `#1245`.
+        "advantage": ("query.py",),
     }
     files = homes.get(which) or ()
     keys: set[str] = set()
@@ -900,6 +933,13 @@ def _context_keys(which: str = "") -> frozenset[str]:
             if which == "damage" and target != "dmg_ctx":
                 continue
             if which == "attack" and target == "dmg_ctx":
+                continue
+            # `query.py` builds several contexts and only one of them is
+            # the advantage one, so this narrows by name as the two above
+            # do. Without it the "advantage" set would be every dict in
+            # the file, which is the wide union wearing a narrow label --
+            # worse than no entry, because it reads as a check.
+            if which == "advantage" and target != "ca_ctx":
                 continue
             keys |= {
                 k.value for k in node.value.keys

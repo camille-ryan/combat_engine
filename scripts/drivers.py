@@ -78771,6 +78771,96 @@ def anybody_may_take_a_takeable_object(out: Result) -> None:
              "hung the fruit", f"{spent}")
 
 
+############################################################
+
+def the_advantage_context_carries_the_weapon(out: Result) -> None:
+    """#1245. A `when=` gate is handed one of **three** modifier contexts
+    depending on which key it was laid under, and the advantage one is the
+    small one:
+
+    ```
+    the attack context    35 keys   resolve.attack
+    the damage context    20        resolve.deal_damage  (dmg_ctx)
+    the advantage context  5        query.has_combat_advantage  (ca_ctx)
+    ```
+
+    Six modifier keys are read with the third -- `no_advantage`,
+    `no_ca_gained`, `climbs_steadily`, `grants_ca_to`, `gains_ca_when`,
+    `unflankable` -- so `c.gains_advantage` and its four siblings. A gate
+    on one of them reading `as_`, `branch`, `weapon` or any of the attack
+    context's other keys was legal and permanently **False**.
+
+    **`p11750` was that, measured rather than predicted.** Its clause --
+    *"the first target you attack with a weapon affected by this power"* --
+    is laid through `_one_shot_advantage`, whose gate reads
+    `ctx.get("weapon")`, and its own docstring argued the key was present
+    because *"the attack context carries `weapon`"*. It does; this is not
+    that context. Before the fix the gate answered True on a dict carrying
+    the named weapon, False on another weapon, and **False on `ca_ctx` as
+    built** -- so the grant never paid on any swing, with no marker and a
+    docstring saying it was finished.
+
+    The arms below are the discriminating triple on this row's own board:
+    a foe the caster has **no other advantage** against, so the grant is
+    the only thing that could make the answer True.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.query import enemies, has_combat_advantage
+    from combat_engine.engine.types import Keyword
+
+    world, me, _ = _board("p11750", 1)
+    gear = must(world.get(me, Gear), "the caster holds something")
+    arm = str(getattr(gear.held[0], "ref", "") if gear.held else "")
+    out.that(arm != "", "the premise: a weapon is in hand", f"{arm!r}")
+
+    swing = next((r for r, p in REGISTRY.items()
+                  if Keyword.WEAPON in (p.keywords or ())
+                  and p.cls == "fighter" and p.level == 1), "")
+    out.that(swing != "",
+             "and there is a WEAPON-keyword attack to swing", f"{swing!r}")
+
+    # **A foe with no other source of advantage**, which is what makes the
+    # triple discriminating: on a flanked target `has_combat_advantage` is
+    # True whatever this row does.
+    plain = [f for f in sorted(enemies(world, me))
+             if not has_combat_advantage(world, me, f, swing, "main", "", arm)]
+    out.that(bool(plain),
+             "and a foe the caster has no other advantage against -- "
+             "without one, every arm below is True for the wrong reason",
+             f"{plain}")
+    foe = plain[0] if plain else 0
+
+    REGISTRY["p11750"].body(Cast(world=world, me=me, ref="p11750"))
+    out.that(has_combat_advantage(world, me, foe, swing, "main", "", arm),
+             "after the row, swinging the NAMED weapon grants it -- which "
+             "the gate could not say while `ca_ctx` lacked the key")
+    out.that(not has_combat_advantage(world, me, foe, swing, "main", "",
+                                      "w9999"),
+             "and swinging another weapon does not, so the narrowing is "
+             "intact rather than the gate being made always-true")
+
+    # --- the census half, which keeps the lint narrowing honest ---------
+    import lint
+
+    keys = {name: lint._context_keys(name)
+            for name in ("attack", "damage", "advantage")}
+    out.that(len(keys["advantage"]) < len(keys["damage"]) < len(keys["attack"]),
+             "the three contexts are three sizes, smallest first -- a "
+             "narrowing that collapsed them would read as a check and be "
+             "the wide union",
+             f"{ {k: len(v) for k, v in keys.items()} }")
+    out.that("weapon" in keys["advantage"],
+             "and the advantage context carries `weapon` now")
+    for key in ("no_advantage", "no_ca_gained", "climbs_steadily",
+                "grants_ca_to", "gains_ca_when", "unflankable"):
+        out.that(lint._CONTEXT_OF.get(key) == "advantage",
+                 f"lint sends a `{key}` gate to the advantage context, not "
+                 f"to the wide union",
+                 f"{lint._CONTEXT_OF.get(key)!r}")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153719,6 +153809,11 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "advantage_ctx_weapon": (
+        the_advantage_context_carries_the_weapon,
+        "the advantage context is the third and smallest, and a gate laid"
+        " on one of its six keys is checked against it (#1245)",
     ),
     "take_a_takeable_object": (
         anybody_may_take_a_takeable_object,
