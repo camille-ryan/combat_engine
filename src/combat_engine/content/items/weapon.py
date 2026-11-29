@@ -1789,12 +1789,36 @@ def i3074p1(c: Cast) -> None:
     moment that is true, and the odd natural is the card's own
     condition.
 
-    **`c.damage()` with no amount, which is the printed one.** That verb
-    adds `self._enhancement()` to every blow it deals, so
-    `c.damage(c.enhancement)` pays the bonus **twice** -- measured: a +1
+    **`c.damage(0, c.enhancement)`, and the bare call this used to make
+    was right until `#1226`.** The note read: *"That verb adds
+    `self._enhancement()` to every blow it deals, so
+    `c.damage(c.enhancement)` pays the bonus twice -- measured: a +1
     weapon dealt 2, and raising it to +3 dealt 6 where the card says 3.
-    The floor of a bare call is exactly the enhancement, which is what
-    *"extra damage equal to the weapon's enhancement bonus"* asks for.
+    The floor of a bare call is exactly the enhancement."* Every word of
+    that was true of the engine it was written against.
+
+    Camille's ruling on `#1226` removed the implicit half: *"If using a
+    weapon with a weapon power, apply the bonus ... Otherwise, no
+    bonus!"*, and this row declares **no keywords at all**, so
+    `_enhancement_of` now answers 0 for it. A bare call therefore dealt
+    **nothing** -- caught by `drivers.save_declined_not_failed`, which
+    read `0 -> 0` where it wanted a difference.
+
+    **And `c.flat`, not a zero-dice `c.damage`.** `lint.py`'s `#1225`
+    gate refuses the latter and is right about why: a `c.damage` with no
+    dice pays its bonus *plus* the wielder's enhancement, so the verb
+    carries an implicit term this clause does not print. `c.flat` is the
+    verb for a bare quantity, which is exactly what *"extra damage equal
+    to the weapon's enhancement bonus"* is -- and `#1225`'s content
+    question, asked of this very row, is answered *bare quantity*.
+
+    So the number has to be asked for, and `c.enhancement` is the right
+    reader rather than a second spelling of the old behaviour: it is *"the
+    plus of the magic item **this row belongs to**"*, matched on
+    `Weapon.item`, where the implicit bonus took whatever was in hand. A
+    character carrying this axe and a magic bow gets the axe's plus, which
+    is what *"the weapon's enhancement bonus"* means on a weapon's own
+    card.
 
     `c.target` is the first target of the attack -- the one this row's
     trigger carries, which is what *"the first target"* comes to on a row
@@ -1804,7 +1828,7 @@ def i3074p1(c: Cast) -> None:
     if foe is None or getattr(roll, "natural", 0) % 2 == 0:
         return
     c.forgo_save(on=c.me, until=When.EOT)
-    c.damage(on=foe)
+    c.flat(c.enhancement, on=foe)
 
 
 @power(

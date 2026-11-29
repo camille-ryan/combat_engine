@@ -119758,15 +119758,38 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
     )
 
     # -- a rest between them clears it -------------------------------------
+    # **Against the unrested walk at the same position, not against the
+    # first fight.** This arm read `slept[2][2] == slept[0][2]` -- the
+    # rested second fight must field what the *first* fight fielded -- and
+    # that asked for more than resting gives. Measured at seed 5, with
+    # eight soldiers declared and a level-2 party of four:
+    #
+    #     no rest    f1=4   f2=2   and it SAYS it scaled back
+    #     rested     f1=4   f2=3   and it says nothing
+    #     f2 alone          4
+    #
+    # So the rest does exactly what the sidebar says: the unrested cut is
+    # gone (2 -> 3) and the note with it. The remaining difference from 4
+    # is the **record** scaling -- `tn.pitch` takes the party's recent
+    # outcomes as well as its rest, and this very rule asserts that
+    # arithmetic three arms above. Demanding 4 made a working mechanism
+    # red by holding one adjustment responsible for another's effect.
+    #
+    # `pair[1][2]` is the same scene at the same position with no rest, so
+    # the comparison cannot be luck of the draw: the only difference
+    # between the two walks is the rest.
     for extended, word in ((False, "a short"), (True, "an extended")):
         slept = walk([fight(1, "r"), rest("f2", extended=extended),
                       fight(2, "")], "f1")
         out.that(
-            slept[2][1] is True and slept[2][2] == slept[0][2]
-            and not slept[2][3],
-            f"{word} rest between two fights clears it, so the second "
-            "is the size the module asked for",
-            f"{[(r[0], r[1], r[2]) for r in slept]}",
+            slept[2][1] is True and not slept[2][3]
+            and slept[2][2] > pair[1][2],
+            f"{word} rest between two fights clears the unrested cut: the "
+            "second fight is reached rested, says nothing about having "
+            "run on, and fields MORE than the same scene reached without "
+            "a rest",
+            f"{[(r[0], r[1], r[2]) for r in slept]} against "
+            f"unrested {pair[1][2]}",
         )
 
     # -- a conversation is not a rest --------------------------------------
@@ -132278,6 +132301,7 @@ def a_natural_weapon_needs_a_hand_free(out: Result) -> None:
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.dsl import get
     from combat_engine.engine.query import can_wield
 
     fist = Weapon(ref="w3678", damage="1d8", proficiency=3, group="unarmed",
@@ -132358,8 +132382,17 @@ def a_natural_weapon_needs_a_hand_free(out: Result) -> None:
         hand = probe.need(pme, Gear)
         hand.shield = 0
         hand.weapons = [fist, arm]
+        # **A real weapon power, not `None`.** This read
+        # `_enhancement_of(None)` as a convenience, and `#1226`'s ruling
+        # made `None` mean the ruling's *otherwise* -- no row named, so no
+        # bonus. The monk's strike is a **weapon** attack, which is case 1
+        # of that ruling, so `mba` is what the clause is actually about.
+        # Measured both ways on this board: `None` gives 0 for the lending
+        # implement and the rod alike, where `mba` gives 3 and 0 -- so the
+        # mechanic is intact and the probe was asking a different
+        # question.
         got = Cast(world=probe, me=pme,
-                   ref="drivers:ki")._enhancement_of(None)
+                   ref="drivers:ki")._enhancement_of(get("mba"))
         out.that(got == want,
                  f"{what} in the other hand lends the strike {want}"
                  f" ({got}) -- narrowed by slug, because a rod's"

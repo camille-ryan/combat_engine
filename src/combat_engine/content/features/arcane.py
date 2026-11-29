@@ -175,10 +175,19 @@ def p16699(c: Cast) -> None:
         # not name it is a row reported finished and never fired) and the
         # second test is what the card actually requires, the weapon in
         # hand rather than in the pack.
-        plus = 2 if (c.feat("i694x1")
-                     and any(w.item == "i694"
-                             for w in c.held(on=c.me))) else 0
-        c.reroll_attack(ev=ev, keep="new", bonus=plus)
+        oiled = (c.feat("i694x1")
+                 and any(w.item == "i694" for w in c.held(on=c.me)))
+        if oiled:
+            # **Inside `c.credit`, which `drivers.every_held_gate_is_credited`
+            # red-flagged on the first run.** Without the block the +2 is
+            # the *power's* doing: its label and its `by` both say
+            # `p16699`, so `i694x1` reports SILENT while working
+            # perfectly. The block is one door all the effect verbs reach
+            # and it stacks, so an inner one gives the outer back.
+            with c.credit("i694x1"):
+                c.reroll_attack(ev=ev, keep="new", bonus=2)
+        else:
+            c.reroll_attack(ev=ev, keep="new")
     for ally in c.allies():
         if c.distance(ally) > 20:
             continue

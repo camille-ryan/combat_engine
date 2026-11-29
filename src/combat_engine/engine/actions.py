@@ -2750,6 +2750,42 @@ def _granted(world: World, actor: int) -> dict[tuple[str, ActionType], int]:
     return out
 
 
+def _other_bodies(world: World, actor: int) -> dict[Square, int]:
+    """Which square holds which creature, **excluding anyone sharing the
+    charger's own space.** #1639.
+
+    `query.squares` answers a rider its **mount's** squares -- Camille's
+    ruling, *"they can attack from any square on the horse"* -- so a
+    mount's own four squares map to its **rider** in a plain walk of
+    `creatures`. The rider then reads as a body standing in the mount's
+    path: `_trample_charge`'s `len(crossed) != 1` rejected every line and
+    `drivers.trample_charge` went from 27 of 27 to two failures and an
+    `IndexError` on the next arm, reporting *"4 charge(s), 0 through the
+    body"*.
+
+    **A space test rather than a mount test**, because sharing is the
+    property that matters and `movement.step` already names it: a rider is
+    *"a sharer like a flyer overhead"*, and a flyer directly above is not
+    in a ground charge's way either. Every printed trample is a mounted
+    creature's, so the one creature guaranteed to share its space is the
+    one it must not be asked to trample.
+
+    Lifted out because both readers of this want the same rule and the
+    first fix wrote it into one of them -- `_bodies_on` decides whether a
+    charge needs `overrun` at all, so the two disagreeing would offer a
+    line and then refuse to walk it.
+    """
+    from .query import creatures, squares
+
+    ours = squares(world, actor)
+    return {
+        s: other
+        for other in creatures(world)
+        if other != actor and not (squares(world, other) & ours)
+        for s in squares(world, other)
+    }
+
+
 def _bodies_on(world: World, actor: int, path: list[Square]) -> list[int]:
     """Who is standing on this path, in order. #1057.
 
@@ -2760,13 +2796,7 @@ def _bodies_on(world: World, actor: int, path: list[Square]) -> list[int]:
     nobody must still take its searched path, or every ordinary charge
     would start walking a worse route.
     """
-    from .query import creatures, squares
-
-    bodies = {
-        s: other
-        for other in creatures(world) if other != actor
-        for s in squares(world, other)
-    }
+    bodies = _other_bodies(world, actor)
     seen: list[int] = []
     for sq in path:
         who = bodies.get(sq)
@@ -2812,7 +2842,7 @@ def _trample_charge(
     from .components import Position
     from .grid import distance
     from .movement import _line
-    from .query import creatures, speed, squares
+    from .query import speed
     from .types import Size
 
     mine = world.get(actor, Position)
@@ -2825,11 +2855,7 @@ def _trample_charge(
     reach = speed(world, actor,
                   {"charge": True, "target": victim}
                   if victim >= 0 else {"charge": True})
-    bodies = {
-        s: other
-        for other in creatures(world) if other != actor
-        for s in squares(world, other)
-    }
+    bodies = _other_bodies(world, actor)
     best: tuple[Square, list[Square], int] | None = None
     for dest in sorted(lands):
         line = _line(here, dest)
