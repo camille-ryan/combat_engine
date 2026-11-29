@@ -2051,8 +2051,8 @@ def deal_damage(
     # applied event for exactly that), so substituting the feat's ref would
     # stop those matching -- the same overloading trap `Effect.by` has, and
     # the reason credit is its own channel there too.
-    taking = getattr(getattr(world, "effects", None), "_credit", None)
-    credited = taking[-1] if taking else ""
+    held = getattr(world, "effects", None)
+    credited = held.crediting() if held is not None else ""
     announce = DamageRolled(
         source=source, target=target, amount=amount, dtype=dtype, detail=detail,
         # Empty for a one-type blow, so a listener that retypes by setting

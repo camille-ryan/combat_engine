@@ -765,9 +765,7 @@ class Effects:
         # so adding a third silently would grow the carried set for a pattern
         # that is deliberate. Saying it here keeps the intent next to the
         # code and leaves the baseline alone.
-        eff.credit = (  # ty: ignore[missing-attribute]
-            self._credit[-1] if self._credit else ""
-        )
+        eff.credit = self.crediting()  # ty: ignore[missing-attribute]
         # **And which weapon the blow came through**, an attribute for the
         # reason `by` above is one. `ConditionApplied.power` answers the
         # clause's keyword and the attack's shape and says nothing about
@@ -1044,6 +1042,27 @@ class Effects:
         if any(_rules(self.world, eff.owner, c).off_the_board
                for c in eff.conditions):
             self._back_on_the_board(eff.owner)
+
+    def crediting(self) -> str:
+        """Which row the innermost open `c.credit` block names, or `""`.
+
+        **One reader for a stack three places were indexing by hand.**
+        `apply` stamps it on the effect, `resolve.deal_damage` stamps it on
+        the damage announce, and `movement` stamps it on a shove and a
+        shift -- and the first two each wrote `_credit[-1] if _credit else
+        ""` against a private list of somebody else's object.
+
+        That mattered beyond tidiness: `#1178` measured **26 of 114**
+        `c.credit` blocks in `content/` whose output carried no
+        attribution at all, because the four movement verbs lay no
+        `Effect` and announce no damage -- so neither existing reader had
+        anything to stamp. A third channel wants the same read, and three
+        copies of it is how the three drift apart.
+
+        Empty outside a block, which is every ordinary call: the verbs are
+        the row's own doing then, and `audit._claimed` credits the row.
+        """
+        return self._credit[-1] if self._credit else ""
 
     def pin(self, eff: Effect, eid: int, mod: Mod) -> bool:
         """Hang a modifier on a hold that is already standing. `worsen` for a

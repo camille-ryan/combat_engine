@@ -537,6 +537,10 @@ class MoveEnd(Event):
     #: nothing has moved yet -- and this said nothing about what kind of
     #: move had just happened.
     kind_: str = ""
+    #: Which row a `c.credit` block says this move is for, or `""`. See
+    #: `ForcedMove.credit` -- `c.shift` is the fourth of the four verbs
+    #: `#1178` found carrying no attribution, and it ends here.
+    credit: str = field(default="", repr=False, kw_only=True)
 
 
 @dataclass
@@ -595,6 +599,25 @@ class ForcedMove(Decision):
     how: Forced
     squares: int
     power: str = ""
+    #: **Which row a `c.credit` block says this shove is for**, or `""`.
+    #:
+    #: `#550`'s convention is that a feat clause written into the power it
+    #: names wraps what it lays in `c.credit`, so the attribution is the
+    #: feat's. That reached two channels -- `Effects.apply` stamping an
+    #: effect, and the damage announce -- and the four movement verbs go
+    #: through neither: they lay no `Effect` and announce no damage. So
+    #: `#1178` measured **26 of 114** credit blocks in `content/` whose
+    #: output carried no attribution at all, and 19 of them lay nothing
+    #: but a shove or a shift.
+    #:
+    #: `repr=False`, which is the `Swung` mixin's argument one event over:
+    #: the flag keeps a declared field out of `replay`'s `str(event)` and
+    #: out of `Event.wire`, so a channel that is empty on every ordinary
+    #: shove costs no fixture line. Proven: 8 of 8 byte-identical.
+    #:
+    #: Read by `audit._claimed`, which already asks every event for a
+    #: `credit` attribute -- so this needed no change there.
+    credit: str = field(default="", repr=False, kw_only=True)
 
 
 @dataclass

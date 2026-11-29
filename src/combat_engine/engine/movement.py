@@ -1372,7 +1372,10 @@ def shift(
             break
         moved = True
     pos = world.get(eid, Position)
-    world.bus.emit(MoveEnd(actor=eid, at=pos.square if pos else (0, 0), kind_="shift"))
+    # `credit` for the same reason the shove above carries one: a feat
+    # clause whose only verb is `c.shift` had nothing to attribute it to.
+    world.bus.emit(MoveEnd(actor=eid, at=pos.square if pos else (0, 0),
+                           kind_="shift", credit=world.effects.crediting()))
     return moved
 
 
@@ -1429,7 +1432,13 @@ def forced(
         src = world.get(source, Position)
         anchor = src.square if src else pos.square
 
-    shove = ForcedMove(source=source, target=target, how=how, squares=amount)
+    # **`credit` is the third channel `#1178` is about.** A feat clause
+    # written into the power it names wraps what it lays in `c.credit`
+    # (`#550`), and that reached an effect and a damage announce only --
+    # so a block whose only verb is a shove credited nobody. Read through
+    # `Effects.crediting`, the one door, rather than indexing the stack.
+    shove = ForcedMove(source=source, target=target, how=how, squares=amount,
+                       credit=world.effects.crediting())
     shove.power = power
 
     # The shove is negotiated, so the agreed distance is worked out inside

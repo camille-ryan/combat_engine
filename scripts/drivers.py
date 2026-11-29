@@ -78586,6 +78586,87 @@ def a_magic_item_on_the_floor_knows_what_it_is(out: Result) -> None:
              f"{defence(world, crate, Defense.FORT)}")
 
 
+############################################################
+
+def a_credit_block_reaches_forced_movement(out: Result) -> None:
+    """#1178. `#550`'s convention is that a feat clause written into the
+    power it names wraps what it lays in `c.credit`, so the attribution is
+    the feat's rather than the power's -- and the stack reached exactly
+    two readers: `Effects.apply`, which stamps an effect, and the damage
+    announce.
+
+    **The four movement verbs go through neither.** They lay no `Effect`
+    and announce no damage, so there was nothing for either reader to
+    stamp. That issue's measurement, one verb per run inside a live
+    block:
+
+    ```
+    c.penalty  c.prone  c.zone   credited
+    c.flat                       credited, through the damage channel
+    c.push  c.slide  c.pull      NONE
+    c.shift                      NONE
+    ```
+
+    and **26 of 114** `c.credit` blocks in `content/` produced output
+    carrying no attribution at all -- correct code wrapping an inert
+    mechanism, which reports the feat SILENT while it works perfectly.
+
+    `ForcedMove.credit` and `MoveEnd.credit` are the third channel, both
+    `repr=False` so they cost no fixture line (8 of 8 byte-identical), and
+    `audit._claimed` needed no change: it already asks every event for a
+    `credit` attribute.
+
+    **The outside-the-block arm is the control.** A channel that stamped
+    unconditionally would credit the named row for every ordinary shove in
+    the game -- the opposite error and a worse one, because it would make
+    `audit` report rows as working on somebody else's movement.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.events import ForcedMove, MoveEnd
+    from combat_engine.engine.query import enemies
+
+    FEAT = "f974"
+
+    def moved(verb: str, *, inside: bool) -> list[str]:
+        world, me, _ = _board("m145a0", 1)
+        c = Cast(world=world, me=me, ref="drivers:credit")
+        foe = sorted(enemies(world, me))[0]
+        c.target, c.targets = foe, [foe]
+        seen: list[str] = []
+        world.bus.on(ForcedMove, lambda ev: seen.append(ev.credit))
+        world.bus.on(MoveEnd,
+                     lambda ev: seen.append(ev.credit)
+                     if ev.kind_ == "shift" else None)
+
+        def act() -> None:
+            if verb == "push":
+                c.push(1, on=foe)
+            elif verb == "slide":
+                c.slide(1, on=foe)
+            elif verb == "pull":
+                c.pull(1, on=foe)
+            else:
+                c.shift(1)
+
+        if inside:
+            with c.credit(FEAT):
+                act()
+        else:
+            act()
+        return seen
+
+    for verb in ("push", "slide", "pull", "shift"):
+        got = moved(verb, inside=True)
+        out.that(got and all(x == FEAT for x in got),
+                 f"c.{verb} inside a credit block names the feat",
+                 f"{got}")
+        bare = moved(verb, inside=False)
+        out.that(bare and all(x == "" for x in bare),
+                 f"and c.{verb} outside one names nobody -- a channel that "
+                 f"stamped unconditionally would credit the feat for every "
+                 f"ordinary shove in the game", f"{bare}")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153534,6 +153615,11 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "credit_reaches_movement": (
+        a_credit_block_reaches_forced_movement,
+        "a c.credit block reaches a shove and a shift, which laid no"
+        " effect and announced no damage so credited nobody (#1178)",
     ),
     "object_is_a_magic_item": (
         a_magic_item_on_the_floor_knows_what_it_is,
