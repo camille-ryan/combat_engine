@@ -1672,10 +1672,25 @@ def drawing(out: Result) -> None:
         out.that(False, "the board deals this character two weapons")
         return
 
-    # Stow everything but the first, so there is something to draw.
+    # **Stowed by hand, and relying on `wield` to do it was the bug.**
+    # This read `gear.wield(gear.weapons[0])` and then asserted the
+    # second thing was on the belt -- true only while the board dealt
+    # two *weapons*. `audit.board`'s pose now puts an implement in the
+    # off hand when the row wants one, so `gear.weapons` here is
+    # `[w3610 (one-handed), w:rod (implement)]`, both legitimately held
+    # in two hands and nothing stowed. Five of this rule's assertions
+    # went red on a correct change.
+    #
+    # Stowing explicitly says what the rule is about -- what a draw
+    # costs -- rather than depending on what `wield` happens to displace.
     second = gear.weapons[1]
     gear.wield(gear.weapons[0])
-    out.that(second.ref in gear.stowed, "the second weapon starts on the belt")
+    gear.stowed.add(second.ref)
+    gear.held[:] = [w for w in gear.held if w.ref != second.ref]
+    out.that(second.ref in gear.stowed and second not in gear.held,
+             "the second weapon is on the belt and not in hand",
+             f"held {[w.ref for w in gear.held]},"
+             f" stowed {sorted(gear.stowed)}")
 
     out.that(c.draw(), "c.draw takes up what is stowed")
     out.that(second.ref not in gear.stowed, "and it is in hand afterwards")
@@ -1696,10 +1711,16 @@ def drawing(out: Result) -> None:
     c = Cast(world=world, me=caster, ref="drivers:draw")
     gear = world.get(caster, Gear)
     gear.wield(gear.weapons[0])
+    # The same explicit stow as above, and for the same reason: the menu
+    # offers a draw only when something is on the belt to draw.
+    spare = gear.weapons[1]
+    gear.stowed.add(spare.ref)
+    gear.held[:] = [w for w in gear.held if w.ref != spare.ref]
     enc = world.encounter
 
     offers = _wielding(world, enc, caster)
-    out.that(bool(offers), "the menu offers a draw")
+    out.that(bool(offers), "the menu offers a draw",
+             f"{[(a.kind, a.cost) for a in offers]}")
     out.that(all(a.cost is ActionType.MINOR for a in offers),
              "and charges the printed minor action by default")
 
