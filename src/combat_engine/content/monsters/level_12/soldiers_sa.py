@@ -2598,8 +2598,9 @@ def m2628a0(c: Cast) -> None:
     if not c.strike(plus=1 if c.bloodied(on=c.me) else 0):
         return
     c.hit()
-    c.ongoing(5, DamageType.FIRE)
-    c.penalty("attack", 4, until=When.SAVE_ENDS, when=_opportunity_blow)
+    burn = c.ongoing(5, DamageType.FIRE)
+    if burn is not None:
+        c.penalty("attack", 4, onto=burn, when=_opportunity_blow)
 
 
 _M2628_STRUCK = "the m2628 is hit by a melee attack while bloodied"
@@ -4010,13 +4011,16 @@ def m5168a3(c: Cast) -> None:
     damage=Damage("2d6", 5, dtype=DamageType.ACID, kind=LIMITED),
 )
 def m5168a4(c: Cast) -> None:
-    """The burn and the penalty are one printed "save ends both" and two
-    holds here: no single call takes a modifier and ongoing damage."""
+    """The burn and the penalty are one printed "save ends both" and one
+    hold: `c.penalty(onto=)` hangs the modifier on the burn's own effect
+    (#1312), which is the single call this docstring said did not exist.
+    #1326."""
     if not c.strike():
         return
     c.hit()
-    c.ongoing(10, DamageType.PSYCHIC)
-    c.penalty("attack", 2, until=When.SAVE_ENDS)
+    burn = c.ongoing(10, DamageType.PSYCHIC)
+    if burn is not None:
+        c.penalty("attack", 2, onto=burn)
 
 
 @power(

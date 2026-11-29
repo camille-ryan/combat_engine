@@ -3245,11 +3245,17 @@ def m5679a1(c: Cast) -> None:
 def m5679a2(c: Cast) -> None:
     """"Save ends both" is one hold carrying the burn and the penalty, so the
     two go and come back together. `c.penalty` takes no `kind` and that is
-    the rule."""
+    the rule.
+
+    **This paragraph described the fix before the fix existed**, which is
+    why it is worth a line: the body laid two save-ends effects and the
+    docstring said one hold. `c.penalty(onto=)` (#1312) is what makes the
+    sentence true. #1326."""
     if c.strike():
         c.hit()
-        c.ongoing(10, DamageType.POISON)
-        c.penalty("attack", 2, until=When.SAVE_ENDS)
+        burn = c.ongoing(10, DamageType.POISON)
+        if burn is not None:
+            c.penalty("attack", 2, onto=burn)
 
 
 @power(

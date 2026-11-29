@@ -280,14 +280,16 @@ def m1430a3(c: Cast) -> None:
         "when first bloodied"),
 )
 def m1430a4(c: Cast) -> None:
-    """"Save ends both" is two holds here rather than one: `c.ongoing` carries a
-    saving throw of its own and nothing attaches a defence penalty to somebody
-    else's effect. Two saves instead of one is the only divergence."""
+    """"Save ends both" is one hold now. `c.bonus(onto=)` attaches a
+    modifier to a standing effect (#1312), which is the thing this
+    docstring said nothing did -- so the burn carries the save and the
+    defence penalty rides on it, and the victim rolls once. #1326."""
     _recharge_when_bloodied(c)
     if c.strike():
         c.hit()
-        c.ongoing(5, DamageType.ACID)
-        c.penalty(AC, 4, until=When.SAVE_ENDS)
+        burn = c.ongoing(5, DamageType.ACID)
+        if burn is not None:
+            c.penalty(AC, 4, onto=burn)
 
 
 # --------------------------------------------------------------------------

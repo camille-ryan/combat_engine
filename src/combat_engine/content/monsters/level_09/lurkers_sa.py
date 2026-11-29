@@ -465,10 +465,14 @@ def m2235a0(c: Cast) -> None:
     damage=Damage("3d8", 5, kind=LIMITED),
 )
 def m2235a1(c: Cast) -> None:
+    """"Save ends both" is one hold: the burn carries the save and the
+    attack penalty rides on it through `c.penalty(onto=)`, so the victim
+    rolls once. Two save-ends effects side by side gave it two. #1326."""
     if c.strike():
         c.hit()
-        c.ongoing(5)
-        c.penalty("attack", 2, until=When.SAVE_ENDS)
+        burn = c.ongoing(5)
+        if burn is not None:
+            c.penalty("attack", 2, onto=burn)
 
 
 @power(

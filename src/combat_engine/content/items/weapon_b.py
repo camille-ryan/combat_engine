@@ -3457,21 +3457,22 @@ def i2946x1(c: Cast) -> None:
     on=Trigger(Hit, by_me, "you hit an enemy with this weapon"),
 )
 def i2946p1(c: Cast) -> None:
-    """"While the target is taking this damage" is written as the same
-    duration rather than as a live question about the burn, which is the
-    same span in every case but a save that ends it early."""
+    """"While the target is taking this damage" is the burn's own hold now,
+    so the span is exact rather than the same in every case but one.
+
+    The docstring used to name that exception itself -- *"the same span in
+    every case but a save that ends it early"* -- and a save ending it
+    early is the commonest way a burn goes. `c.bonus(onto=)` (#1312) hangs
+    the modifier on the burn, and `Effects.pin` takes the holder
+    separately from the hold, so the bonus sits on **this wielder** while
+    its clock is the **victim's** saving throw. #1326."""
     foe = c.target
     if foe is None:
         return
-    c.ongoing(5, DamageType.THUNDER)
-    c.bonus(
-        "attack",
-        2,
-        kind="item",
-        on=c.me,
-        until=When.SAVE_ENDS,
-        when=_aimed_at(foe),
-    )
+    burn = c.ongoing(5, DamageType.THUNDER)
+    if burn is None:
+        return
+    c.bonus("attack", 2, kind="item", on=c.me, onto=burn, when=_aimed_at(foe))
 
 
 @power(
@@ -4043,8 +4044,11 @@ def i3486x1(c: Cast) -> None:
     def fumble(ev: AttackRolled) -> None:
         if ev.attacker != c.me or ev.natural != 1:
             return
-        c.condition(on=c.me, until=When.SAVE_ENDS, ongoing=(10, DamageType.UNTYPED))
-        c.penalty("attack", 2, on=c.me, until=When.SAVE_ENDS)
+        # "save ends both" -- one hold, so one saving throw. #1326.
+        burn = c.condition(on=c.me, until=When.SAVE_ENDS,
+                           ongoing=(10, DamageType.UNTYPED))
+        if burn is not None:
+            c.penalty("attack", 2, on=c.me, onto=burn)
 
     def construct(ev: DamageRolled) -> None:
         if ev.source != c.me or ev.target is None:

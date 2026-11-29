@@ -1194,22 +1194,24 @@ def p16639(c: Cast) -> None:
     attack=Attack(CON, vs=AC, plus=2),
 )
 def p27(c: Cast) -> None:
-    """"Save ends both" is one throw over two clauses, and only the burn
-    can carry one. So the burn holds the save and the penalty runs to the
-    end of the encounter gated on the burn still standing -- the one save
-    ends both, which two save-ends effects side by side did not."""
+    """"Save ends both" is one throw over two clauses, and the penalty now
+    rides on the burn's own hold.
+
+    **The outcome was already right and the mechanism was a second one.**
+    This used to lay an encounter-long penalty gated on
+    `not burn.ended`, which reads correctly and ends at the same moment --
+    but the modifier outlived the hold's teardown path, so the row had two
+    mechanisms for one printed sentence and a reader had to check the
+    lambda to see that the save ended both. `c.penalty(onto=)` (#1312)
+    puts it in `eff.mods`, which is the list `_lift` already walks, so
+    teardown is the one path. #1326's case 3."""
     if c.strike():
         c.damage("1d8", c.con_mod, dtype=DamageType.POISON)
         burn = c.ongoing(2, DamageType.POISON, until=When.SAVE_ENDS)
         if burn is None:
             c.penalty("attack", 2, until=When.SAVE_ENDS)
         else:
-            c.penalty(
-                "attack",
-                2,
-                until=When.ENCOUNTER,
-                when=lambda _ctx, e=burn: not e.ended,
-            )
+            c.penalty("attack", 2, onto=burn)
 
 
 # -- r43 --------------------------------------------------------------------

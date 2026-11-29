@@ -74765,6 +74765,170 @@ def a_row_that_halves_the_trigger_declares_on_damage(out: Result) -> None:
              f"{dict(readers).get('m6086a5')}")
 
 
+#: Bodies that lay a save-ends burn AND a bare save-ends modifier and are
+#: **right to**, because the card prints two separate saving throws or
+#: because the shape is not reachable by `onto=`. Each carries its reason,
+#: read off the printed line rather than inferred from the code.
+#:
+#: Named rather than matched, so the census keeps seeing the row and the
+#: cost of being wrong is one entry -- and the rule carries a stale-waiver
+#: arm, because a waiver for something nothing matches is a check that has
+#: gone blind. #1326.
+_TWO_SAVES_ON_PURPOSE = {
+    # Three alternatives rolled on a d6, each printing its own
+    # "(save ends)". One victim ever gets one of them, so there is no
+    # "both" to join.
+    "m302a2": "three printed alternatives, each with its own (save ends)",
+    "m856a2": "three printed alternatives, each with its own (save ends)",
+    # Four colours, each with its own "(save ends)", picked by one d6.
+    "p1163": "four printed colours, each with its own (save ends)",
+    # Two separate printed clauses, each "(save ends)": the weapon's burn
+    # and the AC penalty the wielder may trade it for.
+    "p7649": "two printed clauses, each with its own (save ends)",
+    "burns": "p7649's inner helper, same card, same two clauses",
+    # **A real remaining gap, and it is not a content fault.** The card is
+    # *"the target gains vulnerable 10 fire, and any attack that deals fire
+    # damage to the target also deals ongoing 5 fire damage (save ends
+    # both)"* -- so the burn is laid LATER, by a watcher, and `onto=` hangs
+    # a *modifier* on a hold rather than a burn. Nothing attaches ongoing
+    # damage to a standing effect.
+    "m195a1": "the burn is laid later by a watcher; onto= takes a mod, "
+              "not a burn",
+    # **The other real gap, and the more interesting one.** *"First Failed
+    # Saving Throw: the target is blinded INSTEAD of taking the -2
+    # penalty"* -- so a failed save must drop one half of the hold and keep
+    # the other. The escalation calls `c.end_effect`, which on a merged
+    # hold would stop the burn too, and that is strictly worse than the
+    # extra saving throw. Wants a way to lift one mod off a hold.
+    "f1295b": "an aftereffect replaces ONE half of the hold; nothing "
+              "lifts a single mod off an effect",
+}
+
+
+def one_save_ends_both(out: Result) -> None:
+    """#1326. A printed *"(save ends both)"* is one hold and one saving
+    throw, and content answered it three ways.
+
+    `c.condition(ongoing=)` has joined a **condition** to a burn since it
+    was written, and its docstring says why: *"applying the two separately
+    gives the victim two saving throws and lets it shake off half of a
+    thing the book says is one."* There was no door for a **modifier**
+    until `#1312` added `Effects.pin` and `c.bonus(onto=)`.
+
+    Nine rows converted here, each read off its own printed line:
+
+    ```
+    m1430a4  m2235a1  m2628a0  m5168a4  m5679a2      two save-ends holds
+    i3486x1  p4055                                   two save-ends holds
+    i2946p1                                          an approximated span
+    p27                                              a `not burn.ended` gate
+    ```
+
+    `p27` is the third shape and the one that looked fine: an
+    encounter-long penalty gated on `not burn.ended` reads correctly and
+    ends at the same moment, but the modifier outlived the hold's teardown
+    path, so the row had two mechanisms for one sentence. `onto=` puts it
+    in `eff.mods`, which is the list `_lift` already walks.
+
+    `i2946p1` is the fourth, and its own docstring named the fault:
+    *"written as the same duration ... the same span in every case but a
+    save that ends it early"* -- which is the commonest way a burn goes.
+
+    **Three of the nine had a docstring asserting the fix.** `m5679a2`
+    said *"'Save ends both' is one hold carrying the burn and the
+    penalty"* while laying two, and `m1430a4` and `m5168a4` each said no
+    single call could do it. The verb had landed and the rows had not
+    followed -- which is why the census is the gate and not the prose.
+    """
+    import ast
+    import pathlib
+
+    MODS = {"bonus", "penalty", "resist", "vulnerable", "clip"}
+
+    def kw(call: ast.Call, name: str) -> bool:
+        return any(k.arg == name for k in call.keywords)
+
+    def save_ends(call: ast.Call) -> bool:
+        return any(k.arg == "until" and "SAVE_ENDS" in ast.unparse(k.value)
+                   for k in call.keywords)
+
+    two: dict[str, str] = {}
+    root = pathlib.Path("src/combat_engine/content")
+    for p in sorted(root.rglob("*.py")):
+        tree = ast.parse(p.read_text())
+        for fn in ast.walk(tree):
+            if not isinstance(fn, ast.FunctionDef):
+                continue
+            ref = fn.name
+            for d in fn.decorator_list:
+                if (isinstance(d, ast.Call)
+                        and getattr(d.func, "id", "") == "power"
+                        and d.args and isinstance(d.args[0], ast.Constant)):
+                    ref = d.args[0].value
+            burns, bare, onto = False, False, False
+            for n in ast.walk(fn):
+                if not isinstance(n, ast.Call):
+                    continue
+                if not isinstance(n.func, ast.Attribute):
+                    continue
+                verb = n.func.attr
+                if kw(n, "onto"):
+                    onto = True
+                if verb == "ongoing" or (
+                        verb == "condition" and kw(n, "ongoing")
+                        and save_ends(n)):
+                    burns = True
+                if verb in MODS and save_ends(n) and not kw(n, "onto"):
+                    bare = True
+            # **`onto` anywhere in the body clears it**, because the
+            # converted rows keep a `burn is None` fallback that still
+            # lays a bare save-ends penalty -- correctly, since there is
+            # no hold to join. Without this the census reported the rows
+            # it had just fixed.
+            if burns and bare and not onto:
+                two[ref] = str(p).split("content/", 1)[-1] + f":{fn.lineno}"
+
+    unexplained = sorted(set(two) - set(_TWO_SAVES_ON_PURPOSE))
+    out.that(not unexplained,
+             "every body laying a save-ends burn beside a bare save-ends"
+             " modifier is a named one, with the printed reason -- the"
+             " rest join the burn's hold through `onto=`",
+             f"{len(unexplained)}: {[(r, two[r]) for r in unexplained[:2]]}")
+
+    # **The stale-waiver arm**, which is the plant the usual one cannot
+    # reach: a waiver for a shape nothing matches any more means the
+    # census has gone blind, and that reads exactly like success.
+    gone = sorted(set(_TWO_SAVES_ON_PURPOSE) - set(two))
+    out.that(not gone,
+             "and every named exception is still matched by the census --"
+             " a waiver nothing finds cannot tell `the row was fixed` from"
+             " `this check stopped looking`",
+             f"{len(gone)}: {gone}")
+
+    # ---- the nine really do lay ONE hold ------------------------------
+    import audit as A
+    from combat_engine.engine.query import enemies
+
+    def holds(ref: str, seed: int = 1) -> tuple[int, int]:
+        """`(save-ends holds on the victim, mods hanging on them)`."""
+        world, me, _ = A.board(ref, seed)
+        foe = sorted(enemies(world, me))[0]
+        A.use(world, me, ref, origin=None)
+        mine = [
+            e for e in world.effects.of(foe)
+            if not e.ended and e.by == ref
+        ]
+        return len(mine), sum(len(e.mods) for e in mine)
+
+    for ref in ("m2235a1", "m5679a2"):
+        n, mods = holds(ref)
+        out.that(n == 1 and mods >= 1,
+                 f"{ref} lays exactly ONE hold of its own, carrying the"
+                 " modifier -- so the victim rolls one saving throw"
+                 " against one printed sentence",
+                 f"{n} hold(s), {mods} mod(s)")
+
+
 def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     """#1326. Ongoing damage of one type does not stack -- the highest
     applies -- and the hold **carrying** it is not what gets superseded.
@@ -151433,6 +151597,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "one_save_ends_both": (
+        one_save_ends_both,
+        "a printed (save ends both) is ONE hold and one saving throw; the"
+        " exceptions are named with the printed reason (#1326)",
     ),
     "burn_supersedes_burn": (
         a_worse_burn_supersedes_only_the_burn,

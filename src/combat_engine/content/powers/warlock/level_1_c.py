@@ -364,10 +364,20 @@ def p4055(c: Cast) -> None:
     own tick from an ordinary blow.
     """
     victim = c.target
-    if c.strike():
+    landed = c.strike()
+    if landed:
         c.damage("1d8", c.cha_mod, dtype=DamageType.PSYCHIC)
-        c.penalty("save", 2, until=When.SAVE_ENDS)
-    c.ongoing(5, DamageType.PSYCHIC)
+    # **"Save ends both" is one hold**, so the burn is laid first and the
+    # saving-throw penalty rides on it (`c.penalty(onto=)`, #1312). Two
+    # save-ends effects gave the victim two throws against one printed
+    # sentence -- and on this card that is worse than usual, since the
+    # clause below holds the save back until the burn has ticked. #1326.
+    burn = c.ongoing(5, DamageType.PSYCHIC)
+    if landed:
+        if burn is not None:
+            c.penalty("save", 2, onto=burn)
+        else:
+            c.penalty("save", 2, until=When.SAVE_ENDS)
     if victim is None:
         return
     burned: list[bool] = []
