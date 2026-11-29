@@ -49772,6 +49772,82 @@ def at_most_one_applies(out: Result) -> None:
 #: this census asks; `credited`'s docstring carries the cost. #1406.
 ANY_CREDIT = "<computed>"
 
+#: What `_gate_census` resolved for each parametrised `c.credit` block,
+#: keyed `(file, function)`. Written by the integration and read by
+#: `every_held_gate_is_credited`, because the first version of that arm
+#: called `_through_a_parameter` **directly** -- so removing the
+#: dataflow from `credited` left the rule green. A plant that passes is
+#: a finding about the check: this is the record that makes the arm go
+#: through the code path it is about. `#1406`.
+PARAMETRISED_CREDITS: dict[tuple[str, str], tuple[str, ...]] = {}
+
+
+def _through_a_parameter(
+    path: Path,
+    outer: Any,
+    inner: dict[str, Any],
+    arg: Any,
+    resolve: Callable[..., str | None],
+) -> set[str]:
+    """The literals a nested helper's `ref` parameter is called with.
+
+    `#1406`'s narrow dataflow, and narrow is the whole of it:
+
+        def pick(ref: str, amount: int) -> None:
+            with c.credit(ref):
+                ...
+        if c.feat("f788"):
+            pick("f788", 1)
+
+    `credit`'s argument is `pick`'s **parameter**, which `resolve` cannot
+    read -- it handles a string literal, a module constant and `c.ref`.
+    So the census dropped the credit and reported the row as crediting
+    nobody, then (with the sentinel) as crediting something unreadable.
+    Neither can see a body that credits the **wrong** ref, which is what
+    this closes.
+
+    Scoped to exactly the shape the tree has: a function defined in the
+    same scope, called by name, with a resolvable value in the position
+    its credit block reads. Anything else -- a parameter passed through
+    two hops, a value built at runtime, a helper from another module --
+    falls back to the sentinel, so the conservative direction is kept
+    where the dataflow cannot reach.
+
+    Both positional and keyword call sites, because `pick(ref="f788")` is
+    the same thing written differently and a reader of this census should
+    not have to know which spelling the tree happens to use.
+    """
+    import ast as _ast
+
+    if not isinstance(arg, _ast.Name):
+        return set()
+    owner = next(
+        (fn for fn in inner.values()
+         if any(a.arg == arg.id for a in fn.args.args)),
+        None,
+    )
+    if owner is None:
+        return set()
+    names = [a.arg for a in owner.args.args]
+    at = names.index(arg.id)
+    found: set[str] = set()
+    for node in _ast.walk(outer):
+        if not (isinstance(node, _ast.Call)
+                and isinstance(node.func, _ast.Name)
+                and node.func.id == owner.name):
+            continue
+        if len(node.args) > at:
+            got = resolve(path, node.args[at])
+            if got:
+                found.add(got)
+                continue
+        for kw in node.keywords:
+            if kw.arg == arg.id:
+                got = resolve(path, kw.value)
+                if got:
+                    found.add(got)
+    return found
+
 UNCREDITED_GATE: dict[str, tuple[str, ...]] = {
     # **`cf:vampire-f2` WITHHOLDS a vulnerability and a sunlight burn;
     # withholding is not an effect.** `f3621` prints *"you lose the
@@ -50236,11 +50312,28 @@ def _gate_census() -> tuple[list[tuple[str, str, str]], list[str]]:
             return set()
         seen.add(key)
         got: set[str] = set()
+        # **Nested defs and their call sites, for the parametrised shape.**
+        # `#1406`: a block opened for a *parameter* resolved to `None`, so
+        # the credit was dropped and the row reported as crediting nobody
+        # while measurably attributing both of its clauses. The sentinel
+        # that replaced the drop made such a body invisible instead, which
+        # is the cost that issue was filed to pay off.
+        inner: dict[str, ast.FunctionDef] = {}
+        for node in ast.walk(fn):
+            if isinstance(node, ast.FunctionDef) and node is not fn:
+                inner.setdefault(node.name, node)
         for node in ast.walk(fn):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "credit" and node.args):
                 ref = resolve(path, node.args[0])
-                got.add(ref if ref else ANY_CREDIT)
+                if ref:
+                    got.add(ref)
+                    continue
+                passed = _through_a_parameter(path, fn, inner, node.args[0],
+                                              resolve)
+                PARAMETRISED_CREDITS[(path.name, fn.name)] = tuple(
+                    sorted(passed))
+                got |= passed or {ANY_CREDIT}
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 name = node.func.id
                 where = path if name in FUNCS[path] else IMPORTS[path].get(name)
@@ -50444,6 +50537,72 @@ def every_held_gate_is_credited(out: Result) -> None:
              f"every `c.feat` the census meets resolves to a ref, so nothing"
              f" is skipped unread ({len(unreadable)} unreadable:"
              f" {unreadable[:4]})")
+
+    # **The parametrised credit block resolves to its real refs**, which
+    # `#1406` is about. A block opened for a *parameter* used to resolve
+    # to `None` -- the credit was dropped and the row reported as
+    # crediting nobody while measurably attributing both clauses -- and
+    # then to `ANY_CREDIT`, which made a body crediting the **wrong** ref
+    # invisible instead. `_through_a_parameter` reads the literals the
+    # helper is called with.
+    import ast as _ast
+
+    where = ROOT / "src" / "combat_engine" / "content" / "features" \
+        / "martial_leaders.py"
+    out.that(where.exists(),
+             "the file holding the parametrised shape is where this"
+             " expects it, so the arms below are not vacuous",
+             f"{where.name}")
+    if where.exists():
+        tree = _ast.parse(where.read_text())
+        host = next((n for n in _ast.walk(tree)
+                     if isinstance(n, _ast.FunctionDef)
+                     and n.name == "_gamble_sharpened"), None)
+        out.that(host is not None,
+                 "and the helper it defines is still there",
+                 f"{getattr(host, 'name', None)}")
+        if host is not None:
+            nested = {n.name: n for n in _ast.walk(host)
+                      if isinstance(n, _ast.FunctionDef) and n is not host}
+            args = [n.args[0] for n in _ast.walk(host)
+                    if isinstance(n, _ast.Call)
+                    and isinstance(n.func, _ast.Attribute)
+                    and n.func.attr == "credit" and n.args]
+            out.that(args and all(isinstance(a, _ast.Name) for a in args),
+                     "its `c.credit` block really is opened for a"
+                     " PARAMETER rather than a literal -- the shape no"
+                     " static read of the block alone can resolve",
+                     f"{[_ast.dump(a)[:28] for a in args]}")
+            # **Read off what the CENSUS resolved, not by calling the
+            # helper here.** The first version called
+            # `_through_a_parameter` directly, so removing the dataflow
+            # from `credited` left this arm green -- a passing plant,
+            # and a finding about the check rather than the code.
+            # `PARAMETRISED_CREDITS` is written by the integration.
+            got = set(PARAMETRISED_CREDITS.get(
+                (where.name, "_gamble_sharpened"), ()))
+            out.that(got == {"f759", "f788"},
+                     "and the CENSUS resolves it to both refs its call"
+                     " sites pass -- read off what the walk recorded, so"
+                     " this arm fails if the dataflow is taken out of"
+                     " `credited` rather than only out of the helper",
+                     f"{sorted(got)}")
+            _ = nested, args
+
+    # **Nothing in the tree resolves to the sentinel today.** Kept as the
+    # conservative fallback for a shape the dataflow cannot reach -- a
+    # parameter passed through two hops, a value built at runtime, a
+    # helper from another module -- and asserted unused so its blind spot
+    # is a fact rather than an assumption. `#1406` names that blind spot
+    # as its whole reason for existing.
+    computed = sorted({held for _rel, _ref, held in findings
+                       if held == ANY_CREDIT})
+    out.that(not computed,
+             "and no body's credit block is unreadable, so the"
+             " `ANY_CREDIT` blind spot is empty rather than merely"
+             " documented -- the sentinel stays for a shape the dataflow"
+             " cannot reach and nothing is hiding behind it now",
+             f"{computed}")
 
     by_ref: dict[str, list[str]] = {}
     for _rel, ref, held in findings:
