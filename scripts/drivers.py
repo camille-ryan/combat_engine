@@ -144377,6 +144377,66 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def every_printed_trigger_owns_its_subscription(out: Result) -> None:
+    """No row with a printed trigger rides on another row's subscription.
+    `#1165`.
+
+    `triggers.WINDOW_OF` maps an action cost to the window a printed
+    trigger answers in, and `_watched` drops the subscription for a row
+    whose action has no entry. Such a row is then offered **only** if some
+    other row happens to want the same `(event, window)` pair -- a
+    dependency nothing declares and no instrument could see.
+
+    The table has gained two entries for exactly this: `standard`, for
+    `m4741a4` and `m3987a4` which had **never fired**, and `minor`, for
+    `p16497` which audited **green** while riding on 48 other rows'
+    `TurnStart` subscriptions.
+
+    `p12828` is the recorded precedent and the reason this is a rule
+    rather than a third entry: it declared `window=` itself and was
+    offered through another row's pair, and when those rows were
+    re-pointed it went from silent to never-offered. `#1215` let a
+    trigger's own window stand alone; this asserts the other half.
+
+    **The assertion is the population, not a list of actions.** A new
+    action with a printed trigger appears whenever content declares one,
+    so naming the six would pass the day a seventh arrived.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.triggers import WINDOW_OF
+
+    riding = [
+        (ref, row.action.value)
+        for ref, row in REGISTRY.items()
+        if row.triggers
+        and WINDOW_OF.get(row.action) is None
+        and all(trig.window is None for trig in row.triggers)
+    ]
+    out.that(not riding,
+             "no declared row has a printed trigger whose action has no"
+             " window entry AND no window of its own -- such a row is"
+             " offered only through somebody else's subscription",
+             f"{riding[:6]}")
+
+    out.that(len(WINDOW_OF) >= 7,
+             "and the table covers the action costs content actually"
+             " declares a trigger on, which is what keeps the list above"
+             " empty",
+             f"{sorted(a.value for a in WINDOW_OF)}")
+
+    # The three rows the two added entries exist for, asserted by verdict
+    # rather than by membership: a table entry that reaches no row is the
+    # thing this file keeps warning about.
+    import audit as _audit
+    for ref in ("m4741a4", "m3987a4", "p16497"):
+        ran = _audit.audit(ref)
+        out.that(ran.fired > 0 and not ran.silent,
+                 f"`{ref}` fires and does something -- it is one of the"
+                 f" rows the table's new entries were added for",
+                 f"fired {ran.fired}, silent {ran.silent}")
+
+
 def a_summoned_body_fits_the_square_it_is_given(out: Result) -> None:
     """`Cast._free_square_near` offers a square the whole body fits in.
     `#1288`.
@@ -149054,6 +149114,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "printed_trigger_subscription": (
+        every_printed_trigger_owns_its_subscription,
+        "no row with a printed trigger rides on another row's subscription"
+        " (#1165)",
     ),
     "summon_fits_its_square": (
         a_summoned_body_fits_the_square_it_is_given,

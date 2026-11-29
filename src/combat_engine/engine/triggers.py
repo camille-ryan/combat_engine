@@ -176,6 +176,22 @@ WINDOW_OF = {
     # took the pair away and the row went from silent to never-offered,
     # which is how this was found. #1215.
     ActionType.STANDARD: Window.AFTER,
+    # **And a MINOR action with a printed Trigger**, which is the third
+    # action `#1165` named and the one the `STANDARD` entry missed. One
+    # row: `p16497`, *"you are dominated at the start of your turn"*,
+    # `Trigger(TurnStart)` with no window of its own.
+    #
+    # It audited **green** the whole time, which is the trap this table's
+    # notes keep arriving at: 48 other rows contribute a `TurnStart`
+    # subscription, so the event was on the bus anyway and `_answers` was
+    # reached. Green today, dead the moment those 48 move to another event
+    # or window -- the same accident `p12828` was fired by, recorded two
+    # paragraphs up.
+    #
+    # `AFTER` is the reading and not a default: *"at the start of your
+    # turn"* is a thing that has happened by the time the row answers it,
+    # exactly as the death throes above are.
+    ActionType.MINOR: Window.AFTER,
 }
 
 
