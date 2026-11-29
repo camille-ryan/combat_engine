@@ -144341,6 +144341,96 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def firing_a_trap_records_that_it_sprang(out: Result) -> None:
+    """`traps.fire` sets `Trap.sprung` for a single-shot trap and leaves an
+    ongoing one alone. `#1403`.
+
+    The flag was assigned in exactly **one** place in the tree --
+    `content/terrain.py`'s `EnterSquare` handler, the plate going off
+    under somebody -- and `traps.fire` is the engine's one door for
+    firing a trap. So a trap set off any other way attacked without
+    recording that it had: `i1371p1` springs its trap when the disarm
+    check misses by 5 or more, and the log read `TrapSprung`,
+    `AttackDeclared`, `AttackRolled`, `Miss` with `sprung=False`
+    afterwards.
+
+    What that cost: `i1371p1`'s own guard is `not trap.sprung` and so is
+    the standard `disable` action's, so a single-shot trap that had
+    already gone off under a fumbled disarm could be fumbled **again**,
+    attacking each time.
+
+    **The ongoing arm is the one that matters**, and `#1403` says so
+    before the work: without it a fix that sets the flag unconditionally
+    passes, and it would retire every ongoing trap after its first attack
+    -- the more expensive bug of the two. `terrain.arm` is explicit that
+    `sprung` is *"deliberately not consulted"* for a trap printing an
+    `Initiative`, because such a trap is defined by not being done after
+    one attack.
+
+    The gate reads the same signal `arm` branches on: a trap in the
+    initiative order has an `Initiative` component, which is exactly what
+    `query.turn_takers` tests for.
+    """
+    import random
+
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.content.terrain import arm, printed_trap
+    from combat_engine.engine import traps
+    from combat_engine.engine.components import Initiative, Trap
+    from combat_engine.engine.query import enemies
+
+    # Two printed rows, one of each kind, found by asking the table rather
+    # than naming refs: which row a seed picks is the board's business and
+    # a hard-coded ref would rot the first time the draw moved.
+    picks: dict[str, int] = {}
+    for seed in range(80):
+        row = printed_trap(3, random.Random(seed))
+        if not row:
+            continue
+        picks.setdefault("ongoing" if row.get("initiative") else "single",
+                         seed)
+    out.that({"ongoing", "single"} <= set(picks),
+             "the printed table holds both a single-shot trap and an"
+             " ongoing one at this level, which is the premise -- without"
+             " both this rule can only assert half of the rule",
+             f"{picks}")
+
+    for label, seed in sorted(picks.items()):
+        world, me, _ = _board()
+        eid = arm(world, (3, 3), level=3, pick=random.Random(seed))
+        trap = world.need(eid, Trap)
+        ongoing = world.get(eid, Initiative) is not None
+        out.that(ongoing == (label == "ongoing"),
+                 f"the {label} trap really is {'in' if label == 'ongoing' else 'out of'}"
+                 f" the initiative order, which is the signal the gate"
+                 f" reads and not a name",
+                 f"{trap.ref}: Initiative={ongoing}")
+        out.that(not trap.sprung,
+                 f"and it has not sprung before being fired ({label})",
+                 f"{trap.ref}")
+        victim = sorted(enemies(world, me))[0]
+        was = getattr(world.rng, "loaded", None)
+        world.rng.loaded = 20
+        try:
+            traps.fire(world, eid, victim, by=me, why="probe")
+        finally:
+            world.rng.loaded = was
+        after = world.need(eid, Trap).sprung
+        if label == "single":
+            out.that(after,
+                     "a SINGLE-SHOT trap fired through `traps.fire` records"
+                     " that it sprang -- which nothing but the plate"
+                     " handler did before",
+                     f"{trap.ref}: sprung={after}")
+        else:
+            out.that(not after,
+                     "and an ONGOING one does NOT: it is defined by not"
+                     " being done after one attack, so setting the flag"
+                     " would retire it -- the more expensive of the two"
+                     " bugs, and the arm `#1403` asked for before the work",
+                     f"{trap.ref}: sprung={after}")
+
+
 def a_prone_character_can_still_hang_up_and_switch(out: Result) -> None:
     """Two offers that are not movements are no longer withheld from a
     creature lying down. `#1486`.
@@ -148595,6 +148685,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "trap_sprung_on_fire": (
+        firing_a_trap_records_that_it_sprang,
+        "traps.fire records a single-shot trap as sprung and leaves an"
+        " ongoing one alone (#1403)",
     ),
     "prone_non_movement_offers": (
         a_prone_character_can_still_hang_up_and_switch,

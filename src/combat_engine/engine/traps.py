@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .components import Health, Trap
+from .components import Health, Initiative, Trap
 from .events import Note, TrapSprung
 from .resolve import attack
 from .types import DamageType, Defense
@@ -176,6 +176,33 @@ def fire(
         return False
     bonus = trap.attack if attack_bonus is None else attack_bonus
     dice = damage or trap.damage
+    # **The flag is written here, which is the one door.** `#1403`.
+    # `Trap.sprung` was assigned in exactly one place in the tree --
+    # `content/terrain.py`'s `EnterSquare` handler, the plate going off
+    # under somebody -- so a trap set off any other way attacked without
+    # recording that it had. `i1371p1` is the measured case: its card
+    # springs the trap when the disarm check misses by 5 or more, and the
+    # log read `TrapSprung, AttackDeclared, AttackRolled, Miss` with
+    # `sprung=False` afterwards.
+    #
+    # What that cost: `i1371p1`'s own guard is `not trap.sprung`, and so
+    # is the standard `disable` action's, so a single-shot trap that had
+    # already gone off under a fumbled disarm could be fumbled **again**,
+    # attacking each time. `terrain.arm`'s docstring says what the flag is
+    # for: *"a plate that goes off and does not reset is what the flag was
+    # written for"*.
+    #
+    # **An ongoing trap is exempt, and that is not a nicety.** `arm`
+    # branches on a printed `Initiative` and says `sprung` is
+    # "deliberately not consulted" for one, because such a trap is defined
+    # by not being done after a single attack. Setting it unconditionally
+    # would retire every ongoing trap after its first attack -- the more
+    # expensive bug of the two, which is why the gate reads the same
+    # signal `arm` does: a trap in the initiative order has an
+    # `Initiative` component, which is exactly what `query.turn_takers`
+    # tests for.
+    if world.get(eid, Initiative) is None:
+        trap.sprung = True
     world.bus.emit(TrapSprung(trap=eid, victim=victim, by=by, why=why))
     # Through `resolve.attack` with the trap itself as the attacker, so
     # `query.is_trap(ctx["attacker"])` is true for the rows that ask and a
