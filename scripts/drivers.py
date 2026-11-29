@@ -101107,7 +101107,13 @@ def an_intimidate_check_names_who_it_cowed(out: Result) -> None:
     took = Cast(world=world, me=me, ref="drv").surrender(on=cowed)
     out.that(took, "the Intimidate action succeeds on a loaded 20",
              f"{took}")
-    out.that(seen and seen[-1][1] == "skill:intimidate"
+    # **The BARE skill name, which `#1399` moved it to.** This read
+    # `"skill:intimidate"` and the event carries `"intimidate"`: the
+    # prefix belongs to a bonus key, because `skills.modifier` adds it
+    # itself and the prefixed call resolved on the die alone. The same
+    # staleness had made `f1704` silently dead, which the assertion
+    # below is what caught.
+    out.that(seen and seen[-1][1] == "intimidate"
              and seen[-1][2] == cowed,
              "and the check it rolled NAMES the creature it was made"
              " against -- `SkillCheck.target`, which was `None` until"
@@ -146134,6 +146140,51 @@ def the_surrender_check_is_keyed_on_the_bare_skill(out: Result) -> None:
              "so the modifier it rolls with is the creature's real one,"
              " including the standing bonus a content row laid",
              f"rolled with {rolled[0][1]}, the skill is worth {bare}")
+
+    # -- and no row reads the event with the prefix on -------------------
+    #
+    # **This is the half the move left behind, and it cost a feat.**
+    # Fixing the *call* to the bare name silently broke every row gating
+    # on the prefixed one, because the event carries whatever was asked
+    # for. `f1704` gated on `ev.skill != "skill:intimidate"`, so its
+    # watcher ran and returned early on every check -- the row fired, did
+    # nothing, and nothing raised. It was the only one, and a census is
+    # what says so rather than a grep I happened to run once.
+    #
+    # The convention this asserts: the `skill:` prefix belongs to a
+    # **bonus key**, which `skills.modifier` builds itself, and never to
+    # an event's `skill` field. `races/powers_c.py` already had it right
+    # with `ev.skill in ("diplomacy", "intimidate")`.
+    import ast
+
+    prefixed: list[str] = []
+    for path in sorted((ROOT / "src" / "combat_engine" / "content")
+                       .rglob("*.py")):
+        try:
+            tree = ast.parse(path.read_text())
+        except SyntaxError:                  # pragma: no cover
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Compare):
+                continue
+            sides = [node.left, *node.comparators]
+            reads_skill = any(
+                isinstance(x, ast.Attribute) and x.attr == "skill"
+                for x in sides)
+            if not reads_skill:
+                continue
+            for x in sides:
+                for sub in ast.walk(x):
+                    if (isinstance(sub, ast.Constant)
+                            and isinstance(sub.value, str)
+                            and sub.value.startswith("skill:")):
+                        prefixed.append(
+                            f"{path.name}:{node.lineno} {sub.value}")
+    out.that(not prefixed,
+             "no content row compares an event's `skill` to a"
+             " `skill:`-prefixed string -- the prefix is a bonus key and"
+             " the event carries the bare name",
+             f"{prefixed[:6]}")
 
 
 def an_ally_of_another_block_counts(out: Result) -> None:

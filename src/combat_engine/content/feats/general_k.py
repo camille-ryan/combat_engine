@@ -562,9 +562,24 @@ def f1704(c: Cast) -> None:
 
     All of that was true when it was written. `Cast.surrender` is the
     Intimidate action now -- built on Camille's `#1341` ruling about the
-    surrendered condition -- and it rolls `c.check("skill:intimidate",
-    ...)` against the target's Will, so a `SkillCheck` carrying the
-    skill, the outcome and the creature is emitted on every attempt.
+    surrendered condition -- and it rolls `c.check("intimidate", ...)`
+    against the target's Will, so a `SkillCheck` carrying the skill, the
+    outcome and the creature is emitted on every attempt.
+
+    **The skill is the BARE word in the event, and this row gated on the
+    prefixed one.** `#1399` moved `c.surrender` from
+    `c.check("skill:intimidate", ...)` to the bare name, because
+    `skills.modifier` prefixes it itself and the prefixed call resolved
+    on the die alone -- `skill:skill:intimidate` is a key nothing
+    writes. The event carries whatever was asked for, so this gate
+    stopped matching and the feat went silently dead: the row fired, the
+    watcher ran, and the `!=` returned early every time. `powers_c.py`
+    already reads `ev.skill in ("diplomacy", "intimidate")`, which is
+    the convention -- the `skill:` prefix belongs to a **bonus key**,
+    not to an event's `skill` field.
+
+    Caught by `drivers.an_intimidate_check_names_who_it_cowed`, whose
+    own assertion had to move with it.
 
     The last piece was the creature: `c.surrender` rolled the check
     without `against=`, so `SkillCheck.target` was `None` and *"that
@@ -583,7 +598,7 @@ def f1704(c: Cast) -> None:
             when=lambda ctx: _wielding_ref(c, "w3611"))
 
     def cowed(ev: Any) -> None:
-        if (ev.actor != c.me or ev.skill != "skill:intimidate"
+        if (ev.actor != c.me or ev.skill != "intimidate"
                 or not ev.success or ev.target is None):
             return
         quarry = ev.target
