@@ -514,6 +514,36 @@ def _trap_riders(out: list[str]) -> int:
     return 0
 
 
+def _count_sql(query: str):  # noqa: ANN202
+    """A deferral whose size is a row count in `game.db`."""
+    def counted() -> int:
+        return int(game().execute(query).fetchone()[0])
+    return counted
+
+
+def _count_defect_in_band() -> int:
+    """`defect=` rows the heroic band can reach. `#1653`.
+
+    Counted off `dsl.REGISTRY` rather than a table, because `defect=` is a
+    marker on a hand-written row and no column carries it. The band test
+    is `combat_engine.levels` for a `cf:` ref -- whose declared level is
+    always 0 -- and the declared level otherwise, which is the same split
+    `#1261` had to make to tell 71 owed rows from 115 out-of-tier ones.
+    """
+    import combat_engine.content as _  # noqa: F401  (populates the registry)
+    from combat_engine.engine import dsl
+    from combat_engine.levels import level_of
+
+    total = 0
+    for ref, row in dsl.REGISTRY.items():
+        if not getattr(row, "defect", ""):
+            continue
+        band = level_of(ref) if ref.startswith("cf:") else getattr(row, "level", 99)
+        if band <= 10:
+            total += 1
+    return total
+
+
 #: Rows this project has deliberately **not** written, with the ruling and
 #: the live count that keeps the record honest. A deferral with no number
 #: beside it rots the moment the importer moves, and an absence nobody
@@ -521,8 +551,20 @@ def _trap_riders(out: list[str]) -> int:
 #: reason Camille asked for a record rather than a closed issue.
 DEFERRED_ROWS = (
     (
+        "heroic rows refused for want of a page",
+        _count_defect_in_band,
+        89,
+        "`defect=` rows in the heroic band: the compendium is missing or"
+        " garbled what they would be written from, and 71 of the 89 need"
+        " one word each -- which defence the printed attack line names."
+        " Camille's call on `#1653` -- *\"Can you find some way of marking"
+        " this as lowest priority? I\'d like to leave them off but we can"
+        " come back to it after a lot of other work is finished.\"* The"
+        " `lowest priority` label is the other half of that marking.",
+    ),
+    (
         "fantastic terrain",
-        "SELECT COUNT(*) FROM terrain WHERE kind = 'fantastic terrain'",
+        _count_sql("SELECT COUNT(*) FROM terrain WHERE kind = 'fantastic terrain'"),
         121,
         "regions with an effect rather than powers anybody uses: 0 of the"
         " 121 carry an attack line, a Check: line or a requirement."
@@ -550,10 +592,10 @@ def _deferred(out: list[str]) -> int:
     making that issue read as five times the work it is.
     """
     bad = 0
-    for name, query, agreed, why in DEFERRED_ROWS:
+    for name, counter, agreed, why in DEFERRED_ROWS:
         try:
-            live = game().execute(query).fetchone()[0]
-        except sqlite3.Error as exc:
+            live = counter()
+        except (sqlite3.Error, OSError, ValueError) as exc:
             out.append(f"  deferred `{name}`: cannot be counted -- {exc}")
             bad = 1
             continue

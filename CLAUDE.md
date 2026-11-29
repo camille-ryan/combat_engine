@@ -212,7 +212,7 @@ The rest of the policy:
 
 ### Labels
 
-Three orthogonal axes. Pick one from each that applies.
+**Four** orthogonal axes. Pick one from each that applies.
 
 * **Component** — `etl`, `engine`, `content`, `wire`, `ui`, `policy`,
   `chargen`, `story`. Exactly one. `policy` is the **AI policy** —
@@ -227,6 +227,26 @@ Three orthogonal axes. Pick one from each that applies.
 * **Kind** — `bug`, `balance`, `documentation`, `enhancement`.
 * **Content type**, when it is content work — `monsters`, `powers`,
   `items`, `feats`, `features`.
+* **`lowest priority`**, and only on Camille's say-so. *"Wanted
+  eventually, explicitly deferred."* It is the fourth axis and it was
+  added on `#1653`, asked for in those words:
+
+  > *"Can you find some way of marking this as lowest priority? I'd like
+  > to leave them off but we can come back to it after a lot of other
+  > work is finished."*
+
+  **It is not `wontfix` and not a `declined=` marker.** Both of those mean
+  nobody is coming back; this means somebody is, later. So a triage sweep
+  ranking the backlog skips these rather than re-deciding them, and
+  `gh issue list --label "lowest priority"` is the list of what was set
+  aside on purpose.
+
+  **A label alone is not the record**, which is why this bullet exists
+  rather than only the label. `scripts/rules.DEFERRED_ROWS` holds the
+  deferral *with its count*, and `rules._deferred` goes red when the
+  number moves -- because a decision taken about 89 rows is not a
+  decision about 90, and an absence nobody counts is indistinguishable
+  from an oversight. Two entries today: `#1653`'s 89 and `#1039`'s 121.
 
 `claude` marks an issue opened on Camille's behalf, and **it cannot be read
 in either direction.** Re-measured 2026-11-02 over every issue, open and
