@@ -76142,6 +76142,126 @@ def a_conjuration_takes_an_attacks_damage_and_not_a_tick(
              f"{was} -> {now}")
 
 
+def a_zone_bonus_may_run_its_own_clock(out: Result) -> None:
+    """#1121. `c.grants_in` ran on the geometry and nothing ran on a
+    clock, so three rows hand-rolled the other half.
+
+    *"The zone's bonus is handed out on entry and to whoever is already
+    standing in it; it runs its duration rather than ending when a
+    creature walks back out, which nothing on the surface can say"* --
+    `p11375`, and `p11378` says it one level down.
+
+    **A parameter and not a fifth verb**, which is what that issue
+    settled: `grants_in`, `resist_in`, `vulnerable_in` and
+    `zone_condition` all share `_while_inside`, so they are one
+    mechanism with different payloads and this is the same payload on a
+    different clock. A second verb beside four siblings is how a family
+    starts to drift.
+
+    What `keeps=` skips is the **exit** half and the zone's own
+    teardown, which are the same half: both exist to take the thing
+    back, and with a duration of its own there is nothing to take back.
+
+    The first arm is the control and it is the one that matters -- the
+    default must keep running on the geometry, because every existing
+    caller relies on the bonus coming off when the creature leaves.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.movement import walk
+    from combat_engine.engine.types import Defense
+
+    def staged(until: When | None) -> tuple[int, int, bool]:
+        """The AC bonus inside the zone, and after walking out of it."""
+        world, me, _ = _board("m145a0", 1)
+        c = Cast(world=world, me=me, ref="drivers:zone")
+        here = must(world.get(me, Position), "the caster stands").square
+        c.zone({here}, until=When.ENCOUNTER, label="drivers zone")
+        zid = sorted(c.my_zones())[-1]
+        c.grants_in(zid, Defense.AC, 2, side="team", kind="power",
+                    until=until)
+
+        def ac() -> int:
+            mods = world.get(me, Mods)
+            return sum(m.value for m in (mods.items if mods else [])
+                       if str(m.what) == "ac" and m.kind == "power")
+
+        inside = ac()
+        out = [sq for sq in world.reachable_squares(me, 3, kind="walk")
+               if sq != here]
+        if out:
+            walk(world, me, [out[0]])
+        left = must(world.get(me, Position), "stands").square != here
+        return inside, ac(), left
+
+    inside, after, left = staged(None)
+    out.that(left, "premise: the caster really walks out of the zone --"
+             " without that both arms below read the same number",
+             f"moved {left}")
+    out.that(inside == 2 and after == 0,
+             "CONTROL: the default still runs on the GEOMETRY -- the"
+             " bonus comes off on the way out, which every existing"
+             " caller relies on",
+             f"{inside} inside -> {after} outside")
+
+    inside, after, _left = staged(When.EONT)
+    out.that(inside == 2 and after == 2,
+             "with `until=`, it runs its own clock: handed out on entry"
+             " and kept after walking back out, which is the printed"
+             " sentence three rows hand-rolled",
+             f"{inside} inside -> {after} outside")
+
+    # ---- and the two rows use it ----------------------------------------
+    #
+    # **Parsed, not grepped, and a plant is why.** The first spelling
+    # asked whether `"ZoneEntered"` appears in the source -- and both
+    # migrated rows now *explain* in their docstrings that they used to
+    # hand-roll a `ZoneEntered` watcher, so the substring is there and
+    # the assertion failed on its own prose. The same trap
+    # `audit._wanted_weapon` records three times over.
+    import ast
+    import inspect
+    import textwrap
+
+    def calls(ref: str) -> set[str]:
+        """Every `c.<verb>` the body really calls, docstrings excluded."""
+        tree = ast.parse(textwrap.dedent(
+            inspect.getsource(REGISTRY[ref].body)))
+        return {
+            node.func.attr
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+        }
+
+    def watches(ref: str) -> set[str]:
+        """Event classes the body passes to `c.watch`."""
+        tree = ast.parse(textwrap.dedent(
+            inspect.getsource(REGISTRY[ref].body)))
+        return {
+            a.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "watch"
+            for a in node.args
+            if isinstance(a, ast.Name)
+        }
+
+    for ref in ("p11375", "p11378"):
+        out.that("grants_in" in calls(ref)
+                 and "ZoneEntered" not in watches(ref),
+                 f"{ref} is on the verb and no longer hand-rolls a"
+                 f" ZoneEntered watcher beside a loop over the occupants",
+                 f"calls {sorted(calls(ref))},"
+                 f" watches {sorted(watches(ref))}")
+        out.that(not REGISTRY[ref].unfinished,
+                 f"and {ref} carries no marker",
+                 f"{REGISTRY[ref].unfinished}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -150719,6 +150839,11 @@ DRIVERS = {
         a_conjuration_takes_an_attacks_damage_and_not_a_tick,
         "a conjuration takes an attack's damage and not ongoing damage,"
         " which PHB2 p221 states outright (#1358)",
+    ),
+    "zone_bonus_clock": (
+        a_zone_bonus_may_run_its_own_clock,
+        "a zone's bonus may run its own duration instead of the"
+        " geometry, and two runepriest rows stop hand-rolling it (#1121)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

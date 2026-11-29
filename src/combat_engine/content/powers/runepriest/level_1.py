@@ -37,7 +37,6 @@ from combat_engine.engine import (
     PowerResolved,
     TurnEnd,
     When,
-    ZoneEntered,
     power,
 )
 
@@ -476,8 +475,25 @@ def p11374(c: Cast) -> None:
 )
 def p11375(c: Cast) -> None:
     """The zone's bonus is handed out on entry and to whoever is already
-    standing in it; it runs its duration rather than ending when a creature
-    walks back out, which nothing on the surface can say."""
+    standing in it; it runs its duration rather than ending when a
+    creature walks back out.
+
+    **`c.grants_in(until=)` says that now, and this row hand-rolled it.**
+    `#1121`: the sentence above used to end *"which nothing on the
+    surface can say"*, and the hand-rolled shape was a loop over whoever
+    was inside plus a `ZoneEntered` watcher doing the same thing again --
+    the two halves `_while_inside` already has, with the exit half left
+    out deliberately.
+
+    `until=` is a parameter on the existing verb rather than a fifth one
+    beside its three siblings, which is what that issue settled: all
+    four share `_while_inside`, so they are one mechanism with different
+    payloads and this is the same payload on a different clock.
+
+    `side="ally"` and `c.me` both: `_side("ally")` excludes the caster,
+    and the printed zone shelters the runepriest as well -- which is why
+    the hand-rolled version listed `c.me` separately and why the bonus is
+    laid on the caster here before the verb takes over the rest."""
     if c.strike():
         c.damage(c.w(), c.str_mod, dtype=DamageType.RADIANT)
     else:
@@ -486,17 +502,10 @@ def p11375(c: Cast) -> None:
         return
     area = c.area()
     zid = c.zone(area, until=When.EONT, sustain=MINOR)
-    for who in [c.me, *c.in_squares(area, side="ally")]:
-        for defence in DEFENCES:
-            c.bonus(defence, 2, on=who, until=When.EONT, kind="power")
-
-    def ward(ev: Any, z: int = zid) -> None:
-        if ev.zone != z or ev.actor not in [c.me, *c.allies()]:
-            return
-        for defence in DEFENCES:
-            c.bonus(defence, 2, on=ev.actor, until=When.EONT, kind="power")
-
-    c.watch(ZoneEntered, ward, until=When.EONT)
+    for defence in DEFENCES:
+        c.bonus(defence, 2, on=c.me, until=When.EONT, kind="power")
+        c.grants_in(zid, defence, 2, side="ally", kind="power",
+                    until=When.EONT)
 
 
 @power(

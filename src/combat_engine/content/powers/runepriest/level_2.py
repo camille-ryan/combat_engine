@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from combat_engine.engine import (
     AC,
     DAILY,
@@ -21,7 +19,6 @@ from combat_engine.engine import (
     Melee,
     Ranged,
     When,
-    ZoneEntered,
     power,
 )
 
@@ -40,17 +37,22 @@ DEFENCES = (AC, FORT, REF, WILL)
 )
 def p11378(c: Cast) -> None:
     """The zone's bonus is handed out on entry and to whoever is already
-    inside; it runs its duration rather than ending when somebody steps out."""
+    inside; it runs its duration rather than ending when somebody steps
+    out.
+
+    **`c.grants_in(until=)` now, where this hand-rolled it.** `#1121`:
+    the shape was a loop over whoever was inside plus a `ZoneEntered`
+    watcher doing the same thing -- the two halves `_while_inside`
+    already has, with the exit half left out deliberately. `p11375` is
+    the same migration one level down.
+
+    `side="ally"` plus `c.me`, because `_side("ally")` excludes the
+    caster and the printed zone sharpens the runepriest too."""
     area = c.area()
     zid = c.zone(area, until=When.EONT, sustain=MINOR)
-    for who in [c.me, *c.in_squares(area, side="ally")]:
-        c.bonus("attack", 2, on=who, until=When.EONT, kind="power")
-
-    def sharpen(ev: Any, z: int = zid) -> None:
-        if ev.zone == z and ev.actor in [c.me, *c.allies()]:
-            c.bonus("attack", 2, on=ev.actor, until=When.EONT, kind="power")
-
-    c.watch(ZoneEntered, sharpen, until=When.EONT)
+    c.bonus("attack", 2, on=c.me, until=When.EONT, kind="power")
+    c.grants_in(zid, "attack", 2, side="ally", kind="power",
+                until=When.EONT)
 
 
 @power(

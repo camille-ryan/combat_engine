@@ -22036,6 +22036,7 @@ class Cast:
         when: Callable[[dict[str, Any]], bool] | None = None,
         dice: str = "",
         dtype: DamageType | Sequence[DamageType] | None = None,
+        until: When | None = None,
     ) -> None:
         """A zone that carries a modifier for as long as you stand in it.
 
@@ -22080,13 +22081,30 @@ class Cast:
             raise ValueError(
                 "resistance is not a modifier: use c.resist_in(zone, amount)"
             )
+        # **`until=` is the printed clause that hands it out on entry and
+        # lets it run its own clock.** `#1121`: three rows said so in
+        # their own docstrings -- *"it runs its duration rather than
+        # ending when a creature walks back out, which nothing on the
+        # surface can say"* -- and hand-rolled it.
+        #
+        # A parameter rather than a fifth verb, which is what that issue
+        # settled: the four siblings all share `_while_inside`, so they
+        # are one mechanism with different payloads and this is the same
+        # payload with a different clock.
+        #
+        # `None` is every existing caller and means the geometry is the
+        # clock -- `When.ENCOUNTER` on the hold, taken back on exit --
+        # which is what the paragraph above describes and must not
+        # change.
         self._while_inside(
             zone,
             lambda who: self.bonus(
-                what, value, on=who, until=When.ENCOUNTER, kind=kind,
-                when=when, dice=dice, dtype=dtype,
+                what, value, on=who,
+                until=until if until is not None else When.ENCOUNTER,
+                kind=kind, when=when, dice=dice, dtype=dtype,
             ),
             side,
+            keeps=until is not None,
         )
 
     def conjure_weapon(
@@ -22496,6 +22514,7 @@ class Cast:
     def _while_inside(
         self, zone: int, give_one: Any, side: str,
         when: Callable[[int], bool] | None = None,
+        *, keeps: bool = False,
     ) -> None:
         """Hold something on whoever stands in a zone, and take it back.
 
@@ -22503,6 +22522,25 @@ class Cast:
         clause that narrows the pool beyond a side -- *"each ally **who
         can hear you**"*. Asked per arrival, like the side test beside it,
         so a creature that walks in later is asked in its turn.
+
+        **`keeps=True` is the printed clause that hands the thing out on
+        entry and lets it run its own duration.** `#1121`: three rows
+        say so in their own docstrings -- *"it runs its duration rather
+        than ending when a creature walks back out, which nothing on the
+        surface can say"* -- and hand-rolled it.
+
+        A **parameter and not a fifth verb**, which is what `#1121`
+        settled: `grants_in`, `resist_in`, `vulnerable_in` and
+        `zone_condition` all share this helper, so they are one
+        mechanism with different payloads and this is the same payload
+        with a different clock. A second verb beside four siblings is
+        how a family starts to drift.
+
+        What it skips is the **exit** half and the zone's own teardown,
+        both of which exist to take the thing back. The duration the
+        caller passed to `give_one` is then the only clock on it, which
+        is exactly what *"runs its duration"* means. `held` is still
+        filled, so a creature already inside is not given it twice.
         """
         from .events import ZoneEntered, ZoneExited
 
@@ -22544,19 +22582,24 @@ class Cast:
             give(who)
 
         standing = dict(self.world.zones.all()).get(zone)
-        subs = [
-            self.world.bus.on(ZoneEntered, on_enter),
-            self.world.bus.on(ZoneExited, on_exit),
-        ]
+        subs = [self.world.bus.on(ZoneEntered, on_enter)]
+        if not keeps:
+            # **The exit handler and the teardown are what `keeps=`
+            # skips**, and they are the same half: both exist to take the
+            # thing back. With a duration of its own there is nothing to
+            # take back -- the hold ends on its own clock whether the
+            # creature is still standing there or not. `#1121`.
+            subs.append(self.world.bus.on(ZoneExited, on_exit))
         if standing is not None and standing.effect is not None:
             standing.effect.subs.extend(subs)
-            # And take the bonus back off everybody when the zone itself
-            # goes: leaving is not the only way it can end.
-            def clear_all() -> None:
-                for w in list(held):
-                    take(w)
+            if not keeps:
+                # And take the bonus back off everybody when the zone
+                # itself goes: leaving is not the only way it can end.
+                def clear_all() -> None:
+                    for w in list(held):
+                        take(w)
 
-            standing.effect.on_end.append(clear_all)
+                standing.effect.on_end.append(clear_all)
 
     def choose[T](
         self, options: list[T], prompt: str = "", *, optional: bool = False,
