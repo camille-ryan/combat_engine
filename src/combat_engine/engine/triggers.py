@@ -752,6 +752,29 @@ def after_forced_reroll(ref: str) -> Callable[[World, int, Any], bool]:
     return check
 
 
+def took_back(ref: str) -> Callable[[World, int, Any], bool]:
+    """I picked up an object **my own** `ref` put on the floor.
+
+    *"Recharge this power by picking them up"* -- `m4620a2`'s shackles
+    and `m6606a1`'s net, the two rows that print it. The predicate reads
+    `ObjectTaken.from_power` rather than its `ref`: the event's `ref` is
+    the object's own identity, and `from_power` is the row that dropped
+    it, which is what the printed sentence means by *"them"*.
+
+    **`actor` and not `by`**, because an `ObjectTaken` carries only the
+    creature that took the thing. `actions.take_object` already refuses
+    anybody but the placer, so by the time this is asked the two are the
+    same creature -- and asserting it here as well would read as a
+    second gate rather than as the one it is.
+    """
+
+    def check(world: World, me: int, ev: Any) -> bool:
+        return (getattr(ev, "actor", None) == me
+                and getattr(ev, "from_power", "") == ref)
+
+    return check
+
+
 def hit_with(ref: str) -> Callable[[World, int, Any], bool]:
     """A **hit** landed with one named row, by the creature being asked.
 

@@ -1535,6 +1535,66 @@ def _commands(world: World, encounter: Encounter, actor: int) -> list[Action]:
             and encounter.can_spend(actor, pick)):
         out.append(Action(kind="familiar_switch", cost=pick))
 
+    # **Picking your own object back up, which one printed recharge
+    # condition is entirely about.** *"m4620 can recharge this power by
+    # picking them up"* -- the shackles that power dropped, lying
+    # adjacent. Two rows print it (`m4620a2`, `m6606a1`) and both had
+    # `dropped=("Scenery.recharges",)`: placement already worked, and
+    # what was missing was a way to take the thing back and an event
+    # saying so. #1641.
+    #
+    # **Narrow on purpose, and this is NOT the general "pick up an
+    # object" action.** That is `#1642`, a different question -- an
+    # arbitrary creature taking something it did not place and then
+    # using it, which needs the object to become an `Item` in somebody's
+    # hands. This offers only the placer taking back a thing its own
+    # expended row left, so there is nothing to carry afterwards: the
+    # object is gone and the row comes back.
+    #
+    # Offered only while the row is actually **spent**, because a
+    # recharge of a row that is not expended is not a move anybody would
+    # make and a menu entry for it is noise.
+    from .components import Position as _Pos
+    from .components import Scenery as _Scenery
+
+    # **And refused while the placing row still has anything standing**,
+    # which is the printed condition on the harder of the two cards:
+    # *"recharge when the net has no creatures restrained and the m6606
+    # moves adjacent to the net and takes a standard action to retrieve
+    # it"*. `query.lingers` is that question and already exists for
+    # `recharge_while`. It is applied generally rather than per row
+    # because it is also the right reading of the easier card -- shackles
+    # still binding somebody are not lying on the floor to be picked up
+    # -- and because gating the *recharge* instead would let the monster
+    # take the net early and lose the row for the rest of the fight.
+    from .query import lingers as _lingers
+
+    mine = world.get(actor, Powers)
+    spent = set(mine.spent) if mine is not None else set()
+    if spent:
+        here = world.get(actor, _Pos)
+        for thing, prop in sorted(world.each(_Scenery), key=lambda p: p[0]):
+            if prop.by != actor or prop.from_power not in spent:
+                continue
+            if prop.fastened:
+                # Bolted down: the printed sentence is about something
+                # lying on the floor, and a thing that cannot be moved
+                # cannot be picked up either.
+                continue
+            where = world.get(thing, _Pos)
+            if here is None or where is None:
+                continue
+            if distance_between(world, actor, thing) > 1:
+                continue
+            if _lingers(world, prop.from_power, by=actor):
+                continue
+            cost = (ActionType.STANDARD if prop.take_cost == "standard"
+                    else ActionType.MINOR)
+            if not encounter.can_spend(actor, cost):
+                continue
+            out.append(Action(kind="take_object", cost=cost,
+                              targets=(thing,), ref=prop.from_power))
+
     return out
 
 
@@ -2208,6 +2268,19 @@ GRANTABLE = frozenset({
     # the `perform` branch are both in this file, the base cost is the
     # printed minor, and the once-a-turn half is `Powers.latched`.
     "familiar_switch",
+    # **`take_object` arrived with its reader, and its reader is a
+    # printed recharge condition rather than a verb.** *"m4620 can
+    # recharge this power by picking them up"* -- two rows print it, and
+    # both already placed the object correctly; what was missing was a
+    # way to take it back and an `ObjectTaken` to say so. The offer and
+    # the `perform` branch are both in this file.
+    #
+    # Deliberately **not** the general pick-up: this offers only the
+    # placer taking back a thing its own expended row left, so nothing
+    # is carried afterwards. An arbitrary creature taking an object it
+    # did not place is `#1642` and needs the object to become an `Item`.
+    # #1641.
+    "take_object",
     # **`move_in_zone` moves the CREATURE; `move_zone` moves the zone.**
     # Two words because they are opposite operations that read alike:
     # `move_zone` is the monster line "as a minor action it can move the
@@ -4675,6 +4748,49 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             world, actor, "familiar_switch", action.cost, "once_a_turn"
         ):
             mover.latch("familiar_switch", per_turn=True)
+        return True
+
+    if action.kind == "take_object":
+        # **The emit is AFTER the despawn, deliberately.** A recharge
+        # predicate is handed the event and may go and look at the
+        # board; an object half-removed -- off the grid index but still
+        # carrying a `Position` -- is the state `terrain.put`'s own
+        # `solid=False` branch warns about, and no listener should ever
+        # see it. So the object is gone first and the event carries
+        # everything a reader could have wanted off it.
+        #
+        # Re-read rather than trusted from the `Action`: the menu was
+        # built at the top of the turn and anything could have broken
+        # the thing since. #1641.
+        from .components import Ident as _Ident
+        from .components import Position as _Pos
+        from .components import Scenery as _Scenery
+        from .events import ObjectTaken as _Taken
+
+        thing = action.targets[0] if action.targets else None
+        prop = world.get(thing, _Scenery) if thing is not None else None
+        if thing is None or prop is None or prop.by != actor:
+            return False
+        if prop.fastened or distance_between(world, actor, thing) > 1:
+            return False
+        from .query import lingers as _lingers
+
+        if _lingers(world, prop.from_power, by=actor):
+            # Re-asked here as well as in the offer, because the menu was
+            # built at the top of the turn and the row may have laid
+            # something since -- an interrupt, a trigger, another use.
+            return False
+        where = world.get(thing, _Pos)
+        square = where.square if where is not None else None
+        named = world.get(thing, _Ident)
+        world.grid.lift(thing)
+        world.despawn(thing)
+        world.bus.emit(_Taken(
+            actor=actor, thing=thing, square=square,
+            thing_kind=prop.kind,
+            ref=getattr(named, "ref", "") or "",
+            from_power=prop.from_power,
+        ))
         return True
 
     if action.kind == "shed_light":

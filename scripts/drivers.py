@@ -75671,6 +75671,182 @@ def a_trigger_on_the_wrong_card_is_caught(out: Result) -> None:
              f"{sorted(_lint._refs_compared_to_power(REGISTRY['f1856'].triggers[0].when))}")
 
 
+def a_dropped_object_can_be_picked_back_up_to_recharge(out: Result) -> None:
+    """#1641. *"m4620 can recharge this power by picking them up."*
+
+    Two rows print it and both already placed their object correctly --
+    `m4620a2`'s shackles, `m6606a1`'s net. What was missing was never
+    placement: it was that **a placed object did not know which row
+    placed it**, so there was nothing a recharge condition could read.
+    `Scenery.by` is the creature, and a monster with two
+    object-dropping rows would have recharged the wrong one.
+
+    Four pieces: `Scenery.from_power`, `actions.take_object`,
+    `ObjectTaken`, and `triggers.took_back`.
+
+    **The offer is refused while `query.lingers` says the placing row
+    still has anything standing**, which is the printed condition on the
+    harder card -- *"recharge when the net has no creatures restrained
+    and the m6606 ... takes a standard action to retrieve it"*. It is
+    applied generally rather than per row because it is also the right
+    reading of the easier one (shackles still binding somebody are not
+    lying on the floor), and because gating the **recharge** instead
+    would let the monster retrieve the net early and lose the row for the
+    rest of the fight. That is the arm below with the restrained
+    creature on the board.
+
+    **The cost is per object, not a default.** `m4620a2` prints no cost
+    and takes a minor; `m6606a1` prints a standard. `Scenery.take_cost`
+    carries the difference, stored on the thing because the menu is
+    built from the board turns after the row ran.
+    """
+    import audit
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Conditions,
+        Health,
+        Powers,
+        Scenery,
+        Side,
+    )
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import ObjectTaken
+    from combat_engine.engine.types import ActionType, Condition
+
+    # ---- the declarations ---------------------------------------------
+    for ref, text in (("m4620a2", "shackles"), ("m6606a1", "net")):
+        row = REGISTRY[ref]
+        out.that(not row.unfinished
+                 and any(t.event is ObjectTaken for t in row.recharges),
+                 f"{ref} carries no marker and recharges on an"
+                 f" ObjectTaken ({text})",
+                 f"markers {row.unfinished},"
+                 f" recharges {[t.event.__name__ for t in row.recharges]}")
+
+    # ---- the object knows its row -------------------------------------
+    world, me, _ = audit.board("m4620a2", 3)
+    encounter = getattr(world, "encounter", None)
+    if encounter is None:
+        out.skip("the audit board hands out no encounter, so no action"
+                 " menu can be built")
+        return
+    team = world.need(me, Side).team
+    foe = next(e for e in world.having(Side)
+               if world.need(e, Side).team != team
+               and world.get(e, Health) is not None)
+
+    from combat_engine.content.terrain import put
+
+    where = min(_lint_squares(world, me))
+    thing = put(world, where, kind="object", by=me, ref="probe:thing",
+                from_power="m4620a2", take_cost="minor")
+    prop = world.need(thing, Scenery)
+    out.that(prop.from_power == "m4620a2" and prop.by == me,
+             "the placed object records the ROW as well as the creature"
+             " -- `by` alone cannot tell two object-dropping rows apart",
+             f"from_power={prop.from_power!r} by={prop.by}")
+
+    # ---- offered only while the row is spent --------------------------
+    known = world.need(me, Powers)
+    for other in list(known.spent):
+        known.restore(other)
+
+    def offers() -> list[object]:
+        return [a for a in legal(world, encounter, me)
+                if a.kind == "take_object"]
+
+    out.that(not offers(),
+             "CONTROL: nothing is offered while the row is NOT spent --"
+             " a recharge of a row that is not expended is not a move"
+             " anybody makes",
+             f"{len(offers())} offer(s)")
+
+    # `note_use`, not a `spend` that does not exist -- `Powers` records
+    # a use and `spent` is the derived view of it.
+    known.note_use("m4620a2", getattr(encounter, "round", 1))
+    got = offers()
+    out.that(len(got) == 1 and got[0].cost is ActionType.MINOR
+             and got[0].targets == (thing,),
+             "spent, the pick-up is offered once, at the minor this card"
+             " prints no cost for, naming the object",
+             f"{[(a.kind, a.cost, a.targets) for a in got]}")
+
+    # ---- and refused while the row still has something standing -------
+    hurt = Cast(world=world, me=me, ref="m4620a2")
+    held = hurt.condition(Condition.IMMOBILIZED, on=foe,
+                          until=When.SAVE_ENDS)
+    out.that(held is not None
+             and (world.get(foe, Conditions) is not None),
+             "the premise of the next arm: this row really has an effect"
+             " standing, labelled with its own ref",
+             f"{held is not None}")
+    out.that(not offers(),
+             "so the offer is withdrawn -- shackles still binding"
+             " somebody are not lying on the floor, which is the printed"
+             " condition m6606a1 states outright",
+             f"{len(offers())} offer(s)")
+    world.effects.end(held, "driver")
+    out.that(len(offers()) == 1,
+             "and comes back when the hold ends",
+             f"{len(offers())} offer(s)")
+
+    # ---- taking it recharges the row ----------------------------------
+    seen: list[ObjectTaken] = []
+    # **The ordering is asked from INSIDE the listener, which is the only
+    # place it is visible.** The first spelling of this asserted the
+    # object was gone *after* `perform` returned -- true whichever order
+    # the emit and the despawn run in, so planting the swap left it
+    # green. A recharge predicate is handed the event and may go and look
+    # at the board, so what matters is what a listener sees.
+    gone_when_told: list[bool] = []
+
+    def took(ev: ObjectTaken) -> None:
+        seen.append(ev)
+        gone_when_told.append(world.get(ev.thing, Scenery) is None)
+
+    world.bus.on(ObjectTaken, took)
+    out.that(perform(world, encounter, me, offers()[0]),
+             "the pick-up goes through",
+             "performed")
+    out.that(len(seen) == 1 and seen[0].from_power == "m4620a2"
+             and seen[0].actor == me,
+             "and announces an ObjectTaken naming the row that dropped"
+             " it -- which is the field `triggers.took_back` reads, not"
+             " the object's own ref",
+             f"{seen[0] if seen else None}")
+    out.that(world.get(thing, Scenery) is None
+             and world.grid.occupant(where) in (None, me),
+             "the object is gone from the board",
+             f"scenery {world.get(thing, Scenery)}")
+    out.that(gone_when_told == [True],
+             "and it was ALREADY gone when the event was announced --"
+             " asked from inside the listener, because a half-removed"
+             " object is the state nothing should ever see and the"
+             " after-the-fact check cannot tell the two orders apart",
+             f"{gone_when_told}")
+    out.that("m4620a2" not in world.need(me, Powers).spent,
+             "and the row is back -- which is the whole printed sentence",
+             f"spent={sorted(world.need(me, Powers).spent)}")
+
+
+def _lint_squares(world: object, eid: int) -> set[tuple[int, int]]:
+    """An empty square next to a creature, for the rule above.
+
+    Named apart because the rule reads it twice and because `spread`
+    lives in `engine.grid` rather than on the world.
+    """
+    from combat_engine.engine import query as _q
+    from combat_engine.engine.grid import spread
+
+    mine = _q.squares(world, eid)
+    free = {sq for sq in sorted(spread(mine, 1) - mine)
+            if world.grid.inside(sq) and world.grid.occupant(sq) is None
+            and world.grid.passable(sq)}
+    return free or {min(sorted(spread(mine, 1) - mine))}
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -125164,6 +125340,29 @@ UNNAMED_KINDS_OWED = frozenset(
         # rule is that a declared 0.0 claims the kind was priced at
         # nothing.
         "familiar_switch",
+        # **`take_object` is owed, and it is the member of this list with
+        # the weakest case for being owed -- which is why the reasoning
+        # is spelled out rather than borrowed.** `#1641`: a monster picks
+        # back up the object its own expended row dropped, and the row
+        # recharges. `m4620a2`'s shackles for a minor, `m6606a1`'s net
+        # for a printed standard.
+        #
+        # The argument for pricing it is that the OFFER is already
+        # narrow: `actions._commands` shows it only when the row is
+        # spent, the thing is adjacent, and `query.lingers` says nothing
+        # that row laid is still standing. Every case it appears in is
+        # one where retrieving is close to always right, so a number
+        # would rarely be wrong.
+        #
+        # It is owed anyway, on `#1098`'s rule and on the standing
+        # deferral `aid_attack` records: a minor against a recharged
+        # encounter attack is a trade, and a standard against one is a
+        # closer trade than it looks -- spending the turn's most
+        # expensive action to get back an attack you could have made
+        # with it. That is exactly the "is this the better play right
+        # now" capability `#890` defers, and guessing it here would
+        # pre-empt Camille's call on a value, not merely on a weight.
+        "take_object",
         # **`hang_up` is owed on the same standing ruling.** `i1321x1`
         # puts its lit lantern down and leaves it working -- `#1475`.
         # What that is worth is a positional judgement nothing here can
@@ -150250,6 +150449,11 @@ DRIVERS = {
         a_trigger_on_the_wrong_card_is_caught,
         "no trigger waits on a ref from a class its own card never"
         " names, and the two exclusions that make that 0 hold (#1409)",
+    ),
+    "object_recharge": (
+        a_dropped_object_can_be_picked_back_up_to_recharge,
+        "a monster picks back up the object its own expended row"
+        " dropped, and the row recharges (#1641)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

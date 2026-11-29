@@ -403,7 +403,8 @@ def object_defences(size: Size) -> Defenses:
 def put(world: World, square: Square, *, kind: str = "object",
         hp: int = 0, size: Size = Size.MEDIUM, fastened: bool = False,
         solid: bool = True, by: int = 0, ref: str = "",
-        weight: int = 0, category: str = "", material: str = "") -> int:
+        weight: int = 0, category: str = "", material: str = "",
+        from_power: str = "", take_cost: str = "minor") -> int:
     """Stand something in the room that no power put there. #988.
 
     A crate, a statue, a barricade. `Scenery` has been declared and
@@ -447,8 +448,14 @@ def put(world: World, square: Square, *, kind: str = "object",
     bits: list[object] = [
         Ident(ref=ref or f"scenery:{kind}"),
         Position(square=square, size=size),
+        # `from_power` is the ROW that dropped this, where `by` is the
+        # creature. A monster with two object-dropping rows needs the
+        # difference: *"recharge this power by picking them up"* is about
+        # the thing that power left, and `by` alone names the wrong one.
+        # #1641.
         Scenery(kind=kind, fastened=fastened, by=by, weight=weight,
-                category=category, material=material),
+                category=category, material=material,
+                from_power=from_power, take_cost=take_cost),
         # **The printed defences, so the thing can be attacked at
         # all.** Five rows carried `Scenery.defences` and each said
         # the same: aiming at an object was written and there was

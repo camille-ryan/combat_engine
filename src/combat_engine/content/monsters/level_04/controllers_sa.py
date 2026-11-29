@@ -129,6 +129,7 @@ from combat_engine.engine.events import (
     Miss,
     Moved,
     MoveStart,
+    ObjectTaken,
     PowerUsed,
     SavingThrow,
     TurnEnd,
@@ -152,6 +153,7 @@ from combat_engine.engine.triggers import (
     by_melee,
     by_power,
     targets_me,
+    took_back,
 )
 
 # --------------------------------------------------------------------------
@@ -1829,8 +1831,14 @@ def _drop_shackles(c: Cast, square: Square) -> None:
     """
     from combat_engine.content.terrain import put
 
+    # `from_power=c.ref` is what makes *"recharge this power by picking
+    # them up"* askable: the object now knows which row dropped it, so
+    # `actions.take_object` can offer the pick-up and `triggers.took_back`
+    # can answer it. `take_cost` is left at the default minor, because
+    # this card states no cost -- `m6606a1` prints a standard and says so.
+    # #1641.
     put(c.world, square, kind="object", size=Size.SMALL, weight=10,
-        fastened=False, ref=c.ref)
+        fastened=False, ref=c.ref, from_power=c.ref)
 
 
 @power(
@@ -1842,7 +1850,8 @@ def _drop_shackles(c: Cast, square: Square) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=REF, printed=7),
     damage=Damage("1d8", 6, kind=LIMITED),
-    dropped=("Scenery.recharges",),
+    recharge_when=Trigger(ObjectTaken, took_back("m4620a2"),
+                          "m4620 picks the shackles up"),
 )
 def m4620a2(c: Cast) -> None:
     """"Save ends both" is one hold carrying the immobilize and the burn.
@@ -1865,11 +1874,25 @@ def m4620a2(c: Cast) -> None:
     No `hp`, because nothing in the card attacks them, and `put`'s own
     note says an unbreakable object is the common case and costs nothing.
 
-    **What is left is the recharge, and it is a different thing from
-    placement**: *"m4620 can recharge this power by picking them up"*
-    wants an object that knows which power it came from, and nothing
-    links one to the other. `m6606a1` prints the same mechanic for its
-    net, so `Scenery.recharges` is two rows' worth rather than one.
+    **The recharge is written now, and it was never a placement
+    problem.** *"m4620 can recharge this power by picking them up"*
+    wanted an object that knows which **row** dropped it -- `by` is the
+    creature, and a monster with two object-dropping rows would recharge
+    the wrong one. `Scenery.from_power` is that fact,
+    `actions.take_object` is the pick-up, `ObjectTaken` is the
+    announcement a recharge `Trigger` needs, and `triggers.took_back`
+    reads it. #1641.
+
+    **The offer is refused while this row still has anything standing**,
+    through `query.lingers`, which is the same question
+    `recharge_while` asks. Shackles still binding somebody are not lying
+    on the floor to be picked up -- and the drop is armed on the save,
+    so by the time they are there the hold has gone. `m6606a1` prints
+    that condition outright for its net.
+
+    No cost is printed here, so the pick-up is a minor. `m6606a1` says
+    *"takes a standard action to retrieve it"* and carries
+    `take_cost="standard"` for it.
     """
     where = c.target
     falls = None if where is None else _beside(c, where)
@@ -4028,24 +4051,41 @@ def m6606a0(c: Cast) -> None:
     reach=AreaBurst(1, 5),
     target=EACH_CREATURE,
     attack=Attack(vs=REF, printed=7),
-    dropped=("Scenery.recharges",),
+    recharge_when=Trigger(ObjectTaken, took_back("m6606a1"),
+                          "m6606 retrieves the net"),
 )
 def m6606a1(c: Cast) -> None:
     """The hold and the toll for failing to shake it play, and the toll is
     `escalate=`, which runs on every failed save as the card says.
 
-    **The marker named the wrong half.** It said *"nothing a row can say
-    puts an object on the board"*, and `#1594` measured that: a content
-    row reaches `content.terrain.put` directly -- content to content --
-    and `m4620a2` now drops its shackles that way. What is left here is
-    the other half of the same sentence, and it is the same gap that row
-    carries: *"recharge when the net has no creatures restrained and the
+    **The marker named the wrong half and the whole sentence is written
+    now.** It said *"nothing a row can say puts an object on the board"*,
+    and `#1594` measured that away: a content row reaches
+    `content.terrain.put` directly, content to content. What was left
+    was *"recharge when the net has no creatures restrained and the
     m6606 moves adjacent to the net and takes a standard action to
-    retrieve it"* needs an object that knows which power it came from,
-    and nothing links one to the other.
+    retrieve it"*, which needed three things and now has them --
+    `Scenery.from_power` so the net knows which row cast it,
+    `actions.take_object` for the retrieval, and `ObjectTaken` for a
+    recharge `Trigger` to answer. `#1641`.
 
-    So `Scenery.recharges`, which two rows want -- a symbol doing duty
-    for one need rather than the two `c.place_scenery()` was serving."""
+    **The net is one object, in the burst's own square.** The body runs
+    once per target and `c.first` guards it, because *"the net"* is
+    singular on the card however many creatures the burst caught. It is
+    `solid=False` -- a net lies over the ground rather than blocking it
+    -- and `fastened=False`, since being able to pick it up is the whole
+    point.
+
+    **`take_cost="standard"`, which is the one place these two rows
+    disagree.** This card prints the cost outright; `m4620a2` prints
+    none and takes the quieter minor.
+
+    And *"has no creatures restrained"* needs nothing here:
+    `actions.take_object` refuses the offer while `query.lingers` says
+    this row still has anything standing, and the restraint is this
+    row's own `c.condition` labelled with this ref. Gating the
+    **recharge** instead would have let the monster retrieve the net
+    early and lose the row for the rest of the fight."""
     if not c.strike():
         return
 
@@ -4053,6 +4093,21 @@ def m6606a1(c: Cast) -> None:
         c.flat(5, on=eff.owner)
 
     c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS, escalate=failed)
+    if c.first:
+        from combat_engine.content.terrain import put
+
+        # The net lands on the first creature it caught, through
+        # `query.squares` -- `c.where` does not exist, and naming a verb
+        # that does not is how `_beside` above learned the same lesson.
+        from combat_engine.engine import query as _q
+
+        where = c.target
+        mine = _q.squares(c.world, where) if where is not None else set()
+        spot = min(mine) if mine else None
+        if spot is not None:
+            put(c.world, spot, kind="object", size=Size.MEDIUM, weight=20,
+                fastened=False, solid=False, by=c.me, ref=c.ref,
+                from_power=c.ref, take_cost="standard")
 
 
 @power(

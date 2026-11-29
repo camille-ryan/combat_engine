@@ -1394,6 +1394,39 @@ class ObjectPlaced(Event):
 
 
 @dataclass
+class ObjectTaken(Event):
+    """A creature picked an object up off the map, and it is gone from it.
+
+    `ObjectPlaced`'s mirror, and declared for one printed sentence that
+    nothing else can answer: *"m4620 can recharge this power by picking
+    them up"*. A recharge condition is a `Trigger`, a trigger needs an
+    event, and taking an object announced nothing because nothing could
+    take one.
+
+    `from_power` is the row that **placed** the object, carried through
+    from `Scenery.from_power` -- not the row being recharged, though for
+    every printed case so far they are the same. That is the field a
+    recharge predicate reads, because `actor` says only who picked
+    something up and a monster with two object-dropping rows would
+    recharge the wrong one.
+
+    `thing` is the entity, which is despawned by the time listeners run
+    -- the emit is after the removal, deliberately, so nothing can read
+    a half-removed object off the grid. `square` is where it was.
+
+    **`thing_kind`, not `kind`**, for `ObjectPlaced`'s reason: `Event`
+    owns `kind` and declaring a field of that name raises at import.
+    """
+
+    actor: int
+    thing: int
+    square: Square | None = None
+    thing_kind: str = ""
+    ref: str = ""
+    from_power: str = ""
+
+
+@dataclass
 class Summoned(Event):
     """A creature arrived on the board because a power put it there.
 

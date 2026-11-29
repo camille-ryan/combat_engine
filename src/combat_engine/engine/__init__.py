@@ -115,6 +115,7 @@ from .events import (
     MoveEnd,
     MoveStart,
     Note,
+    ObjectTaken,
     OpportunityWindow,
     PowerRecharged,
     PowerResolved,

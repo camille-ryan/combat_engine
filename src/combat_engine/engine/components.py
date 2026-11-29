@@ -1083,6 +1083,31 @@ class Scenery:
     weight: int = 0
     fastened: bool = False
     by: int = 0
+    #: The **row** that put this here, where `by` is the creature. Empty
+    #: for room dressing nobody cast, which is most of it.
+    #:
+    #: Declared for a printed recharge condition that `by` alone cannot
+    #: answer: *"m4620 can recharge this power by picking them up"* is
+    #: about the shackles **that power** dropped, and a monster with two
+    #: rows that each drop something would recharge the wrong one. The
+    #: creature is not enough, the square is not enough, and
+    #: `Ident.ref` is the object's own identity rather than the power's.
+    #:
+    #: `Summon.ref` is the exact precedent one component over -- a
+    #: creature a power put on the board, and whose power it was -- and
+    #: this is the same fact about a thing. #1641.
+    from_power: str = ""
+    #: What it costs the placer to pick this back up, when its row prints
+    #: a recharge for doing so. The two printed cards disagree and the
+    #: difference is theirs, not a default: `m4620a2` says only *"by
+    #: picking them up"*, and `m6606a1` says *"takes a standard action to
+    #: retrieve it"*. A minor is the quieter reading of a card that
+    #: states no cost.
+    #:
+    #: Stored on the thing rather than passed to the action, because the
+    #: menu is built from the board and the row that knew the cost ran
+    #: turns ago. #1641.
+    take_cost: str = "minor"
 
 
 @dataclass
