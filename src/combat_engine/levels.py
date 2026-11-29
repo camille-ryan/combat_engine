@@ -40,18 +40,64 @@ passage used to carry were each a cited ref's name, which is the leak
 in `scripts/spec.py` supply the names. See the module note in
 `content/CLAUDE.md`.
 
+    class page           6  the compendium `Class` row's own body text,
+                            whose printed sections are `^Level N:$`
+                            headings. The bladesinger's only source -- see
+                            below
+
 Books: `Heroes of The Fallen Lands.pdf`, `Heroes of The Forgotten
-Kingdoms.pdf`, `Players Option - Heroes of Shadow.pdf`. All in `resources/`.
+Kingdoms.pdf`, `Players Option - Heroes of Shadow.pdf`, all in
+`resources/`, plus the compendium `Class` table for the sixth source.
 
-## What could not be verified
+## There is no longer an unverified rung, and the reason is instructive
 
-**Six rungs, and they are named in `UNVERIFIED` below.** The bladesinger's
-book is **not in `resources/`**: searched all 18 PDFs for its distinctive
-feature text and none contains it -- the body-text search
-`scripts/CLAUDE.md` recommends, not a heading search, so this is an absence
-rather than a failed match. They are entered at 1, which is what the tree
-did for every rung before this file existed, so those six are no worse off
-and the next reader is told which they are.
+This section used to name **six** `cf:wizard-bladesinger-*` rungs as
+unverifiable, on the ground that *"the bladesinger's book is not in
+`resources/`: searched all 18 PDFs for its distinctive feature text and
+none contains it"*. That search was sound and its conclusion was drawn one
+file too early.
+
+The PDFs really do not have it. **The compendium's own class page does** --
+34,604 characters, with all sixteen of its printed sections as `^Level N:$`
+headings, which is the same fifth source three other chassis above are
+read from. Nobody had opened it, because the question had been framed as
+"which book is this in".
+
+So an absence in `resources/` is a claim about the PDFs and never about
+the source, which is the root `CLAUDE.md`'s own lesson arriving at a third
+file. Camille's instruction is what forced it, asked after a heuristic
+match had failed on these rungs:
+
+> *"it doesn't have to be done by a human. Do it yourself. Read it as an
+> LLM instead of using heuristic matching. Only do this for the classes
+> which are failing."*
+
+**Four of the six were wrong, not merely unverified** -- `-f10`, `-f13`,
+`-f16` and `-f21` were sitting at 1 and the page prints 3, 7, 13 and 23,
+so a 1st-level bladesinger was holding a 23rd-level rung. `-f6` and `-f7`
+really are 1st level and are now evidenced rather than assumed.
+
+Two independent arguments, because an extraction whose answers move with
+the probe is an artefact:
+
+* **probe to nearest heading** -- each rung's longest ref-free run of its
+  spec, matched against the page, and the `^Level N:$` above the single
+  hit. Six of the eighteen already-known rungs have a probe unique enough
+  to serve as a control and **6 of 6 agree**. The other twelve are the
+  repeated utility/daily-power paragraphs, so their probes hit four or six
+  times and are refused rather than guessed -- those twelve already have
+  their level from the compendium name.
+* **set arithmetic**, which needs no probe at all. The page prints sixteen
+  sections; eleven are claimed by name-derived levels and one is the
+  1st-level block `-f0`..`-f8` share; the four left over are exactly 3, 7,
+  13 and 23 against exactly four unknown rungs, and there is one
+  order-preserving pairing.
+
+The monotonic step is leaned on **only within this page's own run**.
+Measured across all 24 chassis, 12 violate monotonicity in the ref
+ordinal, every violation a ladder running to 29 and restarting at 1 --
+`#812`'s deferred-section re-emission -- so it is not a general claim
+about ref numbers. #1261.
 
 **A level here is the rung's own, not the character's.** A sub-option
 (`cf:X-fNsM`) is gained with its parent, so `level_of` resolves it to the
@@ -65,16 +111,13 @@ import re
 #: `cf:<class>-<chassis>-f<N>` -- a parent rung, which is what carries a level.
 _PARENT = re.compile(r"^(cf:[a-z']+-[a-z']+-f\d+)(?:[sc]\d+)?$")
 
-#: The six rungs whose printed level is not in `resources/`, entered at 1.
-#: Named rather than counted so a reader can see which answers are soft.
-UNVERIFIED = frozenset({
-    "cf:wizard-bladesinger-f6",
-    "cf:wizard-bladesinger-f7",
-    "cf:wizard-bladesinger-f10",
-    "cf:wizard-bladesinger-f13",
-    "cf:wizard-bladesinger-f16",
-    "cf:wizard-bladesinger-f21",
-})
+#: Rungs whose printed level no source gives. **Empty**, and kept rather
+#: than deleted so the next reader can see that it reached zero rather than
+#: never having been filled: it held the six `cf:wizard-bladesinger-*`
+#: rungs until the compendium class page was read instead of the PDFs, and
+#: four of those six turned out to be wrong rather than soft. See the
+#: module docstring. #1261.
+UNVERIFIED: frozenset[str] = frozenset()
 
 #: ref -> the level the page says it is gained at. Parents only; a
 #: sub-option takes its parent's, which `level_of` does.
@@ -453,22 +496,22 @@ FEATURE_LEVEL: dict[str, int] = {
     "cf:wizard-bladesinger-f3":               1,  # first block
     "cf:wizard-bladesinger-f4":               1,  # first block
     "cf:wizard-bladesinger-f5":               1,  # first block
-    "cf:wizard-bladesinger-f6":               1,  # UNVERIFIED -- source absent
-    "cf:wizard-bladesinger-f7":               1,  # UNVERIFIED -- source absent
+    "cf:wizard-bladesinger-f6":               1,  # `Level N:` heading
+    "cf:wizard-bladesinger-f7":               1,  # `Level N:` heading
     "cf:wizard-bladesinger-f8":               1,  # `Level N:` heading
     "cf:wizard-bladesinger-f9":               2,  # compendium name
-    "cf:wizard-bladesinger-f10":              1,  # UNVERIFIED -- source absent
+    "cf:wizard-bladesinger-f10":              3,  # `Level N:` heading
     "cf:wizard-bladesinger-f11":              5,  # compendium name
     "cf:wizard-bladesinger-f12":              6,  # compendium name
-    "cf:wizard-bladesinger-f13":              1,  # UNVERIFIED -- source absent
+    "cf:wizard-bladesinger-f13":              7,  # `Level N:` heading
     "cf:wizard-bladesinger-f14":              9,  # compendium name
     "cf:wizard-bladesinger-f15":             10,  # compendium name
-    "cf:wizard-bladesinger-f16":              1,  # UNVERIFIED -- source absent
+    "cf:wizard-bladesinger-f16":             13,  # `Level N:` heading
     "cf:wizard-bladesinger-f17":             15,  # compendium name
     "cf:wizard-bladesinger-f18":             16,  # compendium name
     "cf:wizard-bladesinger-f19":             19,  # compendium name
     "cf:wizard-bladesinger-f20":             22,  # compendium name
-    "cf:wizard-bladesinger-f21":              1,  # UNVERIFIED -- source absent
+    "cf:wizard-bladesinger-f21":             23,  # `Level N:` heading
     "cf:wizard-bladesinger-f22":             25,  # compendium name
     "cf:wizard-bladesinger-f23":             29,  # compendium name
     # -- wizard-mage ---------------------------------------------------

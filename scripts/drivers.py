@@ -84089,14 +84089,33 @@ def a_chassis_rung_is_dealt_at_the_level_the_page_prints(out: Result) -> None:
              f"{levels.level_of('cf:ardent-f0')}, "
              f"{levels.level_of('cf:not-a-chassis-f99')}")
 
-    # -- the six soft answers are named ----------------------------------
-    out.that(all(levels.level_of(r) == 1 for r in levels.UNVERIFIED)
-             and len(levels.UNVERIFIED) == 6,
-             "the six rungs whose printed level is not in `resources/` are "
-             "NAMED and all sit at 1 -- which is what the tree did for "
-             "every rung before this file, so the unverified ones are no "
-             "worse off and a reader can see which answers are soft",
+    # -- there are no soft answers left ----------------------------------
+    # **This arm used to assert the opposite and was honest when written.**
+    # It read `len(levels.UNVERIFIED) == 6 and all at level 1`, naming the
+    # six `cf:wizard-bladesinger-*` rungs whose book is not in
+    # `resources/`. The compendium's own class page has them -- a source
+    # nobody had opened, because the question had been framed as which
+    # *book* it was in -- and four of the six were at 1 and belong at 3, 7,
+    # 13 and 23. So the premise is gone rather than the assertion being
+    # wrong, which is the shape this suite goes stale in. #1261.
+    out.that(not levels.UNVERIFIED,
+             "no rung's level is unverified -- the set is kept and empty "
+             "so a reader can see it reached zero rather than never "
+             "having been filled",
              f"{sorted(levels.UNVERIFIED)}")
+    out.that(levels.level_of("cf:wizard-bladesinger-f10") == 3
+             and levels.level_of("cf:wizard-bladesinger-f13") == 7
+             and levels.level_of("cf:wizard-bladesinger-f16") == 13
+             and levels.level_of("cf:wizard-bladesinger-f21") == 23,
+             "and the four that were wrong carry the levels their class "
+             "page prints, so a 1st-level bladesinger no longer holds a "
+             "23rd-level rung",
+             ", ".join(
+                 f"{r.rsplit('-', 1)[1]}={levels.level_of(r)}"
+                 for r in ("cf:wizard-bladesinger-f10",
+                           "cf:wizard-bladesinger-f13",
+                           "cf:wizard-bladesinger-f16",
+                           "cf:wizard-bladesinger-f21")))
 
     # -- and ladder_row actually reads it --------------------------------
     # **The behaviour, which is the point of the table.** Asserted on a
