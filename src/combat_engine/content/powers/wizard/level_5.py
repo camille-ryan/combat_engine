@@ -216,7 +216,18 @@ def p259(c: Cast) -> None:
     Read once, in the body, because "through this tome" is a fact about the
     use and not about each later move.
     """
-    tome = c.feat("i1461x1")
+    # **And through that tome**, which is the other half of the printed
+    # clause and was missing. `#1600`: `i1461x1` says *"when you use the
+    # p259 power **through this tome**, any creature that ends its move
+    # in the zone of webs is restrained instead of immobilized"*, and
+    # holding the tome was the whole test -- so a wizard with the tome
+    # in a pack and a staff in hand still restrained.
+    #
+    # `c.through_implement` is the **cast-time** reader, which is what
+    # this clause needs and the other two gates cannot give: the choice
+    # of condition is made here, while the zone is laid, so by the time
+    # an attack context or a `Hit` exists the decision is over.
+    tome = c.feat("i1461x1") and c.through_implement("i1461")
     if c.strike():
         c.immobilized(until=When.SAVE_ENDS)
     if not c.first:

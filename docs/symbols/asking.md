@@ -138,6 +138,8 @@ Readers. None of these change anything, so a row whose whole body is one of them
   - (no docstring)
 - `c.str_mod`
   - (no docstring)
+- `c.through_implement(self, item: 'str' = '', *, ref: 'str' = '') -> 'bool'`
+  - Is this use going through that magic implement? `#1600`.
 - `c.total(self, what: 'str', on: 'int | None' = None, ctx: 'dict[str, Any] | None' = None) -> 'int'`
   - Sum the modifiers to `what` on that creature.
 - `c.total_defence(self, *, on: 'int | None' = None, amount: 'int' = 2) -> 'bool'`

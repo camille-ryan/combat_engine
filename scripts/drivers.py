@@ -76450,6 +76450,85 @@ def through_this_implement_is_narrowed(out: Result) -> None:
                  f"{sorted(named)}")
 
 
+def a_cast_time_clause_reads_the_implement(out: Result) -> None:
+    """#1600. Three gates answer *"through this implement"* and they read
+    at three different moments, which is why there are three.
+
+    `_through_this` is a `when=` on an attack or damage context;
+    `_hit_through` reads `ev.result.implement` in a `Hit` handler. Both
+    work **after** the roll. `i1461x1` needs the answer **before** any
+    roll: *"when you use the p259 power through this tome, any creature
+    that ends its move in the zone of webs is restrained instead of
+    immobilized"*, and `p259`'s body chooses the condition while the
+    zone is laid.
+
+    So `c.through_implement` is the cast-time door onto
+    `resolve._implement_for` -- the same one reader the other two gates
+    end at, so the three cannot drift.
+
+    **Holding the tome was the whole test before this**, so a wizard
+    with the tome in a pack and a staff in hand still restrained.
+    `_implement_for` reads `Gear.implement`, which is what is **in
+    hand**, and `.item` is which magic item that is.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.query import enemies
+
+    def staged(item: str) -> tuple[object, int, int]:
+        """`p259` cast with that magic item as the implement in hand."""
+        world, me, _ = _board("p259", 1)
+        gear = must(world.get(me, Gear), "the caster has gear")
+        held = next((w for w in gear.held if w.group == "implement"), None)
+        if held is not None:
+            swapped = replace(held, item=item)
+            gear.held[:] = [swapped if w is held else w for w in gear.held]
+            gear.weapons[:] = [swapped if w is held else w
+                               for w in gear.weapons]
+        known = world.need(me, _Powers_for_rule())
+        if "i1461x1" not in known.known:
+            known.known.append("i1461x1")
+        c = Cast(world=world, me=me, ref="p259")
+        c.origin = must(world.get(me, Position), "stands").square
+        foe = sorted(enemies(world, me))[0]
+        c.targets = [foe]
+        REGISTRY["p259"].body(c)
+        return world, me, foe
+
+    def _Powers_for_rule():  # noqa: ANN202
+        from combat_engine.engine.components import Powers
+        return Powers
+
+    world, me, _foe = staged("i1461")
+    gear = must(world.get(me, Gear), "gear")
+    held = next((w for w in gear.held if w.group == "implement"), None)
+    out.that(held is not None and getattr(held, "item", "") == "i1461",
+             "premise: the tome really is the implement in hand -- the"
+             " reader asks `Gear.implement`, not what is carried",
+             f"{getattr(held, 'item', None)}")
+    out.that(Cast(world=world, me=me, ref="p259")
+             .through_implement("i1461", ref="p259"),
+             "so the cast-time reader says the use is going through it",
+             "True")
+
+    world2, me2, _foe2 = staged("i9999")
+    out.that(not Cast(world=world2, me=me2, ref="p259")
+             .through_implement("i1461", ref="p259"),
+             "CONTROL: with a different magic implement in hand it says"
+             " no -- which is the narrowing, and holding the tome was"
+             " the whole test before this",
+             "False")
+    out.that(Cast(world=world2, me=me2, ref="p259")
+             .through_implement(ref="p259"),
+             "while asking about ANY implement still answers yes, so the"
+             " control is about which one and not about the reader"
+             " failing",
+             "True")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -151037,6 +151116,11 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "cast_time_implement": (
+        a_cast_time_clause_reads_the_implement,
+        "c.through_implement answers 'through this implement' before any"
+        " roll, which is what i1461x1's clause needs (#1600)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

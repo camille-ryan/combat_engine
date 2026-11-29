@@ -5446,6 +5446,36 @@ class Cast:
             return not worn
         return worn in WORN[prop]
 
+    def through_implement(self, item: str = "", *, ref: str = "") -> bool:
+        """Is this use going through that magic implement? `#1600`.
+
+        31 cards print *"when you use an attack power through this
+        <rod|wand|staff|orb|totem|tome|holy symbol>"*, and the two gates
+        that already answer it both work **after** the fact: a `when=`
+        reading the `implement` key off an attack or damage context, and
+        a `Hit` handler reading `ev.result.implement`.
+
+        A handful of rows need it **at cast time** instead, before any
+        roll. `i1461x1` is the case: *"when you use the p259 power
+        through this tome, any creature that ends its move in the zone
+        is restrained instead of immobilized"* -- the zone is laid in
+        `p259`'s body and the choice of condition is made there, so by
+        the time an attack context exists the decision is over.
+
+        `resolve._implement_for` is the one reader and this is the door
+        to it, so a row never has to reach into `resolve` and the answer
+        cannot drift from what the attack context will say.
+
+        `ref` is which power to ask about, defaulting to the row running
+        now -- `implemented_in=` means `c.ref` is the host, which is the
+        power the card names in every case so far. `item` empty asks
+        only whether the use is going through **any** implement.
+        """
+        from .resolve import _implement_for
+
+        got = _implement_for(self.world, self.me, ref or self.ref)
+        return bool(got) and (not item or got == item)
+
     def wielding(self, prop: str) -> bool:
         """Does the caster meet a printed Requirement line?
 

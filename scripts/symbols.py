@@ -843,6 +843,13 @@ CATEGORIES: dict[str, dict] = {
                 # this page's question. A bond is not a number. #1341.
                 "bond", "bonded",
                 "weapon_range", "wearing", "wielding", "wis_", "wis_mod",
+                # **`through_implement` is here beside `wielding`**, not
+                # with the modifiers: both answer *"what is this
+                # character holding and using"* about the gear in hand.
+                # `#1600`'s other two gates are a `when=` key and an
+                # event field, which belong to `modifiers.md` and to
+                # the event's own docs; this is the cast-time reader.
+                "through_implement",
             ]),
             # `c.chosen_weapons` and `c.with_a_chosen_weapon` are here and
             # not under "the caster's own numbers" beside `c.wielding`,
