@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -513,6 +514,62 @@ def _trap_riders(out: list[str]) -> int:
     return 0
 
 
+#: Rows this project has deliberately **not** written, with the ruling and
+#: the live count that keeps the record honest. A deferral with no number
+#: beside it rots the moment the importer moves, and an absence nobody
+#: counts is indistinguishable from an oversight -- which is the whole
+#: reason Camille asked for a record rather than a closed issue.
+DEFERRED_ROWS = (
+    (
+        "fantastic terrain",
+        "SELECT COUNT(*) FROM terrain WHERE kind = 'fantastic terrain'",
+        121,
+        "regions with an effect rather than powers anybody uses: 0 of the"
+        " 121 carry an attack line, a Check: line or a requirement."
+        " Camille's call on `#1039` -- *\"we ecan split it and drop the"
+        " 121, but we need to have some kind of record that they are"
+        " dropped so we can come back to them. The terrain is low priority"
+        " but I do want everything fully implemented eventually.\"*",
+    ),
+)
+
+
+def _deferred(out: list[str]) -> int:
+    """Is each deliberate absence still the size it was when it was agreed?
+
+    **Not a gate on the work being undone**, which would be red forever and
+    get routed around. It is a gate on the *record*: the number moving means
+    the importer moved under a decision taken about a different set of rows,
+    and that is the one event that makes a deferral wrong rather than
+    merely outstanding.
+
+    `written.py` cannot answer this. It has readers for powers, monsters,
+    items, feats, features, traits, traps and companions and **none for
+    terrain**, which is why 145 undeclared terrain rows were invisible to
+    every instrument and why `#1039`'s 121 could sit inside `#980`'s count
+    making that issue read as five times the work it is.
+    """
+    bad = 0
+    for name, query, agreed, why in DEFERRED_ROWS:
+        try:
+            live = game().execute(query).fetchone()[0]
+        except sqlite3.Error as exc:
+            out.append(f"  deferred `{name}`: cannot be counted -- {exc}")
+            bad = 1
+            continue
+        if live != agreed:
+            out.append(
+                f"  deferred `{name}`: the record says {agreed} rows and"
+                f" the database holds {live}. The deferral was agreed about"
+                f" a different set -- re-read it before trusting it."
+            )
+            bad = 1
+            continue
+        print(f"  {live} `{name}` row(s) deliberately unwritten, and the"
+              f" record still matches the database. {why.splitlines()[0]}")
+    return bad
+
+
 def _has_column(table: str, column: str) -> bool:
     """Is that column in the built table?
 
@@ -559,7 +616,7 @@ def main() -> int:
     problems: list[str] = []
     bad = (_dc(problems) | _complexity(problems)
            | _conditions(problems) | _skills(problems)
-           | _trap_riders(problems))
+           | _trap_riders(problems) | _deferred(problems))
     for line in problems:
         print(line)
     return bad
