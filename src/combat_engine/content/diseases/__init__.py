@@ -114,8 +114,9 @@ def lost_surges(c: Cast, count: int) -> None:
     and the row is armed once per encounter anyway: the guard is what stops
     a second arming within one board from lowering it twice.
     """
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges = max(0, health.max_surges - count)
-    health.surges = min(health.surges, health.max_surges)
+    # `c.ceiling` is where the clamp now lives, and the three-board
+    # measurement above is the argument for it: it is the same `min` in
+    # every direction, so the verb can own it. #1183.
+    c.ceiling("surges", -count)

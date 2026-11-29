@@ -74765,6 +74765,158 @@ def a_row_that_halves_the_trigger_declares_on_damage(out: Result) -> None:
              f"{dict(readers).get('m6086a5')}")
 
 
+def a_resource_ceiling_moves_through_one_verb(out: Result) -> None:
+    """#1183. `c.ceiling` owns the clamp that eleven content sites each
+    decided for themselves, and announces a move nothing could see.
+
+    The issue was filed about the power-point pool and its own last
+    comment re-pointed it: `c.spend_points` and `c.regain_points` move
+    `points`, and what `x5_65` moves is `PowerPoints.maximum` -- the
+    **ceiling**, which is a different question and had no verb at all.
+    `Health.max_surges` is the same field one component over, and an AST
+    walk found eleven sites writing one or the other by hand across three
+    content families.
+
+    **The eleven looked like they disagreed about clamping and did not.**
+    Four lower a ceiling and clamp the level to it; seven raise one and do
+    not. Both are the same `min`: raising can never push the level above
+    the new ceiling, so the clamp is a no-op there. One rule covers the
+    lot, which is what makes this one verb rather than a convention
+    eleven authors have to know.
+
+    The clamp is load-bearing rather than tidy, and the pool is where it
+    shows: `refresh()` sets `points = maximum` every fight and
+    `c.regain_points` caps its gift at `maximum - points`, so a ceiling
+    taken to 0 with the level left behind would pay those points back out
+    on the next board.
+
+    Asserted through `Cast` and not through the eleven rows, because the
+    verb is the thing under test -- but the row census is asserted too,
+    since a twelfth hand-written site is exactly how this gap reappears.
+    """
+    import ast
+    import pathlib
+
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, PowerPoints
+    from combat_engine.engine.events import CeilingMoved
+
+    world, me, _ = _board()
+    seen: list[CeilingMoved] = []
+    world.bus.on(CeilingMoved, lambda ev: seen.append(ev))
+    c = Cast(world=world, me=me, ref="probe-ceiling")
+
+    health = world.get(me, Health)
+    out.that(health is not None,
+             "the board's character has a Health component, or there is no"
+             " surge ceiling to move and every assertion below is vacuous",
+             f"{health is not None}")
+    if health is None:
+        return
+
+    # ---- a raise: the level does NOT move with it ----------------------
+    health.max_surges, health.surges = 6, 2
+    now = c.ceiling("surges", 2)
+    out.that(now == 8 and health.max_surges == 8,
+             "a raise moves the ceiling",
+             f"returned {now}, field {health.max_surges}")
+    out.that(health.surges == 2,
+             "and leaves the level alone -- the clamp is a `min`, so it is"
+             " a no-op in this direction, which is why the seven raising"
+             " sites looked like they skipped it",
+             f"surges {health.surges}")
+    out.that(len(seen) == 1 and seen[0].was == 6 and seen[0].now == 8
+             and seen[0].who == me and seen[0].by == "probe-ceiling",
+             "announced once, naming the row and both ends of the move",
+             f"{seen[0] if seen else None}")
+
+    # ---- a lower THROUGH the level: the level comes with it ------------
+    seen.clear()
+    health.max_surges, health.surges = 8, 8
+    now = c.ceiling("surges", -3)
+    out.that(now == 5 and health.max_surges == 5,
+             "a lower moves the ceiling",
+             f"returned {now}, field {health.max_surges}")
+    out.that(health.surges == 5,
+             "and takes the level with it, which is the half the four"
+             " lowering sites each wrote by hand",
+             f"surges {health.surges}")
+    out.that(len(seen) == 1 and seen[0].spent == 5,
+             "`spent` on the event is the level AFTER the clamp",
+             f"spent {seen[0].spent if seen else None}")
+
+    # ---- a lower that does not reach the level -------------------------
+    seen.clear()
+    health.max_surges, health.surges = 9, 2
+    c.ceiling("surges", -1)
+    out.that(health.surges == 2 and seen and seen[0].spent == 2,
+             "a lower that stays above the level leaves it untouched",
+             f"surges {health.surges}")
+
+    # ---- the floor, and the no-op ---------------------------------------
+    seen.clear()
+    health.max_surges, health.surges = 2, 2
+    out.that(c.ceiling("surges", -9) == 0 and health.max_surges == 0
+             and health.surges == 0,
+             "a ceiling never goes below zero, and the level follows it"
+             " all the way down",
+             f"{health.max_surges}/{health.surges}")
+    before = len(seen)
+    out.that(c.ceiling("surges", 0) == 0 and len(seen) == before,
+             "a move of nothing announces nothing -- which is what keeps a"
+             " disease stage re-stating a ceiling on a later board from"
+             " reporting a move it did not make",
+             f"{len(seen) - before} further event(s)")
+
+    # ---- the pool, which is the field the issue was filed about --------
+    seen.clear()
+    pool = world.get(me, PowerPoints) or world.add(me, PowerPoints())
+    pool.maximum, pool.points = 4, 4
+    out.that(c.ceiling("points", to=0) == 0 and pool.maximum == 0
+             and pool.points == 0,
+             "`to=0` empties the pool AND its ceiling, so neither"
+             " `refresh()` nor `c.regain_points` can hand the points back"
+             " on the next board",
+             f"maximum {pool.maximum}, points {pool.points}")
+    out.that(len(seen) == 1 and seen[0].what == "points",
+             "and the event says which resource moved, so one watcher"
+             " serves both",
+             f"{[e.what for e in seen]}")
+    out.that(c.regain_points(3) == 0,
+             "measured rather than argued: the regain route really does"
+             " refuse against a ceiling of zero",
+             f"regained {c.regain_points(3)}")
+
+    # ---- a typo is a raise, not a silent nothing -----------------------
+    try:
+        c.ceiling("hit_points", 1)
+    except ValueError as exc:
+        out.that("hit_points" in str(exc),
+                 "a word the verb does not know raises and names itself,"
+                 " rather than doing nothing where a field write would"
+                 " have been a plain AttributeError",
+                 f"{exc}")
+    else:
+        out.that(False, "a word the verb does not know raises", "it did not")
+
+    # ---- the census: no twelfth hand-written site ----------------------
+    fields = {"max_surges", "maximum"}
+    by_hand = []
+    for p in sorted(pathlib.Path("src/combat_engine/content").rglob("*.py")):
+        for n in ast.walk(ast.parse(p.read_text())):
+            tgts = (n.targets if isinstance(n, ast.Assign)
+                    else [n.target] if isinstance(n, ast.AugAssign) else [])
+            by_hand += [
+                f"{p}:{n.lineno}" for t in tgts
+                if isinstance(t, ast.Attribute) and t.attr in fields
+            ]
+    out.that(not by_hand,
+             "and no content row writes a ceiling field by hand any more --"
+             " the eleven that did are what this verb was built for, and a"
+             " twelfth is how the gap comes back",
+             f"{len(by_hand)}: {by_hand[:3]}")
+
+
 def a_returned_payout_is_announced(out: Result) -> None:
     """#1410. `c.unlatch` handed a once-a-round payout back and announced
     nothing, and the row whose whole card that is reported SILENT.
@@ -151046,6 +151198,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "resource_ceiling": (
+        a_resource_ceiling_moves_through_one_verb,
+        "c.ceiling owns the clamp, announces the move, and no content row"
+        " writes a ceiling field by hand (#1183)",
     ),
     "payout_returned": (
         a_returned_payout_is_announced,

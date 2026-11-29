@@ -42,7 +42,6 @@ from combat_engine.engine import (
     Window,
     power,
 )
-from combat_engine.engine.components import Health
 from combat_engine.engine.dsl import get
 from combat_engine.engine.durations import keywords_of
 
@@ -88,19 +87,18 @@ def f290(c: Cast) -> None:
 def f1512(c: Cast) -> None:
     """The healing half rides on the same ref as f290.
 
-    The other half -- one more healing surge a day -- is `Health`'s
-    ceiling, which it carries as `max_surges`, so the pool is raised and
-    the extra surge handed over in the same breath. Latched per character
-    rather than done each time the trait arms: the sentence is about the
-    character sheet and a trait is armed at the start of every fight.
+    The other half -- one more healing surge a day -- is the surge
+    ceiling, so the pool is raised and the extra surge handed over in the
+    same breath. Latched per character rather than done each time the
+    trait arms: the sentence is about the character sheet and a trait is
+    armed at the start of every fight.
     """
     c.grant_row("f290", on=c.me, until=When.ENCOUNTER)
     # A trait is armed once per encounter and the raise is once per
     # *character*, so without the latch a paladin gains a surge every fight.
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 1
+    c.ceiling("surges", 1)
     c.regain_surge(1, on=c.me)
 
 

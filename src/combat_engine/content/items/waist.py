@@ -1569,15 +1569,14 @@ def i643p1(c: Cast) -> None:
 @power("i648x1", level=9, cls=ITEM, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def i648x1(c: Cast) -> None:
-    """`Health.max_surges` is the ceiling an extended rest refills to and a
-    body may write it -- `feats/paladin.py:104` raises it for this exact
-    sentence. The idempotence this row named as the gap is the latch above
-    and not a verb: `c.regain_surge` then hands the extra surge over, which
-    is the half that lifting the ceiling alone does not do."""
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    """`c.ceiling` moves the number an extended rest refills to, and
+    `feats/paladin.py` raises it for this exact sentence. The idempotence
+    this row named as the gap is the latch above and not the verb:
+    `c.regain_surge` then hands the extra surge over, which is the half
+    that lifting the ceiling alone does not do."""
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 1
+    c.ceiling("surges", 1)
     c.regain_surge(1, on=c.me)
 
 

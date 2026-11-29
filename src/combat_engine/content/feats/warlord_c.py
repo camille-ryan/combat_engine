@@ -49,7 +49,6 @@ from combat_engine.engine import (
     ConditionEnded,
     ForcedMove,
     Gear,
-    Health,
     Hit,
     InitiativeRolled,
     Keyword,
@@ -640,14 +639,12 @@ def f2466(c: Cast) -> None:
 def f2396(c: Cast) -> None:
     """Both halves play now. `#568`.
 
-    Re-read: no verb moves the maximum, but the field is not the gap.
-    `Health.max_surges` is the pool `turns` refills to, and a content
-    row raising it by hand is the established route rather than a
-    workaround -- `feats/paladin.py` already takes it for the same
-    printed sentence. `surges` and `max_surges` are separate fields, so
-    raising the refill target hands nothing over now: `c.regain_surge`
-    is the surge itself, and is also what keeps the row from auditing
-    silent.
+    Re-read: the verb was missing and the field was not the gap. A row
+    raising the refill target by hand was the established route, taken
+    by eleven sites; `c.ceiling` is the door they all wanted and it
+    announces, which is what keeps the row from auditing silent. The
+    level and the ceiling are still separate, so `c.regain_surge` beside
+    it is the surge itself. #1183.
 
     **And the armour half is `proficiency=("a5",)`, which was the whole
     marker.** It said *"armour proficiency is a chargen column and nothing
@@ -671,10 +668,9 @@ def f2396(c: Cast) -> None:
     on the board."*"""
     # Raised once per character, not once per fight: a trait is armed at the
     # start of every encounter, so a bare `+= 1` would climb all day.
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 1
+    c.ceiling("surges", 1)
     c.regain_surge(1, on=c.me)
 
 

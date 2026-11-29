@@ -2355,6 +2355,15 @@ DID_SOMETHING = {
     # banking points in an item was silent by construction the moment it
     # was written. A new event is not observable until it is named here.
     "PointsSpent", "PointsStored",
+    # **A resource ceiling, which is the size of the tank rather than the
+    # level in it** -- so none of the four spend/regain events above could
+    # stand in for it. Eleven content sites moved `Health.max_surges` or
+    # `PowerPoints.maximum` by hand with no verb and no announcement, and
+    # `diseases.lost_surges` is the row that proves the cost: reached from
+    # 15 call sites and never observed here, looking credited only because
+    # every row carrying it also lays a defence penalty at some stage.
+    # #1183.
+    "CeilingMoved",
 }  # fmt: skip
 # `PointsRegained` is the nineteenth, and it is `UseRestored`'s argument
 # again -- a resource's inverse. `c.spend_points` announces a `Note`, and

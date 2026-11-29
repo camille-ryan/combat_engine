@@ -954,6 +954,14 @@ CATEGORIES: dict[str, dict] = {
                 # `death_save_failure` above spends one failure against it.
                 "dies_at_failures",
                 "dailies_per_day",
+                # **The only one here that is not about a surge**, or not
+                # only: `ceiling` moves how many surges or power points
+                # there are to begin with, where every other member of
+                # both this section and the next is about the level in the
+                # tank. Filed under surges because nine of its eleven
+                # callers are -- a reader after the pool's ceiling wants
+                # this one too, and the next section has no entry for it.
+                "ceiling",
                 "regain_surge", "second_wind", "spend_surge",
                 # `surge_from` lends a whole POOL, where the five around it
                 # are each about one surge belonging to the creature in

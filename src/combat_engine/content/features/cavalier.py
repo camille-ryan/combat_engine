@@ -232,10 +232,8 @@ def cavalier_virtue_valour(c: Cast) -> None:
     """
     me = c.me
     if c.once_per_board(me):
-        health = c.world.get(me, Health)
-        if health is not None:
-            health.max_surges += 1
-            health.surges += 1
+        c.ceiling("surges", 1, on=me)
+        c.regain_surge(1, on=me)
     c.grant_action("second_wind", ActionType.MINOR, on=me,
                    until=When.ENCOUNTER)
 

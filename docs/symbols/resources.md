@@ -7,6 +7,8 @@ Things a creature spends, and the budget it spends them from.
 
 ## surges and hit points
 
+- `c.ceiling(self, what: 'str', by: 'int' = 0, *, to: 'int | None' = None, on: 'int | None' = None) -> 'int'`
+  - Move how many surges or power points this creature **has to
 - `c.dailies_per_day(self, count: 'int', *, cls: 'str' = '', on: 'int | None' = None) -> 'int'`
   - "Each day you can use only one bard attack power." Returns the
 - `c.death_save_failure(self, *, on: 'int | None' = None) -> 'int'`

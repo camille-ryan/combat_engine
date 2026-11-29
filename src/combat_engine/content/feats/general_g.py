@@ -66,7 +66,6 @@ from combat_engine.engine import (
     Defences,
     Dropped,
     Gear,
-    Health,
     Hit,
     Keyword,
     Melee,
@@ -495,19 +494,17 @@ def f1031(c: Cast) -> None:
     read before the d20 and a modifier to it is never consulted.
 
     **The extra surge is written now.** It was marked `c.max_surges()` on
-    the argument that nothing raises the pool. `Health.max_surges` is an
-    ordinary field a body can reach, `turns` refills to it, and
-    `feats/paladin.py` already writes it for the same printed sentence --
-    so what was missing was only a door, and the body does not need one.
+    the argument that nothing raises the pool. There is a door after all
+    -- `c.ceiling`, which this and ten other sites were writing by hand
+    (#1183) -- and it clamps and announces, which a field write does not.
     Latched per character, and the surge itself is handed over because a
     character arriving at the old ceiling is otherwise one short."""
     c.initiative(3, on=c.me)
     # The sentence is about the character sheet and a trait re-arms every
     # fight, so the ceiling has to move exactly once.
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 1
+    c.ceiling("surges", 1)
     c.regain_surge(1, on=c.me)
 
 

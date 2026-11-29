@@ -2070,6 +2070,47 @@ class PointsSpent(Event):
 
 
 @dataclass
+class CeilingMoved(Event):
+    """A resource **ceiling** moved -- how many surges or points there are
+    to begin with, not how many are left.
+
+    A different event from `SurgeSpent`/`SurgeRegained` and from
+    `PointsSpent`/`PointsRegained`, and the distinction is the whole
+    reason it exists: those four are about the *level* in a tank that
+    refills every rest, and this is about the size of the tank. A disease
+    that takes a surge away permanently and a feat that grants an extra
+    one are the same mechanism in opposite directions, and neither is a
+    spend.
+
+    It is also the one of the family that could **not** be carried by a
+    `Note`, for the reason `UseRestored` gives: a `Note` has no `by`, so
+    `audit.DID_SOMETHING` refuses it. Eleven content sites moved a
+    ceiling by hand with no verb and no announcement, so
+    `diseases.lost_surges` -- reached from 15 call sites -- had never been
+    observed by any instrument. It only looked credited because every row
+    carrying it also lays a defence penalty at some stage.
+
+    `what` is the resource word `c.ceiling` takes -- `"surges"` or
+    `"points"`. `was` and `now` are the ceiling either side, so a handler
+    can read the direction without subtracting, and `spent` is what the
+    creature holds **after** the clamp: lowering a ceiling below the
+    current level takes the difference with it, which is the half the
+    eleven hand-written sites each decided separately.
+
+    Emitted only when `now != was`. A raise that hits no cap and a lower
+    to the same number both say nothing, which keeps a trait re-armed on
+    a later board from announcing a move it did not make. #1183.
+    """
+
+    who: int
+    what: str
+    was: int
+    now: int
+    spent: int
+    by: str
+
+
+@dataclass
 class PointsStored(Event):
     """Power points were moved out of a pool and banked inside an item.
 

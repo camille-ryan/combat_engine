@@ -27,7 +27,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from .components import Gear, Health, Mod, Mods, Position, Stats
 from .durations import Effect, When
@@ -26937,6 +26937,86 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
 
         self.world.bus.emit(PointsRegained(who=who, amount=got, by=self.ref))
         return got
+
+    #: What `ceiling` will move, and the component field each word names.
+    #: A word not in here is a typo rather than a resource, so the verb
+    #: raises instead of silently doing nothing -- which is the failure a
+    #: string argument invites and the reason the mapping is explicit.
+    _CEILINGS: ClassVar[dict[str, tuple[str, str, str]]] = {
+        "surges": ("Health", "max_surges", "surges"),
+        "points": ("PowerPoints", "maximum", "points"),
+    }
+
+    def ceiling(
+        self,
+        what: str,
+        by: int = 0,
+        *,
+        to: int | None = None,
+        on: int | None = None,
+    ) -> int:
+        """Move how many surges or power points this creature **has to
+        begin with**. Returns the new ceiling.
+
+        `"your number of healing surges increases by one"` and a disease's
+        `"you lose a healing surge"` are this verb in the two directions,
+        and so is a stage that empties a pool outright (`to=0`).
+
+        **The clamp is the reason this is one verb and not eleven call
+        sites.** Lowering a ceiling below what the creature currently
+        holds has to take the difference with it, or the level sits above
+        the tank: `refresh()` and `c.regain_points` both read `maximum`,
+        so a pool left over its own ceiling pays out points the card took
+        away. Raising never needs it -- the level is already at or under
+        the old ceiling, so `min` is a no-op. That is why the eleven
+        hand-written sites looked like they disagreed about clamping and
+        did not: the four that clamp lower a ceiling and the seven that do
+        not raise one. One rule covers both.
+
+        `by` is a signed move and `to` is an absolute value; pass one. A
+        ceiling never goes below zero.
+
+        **A trait is armed once per encounter, so a raise wants
+        `c.once_per_board(c.me)` around it** -- this verb deliberately
+        does not latch for you, because a disease stage that re-states a
+        ceiling (`to=0`) is correct to run every board and a `+= 1` is
+        not. `once_per_board`'s own docstring is where that argument is
+        made and nine rows print the sentence it is about.
+
+        Emits `CeilingMoved` when the number actually moves, which is what
+        makes a row whose whole printed Effect is this attributable at
+        all: the eleven sites announced nothing, so
+        `diseases.lost_surges` had never been seen by an instrument
+        despite 15 call sites. #1183.
+        """
+        from . import components as _comp
+
+        try:
+            cls_name, cap_field, level_field = self._CEILINGS[what]
+        except KeyError:
+            raise ValueError(
+                f"ceiling() takes {sorted(self._CEILINGS)}, not {what!r}"
+            ) from None
+        who = self._who(on) if on is not None else self.me
+        if who is None:
+            return 0
+        cls = getattr(_comp, cls_name)
+        held = self.world.get(who, cls)
+        if held is None:
+            return 0
+        was = getattr(held, cap_field)
+        now = max(0, to if to is not None else was + by)
+        if now == was:
+            return was
+        setattr(held, cap_field, now)
+        # The clamp, in both directions at once -- see the docstring.
+        spent = min(getattr(held, level_field), now)
+        setattr(held, level_field, spent)
+        from .events import CeilingMoved
+
+        self.world.bus.emit(CeilingMoved(
+            who=who, what=what, was=was, now=now, spent=spent, by=self.ref))
+        return now
 
     def regain_power(
         self, ref: str = "", *, daily: bool = False, on: int | None = None

@@ -2297,10 +2297,9 @@ def i3454x1(c: Cast) -> None:
     sheet, so an unlatched `+= 1` would raise the ceiling once per
     encounter. The extra surge is handed over as well, or raising the
     ceiling does nothing in the fight the property armed in."""
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 1
+    c.ceiling("surges", 1)
     c.regain_surge(1, on=c.me)
 
 

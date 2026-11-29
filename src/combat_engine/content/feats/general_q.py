@@ -113,7 +113,7 @@ from combat_engine.engine import (
     power,
     targets_me,
 )
-from combat_engine.engine.components import Conjuration, Health, PowerPoints
+from combat_engine.engine.components import Conjuration, PowerPoints
 from combat_engine.engine.dsl import REGISTRY
 from combat_engine.engine.durations import keywords_of
 from combat_engine.engine.events import (
@@ -284,17 +284,15 @@ def _wielding(what: str):  # noqa: ANN202
 def _one_more_surge(c: Cast) -> None:
     """"Your number of healing surges increases by one."
 
-    `Health.max_surges` is the ceiling a rest refills to, no `Cast` method
-    writes it, and `feats/paladin.py` already raises it from content. The
-    surge itself is handed over beside it: raising the ceiling alone leaves
-    the character with no more to spend than it had.
+    `c.ceiling` moves the number a rest refills to. The surge itself is
+    handed over beside it: raising the ceiling alone leaves the character
+    with no more to spend than it had.
     """
     # Raised once per board per feat, because a trait is armed at the start
     # of every fight and the sentence is about the character sheet.
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 1
+    c.ceiling("surges", 1)
     c.regain_surge(1, on=c.me)
 
 

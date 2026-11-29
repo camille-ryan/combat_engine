@@ -49,7 +49,6 @@ from combat_engine.engine import (
     Cast,
     Defense,
     Melee,
-    PowerPoints,
     When,
     power,
 )
@@ -125,31 +124,28 @@ def _lost_points(c: Cast, count: int) -> None:
     arrives mid-fight, and two armings on one board would otherwise lower
     the ceiling twice.
     """
-    pool = c.world.get(c.me, PowerPoints)
-    if pool is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    pool.maximum = max(0, pool.maximum - count)
-    pool.points = min(pool.points, pool.maximum)
+    c.ceiling("points", -count)
 
 
 def _no_points(c: Cast) -> None:
     """"The target loses all of its power points and cannot regain them."
 
-    Both halves in two assignments, because `maximum` is what the two
-    routes back into a pool read: `refresh()` sets `points = maximum` at
-    the start of every fight and `c.regain_points` caps its gift at
-    `maximum - points`, so a ceiling of zero refuses both rather than
-    emptying the pool and letting it fill again.
+    One call, because the **ceiling** is what the two routes back into a
+    pool read: `refresh()` sets `points = maximum` at the start of every
+    fight and `c.regain_points` caps its gift at `maximum - points`, so a
+    ceiling of zero refuses both rather than emptying the pool and
+    letting it fill again. The points themselves go with it -- `c.ceiling`
+    clamps the level to the new ceiling, which is the second assignment
+    this used to make by hand.
 
-    No `once_per_board` guard, unlike `_lost_points`: this is an
-    assignment to zero and not a subtraction, so a second arming on one
-    board is the same answer.
+    No `once_per_board` guard, unlike `_lost_points`: `to=` is an absolute
+    value and not a subtraction, so a second arming on one board is the
+    same answer -- and `c.ceiling` announces nothing the second time,
+    since the number did not move.
     """
-    pool = c.world.get(c.me, PowerPoints)
-    if pool is None:
-        return
-    pool.maximum = 0
-    pool.points = 0
+    c.ceiling("points", to=0)
 
 
 @power("x5_65", cls="disease", level=13, usage=AT_WILL,

@@ -40,7 +40,6 @@ from combat_engine.engine import (
     DamageType,
     Dropped,
     Gear,
-    Health,
     Hit,
     Keyword,
     Melee,
@@ -354,14 +353,13 @@ def f127(c: Cast) -> None:
        reach=PERSONAL, target=SELF)
 def f131(c: Cast) -> None:
     """Two more healing surges, written the way f1085 writes its one:
-    `Health.max_surges` is the ceiling a rest refills to, so the pool is
-    raised and the two surges handed over in the same breath -- `story`
-    clamps `surges` to the sheet's number before the fight, so lifting the
+    `c.ceiling` moves the number a rest refills to, so the pool is raised
+    and the two surges handed over in the same breath -- `story` clamps
+    `surges` to the sheet's number before the fight, so lifting the
     ceiling alone would give the character nothing to spend."""
-    health = c.world.get(c.me, Health)
-    if health is None or not c.once_per_board(c.me):
+    if not c.once_per_board(c.me):
         return
-    health.max_surges += 2
+    c.ceiling("surges", 2)
     c.regain_surge(2, on=c.me)
 
 
