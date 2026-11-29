@@ -29,15 +29,19 @@ exactly one thing that knows how to field one.
 from __future__ import annotations
 
 import collections
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from functools import lru_cache
 from random import Random
+from typing import TYPE_CHECKING
 
 from combat_engine import chargen
 from combat_engine.content import loader, terrain
 from combat_engine.engine import Bus, Grid, Ident, Rng, Team, World
 from combat_engine.engine.monster_math import PRESETS as MATHS
 from combat_engine.engine.scaling import PRESETS
+
+if TYPE_CHECKING:
+    from combat_engine.engine.components import Magic
 
 #: The four a fight is fielded against unless somebody names others. One list,
 #: because it was written out twice and a change to either did nothing to the
@@ -94,6 +98,30 @@ class Fielded:
 # What a day consists of is not guessed. `turns.extended_rest` is the inverse
 # operation and already says it: whatever a full rest puts back is, by
 # definition, what a day wears down.
+
+
+def _magic_from(item: dict) -> Magic:
+    """One stored item back into a `Magic`, with every tuple field coerced.
+
+    `json` turns a tuple into a list, and `Magic` compares by value -- so
+    a field left as a list makes the whole record unequal to the one that
+    was saved. The fields are read off the dataclass rather than named,
+    because a hand-written list of them is a list somebody has to
+    remember: `crit_more` arrived with `#1608` and was not in it, which
+    took `drivers.party_kit`'s round-trip assertion red.
+    """
+    # **Every field `Magic` declares as a tuple**, read off the annotation
+    # rather than listed. The annotations are strings here (`from
+    # __future__ import annotations`), so the test is on the spelling,
+    # which is exact for this dataclass: `powers`, `base` and `crit_more`
+    # are `tuple[...]` and nothing else is.
+    from combat_engine.engine.components import Magic
+
+    want = {f.name for f in fields(Magic) if str(f.type).startswith("tuple")}
+    return Magic(**{
+        **item,
+        **{k: tuple(item.get(k) or ()) for k in want if k in item},
+    })
 
 
 @dataclass
@@ -443,16 +471,22 @@ class Sheet:
             # the request carries it.
             background=self.background,
             # **Rebuilt from the stored dicts, not re-dealt.** `Magic` takes
-            # tuples where JSON gives lists, so `base` and `powers` are
+            # tuples where JSON gives lists, so every tuple field is
             # coerced back -- without that an item compares unequal to the
             # one that was stored and `drivers` would be asserting on a
             # near-miss. #1101.
-            gear=tuple(
-                Magic(**{**item,
-                         "powers": tuple(item.get("powers") or ()),
-                         "base": tuple(item.get("base") or ())})
-                for item in self.kit
-            ),
+            #
+            # **Derived from the dataclass rather than listed, because the
+            # list went stale the first time `Magic` grew a field.**
+            # `crit_more` landed with `#1608` and this coerced `base` and
+            # `powers` by name, so a sheet through JSON came back with a
+            # **list** there and `drivers.party_kit`'s round-trip
+            # assertion went red -- *"a loaded party's items compare
+            # unequal to the ones it saved and every spend against them is
+            # silently dropped"*, in that rule's own words. Asking the
+            # fields means the next one is coerced without anybody
+            # remembering. `#1259`'s rebuild is what surfaced it.
+            gear=tuple(_magic_from(item) for item in self.kit),
             # **Expanded from the count dict, so two of a kind is two
             # entries.** `Gear.carried` is a list because a party can hold
             # two of one potion and spend them one at a time; `carried`

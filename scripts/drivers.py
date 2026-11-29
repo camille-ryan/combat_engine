@@ -78861,6 +78861,120 @@ def the_advantage_context_carries_the_weapon(out: Result) -> None:
                  f"{lint._CONTEXT_OF.get(key)!r}")
 
 
+############################################################
+
+def granted_by_narrows(out: Result) -> None:
+    """#1259. A power a single chassis grants was dealt to every character
+    of the class, because it imports at level 0 and nothing narrowed it.
+
+    `chargen.loadout` filters **class features** on
+    `class_feature.build` -- through `_chassis_map` -- and a `p` ref is
+    absent from that map, so `.get(ref, "")` returns `""` and `""` means
+    class-wide. Measured on the dealer before the column existed:
+
+    ```
+    fighter, level 1, seeds 1-3        p12660   p12668
+    knight                             dealt    dealt
+    slayer                             dealt    dealt
+    weaponmaster                       dealt    dealt
+    ```
+
+    `p12660` is granted by Barbarian/Berserker, Fighter/Knight and
+    Paladin/Cavalier; `p12668` by Fighter/Knight, Fighter/Slayer and
+    Ranger/Scout. **A weaponmaster is granted neither.**
+
+    `power.granted_by` is a JSON list of `"<class>:<chassis>"`, because
+    three of the four sharp cases are shared **across classes** -- `p1455`
+    is Cleric/Templar, Cleric/Warpriest *and* Druid/Sentinel, so one
+    string would withhold it from a cleric who should have it while no
+    narrowing hands it to a druid who is not a Sentinel.
+
+    **The column asserted here as well as the behaviour**, because
+    `chargen._granted_map` returns `{}` on a database built before the
+    column existed -- `game.db` is git-ignored, so that is a real state --
+    and an empty map means no narrowing, which is silently the old
+    behaviour. This is the loud half of that bargain.
+    """
+    from combat_engine import chargen
+    from combat_engine.db import game
+
+    # --- the column is there and populated ------------------------------
+    try:
+        rows = game().execute(
+            "SELECT ref, granted_by FROM power WHERE granted_by IS NOT NULL"
+        ).fetchall()
+    except Exception as exc:
+        rows = []
+        out.that(False,
+                 "power.granted_by exists -- a database built before it does "
+                 "not narrow at all, and `_granted_map` returns {} silently",
+                 f"{type(exc).__name__}: {exc}")
+    import json as _json
+
+    out.that(len(rows) > 50,
+             "the column is populated: a grant-shaped citation in a "
+             "class-feature spec, vetoed when any GRANTING feature is "
+             "class-wide", f"{len(rows)} row(s)")
+
+    got = {r["ref"]: sorted(_json.loads(r["granted_by"])) for r in rows}
+    for ref, want in (
+        ("p12660", ["barbarian:berserker", "fighter:knight",
+                    "paladin:cavalier"]),
+        ("p12668", ["fighter:knight", "fighter:slayer", "ranger:scout"]),
+        ("p1455", ["cleric:templar", "cleric:warpriest", "druid:sentinel"]),
+        ("p13680", ["warlock:binder", "warlock:hexblade"]),
+    ):
+        out.that(got.get(ref) == want,
+                 f"{ref} names the chassis its page says grant it",
+                 f"{got.get(ref)}")
+
+    # **`p1455` is the one that proves the pattern is grant-shaped.** A
+    # first draft took *any* citation and `p1455` came out NULL, because
+    # `cf:ranger-f0s1` -- class-wide -- says *"A cleric can heal it with
+    # p1455, a warlord can give it a melee basic attack with p1061, and so
+    # forth"*. That is prose about somebody else's power, and reading it as
+    # a class-wide grant vetoed the narrowing on one of the four rows the
+    # issue is about.
+    out.that("p1455" in got,
+             "and it is narrowed despite a class-wide RANGER feature "
+             "mentioning it in prose -- the pattern is the printed grant, "
+             "not any citation")
+
+    # --- the reader ------------------------------------------------------
+    out.that(chargen.granted_to("p12660", "fighter", "knight"),
+             "the reader says a knight may be dealt p12660")
+    out.that(not chargen.granted_to("p12660", "fighter", "weaponmaster"),
+             "and a weaponmaster may not")
+    out.that(chargen.granted_to("p997", "fighter", "weaponmaster"),
+             "a row no class feature grants is unnarrowed, which is almost "
+             "the whole corpus")
+
+    # --- and the dealer, which is the point ------------------------------
+    build = chargen.BUILDS["fighter"][0]
+    hands = {}
+    for chassis in ("knight", "slayer", "weaponmaster"):
+        seen: set[str] = set()
+        for seed in (1, 2, 3):
+            seen |= set(chargen.dealt_hand(seed, "fighter", 1, build,
+                                           who_chassis=chassis))
+        hands[chassis] = seen
+    out.that("p12660" in hands["knight"] and "p12668" in hands["knight"],
+             "a dealt KNIGHT holds both rows its chassis grants",
+             f"{sorted(hands['knight'] & {'p12660', 'p12668'})}")
+    out.that("p12660" not in hands["slayer"] and "p12668" in hands["slayer"],
+             "a SLAYER holds the one its chassis grants and not the other "
+             "-- the discriminating case, since a blanket narrowing would "
+             "drop both",
+             f"{sorted(hands['slayer'] & {'p12660', 'p12668'})}")
+    out.that(not (hands["weaponmaster"] & {"p12660", "p12668"}),
+             "and a WEAPONMASTER holds neither",
+             f"{sorted(hands['weaponmaster'] & {'p12660', 'p12668'})}")
+    out.that(all(len(h) > 20 for h in hands.values()),
+             "every chassis still gets a hand -- a narrowing that refused "
+             "everything would pass the three arms above",
+             f"{ {k: len(v) for k, v in hands.items()} }")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153809,6 +153923,11 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "granted_by_narrows": (
+        granted_by_narrows,
+        "a power only one chassis grants is dealt only to that chassis,"
+        " where a level-0 import made it class-wide (#1259)",
     ),
     "advantage_ctx_weapon": (
         the_advantage_context_carries_the_weapon,

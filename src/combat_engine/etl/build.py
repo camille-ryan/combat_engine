@@ -148,6 +148,30 @@ CREATE TABLE power (
   -- of rows that mention no weapon at all. `etl/wields.py` fills it; three
   -- consumers were asking this by substring match before it existed. #237.
   wields TEXT,
+  -- **Which class and chassis GRANT this row**, as a JSON list of
+  -- `"<class>:<chassis>"`, or NULL for the great majority that no class
+  -- feature names.
+  --
+  -- A level-0 power row is a thing a class feature hands over, and
+  -- nothing narrowed it: `chargen.loadout` filters class features on
+  -- `class_feature.build` (through `_chassis_map`) and a `p` ref is
+  -- absent from that map, so `.get` returns `""` and `""` means
+  -- class-wide. Measured on the dealer: `p12660` is granted by
+  -- Barbarian/Berserker, Fighter/Knight and Paladin/Cavalier, and a
+  -- fighter **weaponmaster** was dealt it on every seed. 72 level-0 rows
+  -- are in that state.
+  --
+  -- **A list, because three of the four sharp cases are shared across
+  -- classes.** `p1455` is granted by Cleric/Templar, Cleric/Warpriest
+  -- *and* Druid/Sentinel -- so narrowing to one string would withhold it
+  -- from a cleric who should have it, and no narrowing at all hands it to
+  -- a druid who is not a Sentinel. JSON, like `deity.domains` and
+  -- `background.skills`.
+  --
+  -- **NULL when any citing feature is class-wide**, which is the safe
+  -- direction: a blank `build` means every character of the class has the
+  -- feature, so the grant is class-wide and must not be narrowed. #1259.
+  granted_by TEXT,
   -- The printed `Prerequisite:` line as a tree, same shape and the same
   -- parser as `feat.prereq`. 137 heroic rows print one and all 137 are
   -- declared, so without this they are dealt to characters who do not meet
@@ -1337,6 +1361,8 @@ class Report:
     rituals: int = 0
     ritual_choices: int = 0
     deities: int = 0
+    #: Power rows narrowed to the chassis that grant them. #1259.
+    granted_by: int = 0
     deity_domains: int = 0
     backgrounds: int = 0
     background_skills: int = 0
@@ -1622,6 +1648,12 @@ def build() -> Report:
     report.census = sum(1 for _ in _census_the_sanitiser_sees())
     report.crossed += _cross_reference_rest(out, names)
     report.requires_trait = _requires_trait(out)
+    # **After `_cross_reference_rest`, for the same reason
+    # `_requires_trait` is.** This reads `class_feature.spec` for the `p`
+    # refs it cites, and a spec only holds refs once the cross-reference
+    # passes have turned printed names into them. Run earlier it would be
+    # matching names, which may not enter a tracked file. #1259.
+    report.granted_by = _granted_by(out)
     # **After `feat.feats` and not beside `_build_powers`.** A leg's section
     # names the feature it takes, the feat it wants and the powers it opens
     # with, and all three have to be resolvable before any of them can be
@@ -6054,6 +6086,85 @@ def _uniquely_owned(low: str, holders: dict[str, int]) -> bool:
 #: the <trait> racial trait to use this item" -- and anchoring on the ref
 #: alone would also match a Property that merely mentions one.
 _TRAIT_REQ = re.compile(r"\b(rt:[A-Za-z0-9:_-]+?)\s+racial trait\b")
+
+
+def _granted_by(out: sqlite3.Connection) -> int:
+    """Fill `power.granted_by` from the class features that name each row.
+
+    A level-0 power is a thing a class feature hands over, and nothing
+    narrowed it to the chassis that hands it over. `chargen.loadout`
+    filters **class features** on `class_feature.build`, and a `p` ref is
+    absent from that map -- `.get(ref, "")` returns `""`, which means
+    class-wide. Measured on the dealer before this was written: a fighter
+    weaponmaster is dealt `p12660` and `p12668` on every seed and is
+    granted neither.
+
+    **A GRANT-shaped citation, and "any citation at all" was the first
+    draft and was wrong.** Measured over every 44-character window before
+    a `p` ref in a class-feature spec:
+
+        gain the / gains the / you gain    236
+        can use                             49
+        replace                              3
+        summon a                             3
+        (none of those)                    136
+
+    Taking any citation made `p1455` come out **NULL**, because
+    `cf:ranger-f0s1` -- a class-wide ranger feature -- says *"A cleric can
+    heal it with p1455, a warlord can give it a melee basic attack with
+    p1061, and so forth"*. That is prose about somebody else's power, and
+    reading it as a class-wide grant vetoed the narrowing on one of the
+    four rows `#1259` is about.
+
+    So the pattern is the printed grant: *"gain(s) the"*, *"you gain"*, and
+    *"summon a|the"* -- the last because `p13680` is cited as *"use p13649
+    to summon a p13680"* and is a row only two chassis can reach. `can
+    use` is deliberately **out**: it is the phrasing of a cross-reference
+    as often as of a grant, and the one case it would add is not worth the
+    direction it fails in.
+
+    **NULL the moment any GRANTING feature is class-wide**, which is the
+    safe direction: a blank `build` means every character of the class has
+    the feature, so narrowing would withhold a row somebody should have.
+
+        grant-shaped citations      107 refs narrowed, 54 class-wide
+        after the veto              105
+        of those, level 0            47
+
+    `"<class>:<chassis>"`, both lowercased, because the reader compares
+    against `chargen`'s slug and the column holds the printed spelling.
+    """
+    import json as _json
+    import re as _re
+
+    grant = _re.compile(
+        r"(?:gains? the|you gain|summon (?:a|the))\s+(p\d+)\b", _re.I)
+    narrowed: dict[str, set[str]] = {}
+    wide: set[str] = set()
+    rows = out.execute(
+        "SELECT class, build, spec FROM class_feature WHERE spec IS NOT NULL"
+    ).fetchall()
+    for cls, build, spec in rows:
+        where = (build or "").strip()
+        for ref in {m.group(1) for m in grant.finditer(spec or "")}:
+            if not where:
+                wide.add(ref)
+                continue
+            narrowed.setdefault(ref, set()).add(
+                f"{(cls or '').strip().lower()}:{where.lower()}")
+    wrote = 0
+    for ref, pairs in sorted(narrowed.items()):
+        if ref in wide:
+            continue
+        done = out.execute("UPDATE power SET granted_by = ? WHERE ref = ?",
+                           (_json.dumps(sorted(pairs)), ref))
+        # **Counted off `rowcount`, so the number is rows the column was
+        # written on and not refs the walk considered.** A cited `p` ref
+        # with no `power` row -- a paragon power above the import ceiling,
+        # which `parity.py` counts 145 of -- updates nothing, and counting
+        # the loop would have reported it as narrowed.
+        wrote += max(done.rowcount, 0)
+    return wrote
 
 
 def _requires_trait(out: sqlite3.Connection) -> int:

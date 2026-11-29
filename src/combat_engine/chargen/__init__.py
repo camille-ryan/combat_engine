@@ -1638,6 +1638,83 @@ def _chassis_map() -> dict[str, str]:
 
 
 @cache
+def _granted_map() -> dict[str, frozenset[str]]:
+    """Every power ref a chassis GRANTS, beside the `class:chassis` pairs.
+
+    `_chassis_map` above is the same question for a **class feature** and
+    cannot answer this one: it is built from `class_feature.build`, so a
+    `p` ref is absent from it, `.get(ref, "")` returns `""`, and `""`
+    means class-wide. Measured on the dealer before `power.granted_by`
+    existed: a fighter **weaponmaster** was dealt `p12660` and `p12668` on
+    every seed and is granted neither. `#1259`.
+
+    **A set per ref, because three of the four sharp cases are shared
+    across classes.** `p1455` is granted by Cleric/Templar,
+    Cleric/Warpriest *and* Druid/Sentinel, so a single string would
+    withhold it from a cleric who should have it while no narrowing at all
+    hands it to a druid who is not a Sentinel.
+
+    Absent means **no narrowing**, which is both the common case -- 105 of
+    the corpus's power rows carry the column -- and the safe direction:
+    `etl._granted_by` writes NULL the moment any *granting* feature is
+    class-wide.
+
+    Cached on the database, which does not change inside a process. A
+    rebuild is a new process, the same bargain `_chassis_map` strikes.
+    """
+    import json as _json
+    import sqlite3 as _sqlite3
+
+    from combat_engine.db import game
+
+    out: dict[str, frozenset[str]] = {}
+    try:
+        rows = game().execute(
+            "SELECT ref, granted_by FROM power WHERE granted_by IS NOT NULL"
+        ).fetchall()
+    except _sqlite3.OperationalError:
+        # **A database built before the column existed**, which `game.db`
+        # being git-ignored makes a real state for anybody who has not
+        # rebuilt. Empty means no narrowing, which is exactly the
+        # behaviour before `#1259` -- so an old database deals the old
+        # hand rather than raising halfway through a character.
+        #
+        # Silent here and **loud in the gate**:
+        # `drivers.granted_by_narrows` asserts the column exists and is
+        # populated, so a stale database is caught by a check rather than
+        # by the narrowing quietly doing nothing. That is the split this
+        # project asks for when an exception has to be swallowed.
+        return out
+    for row in rows:
+        try:
+            pairs = _json.loads(row["granted_by"] or "[]")
+        except ValueError:
+            continue
+        if pairs:
+            out[row["ref"]] = frozenset(str(x).lower() for x in pairs)
+    return out
+
+
+def granted_to(ref: str, cls: str, chassis: str) -> bool:
+    """May a character of this class and chassis be dealt that power?
+
+    True for everything the column says nothing about, which is almost
+    the whole corpus. For a row a chassis grants, the character's own
+    `class:chassis` has to be among them.
+
+    **A character with no named chassis is refused**, which is the
+    printed reading: a row granted only by the Knight is not something
+    the plain fighter has, and `chassis_of` answers `""` only for a class
+    with no named chassis at all -- in which case no row of that class
+    carries the column either.
+    """
+    pairs = _granted_map().get(ref)
+    if not pairs:
+        return True
+    return f"{cls.lower()}:{chassis.lower()}" in pairs
+
+
+@cache
 def superseded_for(cls: str, chassis: str) -> frozenset[str]:
     """Class-wide feature refs a **named** chassis replaces. #1136.
 
@@ -4001,6 +4078,11 @@ def loadout(
                  and _Kw.BLADESPELL not in (p.keywords or ())
                  and leg_named_by(p) in ("", build.name)
                  and belongs.get(p.ref, "") in ("", chassis)
+                 # **And a power a chassis GRANTS is that chassis's**,
+                 # which the line above cannot say: `belongs` is built
+                 # from `class_feature.build`, so a `p` ref is absent from
+                 # it and `""` reads as class-wide. `#1259`.
+                 and granted_to(p.ref, cls, chassis)
                  and p.ref not in replaced)
     # Not already dealt: a class whose heal is itself a level-0 row was
     # handed it twice, so `Powers.known` carried the ref twice over. The
