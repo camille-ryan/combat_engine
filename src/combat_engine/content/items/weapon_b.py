@@ -5815,15 +5815,33 @@ def i2981x1(c: Cast) -> None:
 def _hit_twice(world: World, ev: Any) -> int | None:
     """The one creature a finished use hit with two separate attacks.
 
-    **Not off `PowerResolved.rolls`**, which is the obvious reading and is
-    blind to exactly this question: `dsl.use` appends one roll per
-    *target* after the body has run, so two swings into one creature leave
-    one roll behind and the first is gone. Measured -- a single-target p87
-    resolves with one roll and two `Hit`s.
+    **`PowerResolved.rolls` WOULD answer this, and the paragraph that
+    stood here said the opposite.** `#1189` is the issue: it put this
+    docstring beside `309dc530`'s commit message, which said *"p87
+    resolves with 2 rolls at one target and 2 at two"*, and observed that
+    both could not be true of one field. Re-measured on a board:
 
-    The swings are on the bus, so the use's own span of the log answers
-    it: back to the `PowerUsed` that opened the use, which is announced
-    before the body. A row cannot nest inside itself
+        p87 aimed at 1 target    PowerResolved(targets=1, rolls=2)
+                                 AttackRolled at [2, 2]
+        p87 aimed at 2 targets   PowerResolved(targets=2, rolls=2)
+                                 AttackRolled at [2, 3]
+
+    One target, **two** rolls, both `AttackRolled` naming the same
+    creature. So `rolls` is one entry per **swing**, not per target, and
+    it does distinguish two swings into one creature from one swing. The
+    old claim -- *"one roll per target, so two swings into one creature
+    leave one roll behind"* -- is false, and the "Measured" it cited is
+    the measurement that refutes it.
+
+    **The bus walk below is kept anyway**, which is a deliberate choice
+    rather than inertia: it gives the same answer by reading the use's own
+    span of the log, and swapping it for `rolls` is a behaviour-preserving
+    change that still owes a plant -- "the same answer by a different
+    route" is exactly the shape a weak assertion passes. So the route
+    stays and the docstring stops being the reason.
+
+    How the walk works: back to the `PowerUsed` that opened the use, which
+    is announced before the body. A row cannot nest inside itself
     (`dsl._IN_FLIGHT`), so the first one found walking back is this use's.
 
     The property beside this tallies hits by hand across `Hit`s and a

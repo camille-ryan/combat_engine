@@ -7086,6 +7086,25 @@ class Cast:
             # existing callers that want the other answer (`c.absorb`,
             # `falling`, `zones`, `suffocation`) reach `deal_damage`
             # directly and are untouched.
+            #
+            # **And the flag has THREE jobs, not the one above.** `#1350`:
+            # this note described only the weakened halving, so an author
+            # read it, passed the default, and silently opted a printed
+            # "equal to your Intelligence modifier" into the caster's full
+            # attack damage bonus. `resolve.deal_damage` reads it at three
+            # places:
+            #
+            #   * whether **weakened** halves the packet -- the case above;
+            #   * whether **combat advantage** is read for it;
+            #   * whether the caster's **`damage` modifiers** apply at all.
+            #
+            # The third is the expensive one. Measured on the audit board
+            # when `#1347` corrected 161 rows that had passed the default
+            # for a rider the card sizes at a modifier: **3 -> 25**.
+            #
+            # So `from_attack=False` is right for any quantity the card
+            # prints as a flat number, and `True` only for a packet that
+            # really is this attack's output.
             from_attack=from_attack,
             opportunity=self.opportunity, charge=self.charge,
             granted_by=self.granted_by, granted_via=self.granted_via,

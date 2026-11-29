@@ -3944,9 +3944,18 @@ def f2624(c: Cast) -> None:
     because the gate cannot be written.
 
     The printed scope is *"properties apply only to attacks made with the
-    implement"*, and the attack context carries **no implement**. Its
-    `weapon` key is empty for an implement power **by design**, said twice
-    in `resolve.py` and guarded by a control:
+    implement"*, and the attack context **carried no implement when this
+    was written**. It does now -- `resolve._implement_for` fills an
+    `implement` key beside `weapon`, landed for `#1609`, and `#1600` is
+    the issue that counts what is left: 31 cards print *"through this
+    <implement>"* and 30 of them are still wider than print, which is
+    partitionable content work rather than a gap.
+
+    So the paragraph below is history and not the current state. Kept
+    because the reasoning it records is still why the `weapon` key could
+    never have answered this, and that half has not changed: `weapon` is
+    empty for an implement power **by design**, said twice in `resolve.py`
+    and guarded by a control:
 
     > *"Set only by a weapon attack ... an implement power whose caster
     > happens to hold a sword stamps nothing here, so a rider inside that
