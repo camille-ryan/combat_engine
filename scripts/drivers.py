@@ -74795,6 +74795,100 @@ def _source_of(p: object) -> str:
     except Exception:
         return ""
 
+def a_row_that_halves_the_trigger_declares_on_damage(out: Result) -> None:
+    """#1410. `c.halve(c.trigger)` reads `ev.amount`, so the trigger has
+    to be an event that carries one.
+
+    `m6086a5` was declared on `Hit`, which carries no amount, so
+    `Cast.halve` read `getattr(ev, "amount", 0)` as 0, computed
+    `was - was // 2 == 0` and reduced nothing -- on all 20 firings the
+    audit gave it. The row reported SILENT while every other thing about
+    it was right, which is exactly the shape that makes this worth a rule
+    rather than a one-row fix: nothing raises, nothing is logged, and the
+    row is indistinguishable from one whose board never provoked it.
+
+    `m4322a6` carries the correction in as many words and had carried it
+    for months: *"it reads `DamageRolled`, which is why the trigger is
+    declared on that event and not on `Hit`: by the time the damage has
+    been applied there is nothing left to move."*
+
+    So this asks the question of the whole class rather than of the row.
+    The amount-carrying events are derived from the dataclass fields, not
+    listed here -- a new event with an `amount` is admitted automatically
+    and one that loses the field reds this.
+    """
+    import ast
+    import dataclasses
+    import textwrap
+
+    from combat_engine.content import declared
+    from combat_engine.engine import events as _events
+
+    # `declared()` rather than `REGISTRY` directly: a single-rule run has
+    # not imported the 677 content modules, so the registry is empty and
+    # every census over it reads zero -- which looks like a passing
+    # emptiness check rather than an unloaded tree.
+    REGISTRY = declared()
+
+    carries = {
+        name
+        for name, cls in vars(_events).items()
+        if dataclasses.is_dataclass(cls)
+        and any(f.name == "amount" for f in dataclasses.fields(cls))
+    }
+    out.that("DamageRolled" in carries and "Hit" not in carries,
+             "the split this rule turns on is read off the event classes:"
+             " DamageRolled carries an amount and Hit does not",
+             f"{len(carries)} events carry one")
+
+    # -- every row that asks the trigger for its amount ------------------
+    readers: list[tuple[str, str]] = []
+    for ref, row in REGISTRY.items():
+        src = _source_of(row)
+        if not src:
+            continue
+        try:
+            tree = ast.parse(textwrap.dedent(src))
+        except SyntaxError:        # a body lifted out of a factory
+            continue
+        asks = False
+        for node in ast.walk(tree):
+            # `c.halve(c.trigger)` and its two siblings, read through the
+            # parse so a line break or a docstring mention cannot answer.
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            if not isinstance(fn, ast.Attribute):
+                continue
+            if fn.attr not in ("halve", "absorb", "reduce"):
+                continue
+            for arg in node.args:
+                if (isinstance(arg, ast.Attribute)
+                        and arg.attr == "trigger"):
+                    asks = True
+        if not asks:
+            continue
+        declared = getattr(getattr(row, "on", None), "event", None)
+        readers.append((ref, getattr(declared, "__name__", "")))
+
+    out.that(len(readers) >= 13,
+             "13 rows hand their own trigger to one of the three verbs"
+             " that read an amount off it",
+             f"{len(readers)} rows")
+
+    wrong = [(r, e) for r, e in readers if e and e not in carries]
+    out.that(not wrong,
+             "and every one of them is declared on an event that carries"
+             " an amount -- a row declared on Hit would halve 0 and"
+             " report SILENT with nothing raising",
+             f"{wrong}")
+
+    # -- the row the issue was about, measured rather than asserted ------
+    out.that(dict(readers).get("m6086a5") == "DamageRolled",
+             "m6086a5 in particular, which was the Hit case",
+             f"{dict(readers).get('m6086a5')}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -149286,6 +149380,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "halve_reads_an_amount": (
+        a_row_that_halves_the_trigger_declares_on_damage,
+        "a row handing its trigger to c.halve/absorb/reduce is declared"
+        " on an event that carries an amount (#1410)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

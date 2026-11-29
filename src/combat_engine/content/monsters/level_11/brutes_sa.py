@@ -125,6 +125,7 @@ from combat_engine.engine import (
     ConditionApplied,
     Damage,
     DamageApplied,
+    DamageRolled,
     DamageType,
     Defences,
     Dropped,
@@ -2946,6 +2947,27 @@ def m6055a2(c: Cast) -> None:
 
 
 _M6086_STRUCK = "an enemy hits the m6086"
+def _close_or_area_damage(world: World, me: int, ev: Any) -> bool:
+    """`_close_or_area` asked of a `DamageRolled` rather than a `Hit`.
+
+    A separate reader rather than a widened one: `DamageRolled` carries
+    the row in `detail` where `Hit` carries it in `power`, and
+    `deal_damage` stamps half damage as `"<ref> (half)"` -- so the head of
+    the string is the ref. `_reach_kind` wants an object with `.power`,
+    which is why this builds the lookup itself instead of handing the
+    event over.
+    """
+    from combat_engine.engine.dsl import get as _get
+
+    if getattr(ev, "target", None) != me:
+        return False
+    ref = str(getattr(ev, "detail", "") or "").split(" ")[0]
+    row = _get(ref)
+    if row is None:
+        return False
+    return row.reach_of(0).kind.split("_")[0] in ("close", "area")
+
+
 _M6086_SPLASHED = "a close or an area attack hits the m6086"
 
 
@@ -3082,12 +3104,29 @@ def m6086a4(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger=_M6086_SPLASHED,
-    on=Trigger(Hit, when=_close_or_area, text=_M6086_SPLASHED),
+    on=Trigger(DamageRolled, when=_close_or_area_damage,
+               text=_M6086_SPLASHED),
 )
 def m6086a5(c: Cast) -> None:
     """The blow is softened rather than stopped, which only an interrupt can
     do -- `c.halve` answers the damage that has been rolled and not yet
-    dealt."""
+    dealt.
+
+    **Declared on `DamageRolled` and not on `Hit`, and the row did nothing
+    until it was.** `c.halve` reads `ev.amount`; a `Hit` carries none, so
+    `halve` saw `amount=None`, computed `was=0` and returned 0 on every
+    one of the 20 firings this row got. It reported SILENT while being
+    written correctly in every other respect.
+
+    The same correction `m4322a6` already carries, in as many words:
+    *"it reads `DamageRolled`, which is why the trigger is declared on
+    that event and not on `Hit`: by the time the damage has been applied
+    there is nothing left to move."*
+
+    And the gate had to move with it. `_close_or_area` reads `ev.power`,
+    which `DamageRolled` does not carry -- the ref is in `detail`, and
+    `deal_damage` stamps a halved packet as `"<ref> (half)"`, so the
+    reader takes the head of it."""
     c.halve(c.trigger)
 
 
