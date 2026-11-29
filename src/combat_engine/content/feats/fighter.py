@@ -236,7 +236,12 @@ def f778(c: Cast) -> None:
     gear = c.world.get(c.me, Gear)
     if gear is None or not gear.two_weapon:
         return
-    if all(w.group in ("light blade", "heavy blade") for w in gear.melee):
+    # **An `all()`, so the two-column split made this too strict rather
+    # than too narrow**: `w3637` is a heavy blade by printed property
+    # with `grp == "axe"`, so holding one made the whole gate False and
+    # REFUSED the bonus to a character who qualifies. #1222.
+    if all(w.of_group("light blade") or w.of_group("heavy blade")
+           for w in gear.melee):
         c.bonus("damage", 1, on=c.me, until=When.ENCOUNTER)
 
 

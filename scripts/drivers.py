@@ -74805,6 +74805,119 @@ _TWO_SAVES_ON_PURPOSE = {
 }
 
 
+#: The printed group words that live in BOTH `weapon.grp` and the
+#: `properties` array, with how many members each column holds. Measured
+#: off `game.db`; every other group word and every other property word
+#: sits in exactly one column. #1222.
+_SPLIT_GROUPS = {
+    "heavy blade": (22, ["w3637"]),
+    "polearm": (4, ["w3614", "w3615", "w3667", "w3726"]),
+    "spear": (9, ["w3617", "w3651", "w3719", "w3739", "w3748"]),
+}
+
+
+def a_printed_group_is_read_from_both_columns(out: Result) -> None:
+    """#1222. Three printed group words are split across two columns, and
+    a `.group ==` test sees only one of them.
+
+    ```
+    word           by group   by property only
+    heavy blade          22                  1
+    polearm               4                  4
+    spear                 9                  5
+    ```
+
+    `chargen.POLEARM` is `w3615`, whose `grp` is **axe** -- so the
+    `polearm` gate was False for the polearm a character is most likely
+    to be holding, plus three others.
+
+    **Wrong in both directions, which is why one reader replaces five
+    hand-rolled tests.** Inside `any()` a `group` test is too narrow and
+    the clause silently does not apply. Inside `all()` it is too strict:
+    `f778` asks `all(w.group in ("light blade", "heavy blade"))` over
+    `gear.melee`, so a property-only heavy blade made the whole gate
+    False and **refused** the feat's bonus to a character who qualifies.
+
+    `Weapon.of_group` is the reader. `query.holding` has asked exactly
+    this question all along -- `what in w.properties or w.group == what`
+    -- so this is the per-weapon form of something that already existed,
+    and `is_light_blade` now goes through it unchanged in behaviour
+    ("light blade" is not one of the three).
+
+    The source arm is what keeps this from decaying: a sixth site writing
+    `.group ==` against a split word reds the rule by name.
+    """
+    import ast
+    import json
+    import pathlib as _pathlib
+
+    from combat_engine import db
+    from combat_engine.engine.components import Weapon
+
+    con = db.game()
+    cols = [c[1] for c in con.execute("pragma table_info(weapon)")]
+
+    def weapon(ref: str) -> Weapon:
+        row = dict(zip(cols, con.execute(
+            "select * from weapon where ref=?", (ref,)).fetchone(),
+            strict=True))
+        return Weapon(ref=ref, group=(row["grp"] or ""),
+                      properties=tuple(json.loads(row["properties"] or "[]")))
+
+    # ---- the split really is in the data -------------------------------
+    for word, (by_group, prop_only) in _SPLIT_GROUPS.items():
+        held = {r[0] for r in con.execute(
+            "select ref from weapon where grp=?", (word,))}
+        out.that(len(held) == by_group,
+                 f"`{word}` still has {by_group} member(s) by `grp` -- if"
+                 f" the column moved, every number below is about a"
+                 f" different corpus",
+                 f"{len(held)}")
+        for ref in prop_only:
+            w = weapon(ref)
+            out.that(w.group != word and w.of_group(word),
+                     f"`{ref}` is a `{word}` by printed property while its"
+                     f" group says `{w.group}` -- so `.group ==` misses it"
+                     f" and `of_group` does not",
+                     f"grp={w.group!r} of_group={w.of_group(word)}")
+
+    # ---- the control: a weapon of none of them -------------------------
+    mace = weapon("w3600")
+    out.that(not any(mace.of_group(w) for w in _SPLIT_GROUPS),
+             "and a weapon in none of the three answers False to all of"
+             " them -- a reader that said True everywhere would satisfy"
+             " every arm above",
+             f"grp={mace.group!r}")
+
+    # ---- `is_light_blade` is unchanged, which the refactor must not move
+    blades = [r[0] for r in con.execute(
+        "select ref from weapon where grp='light blade'")]
+    out.that(blades and all(weapon(r).is_light_blade for r in blades),
+             "`is_light_blade` still answers for every light blade after"
+             " being routed through `of_group` -- 'light blade' is not one"
+             " of the split words, so this is a no-op and has to stay one",
+             f"{len(blades)} light blade(s)")
+
+    # ---- no site reads a split word off `.group` alone -----------------
+    hits = []
+    root = _pathlib.Path("src/combat_engine/content")
+    for path in sorted(root.rglob("*.py")):
+        for n in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(n, ast.Compare):
+                continue
+            txt = ast.unparse(n)
+            if ".group" not in txt or "properties" in txt:
+                continue
+            if any(f'"{w}"' in txt or f"'{w}'" in txt for w in _SPLIT_GROUPS):
+                hits.append(
+                    f"{str(path).split('content/', 1)[-1]}:{n.lineno}")
+    out.that(not hits,
+             "and no content site gates on a split word through `.group`"
+             " alone -- the five that did are what `of_group` was built"
+             " for, and a sixth is how the gap comes back",
+             f"{len(hits)}: {hits[:3]}")
+
+
 def one_save_ends_both(out: Result) -> None:
     """#1326. A printed *"(save ends both)"* is one hold and one saving
     throw, and content answered it three ways.
@@ -151632,6 +151745,12 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "printed_group_both_columns": (
+        a_printed_group_is_read_from_both_columns,
+        "a printed group word is read from `grp` AND `properties`, and no"
+        " content site reads one of the three split words off `.group`"
+        " alone (#1222)",
     ),
     "one_save_ends_both": (
         one_save_ends_both,

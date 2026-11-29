@@ -3973,7 +3973,39 @@ class Weapon:
 
     @property
     def is_light_blade(self) -> bool:
-        return self.group == "light blade"
+        return self.of_group("light blade")
+
+    def of_group(self, word: str) -> bool:
+        """Is this weapon of the printed group `word`?
+
+        **Three printed group words live in two columns**, and a `group`
+        test alone misses the members that carry the word as a
+        *property* instead. Counted off `weapon` in `game.db`:
+
+            heavy blade    22 by group,  1 by property only
+            polearm         4 by group,  4 by property only
+            spear           9 by group,  5 by property only
+
+        Every other group word and every other property word sits in
+        exactly one column, so this is three words and not a general
+        unreliability -- but those three are the ones content keeps
+        reaching for, and `chargen.POLEARM` (`w3615`) is in the
+        property-only half, which makes the `polearm` gate False for the
+        polearm a character is most likely to be holding. #1222.
+
+        **Wrong in both directions, which is why it is one reader.**
+        Inside `any()` a `group` test is too narrow -- the clause
+        silently does not apply. Inside `all()` it is too strict: a
+        property-only heavy blade makes the whole gate False and
+        *refuses* a feat the character qualifies for.
+
+        `query.holding` has asked exactly this question all along
+        (`what in w.properties or w.group == what`), so this is the
+        per-weapon form of a reader that already existed rather than a
+        new rule. `is_light_blade` above now goes through it and is
+        unchanged in behaviour -- "light blade" is not one of the three.
+        """
+        return self.group == word or word in self.properties
 
     @property
     def two_handed(self) -> bool:

@@ -2359,7 +2359,7 @@ def f2596(c: Cast) -> None:
         arm = gear.main if gear is not None else None
         return (
             arm is not None
-            and arm.group in ("staff", "polearm")
+            and (arm.of_group("staff") or arm.of_group("polearm"))
             and arm.two_handed
         )
 

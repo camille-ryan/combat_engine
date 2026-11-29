@@ -532,7 +532,7 @@ def f2373(c: Cast) -> None:
     me = c.me
     gear = c.world.get(me, Gear)
     if gear is None or not any(
-        w.group == "heavy blade" and "versatile" in w.properties
+        w.of_group("heavy blade") and "versatile" in w.properties
         for w in gear.melee
     ):
         return

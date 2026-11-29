@@ -163,7 +163,10 @@ def _grip(world: Any, eid: int) -> int:
     if gear is None:
         return 0
     held = gear.held
-    if not any(w.is_light_blade or w.group == "heavy blade" for w in held):
+    # `of_group`, not `.group ==`: `w3637` is a heavy blade by printed
+    # property while its group is axe, so the group test alone refused
+    # the field to a character holding one. #1222.
+    if not any(w.is_light_blade or w.of_group("heavy blade") for w in held):
         return 0
     spare = len(held) == 1 and not held[0].two_handed and not gear.shield
     return 3 if spare else 1

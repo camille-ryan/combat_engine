@@ -130,7 +130,7 @@ def _polearm(world: World, eid: int) -> bool:
     if gear is None:
         return False
     return any(
-        w.group in ("polearm", "spear") or "polearm" in w.properties
+        w.of_group("polearm") or w.of_group("spear")
         for w in gear.held
     )
 
