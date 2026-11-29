@@ -144377,6 +144377,94 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_small_character_gets_no_two_handed_weapon(out: Result) -> None:
+    """The printed size rule, asked of the dealer rather than of a sample.
+    `#1246`.
+
+    PHB Deluxe p.220, the *Weapons and Size* glossary entry:
+
+    > *"Small characters use the same weapons that Medium creatures do.
+    > However, a Small character (such as a halfling) can't use a
+    > two-handed weapon."*
+
+    No melee/ranged qualifier, and the weapon tables mark a crossbow
+    Two-Handed.
+
+    **Asked of the dealer, not sampled**, which is that issue's own
+    conclusion on re-measurement: 4 of 5 Small characters held one when it
+    was filed and **0 of 6** the day it was fixed, with nothing in the
+    dealer enforcing anything -- the symptom had moved with the draw. So a
+    rule over sampled draws would have passed on both days for opposite
+    reasons.
+
+    Every class crossed with every Small race is the population, and it is
+    only 156 characters, so there is no sampling to do.
+
+    **After `outfit`, which is where getting this right lives.** The class
+    line is not the only source: a Small rogue kept `w3663`, a two-handed
+    superior weapon granted by a *proficiency*, which `outfit` appends.
+    Filtering the line alone dropped `w3629` and missed that entirely.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    small = sorted(r for r, line in chargen.RACES.items()
+                   if str(line.size.value).strip().lower() == "small")
+    out.that(len(small) >= 4,
+             "the race table really holds Small races, which is the"
+             " premise -- an empty list makes everything below vacuous",
+             f"{small}")
+
+    classes_with_two_handed = sorted(
+        cls for cls, line in chargen.CLASSES.items()
+        if any(w.hands == "two-handed" for w in (line.weapons or ()))
+    )
+    out.that(classes_with_two_handed,
+             "and classes whose own line carries a two-handed weapon"
+             " exist, so the guard has something to refuse",
+             f"{len(classes_with_two_handed)} classes")
+
+    held = {}
+    for cls in sorted(chargen.CLASSES):
+        for race in small:
+            world = World(bus=Bus(), grid=Grid(20, 16), rng=Rng(1))
+            try:
+                eid = chargen.spawn(
+                    world, chargen.Character(cls, 1, [], race=race), (2, 2))
+            except Exception:
+                continue
+            gear = world.get(eid, Gear)
+            if gear is None:
+                continue
+            two = sorted({w.ref for w in (*gear.weapons, *gear.held)
+                          if w.hands == "two-handed"})
+            if two:
+                held[(cls, race)] = two
+    out.that(not held,
+             "no Small character of any class is dealt or handed a"
+             " two-handed weapon -- every class x every Small race, which"
+             " is the whole population rather than a sample",
+             f"{list(held.items())[:4]}")
+
+    # And the control: the same class and seed with a MEDIUM race keeps it,
+    # so the guard is a size rule and not a weapon being dropped for
+    # everybody.
+    cls = classes_with_two_handed[0]
+    world = World(bus=Bus(), grid=Grid(20, 16), rng=Rng(1))
+    eid = chargen.spawn(world, chargen.Character(cls, 1, []), (2, 2))
+    gear = world.get(eid, Gear)
+    kept = sorted({w.ref for w in (gear.weapons if gear else ())
+                   if w.hands == "two-handed"})
+    out.that(kept,
+             f"while a {cls} with no Small race still carries one -- the"
+             f" guard refuses by size, not by weapon",
+             f"{kept}")
+
+
 def every_printed_trigger_owns_its_subscription(out: Result) -> None:
     """No row with a printed trigger rides on another row's subscription.
     `#1165`.
@@ -149114,6 +149202,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "small_no_two_handed": (
+        a_small_character_gets_no_two_handed_weapon,
+        "a Small character is dealt no two-handed weapon, asked of the"
+        " dealer rather than of a sample (#1246)",
     ),
     "printed_trigger_subscription": (
         every_printed_trigger_owns_its_subscription,

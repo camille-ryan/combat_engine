@@ -9101,6 +9101,22 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
     return out
 
 
+def _is_small(who: Character) -> bool:
+    """Is this character Small? `#1246`.
+
+    Read off `RaceLine.size`, which is the printed column -- the same
+    source `chargen.meets`' `size` atom reads, and compared the same way.
+
+    **False for a character with no race**, which is deliberate and
+    matches that atom's own note: guessing medium would silently let a
+    size rule through for somebody whose size nothing recorded. The
+    direction is the safe one here too -- a raceless character keeps what
+    it was dealt rather than losing a weapon on a guess.
+    """
+    line = RACES.get(getattr(who, "race", "") or "")
+    return line is not None and str(line.size.value).strip().lower() == "small"
+
+
 def spawn(world: World, who: Character, square: tuple[int, int], *,
           keep: frozenset[str] = frozenset()) -> int:
     """Put a character on the board and return its entity id.
@@ -9454,6 +9470,37 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         powers,
         spent={w.ref for w in from_feats},
     )
+    # **A Small character cannot use a two-handed weapon.** `#1246`.
+    # PHB Deluxe p.220, the *Weapons and Size* glossary entry, read out of
+    # `resources/`:
+    #
+    #   > *"Small characters use the same weapons that Medium creatures
+    #   > do. However, a Small character (such as a halfling) can't use a
+    #   > two-handed weapon."*
+    #
+    # No melee/ranged qualifier -- *"a two-handed weapon"* -- and the
+    # weapon tables mark a crossbow Two-Handed.
+    #
+    # **After `outfit`, not before it**, and that placement is the whole
+    # of getting this right. Filtering the class line alone left a Small
+    # rogue carrying `w3663` -- a two-handed superior weapon granted by a
+    # *proficiency*, which `outfit` appends here. Measured: the early
+    # filter dropped `w3629` and missed `w3663` entirely.
+    #
+    # Nothing enforced any of it before: grepped, the dealer held no size
+    # test and the only `two-handed` reads were weapon definitions. The
+    # symptom came and went with the draw -- 4 of 5 Small characters held
+    # one when `#1246` was filed and 0 of 6 the day it was fixed -- so the
+    # guard is asserted against the dealer rather than sampled, which is
+    # what that issue's re-measurement argues for.
+    #
+    # Dropped rather than substituted: a proficiency line offers one
+    # representative weapon, so a Small character keeps whatever else it
+    # offered and simply does not get the two-handed one. Substituting
+    # would invent a weapon the page does not grant.
+    if _is_small(who):
+        carried[:] = [w for w in carried if w.hands != "two-handed"]
+        belt = [w for w in belt if w.hands != "two-handed"]
     # **A feat's armour proficiency widens the chassis's, and this is where
     # it lands.** `#568`: two rows are dealt with the clause inert because
     # nothing read it. The shield goes through `_shield_for` on a widened
