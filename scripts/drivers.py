@@ -78439,6 +78439,153 @@ def ongoing_damage_is_not_attack_output(out: Result) -> None:
              f"ended={one_shot.ended if one_shot else None}")
 
 
+############################################################
+
+def a_shift_out_of_the_blast_refuses_the_hit(out: Result) -> None:
+    """*"If it ends this shift outside the area of the triggering attack,
+    the attack does not hit it."* `m5440a4` and `m5441a6`.
+
+    Both rows carried `dropped=("Hit.origin",)` on the reading that the
+    origin was not on the event. **It always was** -- `resolve.attack` has
+    stamped `landed.origin` since `#1120` -- and what was missing was the
+    **declaration**, so the symbol named a field nobody could see rather
+    than a value nobody had.
+
+    Declaring it on the `Swung` mixin with `repr=False` (`#1398`) made
+    `todo.py` report the arrival, which is the whole reason these two were
+    found: the symbol's name pointed at the engine and the gap was a type.
+
+    Driven through each row's **body** with a staged `Hit`, because the
+    clause is an interrupt on somebody else's attack and what it has to
+    get right is the geometry. The two arms are the same board and the
+    same creature with the burst aimed **at** it and **away** from it, so
+    nothing but the origin differs.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import allies, enemies
+
+    BURST = "p1166"
+
+    def staged(ref: str, *, aimed_here: bool) -> tuple:
+        world, me, _ = _board(ref, 1)
+        here = must(world.get(me, Position), f"{ref} stands somewhere").square
+        foe = sorted(enemies(world, me))[0]
+        mate = next((a for a in sorted(allies(world, me)) if a != me), me)
+        # Aimed at this creature's own square, or at a corner far from it.
+        origin = here if aimed_here else (1, 1)
+        # `origin` and `among` are declared `kw_only` fields on the
+        # `Swung` mixin, so they are passed rather than stamped -- which is
+        # the half of `#1398` this rule is about.
+        ev = Hit(attacker=foe, target=me, power=BURST, critical=False,
+                 origin=(origin,), among=(me, mate))
+        c = Cast(world=world, me=me, ref=ref)
+        c.trigger = ev
+        must(REGISTRY.get(ref), f"{ref} is declared").body(c)
+        return world, me, ev, here
+
+    row = REGISTRY.get(BURST)
+    out.that(row is not None and row.reach.kind == "area_burst",
+             f"the premise: {BURST} is an area burst, so it has an area to "
+             f"be outside of",
+             f"{row.reach.kind if row is not None else None}")
+
+    for ref in ("m5440a4", "m5441a6"):
+        _w, _me, ev, _here = staged(ref, aimed_here=False)
+        out.that(ev.cancelled,
+                 f"{ref}: the burst aimed away from it -- the shift ends "
+                 f"outside the area, so the attack does not hit",
+                 f"cancelled={ev.cancelled}")
+
+        _w, _me, ev, _here = staged(ref, aimed_here=True)
+        # **The control, and it is the half that matters.** A row that
+        # cancelled either way would be "an interrupt that refuses any
+        # close or area attack", which is a far stronger card than the one
+        # printed -- and the first arm alone cannot tell the two apart.
+        out.that(not ev.cancelled,
+                 f"and {ref} aimed AT it does hit -- the shift cannot "
+                 f"leave a burst centred on the creature",
+                 f"cancelled={ev.cancelled}")
+
+        out.that(not REGISTRY[ref].unfinished,
+                 f"and {ref} carries no marker any more",
+                 f"{REGISTRY[ref].unfinished}")
+
+
+############################################################
+
+def a_magic_item_on_the_floor_knows_what_it_is(out: Result) -> None:
+    """#1615. An object on the board could not say which magic item it was,
+    so `i1145p1`'s *"suppress the powers of an unattended magic item"*
+    had nothing to look up -- `Scenery` carried a noun, a size and
+    defences, and no identity.
+
+    **Two printed rules part here, which is the half the issue did not
+    name.** `terrain.object_defences` is DMG page 65 by size, and
+    `i1145p1` prints *"use a Reflex defense of 10 + the level of the
+    object or effect"* for an unattended magic item. A Medium crate is
+    REF 5; a level-10 item is REF 20. Taking the size table for both
+    would make every magic item on the floor as easy to hit as a door.
+
+    `FORT` stays the size table's deliberately -- the card gives a Reflex
+    and says nothing about anything else, which is the same restraint
+    `object_defences` shows by not inventing hit points.
+
+    The `Magic` goes on beside it, built by the same `chargen.magic_for`
+    that fills `Gear.worn`, so a row reading an unattended item's powers
+    makes the **identical** read it makes for a worn one.
+
+    The crate arm is the control and it is the one that matters: a change
+    that gave every object the card's number would pass the item arm on
+    its own.
+    """
+    from combat_engine.content import terrain
+    from combat_engine.engine.components import Magic, Scenery
+    from combat_engine.engine.query import defence
+    from combat_engine.engine.types import Defense, Size
+
+    #: A level-10 wondrous item, which is `i1145p1`'s own.
+    ITEM = "i1145"
+
+    world, _me, _ = _board("m145a0", 1)
+    crate = terrain.put(world, (1, 1), kind="object", size=Size.MEDIUM, hp=20)
+    thing = terrain.put(world, (1, 2), kind="object", size=Size.MEDIUM, hp=20,
+                        item_ref=ITEM)
+
+    bare = must(world.get(crate, Scenery), "the crate is scenery")
+    out.that(bare.item_ref == "",
+             "a crate names no item, which is every object a module places "
+             "today", f"{bare.item_ref!r}")
+    out.that(world.get(crate, Magic) is None,
+             "and carries no Magic")
+    out.that(defence(world, crate, Defense.REF) == 5,
+             "its Reflex is the size table's 5 for a Medium object -- DMG "
+             "page 65", f"{defence(world, crate, Defense.REF)}")
+
+    named = must(world.get(thing, Scenery), "the item is scenery")
+    out.that(named.item_ref == ITEM,
+             "an item placed by ref says which item it is",
+             f"{named.item_ref!r}")
+    magic = world.get(thing, Magic)
+    out.that(magic is not None and magic.ref == ITEM,
+             "and carries its own Magic, the same component Gear.worn holds",
+             f"{magic.ref if magic is not None else None}")
+    out.that(magic is not None and len(magic.powers) > 0,
+             "with its printed rows in it, so a reader can suppress them",
+             f"{magic.powers if magic is not None else ()}")
+    out.that(defence(world, thing, Defense.REF) == 20,
+             "and its Reflex is the CARD's 10 + level, not the size "
+             "table's 5", f"{defence(world, thing, Defense.REF)}")
+    out.that(defence(world, thing, Defense.FORT)
+             == defence(world, crate, Defense.FORT),
+             "while its Fortitude is still the size table's -- the card "
+             "gives a Reflex and says nothing about anything else",
+             f"{defence(world, thing, Defense.FORT)} vs "
+             f"{defence(world, crate, Defense.FORT)}")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153387,6 +153534,17 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "object_is_a_magic_item": (
+        a_magic_item_on_the_floor_knows_what_it_is,
+        "an object placed by item ref says which item it is and takes the"
+        " card's Reflex of 10 + level, where a crate takes the size"
+        " table's (#1615)",
+    ),
+    "shift_out_of_the_blast": (
+        a_shift_out_of_the_blast_refuses_the_hit,
+        "a creature that shifts out of the triggering area is not hit by"
+        " it, and one that cannot leave still is (#1398)",
     ),
     "ongoing_not_attack_output": (
         ongoing_damage_is_not_attack_output,

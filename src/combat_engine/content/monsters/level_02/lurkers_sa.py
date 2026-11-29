@@ -71,6 +71,8 @@ from combat_engine.engine import (
     World,
     power,
 )
+from combat_engine.engine.components import Position
+from combat_engine.engine.dsl import area_of
 from combat_engine.engine.dsl import get as _row_for
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -1399,19 +1401,41 @@ def _spread_over_an_ally(world: World, me: int, ev: Any) -> bool:
     on=Trigger(
         Hit, _spread_over_an_ally, "a close or area attack hits it and one of its allies"
     ),
-    dropped=("Hit.origin",),
 )
 def m5440a4(c: Cast) -> None:
-    """The shift is the playable half, and the trigger's "also includes one of
-    its allies" is answered off `ev.among` -- the whole target list of the one
-    use, which rides on the event as a plain attribute.
+    """The shift and the escape are both written; the trigger's "also includes
+    one of its allies" is answered off `ev.among` -- the whole target list of
+    the one use, which rides on the event.
 
-    What cannot be asked is whether the shift ended outside the triggering
-    attack's area. `dsl.area_of` will compute any power's squares, but it needs
-    the origin the area was aimed at and no outcome event carries one -- so the
-    `c.cancel()` that clause licenses is not taken.
+    **This note read *"no outcome event carries"* the origin, and that was
+    wrong about the event rather than about the clause.**
+    `resolve.attack` has stamped `landed.origin` since `#1120`; what it had
+    not done was **declare** it, so `Hit.origin` named a field nobody could
+    see rather than a value nobody had. Declared on the `Swung` mixin with
+    `repr=False` -- so the eight fixtures are byte-identical -- and
+    `todo.py` reported the arrival, which is what found this row. `#1398`.
+
+    `m5441a6` is the same printed clause one file over and its note has the
+    same correction; the two were written together for that reason.
     """
     c.shift(c.speed_of(c.me))
+    # **"If it ends this shift outside the area of the triggering attack,
+    # the attack does not hit it."** `area_of` wants the origin the area
+    # was aimed at and which branch of the row threw it, both of which
+    # ride on the `Hit`. Measured on a real burst: `origin=((6, 8),)` and
+    # nine squares back.
+    #
+    # Refused rather than approximated when the origin is empty -- a swing
+    # with no recorded origin is one `_origin_squares` could not place, and
+    # cancelling a hit on a guess is the wrong direction for an interrupt.
+    hitter = _row_for(getattr(c.trigger, "power", "") or "")
+    origin = tuple(getattr(c.trigger, "origin", ()) or ())
+    mine = c.world.get(c.me, Position)
+    if hitter is not None and origin and mine is not None:
+        area = area_of(c.world, c.trigger.attacker, hitter, origin[0],
+                       branch=getattr(c.trigger, "branch", 0))
+        if mine.square not in area:
+            c.cancel()
 
 
 # --------------------------------------------------------------------------

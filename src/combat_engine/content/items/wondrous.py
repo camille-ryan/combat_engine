@@ -3822,7 +3822,7 @@ def i857x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(DEX, vs=REF),
-    dropped=("Scenery.item_ref",),
+    dropped=("equipment.suppression_survives_pickup",),
 )
 def i1145p1(c: Cast) -> None:
     """An item's rows *are* enumerable from a body, so "its powers cannot
@@ -3867,14 +3867,33 @@ def i1145p1(c: Cast) -> None:
     *"use a Reflex defense of 10 + the level of the object or effect"* for
     an unattended magic item -- not the size table, which is what a crate
     gets. So the row has to know **which magic item the thing on the floor
-    is**, and `Scenery` has no link to one: its fields are `by`,
+    is**, and `Scenery` had no link to one: its fields were `by`,
     `category`, `fastened`, `kind`, `material`, `weight`, and the board's
-    object carries no `Stats` at all, so there is no level to add 10 to.
-    Hence `Scenery.item_ref`.
+    object carried no `Stats` at all, so there was no level to add 10 to.
+
+    **`Scenery.item_ref` exists now and the marker has moved**, which is
+    the whole reason this paragraph reads in the past tense. `#1615`.
+    `terrain.put(item_ref=)` records the identity, spawns the item's own
+    `Magic` beside it -- the same component `Gear.worn` holds, built by
+    the same `chargen.magic_for` -- and lays the **card's** defence rather
+    than the size table's. Measured on a board: a Medium crate is REF 5
+    and `i1145` on the floor is REF **20**, which is the printed
+    `10 + level`.
+
+    **What is left is narrower and is not about identity.** An unattended
+    item's powers are not usable by anybody *while* it lies there, so the
+    mechanical content of "its powers cannot be activated" is that the
+    suppression **survives somebody picking it up** -- and
+    `equipment.equip` appends `magic.powers` into the new holder's
+    `Powers.known` with nothing carried across. `c.forbid` writes
+    `Powers.forbidden` on a **creature**, and the object has no holder to
+    write it on. Hence `equipment.suppression_survives_pickup`, which is
+    one seam and a design call about where the suppression lives (on the
+    `Magic`, or copied at pickup).
 
     `f3015b`'s `Scenery.wielded_as` is the **same missing link seen from
     the other side** -- it wants which weapon an object is so a blow can be
-    tied to it, where this wants the level. Named apart because the two
+    tied to it, where this wanted the level. Named apart because the two
     rows go green on different halves, which a shared symbol cannot do."""
     if not c.strike():
         return

@@ -1051,6 +1051,29 @@ class Scenery:
     #: Empty by default, so a `terrain.put(kind="object")` keeps matching
     #: on its noun exactly as before and nothing had to be migrated.
     category: str = ""
+    #: **Which magic item this thing on the floor IS**, or `""` for the
+    #: crates and statues that are not one.
+    #:
+    #: `i1145p1` is the row and the gap was exactly this: *"you can
+    #: suppress the powers of an unattended magic item"*, and the
+    #: creature-facing half plays -- `equipment.equip` records the item in
+    #: `Gear.worn`, so the power list is one dictionary read away. An
+    #: object on the floor has no `Gear` and no `Magic`, so there was
+    #: nothing to look up. `#1615`.
+    #:
+    #: **It is a ref and not a `Magic`**, deliberately. The engine never
+    #: opens `game.db`, so building a `Magic` is the placer's job --
+    #: `content.terrain.put` reads the row and spawns one beside this, the
+    #: same component `Gear.worn` holds. This field is what lets a reader
+    #: tell "that is a magic item" from "that is a crate" without asking
+    #: for the component, which is the question `query.scenery`'s callers
+    #: ask.
+    #:
+    #: `f3015b`'s `Scenery.wielded_as` is the **same missing link from the
+    #: other side** -- which *weapon* an object is, so a blow can be tied
+    #: to it -- and stays its own symbol, because the two rows go green on
+    #: different halves.
+    item_ref: str = ""
     #: **What the thing is MADE OF**, which is a third question and not a
     #: value of either field above. `p15831`'s Requirement -- *"you must be
     #: adjacent to a Medium or larger tree or other wooden object, such as

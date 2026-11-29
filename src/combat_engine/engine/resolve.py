@@ -1115,17 +1115,27 @@ def attack(
         # context has carried `origin` all along (`p16653`'s "attacks that
         # originate outside the zone") and the announcement did not.
         #
-        # **A plain attribute, not a declared field, and the cost is
-        # measured rather than assumed.** `_origin_squares` falls back to
-        # the swinger's own squares, so this is non-empty on essentially
-        # every attack -- a declared field would print on all **487**
-        # `Hit`/`Miss` lines across the eight fixtures. `AttackResult`
-        # rides here the same way and for the same reason, `#703`.
+        # **Declared now, with `repr=False`, and this comment used to say
+        # it could not be.** It read *"a plain attribute, not a declared
+        # field ... a declared field would print on all 487 `Hit`/`Miss`
+        # lines across the eight fixtures"*. The cost was real and the
+        # conclusion did not follow: `repr=False` keeps a declared field
+        # **out of the repr**, which is exactly what the `Swung` mixin
+        # exists for and what its docstring already measured -- the flag
+        # governs two exits at once, `replay`'s `str(event)` and
+        # `Event.wire`. Declared on `Swung` with that flag, the fixtures
+        # verify 8 of 8 byte-identical. `#1398`.
         #
-        # That is the opposite call from `#1391`'s `purpose`, which **was**
-        # declared: there the field was empty for every caller but one, so
-        # it cost two fixture lines. The rule is to weigh the wire cost,
-        # not to always declare.
+        # Which matters beyond the type checker: `m5440a4` and `m5441a6`
+        # both carried `dropped=("Hit.origin",)` on the reading that the
+        # value was not there. It always was -- the symbol named a
+        # *declaration*, and the rows wanted the read.
+        #
+        # `#1391`'s `purpose` is still the contrasting case and for a
+        # different reason: it was empty for every caller but one and
+        # declared **with** a repr, so it cost two fixture lines. The rule
+        # is to weigh the wire cost, and `repr=False` is how a field pays
+        # none.
         #
         # **A sorted tuple, never the frozenset**, which is `#1120`: a
         # frozenset is not JSON-serialisable and `wire()` is `asdict`, so

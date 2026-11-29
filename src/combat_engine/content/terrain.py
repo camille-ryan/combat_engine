@@ -400,11 +400,51 @@ def object_defences(size: Size) -> Defenses:
     return Defenses(values={AC: ac_ref, REF: ac_ref, FORT: fort}, scale="none")
 
 
+def _item_defences(item_ref: str, size: Size) -> Defenses:
+    """DMG page 65 by size, or the card's own number for a magic item.
+
+    Two printed rules, and `object_defences` above is only the first.
+    `i1145p1` prints *"use a Reflex defense of 10 + the level of the
+    object or effect"* for an unattended magic item -- so a Medium crate
+    is REF 5 and a level-10 item is REF 20, and taking the size table for
+    both would make every magic item on the floor as easy to hit as a
+    door. `#1615`.
+
+    **`FORT` stays the size table's**, because the card gives a Reflex and
+    says nothing about anything else -- the same restraint
+    `object_defences` shows by not inventing hit points. `AC` follows the
+    Reflex, as it does in the size table, where the two share a column.
+
+    An item with no level, or no row at all, falls back to the size table:
+    the level is what the printed rule adds to, and a thing without one is
+    not the case the sentence is about.
+    """
+    base = object_defences(size)
+    if not item_ref:
+        return base
+    from combat_engine.db import game
+
+    # `base_level`, which is the column -- there is no `level` on `item`.
+    # The ladder's rungs are `item_step`; this is the bottom one, which is
+    # the level a thing on the floor was placed as unless a module says
+    # otherwise.
+    row = game().execute(
+        "SELECT base_level FROM item WHERE ref = ?", (item_ref,)).fetchone()
+    level = int(row["base_level"]) if row is not None and row["base_level"] else 0
+    if not level:
+        return base
+    return Defenses(
+        values={AC: 10 + level, REF: 10 + level, FORT: base.values[FORT]},
+        scale="none",
+    )
+
+
 def put(world: World, square: Square, *, kind: str = "object",
         hp: int = 0, size: Size = Size.MEDIUM, fastened: bool = False,
         solid: bool = True, by: int = 0, ref: str = "",
         weight: int = 0, category: str = "", material: str = "",
-        from_power: str = "", take_cost: str = "minor") -> int:
+        from_power: str = "", take_cost: str = "minor",
+        item_ref: str = "") -> int:
     """Stand something in the room that no power put there. #988.
 
     A crate, a statue, a barricade. `Scenery` has been declared and
@@ -455,7 +495,8 @@ def put(world: World, square: Square, *, kind: str = "object",
         # #1641.
         Scenery(kind=kind, fastened=fastened, by=by, weight=weight,
                 category=category, material=material,
-                from_power=from_power, take_cost=take_cost),
+                from_power=from_power, take_cost=take_cost,
+                item_ref=item_ref),
         # **The printed defences, so the thing can be attacked at
         # all.** Five rows carried `Scenery.defences` and each said
         # the same: aiming at an object was written and there was
@@ -472,8 +513,25 @@ def put(world: World, square: Square, *, kind: str = "object",
         # about magic consumables being dealt to nobody. Corrected rather
         # than removed, because a wrong pointer reads exactly like a right
         # one -- which is the fault the root `CLAUDE.md` opens with.
-        object_defences(size),
+        # **A magic item on the floor gets the card's number, not the
+        # size table.** `i1145p1` prints *"use a Reflex defense of 10 +
+        # the level of the object or effect"* for an unattended magic
+        # item, which is a different printed rule from DMG page 65's
+        # by-size row -- a Medium crate is REF 5 and a level-10 item is
+        # REF 20. `_item_defences` is where the two part.
+        _item_defences(item_ref, size),
     ]
+    # **And the `Magic` goes on beside it**, built by the same
+    # `chargen.magic_for` that fills `Gear.worn`, so a row reading an
+    # unattended item's powers makes the identical read it makes for a
+    # worn one rather than a second one for the floor. Here because this
+    # is `content/` and the engine may not open `game.db`. `#1615`.
+    if item_ref:
+        from combat_engine.chargen import _blocks_of, magic_for
+
+        magic = magic_for(item_ref, powers=_blocks_of(item_ref))
+        if magic is not None:
+            bits.append(magic)
     if hp > 0:
         bits.append(Health(hp=hp, max_hp=hp, dies_at_zero=True))
     eid = world.spawn(*bits)

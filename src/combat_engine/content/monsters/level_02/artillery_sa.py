@@ -77,6 +77,8 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.components import Position
+from combat_engine.engine.dsl import area_of
 from combat_engine.engine.events import (
     Bloodied,
     ConditionApplied,
@@ -1164,10 +1166,10 @@ def m5441a5(c: Cast) -> None:
     target=NO_TARGET,
     trigger="when it is hit by a close or area attack that also targets an ally",
     on=Trigger(Hit, targets_me, "it is hit by a close or area attack"),
-    dropped=("Hit.origin",),
 )
 def m5441a6(c: Cast) -> None:
-    """The ally clause **is** askable; only the escape is not.
+    """The ally clause and the escape are both askable; all three of this
+    row's markers named something that already existed.
 
     `Hit` carries one `target` as a declared field, but `resolve.attack` also
     stamps `among` on it -- the whole target list of the one use -- and
@@ -1177,11 +1179,20 @@ def m5441a6(c: Cast) -> None:
     `c.area_of(ev)` matched `dsl.area_of`, which exists and is not what is
     wanted -- `todo.py` reported that as an arrival and went red on it.
 
-    What is genuinely absent is the **origin square** the area was aimed at.
-    `dsl.area_of` can say which squares an area covers given one; no outcome
-    event carries it, so "if it ends this shift outside the area of the
-    triggering attack, the attack does not hit it" cannot be measured and the
-    `c.cancel()` it licenses is not taken. That is `Hit.origin`.
+    **And the escape is written now, because the third marker was wrong in
+    the same way the first two were.** This paragraph read *"what is
+    genuinely absent is the origin square the area was aimed at ... no
+    outcome event carries it"*. `resolve.attack` has stamped
+    `landed.origin` since `#1120`; what it did not do was **declare** it,
+    so `Hit.origin` named a field nobody could see rather than a value
+    nobody had. Declaring it on the `Swung` mixin -- `repr=False`, so the
+    eight fixtures are byte-identical -- made `todo.py` report the arrival
+    and that is what found this. `#1398`.
+
+    So all three of this row's markers named something that existed, each
+    for a different reason: `Hit.all_targets` was `among` under another
+    name, `c.area_of(ev)` was `dsl.area_of` with the wrong signature, and
+    `Hit.origin` was an undeclared stamp.
     """
     hitter = get(getattr(c.trigger, "power", ""))
     if hitter is None or hitter.reach.kind not in AREA_OR_CLOSE:
@@ -1191,6 +1202,32 @@ def m5441a6(c: Cast) -> None:
     if not (caught - {c.me}) & set(c.allies()):
         return
     c.shift(c.speed_of(c.me))
+    # **"If it ends this shift outside the area of the triggering attack,
+    # the attack does not hit it"** -- the half both of these rows carried
+    # `dropped=("Hit.origin",)` for, on the reading that the origin was
+    # not on the event. It always was: `resolve.attack` stamps
+    # `landed.origin` and has since `#1120`. What was missing was the
+    # **declaration**, so the symbol named a field nobody could see rather
+    # than a value nobody had. `Swung.origin` with `repr=False` is that
+    # declaration, and `replay` is byte-identical either side of it.
+    # `#1398`.
+    #
+    # `area_of` wants the origin the area was aimed at and one branch of
+    # the row that threw it, both of which ride on the `Hit`. Measured on
+    # a real burst: `origin=((6, 8),)` and nine squares back.
+    #
+    # Refused rather than approximated when the origin is empty -- a swing
+    # with no recorded origin is one `_origin_squares` could not place,
+    # and cancelling a hit on a guess is the wrong direction for an
+    # interrupt.
+    origin = tuple(getattr(c.trigger, "origin", ()) or ())
+    mine = c.world.get(c.me, Position)
+    if hitter is not None and origin and mine is not None:
+        area = area_of(c.world, c.trigger.attacker, hitter, origin[0],
+                       branch=getattr(c.trigger, "branch", 0))
+        if mine.square not in area:
+            c.cancel()
+
 
 
 # --------------------------------------------------------------------------
