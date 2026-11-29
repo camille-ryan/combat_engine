@@ -12186,7 +12186,7 @@ def a_zone_row_grants_its_printed_move_action(out: Result) -> None:
     if not mine:
         return
 
-    audit._revive_everyone(world, except_=())
+    audit._revive_everyone(world, except_=-1)  # -1 is no entity
     budget = world.get(caster, Budget)
     if budget is not None:
         budget.refresh()
@@ -55956,7 +55956,7 @@ def the_wild_magic_clause(out: Result) -> None:
         out.skip("p5845 declares no PowerUsed trigger to ask")
     else:
         flagged_fires = predicate(
-            world, caster, PowerUsed(actor=caster, power="p3162", targets=()))
+            world, caster, PowerUsed(actor=caster, power="p3162", targets=[]))
         plain = next(
             (ref for ref, r in REGISTRY.items()
              if getattr(r, "cls", "") == "sorcerer" and r.attack is not None
@@ -55964,7 +55964,7 @@ def the_wild_magic_clause(out: Result) -> None:
             None,
         )
         plain_fires = plain is not None and predicate(
-            world, caster, PowerUsed(actor=caster, power=plain, targets=()))
+            world, caster, PowerUsed(actor=caster, power=plain, targets=[]))
         out.that(
             flagged_fires and not plain_fires,
             "p5845 is offered on a row whose outcome turns on parity and"
@@ -103776,14 +103776,14 @@ def every_attack_gains_a_keyword(out: Result) -> None:
              f"{has_fear()}")
 
     # -- the trigger is the named row --------------------------------------
-    world.bus.emit(PowerResolved(actor=me, power="p999", targets=()))
+    world.bus.emit(PowerResolved(actor=me, power="p999", targets=[]))
     out.that(has_fear() == (False, False),
              "and resolving some OTHER power changes nothing -- the card"
              " names one racial power and the watch reads its ref",
              f"{has_fear()}")
 
     # -- the printed clause ------------------------------------------------
-    world.bus.emit(PowerResolved(actor=me, power=RACIAL, targets=()))
+    world.bus.emit(PowerResolved(actor=me, power=RACIAL, targets=[]))
     out.that(has_fear()[0],
              "after the racial power resolves, an attack this character"
              " makes carries the keyword -- without the row being named"
@@ -103799,7 +103799,7 @@ def every_attack_gains_a_keyword(out: Result) -> None:
     # -- somebody else is untouched ----------------------------------------
     other, them, _ = _board(ROW, 1)
     REGISTRY[ROW].body(Cast(world=other, me=them, ref=ROW))
-    other.bus.emit(PowerResolved(actor=them + 1, power=RACIAL, targets=()))
+    other.bus.emit(PowerResolved(actor=them + 1, power=RACIAL, targets=[]))
     out.that(Keyword.FEAR not in keywords_of(other, them, attack),
              "and the same racial power resolved by somebody ELSE does"
              " nothing for this character -- the handler reads"
@@ -105798,7 +105798,7 @@ def a_second_elemental_manifestation(out: Result) -> None:
         vital.temp = 0
         REGISTRY[PAYS].body(Cast(
             world=world, me=me, ref=PAYS,
-            trigger=PowerUsed(actor=me, power=R33[0], targets=()),
+            trigger=PowerUsed(actor=me, power=R33[0], targets=[]),
         ))
         return vital.temp
 
@@ -108867,7 +108867,7 @@ def a_blow_that_knows_it_is_a_finisher(out: Result) -> None:
     from combat_engine.engine.types import Condition
 
     world, me, _start = _board("f2071", 1)
-    A._revive_everyone(world, except_=())
+    A._revive_everyone(world, except_=-1)  # -1 is no entity
     foe = sorted(enemies(world, me))[0]
     seen: list[bool] = []
     spy = Cast(world=world, me=me, ref="drivers:spy", target=foe)
@@ -108907,7 +108907,7 @@ def a_blow_that_knows_it_is_a_finisher(out: Result) -> None:
     # above may well have killed the target, and a dead one is dealt no
     # damage, so the gate is never asked and `seen` comes back empty.
     # The assertion requires it non-empty for exactly that reason.
-    A._revive_everyone(world, except_=())
+    A._revive_everyone(world, except_=-1)  # -1 is no entity
     seen.clear()
     other = Cast(world=world, me=me, ref="mba", target=foe)
     other.attack(5, AC, on=foe)
@@ -109004,7 +109004,7 @@ def an_ender_named_by_a_test(out: Result) -> None:
     from combat_engine.engine.types import ActionType, Condition
 
     world, me, _start = _board("i3484x1", 1)
-    A._revive_everyone(world, except_=())
+    A._revive_everyone(world, except_=-1)  # -1 is no entity
     c = Cast(world=world, me=me, ref="drivers:ender", target=me)
     held = c.condition(Condition.RESTRAINED, on=me, until=When.ENCOUNTER)
     mate = next((a for a in sorted(allies(world, me)) if a != me), None)
@@ -109426,7 +109426,7 @@ def a_riderless_mount_takes_two_kinds_of_action(out: Result) -> None:
 
     # -- and the row: a mount restricted while riderless ------------------
     world, me, _s = _board("i1662p1", 1)
-    A._revive_everyone(world, except_=())
+    A._revive_everyone(world, except_=-1)  # -1 is no entity
     before = set(world.entities)
     world.decider = lambda who, kind, pool, what="": pool[0]
     REGISTRY["i1662p1"].body(
@@ -109537,7 +109537,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
     def blow(*, bound: bool, consent: bool) -> list[list[str]]:
         """Fire the named row and report each blow's damage types."""
         world, me, _start = _board("f2179", 1)
-        A._revive_everyone(world, except_=())
+        A._revive_everyone(world, except_=-1)  # -1 is no entity
         budget = world.get(me, Budget)
         if budget is not None:
             budget.refresh()
@@ -109591,7 +109591,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
     # per-use half needs two blows on one board, consented then
     # declined.
     world, me, _s = _board("f2179", 1)
-    A._revive_everyone(world, except_=())
+    A._revive_everyone(world, except_=-1)  # -1 is no entity
     budget = world.get(me, Budget)
     if budget is not None:
         budget.refresh()
@@ -109620,7 +109620,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
     foe = sorted(e for e in world.entities if e != me)[0]
     seen: list[list[str]] = []
     for _ in range(24):
-        A._revive_everyone(world, except_=())
+        A._revive_everyone(world, except_=-1)  # -1 is no entity
         if budget is not None:
             budget.refresh()
         at = len(world.bus.log)
@@ -109692,7 +109692,7 @@ def a_basic_attack_names_its_weapon(out: Result) -> None:
     from combat_engine.engine.events import AttackRolled
 
     def ready(world, me: int) -> None:  # noqa: ANN001
-        A._revive_everyone(world, except_=())
+        A._revive_everyone(world, except_=-1)  # -1 is no entity
         budget = world.get(me, Budget)
         if budget is not None:
             budget.refresh()
@@ -110787,7 +110787,7 @@ def offer_reads_the_door(out: Result) -> None:
 
     def widest(world, me: int, ref: str) -> tuple[int, int]:  # noqa: ANN001
         """The offer count and the largest target count the menu shows."""
-        A._revive_everyone(world, except_=())
+        A._revive_everyone(world, except_=-1)  # -1 is no entity
         budget = world.get(me, Budget)
         if budget is not None:
             budget.refresh()
@@ -111150,7 +111150,7 @@ def raised_grant_allowance(out: Result) -> None:
     for feat, want_second in ((True, True), (False, False)):
         world, me, taken = posed(feat=feat, martial=True)
         known = world.get(me, Powers)
-        world.bus.emit(PowerUsed(actor=me, power=taken, targets=()))
+        world.bus.emit(PowerUsed(actor=me, power=taken, targets=[]))
         after_one = dsl.usable(world, me, dsl.REGISTRY[taken])[0]
         out.that(after_one is want_second,
                  f"feat={feat}: after ONE use the borrowed row is"
@@ -111158,7 +111158,7 @@ def raised_grant_allowance(out: Result) -> None:
                  " the cap is spent against `dsl.usable`, which is what"
                  " refuses it in play",
                  f"usable={after_one}")
-        world.bus.emit(PowerUsed(actor=me, power=taken, targets=()))
+        world.bus.emit(PowerUsed(actor=me, power=taken, targets=[]))
         after_two = dsl.usable(world, me, dsl.REGISTRY[taken])[0]
         out.that(not after_two,
                  f"feat={feat}: and after TWO it is refused either way --"
@@ -111178,7 +111178,7 @@ def raised_grant_allowance(out: Result) -> None:
         known = world.get(me, Powers)
         c = Cast(world=world, me=me, ref="drivers", target=me)
         got = getattr(c, verb)(taken, 1)
-        world.bus.emit(PowerUsed(actor=me, power=taken, targets=()))
+        world.bus.emit(PowerUsed(actor=me, power=taken, targets=[]))
         live = dsl.usable(world, me, dsl.REGISTRY[taken])[0]
         out.that(got == 2,
                  f"c.{verb} reports an allowance of 2 -- both verbs answer"
@@ -153142,9 +153142,9 @@ def a_feat_on_a_personal_racial_reads_the_trigger_not_the_targets(out: Result) -
     trigger:
 
     ```
-    p6189   targets=()     trigger=Hit attacker=me  target=foe
+    p6189   targets=[]     trigger=Hit attacker=me  target=foe
     p1452   targets=(me,)  trigger=Hit attacker=foe target=me
-    p1628   targets=()     trigger=Hit attacker=foe target=me
+    p1628   targets=[]     trigger=Hit attacker=foe target=me
     ```
 
     So `f1523` and `f2131` looped zero times, and `f2102` got **the
