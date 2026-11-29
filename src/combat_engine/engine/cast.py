@@ -4085,15 +4085,23 @@ class Cast:
         `categories` because the sentence says "one size larger" and a
         second row saying two would otherwise want a second verb.
 
-        **Correct and inert today, and that is deliberate rather than
-        unnoticed.** Nothing hands a creature a weapon of the wrong size:
-        chargen deals size-appropriate ones, `loader.spawn` gives a monster
-        no `Weapon`, and `c.pick_up()` does not exist -- two rows wait on
-        it. So this waives a refusal nothing can currently provoke. It is
-        built because the rule is printed and Camille ruled on `#1241` that
-        it should be (*"reference the glossary entry ... Build it"*), and
-        it is written down here so the next reader does not take a quiet
-        verb for a working one.
+**Provokable now, and this paragraph said it was not.** It read
+        *"nothing hands a creature a weapon of the wrong size ... and
+        `c.pick_up()` does not exist -- two rows wait on it"*. That verb
+        exists, taking an arbitrary weapon off the floor is exactly the
+        case, and until `#1241`'s wiring it did so **without consulting
+        `query.can_wield`** -- so the printed refusals were unread at the
+        one door that could reach them.
+
+        Both doors read them now: `actions._picking_up` does not offer a
+        weapon the creature cannot use, and `c.pick_up` refuses one. The
+        other two routes are still size-safe for the reasons the old note
+        gave -- chargen deals size-appropriate weapons and `loader.spawn`
+        gives a monster no `Weapon` at all.
+
+        Built because the rule is printed and Camille ruled on `#1241`
+        that it should be (*"reference the glossary entry ... Build
+        it"*).
 
         Read by `query.can_wield`, which is the one reader and holds the
         three printed refusals.
@@ -29431,6 +29439,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         from .components import Item as _Item
         from .components import Position as _Position
         from .events import WeaponHeld
+        from .query import can_wield as _can_wield
         from .query import squares as _squares
 
         who = on if on is not None else self.me
@@ -29447,6 +29456,16 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
                 continue
             where = self.world.get(eid, _Position)
             if where is None or where.square not in mine:
+                continue
+            # **The glossary's size refusals.** `query.can_wield` holds
+            # the three printed ones and had no production caller, so
+            # three content notes called the model *"correct and inert
+            # today"* on the ground that nothing hands out a wrong-sized
+            # weapon -- and named this verb as not existing. It does, and
+            # taking a weapon off the floor is the one way an arbitrary
+            # one reaches a hand. `actions._picking_up` applies the same
+            # rule at the menu. #1241.
+            if _can_wield(self.world, who, item.weapon):
                 continue
             gear.weapons.append(item.weapon)
             gear.wield(item.weapon)

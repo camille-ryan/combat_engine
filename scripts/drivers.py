@@ -74940,6 +74940,120 @@ _RETRACTED = {
 }
 
 
+def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
+    """#1241. The glossary's weapon-size refusals had no production
+    caller, and the one door that can reach them said it did not exist.
+
+    `query.can_wield` holds three printed refusals (PHB 220, Camille's
+    call: *"reference the glossary entry entitled weapons and size. Build
+    it."*). `Gear.melee`'s own note records that it had **no production
+    caller at all** -- only this suite -- and three places explained the
+    model as *"correct and inert today"* on the ground that:
+
+    > *"nothing hands a creature a weapon of the wrong size: chargen
+    > deals size-appropriate ones, `loader.spawn` gives a monster no
+    > `Weapon`, and `c.pick_up()` does not exist."*
+
+    Two of those three still hold. The third does not: `c.pick_up` was
+    written, taking an arbitrary weapon off the floor is exactly how a
+    wrong-sized one reaches a hand, and it wielded whatever it found.
+
+    Both doors read the rules now -- `actions._picking_up` does not
+    **offer** a weapon the creature cannot use, and `Cast.pick_up`
+    refuses one. Two doors rather than one because an `Action` can arrive
+    without having been offered: `c.grant_action` hands words out and
+    every rule in this file builds its own.
+
+    The board's own caster is **Small**, so the sharpest of the three
+    refusals -- *"a Small character can't use a two-handed weapon"* and
+    the larger-creature one -- is posed without staging a size.
+    """
+    import audit as A
+    from combat_engine.engine import actions as _actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Item, Position, Weapon
+    from combat_engine.engine.query import can_wield, squares
+    from combat_engine.engine.types import Size
+
+    world, me, _ = _board("m145a0", 1)
+    pos = world.get(me, Position)
+    out.that(pos is not None and pos.size is Size.SMALL,
+             "the board's caster is Small, so the size refusals are posed"
+             " by the deal rather than staged -- and if that moves, every"
+             " reading below is about a different rule",
+             f"{getattr(pos, 'size', None)}")
+    if pos is None or pos.size is not Size.SMALL:
+        return
+    here = sorted(squares(world, me))[0]
+
+    def drop(ref: str, size: Size) -> int:
+        eid = world.spawn()
+        world.add(eid, Item(ref=ref, weapon=Weapon(ref=ref, slug=ref,
+                                                   size=size), owner=0,
+                            uses=0))
+        world.add(eid, Position(square=here))
+        return eid
+
+    big = drop("w:probe-large", Size.LARGE)
+    fits = drop("w:probe-medium", Size.MEDIUM)
+    out.that(bool(can_wield(world, me, world.get(big, Item).weapon)),
+             "`can_wield` refuses a Large weapon to a Small creature --"
+             " the printed *'creatures can't use weapons designed for"
+             " creatures larger than themselves'*",
+             f"{can_wield(world, me, world.get(big, Item).weapon)!r}")
+    out.that(not can_wield(world, me, world.get(fits, Item).weapon),
+             "and allows one of its own size, so the reader is not simply"
+             " refusing everything",
+             "allowed")
+
+    hand = Cast(world=world, me=me, ref="probe-pickup")
+    out.that(not hand.pick_up("w:probe-large"),
+             "`c.pick_up` REFUSES the oversized weapon -- it used to wield"
+             " whatever it found, which is the one route by which an"
+             " arbitrary weapon reaches a hand",
+             "refused")
+    out.that(hand.pick_up("w:probe-medium"),
+             "and takes the one that fits, so the refusal is the size rule"
+             " rather than the verb breaking",
+             "taken")
+    gear = world.get(me, Gear)
+    held = {w.ref for w in (gear.weapons if gear else [])}
+    out.that("w:probe-large" not in held and "w:probe-medium" in held,
+             "and the hand holds exactly the weapon it was allowed",
+             f"{sorted(r for r in held if r.startswith('w:probe'))}")
+
+    # ---- the printed waiver, which is what `rt:r10-t0` grants ---------
+    again = drop("w:probe-large2", Size.LARGE)
+    hand.oversized(1, on=me)
+    out.that(not can_wield(world, me, world.get(again, Item).weapon),
+             "`c.oversized(1)` waives it -- the allowance `rt:r10-t0`"
+             " grants, which was unreachable while nothing read the"
+             " refusals",
+             "allowed")
+    out.that(hand.pick_up("w:probe-large2"),
+             "and the pick-up succeeds on the waived category, so the"
+             " waiver reaches the door and not only the reader",
+             "taken")
+
+    # ---- the MENU applies the same rule ------------------------------
+    huge = drop("w:probe-huge", Size.HUGE)
+    encounter = getattr(world, "encounter", None)
+    out.that(encounter is not None,
+             "the board has an encounter, or the menu arm below is"
+             " unposed",
+             f"{encounter is not None}")
+    if encounter is None:
+        return
+    offered = {a.ref for a in _actions._picking_up(world, encounter, me)}
+    out.that("w:probe-huge" not in offered,
+             "and the action menu does not OFFER a weapon two categories"
+             " up, even with one category waived -- a creature that"
+             " cannot use the thing has no reason to spend a minor on it",
+             f"{sorted(offered)}")
+    assert huge
+    assert A
+
+
 def no_file_claims_its_class_has_no_legs(out: Result) -> None:
     """A content file may not assert its class has no build fork while
     `chargen.BUILDS` gives it one. #1346, #1349, #1351.
@@ -152289,6 +152403,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "pick_up_reads_weapon_size": (
+        taking_a_weapon_off_the_floor_reads_the_size_rules,
+        "both pick-up doors read the glossary's weapon-size refusals, and"
+        " the printed oversize waiver reaches them (#1241)",
     ),
     "no_class_lacks_its_legs": (
         no_file_claims_its_class_has_no_legs,

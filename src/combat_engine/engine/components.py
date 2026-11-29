@@ -3370,11 +3370,13 @@ class Gear:
     #: categories rather than a flag -- the sentence says "one size larger",
     #: and a second row saying "two" would otherwise need a second field.
     #:
-    #: Read only by `query.can_wield`. **Correct and inert today**, which is
-    #: worth saying rather than finding out later: nothing in this engine
-    #: hands anybody a weapon that is not their own size. chargen deals
-    #: size-appropriate ones, `loader.spawn` gives a monster no `Weapon` at
-    #: all, and `c.pick_up()` does not exist. PHB 220, `#1241`.
+    #: Read by `query.can_wield`, which `actions._picking_up` and
+    #: `Cast.pick_up` now consult -- so the allowance is live rather than
+    #: inert. This said *"`c.pick_up()` does not exist"*, written before
+    #: it did, and the verb is the one door an arbitrary weapon reaches a
+    #: hand through. The other two routes stay size-safe: chargen deals
+    #: size-appropriate weapons and `loader.spawn` gives a monster no
+    #: `Weapon` at all. PHB 220, `#1241`.
     oversized: int = 0
     #: How many copies of a throwable weapon are left, by weapon ref.
     #:

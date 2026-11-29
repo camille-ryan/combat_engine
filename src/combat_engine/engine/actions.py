@@ -3457,7 +3457,7 @@ def _picking_up(world: World, encounter: Encounter, actor: int) -> list[Action]:
     noticed: calling a bonded blade back to hand had no state to change.
     """
     from .components import Item, Position
-    from .query import squares
+    from .query import can_wield, squares
 
     out: list[Action] = []
     cost = ActionType.MINOR
@@ -3469,6 +3469,23 @@ def _picking_up(world: World, encounter: Encounter, actor: int) -> list[Action]:
             continue
         where = world.get(eid, Position)
         if where is None or where.square not in here:
+            continue
+        # **The glossary's size refusals, read at the one place a
+        # wrong-sized weapon can reach a hand.** `query.can_wield` holds
+        # the three printed ones (PHB 220, Camille's call on `#1241`) and
+        # had **no production caller at all** -- `Gear.melee`'s note says
+        # so, and three content notes explained the model as *"correct and
+        # inert today"* because nothing hands out a wrong-sized weapon.
+        #
+        # Taking one off the floor is exactly that, and it is the door the
+        # three notes said did not exist: they read *"`c.pick_up()` does
+        # not exist"*, written before it did.
+        #
+        # **Not offered rather than refused on use**, because the menu is
+        # the place a refusal is free: a creature that cannot use the
+        # thing has no reason to spend a minor picking it up, and
+        # `_hiding`'s gate is the same shape one action over.
+        if can_wield(world, actor, item.weapon):
             continue
         out.append(Action(kind="pick_up", cost=cost, subject=eid, ref=item.ref))
     return out
@@ -5098,10 +5115,17 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
     if action.kind == "pick_up":
         from .components import Gear, Item
+        from .query import can_wield
 
         item = world.get(action.subject or -1, Item)
         gear = world.get(actor, Gear)
         if item is None or item.owner or item.weapon is None or gear is None:
+            return False
+        # The same refusal the offer above applies, asserted here too
+        # because an action can arrive without having been offered --
+        # `c.grant_action` hands words out and a hand-built `Action` is
+        # what every driver rule uses. One rule, both doors.
+        if can_wield(world, actor, item.weapon):
             return False
         gear.weapons.append(item.weapon)
         gear.wield(item.weapon)

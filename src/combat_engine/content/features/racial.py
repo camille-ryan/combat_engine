@@ -764,13 +764,14 @@ def rt_r10_t0(c: Cast) -> None:
     one. `query.can_wield` holds the refusals and `Gear.oversized` is the
     allowance this row raises by a category.
 
-    **Inert until something hands out a wrong-sized weapon, and nothing
-    does.** chargen deals size-appropriate weapons, `loader.spawn` gives a
-    monster no `Weapon`, and `c.pick_up()` does not exist. So the waiver is
-    correct and provokable only in a probe -- said here rather than left
-    for a reader to discover, and it is why the row carries no marker: it
-    is not waiting on a symbol, it is waiting on a way to pick a sword up.
-    This race is Medium, so what it waives is the use of Large weapons."""
+    **It was waiting on a way to pick a sword up, and there is one.**
+    This read *"`c.pick_up()` does not exist"* -- written before it did.
+    Taking a weapon off the floor is the one route by which an arbitrary
+    weapon reaches a hand, and both of its doors consult
+    `query.can_wield` now, so this waiver is live rather than provokable
+    only in a probe. The other two routes stay size-safe for the reasons
+    the old note gave. This race is Medium, so what it waives is the use
+    of Large weapons."""
     c.oversized(1, on=c.me)
 
 
