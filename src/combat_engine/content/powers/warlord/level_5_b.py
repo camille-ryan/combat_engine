@@ -655,7 +655,7 @@ def p4559(c: Cast) -> None:
     def press(ev: Hit) -> None:
         if ev.attacker not in squad or not c.had_advantage(ev):
             return
-        # Resourceful Presence. `chargen` names no such build, so this is
+        # `cf:warlord-marshal-f4s3`. `chargen` names no such build, so this is
         # inert until one exists -- the plain rider is the printed default.
         extra = c.roll(c.w(1)) if c.build("resourceful") else 0
         c.flat(extra + c.int_mod, on=ev.target, from_attack=False)

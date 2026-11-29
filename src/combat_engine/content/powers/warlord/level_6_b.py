@@ -545,7 +545,7 @@ def p2533(c: Cast) -> None:
     )
 
     def rewarded(ev: Event) -> None:
-        # Bravura Presence. `chargen` names no such build, so this is inert
+        # `cf:warlord-marshal-f4s0`. `chargen` names no such build, so this is inert
         # until one exists.
         who = getattr(ev, "actor", None)
         if not c.build("bravura") or who is None:
@@ -593,7 +593,7 @@ def p4560(c: Cast) -> None:
         steady(ev)
 
     def on_miss(ev: Miss) -> None:
-        # Bravura Presence. `chargen` names no such build, so this is inert
+        # `cf:warlord-marshal-f4s0`. `chargen` names no such build, so this is inert
         # until one exists.
         if not c.build("bravura") or not c.may("steady them anyway", who=me):
             return

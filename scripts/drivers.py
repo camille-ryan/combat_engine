@@ -74898,8 +74898,8 @@ _TERM_SLICE = {
 
 
 def a_printed_build_rider_asks_its_leg(out: Result) -> None:
-    """#1349. Five druid cards print a rider for one Primal Aspect, and
-    all five said the build did not exist.
+    """#1349. Five druid cards print a rider for one `cf:druid-f1` arm,
+    and all five said the build did not exist.
 
     The headers read *"`chargen.BUILDS['druid']` has one build,
     `standard`"*. It has **four** -- `f1s0`..`f1s3` -- and none is called
@@ -74940,7 +74940,7 @@ def a_printed_build_rider_asks_its_leg(out: Result) -> None:
     legs = [leg for leg in ("f1s0", "f1s1", "f1s2", "f1s3")
             if hand.build(leg)]
     out.that(len(legs) == 1,
-             "the board's druid is dealt exactly ONE Primal Aspect leg, or"
+             "the board's druid is dealt exactly ONE `cf:druid-f1` leg, or"
              " every reading below is about a character with none",
              f"{legs}")
     if len(legs) != 1:
@@ -152120,7 +152120,7 @@ DRIVERS = {
     ),
     "build_rider_asks_its_leg": (
         a_printed_build_rider_asks_its_leg,
-        "a card printing a rider for one Primal Aspect asks that leg by"
+        "a card printing a rider for one `cf:druid-f1` arm asks that leg by"
         " ref, and no row asks for a leg the table lacks (#1349)",
     ),
     "known_term_reaches": (

@@ -1542,8 +1542,8 @@ CLASSES["wizard"] = replace(CLASSES["wizard"], spellbook=2)
 #: A build per secondary, from the class's own ability line.
 #:
 #: Every class page names three abilities -- a primary and two seconds --
-#: and the fork *is* the choice between those two: a Primal Predator druid
-#: against a Primal Guardian, a dragon sorcerer against a wild one. The
+#: and the fork *is* the choice between those two: a `cf:druid-f1s1` druid
+#: against a `cf:druid-f1s0`, a dragon sorcerer against a wild one. The
 #: names here are `second-<ability>` rather than the printed ones, because
 #: the printed ones are prose and this file may not carry it.
 #:

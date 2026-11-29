@@ -651,7 +651,7 @@ def p1066(c: Cast) -> None:
         if not helpers:
             return
         friend = c.choose(helpers, "who gets the opening")
-        # Tactical Presence would make this 1 + Intelligence; no build to read.
+        # `cf:warlord-marshal-f4s5` would make this 1 + Intelligence; no build to read.
         c.bonus("attack", 2, on=friend, when=lambda ctx: ctx.get("target") == foe, kind="power")
 
 

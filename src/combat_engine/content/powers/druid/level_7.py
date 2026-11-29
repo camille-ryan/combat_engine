@@ -62,14 +62,21 @@ BEAST_FORM = "you must be in beast form"
 )
 def p12835(c: Cast) -> None:
     """The shift is an Effect printed before the attack, so it happens
-    whether or not there is anything to bite when it ends. The Primal
-    Guardian rider -- the grabbed target grants combat advantage to your
-    allies -- is a build the class table does not have.
+    whether or not there is anything to bite when it ends.
+
+    **The `cf:druid-f1s0` rider is written, and "is a build the class
+    table does not have" was false.** `chargen.BUILDS["druid"]` carries
+    four legs and the ETL resolves each printed aspect to its own ref --
+    this card's rider line is `cf:druid-f1s0 : While you grab the target
+    ... the target grants combat advantage to your allies`. #1351's
+    shape, in a fourth file.
     """
     c.shift(2)
     if c.strike():
         c.damage("1d8", c.wis_mod)
-        c.grab()
+        held = c.grab()
+        if held and c.build("f1s0"):
+            c.grants_advantage(until=When.ENCOUNTER, to="team")
 
 
 @power(
@@ -180,7 +187,7 @@ def p2682(c: Cast) -> None:
     requires_text=BEAST_FORM,
 )
 def p2804(c: Cast) -> None:
-    """The Primal Predator rider is a penalty to escape checks, which is
+    """The `cf:druid-f1s1` rider is a penalty to escape checks, which is
     both a build the class table does not have and a check nothing rolls."""
     if c.strike():
         c.damage("2d10", c.wis_mod)
@@ -262,7 +269,7 @@ def p5054(c: Cast) -> None:
     line says creatures, not enemies -- and the pull is anchored on the
     target rather than on the druid.
 
-    The Primal Guardian rider is a build the class table does not have.
+    The `cf:druid-f1s0` rider is a build the class table does not have.
     """
     if not c.strike():
         return
@@ -292,7 +299,7 @@ def p5054(c: Cast) -> None:
 )
 def p9660(c: Cast) -> None:
     """The push is anchored on the druid, which is where the roar comes
-    from. The Primal Predator rider -- everyone within Dexterity squares
+    from. The `cf:druid-f1s1` rider -- everyone within Dexterity squares
     rather than everyone adjacent -- is a build the class table lacks."""
     if not c.strike():
         return
@@ -315,10 +322,13 @@ def p9660(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p9661(c: Cast) -> None:
-    """The Primal Swarm rider -- extra poison equal to Constitution -- is a
-    build the class table does not have."""
+    """The `cf:druid-f1s2` rider adds Constitution to the poison, and is
+    written now: *"a build the class table does not have"* was false --
+    there are four legs and the card's rider line names this one by ref.
+    #1351."""
     if c.strike():
-        c.damage("1d6", c.wis_mod, dtype=DamageType.POISON)
+        c.damage("1d6", c.wis_mod + (c.con_mod if c.build("f1s2") else 0),
+                 dtype=DamageType.POISON)
         c.grants_advantage(until=When.EONT, to="team")
 
 
@@ -338,7 +348,7 @@ def p9663(c: Cast) -> None:
     beside it, which is why the source is the target rather than the caster:
     the printed line is the charmed creature lashing out.
 
-    The Primal Guardian rider is a build the class table does not have.
+    The `cf:druid-f1s0` rider is a build the class table does not have.
     """
     if not c.strike():
         return

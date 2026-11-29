@@ -158,7 +158,7 @@ def p14507(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p2669(c: Cast) -> None:
-    """The Primal Guardian rider -- a push of Constitution squares as well --
+    """The `cf:druid-f1s0` rider -- a push of Constitution squares as well --
     is a build the class table does not have."""
     if c.strike():
         c.damage("2d6", c.wis_mod, dtype=DamageType.COLD)
@@ -315,7 +315,7 @@ def p5048(c: Cast) -> None:
 )
 def p9649(c: Cast) -> None:
     """The shift is printed as an Effect *before* the attack, so it happens
-    whether or not there was ever anything to bite. The Primal Predator
+    whether or not there was ever anything to bite. The `cf:druid-f1s1`
     rider -- a second shift afterwards -- is a build the class table lacks.
     """
     c.shift(3)
@@ -378,7 +378,7 @@ def p9652(c: Cast) -> None:
     carries the whole target list, which is what "doesn't include you"
     needs; an attack event is announced once per target and cannot answer it.
 
-    The Primal Guardian rider -- 2 + Constitution squares -- is a build the
+    The `cf:druid-f1s0` rider -- 2 + Constitution squares -- is a build the
     class table does not have.
     """
     if not c.strike():
