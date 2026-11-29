@@ -50,6 +50,73 @@ def holders(world: World, eid: int) -> list[int]:
     return world.relations.sources(Relation.GRABBED_BY, eid)
 
 
+
+def let_go(world: World, grabber: int, *, why: str = "released",
+           victim: int | None = None) -> list[int]:
+    """The grabber releases, which the page gives three ways and this
+    engine gave none. `#1595`.
+
+    PHB (Deluxe) pdf page 290, the Grab entry, and the action summary on
+    page 289:
+
+    > ✦ **Sustaining a Grab**: You sustain a grab as a minor action.
+    > **You can end a grab as a free action.**
+    >
+    > ✦ **Effects that End a Grab**: If you are affected by a condition
+    > that prevents you from taking opportunity actions (such as dazed,
+    > stunned, surprised, or unconscious), **you immediately let go of a
+    > grabbed enemy**. **If you move away from the creature you're
+    > grabbing, you let go and the grab ends.**
+
+    `escape.attempt` was the only site in the engine that cleared
+    `Relation.GRABBED_BY`, with reason `"escaped"` -- so a grab ended
+    exactly one of the four printed ways, and the other three looked
+    like a victim who had not escaped yet, which is a legal state.
+
+    **One door for all three**, because the three differ only in *when*
+    they fire and in the reason recorded: a free action, a condition
+    landing, and the grabber walking off. Each caller passes its own
+    `why`, which is what a listener and a log reader need to tell them
+    apart -- `"escaped"` stays the victim's.
+
+    Returns who was let go, so a caller can tell a real release from a
+    creature that was holding nobody. `victim=` narrows it to one, for
+    the printed *"let go of a grabbed enemy"* on a row that names which.
+
+    **The HOLD is ended, not just the relation**, which
+    `actions.release_grab` already knew and is the one thing a second
+    implementation of this would get wrong. A grab is an `Effect`
+    carrying `relations=[(GRABBED_BY, holder, who)]` and a
+    `sustain_cost`; clearing the relation alone leaves that effect live,
+    so `actions._sustaining` goes on offering to sustain a grab that no
+    longer exists while `_releasing` stops offering to end it. The
+    relation is cleared directly as a fallback, for a grab a row laid by
+    hand rather than through `c.grab` -- 21 content sites set relations
+    themselves.
+    """
+    held = [v for v in world.relations.targets(Relation.GRABBED_BY, grabber)
+            if victim is None or v == victim]
+    for one in held:
+        hold = next(
+            (
+                e for e in world.effects.live.values()
+                if str(e.label).endswith("grab")
+                and e.owner == one
+                and e.source == grabber
+            ),
+            None,
+        )
+        if hold is not None:
+            world.effects.end(hold, why)
+        if one in world.relations.targets(Relation.GRABBED_BY, grabber):
+            world.relations.clear(Relation.GRABBED_BY, grabber, one, why)
+    return held
+
+
+def holding(world: World, eid: int) -> list[int]:
+    """Whoever this creature has grabbed. The mirror of `holders`."""
+    return world.relations.targets(Relation.GRABBED_BY, eid)
+
 def grabbed(world: World, eid: int) -> bool:
     return bool(holders(world, eid))
 

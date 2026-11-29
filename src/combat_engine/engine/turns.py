@@ -26,8 +26,11 @@ from .conditions import rules
 from .durations import When
 from .events import (
     ActionSpent,
+    ConditionApplied,
     Died,
+    Event,
     InitiativeRolled,
+    Moved,
     RoundEnd,
     RoundStart,
     SavingThrow,
@@ -232,6 +235,27 @@ class Encounter:
         # flag somebody has to remember.
         world.bus.on(TurnEnd, self._suffocation)
         world.bus.on(Died, self._on_death)
+        # **The two printed releases of a grab that nothing performed.**
+        # `#1595`, and the page is PHB (Deluxe) pdf 290:
+        #
+        # > If you are affected by a condition that prevents you from
+        # > taking opportunity actions (such as dazed, stunned,
+        # > surprised, or unconscious), you immediately let go of a
+        # > grabbed enemy. If you move away from the creature you're
+        # > grabbing, you let go and the grab ends.
+        #
+        # The free action was already built -- `actions.release_grab` --
+        # and `escape.attempt` is the victim's escape. These two are the
+        # grabber's own, and a grab that never ended this way looked
+        # exactly like a victim who had not escaped yet, which is a legal
+        # state.
+        #
+        # Subscribed here beside the death saves and the suffocation
+        # check for the same reason: they are standing printed rules
+        # rather than anything a row asks for, and they owe nothing on a
+        # board where nobody grabs.
+        world.bus.on(ConditionApplied, self._grab_lost_to_a_condition)
+        world.bus.on(Moved, self._grab_lost_to_distance)
         from .triggers import Triggers
 
         #: Offers a row when its printed trigger happens. Armed at `start`,
@@ -855,6 +879,59 @@ class Encounter:
         from . import suffocation
 
         suffocation.check(self.world, ev.actor)
+
+    def _grab_lost_to_a_condition(self, ev: Event) -> None:
+        """*"A condition that prevents you from taking opportunity
+        actions ... you immediately let go of a grabbed enemy."* `#1595`.
+
+        **The question is asked, not enumerated.** The page gives
+        examples -- *"such as dazed, stunned, surprised, or
+        unconscious"* -- and `query.can_react` is already *"can this
+        creature spend an immediate action"*, which is the same
+        question. Listing the four would go stale the next time a
+        condition carries `no_reactions`, and three of the four reach it
+        through that flag today while unconscious reaches it through
+        `cannot_act`.
+
+        Asked of the creature the condition landed on, which is the
+        grabber in the printed sentence.
+        """
+        from .escape import let_go
+        from .query import can_react
+
+        who = getattr(ev, "target", None)
+        if who is None or can_react(self.world, who):
+            return
+        let_go(self.world, who, why="cannot hold on")
+
+    def _grab_lost_to_distance(self, ev: Event) -> None:
+        """*"If you move away from the creature you're grabbing, you let
+        go and the grab ends."* `#1595`.
+
+        Read after the move rather than refused during it, because the
+        printed rule is a consequence and not a restriction: the grabber
+        is allowed to walk off and the grab is what pays.
+
+        **Reach, not adjacency and not the distance moved**, which is the
+        distinction `#1595` draws against a per-square reading: a
+        reach-2 creature holding somebody two squares away has not moved
+        away by stepping once. `movement._threat` is the number the rest
+        of the engine uses for "how far does this creature reach", and
+        it is what `query.threatened_by` walks -- so a grab is kept
+        exactly as far as the grabber could still swing, which is the
+        honest reading of a grab made with a melee attack.
+        """
+        from .escape import holding, let_go
+        from .movement import _threat
+        from .query import distance_between
+
+        who = getattr(ev, "actor", None)
+        if who is None:
+            return
+        far = max(1, _threat(self.world, who))
+        for victim in list(holding(self.world, who)):
+            if distance_between(self.world, who, victim) > far:
+                let_go(self.world, who, why="moved away", victim=victim)
 
     def _death_saves(self, ev: TurnEnd) -> None:
         from .query import is_

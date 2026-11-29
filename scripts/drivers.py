@@ -75794,6 +75794,152 @@ def no_rule_reaches_past_the_board_helper(out: Result) -> None:
              "pinned")
 
 
+def a_grab_ends_the_four_printed_ways(out: Result) -> None:
+    """#1595. A grab ended exactly one of the four ways the page gives.
+
+    PHB (Deluxe) pdf 290, the Grab entry, plus the action summary on 289:
+
+    > ✦ **Sustaining a Grab**: You sustain a grab as a minor action.
+    > **You can end a grab as a free action.**
+    >
+    > ✦ **Effects that End a Grab**: If you are affected by a condition
+    > that prevents you from taking opportunity actions (such as dazed,
+    > stunned, surprised, or unconscious), **you immediately let go of a
+    > grabbed enemy**. **If you move away from the creature you're
+    > grabbing, you let go and the grab ends.**
+
+    **The issue's own table was 1 of 4 and is really 2 of 4**: the free
+    action was already built, in `actions._releasing` and its `perform`
+    branch, and the issue said it was missing. Measured before anything
+    was written. The two that were genuinely absent are the grabber's
+    own, and a grab that never ended either way looked exactly like a
+    victim who had not escaped yet -- a legal state, which is why
+    nothing saw it.
+
+    **One door**, `escape.let_go`, because the three releases differ only
+    in when they fire and in the reason recorded. It ends the **hold**
+    and not just the relation, which `actions.release_grab` already knew
+    and is the one thing a second implementation gets wrong: a grab is
+    an `Effect` carrying the relation and a `sustain_cost`, so clearing
+    the relation alone leaves `_sustaining` offering to sustain a grab
+    that no longer exists.
+
+    The condition test is **asked, not enumerated**: `query.can_react`
+    is already *"can this creature spend an immediate action"*, which is
+    the printed question, and three of the page's four examples reach it
+    through `Rules.no_reactions` while unconscious reaches it through
+    `cannot_act`. A list of four would go stale on the next condition.
+    """
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.escape import holding, let_go
+    from combat_engine.engine.movement import place, walk
+    from combat_engine.engine.query import (
+        can_react,
+        distance_between,
+        enemies,
+    )
+    from combat_engine.engine.types import ActionType, Condition
+
+    def grabbing() -> tuple[object, int, object, int]:
+        """A caster holding an adjacent enemy."""
+        world, me, _ = _board("m145a0", 1)
+        c = Cast(world=world, me=me, ref="drivers:grab")
+        foe = sorted(enemies(world, me))[0]
+        here = world.need(me, Position).square
+        world.grid.lift(foe)
+        place(world, foe, (here[0] + 1, here[1]))
+        c.grab(on=foe)
+        return world, me, c, foe
+
+    world, me, c, foe = grabbing()
+    out.that(holding(world, me) == [foe],
+             "premise: the caster really has that enemy grabbed",
+             f"{holding(world, me)}")
+
+    # ---- the free action, which was already there -----------------------
+    offers = [a for a in legal(world, world.encounter, me)
+              if a.kind == "release_grab"]
+    out.that(offers and all(a.cost is ActionType.FREE for a in offers)
+             and offers[0].targets == (foe,),
+             "the printed FREE action is offered, naming the victim --"
+             " already built, and the issue said it was missing",
+             f"{[(a.kind, a.cost, a.targets) for a in offers]}")
+    out.that(perform(world, world.encounter, me, offers[0])
+             and not holding(world, me),
+             "and taking it lets go",
+             f"{holding(world, me)}")
+
+    # ---- a condition that bars opportunity actions ----------------------
+    world, me, c, foe = grabbing()
+    out.that(can_react(world, me),
+             "premise: the grabber can take an immediate action to begin"
+             " with, so the arm below is about the condition",
+             f"{can_react(world, me)}")
+    c.condition(Condition.STUNNED, on=me, until=When.SAVE_ENDS)
+    out.that(not can_react(world, me),
+             "stunned, it cannot -- which is the printed test, asked"
+             " rather than enumerated",
+             f"{can_react(world, me)}")
+    out.that(not holding(world, me),
+             "so it has let go immediately -- the page's own word",
+             f"{holding(world, me)}")
+
+    # ---- and a condition that does NOT bar them -------------------------
+    world, me, c, foe = grabbing()
+    c.condition(Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+    out.that(can_react(world, me) and holding(world, me) == [foe],
+             "CONTROL: slowed bars no opportunity action, so the grab"
+             " stands -- without this arm any condition at all would"
+             " pass the one above",
+             f"can_react {can_react(world, me)},"
+             f" holding {holding(world, me)}")
+
+    # ---- moving away -----------------------------------------------------
+    world, me, c, foe = grabbing()
+    here = world.need(me, Position).square
+    walked = walk(world, me, [(here[0] - n, here[1]) for n in range(1, 4)])
+    out.that(walked >= 2 and distance_between(world, me, foe) > 1,
+             "premise: the grabber really walked out of reach",
+             f"walked {walked}, distance"
+             f" {distance_between(world, me, foe)}")
+    out.that(not holding(world, me),
+             "walking away lets go -- read after the move, because the"
+             " printed rule is a consequence and not a restriction",
+             f"{holding(world, me)}")
+
+    # ---- one step is not moving away, for a reach-2 grabber -------------
+    world, me, c, foe = grabbing()
+    c.threatens(2, on=me, until=When.ENCOUNTER)
+    here = world.need(me, Position).square
+    walk(world, me, [(here[0] - 1, here[1])])
+    out.that(distance_between(world, me, foe) == 2
+             and holding(world, me) == [foe],
+             "CONTROL: a reach-2 grabber stepping ONE square has not"
+             " moved away -- reach, not adjacency and not the distance"
+             " moved, which is the distinction the issue draws",
+             f"distance {distance_between(world, me, foe)},"
+             f" holding {holding(world, me)}")
+
+    # ---- the door ends the HOLD, not just the relation ------------------
+    world, me, c, foe = grabbing()
+    labels = [str(e.label) for e in world.effects.live.values()
+              if e.source == me and e.owner == foe]
+    out.that(any(x.endswith("grab") for x in labels),
+             "premise: the grab is an Effect carrying the relation",
+             f"{labels}")
+    let_go(world, me, why="driver")
+    still = [str(e.label) for e in world.effects.live.values()
+             if e.source == me and e.owner == foe
+             and str(e.label).endswith("grab")]
+    out.that(not holding(world, me) and not still,
+             "and `escape.let_go` ends that hold as well, so nothing"
+             " goes on offering to sustain a grab that is over",
+             f"holding {holding(world, me)}, holds {still}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -150356,6 +150502,11 @@ DRIVERS = {
         no_rule_reaches_past_the_board_helper,
         "no rule builds a board past `_board`, by either spelling, so"
         " #1037's draw-flag pin covers the whole suite (#1265)",
+    ),
+    "grab_ends": (
+        a_grab_ends_the_four_printed_ways,
+        "a grab ends all four printed ways -- escape, a free action, a"
+        " condition barring opportunity actions, and moving away (#1595)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,
