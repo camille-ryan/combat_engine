@@ -2185,6 +2185,17 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
     # so a word belongs here only if some card's `c.grant_action` can
     # name it. `kinds_named` is the gate a new **kind** owes, and it is
     # satisfied by the `Action(kind="...")` literal alone.
+    #
+    # **`take_object` (`#1641`) is the fifth time, and this paragraph
+    # predicted it.** It is an unconditional offer -- the placer of an
+    # object its own expended row left, gated on `Scenery.from_power`
+    # and `query.lingers` -- so no card's `c.grant_action` names it and
+    # it has no `what ==` comparison here. It was added to `GRANTABLE`
+    # anyway and `granted_words` went red immediately, reporting
+    # `no reader for ['take_object']`. The direction test above is what
+    # settles it: a word belongs here only if something can **grant**
+    # it, and an offer the engine makes on its own belongs only in the
+    # kind vocabulary.
     for (what, cost) in _granted(world, actor):
         if what == "slide_grabbed":
             bond = Relation.GRABBED_BY
@@ -2268,19 +2279,6 @@ GRANTABLE = frozenset({
     # the `perform` branch are both in this file, the base cost is the
     # printed minor, and the once-a-turn half is `Powers.latched`.
     "familiar_switch",
-    # **`take_object` arrived with its reader, and its reader is a
-    # printed recharge condition rather than a verb.** *"m4620 can
-    # recharge this power by picking them up"* -- two rows print it, and
-    # both already placed the object correctly; what was missing was a
-    # way to take it back and an `ObjectTaken` to say so. The offer and
-    # the `perform` branch are both in this file.
-    #
-    # Deliberately **not** the general pick-up: this offers only the
-    # placer taking back a thing its own expended row left, so nothing
-    # is carried afterwards. An arbitrary creature taking an object it
-    # did not place is `#1642` and needs the object to become an `Item`.
-    # #1641.
-    "take_object",
     # **`move_in_zone` moves the CREATURE; `move_zone` moves the zone.**
     # Two words because they are opposite operations that read alike:
     # `move_zone` is the monster line "as a minor action it can move the

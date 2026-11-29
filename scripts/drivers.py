@@ -61613,12 +61613,32 @@ def one_lamp_three_settings_and_putting_the_lights_out(out: Result) -> None:
     c = Cast(world=world, me=me, ref="p16032")
     c.origin = _at(world, me)
     REGISTRY["p16032"].body(c)
-    mine = list(c.my_zones())
-    out.that(1 <= len(mine) <= 4,
-             "p16032 leaves between one and four zones behind, and no"
-             " creatures -- the card says four, in **unoccupied** squares,"
-             " so a crowded burst yields fewer and that is the card",
-             f"{len(mine)} zones")
+    # **Filtered by label, and counting them all was the bug.**
+    # `c.my_zones()` answers every zone this caster owns, which on an
+    # audit board includes whatever the pose staged -- measured at five,
+    # of which `p2473` and `audit:setup zone` are the board's and three
+    # are this row's. The row lays `label=c.ref` precisely so its own
+    # can be told apart, and `p16032`'s body reads that label itself to
+    # end a previous use.
+    from combat_engine.engine.zones import Zone as _Zone
+
+    mine = [eid for eid in c.my_zones()
+            if getattr(world.get(eid, _Zone), "label", "") == "p16032"]
+    # **The cap is asserted against what the board could give, not as a
+    # range, and a plant is why.** `1 <= len(mine) <= 4` passed with the
+    # row's own `[:4]` widened to `[:6]`: this burst holds only three
+    # unoccupied squares, so the slice never bites and the range admits
+    # every number it could produce. Asked as "four, or everything free
+    # if there is less than four", which makes the printed cap
+    # load-bearing on any board.
+    free = [sq for sq in sorted(c.area())
+            if world.grid.occupant(sq) is None]
+    out.that(len(mine) == min(4, len(free)) and mine,
+             "p16032 leaves exactly four zones, or every unoccupied"
+             " square in the burst when there are fewer than four --"
+             " the card says four, in **unoccupied** squares",
+             f"{len(mine)} of its own zones against {len(free)} free"
+             f" square(s); {len(list(c.my_zones()))} owned in all")
     # **Every one of them dims**, which is the clause. Asked of the reader
     # rather than of the zone's own field, for the reason the first
     # increment records: a level read back proves nothing about whether
@@ -61641,7 +61661,9 @@ def one_lamp_three_settings_and_putting_the_lights_out(out: Result) -> None:
     use_again = Cast(world=world, me=me, ref="p16032")
     use_again.origin = c.origin
     REGISTRY["p16032"].body(use_again)
-    out.that(len(use_again.my_zones()) <= len(mine),
+    again = [eid for eid in use_again.my_zones()
+             if getattr(world.get(eid, _Zone), "label", "") == "p16032"]
+    out.that(len(again) <= len(mine),
              "and using it again replaces them rather than adding four"
              " more -- \"they also vanish if you use this power again\"",
              f"{len(mine)} then {len(use_again.my_zones())}")
