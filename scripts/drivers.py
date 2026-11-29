@@ -144244,6 +144244,83 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_row_naming_no_chassis_gets_one_board_each(out: Result) -> None:
+    """A row whose ref names no chassis is measured against each of them,
+    one board apiece. `#1638`, `#1263`.
+
+    `_board` narrows the caster's hand to one chassis when the **ref** says
+    which -- 681 rows do. 2,192 rows of a multi-chassis class do not,
+    because a power, a feat or an item does not belong to a chassis, so
+    they got every chassis's level-0 features at once. `#1263` measured the
+    cost: four `drivers` rules read the board's total where they meant one
+    row's contribution.
+
+    Camille's call on restricting this rather than paying it for all 2,192,
+    `#1638`:
+
+    > *"your pick is good"*
+
+    **The header is not where the answer is**, which is the correction this
+    rule exists to pin. Keying on the row's own `cls` found 92 rows and
+    missed `f3583` -- the issue's own worked case -- because a feat carries
+    `cls=""` by convention. Reading the class off the `cf:` refs in the
+    body as well finds **252**, and `f3583` fires.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine import chargen
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+
+    want = _audit._wanted_chassis("f3583")
+    out.that(len(want) == 3,
+             "`f3583` -- a FEAT, so `cls=\"\"` -- gets a board per fighter"
+             " chassis, which keying on the header alone could not see",
+             f"{want}")
+    out.that(not _audit._wanted_chassis("cf:paladin-cavalier-f13"),
+             "and a row whose own ref names its chassis gets nothing: it"
+             " has one correct answer, not several, and `_board` already"
+             " narrows it",
+             "control")
+
+    reached = [r for r in REGISTRY if _audit._wanted_chassis(r)]
+    extra = sum(len(_audit._wanted_chassis(r)) - 1 for r in reached)
+    out.that(200 <= len(reached) <= 400,
+             "the axis reaches a measured few hundred rows rather than all"
+             " 2,192 -- the restriction is what makes it affordable",
+             f"{len(reached)} rows")
+    out.that(extra * 50 < len(REGISTRY),
+             "and costs under 2% of the corpus in extra boards, against"
+             " the 15-20% the issue guessed before anybody counted",
+             f"{extra} extra boards of {len(REGISTRY)}")
+
+    # ---- the override really reaches the hand ------------------------
+    # **Minus the refs the row names itself**, which the board lends on
+    # purpose and which are not the union this is about. `f3583` cites two
+    # features of chassis it was not dealt -- that is the clause working,
+    # since it borrows one of six -- and counting them as a leak made this
+    # arm red on a correct board.
+    cited = _audit._source_of(
+        getattr(REGISTRY["f3583"], "body", None), "f3583")
+    every = sorted(chargen.declared_chassis("fighter"))
+    for pick in every:
+        world, me, _ = _audit.board("f3583", 1, True, chassis=pick)
+        held = [r for r in (world.get(me, Powers) or Powers()).known
+                if r.startswith("cf:fighter-")]
+        foreign = [r for r in held
+                   if f"cf:fighter-{pick}-" not in r and r not in cited]
+        out.that(held and not foreign,
+                 f"asked for `{pick}`, the hand holds that chassis's"
+                 f" features and no sibling chassis's",
+                 f"{len(held)} held, foreign {foreign}")
+
+    ran = _audit.audit("f3583")
+    out.that(ran.fired > 0 and not ran.silent,
+             "and `f3583` -- which borrows one of six features and found an"
+             " empty pool because the board held all six -- fires",
+             f"fired {ran.fired}, silent {ran.silent}")
+
+
 def a_companions_roll_is_your_hit(out: Result) -> None:
     """A trait rider fires on a power the character used and the beast
     rolled. `#1188`.
@@ -147885,6 +147962,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "chassis_axis": (
+        a_row_naming_no_chassis_gets_one_board_each,
+        "a row whose ref names no chassis is measured against each of its"
+        " class's chassis, one board apiece (#1638)",
     ),
     "companion_roll_is_your_hit": (
         a_companions_roll_is_your_hit,

@@ -3765,7 +3765,7 @@ def _marks(world: Any) -> _Marks:
 
 def board(ref: str, seed: int, pose: bool = False,
           arm: str = "", element: bool = False,
-          terrain: str = "") -> tuple[World, int, set[str]]:
+          terrain: str = "", chassis: str = "") -> tuple[World, int, set[str]]:
     """The board, with `chargen.SCORED_CHOICES` pinned for the whole build.
 
     **A one-line wrapper, and the pin is the point.** `_board` below is the
@@ -3804,14 +3804,14 @@ def board(ref: str, seed: int, pose: bool = False,
     was_scored = chargen.SCORED_CHOICES
     chargen.SCORED_CHOICES = False
     try:
-        return _board(ref, seed, pose, arm, element, terrain)
+        return _board(ref, seed, pose, arm, element, terrain, chassis)
     finally:
         chargen.SCORED_CHOICES = was_scored
 
 
 def _board(ref: str, seed: int, pose: bool = False,
            arm: str = "", element: bool = False,
-           terrain: str = "") -> tuple[World, int, set[str]]:
+           terrain: str = "", chassis: str = "") -> tuple[World, int, set[str]]:
     """A caster with the row, four creatures in reach, and the fight started.
 
     The third value is what got emitted while the encounter was starting,
@@ -4143,7 +4143,14 @@ def _board(ref: str, seed: int, pose: bool = False,
         # A power, feat or item of such a class names none, so there is no
         # answer in the ref and it keeps the union it has today. That
         # remainder is on the issue rather than guessed at here.
-        mine = _chassis_of_ref(ref)
+        # **Or the chassis this attempt names**, for a row whose own ref
+        # carries no answer. `#1638`: 2,192 rows of a multi-chassis class
+        # name none -- a power, a feat, an item -- because the class does
+        # not belong to one chassis, so the union is what they got and
+        # `#1263`'s four miscounting rules were the cost. Camille's call,
+        # on the pick that restricts this to the rows that read a class
+        # feature: *"your pick is good"*. The axis is in `_attempts`.
+        mine = chassis or _chassis_of_ref(ref)
         features = [] if racial else sorted(
             p.ref for p in REGISTRY.values() if p.cls == cls and p.level == 0
             and (not mine or not _other_chassis(p.ref, cls, mine))
@@ -6493,6 +6500,56 @@ def _class_swing_outcome(world, attacker: int, swung: str,  # noqa: ANN001
         if getattr(e, "critical", False):
             crit = True
     return legal, crit
+
+
+def _wanted_chassis(ref: str) -> tuple[str, ...]:
+    """The chassis this row should be measured against, one board each.
+
+    `#1638`. Empty for all but **92** rows, which is the whole of why this
+    axis is affordable. Three conditions, and dropping any one of them
+    widens it by an order of magnitude:
+
+    * the row's class declares **more than one** chassis -- 12 classes do;
+    * its **ref names none**, so `_chassis_of_ref` has no answer and the
+      board gives it the union (2,192 rows);
+    * its **own source reaches a `cf:` ref or a feature reader**, so the
+      union can actually change what it does (92 rows).
+
+    The third is the restriction Camille approved rather than paying one
+    board per chassis for all 2,192: *"your pick is good"*, `#1638`.
+    Measured at 156 extra boards, 0.65% of the corpus.
+
+    A row whose ref **does** name a chassis is already narrowed inside
+    `_board` and gets nothing here -- it has one correct answer, not
+    several.
+    """
+    declared = get(ref)
+    if declared is None or _chassis_of_ref(ref):
+        return ()
+    src = _source_of(getattr(declared, "body", None), ref)
+    if not (re.search(r"cf:[a-z]", src) or "c.feature(" in src
+            or "c.chassis" in src):
+        return ()
+    from combat_engine import chargen
+
+    def several(cls: str) -> tuple[str, ...]:
+        try:
+            every = sorted(chargen.declared_chassis(cls))
+        except Exception:
+            return ()
+        return tuple(every) if len(every) > 1 else ()
+
+    out: list[str] = list(several(getattr(declared, "cls", "") or ""))
+    # **The class the SOURCE names, not only the row's own.** A feat
+    # carries `cls=""` -- that is the convention, not an omission -- so
+    # keying on the header alone missed `f3583`, which is the worked case
+    # on `#1638`: it borrows one of six 7th-level fighter features and
+    # reports SILENT because the board's fighter already holds all six, so
+    # `c.borrow_row`'s `among=` filter leaves an empty pool. 92 rows by
+    # the header, **252** counting the class a `cf:` ref in the body names.
+    for named in sorted(set(re.findall(r"cf:([a-z]+)-", src))):
+        out += [c for c in several(named) if c not in out]
+    return tuple(out)
 
 
 def _prices_of(ref: str) -> tuple[str, ...]:
@@ -13442,14 +13499,14 @@ def _attempts(out: Result):  # noqa: ANN202
     # global would not travel. The header is data and every worker reads it.
     claimed = get(out.ref)
     if claimed is not None and claimed.out_of_combat:
-        yield 1, None, False, "", False, False, ""
+        yield 1, None, False, "", False, False, "", ""
         return
     for posed in (False, True):
         for face in LOADED:
             for seed in range(1, TRIES + 1):
                 if out.fired and (out.events & DID_SOMETHING):
                     return
-                yield seed, face, posed, "", False, False, ""
+                yield seed, face, posed, "", False, False, "", ""
     # **A third axis, on the same principle as the posed one.** A row naming
     # a weapon its board does not hold can show nothing however it is posed,
     # because the reader walks `Gear.weapons` and finds no match. Paid only
@@ -13489,7 +13546,7 @@ def _attempts(out: Result):  # noqa: ANN202
                 for seed in range(1, TRIES + 1):
                     if out.fired and (out.events & DID_SOMETHING):
                         return
-                    yield seed, face, posed, held, False, False, ""
+                    yield seed, face, posed, held, False, False, "", ""
     # **Sixth: an element on the bearer's own build.** `c.element()` reads
     # `element:<type>` out of `Build.choices` and only five legs in the game
     # set one, so for a carried implement the draw never produces a bearer
@@ -13513,7 +13570,7 @@ def _attempts(out: Result):  # noqa: ANN202
                 for seed in range(1, TRIES + 1):
                     if out.fired and (out.events & DID_SOMETHING):
                         return
-                    yield seed, face, posed, "", True, False, ""
+                    yield seed, face, posed, "", True, False, "", ""
     # **Seventh: somebody shoots the caster.** A row triggered on "a ranged
     # or area attack damages you" has nothing to answer on a board where no
     # creature can make one -- the foe knows `mba` and `_area_rows` reads
@@ -13529,7 +13586,7 @@ def _attempts(out: Result):  # noqa: ANN202
                 for seed in range(1, TRIES + 1):
                     if out.fired and (out.events & DID_SOMETHING):
                         return
-                    yield seed, face, posed, "", False, True, ""
+                    yield seed, face, posed, "", False, True, "", ""
     # **Eighth: the weather.** `world.terrain` is an empty `set()` on every
     # board this file builds, so all but one of `cast.TERRAIN_WORDS`
     # words answer False for the whole corpus and the thirteenth only
@@ -13551,7 +13608,38 @@ def _attempts(out: Result):  # noqa: ANN202
                 for seed in range(1, TRIES + 1):
                     if out.fired and (out.events & DID_SOMETHING):
                         return
-                    yield seed, face, posed, "", False, False, weather
+                    yield seed, face, posed, "", False, False, weather, ""
+    # **A chassis axis, for a row whose ref names none.** `#1638`.
+    #
+    # `_board` narrows the hand to one chassis when the ref says which --
+    # 681 rows do -- and 2,192 rows of a multi-chassis class do not,
+    # because a power, a feat or an item does not belong to a chassis.
+    # Those got every chassis's level-0 features at once, which is what
+    # `#1263` measured the cost of: four `drivers` rules read the board's
+    # total where they meant one row's contribution, and `f3583` reports
+    # SILENT because the board's fighter already holds all six of the
+    # features it is supposed to borrow one of.
+    #
+    # Camille's call on the pick that restricts this rather than paying it
+    # for all 2,192, `#1638`:
+    #
+    #   > *"your pick is good"*
+    #
+    # Measured: **92** of the 2,192 reach a `cf:` ref or a feature reader
+    # in their own source, and one board per chassis for those is **156**
+    # extra boards -- 0.65% of the corpus, against the 15-20% the issue
+    # guessed before anybody counted.
+    #
+    # Last, and gated on having shown nothing through every arrangement
+    # above, which is `#663`'s rule for every axis here: a row that
+    # already fires pays none of this.
+    for chassis in _wanted_chassis(out.ref):
+        for posed in (False, True):
+            for face in LOADED:
+                for seed in range(1, TRIES + 1):
+                    if out.fired and (out.events & DID_SOMETHING):
+                        return
+                    yield seed, face, posed, "", False, False, "", chassis
 
 
 @contextlib.contextmanager
@@ -13887,10 +13975,11 @@ def audit(ref: str) -> Result:
     # something on this face, the rest re-prove the same thing. Eight of them
     # meant twenty-four boards for every row, and the audit builds a hundred
     # thousand boards.
-    for seed, face, posed, held, element, shot, weather in _attempts(out):
+    for seed, face, posed, held, element, shot, weather, chassis in _attempts(out):
         try:
             world, caster, _armed = board(ref, seed, pose=posed, arm=held,
-                                          element=element, terrain=weather)
+                                          element=element, terrain=weather,
+                                          chassis=chassis)
             # **Whether the caster was given the row, asked once.** Sticky:
             # any board that held it answers the question for the row, so a
             # later attempt whose hand differs cannot erase the fact. See
