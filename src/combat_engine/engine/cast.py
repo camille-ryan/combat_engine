@@ -5454,7 +5454,8 @@ class Cast:
             return not worn
         return worn in WORN[prop]
 
-    def through_implement(self, item: str = "", *, ref: str = "") -> bool:
+    def through_implement(self, item: str = "", *, ref: str = "",
+                          ev: object | None = None) -> bool:
         """Is this use going through that magic implement? `#1600`.
 
         31 cards print *"when you use an attack power through this
@@ -5478,11 +5479,92 @@ class Cast:
         now -- `implemented_in=` means `c.ref` is the host, which is the
         power the card names in every case so far. `item` empty asks
         only whether the use is going through **any** implement.
+
+        **`ev=` is the fourth moment, and it is the one `#1646` is
+        about**: a clause laid inside a `watch` on a *consequence* of a
+        power rather than on an attack. 10 of the 31 rows do that, and
+        for them the narrowing was not sayable at all -- `_hit_through`
+        reads `ev.result.implement`, which only the four attack events
+        carry, so a handler on `Healed` or `ForcedMove` had nothing to
+        read and the clause stayed wider than print.
+
+        **No new field on any event, which is the whole of why this is
+        cheap.** `#1646`'s own shape was "stamp the implement at the emit
+        site", and measuring the events made that unnecessary: four of
+        the five classes those rows watch **already carry `power`**, and
+        `source`/`actor` gives the caster.
+
+        ```
+        ConditionApplied  power   i1160x1  i2894x1
+        ForcedMove        power   i1160x1
+        Healed            power   i2777x1  i2921x1
+        PowerUsed         power   i2467p1  i683p1  i1516x1
+        EffectApplied     label   i2900x1     <- the leading ref
+        ```
+
+        `EffectApplied` is the exception and needs no field either: an
+        effect's label **leads with the ref of the row that laid it** --
+        the convention `audit._claimed` already depends on and
+        `durations` already reads this exact way (`label.split()[0]`).
+
+        So this reaches **8 of the 10** rows where that issue's smallest
+        version reached 6, and it adds nothing to the wire or to a replay
+        fixture, because there is nothing new to add.
+
+        **What it cannot answer**, said plainly because it is the price:
+        `_implement_for` reads the gear held **now**, so a handler that
+        defers past the resolution -- reading on a later saving throw --
+        gets what is in hand at that moment rather than what the power
+        went through. That is the `i2912x1` case `#1600` records as
+        deliberately not narrowed, and the two rows `#1646` leaves out
+        (`MoveEnd`, `SavingThrow`) are the same shape. A stamped field
+        would answer those and nothing here pretends to.
+
+        `ref` and `ev` together is an error rather than a precedence
+        rule: they name the same thing two ways, so a caller passing both
+        has a question this cannot tell apart.
         """
         from .resolve import _implement_for
 
+        if ev is not None:
+            if ref:
+                raise ValueError(
+                    "through_implement takes `ref` or `ev`, not both: they "
+                    "name the same power two ways")
+            who, power = self._implement_event(ev)
+            if not power:
+                return False
+            got = _implement_for(self.world, who, power)
+            return bool(got) and (not item or got == item)
         got = _implement_for(self.world, self.me, ref or self.ref)
         return bool(got) and (not item or got == item)
+
+    def _implement_event(self, ev: object) -> tuple[int, str]:
+        """`(caster, power)` off an event, for `through_implement(ev=)`.
+
+        `power` directly where the class carries one, and the label's
+        leading ref for `EffectApplied` -- which is the same read
+        `durations.keywords_of` makes of a label and rests on the same
+        convention: `c.effect`, `c.bonus` and `c.condition` all stamp
+        `label or self.ref`.
+
+        `source` before `actor`, because the consequence events use the
+        first and `PowerUsed` the second. Falls back to the caster, which
+        is right for a row watching its own holder's doings and is the
+        only honest default: an event naming nobody cannot be narrowed to
+        an implement anyway, and `_implement_for` returns `""` for a
+        power with no row.
+        """
+        who = getattr(ev, "source", None)
+        if not isinstance(who, int):
+            who = getattr(ev, "actor", None)
+        if not isinstance(who, int):
+            who = self.me
+        power = getattr(ev, "power", "") or ""
+        if not power:
+            label = getattr(ev, "label", "") or ""
+            power = label.split()[0] if label.split() else ""
+        return who, str(power)
 
     def wielding(self, prop: str) -> bool:
         """Does the caster meet a printed Requirement line?

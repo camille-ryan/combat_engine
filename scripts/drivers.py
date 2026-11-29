@@ -77943,6 +77943,128 @@ def a_zone_bonus_may_run_its_own_clock(out: Result) -> None:
                  f"{REGISTRY[ref].unfinished}")
 
 
+############################################################
+
+def implement_off_a_consequence_event(out: Result) -> None:
+    """#1646. 10 of `#1600`'s 31 rows lay their clause inside a `watch` on
+    a **consequence** of a power rather than on an attack, and for them
+    the narrowing was not sayable at all.
+
+    `_hit_through` reads `ev.result.implement`, which only the four attack
+    events carry (`Swung`), so a handler on `Healed` or `ForcedMove` had
+    nothing to read -- the clause stayed laid whenever the implement was
+    merely **held**, which is print's case for a character wielding one
+    implement and wider than print for one wielding two.
+
+    **`#1646`'s shape was "stamp the implement at the emit site" and that
+    turns out to be unnecessary**, which is what this rule asserts.
+    Measuring the event classes those rows watch:
+
+    ```
+    ConditionApplied  carries `power`
+    ForcedMove        carries `power`
+    Healed            carries `power`
+    PowerUsed         carries `power`
+    EffectApplied     carries `label`, which LEADS with the laying ref
+    ```
+
+    So `c.through_implement(ev=...)` reads `(source or actor, power)` off
+    the event and asks `resolve._implement_for`, the same one reader the
+    other three gates end at. No field is added to any event, so nothing
+    reaches the wire or a replay fixture -- there is nothing new to add.
+
+    The arms below are **one per class**, because the four that carry
+    `power` and the one that carries a label are two different reads and
+    a rule proving only the first would say nothing about `EffectApplied`.
+
+    The negative control is the half worth having: the same events naming
+    a **non-implement** power must answer False, or the gate is "is an
+    implement in hand", which is exactly the sentence these rows were
+    already too wide by.
+    """
+    from combat_engine.engine import events
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import get, keywords_of
+    from combat_engine.engine.types import Keyword
+
+    world, me, _ = _board("p259", 1)
+    c = Cast(world=world, me=me, ref="p259")
+    gear = must(world.get(me, Gear), "the caster has gear")
+    held = next((w for w in gear.held if w.group == "implement"), None)
+    out.that(held is not None, "the premise: an implement is in hand",
+             f"{[w.group for w in gear.held]}")
+    item = getattr(held, "item", "") or getattr(held, "ref", "")
+
+    # **The premise the whole rule rests on**, asserted rather than
+    # assumed: `_implement_for` answers only for a power carrying the
+    # implement keyword, so a rule staged on a power without one would
+    # pass every arm by answering False everywhere.
+    row = get("p259")
+    out.that(row is not None
+             and Keyword.IMPLEMENT in keywords_of(world, me, row),
+             "and p259 is an implement power, so there is something for "
+             "the gate to answer about")
+    out.that(c.through_implement(item, ref="p259"),
+             "the existing cast-time read agrees, which is the control "
+             "this arm is measured against")
+
+    CARRY = (
+        ("ConditionApplied", lambda ref: events.ConditionApplied(
+            source=me, target=me, condition=None, duration="", power=ref)),
+        ("ForcedMove", lambda ref: events.ForcedMove(
+            source=me, target=me, how=None, squares=1, power=ref)),
+        ("Healed", lambda ref: events.Healed(
+            source=me, target=me, amount=1, hp=1, power=ref)),
+        ("PowerUsed", lambda ref: events.PowerUsed(
+            actor=me, power=ref, targets=(me,))),
+    )
+    for name, build in CARRY:
+        try:
+            ev = build("p259")
+        except TypeError as exc:
+            out.skip(f"{name} could not be built: {exc}")
+            continue
+        out.that(c.through_implement(item, ev=ev),
+                 f"{name} names the power, so the implement is readable "
+                 f"off it")
+        out.that(not c.through_implement("i9999", ev=ev),
+                 f"and {name} does not match somebody else's item")
+        out.that(not c.through_implement(item, ev=build("p1")),
+                 f"{name} naming a NON-implement power answers False -- "
+                 f"otherwise the gate is 'is an implement in hand', which "
+                 f"is the sentence these rows were already too wide by")
+
+    # **`EffectApplied` carries no `power`, and needs no field either.**
+    # An effect's label leads with the ref of the row that laid it --
+    # `c.effect`, `c.bonus` and `c.condition` all stamp `label or
+    # self.ref` -- and `durations` already reads a label this exact way.
+    lab = events.EffectApplied(source=me, target=me, duration="",
+                               label="p259 something|x")
+    out.that(c.through_implement(item, ev=lab),
+             "EffectApplied is read off its label's LEADING ref, which is "
+             "the convention audit._claimed already depends on")
+    out.that(not c.through_implement(item, ev=events.EffectApplied(
+                 source=me, target=me, duration="", label="p1 whatever")),
+             "and a label naming a non-implement power answers False")
+    out.that(not c.through_implement(item, ev=events.EffectApplied(
+                 source=me, target=me, duration="", label="")),
+             "an unlabelled effect answers False rather than guessing -- "
+             "the safe direction for a narrowing")
+
+    # --- `ref` and `ev` together is an error, not a precedence rule -----
+    raised = False
+    try:
+        c.through_implement(item, ref="p259", ev=events.PowerUsed(
+            actor=me, power="p259", targets=(me,)))
+    except ValueError:
+        raised = True
+    out.that(raised,
+             "passing both `ref` and `ev` raises: they name the same power "
+             "two ways and a caller doing it has a question this cannot "
+             "tell apart")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -152891,6 +153013,12 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "implement_off_event": (
+        implement_off_a_consequence_event,
+        "a 'through this <implement>' clause laid in a watch on a"
+        " consequence of a power can read the implement off the event"
+        " (#1646)",
     ),
     "cast_time_implement": (
         a_cast_time_clause_reads_the_implement,
