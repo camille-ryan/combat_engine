@@ -710,7 +710,7 @@ def suspension(out: Result) -> None:
         held = world.need(caster, Defences)
         return held.vulnerable.get(DamageType.FIRE, 0) if held else 0
 
-    weak = c.vulnerable(5, DamageType.FIRE, until=When.ENCOUNTER, on=caster)
+    weak = must(c.vulnerable(5, DamageType.FIRE, until=When.ENCOUNTER, on=caster), "weak")
     out.that(vuln() == 5, "vulnerable 5 fire", f"{vuln()}")
     world.effects.suspend(weak)
     out.that(vuln() == 0, "suspended, the vulnerability is gone", f"{vuln()}")
@@ -735,7 +735,7 @@ def suspension(out: Result) -> None:
     world, caster, _ = _board()
     first = Cast(world=world, me=caster, ref="drivers:suspension:a")
     second = Cast(world=world, me=caster, ref="drivers:suspension:b")
-    one = first.insubstantial(on=caster, until=When.ENCOUNTER)
+    one = must(first.insubstantial(on=caster, until=When.ENCOUNTER), "one")
     two = second.insubstantial(on=caster, until=When.ENCOUNTER)
     out.that(takes_half(world, caster), "two effects impose the one condition")
 
@@ -762,7 +762,7 @@ def suspension(out: Result) -> None:
         held = world.need(caster, Movement)
         return set(held.ignores) if held else set()
 
-    sure = c.ignores_difficult(on=caster, until=When.ENCOUNTER)
+    sure = must(c.ignores_difficult(on=caster, until=When.ENCOUNTER), "sure")
     out.that("*" in ignores(), "the terrain label goes on")
     world.effects.suspend(sure)
     out.that("*" not in ignores(), "suspension lifts it")
@@ -968,7 +968,7 @@ def sure_footed(out: Result) -> None:
     out.that(offered("walk", 2), "two squares of walking does reach it")
 
     c = Cast(world=world, me=caster, ref="drivers:sure_footed")
-    held = c.ignores_difficult(on=caster, until=When.ENCOUNTER, when="shift")
+    held = must(c.ignores_difficult(on=caster, until=When.ENCOUNTER, when="shift"), "held")
     out.that(offered("shift"), "exempt while shifting, the shift reaches it")
     out.that(not offered("walk"),
              "and the exemption does NOT leak into walking")
@@ -1006,7 +1006,7 @@ def sure_footed(out: Result) -> None:
     mud = world.reachable_squares(caster, 1, kind="shift")[0]
     world.grid.difficult[mud] = "mud"
     c = Cast(world=world, me=caster, ref="drivers:sure_footed")
-    held = c.ignores_difficult(on=caster, until=When.ENCOUNTER, when="shift")
+    held = must(c.ignores_difficult(on=caster, until=When.ENCOUNTER, when="shift"), "held")
     out.that(offered("shift"), "laid")
     world.effects.suspend(held)
     out.that(not offered("shift"), "suspended, the scoped exemption lifts too")
@@ -1277,7 +1277,7 @@ def aftereffect(out: Result) -> None:
     foe = enemies(world, caster)[0]
     c = Cast(world=world, me=caster, ref="drivers:aftereffect")
 
-    held = c.condition(Condition.STUNNED, until=When.ENCOUNTER, on=foe)
+    held = must(c.condition(Condition.STUNNED, until=When.ENCOUNTER, on=foe), "held")
     c.aftereffect(held, lambda: c.condition(
         Condition.SLOWED, until=When.SAVE_ENDS, on=foe))
     out.that(is_(world, foe, Condition.STUNNED), "the hold is on")
@@ -1294,7 +1294,7 @@ def aftereffect(out: Result) -> None:
     foe = enemies(world, caster)[0]
     c = Cast(world=world, me=caster, ref="drivers:aftereffect")
     count: list[int] = []
-    held = c.condition(Condition.STUNNED, until=When.ENCOUNTER, on=foe)
+    held = must(c.condition(Condition.STUNNED, until=When.ENCOUNTER, on=foe), "held")
     c.aftereffect(held, lambda: count.append(1))
     world.effects.end(held, "driver")
     world.effects.end(held, "driver again")
@@ -1661,7 +1661,7 @@ def substitution(out: Result) -> None:
     # Suspension, because a registration is side state like the rest (#470).
     world, caster, _ = _board()
     c = Cast(world=world, me=caster, ref="drivers:sub")
-    sus = c.pre_empt("p999", "pull", lambda using: "slide")
+    sus = must(c.pre_empt("p999", "pull", lambda using: "slide"), "sus")
     out.that(len(c.substitutions("p999")) == 1, "laid")
     world.effects.suspend(sus)
     out.that(c.substitutions("p999") == [], "suspended, the option goes away")
@@ -1785,7 +1785,7 @@ def drawing(out: Result) -> None:
     world, caster, _ = _board("p5330")
     c = Cast(world=world, me=caster, ref="drivers:draw")
     gear = world.need(caster, Gear)
-    eff = c.draws_free(per_turn=1)
+    eff = must(c.draws_free(per_turn=1), "eff")
     out.that(gear.draw_cost is ActionType.FREE, "laid")
     world.effects.suspend(eff)
     out.that(gear.draw_cost is None, "suspended, the printed minor is back")
@@ -1880,7 +1880,7 @@ def reroll_low(out: Result) -> None:
     # Suspension and ending, like every other hold (#470).
     world7, seventh, _ = _board()
     c7 = Cast(world=world7, me=seventh, ref="drivers:reroll")
-    eff = c7.reroll_ones()
+    eff = must(c7.reroll_ones(), "eff")
     out.that(c7._reroll_floor() == 2, "laid")
     world7.effects.end(eff, "driver")
     out.that(c7._reroll_floor() == 0, "ended, the dice are ordinary again")
@@ -2407,7 +2407,7 @@ def instead_now(out: Result) -> None:
 
     world3, me3, _ = _board()
     c3 = Cast(world=world3, me=me3, ref="drivers:now")
-    sus = c3.pre_empt("drivers:now", "manifest", lambda using: "swapped")
+    sus = must(c3.pre_empt("drivers:now", "manifest", lambda using: "swapped"), "sus")
     out.that(c3.instead_of_now("manifest", lambda: "printed") == "swapped", "laid")
     world3.effects.suspend(sus)
     out.that(c3.instead_of_now("manifest", lambda: "printed") == "printed",
@@ -2577,7 +2577,7 @@ def item_as_weapon(out: Result) -> None:
     world2, me2, _ = _board("p5330")
     g2 = world2.need(me2, Gear)
     c2 = Cast(world=world2, me=me2, ref="drivers:asweapon")
-    sus = c2.as_weapon(damage="1d8", group="mace", proficiency=2)
+    sus = must(c2.as_weapon(damage="1d8", group="mace", proficiency=2), "sus")
     n = len(g2.weapons)
     world2.effects.suspend(sus)
     out.that(len(g2.weapons) == n - 1, "suspended, the profile lifts")
@@ -8767,7 +8767,13 @@ def an_orbs_raise_narrows_to_what_it_struck(out: Result) -> None:
 
     REF = "i1986p1"
 
-    def throw(*, through_mine: bool) -> tuple[int, int, bool, bool]:
+    # **Five, not four.** The annotation said `tuple[int, int, bool,
+    # bool]` while the body returned five and both callers unpacked
+    # five -- so it ran correctly and `ty` reported `Not enough values
+    # to unpack: Expected 5` twice. A wrong arity in a helper's own
+    # signature is the shape `annotate-a-driver-helper-with-real-types`
+    # is about, one step further on: not erased, contradicted.
+    def throw(*, through_mine: bool) -> tuple[int, int, bool, bool, bool]:
         """The save penalty a designated foe rolls under, and the premises.
 
         Returns the throw's bonus, the caster's Wisdom modifier, whether a
@@ -10472,7 +10478,7 @@ def scoped_vulnerable(out: Result) -> None:
     world2, me2, _ = _board()
     other = next(e for e in world2.having(Defences) if e != me2)
     c2 = Cast(world=world2, me=me2, ref="drivers:vuln")
-    sus = c2.vulnerable(7, on=other, until=When.EONT, when=lambda ctx: True)
+    sus = must(c2.vulnerable(7, on=other, until=When.EONT, when=lambda ctx: True), "sus")
     out.that(_scoped_vuln(world2, other, ALL, {}) == 7, "laid")
     world2.effects.suspend(sus)
     out.that(_scoped_vuln(world2, other, ALL, {}) == 0, "suspended, it lifts")
@@ -42227,12 +42233,25 @@ def an_allys_body_is_cover_for_hiding(out: Result) -> None:
 
     def pose(
         ally_flag: bool | None, *, run_the_row: str = "",
-    ) -> tuple[Cover, Cover, bool] | tuple[()]:
+    ) -> tuple[Cover, Cover, bool]:
+        """**Raises rather than returning `()`.** The empty tuple was a
+        graceful-looking skip that was really a latent crash: all three
+        callers unpack three values, so the branch would have raised
+        `ValueError: not enough values to unpack` -- and `ty` said so,
+        `Not enough values to unpack: Expected 3`, three times.
+
+        `must`'s argument applies exactly: a rule whose board cannot be
+        posed has proved nothing, and saying which premise failed beats
+        an unpack error two frames up. #1398.
+        """
         world, me, _ = _board("p14032", 1)
         mates = [a for a in allies(world, me) if a != me]
         foes = sorted(enemies(world, me))
         if not mates or not foes:
-            return ()
+            raise AssertionError(
+                "this board poses no ally and foe for `p14032`, so the"
+                " rule reading them proves nothing"
+            )
         mate, foe = mates[0], foes[0]
         # The ally directly between the hider and the enemy, which is the
         # only arrangement the printed clause is about.
