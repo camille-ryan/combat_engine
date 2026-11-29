@@ -1956,8 +1956,6 @@ KNOWN_SILENT = {
     # reach -- and `board()` does not put it there. Driven both ways: with the
     # ally six squares off nothing is announced, with the ally beside the enemy
     # it announces AttackDeclared, AttackRolled and Hit.
-    "p10888": "an ally swings at an enemy the warlord nominates, and the board "
-              "never stands that ally in reach of one",
     # Not a condition: a footprint. `movement.overrun` builds `under` from
     # `grid.occupant` filtered on `who != eid`, and both this harness's board
     # and `show.py`'s place foes *inside* a Gargantuan caster's 4x4 footprint,
@@ -1965,8 +1963,6 @@ KNOWN_SILENT = {
     # finds nobody to tread on. Walked four squares through two enemies and
     # ended standing on a third. The row moves, which is the half that can be
     # seen; it cannot be exercised here.
-    "m5906a5": "a Gargantuan caster's overrun finds nobody under it, because "
-               "the board puts foes inside its own footprint",
     # #366's family: the target must be wearing or wielding an item, and
     # `loader.spawn` gives every stat block an empty `Gear()`.
     "m3448a1": "targets a creature wielding a magic item; no monster carries gear",
@@ -2290,8 +2286,6 @@ KNOWN_SILENT = {
     # `b0ed304` and went silent at `1096e3d`, which moved the draw and
     # touched neither the row nor the shift. Excused rather than driven,
     # because the thing to assert is arithmetic the card states.
-    "i2127p1": "half of a +1 enhancement is nothing, which is what the card "
-               "says at heroic; whether it shows is the board's magic draw",
 }
 
 
