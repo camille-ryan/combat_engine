@@ -350,10 +350,32 @@ def _on_hit_with(c: Cast, refs: tuple[str, ...], fn,  # noqa: ANN001
     one event" -- it reads the log to see whether the handler did
     anything, so a `Hit` with the wrong power does not spend the hold.
     That is what a printed "once per encounter" needs.
+
+    **A companion's roll is this creature's hit.** Camille, asked directly
+    on `#1188`, 2026-11-28, on the question *"when your pet makes the
+    attack roll for a power you used, did you hit?"*:
+
+    > *"yes"*
+
+    `p4369`'s header is `Attack(STR, vs=AC, by="companion")`, so
+    `Cast._strike` passes the beast as `from_` and `resolve.attack` takes
+    `attacker = from_ or self.me` -- the `Hit` names the **beast**. Gated
+    on `c.me` alone, `f3249`'s clause could not fire on that row at all,
+    and the feat still audited green because it names two other rows that
+    work. The per-pair failure behind a per-row verdict, which
+    `content/CLAUDE.md` names.
+
+    Narrowed to **this creature's own companions** and not widened with an
+    `or` on any ally: no card prints a clause that pays on somebody else's
+    attack, and `c.companions()` is the exact set. Measured on `#1188`: 12
+    rows are rolled by somebody else and all 12 are `by="companion"`, so
+    the companion test covers the whole family.
     """
 
     def rider(ev: Any) -> None:
-        if ev.attacker == c.me and ev.power in refs:
+        if ev.power not in refs:
+            return
+        if ev.attacker == c.me or ev.attacker in c.companions():
             fn(ev)
 
     c.watch(Hit, rider, on=c.me, until=When.ENCOUNTER, once=once)

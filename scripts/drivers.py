@@ -144244,6 +144244,155 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_companions_roll_is_your_hit(out: Result) -> None:
+    """A trait rider fires on a power the character used and the beast
+    rolled. `#1188`.
+
+    `p4369`'s header is `Attack(STR, vs=AC, by="companion")`, so
+    `Cast._strike` passes the beast as `from_` and `resolve.attack` takes
+    `attacker = from_ or self.me` -- the `Hit` names the **beast**.
+    `general_q._on_hit_with` gated on `ev.attacker == c.me`, so `f3249`'s
+    clause could not fire on that row at all, and the feat still audited
+    green because it names two other rows that do work. The per-pair
+    failure behind a per-row verdict.
+
+    Camille, asked directly on `#1188`, 2026-11-28, on the question *"when
+    your pet makes the attack roll for a power you used, did you hit?"*:
+
+    > *"yes"*
+
+    Measured on that issue: 12 rows are rolled by somebody else and all 12
+    are `by="companion"`, so `c.companions()` covers the whole family and
+    an `or` on any ally -- which no card prints -- is not needed.
+
+    **The board stages none of this**, which is why the pairing was dead
+    and unreported: `f3249`'s board hands the caster no companion, does not
+    know `p4369`, and stands no foe bigger than the caster. All three are
+    posed here.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    import combat_engine.content.feats.general_q as _gq
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Size
+
+    out.that((get("p4369").attack or {}) and "p4369" in _gq._F3249,
+             "`f3249` really names the row whose attack somebody else"
+             " rolls, which is the premise",
+             f"{_gq._F3249}")
+
+    def pose(rig: bool):  # noqa: ANN202
+        """Stage the pairing. `rig` swaps the rider for a spy."""
+        ran: list[tuple[int, str]] = []
+        real = _gq._on_hit_with
+
+        def spy(c, refs, fn, *, once=False):  # noqa: ANN001, ANN202
+            def seen(ev):  # noqa: ANN001, ANN202
+                ran.append((ev.attacker, ev.power))
+                return fn(ev)
+            return real(c, refs, seen, once=once)
+
+        if rig:
+            _gq._on_hit_with = spy
+        try:
+            world, me, _ = _audit.board("f3249", 1, True)
+        finally:
+            _gq._on_hit_with = real
+        setup = Cast(world=world, me=me, ref="audit:setup")
+        beast = setup.call_companion(kind="beast")
+        (world.get(me, Powers) or Powers()).known.append("p4369")
+        victim = sorted(enemies(world, me))[0]
+        spot = world.get(victim, Position)
+        if spot is not None:
+            spot.size = Size.LARGE
+        _audit._stand_off(world, victim, beast, 1)
+        mark = len(world.bus.log)
+        world.rng.loaded = 20
+        used = _audit._use(world, me, "p4369", targets=[victim], spend=False)
+        world.rng.loaded = None
+        kinds = [e.kind for e in world.bus.log[mark:]]
+        hits = [(e.attacker, e.power) for e in world.bus.log[mark:]
+                if e.kind == "Hit"]
+        return beast, used, hits, kinds, ran
+
+    beast, used, hits, kinds, ran = pose(rig=True)
+    out.that(used and hits,
+             "the power resolves and lands with the beast in reach -- the"
+             " board puts it two squares off, which alone defeats this",
+             f"used={used} hits={hits}")
+    out.that(hits and hits[0][0] == beast,
+             "and the `Hit` names the BEAST, not the character, which is"
+             " the fact the old gate could not survive",
+             f"attacker {hits[0][0] if hits else None}, beast {beast}")
+    out.that(ran and ran[0][0] == beast,
+             "so the feat's rider runs on it -- the pairing `#1188` found"
+             " dead now pays out",
+             f"{ran}")
+    out.that("EffectApplied" in kinds,
+             "and it really lays something rather than merely being"
+             " reached",
+             f"{kinds}")
+
+    # ---- and NOT on somebody else's attack ---------------------------
+    # The narrowing is `c.companions()` rather than an `or` on any ally,
+    # because no card prints a clause that pays on another creature's
+    # attack -- and without this arm a plant widening the gate to
+    # `if True` passed every assertion above.
+    #
+    # The event is **synthesised** rather than staged by having an ally
+    # fire the row, and the reason is worth recording: an ally using
+    # `p4369` emits `PowerUsed` and `PowerResolved` and no attack at all,
+    # because the reach is measured from the *user* and the board will not
+    # put a second character beside the victim -- `_stand_off` returns
+    # False on the occupied square. A staged control that resolves without
+    # swinging asserts nothing, which is how the first version of this arm
+    # passed under the plant.
+    ran2: list[tuple[int, str]] = []
+    real = _gq._on_hit_with
+
+    def spy2(c, refs, fn, *, once=False):  # noqa: ANN001, ANN202
+        def seen(ev):  # noqa: ANN001, ANN202
+            ran2.append((ev.attacker, ev.power))
+            return fn(ev)
+        return real(c, refs, seen, once=once)
+
+    _gq._on_hit_with = spy2
+    try:
+        world, me, _ = _audit.board("f3249", 1, True)
+    finally:
+        _gq._on_hit_with = real
+    strangers = [a for a in _audit._allies_of(world, me) if a != me]
+    mine = Cast(world=world, me=me, ref="audit:setup").companions()
+    stranger = next((a for a in strangers if a not in mine), -1)
+    out.that(stranger != -1,
+             "the board stands somebody who is NOT the caster's companion,"
+             " so this control has a subject",
+             f"allies {strangers}, own companions {mine}")
+    victim = sorted(enemies(world, me))[0]
+    from combat_engine.engine.events import Hit as _Hit
+    before = len(ran2)
+    world.bus.emit(_Hit(attacker=stranger, target=victim, power="p4369",
+                        critical=False))
+    out.that(len(ran2) == before,
+             "and the caster's feat does NOT fire on that creature's hit"
+             " with the very row it names -- the gate is this creature's"
+             " own companions, not anybody's",
+             f"{ran2[before:]}")
+    own = Cast(world=world, me=me, ref="audit:setup").call_companion(
+        kind="beast")
+    before = len(ran2)
+    world.bus.emit(_Hit(attacker=own, target=victim, power="p4369",
+                        critical=False))
+    out.that(len(ran2) > before,
+             "while the caster's OWN companion's hit does -- the positive"
+             " half of the same control, through the same door, so the"
+             " negative above is a narrowing and not a dead listener",
+             f"{ran2[before:]}")
+
+
 def the_implement_category_words_are_mechanical(out: Result) -> None:
     """The eight implement category words are vocabulary, not names.
     `#1633`.
@@ -147736,6 +147885,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "companion_roll_is_your_hit": (
+        a_companions_roll_is_your_hit,
+        "a trait rider fires on a power the character used and its beast"
+        " rolled (#1188)",
     ),
     "implement_vocabulary": (
         the_implement_category_words_are_mechanical,
