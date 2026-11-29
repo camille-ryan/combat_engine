@@ -2240,8 +2240,19 @@ class Powers:
     #: where the first match wins: two feats each granting a square give two
     #: squares, which is what the cards say. `Cast.squares_for` is the read
     #: and the row that moves must use it. #502.
+    #:
+    #: **Three members, not two, and the annotation said two for as long
+    #: as the third existed.** `Cast.extend_move` stores
+    #: `(squares, when, one_target)` -- the third is the printed "one
+    #: target of the power", spent at the read because the read site is
+    #: the only thing that knows a target is being asked about -- and
+    #: every reader here already unpacks three. So nothing was broken at
+    #: runtime and `scripts/typecheck.py` reported four diagnostics
+    #: against correct code, one of them an `index-out-of-bounds` on
+    #: `entry[2]`. The sibling `amounts` and `dice` really are pairs.
     extra_squares: dict[
-        str, list[tuple[int, Callable[[dict[str, Any]], bool] | None]]
+        str,
+        list[tuple[int, Callable[[dict[str, Any]], bool] | None, bool]],
     ] = field(default_factory=dict)
     #: Extra uses of a named row, per encounter, **for this creature only**,
     #: by ref.

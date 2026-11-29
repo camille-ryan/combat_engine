@@ -84254,6 +84254,7 @@ def allies_cross_rough_ground_on_a_granted_shift(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
     from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
 
     ROW = "f2424"
 
@@ -84322,6 +84323,53 @@ def allies_cross_rough_ground_on_a_granted_shift(out: Result) -> None:
     out.that(not REGISTRY[ROW].unfinished,
              f"and {ROW} carries no marker",
              f"{REGISTRY[ROW].unfinished}")
+
+    # -- it comes off once, whether the hold is lifted or expires ---------
+    #
+    # **This arm was missing and the claim it checks was already written
+    # down.** `c.ignores_difficult`'s own comment says the waiver is torn
+    # down with `on_suspend` rather than `on_end` "so the waiver comes off
+    # exactly once whether the hold expires or is lifted" (`#1461`), and
+    # nothing asserted it: planting the undo as a no-op left all six
+    # assertions above green. `sure_footed` covers the suspend path for
+    # the `when="shift"` scope, which is a different field
+    # (`Movement.ignores_when`), so it could not stand in for this.
+    world, me, _ = _board(ROW, 1)
+    cast = Cast(world=world, me=me, ref="drv")
+    friends = [a for a in cast.allies() if a != me]
+    for who in [me, *friends]:
+        moves = world.get(who, Movement)
+        if moves is not None:
+            moves.ignores_shift_granted_by = frozenset()
+    mate = sorted(friends)[0]
+
+    laid = Cast(world=world, me=me, ref=ROW).ignores_difficult(
+        granted_by=me, on=mate, until=When.ENCOUNTER)
+
+    def waived() -> bool:
+        moves = world.get(mate, Movement)
+        return moves is not None and me in moves.ignores_shift_granted_by
+
+    out.that(laid is not None and waived(),
+             "laid directly: the ally carries the holder's waiver",
+             f"effect {laid is not None}, waived {waived()}")
+    if laid is None:
+        return
+
+    world.effects.suspend(laid, "driver")
+    out.that(not waived(),
+             "suspended, the waiver lifts -- which is what `on_suspend`"
+             " rather than `on_end` buys, and was unasserted until now",
+             f"{waived()}")
+    world.effects.resume(laid)
+    out.that(waived(), "resumed, it is back", f"{waived()}")
+    world.effects.end(laid, "driver")
+    out.that(not waived(),
+             "and ending it takes the waiver off exactly once -- `end`"
+             " skips `_lift` on an already-suspended hold, so a second"
+             " undo in `on_end` would have been the double-subtract the"
+             " verb's comment warns about",
+             f"{waived()}")
 
 
 def no_sound_crosses_a_silenced_zone(out: Result) -> None:

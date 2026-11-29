@@ -3834,20 +3834,33 @@ class Cast:
             who = self._who(on) if on is not None else self.me
             if who is None:
                 return None
-            moves = self.world.get(who, _Moves) or self.world.add(
+            # `if is None` rather than `get(...) or add(...)`: a
+            # dataclass is not provably truthy, so the `or` form types as
+            # `Movement | None` and every read of it below is a
+            # `missing-union-attribute`. Four diagnostics from one idiom,
+            # and `World.need` is not the answer here -- the component
+            # legitimately may be absent, which is what the `add` is for.
+            found = self.world.get(who, _Moves)
+            moves = found if found is not None else self.world.add(
                 who, _Moves())
             if granted_by in moves.ignores_shift_granted_by:
                 return None
             moves.ignores_shift_granted_by = (
                 moves.ignores_shift_granted_by | {granted_by})
 
-            def drop_grant() -> None:
-                moves.ignores_shift_granted_by = (
-                    moves.ignores_shift_granted_by - {granted_by})
+            # **Bound as a default argument, not captured.** A narrowing
+            # does not survive into a closure -- the name widens back to
+            # `Movement | None` inside the nested function -- so the two
+            # suspend/resume handlers read it as possibly absent. The
+            # default-argument form is the same trick the `B023`
+            # loop-variable fix uses and it binds the narrowed value.
+            def drop_grant(m: _Moves = moves) -> None:
+                m.ignores_shift_granted_by = (
+                    m.ignores_shift_granted_by - {granted_by})
 
-            def restore_grant() -> None:
-                moves.ignores_shift_granted_by = (
-                    moves.ignores_shift_granted_by | {granted_by})
+            def restore_grant(m: _Moves = moves) -> None:
+                m.ignores_shift_granted_by = (
+                    m.ignores_shift_granted_by | {granted_by})
 
             return self.world.effects.apply(
                 who, self.me, until, label=f"{self.ref} ignores shift rough",
