@@ -1709,12 +1709,17 @@ UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {
 #: Baselined rather than fixed because the fix is in `etl/sanitise`, which
 #: needs a rebuild -- so it belongs to the ETL batch and not to the commit
 #: that made the gate able to see them.
+#:
+#: **And the ETL batch came, so three of them are gone rather than
+#: waived.** `#1625` made a trap cite as `t:<id>` instead of `x3_<id>`,
+#: which let the cross-reference pass see a sibling trap at all --
+#: `t:125`, `t:127` and `t:482` now cite `t:124` and `t:483` where they
+#: printed their names. Verified in the rebuild's per-table spec diff
+#: before being removed here, not inferred from the gate going quiet: the
+#: three specs are read and each carries the ref now.
 UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     ("class_feature", "cf:warlock-binder-f12s0", "x10_82"),
     ("class_feature", "cf:warlock-hexblade-f7s0", "x10_82"),
-    ("trap", "t:125", "t:124"),
-    ("trap", "t:127", "t:124"),
-    ("trap", "t:482", "t:483"),
     ("feat", "f1355", "cf:cleric-warpriest-f0"),
     ("feat", "f1432b", "cf:cleric-warpriest-f0"),
     ("feat", "f1557", "cf:cleric-warpriest-f0"),
@@ -2041,6 +2046,43 @@ _LOOKS_REF = re.compile(r"^(?:[a-z]+:[\w:-]*\d[\w:-]*|[a-z]{1,3}\d[\w:_-]*)$")
 #:
 #: Shrinks, never grows. #340.
 POSITION_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
+    # **Nine trap coincidences, read one at a time.** `#1625`.
+    #
+    # These became visible rather than new: a trap's printed name resolved
+    # to `x3_<id>` until that change, and `x3_` tokens are not rows, so the
+    # position test had nothing to compare against. With traps citing
+    # `t:<id>` the test can see them, and every one of the nine is the
+    # printed **words** rather than a reference to the trap of that name.
+    #
+    # Read in full, each of the nine:
+    #
+    # * `t:264` describes the creature its own snare catches -- the words
+    #   are a species of animal, and `t:39` is a trap named for the same
+    #   two ordinary words;
+    # * `t:268`'s own lead paragraph describes the thing the trap IS, and
+    #   `t:42` is a different trap with the same printed name;
+    # * `t:34` says what it releases when triggered -- an object, not the
+    #   trap `t:458` that is named after that object;
+    # * `t:35` is a crowd hazard whose own prose names the crowd's state;
+    # * `t:370` says what the trap *consists of* -- eight clusters of the
+    #   objects `t:369` is named for;
+    # * `t:394` and `t:396` likewise describe their own components;
+    # * `m3457a3` and `m3459a3` are two stat blocks of one creature
+    #   describing the machine in their own lair, which `t:429` is also
+    #   named after.
+    #
+    # Six of the nine are a trap naming a **component of itself**, which
+    # is why no extraction fix is possible: the words are the right words
+    # and the trap of that name is the wrong referent.
+    ("monster_power", "m3457a3", "t:429"),
+    ("monster_power", "m3459a3", "t:429"),
+    ("trap", "t:264", "t:39"),
+    ("trap", "t:268", "t:42"),
+    ("trap", "t:34", "t:458"),
+    ("trap", "t:35", "t:941"),
+    ("trap", "t:370", "t:369"),
+    ("trap", "t:394", "t:393"),
+    ("trap", "t:396", "t:395"),
     ("feat", "f748", "rt:r8-t1"),
     ("feat", "f1712", "f2255"),
     ("feat", "f2099", "m4746a1"),

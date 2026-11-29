@@ -4491,7 +4491,7 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 int(hit.group(1).replace(" ", "")) if hit else None,
                 hit.group(2).strip().lower() if hit else None,
                 dmg.group(1).replace(" ", "") if dmg else None,
-                sanitise.scrub(spec, {name: ref}),
+                sanitise.scrub(spec, _own_forms(name, ref)),
                 int(init.group(1).replace(" ", "")) if init else None,
                 off[0],
                 off[1],
@@ -6495,7 +6495,7 @@ def _cross_reference_rest(
             others = {}
             for word in here & by_word.keys():
                 for name, other in by_word[word]:
-                    if other == ref or other.startswith(ref):
+                    if _inside(other, ref):
                         continue
                     # **A monster's ability never belongs to another
                     # monster.** #175, and the same argument the power
@@ -8521,6 +8521,71 @@ _INFLECT = (
     ("plural", ("m", "r", "w", "i")),
     ("aliases", ("m", "comp:")),
 )
+
+
+def _inside(other: str, ref: str) -> bool:
+    """Is `other` this same entry -- the row itself, or a card inside it?
+
+    **A prefix test is wrong and this is the fix.** `#1625` found it by
+    accident. The guard read `other.startswith(ref)`, which is right for
+    `m1107a0` against `m1107` and false for `t:915` against `t:9`: one
+    numeric ref is a prefix of another whenever the shorter id is a
+    prefix of the longer one. So a row could not cite a sibling whose id
+    happens to begin with its own.
+
+    It was invisible until traps began citing as `t:<id>` rather than
+    `x3_<id>`, because the old spelling collided with nothing -- and then
+    `t:9`'s spec printed trap 915's **name** in full, which is the leak
+    the swap exists to prevent. The per-table spec diff after the rebuild
+    is what caught it; 29 trap specs moved and this was one of them.
+
+    So a card inside an entry is the ref followed by a **non-digit**: the
+    suffix conventions are all letters (`m1107a0`, `i601p1`, `i601x1`,
+    `p959b`, `cf:warlock-f1c12`). A digit after the ref is a different
+    row with a longer id.
+    """
+    if other == ref:
+        return True
+    return other.startswith(ref) and not other[len(ref):len(ref) + 1].isdigit()
+
+
+def _own_forms(name: str, ref: str) -> dict[str, str]:
+    """A row's own printed name and its plural, mapped to its own ref.
+
+    `{name: ref}` alone misses the plural, and `#1625`'s rebuild diff is
+    what found it: `t:50` prints *"this trap consists of three
+    <name>s"* -- the plural -- so the single-key scrub left it and the
+    cross-reference pass used to catch it only because the trap's alias
+    ref (`x3_50`) was a *different* string from the row's own ref.
+    Spelling the citation `t:<id>` made `other == ref` true there, the
+    self-skip fired, and the printed name survived into the spec.
+
+    So the plural is added here rather than by loosening that guard, which
+    reaches every table: 408 specs already print their own name -- 375 of
+    them `monster_power` -- and whether a card should cite itself by ref
+    is a judgement with that blast radius, not a trap fix.
+
+    The derivation is the same one `_inflect` writes into
+    `localization/`, kept to the two forms a trap page actually uses: a
+    bare plural and an `-es` plural after a sibilant.
+    """
+    low = name.strip()
+    if not low:
+        return {}
+    forms = {low: ref}
+    tail = low[-1:].lower()
+    if tail == "s":
+        # Already plural -- `t:915` is the worked case -- so the bare
+        # name is the only form the page can use, and `<name>eses` could
+        # never match anything.
+        return forms
+    if tail in {"x", "z"} or low[-2:].lower() in {"ch", "sh"}:
+        forms[f"{low}es"] = ref
+    elif tail == "y" and low[-2:-1].lower() not in "aeiou":
+        forms[f"{low[:-1]}ies"] = ref
+    else:
+        forms[f"{low}s"] = ref
+    return forms
 
 
 def _namespace(ref: str) -> str:
