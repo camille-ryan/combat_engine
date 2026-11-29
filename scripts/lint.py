@@ -496,6 +496,20 @@ def main() -> int:
                   f" `lint.py --record-dead-triggers`: "
                   + ", ".join(gone[:6]) + (" ..." if len(gone) > 6 else ""))
 
+    # **A trigger on the WRONG ref, which the gate above cannot see.**
+    # `#1409`'s gate asks whether a trigger's ref *can* emit the event; a
+    # wrong ref that happens to have an attack line fires perfectly well
+    # and simply never will. `f1856` waited on a wizard interrupt where
+    # its card names a shaman at-will, and was caught only because that
+    # interrupt is attackless too. No baseline: the whole tree measures
+    # 0, so any finding is a fault. #1409
+    for ref, wanted, mine, theirs in _trigger_crosses_a_class():
+        print(f"{ref}: its trigger waits on `{wanted}`, a {mine} power,"
+              f" and its own printed text names only"
+              f" {'/'.join(theirs)} refs. A wrong ref fires on nothing"
+              f" and audits green on the row's other clauses. #1409")
+        faults += 1
+
     for where, name, scope, first in _duplicate_defs():
         print(
             f"{where}: `{name}` is defined twice in {scope} (first at line"
@@ -3854,6 +3868,115 @@ def _refs_compared_to_power(when: object) -> set[str]:
         elif isinstance(held, (tuple, list, set, frozenset)):
             named |= {x for x in held if isinstance(x, str)}
     return named
+
+
+def _trigger_crosses_a_class() -> list[tuple[str, str, str, list[str]]]:
+    """A trigger waiting on a power of a class the card never mentions.
+
+    `#1409`'s gate asks whether a trigger's ref **can** emit the event.
+    This asks whether it is the **right ref**, which is the fault that
+    gate cannot see: a wrong ref with an attack line of its own is
+    invisible there, because the trigger is perfectly capable of firing
+    and simply never will.
+
+    `f1856` is the worked case and the reason this exists. It waited on
+    `p1235` -- a *wizard* interrupt -- where its card names `p5389`, the
+    shaman at-will it is about. It was caught only because `p1235`
+    happens to be attackless as well; had the wrong ref been a wizard
+    row with an attack line, nothing in the tree would have looked.
+
+    So the question is narrow on purpose: the row's own printed spec
+    names at least one ref, every one of those belongs to some class,
+    and the trigger is waiting on a ref belonging to **none of them**.
+    Measured over the whole tree: **0 findings**, so this needs no
+    baseline and any finding is a fault.
+
+    **The class test does all the work, and a hand-written exclusion
+    beside it turned out to be dead code.** Comparing *ref lists*
+    reports **38**; adding the class test alone takes that to 0. The 38
+    are two legitimate shapes and the class answers both:
+
+    * **A monster row reaching its own stat block.** `m157a3`'s card
+      prints *"the m157 misses an enemy with longsword"* -- a weapon
+      **name**, which localisation strips, so there is no ref for the
+      author to have matched and `m157a0` (the creature's basic attack)
+      is the correct resolution. Five rows, each right. A monster
+      ability carries `cls=""`, so none of them crosses anything.
+    * **A family expansion.** `f3580` waits on twelve rows where its
+      card names one, because the card names a family; all thirteen
+      carry `cls="r33"` -- `Power.cls` holds a **race** ref there, not a
+      class -- so the family is inside one `cls` by construction. Same
+      for the `f3531`-`f3534` group.
+
+    A `wanted.startswith("m") and ref.startswith(stem)` guard was
+    written for the first case and then **planted**: removing it left
+    the finding count at 0 and every assertion in
+    `drivers.trigger_on_the_wrong_card` green. It was excluding rows the
+    class test had already excluded, so it is gone -- `content/CLAUDE.md`'s
+    own standard, that a verdict unchanged by a plant is not evidence,
+    applied to a guard instead of an assertion.
+
+    So the one idea here is: an author expanding a family stays inside
+    its `cls`, and an author reaching for the wrong card leaves it.
+    """
+    import re as _re
+    import sys as _sys
+
+    _sys.argv = _sys.argv[:1]
+    import combat_engine.content  # noqa: F401
+    from combat_engine import db
+    from combat_engine.engine.dsl import REGISTRY
+
+    ref_in_text = _re.compile(
+        r"\b((?:x_)?(?:p\d+[a-z]*\d*|m\d+(?:c\d+)?a\d+|i\d+[px]\d+"
+        r"|f\d+b?|cf:[\w-]+))\b")
+
+    con = db.game()
+    spec: dict[str, str] = {}
+    for table in ("feat", "power", "item_block", "racial_trait",
+                  "class_feature", "monster_power", "race", "associate",
+                  "build_option"):
+        try:
+            for ref, txt in con.execute(f"SELECT ref, spec FROM {table}"):
+                spec[ref] = txt or ""
+        except Exception:        # a table without those two columns
+            continue
+
+    # **An empty `spec` reads as a clean tree, so say so instead.** Every
+    # finding here needs the row's printed text, which comes out of the
+    # built `game.db` -- a missing or half-built database gives no specs
+    # and therefore no findings, which is indistinguishable from a pass.
+    # Raised rather than returned, because a gate with no baseline has no
+    # other way to be anything but green.
+    if len(spec) < 1000:
+        raise RuntimeError(
+            f"only {len(spec)} printed spec(s) could be read out of"
+            f" data/game.db, so this check would report clean by having"
+            f" nothing to look at. Build the database first."
+        )
+
+    def cls_of(ref: str) -> str:
+        row = REGISTRY.get(ref)
+        return str(getattr(row, "cls", "") or "") if row is not None else ""
+
+    out: list[tuple[str, str, str, list[str]]] = []
+    for ref, declared in sorted(REGISTRY.items()):
+        printed = spec.get(ref) or ""
+        named = {n for n in ref_in_text.findall(printed) if n != ref}
+        if not named:
+            continue
+        theirs = {cls_of(n) for n in named} - {""}
+        if not theirs:
+            continue
+        for trig in (getattr(declared, "triggers", None) or ()):
+            for wanted in sorted(_refs_compared_to_power(trig.when)):
+                if (not ref_in_text.fullmatch(wanted) or wanted == ref
+                        or wanted in named):
+                    continue
+                mine = cls_of(wanted)
+                if mine and mine not in theirs:
+                    out.append((ref, wanted, mine, sorted(theirs)))
+    return out
 
 
 def _dead_triggers() -> list[tuple[str, str, str, str]]:

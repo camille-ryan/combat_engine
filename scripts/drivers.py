@@ -75593,6 +75593,84 @@ def five_more_riders_pay_out_through_their_host(out: Result) -> None:
              f"{on // 10} d8, {on % 10} credited")
 
 
+def a_trigger_on_the_wrong_card_is_caught(out: Result) -> None:
+    """#1409. The dead-trigger gate cannot see a trigger on the wrong
+    **ref**, only one on a ref that cannot emit the event.
+
+    `f1856` was both at once: it waited on `p1235`, a wizard interrupt,
+    where its card names `p5389`, the shaman at-will it is about. It was
+    caught only because `p1235` happens to be attackless as well -- had
+    the wrong ref been a wizard row *with* an attack line, the trigger
+    would have fired perfectly well and simply never, and nothing in the
+    tree would have looked.
+
+    `lint._trigger_crosses_a_class` is the narrower question: the row's
+    printed spec names at least one ref, those refs belong to some
+    class, and the trigger waits on a ref belonging to **none** of them.
+    The whole tree measures **0**, so it carries no baseline and any
+    finding is a fault.
+
+    What this rule guards is the **class test**, because comparing ref
+    lists alone reports **38** and would have to be baselined -- at
+    which point it stops being a gate. The two legitimate shapes behind
+    those 38 are asserted below, and both are answered by `cls` rather
+    than by a hand-written exclusion: a guard written for the monster
+    case was planted and found to be dead code, since a monster ability
+    carries `cls=""` and crosses nothing.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    import lint as _lint
+    from combat_engine.engine.dsl import REGISTRY
+
+    found = _lint._trigger_crosses_a_class()
+    out.that(found == [],
+             "no row waits on a trigger ref from a class its own printed"
+             " text never mentions -- this gate has no baseline, so a"
+             " finding is a fault and not a number",
+             f"{found}")
+
+    # ---- the two shapes the class test has to let through -------------
+    #
+    # A monster row reaching its own stat block. `m157a3`'s card prints
+    # "the m157 misses an enemy with longsword" -- a weapon NAME, which
+    # localisation strips, so there is no ref to have matched and `a0`
+    # is the right resolution.
+    out.that("m157a0" in _lint._refs_compared_to_power(
+                 REGISTRY["m157a3"].triggers[0].when),
+             "the premise of the first shape: m157a3 really does wait"
+             " on its own stat block's basic attack",
+             f"{sorted(_lint._refs_compared_to_power(REGISTRY['m157a3'].triggers[0].when))}")
+
+    # A family expansion, which stays inside its own class -- or outside
+    # every class, as these do. `f3580` waits on twelve rows where its
+    # card names one.
+    wide = _lint._refs_compared_to_power(REGISTRY["f3580"].triggers[0].when)
+    out.that(len(wide) >= 10,
+             "and of the second: f3580 waits on a whole family where its"
+             " card names one member",
+             f"{len(wide)} refs")
+    kinds = {str(getattr(REGISTRY.get(r), "cls", "") or "")
+             for r in wide if r in REGISTRY}
+    out.that(kinds == {"r33"},
+             "and every one of them is a power of the same RACE the"
+             " card's own ref belongs to -- `Power.cls` holds a race ref"
+             " here, not a class -- which is why nothing is crossed. The"
+             " precision comes from that field and not from the ref"
+             " list: an author expanding a family stays inside it",
+             f"{sorted(kinds)}")
+
+    # ---- and the walk is not silently looking at nothing --------------
+    out.that(REGISTRY["f1856"].triggers[0].event.__name__ == "Hit"
+             and "p5389" in _lint._refs_compared_to_power(
+                 REGISTRY["f1856"].triggers[0].when),
+             "f1856, the row this gate was built from, now waits on the"
+             " ref its card names",
+             f"{sorted(_lint._refs_compared_to_power(REGISTRY['f1856'].triggers[0].when))}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -150167,6 +150245,11 @@ DRIVERS = {
         five_more_riders_pay_out_through_their_host,
         "f203, f2011, f1665 and f3499 pay out through their host power,"
         " and f1856 waits on the ref its card names (#1409)",
+    ),
+    "trigger_on_the_wrong_card": (
+        a_trigger_on_the_wrong_card_is_caught,
+        "no trigger waits on a ref from a class its own card never"
+        " names, and the two exclusions that make that 0 hold (#1409)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,
