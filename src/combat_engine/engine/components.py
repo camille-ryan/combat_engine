@@ -917,6 +917,24 @@ class Trap:
     #: cannot be found in advance by either route -- otherwise the active
     #: check would quietly undo the more careful of the two readings above.
     found: bool = False
+    #: **The printed save-ends burn**, `(amount, type)`, or `(0, "")` for a
+    #: block that prints none.
+    #:
+    #: `check.py --only rules` has printed the gap on every run for a
+    #: while: *"303 of 631 printed traps carry a save-ends rider and
+    #: `terrain.arm` applies none"*. `arm` read three columns -- the attack
+    #: bonus, the defence and the damage -- so there was nowhere for a
+    #: rider to come from, and every one of those clauses was dropped. A
+    #: trap is not a declared row, so **no instrument but that line could
+    #: see it**: not `never_refs`, not `silent_refs`, not `blocked.py`.
+    #:
+    #: Printed only, like `damage` and `attack` above and for the reason
+    #: `#981` gives of them: a derived burn on the component would read as
+    #: a number the book printed. `trap.rider` is the column and
+    #: `etl._trap_riders` is what fills it -- the ongoing half only, and
+    #: only for a block printing exactly one, with the measurement in its
+    #: own docstring. `#1367`.
+    rider: tuple[int, str] = (0, "")
 
     #: **What it hits for, so somebody other than the trap can price it.**
     #: `arm` read this column into a local and captured it in the `strike`

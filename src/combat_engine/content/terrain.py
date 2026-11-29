@@ -95,7 +95,7 @@ def printed_trap(level: int, pick: Random | None = None) -> dict | None:
     try:
         rows = list(game().execute(
             "SELECT ref, level, perception_dc, attack, defence, damage, "
-            "initiative, disable_skill, disable_dc FROM trap "
+            "initiative, disable_skill, disable_dc, rider FROM trap "
             "WHERE attack IS NOT NULL AND level IS NOT NULL "
             "AND damage IS NOT NULL AND level <= ? ORDER BY level DESC, ref",
             (max(1, level),),
@@ -559,6 +559,30 @@ def put(world: World, square: Square, *, kind: str = "object",
     return eid
 
 
+def _printed_rider(printed: object) -> tuple[int, str]:
+    """`trap.rider` as `(amount, type)`, or `(0, "")`.
+
+    JSON in the column and a tuple on the component, which is the same
+    shape `deity.domains` and `background.skills` take: a list is what
+    sqlite can hold and a tuple is what a component compares by value.
+
+    An unparseable or absent value is `(0, "")` rather than a raise --
+    the honest direction here, because the column is NULL for 540 of the
+    631 rows by design and a trap with no printed burn is the ordinary
+    case rather than a fault.
+    """
+    import json as _json
+
+    raw = (printed or {}).get("rider") if printed else None
+    if not raw:
+        return (0, "")
+    try:
+        amount, kind = _json.loads(raw)
+    except (ValueError, TypeError):
+        return (0, "")
+    return (int(amount), str(kind or ""))
+
+
 def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
         pick: Random | None = None) -> int:
     """Put a trap in `square` and have it attack whoever steps on it.
@@ -636,6 +660,11 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             attack=(printed["attack"] or 0)
             if printed and printed["attack"] is not None else 0,
             defence=((printed or {}).get("defence") or "") if printed else "",
+            # **The printed save-ends burn**, read the same way and for
+            # the same reason as the three above: printed only, never
+            # derived. `(0, "")` for a block that prints none, which is
+            # 540 of the 631. `#1367`.
+            rider=_printed_rider(printed),
         ),
     )
     trap = world.need(eid, Trap)

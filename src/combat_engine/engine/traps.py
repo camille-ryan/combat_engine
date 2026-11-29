@@ -34,6 +34,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .components import Health, Initiative, Trap
+from .durations import When
 from .events import Note, TrapSprung
 from .resolve import attack
 from .types import DamageType, Defense
@@ -213,4 +214,32 @@ def fire(
     if dice:
         world.damage(eid, victim, world.rng.roll(dice).total,
                      DamageType.UNTYPED, detail=trap.ref)
+    # **And the printed save-ends burn, which nothing applied.**
+    # `check.py --only rules` has named this on every run: *"303 of 631
+    # printed traps carry a save-ends rider and `terrain.arm` applies
+    # none"*. `#1367`.
+    #
+    # Here rather than in `arm`, because it is a consequence of the
+    # **attack** and not of the trap standing there: a trap that misses
+    # lands no burn, which is what the `return False` above already says
+    # about the damage.
+    #
+    # The trap is the `source`, as it is for the damage, so
+    # `query.is_trap(ctx["attacker"])` answers for a rider hung on it and
+    # the burn is attributable to the block rather than to whoever walked
+    # in. And `When.SAVE_ENDS` is the printed clause: one saving throw,
+    # which is what a single effect carrying the burn gives.
+    amount, kind = getattr(trap, "rider", (0, ""))
+    if amount:
+        try:
+            dtype = DamageType(kind) if kind else DamageType.UNTYPED
+        except ValueError:
+            # A printed word that is not a damage type this engine knows.
+            # Untyped is the honest fallback: the points still land and
+            # nothing claims a resistance it cannot name.
+            dtype = DamageType.UNTYPED
+        world.effects.apply(
+            victim, eid, When.SAVE_ENDS, label=f"{trap.ref} ongoing {amount}",
+            ongoing=(amount, dtype), by=trap.ref,
+        )
     return True

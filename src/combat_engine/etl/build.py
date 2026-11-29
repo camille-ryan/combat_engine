@@ -936,8 +936,37 @@ CREATE TABLE trap (
   -- it was written and the component rule says to record it for every dialect
   -- pair; traps did not, and without it nothing can tell a trap that *prints*
   -- no prose from one whose prose was missed. 423 old, 208 new.
-  dialect TEXT
-);
+  dialect TEXT,
+  -- **The printed save-ends burn**, as JSON `[amount, "<type>"]`, or NULL.
+  --
+  -- `check.py --only rules` has counted this for a while and named the
+  -- gap in one line: *"303 of 631 printed traps carry a save-ends rider
+  -- and `terrain.arm` applies none"*. `terrain.arm` reads three columns
+  -- -- the attack bonus, the defence and the damage -- and there was
+  -- nowhere for a rider to come from. `#1367`.
+  --
+  -- **Only the ongoing-damage half, and only when the block prints
+  -- exactly one.** Measured over the 631 rows:
+  --
+  --     "(save ends" occurrences                        464
+  --       an ongoing N [type] damage clause touching it 125, over 105 traps
+  --         of those traps, carrying exactly one         91
+  --         carrying two or more                         14
+  --       a CONDITION word in the 110 chars before      ~287
+  --
+  -- The conditions are deliberately out. A window cannot tell which of
+  -- them the parenthesis governs: `t:5` prints *"ongoing 5 poison damage
+  -- (save ends), and falls prone"*, where the prone is **after** the
+  -- parenthesis and is not save-ends at all -- a creature stands up.
+  -- Reading a window would have made that a save-ends prone, which is
+  -- not a printed rule.
+  --
+  -- The 14 two-rider blocks are NULL for the reason `damage` already is
+  -- on them: `t:13` prints a fire attack and an acid one and its `damage`
+  -- column is NULL too, because no single value can say which attack a
+  -- number belongs to. Applied to a second column rather than decided
+  -- afresh.
+  rider TEXT);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -1363,6 +1392,8 @@ class Report:
     deities: int = 0
     #: Power rows narrowed to the chassis that grant them. #1259.
     granted_by: int = 0
+    #: Traps whose printed save-ends burn is recorded. #1367.
+    trap_riders: int = 0
     deity_domains: int = 0
     backgrounds: int = 0
     background_skills: int = 0
@@ -1672,6 +1703,13 @@ def build() -> Report:
     # text is `power.spec`, so this runs once both are finished; earlier it would
     # read an empty vocabulary and quietly write nothing.
     report.wields = wields.record(out)
+    # **After every pass that touches a spec**, which is the position
+    # `wields.record` above argues for in its own words: the text is a
+    # spec column and the vocabulary is another table, so this runs once
+    # both are finished. A trap's rider is read out of `trap.spec`, and a
+    # first draft placed it beside `_granted_by` -- twenty passes earlier
+    # -- where it matched **0 rows**. #1367.
+    report.trap_riders = _trap_riders(out)
 
     out.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -6086,6 +6124,52 @@ def _uniquely_owned(low: str, holders: dict[str, int]) -> bool:
 #: the <trait> racial trait to use this item" -- and anchoring on the ref
 #: alone would also match a Property that merely mentions one.
 _TRAIT_REQ = re.compile(r"\b(rt:[A-Za-z0-9:_-]+?)\s+racial trait\b")
+
+
+def _trap_riders(out: sqlite3.Connection) -> int:
+    """Fill `trap.rider` from each block's printed save-ends burn.
+
+    `check.py --only rules` prints the gap on every run: *"303 of 631
+    printed traps carry a save-ends rider and `terrain.arm` applies
+    none"*. `arm` reads `attack`, `defence` and `damage` and there is no
+    column a rider could come from, so every one of those clauses is
+    dropped -- and because a trap is not a declared row, **no instrument
+    but that line asks**: it is in no `never_refs`, no `silent_refs` and
+    no `blocked.py` queue.
+
+    **The ongoing half only, and only one.** The measurement is in the
+    column's own comment; the short version is that a 110-character
+    window cannot tell which conditions a `(save ends)` governs -- `t:5`
+    prints *"ongoing 5 poison damage (save ends), and falls prone"*, and
+    a window reading `prone` into the effect would invent a save-ends
+    prone, which is not a printed rule. The ongoing clause is
+    unambiguous: it is the thing immediately before the parenthesis.
+
+    `[amount, "<type>"]` as JSON, the type lowercased and `""` when the
+    page prints none -- which 23 of the 125 occurrences do, and which
+    `DamageType.UNTYPED` is the right reading of.
+    """
+    import json as _json
+    import re as _re
+
+    # **The burn has to be the thing the parenthesis is attached to**, so
+    # only printed filler is allowed between them. A looser gap matched a
+    # burn two clauses away and would have hung it on the wrong save.
+    tight = _re.compile(
+        r"ongoing\s+(\d+)\s*([a-z]+)?\s*damage[^.;()]{0,12}\(save ends",
+        _re.I)
+    wrote = 0
+    for ref, spec in out.execute(
+            "SELECT ref, spec FROM trap WHERE spec IS NOT NULL").fetchall():
+        hits = tight.findall(spec or "")
+        if len(hits) != 1:
+            continue
+        amount, kind = hits[0]
+        done = out.execute(
+            "UPDATE trap SET rider = ? WHERE ref = ?",
+            (_json.dumps([int(amount), (kind or "").lower()]), ref))
+        wrote += max(done.rowcount, 0)
+    return wrote
 
 
 def _granted_by(out: sqlite3.Connection) -> int:

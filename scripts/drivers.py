@@ -78975,6 +78975,110 @@ def granted_by_narrows(out: Result) -> None:
              f"{ {k: len(v) for k, v in hands.items()} }")
 
 
+############################################################
+
+def a_trap_lands_its_printed_burn(out: Result) -> None:
+    """#1367. *"303 of 631 printed traps carry a save-ends rider and
+    `terrain.arm` applies none"* -- `check.py --only rules` has printed
+    that on every run, and the sharpest part of the issue is not the
+    number but the invisibility: a trap is not a declared row, so it is
+    in no `dsl.REGISTRY` and therefore outside `never_refs`,
+    `silent_refs` and `blocked.py` alike.
+
+    `trap.rider` is the column -- the printed **ongoing-damage** half as
+    JSON, and only where a block prints exactly one -- and `traps.fire`
+    lays it on a hit.
+
+    ```
+    "(save ends" occurrences                          464
+      an ongoing clause touching one                  125, over 105 traps
+        traps printing exactly one                     91   <- the column
+        printing two or more                           14   NULL, as `damage` is
+    conditions in the 110 chars before               ~287   deliberately out
+    ```
+
+    The conditions are out because a window cannot tell which of them the
+    parenthesis governs: `t:5` prints *"ongoing 5 poison damage (save
+    ends), and falls prone"*, where the prone is **after** the
+    parenthesis and is not save-ends at all.
+
+    **On a hit and not on the arming**, which is the assertion the miss
+    arm is for: a trap that misses lands no burn, the same thing the
+    damage half already said.
+    """
+    from combat_engine.db import game
+    from combat_engine.engine import traps
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType
+
+    # --- the column, asserted as well as the behaviour -------------------
+    cols = [r[1] for r in game().execute("PRAGMA table_info(trap)")]
+    out.that("rider" in cols,
+             "trap.rider exists -- a database built before it leaves every "
+             "printed burn unapplied and nothing but this says so",
+             f"{cols[-3:]}")
+    have = game().execute(
+        "SELECT COUNT(*) FROM trap WHERE rider IS NOT NULL").fetchone()[0]
+    out.that(have == 91,
+             "91 traps carry one: the ongoing half, where the block prints "
+             "exactly one of them", f"{have}")
+    t5 = game().execute(
+        "SELECT rider FROM trap WHERE ref = 't:5'").fetchone()
+    out.that(t5 is not None and t5["rider"] == '[5, "poison"]',
+             "t:5 is the issue's own worked case and reads its printed "
+             "ongoing 5 poison", f"{t5['rider'] if t5 else None}")
+    t13 = game().execute(
+        "SELECT rider, damage FROM trap WHERE ref = 't:13'").fetchone()
+    out.that(t13 is not None and t13["rider"] is None
+             and t13["damage"] is None,
+             "and t:13, which prints two riders, is NULL -- for the reason "
+             "its `damage` column already is: no single value can say "
+             "which attack a number belongs to",
+             f"rider={t13['rider'] if t13 else None} "
+             f"damage={t13['damage'] if t13 else None}")
+
+    # --- the reader -------------------------------------------------------
+    def fired(bonus: int, rider: tuple) -> tuple:
+        world, me, _ = _board("m145a0", 1)
+        foe = sorted(enemies(world, me))[0]
+        where = must(world.get(foe, Position), "the foe stands").square
+        eid = world.spawn(Position(square=where),
+                          Trap(ref="t:drv", attack=bonus, defence="reflex",
+                               damage="1d4", rider=rider))
+        hit = traps.fire(world, eid, foe, by=me, why="drivers")
+        burns = [e.ongoing for e in world.effects.of(foe)
+                 if not e.ended and e.when is When.SAVE_ENDS
+                 and e.ongoing and e.by == "t:drv"]
+        return hit, burns
+
+    hit, burns = fired(99, (5, "poison"))
+    out.that(hit, "the premise: a +99 trap hits")
+    out.that(burns == [(5, DamageType.POISON)],
+             "and its printed burn lands as ONE save-ends effect, which is "
+             "what the printed '(save ends)' means -- one saving throw",
+             f"{burns}")
+
+    missed, none = fired(-99, (5, "poison"))
+    out.that(not missed, "a -99 trap misses")
+    out.that(none == [],
+             "and lands no burn -- the rider is a consequence of the "
+             "attack, not of the trap standing there, which is the same "
+             "thing the damage half already said",
+             f"{none}")
+
+    _h, untyped = fired(99, (7, ""))
+    out.that(untyped == [(7, DamageType.UNTYPED)],
+             "a block printing no damage word burns untyped, which 23 of "
+             "the 125 occurrences do", f"{untyped}")
+
+    _h, nothing = fired(99, (0, ""))
+    out.that(nothing == [],
+             "and a trap with no printed rider lays none -- 540 of the 631",
+             f"{nothing}")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153953,6 +154057,11 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "trap_burn": (
+        a_trap_lands_its_printed_burn,
+        "a trap's printed save-ends burn lands on a hit and not on a"
+        " miss, where nothing applied one (#1367)",
     ),
     "granted_by_narrows": (
         granted_by_narrows,

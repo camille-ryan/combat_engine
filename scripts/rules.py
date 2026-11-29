@@ -435,7 +435,12 @@ _RIDER = re.compile(r"save\s+ends", re.I)
 def _trap_riders(out: list[str]) -> int:
     """Does anything apply the save-ends riders printed traps carry?
 
-    **No, and the point of this pass is that nothing counted them.**
+    **91 of them, and that was 0 until `#1367` landed.** `trap.rider`
+    holds the printed ongoing-damage half as JSON and `traps.fire` lays
+    it on a hit, so this line reports a split rather than an absence.
+
+    **The point of the pass was that nothing counted them**, and that is
+    still why it exists:
     `#1367` is the issue and its sharpest line is not the number but the
     invisibility: a trap is not a declared row, so it is in no
     `dsl.REGISTRY`, which puts it outside `never_refs`, `silent_refs` and
@@ -443,11 +448,17 @@ def _trap_riders(out: list[str]) -> int:
     incompleteness. `cards.py` cannot reach one either, because it compares
     a *declared* ability's header against its stat block.
 
-    `content/terrain.arm` resolves a trap from three columns -- the printed
+    `content/terrain.arm` resolved a trap from three columns -- the printed
     attack bonus, the defence it rolls against, and the damage expression.
-    There is no body, so there is nothing to carry a rider, and every
-    printed one is dropped. `t:5` is the worked case: the pit damage lands
-    and the ongoing poison and the prone do not.
+    There was no body, so there was nothing to carry a rider. It reads a
+    **fourth** now: `trap.rider`, filled by `etl._trap_riders` and applied
+    by `traps.fire` on a hit.
+
+    `t:5` is the worked case and it has changed: its pit damage lands
+    **and** its ongoing 5 poison does. Its *prone* still does not, and
+    deliberately -- the page prints *"ongoing 5 poison damage (save ends),
+    and falls prone"*, so the prone is after the parenthesis and is not
+    save-ends at all. A creature stands up.
 
     **A shrinking baseline rather than a count against zero**, which is
     this suite's own rule: a check that cannot pass is the same failure as
@@ -487,12 +498,32 @@ def _trap_riders(out: list[str]) -> int:
             f" longer print one: {', '.join(gone[:8])} -- re-record"
         )
         return 1
+    # **How many are applied, which this line used to answer "none" to.**
+    # Counted off the column rather than asserted: `trap.rider` is what
+    # `traps.fire` reads, so a row with one is a row whose burn lands.
+    applied = {ref for (ref,) in game().execute(
+        "SELECT ref FROM trap WHERE rider IS NOT NULL")} if _has_column(
+            "trap", "rider") else set()
     out.append(
         f"  {len(live)} of {len(printed)} printed traps carry a save-ends"
-        f" rider and `terrain.arm` applies none of them -- the baseline"
-        f" holds all {len(held)}, so none is new. #1367"
+        f" rider; {len(applied & live)} of them are applied, off"
+        f" `trap.rider`. The baseline holds all {len(held)}, so none is"
+        f" new. #1367"
     )
     return 0
+
+
+def _has_column(table: str, column: str) -> bool:
+    """Is that column in the built table?
+
+    Asked rather than assumed, because `data/game.db` is git-ignored: a
+    tree whose database predates a column is a real state, and a bare
+    `SELECT` there raises `OperationalError` in the middle of a check.
+    """
+    if not _has_table(table):
+        return False
+    return any(r[1] == column
+               for r in game().execute(f"PRAGMA table_info({table})"))
 
 
 def _has_table(name: str) -> bool:
