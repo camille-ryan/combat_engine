@@ -3945,8 +3945,12 @@ def i2912x1(c: Cast) -> None:
         # reading rather than an omission. `#1600`'s key is on the
         # *attack* context; this penalty is read when the victim rolls a
         # **saving throw**, which carries no implement and never will --
-        # the blow that laid the burn is over. The gate belongs on the
-        # burn, which is `i2912p1`'s, not on the save it modifies.
+        # the blow that laid the burn is over. The gate would belong on
+        # the burn, and the burn is **not this item's**: it is laid by
+        # whichever primal power the character used, which is what
+        # `ends_my_primal_burn` asks about through `keywords`. This item
+        # has no power block of its own at all -- `i2912` carries only
+        # this Property -- so there is no row here to put it on.
         c.penalty(
             "save", c.enhancement, on=ev.target, until=When.SAVE_ENDS,
             when=ends_my_primal_burn,
