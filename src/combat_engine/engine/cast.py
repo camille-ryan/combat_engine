@@ -17268,8 +17268,42 @@ class Cast:
         on: int | None = None,
         stage: int = 1,
         until: When = When.ENCOUNTER,
+        onto: Effect | None = None,
     ) -> Effect | None:
         """"...and the target contracts `x5_23`." 47 rows print this. #389.
+
+        **`onto=` is the third printed clock**, and it needed no new
+        mechanism. Three cards print the catch as an aftereffect of the
+        hold they also impose --
+
+            ongoing 3 (save ends). First Failed Saving Throw: The
+            target contracts x5_23.
+
+        -- which is a different moment from this verb's own (immediately)
+        and from `c.expose`'s (the end of the encounter). `#1186` called
+        it *"a missing mechanism"*; it is `Effect.escalate`, which
+        `durations.save` runs on a failed save and on nothing else, and
+        which `f1295b` already uses for its own First-Failed-Save line.
+
+        Pass the hold the card imposes and the disease is caught when
+        that hold's save fails:
+
+            burn = c.ongoing(3, until=When.SAVE_ENDS)
+            c.contract("x5_23", onto=burn)
+
+        **"First" needs no counter**, which is why this is three lines
+        rather than a latch: `contract` returns `None` for a disease
+        already caught, so the second and later failures are no-ops. The
+        printed word falls out of the state instead of being tracked.
+
+        Any `escalate` already on the hold is **chained, not replaced** --
+        a card may print a worsening condition and a contraction on the
+        same failed save, and the alternative is a silent overwrite of
+        whichever was set second.
+
+        Returns `None`: nothing is caught yet, and handing back the hold
+        would read as though it were. A caller wanting the hold has it
+        already.
 
         The ref is a disease's row in `game.db` -- `#389` built that table,
         and the ETL already resolves the printed name to the ref, so the
@@ -17296,6 +17330,19 @@ class Cast:
 
         who = self._who(on)
         if who is None:
+            return None
+        if onto is not None:
+            if onto.ended:
+                return None
+            # Chained rather than assigned: see the docstring.
+            was = onto.escalate
+
+            def worsen(eff: Effect, _was: Any = was) -> None:
+                if _was is not None:
+                    _was(eff)
+                self.contract(ref, on=eff.owner, stage=stage, until=until)
+
+            onto.escalate = worsen
             return None
         caught = self.world.get(who, Afflictions) or self.world.add(
             who, Afflictions()

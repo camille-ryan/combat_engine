@@ -629,15 +629,26 @@ def m1948a2(c: Cast) -> None:
     damage=Damage("1d6", 5),
 )
 def m2023a0(c: Cast) -> None:
-    """The burn is exact, and the disease the first failed save hands over is
-    written now. `c.contract` records it and #389 built the table the ref
-    resolves to. **The stage never advances in a fight**, which is the card:
-    every disease page checks at the end of an extended rest, and this
-    engine has none."""
+    """The burn is exact, and the disease is caught **when the burn's
+    first save fails**, which is the printed clock.
+
+    It used to be caught on the hit. That is `c.contract`'s own moment
+    and a different one -- strictly earlier than print -- and
+    `drivers.every_printed_contraction_matches_the_card` **approved it**,
+    because its regex asks whether the card prints "makes a saving
+    throw" and this card prints "First Failed Saving Throw". The row's
+    docstring said *"the disease the first failed save hands over"* while
+    the body caught it at once: the author read the card correctly and
+    wrote the wrong moment. #1186.
+
+    `c.contract(onto=)` is that clock, through `Effect.escalate`. **The
+    stage never advances in a fight**, which is the card: every disease
+    page checks at the end of an extended rest, and this engine has
+    none."""
     if c.strike():
         c.hit()
-        c.ongoing(3, until=When.SAVE_ENDS)
-        c.contract("x5_23")
+        burn = c.ongoing(3, until=When.SAVE_ENDS)
+        c.contract("x5_23", onto=burn)
 
 
 # --------------------------------------------------------------------------

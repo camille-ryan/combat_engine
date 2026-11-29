@@ -50594,15 +50594,27 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
     `c.contract` on a throw-printing card is stronger than print, and
     `c.expose` without one is weaker.
 
-    Five buckets, exclusive, so the count reconciles:
+    Seven buckets, exclusive, so the count reconciles:
 
-    ===============  ========================================
-    ``correct``      the printed verb with the printed ref
-    ``no verb``      prints a contraction, calls neither
-    ``wrong ref``    contracts a disease the card does not name
-    ``collapsed``    `c.contract` where a throw is printed
-    ``weakened``     `c.expose` where none is
-    ===============  ========================================
+    ================  ========================================
+    ``correct``       the printed verb with the printed ref
+    ``no verb``       prints a contraction, calls neither
+    ``wrong ref``     contracts a disease the card does not name
+    ``collapsed``     `c.contract` where a throw is printed
+    ``weakened``      `c.expose` where none is
+    ``wrong stage``   hands over a stage the card does not print
+    ``wrong moment``  catches it on the hit where the card prints
+                      `First Failed Saving Throw`
+    ================  ========================================
+
+    **`wrong moment` is the third clock, and its absence made this gate
+    approve a wrong row.** `m2023a0` prints no "makes a saving throw",
+    so `saves` was False, so a bare `c.contract` read as the printed
+    verb -- while the card hands the disease over only when the hold's
+    first save fails. `#1186` declined to widen the regex on the ground
+    that *"it would make all three red with no verb to fix them with,
+    which is a check that cannot pass"*, which was right at the time:
+    `c.contract(onto=)` is the verb, and the branch reaches zero.
 
     **Tables come from the schema, never a list.** Every table with both a
     `ref` and a `spec` column -- 15 today, and it grows whenever an
@@ -50632,6 +50644,7 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
     import ast
     import pathlib
     import re
+    from collections import Counter
 
     from combat_engine import db
     from combat_engine.engine.dsl import REGISTRY
@@ -50653,9 +50666,25 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
         if {"ref", "spec"} <= {d[1] for d in con.execute(f"pragma table_info({t})")}
     ]
     throw = re.compile(r"makes? a saving throw|must make a saving throw", re.I)
+    # **The third printed clock**, which this census could not see and
+    # therefore approved. `m2023a0` prints no "makes a saving throw" at
+    # all, so `saves` was False, so a bare `c.contract` read as the
+    # printed verb -- while the card hands the disease over only when the
+    # hold's FIRST SAVE FAILS, which is strictly later. #1186.
+    #
+    # Separate from `throw` rather than folded into it: the two clocks
+    # want different verbs (`c.expose` against `c.contract(onto=)`), so
+    # one boolean cannot choose between three.
+    later = re.compile(r"first failed saving throw", re.I)
+    # **How many specs each clock matches**, so the caller can assert the
+    # matchers are not blind. Planted: breaking `later`'s pattern made the
+    # gate stop catching a regressed row and report **clean**, which is
+    # the "went blind reads as success" failure `scripts/CLAUDE.md` says
+    # any gate with a baseline wants an arm against.
+    clocks: Counter[str] = Counter()
     # `{ref: stage}` rather than a set of refs, because the stage the card
     # prints is one of the four things that can be wrong -- see `reach`.
-    printed: dict[str, tuple[dict[str, int], bool]] = {}
+    printed: dict[str, tuple[dict[str, int], bool, bool]] = {}
     for table in tables:
         rows = con.execute(
             f"select ref, spec from {table}"
@@ -50665,7 +50694,12 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
             wants: dict[str, int] = {}
             for found in re.finditer(r"contracts (x5_\d+)(?: \(stage (\d+)\))?", text):
                 wants[found.group(1)] = int(found.group(2) or 1)
-            printed[row["ref"]] = (wants, bool(throw.search(text)))
+            printed[row["ref"]] = (
+                wants, bool(throw.search(text)), bool(later.search(text)))
+            if later.search(text):
+                clocks["later"] += 1
+            if throw.search(text):
+                clocks["throw"] += 1
 
     root = pathlib.Path(__file__).resolve().parent.parent / "src/combat_engine/content"
     trees, consts, funcs, imports = {}, {}, {}, {}
@@ -50722,9 +50756,15 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
         """
         seen = seen if seen is not None else set()
         if (path, fn.name) in seen:
-            return {}, {}
+            return {}, {}, {}
         seen.add((path, fn.name))
-        got: dict[str, dict[str, int]] = {"contract": {}, "expose": {}}
+        # `onto` is not a verb -- it is the subset of `contract` calls
+        # that hang the catch on a hold rather than making it now, which
+        # is the third clock. Carried as a third dict so the bucketing
+        # can tell `c.contract("x")` from `c.contract("x", onto=burn)`
+        # without re-walking.
+        got: dict[str, dict[str, int]] = {
+            "contract": {}, "expose": {}, "onto": {}}
         for node in ast.walk(fn):
             if not isinstance(node, ast.Call):
                 continue
@@ -50742,6 +50782,9 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
                          and isinstance(k.value.value, int)),
                         1)   # both verbs default to stage 1
                     got[node.func.attr][ref] = asked
+                    if node.func.attr == "contract" and any(
+                            k.arg == "onto" for k in node.keywords):
+                        got["onto"][ref] = asked
             if isinstance(node.func, ast.Name):
                 name = node.func.id
                 where = path if name in funcs[path] else imports[path].get(name)
@@ -50749,11 +50792,13 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
                     sub = reach(where, funcs[where][name], seen)
                     got["contract"].update(sub[0])
                     got["expose"].update(sub[1])
-        return got["contract"], got["expose"]
+                    got["onto"].update(sub[2])
+        return got["contract"], got["expose"], got["onto"]
 
     buckets: dict[str, list] = {
         "correct": [], "no verb": [], "wrong ref": [],
         "collapsed": [], "weakened": [], "wrong stage": [],
+        "wrong moment": [],
     }
     for path in trees:
         for fn in funcs[path].values():
@@ -50763,8 +50808,8 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
                        None)
             if ref is None or ref not in printed or ref not in REGISTRY:
                 continue
-            wants, saves = printed[ref]
-            made, exposed = reach(path, fn)
+            wants, saves, later_clock = printed[ref]
+            made, exposed, onto = reach(path, fn)
             got = {**made, **exposed}
             where = path.relative_to(root).as_posix()
             off = {d: (s, got[d]) for d, s in wants.items()
@@ -50774,6 +50819,13 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
             elif set(wants) - set(got):
                 buckets["wrong ref"].append(
                     (ref, sorted(wants), sorted(got), where))
+            elif later_clock and (set(wants) & (set(made) - set(onto))):
+                # The card hands the disease over on the hold's FIRST
+                # FAILED SAVE and the body catches it at once. A
+                # different fault from `collapsed`, which is about a
+                # printed *end-of-encounter* throw, and from `no verb`:
+                # the verb is right and the moment is not. #1186.
+                buckets["wrong moment"].append((ref, sorted(wants), where))
             elif saves and (set(wants) & set(made)):
                 buckets["collapsed"].append((ref, sorted(wants), where))
             elif not saves and (set(wants) & set(exposed)):
@@ -50782,7 +50834,7 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
                 buckets["wrong stage"].append((ref, off, where))
             else:
                 buckets["correct"].append(ref)
-    return buckets, unreadable
+    return buckets, unreadable, clocks
 
 
 def every_printed_contraction_matches_the_card(out: Result) -> None:
@@ -50803,7 +50855,7 @@ def every_printed_contraction_matches_the_card(out: Result) -> None:
     `drivers.py` proves `c.expose` settles correctly and never asks which
     rows ought to be using it.
     """
-    buckets, unreadable = _contraction_census()
+    buckets, unreadable, clocks = _contraction_census()
 
     out.that(not unreadable,
              f"every `c.contract`/`c.expose` argument resolves to a ref, so"
@@ -50813,6 +50865,18 @@ def every_printed_contraction_matches_the_card(out: Result) -> None:
              f"the walk finds rows it calls correct, so a matcher that went"
              f" blind would not read as a clean run"
              f" ({len(buckets['correct'])} correct)")
+    # **And each printed clock still matches specs.** The arm above is
+    # about the walk; this is about the two regexes that choose the verb,
+    # and the `later` one needed it: planted, a broken pattern made the
+    # gate stop catching a row regressed to the wrong moment and report
+    # CLEAN. A clock that matches nothing cannot tell "no row prints it"
+    # from "this regex stopped reading".
+    for clock, least in (("throw", 10), ("later", 3)):
+        out.that(clocks[clock] >= least,
+                 f"the `{clock}` clock still matches at least {least}"
+                 f" printed spec(s) -- a pattern that matches none is a"
+                 f" branch that cannot fire",
+                 f"{clocks[clock]}")
 
     faults = {
         "no verb": "prints a contraction and calls neither verb",
@@ -50821,6 +50885,9 @@ def every_printed_contraction_matches_the_card(out: Result) -> None:
                      " -- stronger than print",
         "weakened": "calls c.expose where the card prints no throw"
                     " -- weaker than print",
+        "wrong moment": "catches the disease on the hit where the card"
+                        " prints `First Failed Saving Throw` -- earlier"
+                        " than print; wants c.contract(onto=)",
         "wrong stage": "hands over a stage the card does not print"
                        " (printed, asked)",
     }
