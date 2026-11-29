@@ -1303,8 +1303,10 @@ def m1996a1(c: Cast) -> None:
     marker -- and `defect=` *cannot be combined with another marker*
     (`content/CLAUDE.md`), nor should it be: the entry drops whole under
     #612, so there is nothing for a second marker to make ready. Recorded
-    here instead, and the day #612's ruling is revisited this is the clause
-    to write.
+    here instead. **#612 is closed and the ruling was upheld** -- 82 rows
+    carry that `defect=` and its close says the remainder *"is not pending
+    work"* -- so this clause is not owed, and writing it would need a new
+    ruling rather than a resumption.
 
     **The marker stays**, and that is #612: `+N vs <blank>` is malformed
     and the whole entry drops. Taking an invented roll out does not make
@@ -1333,9 +1335,15 @@ def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
     look finished and would have to guess at an attack line the page
     does not print.
 
-    The day `#612`'s ruling on `+N vs <blank>` is revisited, this
-    predicate and `m1996a1`'s dropped no-damage clause are one piece of
-    work.
+    **`#612` is closed and its ruling was upheld**, which settles this
+    rather than deferring it. The close measured 82 rows carrying
+    `defect=` for *"the printed attack line names no defence"* and 3 for
+    the blanked pair, with `drivers.blank_defence_is_defective` holding 8
+    of 8 -- and said in terms that *"the undeclared remainder is not
+    pending work"*. So this predicate is permanently dead by design, and
+    `dead_triggers.json`'s one entry records that rather than a debt.
+    `#1409` closed on this measurement. A revisit would be a new ruling,
+    not a resumption.
     """
     return ev.attacker == me and getattr(ev, "power", "") == "m1996a1"
 
