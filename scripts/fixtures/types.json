@@ -1,5 +1,5 @@
 {
-  "_checker": "ty 0.0.112 (77bf17505 2026-11-26)",
+  "_checker": "ty 0.0.113 (de148df54 2026-11-28)",
   "scripts/audit.py": {
     "invalid-argument-type|Argument to `set.__init__` is incorrect": 1,
     "invalid-argument-type|Argument to function `_behind` is incorrect": 1,

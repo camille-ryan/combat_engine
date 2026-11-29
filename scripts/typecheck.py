@@ -176,11 +176,28 @@ DRIFT = 4
 #: `int`, and this is a `str`. Checked, not assumed.
 CHECKER_KEY = "_checker"
 
+#: The `ty` release this baseline was measured against, pinned.
+#:
+#: **`uvx ty` resolves the newest release every run**, so without this the
+#: baseline is invalidated by an upstream publish nobody in this project
+#: chose -- and `_moved_checker`'s note then cannot tell a renamed rule
+#: from code drift, which is the half hour `#1202` and `#1583` each spent.
+#:
+#: Measured when this was pinned, over the 13 files the gate was naming:
+#: `0.0.112` and `0.0.113` produce **byte-identical** output, 554
+#: diagnostics each, line for line. So the note was firing on a release
+#: that moved nothing while 515 real diagnostics sat above the line.
+#:
+#: Bumping it is a commit of its own, and what that commit owes is the
+#: same diff: run both versions over the files the gate names and say
+#: whether anything moved before writing a new baseline.
+TY = "0.0.113"
+
 
 def _checker_version() -> str:
     """What `ty` calls itself right now, or "" if it cannot be asked."""
     try:
-        done = subprocess.run(["uvx", "ty", "--version"], cwd=ROOT,
+        done = subprocess.run(["uvx", f"ty@{TY}", "--version"], cwd=ROOT,
                               capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -215,6 +232,14 @@ def _checker_moved() -> str:
     makes them **attributable**. A reader seeing "the checker moved" knows
     to suspect the renderer before the tree, which is the half hour each
     of those two issues spent.
+
+    **And the version is pinned now, which is what makes this note worth
+    reading.** It used to fire on any release `uvx` happened to fetch:
+    two days after a baseline write it named `0.0.112 -> 0.0.113` beside
+    515 diagnostics above the line, and both versions produce
+    byte-identical output over the 13 files the gate named -- 554 each,
+    line for line. So the note was pointing at a renderer that had not
+    moved. See `TY`.
     """
     was, now = _recorded_checker(), _checker_version()
     if not was or not now or was == now:
@@ -366,7 +391,7 @@ def _asked_about(reported: dict[str, int], targets: list[str]) -> set[str]:
 
 
 def _run(paths: list[str]) -> tuple[int, str]:
-    done = subprocess.run(["uvx", "ty", "check", *paths], cwd=ROOT,
+    done = subprocess.run(["uvx", f"ty@{TY}", "check", *paths], cwd=ROOT,
                           capture_output=True, text=True, check=False)
     text = done.stdout + done.stderr
     count = sum(1 for ln in text.splitlines() if ln.startswith("error["))

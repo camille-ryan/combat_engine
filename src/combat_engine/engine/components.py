@@ -2950,7 +2950,12 @@ class Magic:
     #: `game.db`, so what crosses this boundary is the page's own words and
     #: `equipment._CRIT_WHEN` is what turns them into a predicate. 13 of
     #: the 43 have no gate yet and are named there with a reason. #1608.
-    crit_more: tuple[str, str, str] = ()
+    #: `tuple[str, ...]` and not `tuple[str, str, str]`, which is what it
+    #: was: the default is `()` and the annotation said otherwise, so `ty`
+    #: read `if not magic.crit_more` as always-truthy and called the
+    #: branch below it unreachable. Three strings when present, empty
+    #: otherwise -- the same shape as `powers` and `base` beside it.
+    crit_more: tuple[str, ...] = ()
     #: The item's own rows -- its Properties and its Powers -- which go
     #: into `Powers.known` while it is worn.
     powers: tuple[str, ...] = ()
