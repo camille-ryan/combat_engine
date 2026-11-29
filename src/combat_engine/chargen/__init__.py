@@ -1702,11 +1702,27 @@ def granted_to(ref: str, cls: str, chassis: str) -> bool:
     the whole corpus. For a row a chassis grants, the character's own
     `class:chassis` has to be among them.
 
-    **A character with no named chassis is refused**, which is the
-    printed reading: a row granted only by the Knight is not something
-    the plain fighter has, and `chassis_of` answers `""` only for a class
-    with no named chassis at all -- in which case no row of that class
-    carries the column either.
+    **A character on the plain ladder is refused**, which is the printed
+    reading: a row granted only by the Knight is not something the plain
+    fighter has.
+
+    The second half of this paragraph used to read *"`chassis_of` answers
+    `""` only for a class with no named chassis at all -- in which case no
+    row of that class carries the column either"*, and that is false in
+    both halves. `loadout` turns `chassis == ORIGINAL` into `""`
+    deliberately -- that is the spelling for the plain ladder, which
+    `#1191` is about -- and the cleric is the counter-example: it has
+    warpriest rows carrying the column and `chassis_of("cleric")` answers
+    `'templar'`.
+
+    Measured, which is how the claim came apart:
+
+        cleric, chassis=''           p12601 not dealt, hand 23
+        cleric, chassis='templar'    not dealt, hand 23
+        cleric, chassis='warpriest'  DEALT,     hand 39
+
+    So a warpriest still gets its own rows and nobody else does. The
+    behaviour was right and the explanation was not.
     """
     pairs = _granted_map().get(ref)
     if not pairs:
