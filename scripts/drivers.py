@@ -144244,6 +144244,59 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def no_board_hands_a_row_twice(out: Result) -> None:
+    """The caster's hand holds no ref twice. `#1263`.
+
+    `features` is every level-0 row of the class, so a row that **is** one
+    of those arrived as two cards -- once as `ref`, once out of `features`.
+    1,197 rows are level-0 with a class, so every one of them was audited
+    on a board holding it twice.
+
+    **Not an assertion that `dict.fromkeys` works**, which was the first
+    reason given for not writing this rule. The hand is composed from four
+    sources -- the row, its siblings, every level-0 feature of its class,
+    and a power to trade -- and `named` can overlap `features` for a
+    reason that has nothing to do with the line that was fixed. The claim
+    is about the composition, and the composition keeps growing sources.
+
+    Three refs, chosen to reach three different overlaps: a class feature
+    that is its own level-0 row, one whose class has several chassis, and
+    a feat whose board borrows a class's rows without being one.
+    """
+    from collections import Counter
+
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+
+    level0 = [r for r, p in REGISTRY.items()
+              if p.level == 0 and p.cls and not r.startswith("rt:")]
+    out.that(len(level0) > 500,
+             "the family this was true of is most of the class-feature"
+             " corpus, not one row",
+             f"{len(level0)} level-0 rows with a class")
+
+    for ref in ("cf:paladin-cavalier-f13", "cf:fighter-knight-f10", "f2470"):
+        world, me, _ = _audit.board(ref, 1, True)
+        known = list((world.get(me, Powers) or Powers()).known)
+        twice = sorted(r for r, n in Counter(known).items() if n > 1)
+        out.that(not twice,
+                 f"`{ref}`'s board hands it no row twice",
+                 f"{len(known)} known, repeated: {twice}")
+
+    # **And the order survives, which the fix could have broken.** The
+    # composition puts siblings first so a second card's parent is armed
+    # before it, and pins the row under test out of the swap by finding it
+    # in the list -- both of which a `set()` would have destroyed.
+    world, me, _ = _audit.board("cf:paladin-cavalier-f13", 1, True)
+    known = list((world.get(me, Powers) or Powers()).known)
+    out.that("cf:paladin-cavalier-f13" in known,
+             "and the row under test is still in its own hand, which is"
+             " what the swap pin reads",
+             f"{known[:3]} ...")
+
+
 def a_borrowed_class_swing_reports_legal_apart_from_crit(out: Result) -> None:
     """"No borrowed power crit" and "no borrowed power was legal" are two
     different silences. `#1266`.
@@ -147609,6 +147662,10 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "hand_has_no_duplicate": (
+        no_board_hands_a_row_twice,
+        "the audit board hands the caster no row twice (#1263)",
     ),
     "class_swing_legality": (
         a_borrowed_class_swing_reports_legal_apart_from_crit,
