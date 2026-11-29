@@ -545,8 +545,10 @@ def p2533(c: Cast) -> None:
     )
 
     def rewarded(ev: Event) -> None:
-        # `cf:warlord-marshal-f4s0`. `chargen` names no such build, so this is inert
-        # until one exists.
+        # `cf:warlord-marshal-f4s0`, and the clause is written:
+        # `chargen.BUILDS["warlord"]` carries `bravura`. The comment
+        # here said the build did not exist while the gate asked for it.
+        # #1351.
         who = getattr(ev, "actor", None)
         if not c.build("bravura") or who is None:
             return
@@ -593,8 +595,9 @@ def p4560(c: Cast) -> None:
         steady(ev)
 
     def on_miss(ev: Miss) -> None:
-        # `cf:warlord-marshal-f4s0`. `chargen` names no such build, so this is inert
-        # until one exists.
+        # `cf:warlord-marshal-f4s0`, written: `bravura` is one of the six
+        # legs. The comment said otherwise with the gate on the next
+        # line. #1351.
         if not c.build("bravura") or not c.may("steady them anyway", who=me):
             return
         if steady(ev) is not None:

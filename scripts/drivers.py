@@ -74897,6 +74897,178 @@ _TERM_SLICE = {
 }
 
 
+#: Phrases a content file uses to assert its class has no build fork.
+#: Every one was true of some class at some point and false by the time it
+#: was read, in five classes now -- so the gate asks the class table
+#: rather than trusting the sentence.
+_NO_LEG_CLAIMS = (
+    "no leg to ask",
+    "the fork is not modelled",
+    "forks are not modelled",
+    "no such build",
+    "build the class table does not have",
+    "build the class table lacks",
+)
+
+
+#: Lines that **repeat** one of `_NO_LEG_CLAIMS` in order to retire it,
+#: with what each one is correcting. Shrink-only: an entry that stops
+#: matching is red, because a waiver nothing finds cannot tell "the note
+#: was rewritten" from "this check went blind".
+_RETRACTED = {
+    "druid/forms.py:270":
+        "paraphrases the `standard` premise to say it names no real leg",
+    "druid/level_1_c.py:235":
+        "quotes the premise and answers it -- the build does exist",
+    "druid/level_1_c.py:344":
+        "quotes the premise and answers it",
+    "druid/level_1_c.py:419":
+        "quotes the premise and answers it",
+    "druid/level_3.py:322":
+        "quotes the premise and answers it",
+    "druid/level_7.py:310":
+        "quotes the premise and answers it",
+    "druid/level_7.py:334":
+        "quotes the premise and answers it",
+    "sorcerer/level_1.py:277":
+        "quotes the premise across a `\"\"\"` boundary, calling it false",
+    "warlock/level_7_b.py:168":
+        "`#1346`'s own retraction -- 'no leg to ask for' and the leg was "
+        "always there",
+    "warlord/level_5_b.py:660":
+        "quotes the comment it replaces, across three lines",
+}
+
+
+def no_file_claims_its_class_has_no_legs(out: Result) -> None:
+    """A content file may not assert its class has no build fork while
+    `chargen.BUILDS` gives it one. #1346, #1349, #1351.
+
+    The same false premise has now been found in **five** classes, always
+    in a module header or a row docstring, and always outliving the rows
+    under it:
+
+    ```
+    warlock    33 sites   #1346
+    sorcerer   14         #1351  -- the header said one build, `standard`
+    druid      14         #1349  -- the header said the same
+    warlord     3         found by grepping for the claim
+    ```
+
+    Two things make it worth a gate rather than a sweep. It is **stated
+    once and inherited**: a header settles a convention for a whole file,
+    so one wrong sentence drops a clause from every row under it. And it
+    is *invisible* to every other instrument -- the rows play, they audit
+    green, `lint.py` sees a well-formed header, and `todo.py` has no
+    marker to check because the clause was dropped without one.
+
+    **`standard` is the tell.** Both headers named a leg called
+    `standard`, and no class in the table has one -- so
+    `c.build("standard")` was False for every character ever dealt. A
+    premise that names a nonexistent leg is worse than a stale count: it
+    reads as a measurement.
+
+    Asked as a question about the **class table**, not about the
+    phrasing: a file under `powers/<cls>/` claiming no fork is red when
+    `BUILDS[cls]` is non-empty. The corrected notes that *explain* the
+    old premise are the awkward case and are handled the way
+    `audit._wanted_weapon` handles its own history -- a claim is only a
+    claim when it is not immediately contradicted on the same line.
+    """
+    import pathlib as _pathlib
+
+    from combat_engine.chargen import BUILDS
+
+    # The classes that really do have legs, which is the question.
+    legged = {cls for cls, legs in BUILDS.items() if legs}
+    out.that(len(legged) >= 20,
+             "the class table gives most classes a build fork, or this"
+             " gate is asking about an empty table",
+             f"{len(legged)} of {len(BUILDS)}")
+
+    root = _pathlib.Path("src/combat_engine/content/powers")
+    claims = []
+    found_retractions: set[str] = set()
+    for path in sorted(root.rglob("*.py")):
+        cls = path.parent.name
+        if cls not in legged:
+            continue
+        text = path.read_text()
+        for n, line in enumerate(text.splitlines(), 1):
+            low = line.lower()
+            for phrase in _NO_LEG_CLAIMS:
+                if phrase not in low:
+                    continue
+                # **A corrected note repeats the old claim to retire
+                # it**, and that is the commonest shape in this tree now:
+                # all five classes carry their own retraction.
+                #
+                # Three drafts tried to tell the two apart from the prose
+                # and all three failed, which is why this is a named
+                # baseline instead:
+                #
+                #   same-line tell     red 16 of the tree's own
+                #                      corrected notes
+                #   a +/-4 window      PASSED a freshly planted claim --
+                #                      a file that had *ever* been
+                #                      corrected went blind
+                #   a quotation test   missed three, where the quote
+                #                      spans a line break or opens
+                #                      against a `\"\"\"`
+                #
+                # The second is the worst and the plant is what found it.
+                # So the retractions are named, the list may only shrink,
+                # and `_RETRACTED` carries its own stale-entry arm below.
+                key = f"{path.relative_to(root)}:{n}"
+                if key in _RETRACTED:
+                    found_retractions.add(key)
+                    continue
+                claims.append(f"{path.relative_to(root)}:{n}  {phrase!r}")
+    out.that(not claims,
+             "no file under `powers/<cls>/` asserts its class has no build"
+             " fork while the class table gives it one -- five classes"
+             " have carried that premise, each stated once in a header and"
+             " inherited by every row under it",
+             f"{len(claims)}: {claims[:3]}")
+
+    # **And nothing asks for a leg called `standard`**, which is the tell
+    # both stale headers shared and the thing that made them worse than a
+    # stale count: `c.build("standard")` is False for every character.
+    # **A named retraction that no longer matches is red.** Without this
+    # the list can only rot: a note gets reworded, the entry stays, and
+    # the gate is quietly blind to a new claim on that line.
+    stale = sorted(set(_RETRACTED) - found_retractions)
+    out.that(not stale,
+             "and every named retraction is still matched -- a waiver"
+             " nothing finds cannot tell `the note was rewritten` from"
+             " `this check went blind`",
+             f"{len(stale)}: {stale}")
+
+    # **Parsed, not grepped.** The first draft searched the text and found
+    # three docstrings *quoting* the call to retire it -- the trap
+    # `a-gate-matches-its-own-explanation` names, and the reason
+    # `audit._wanted_weapon` strips docstrings before its own ref search.
+    # A `Call` is never a `Constant`, so a parse cannot see prose.
+    import ast
+
+    bogus = []
+    for path in sorted(
+            _pathlib.Path("src/combat_engine/content").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "build"
+                    and node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and node.args[0].value == "standard"):
+                bogus.append(f"{path.name}:{node.lineno}")
+    out.that(not bogus,
+             "and no row asks `c.build('standard')` -- no class in the"
+             " table has a leg of that name, so it is False for everybody"
+             " and reads as a measurement",
+             f"{bogus}")
+
+
 def a_printed_build_rider_asks_its_leg(out: Result) -> None:
     """#1349. Five druid cards print a rider for one `cf:druid-f1` arm,
     and all five said the build did not exist.
@@ -152117,6 +152289,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "no_class_lacks_its_legs": (
+        no_file_claims_its_class_has_no_legs,
+        "no content file asserts its class has no build fork while the"
+        " class table gives it one (#1346, #1349, #1351)",
     ),
     "build_rider_asks_its_leg": (
         a_printed_build_rider_asks_its_leg,

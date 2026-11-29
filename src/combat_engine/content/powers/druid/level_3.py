@@ -158,8 +158,10 @@ def p14507(c: Cast) -> None:
     attack=Attack(WIS, vs=FORT),
 )
 def p2669(c: Cast) -> None:
-    """The `cf:druid-f1s0` rider -- a push of Constitution squares as well --
-    is a build the class table does not have."""
+    """The `cf:druid-f1s0` rider is written: a push of Constitution
+    squares as well. The arm exists -- four legs, and the card's rider
+    line names this one by ref -- so *"a build the class table does not
+    have"* was false. #1351."""
     if c.strike():
         c.damage("2d6", c.wis_mod, dtype=DamageType.COLD)
         c.prone()
@@ -316,7 +318,9 @@ def p5048(c: Cast) -> None:
 def p9649(c: Cast) -> None:
     """The shift is printed as an Effect *before* the attack, so it happens
     whether or not there was ever anything to bite. The `cf:druid-f1s1`
-    rider -- a second shift afterwards -- is a build the class table lacks.
+    rider adds a second shift afterwards. The arm exists -- four legs --
+    so *"a build the class table lacks"* was false, and what is left is
+    the clause itself. #1351.
     """
     c.shift(3)
     if c.strike():

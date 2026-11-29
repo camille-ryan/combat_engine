@@ -655,8 +655,11 @@ def p4559(c: Cast) -> None:
     def press(ev: Hit) -> None:
         if ev.attacker not in squad or not c.had_advantage(ev):
             return
-        # `cf:warlord-marshal-f4s3`. `chargen` names no such build, so this is
-        # inert until one exists -- the plain rider is the printed default.
+        # `cf:warlord-marshal-f4s3`, and the clause below is written --
+        # `chargen.BUILDS["warlord"]` carries `resourceful` among six
+        # legs. This comment said *"`chargen` names no such build, so
+        # this is inert until one exists"*, while the line under it has
+        # always asked for it. #1351's shape.
         extra = c.roll(c.w(1)) if c.build("resourceful") else 0
         c.flat(extra + c.int_mod, on=ev.target, from_attack=False)
 

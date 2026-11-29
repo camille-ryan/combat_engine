@@ -187,8 +187,11 @@ def p2682(c: Cast) -> None:
     requires_text=BEAST_FORM,
 )
 def p2804(c: Cast) -> None:
-    """The `cf:druid-f1s1` rider is a penalty to escape checks, which is
-    both a build the class table does not have and a check nothing rolls."""
+    """The `cf:druid-f1s1` rider is a penalty to escape checks, and the
+    *build* half of the old note was false -- the arm exists. What is
+    still missing is the check: nothing rolls an escape attempt against a
+    printed DC, which is `escape.attempt(dc=)` and shared with `x2_145`.
+    One gap, named, rather than two asserted. #1351."""
     if c.strike():
         c.damage("2d10", c.wis_mod)
         c.grab()
@@ -269,7 +272,10 @@ def p5054(c: Cast) -> None:
     line says creatures, not enemies -- and the pull is anchored on the
     target rather than on the druid.
 
-    The `cf:druid-f1s0` rider is a build the class table does not have.
+    The `cf:druid-f1s0` rider exists as an arm -- four legs, and the
+    card's rider line names this one by ref -- so *"a build the class
+    table does not have"* was false. The clause itself is per-row work.
+    #1351.
     """
     if not c.strike():
         return
@@ -300,7 +306,9 @@ def p5054(c: Cast) -> None:
 def p9660(c: Cast) -> None:
     """The push is anchored on the druid, which is where the roar comes
     from. The `cf:druid-f1s1` rider -- everyone within Dexterity squares
-    rather than everyone adjacent -- is a build the class table lacks."""
+    rather than everyone adjacent -- re-aims the push. The arm exists,
+    so *"a build the class table lacks"* was false; re-aiming the same
+    push is the clause still owed. #1351."""
     if not c.strike():
         return
     c.damage("2d10", c.wis_mod)
@@ -348,7 +356,10 @@ def p9663(c: Cast) -> None:
     beside it, which is why the source is the target rather than the caster:
     the printed line is the charmed creature lashing out.
 
-    The `cf:druid-f1s0` rider is a build the class table does not have.
+    The `cf:druid-f1s0` rider exists as an arm -- four legs, and the
+    card's rider line names this one by ref -- so *"a build the class
+    table does not have"* was false. The clause itself is per-row work.
+    #1351.
     """
     if not c.strike():
         return
