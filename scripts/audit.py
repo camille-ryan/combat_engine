@@ -3032,6 +3032,15 @@ class Result:
     #: `None` means no board was ever built -- a row refused before the
     #: harness got that far -- which is a third answer and not a False.
     held_it: bool | None = None
+    #: `(attempted, legal, crit)` borrowed class swings, or None if the
+    #: pass never ran for this row. `#1266`: without these three numbers
+    #: "the borrowed power never crit" and "no borrowed power was ever
+    #: legal" are the same silence, and only the first one is luck.
+    #:
+    #: Carried on the `Result` rather than read out of the module dict,
+    #: because `audit` runs in a pool and the dict is per worker -- the
+    #: parent that prints the diagnosis would have found it empty.
+    class_swings: tuple[int, int, int] | None = None
 
     @property
     def silent(self) -> bool:
@@ -6427,6 +6436,57 @@ def _wants_a_hurt_master(ref: str) -> bool:
     return _reaches_a_master(getattr(trigger, "when", None))
 
 
+#: Per row, how the borrowed class swings went: `(attempted, legal, crit)`.
+#:
+#: `#1266` is about one row's verdict moving on a die stream nobody touched
+#: -- `f2470` triggers on a **critical** with a class attack power, and the
+#: pass that swings one poses the critical only when the stream happens to
+#: land a 20. Forcing the face was tried in `40dcbbcb` and reverted: it
+#: cost 16 rows, because `LOADED = (None, 20, 1)` deliberately pins one
+#: attempt per row to the face that MISSES.
+#:
+#: So the fragility stays and stops being invisible. Without these numbers
+#: "the borrowed power never crit" and "no borrowed power was ever legal"
+#: are the same silence, and only the first is luck.
+_CLASS_SWINGS_SEEN: dict[str, tuple[int, int, int]] = {}
+
+
+def _note_class_swing(ref: str, legal: bool, crit: bool) -> None:
+    """Record one borrowed class swing against the row being provoked."""
+    attempted, was_legal, was_crit = _CLASS_SWINGS_SEEN.get(ref, (0, 0, 0))
+    _CLASS_SWINGS_SEEN[ref] = (
+        attempted + 1, was_legal + int(legal), was_crit + int(crit),
+    )
+
+
+def _class_swing_outcome(world, attacker: int, swung: str,  # noqa: ANN001
+                         mark: int) -> tuple[bool, bool]:
+    """Did that borrowed swing happen at all, and did it crit?
+
+    Read off the log from `mark`, which is the length taken immediately
+    before the swing -- so this is that blow's own slice and not the
+    board's history. `AttackRolled` is the legality half: `dsl.use` refuses
+    a power the creature cannot pay for or cannot reach with, and a refusal
+    emits no roll. `critical` on the roll is the other half.
+
+    Both keyed on the attacker **and** the power, because the swing can
+    provoke an opportunity attack from somebody else and that blow's
+    critical is not this one's.
+    """
+    legal = crit = False
+    for e in world.bus.log[mark:]:
+        if e.kind not in ("AttackRolled", "Hit"):
+            continue
+        if getattr(e, "attacker", -1) != attacker:
+            continue
+        if str(getattr(e, "power", "") or "").split(" ")[0] != swung:
+            continue
+        legal = True
+        if getattr(e, "critical", False):
+            crit = True
+    return legal, crit
+
+
 def _prices_of(ref: str) -> tuple[str, ...]:
     """Every ref this row names as a price. `#1636`.
 
@@ -8093,7 +8153,17 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
             # safe half -- assert that one borrowed swing crits, so "no
             # borrowed power crit" and "no borrowed power was legal" stop
             # being the same observation.
+            # **The two observations the pass used to collapse**, `#1266`.
+            # Whether a borrowed class swing *crits* is luck -- forcing the
+            # face was tried and cost 16 rows, see above -- so the issue's
+            # other half is the one worth having: "no borrowed power crit"
+            # and "no borrowed power was even legal" must stop reading the
+            # same. Counted off this swing's own slice of the log, so the
+            # numbers are about this blow and not about the board.
+            _mark = len(world.bus.log)
             _swing_from_reach(world, attacker, target, swung)
+            _legal, _crit = _class_swing_outcome(world, attacker, swung, _mark)
+            _note_class_swing(ref, _legal, _crit)
             if probe():
                 return True
 
@@ -14021,7 +14091,9 @@ def audit(ref: str) -> Result:
                 out.events |= {"ConditionApplied", "EffectApplied"}
         except Exception:  # the traceback is the finding
             out.error = traceback.format_exc()
+            out.class_swings = _CLASS_SWINGS_SEEN.get(ref)
             return out
+    out.class_swings = _CLASS_SWINGS_SEEN.get(ref)
     return out
 
 
@@ -14085,6 +14157,31 @@ def _why_never(never: list[Result]) -> None:
         print("      waiting for a trigger to fire, by event:")
         for name, n in triggered.most_common(8):
             print(f"        {name:<22} {n}")
+    # **Two silences the pass used to collapse into one**, `#1266`. A row
+    # waiting on a critical with a class attack power is posed only when
+    # the die stream happens to land a 20 -- forcing it was tried and cost
+    # 16 rows -- so the fragility stays and this is what stops it being
+    # invisible. A row whose borrowed swings were all *illegal* is a board
+    # fault worth fixing; a row whose swings were legal and never crit is
+    # luck, and the two want opposite responses.
+    never_legal = sorted(r.ref for r in never
+                         if r.class_swings and r.class_swings[1] == 0)
+    never_crit = sorted(r.ref for r in never
+                        if r.class_swings and r.class_swings[1] > 0
+                        and r.class_swings[2] == 0)
+    if never_legal:
+        print(f"      **no borrowed class swing was even LEGAL: "
+              f"{len(never_legal)}** -- a board fault, not luck: the"
+              f" creature could not pay for or reach with any power of its"
+              f" own class")
+        print("        " + ", ".join(never_legal[:10])
+              + (" ..." if len(never_legal) > 10 else ""))
+    if never_crit:
+        print(f"      a borrowed class swing landed but none CRIT:"
+              f" {len(never_crit)} -- luck, on this seed's die stream;"
+              f" `LOADED` pins one attempt to the missing face on purpose")
+        print("        " + ", ".join(never_crit[:10])
+              + (" ..." if len(never_crit) > 10 else ""))
     if gated:
         print(f"      a Requirement the board cannot meet: {len(gated)}")
         print("        " + ", ".join(sorted(gated)[:10])

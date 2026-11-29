@@ -144244,6 +144244,129 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_borrowed_class_swing_reports_legal_apart_from_crit(out: Result) -> None:
+    """"No borrowed power crit" and "no borrowed power was legal" are two
+    different silences. `#1266`.
+
+    `f2470`'s printed trigger is a **critical hit with a class attack
+    power**, and the pass that borrows one poses the critical only when the
+    die stream lands a 20. Forcing the face was landed in `40dcbbcb` and
+    reverted with a bisect: `LOADED = (None, 20, 1)` deliberately pins one
+    attempt per row to the face that **misses**, so forcing 20 took the
+    pose away from 16 rows that need it.
+
+    So the luck stays, and this is what stops it being invisible. The two
+    causes want opposite responses -- an illegal swing is a board fault
+    worth fixing, a swing that landed and did not crit is the die -- and
+    before this they produced the same empty log.
+
+    Asserted on `_why_never`'s **output**, not on the counters, because the
+    claim is that a reader can tell the two apart.
+    """
+    import contextlib
+    import io
+
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.components import Powers
+
+    world, me, _ = _audit.board("f2470", 1, True)
+    mine = sorted((world.get(me, Powers) or Powers()).known)
+    out.that(mine,
+             "the board lends the caster its class's rows, which is what"
+             " there is to borrow",
+             f"{len(mine)} known")
+
+    # ---- the reader tells a refused swing from a landed one -----------
+    mark = len(world.bus.log)
+    legal, crit = _audit._class_swing_outcome(world, me, "p-does-not-exist",
+                                              mark)
+    out.that(not legal and not crit,
+             "a swing that never happened reads as neither legal nor"
+             " critical -- the floor this whole distinction rests on",
+             f"legal={legal} crit={crit}")
+
+    # **A real blow in the slice, asked about a DIFFERENT power.** Without
+    # this the power keying is never exercised -- a plant that deleted it
+    # passed, because asking about a power over an EMPTY slice answers
+    # False whatever the keying is.
+    from combat_engine.engine.query import enemies
+    victim = sorted(enemies(world, me))[0]
+    mark = len(world.bus.log)
+    world.rng.loaded = 20
+    _audit._swing_from_reach(
+        world, me, victim, (world.get(me, Powers) or Powers()).basic)
+    world.rng.loaded = None
+    swung = (world.get(me, Powers) or Powers()).basic
+    landed, _ = _audit._class_swing_outcome(world, me, swung, mark)
+    other, other_crit = _audit._class_swing_outcome(
+        world, me, "p-does-not-exist", mark)
+    out.that(landed and not other and not other_crit,
+             "a blow by this attacker counts for the power it was made"
+             " with and for no other -- the swing can provoke a second"
+             " attack and that one's critical is not this one's",
+             f"own power {landed}, another power {other}")
+
+    # **And a blow by SOMEBODY ELSE in the same slice.** The attacker
+    # keying was unexercised too -- a plant that deleted it passed, because
+    # nothing else had swung inside the window being read.
+    # A FRESH board: the arm above swung a loaded 20 at this creature and
+    # may have dropped it, and a dead creature swings nothing -- which read
+    # as the keying failing rather than as the pose being spent.
+    fresh, caster, _ = _audit.board("f2470", 1, True)
+    other = sorted(enemies(fresh, caster))[0]
+    theirs = (fresh.get(other, Powers) or Powers()).basic
+    mark = len(fresh.bus.log)
+    fresh.rng.loaded = 20
+    _audit._swing_from_reach(fresh, other, caster, theirs)
+    fresh.rng.loaded = None
+    mine_now, _ = _audit._class_swing_outcome(fresh, caster, theirs, mark)
+    theirs_now, _ = _audit._class_swing_outcome(fresh, other, theirs, mark)
+    out.that(theirs_now and not mine_now,
+             "a blow somebody else made is theirs and not the caster's,"
+             " however the power matches -- the opportunity attack a swing"
+             " provokes is the case this is about",
+             f"caster {mine_now}, the other creature {theirs_now}")
+
+    ran = _audit.audit("f2470")
+    out.that(ran.class_swings is not None,
+             "the three numbers reach the parent on the `Result`, not the"
+             " module dict -- `audit` runs in a pool and the dict is per"
+             " worker",
+             f"{ran.class_swings}")
+    attempted, was_legal, _ = ran.class_swings or (0, 0, 0)
+    out.that(attempted > was_legal > 0,
+             "and they are genuinely different numbers on a real row: some"
+             " borrowed swings are refused and some land, which is the"
+             " whole reason one figure could not stand for both",
+             f"{attempted} attempted, {was_legal} legal")
+
+    # ---- and the two silences print under different headings ----------
+    shown = io.StringIO()
+    never_legal = _audit.Result(ref="probe:never-legal")
+    never_legal.class_swings = (4, 0, 0)
+    landed_no_crit = _audit.Result(ref="probe:never-crit")
+    landed_no_crit.class_swings = (4, 2, 0)
+    with contextlib.redirect_stdout(shown):
+        _audit._why_never([never_legal, landed_no_crit])
+    text = shown.getvalue()
+    out.that("probe:never-legal" in text and "probe:never-crit" in text,
+             "both rows are named in the diagnosis rather than totalled --"
+             " `#214`'s finding, that a count is not a work queue",
+             f"{len(text)} chars printed")
+    out.that("LEGAL" in text and "CRIT" in text,
+             "and under two different headings, which is the claim: a"
+             " reader can tell a board fault from a die roll",
+             f"{[ln.strip()[:52] for ln in text.splitlines()
+                 if ln.strip().startswith(('**no', 'a borrowed'))]}")
+    first = text.index("probe:never-legal")
+    second = text.index("probe:never-crit")
+    out.that(first != second,
+             "and they are not the same line -- a single heading listing"
+             " both would pass every assertion above",
+             f"offsets {first} and {second}")
+
+
 def a_price_the_harness_spends_is_given_back(out: Result) -> None:
     """A row paying with `c.expend_row` can be posed. `#1636`.
 
@@ -147486,6 +147609,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "class_swing_legality": (
+        a_borrowed_class_swing_reports_legal_apart_from_crit,
+        "a borrowed class swing reports whether it was LEGAL separately"
+        " from whether it CRIT (#1266)",
     ),
     "price_refund": (
         a_price_the_harness_spends_is_given_back,
