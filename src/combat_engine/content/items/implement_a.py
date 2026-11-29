@@ -1344,11 +1344,28 @@ def i2611p1(c: Cast) -> None:
     **Measured, because the nearest verbs look like this and are not.**
     `item.base` for this ref is the one-element list `["staff"]`, so the
     other form the card prints is not in the data at all: a transform would
-    have to write a base the column does not carry. The crit column is the
-    same story in one string -- the ETL takes one dice expression into
-    `Magic.crit` and `equipment._crit_rider` multiplies it by the plus, so
-    the "when used as a melee weapon" half has nowhere to go even before
-    anything swaps.
+    have to write a base the column does not carry.
+
+    **The crit half of this marker is gone, and this paragraph used to
+    carry it.** It read *"the ETL takes one dice expression into
+    `Magic.crit` ... so the 'when used as a melee weapon' half has nowhere
+    to go even before anything swaps"*. There is somewhere now:
+    `Magic.crit_more` carries the second printed expression with its type
+    and its condition, and `equipment._CRIT_WHEN` turns 29 of the 43
+    printed conditions into a `Mod.when` gate. `#1608`.
+
+    This card's condition is one of the 13 with no gate, and the reason is
+    **the other half of this same marker** rather than anything about the
+    crit column: "used as a melee weapon" means this staff *after* the
+    Power below transforms it, and the measurement two paragraphs down is
+    that an implement is not a `Weapon` in the wearer's gear. A gate on
+    `weapon and not ranged` was written and taken back out for exactly
+    that -- it would pay on any melee swing the wearer made with an
+    ordinary sword, which is strictly stronger than print.
+
+    So the two gaps `#1608` identified under this one symbol collapse into
+    one rather than splitting: the second base is the whole of what is
+    missing, and `etl.item.second_base` names it correctly.
 
     **And the three writers that exist are all additive, where this card is
     exclusive.** `c.as_implement` sets a flag and its own note says why --
@@ -1395,9 +1412,10 @@ def i2611p1(c: Cast) -> None:
     the Critical line really is two values in one printed string, exactly
     as the paragraph above says.
 
-    Both halves are therefore shaped like extraction rather than engine:
-    a second base to import or declare, and a crit column that can hold
-    a conditional second value. #1570."""
+    What is left is shaped like extraction rather than engine: a second
+    base to import or declare. The crit column's half -- "a column that
+    can hold a conditional second value" -- is built, so this is one gap
+    and not two. #1570, #1608."""
 
 
 @power(

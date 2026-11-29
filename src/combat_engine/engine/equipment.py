@@ -33,9 +33,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 from .ammunition import FIRES
 from .components import Ammo, Gear, Magic, Mod, Mods, Powers, Weapon
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 from .dsl import get as _get
 from .types import Defense
 
@@ -232,6 +236,254 @@ def _may_reroll_a_crit_die(world, eid: int) -> tuple[int, str]:  # noqa: ANN001
     return count, by
 
 
+#: **What each printed crit condition asks of the board.**
+#:
+#: 43 heroic items print *"+1d6 damage per plus, **or** +1d12 damage per
+#: plus against dragons"*, and until `#1608` the second half never reached
+#: the engine: `chargen._crit_dice` was `re.search(r"(\d+d\d+)", printed)`
+#: and took the first expression. So every one of those 43 crit for the
+#: smaller die in exactly the circumstance the card prints the bigger one,
+#: and nothing failed -- which is this component's documented failure mode.
+#:
+#: Keyed on the page's own words, lowercased, because `chargen` reads the
+#: column and the engine may not open `game.db`. 36 distinct strings over
+#: the 43 rows, so this is a table of **printed sentences** and not a
+#: vocabulary: four repeat twice, one three times, and the rest are each
+#: one card.
+#:
+#: Hand-written per condition rather than parsed, for the reason the root
+#: rules file gives about rows -- a parser over 36 bespoke sentences would
+#: be guessing at the eight that differ only in wording, and a wrong guess
+#: here is a rider paying on the wrong blow. The grouping below is by
+#: **what has to be asked**, which is where the 36 collapse to nine.
+#:
+#: Each value takes the world and the wearer and returns a `Mod.when`
+#: predicate over the damage context. Every key it reads was already on
+#: `resolve.dmg_ctx`; none of them is new.
+_CRIT_WHEN: dict[str, Callable[[Any, int], Callable[[dict[str, Any]], bool]]] = {
+    # --- the TARGET is bloodied: four cards, four wordings -------------
+    "against a bloodied creature": lambda w, me: _target_bloodied(w),
+    "against a bloodied target": lambda w, me: _target_bloodied(w),
+    "against bloodied enemies": lambda w, me: _target_bloodied(w),
+    # --- the WIELDER is bloodied: five cards ---------------------------
+    #
+    # Separate entries from the three above, not a shared helper, because
+    # they are **opposite questions** and the wordings are a word apart.
+    # `c.bloodied()` with no argument asks about the target, which is a
+    # trap this project has already paid for once.
+    "while you're bloodied": lambda w, me: _me_bloodied(w, me),
+    "while bloodied": lambda w, me: _me_bloodied(w, me),
+    "if you are bloodied": lambda w, me: _me_bloodied(w, me),
+    # --- combat advantage: four cards ----------------------------------
+    #
+    # `ctx["advantage"]` and not a fresh `has_combat_advantage` call. The
+    # key is already asked of the board at damage time, and its own note
+    # in `resolve.dmg_ctx` records the one case it gets wrong -- a
+    # *one-shot* grant is spent by the attack roll. Asking again here
+    # would reproduce that rather than fix it.
+    "if you have combat advantage": lambda w, me: _ctx_true("advantage"),
+    "against a target granting combat advantage to you":
+        lambda w, me: _ctx_true("advantage"),
+    "against targets granting combat advantage":
+        lambda w, me: _ctx_true("advantage"),
+    # --- how the swing was made: three cards ---------------------------
+    "on opportunity attacks": lambda w, me: _ctx_true("opportunity"),
+    "with opportunity attacks": lambda w, me: _ctx_true("opportunity"),
+    "with charge attacks": lambda w, me: _ctx_true("charge"),
+    # --- the target's type line: eight cards ---------------------------
+    #
+    # `query.kinds_of` returns the type words singular and
+    # unparenthesised -- `dragon`, never `(dragon)` -- so the printed
+    # plural is mapped to the word rather than matched against it.
+    "against dragons": lambda w, me: _target_kind(w, "dragon"),
+    "against aberrant creatures": lambda w, me: _target_kind(w, "aberrant"),
+    "against plant creatures": lambda w, me: _target_kind(w, "plant"),
+    "against fire creatures": lambda w, me: _target_kind(w, "fire"),
+    "against shapechangers": lambda w, me: _target_kind(w, "shapechanger"),
+    "against an immortal creature": lambda w, me: _target_kind(w, "immortal"),
+    # **No imported creature carries this word.** Measured: `rakshasa`
+    # appears in no `kind`, `origin` or `keywords` column of any monster
+    # in `game.db`, because the family is paragon and epic and the import
+    # band is heroic. Written anyway -- it is what the card says, and the
+    # alternative is a row whose printed clause is missing for a reason
+    # about the import band rather than about the rules. It cannot be
+    # exercised by a driver, which `drivers.conditional_crit` records
+    # rather than leaving as a quietly dead entry.
+    "against rakshasas": lambda w, me: _target_kind(w, "rakshasa"),
+    "against large or larger humanoids":
+        lambda w, me: _target_kind(w, "humanoid", at_least="large"),
+    # --- marked: two cards ---------------------------------------------
+    "against a target marked by you": lambda w, me: _target_marked(w, me),
+    "against a creature marked by you or an ally":
+        lambda w, me: _target_marked(w, me, or_ally=True),
+    # --- the wielder's own state: one card -----------------------------
+    "while you're at maximum hit points": lambda w, me: _me_unhurt(w, me),
+}
+
+
+#: **The printed conditions with no gate, and why each one.** 13 of the 43
+#: rows. Every entry is a reader that does not exist in a form a
+#: `Mod.when` can reach -- not a wording this table declined to read.
+#:
+#: A card listed here keeps its unconditional rider, which is exactly what
+#: it had before any of this existed, so nothing regresses. What the list
+#: buys is that the gap is **named**: `#1608` was open for weeks on the
+#: premise that the gates were "the ordinary ones the engine already has",
+#: and that is true of 29 of the 43 and false of these.
+_CRIT_NO_GATE: dict[str, str] = {
+    "when used as an implement for an arcane power":
+        "which implement an item is being used AS is not on the damage"
+        " context -- `implement` is the object, not the role it fills",
+    "when used as a holy symbol": "the same gap, one implement over",
+    "when used with a conjuration attack":
+        "no context key says the blow came from a conjuration",
+    "with a primal spirit attack power":
+        "the power's source is not on the damage context",
+    "on attacks that deal ongoing damage":
+        "whether the blow ALSO lands ongoing damage is decided after the"
+        " crit rider is read",
+    "while you're in a guardian form":
+        "two cards, and no reader answers which form a creature is in",
+    "while you have at least 1 power point":
+        "power points are a resource bucket no gate can read",
+    "if you have at least 1 power point":
+        "the same bucket, the other wording",
+    "with attacks made when you spend an action point":
+        "nothing records that the action point paid for THIS attack",
+    "if a creature you summoned scored the critical hit":
+        "`source` is the summon, and nothing asks whose summon it is",
+    "during a surprise round":
+        "a surprise ROUND is not modelled -- `SURPRISED` is a per-creature"
+        " condition, and reading it off the target is a different rule",
+    # **This one was written as a gate and taken back out**, which is the
+    # most useful entry in the list. `ctx["weapon"]` and `ctx["ranged"]`
+    # are both on the damage context, so `bool(weapon) and not ranged`
+    # looks exactly like the card -- and it is wrong for the card it is
+    # about. `i2611` is a staff whose Power *transforms it into* a melee
+    # weapon, so "used as a melee weapon" means **this item, having been
+    # transformed**, and the gate above would pay on any melee swing the
+    # wearer makes with an ordinary sword.
+    #
+    # The item cannot be identified either: it sits in `Gear.worn` under
+    # the `implement` slot, `Gear.weapons` holds the character's actual
+    # weapon, and `i2611p1`'s own note measured `c.my_weapon()` as None
+    # on this row's board. So the handle is the second *base item* form
+    # that no column carries -- `#1570` -- and this is that gap, reached
+    # from the crit column instead of the base column.
+    "when used as a melee weapon":
+        "the card means this item AFTER its Power transforms it, and an"
+        " implement is not a Weapon in the wearer's gear -- #1570. A gate"
+        " on `weapon and not ranged` would pay on any melee swing",
+}
+
+#: **The one card whose condition has no board meaning at all**, named by
+#: its ref because its printed condition is a place in a published
+#: adventure and so may not be written in a tracked file.
+#:
+#: Not a missing reader and nothing is coming for it: `#1608`'s own note
+#: says the rider wants `narrative=` on that item. Kept separate from
+#: `_CRIT_NO_GATE` for that reason -- one list is work that could be done
+#: and this is a decision that it will not be.
+_CRIT_NARRATIVE = frozenset({"i2405"})
+
+
+def _ctx_true(key: str) -> Callable[[dict[str, Any]], bool]:
+    """A gate that is one damage-context flag.
+
+    `.get` with a default rather than `[]`, and the default is **False**,
+    so an absent key withholds the rider. That is the safe direction for a
+    bonus and it is the mistake the `ranged` key's own note in
+    `resolve.dmg_ctx` records pointed the other way: `not ctx.get("ranged")`
+    on an absent key read True, so a rider printed for melee paid on every
+    shot as well.
+    """
+    return lambda ctx: bool(ctx.get(key))
+
+
+def _target_bloodied(world) -> Callable[[dict[str, Any]], bool]:  # noqa: ANN001
+    """"against a bloodied target" -- asked of whoever is being hit."""
+    def gate(ctx: dict[str, Any]) -> bool:
+        from .query import bloodied
+
+        who = ctx.get("target")
+        return isinstance(who, int) and bloodied(world, who)
+
+    return gate
+
+
+def _me_bloodied(world, me: int) -> Callable[[dict[str, Any]], bool]:  # noqa: ANN001
+    """"while you're bloodied" -- the WEARER, not the target."""
+    def gate(ctx: dict[str, Any]) -> bool:
+        from .query import bloodied
+
+        return bloodied(world, me)
+
+    return gate
+
+
+def _me_unhurt(world, me: int) -> Callable[[dict[str, Any]], bool]:  # noqa: ANN001
+    """"while you're at maximum hit points"."""
+    def gate(ctx: dict[str, Any]) -> bool:
+        from .components import Health
+
+        health = world.get(me, Health)
+        return health is not None and health.hp >= health.max_hp
+
+    return gate
+
+
+def _target_kind(world, word: str, *,  # noqa: ANN001
+                 at_least: str = "") -> Callable[[dict[str, Any]], bool]:
+    """"against dragons" -- the target's type line carries that word.
+
+    `at_least` is the one card pairing a type word with a size, "against
+    Large or larger humanoids", and it is a size **floor** read off
+    `Position.size.order` for the reason that property's own docstring
+    gives: `squares` is the same number for Tiny, Small and Medium, so a
+    comparison written against it cannot tell them apart.
+    """
+    def gate(ctx: dict[str, Any]) -> bool:
+        from .components import Position
+        from .query import kinds_of
+        from .types import Size
+
+        who = ctx.get("target")
+        if not isinstance(who, int) or word not in kinds_of(world, who):
+            return False
+        if not at_least:
+            return True
+        where = world.get(who, Position)
+        return where is not None and where.size.order >= Size(at_least).order
+
+    return gate
+
+
+def _target_marked(world, me: int, *,  # noqa: ANN001
+                   or_ally: bool = False) -> Callable[[dict[str, Any]], bool]:
+    """"against a target marked by you", and one card "by you or an ally".
+
+    `Relation.MARKED_BY` and not `Condition.MARKED`, which is the
+    distinction `Cast.marked`'s own docstring is about: the condition is
+    true of a mark laid by anybody, so reading it would pay the narrower
+    card off somebody else's mark.
+    """
+    def gate(ctx: dict[str, Any]) -> bool:
+        from .query import allies
+        from .types import Relation
+
+        who = ctx.get("target")
+        if not isinstance(who, int):
+            return False
+        if world.relations.holds(Relation.MARKED_BY, me, who):
+            return True
+        if not or_ally:
+            return False
+        return any(world.relations.holds(Relation.MARKED_BY, friend, who)
+                   for friend in allies(world, me))
+
+    return gate
+
+
 def _crit_rider(world, eid: int, magic: Magic) -> None:  # noqa: ANN001
     """"Critical: +1d6 damage per plus", which 734 heroic items print.
 
@@ -258,7 +510,53 @@ def _crit_rider(world, eid: int, magic: Magic) -> None:  # noqa: ANN001
     mods = world.get(eid, Mods)
     if mods is None:
         return
-    dice, plus = magic.crit, magic.plus
+    # **The printed "or", as two mutually exclusive gates.** Where the card
+    # prints a second conditional expression -- 43 heroic items do -- the
+    # unconditional rider is narrowed to "the condition does NOT hold" and
+    # the second is laid under the condition itself, so exactly one pays.
+    #
+    # A *difference* was the first draft and it is wrong: rolling the base
+    # a second time to cancel it cancels an expectation, not the roll that
+    # was actually made. It also cannot express `i2409`, whose second die
+    # is **smaller** than its first.
+    gate = _conditional_gate(world, eid, magic)
+    _lay_crit(world, eid, mods, magic, magic.crit,
+              when=(lambda ctx, g=gate: not g(ctx)) if gate else None)
+    if gate is not None:
+        dice, dtype, _ = magic.crit_more
+        from .types import DamageType
+
+        _lay_crit(world, eid, mods, magic, dice, when=gate, suffix=":more",
+                  dtype=(DamageType(dtype),) if dtype else ())
+
+
+def _conditional_gate(world, eid: int, magic: Magic):  # noqa: ANN001, ANN202
+    """The predicate this item's second crit expression is gated on, or None.
+
+    None covers three different things, and `_CRIT_NO_GATE` and
+    `_CRIT_NARRATIVE` are what tell them apart: the card prints no second
+    expression at all (the great majority), its printed condition has no
+    reader yet, or its condition has no board meaning. In all three the
+    card keeps its unconditional rider unchanged.
+    """
+    if not magic.crit_more:
+        return None
+    build = _CRIT_WHEN.get(magic.crit_more[2])
+    return build(world, eid) if build is not None else None
+
+
+def _lay_crit(world, eid: int, mods: Mods, magic: Magic,  # noqa: ANN001
+              dice: str, *, when=None, suffix: str = "",  # noqa: ANN001
+              dtype: tuple = ()) -> None:
+    """One crit rider: `dice`, multiplied by the plus, rolled per crit.
+
+    Factored out of `_crit_rider` when `#1608` gave an item a **second**
+    expression, so both go through the same closure -- which means a
+    conditional crit die is rerollable and recorded in `CritFaces` on the
+    same terms as an unconditional one. Duplicating the closure would have
+    given the 43 conditional riders a quietly different reroll story.
+    """
+    plus = magic.plus
 
     def roll() -> int:
         rolled = [world.rng.roll(dice) for _ in range(plus)]
@@ -293,8 +591,8 @@ def _crit_rider(world, eid: int, magic: Magic) -> None:  # noqa: ANN001
         return sum(faces) + flat
 
     mods.items.append(
-        Mod(what="crit_damage", value=0, kind="untyped", roll=roll,
-            label=f"{_LABEL}{magic.ref}")
+        Mod(what="crit_damage", value=0, kind="untyped", roll=roll, when=when,
+            dtype=dtype, label=f"{_LABEL}{magic.ref}{suffix}")
     )
 
 

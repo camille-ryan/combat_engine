@@ -2930,6 +2930,27 @@ class Magic:
     #: heroic items print. Multiplied by `plus`, which is what "per plus"
     #: means.
     crit: str = ""
+    #: The **second, conditional** crit expression, where the card prints
+    #: one: `(dice, damage type, the printed condition)`.
+    #:
+    #: 43 heroic items print *"+1d6 damage per plus, or +1d12 damage per
+    #: plus against dragons"* and the second half was silently dropped --
+    #: `chargen._crit_dice` took the first dice expression and nothing
+    #: else, so every one of them crit for the smaller die in exactly the
+    #: circumstance the card prints the bigger one. Nothing failed, which
+    #: is this component's documented failure mode.
+    #:
+    #: Three fields rather than one string because `equipment._crit_rider`
+    #: needs all three: the dice to roll, the type for `Mod.dtype` (six
+    #: rows print a typed second expression, and those points meet the
+    #: target's resistance where the weapon's do not), and the condition
+    #: to resolve into a `Mod.when` gate.
+    #:
+    #: **The printed condition, not a gate.** The engine never opens
+    #: `game.db`, so what crosses this boundary is the page's own words and
+    #: `equipment._CRIT_WHEN` is what turns them into a predicate. 13 of
+    #: the 43 have no gate yet and are named there with a reason. #1608.
+    crit_more: tuple[str, str, str] = ()
     #: The item's own rows -- its Properties and its Powers -- which go
     #: into `Powers.known` while it is worn.
     powers: tuple[str, ...] = ()

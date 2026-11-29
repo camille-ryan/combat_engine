@@ -8415,6 +8415,7 @@ def magic_for(ref: str, *, plus: int = 0, powers: tuple[str, ...] = ()) -> Magic
         plus=plus or row["plus"] or 1,
         enh_to=row["enh_to"] or "",
         crit=_crit_dice(row["crit"]),
+        crit_more=_crit_conditional(row["crit"]),
         powers=tuple(powers),
         base=_base_items(row["base"]),
     )
@@ -8457,9 +8458,87 @@ def _crit_dice(printed: str) -> str:
     it, and the damage type is dropped because a crit rider that types
     its damage is rare enough to be an item's own written block rather
     than something read off a column.
+
+    **The FIRST expression, and the second one is `_crit_conditional`'s.**
+    This used to be the whole of what was read, and 43 rows print a second
+    conditional expression -- so the bigger die was dropped on all of them.
+    That is `#1608` and the reason the two functions sit together: whoever
+    changes one has to look at the other.
     """
     found = re.search(r"(\d+d\d+)", printed or "")
     return found.group(1) if found else ""
+
+
+#: The damage types a second crit expression can print, lowercase. Asked of
+#: the enum rather than listed, because a word that is not a damage type is
+#: the first word of the **condition** -- `+2d12 against shapechangers`
+#: reads `against` where `+1d10 cold damage per plus` reads a type, and a
+#: permissive `[a-z]+` ate the word and left `shapechangers` as the whole
+#: condition.
+_CRIT_TYPES = frozenset(d.value.lower() for d in DamageType)
+
+#: `+1d10 cold damage per plus`, as far as the condition. The type is
+#: optional and `damage` and `per plus` are both optional and either order,
+#: because the column prints all of `+1d8 damage per plus when ...`,
+#: `+1d8 per plus when ...` and a bare `+2d12 against ...`.
+_CRIT_SECOND = re.compile(
+    r"^\+?(\d+d\d+)(?:\s+([a-z]+))?(?:\s+damage)?(?:\s+per\s+plus)?\s*",
+    re.I)
+
+
+def _crit_conditional(printed: str) -> tuple[str, str, str]:
+    """`(dice, damage type, printed condition)` for the second expression.
+
+    43 heroic items print *"+1d6 damage per plus, **or** +1d12 damage per
+    plus against dragons"*. `_crit_dice` above takes the first and this
+    takes the second, which was dropped entirely until `#1608`.
+
+    **Only when the two dice differ**, which is what excludes the three
+    rows that print a *clause* after the comma rather than a bigger die:
+
+    ```
+    i1214   "... or the target is restrained until the end of your next turn"
+    i2954   "... or the target is dazed (save ends)"
+    i581    "... or +10 damage per plus against objects and animates"
+    ```
+
+    The first two carry no second dice at all and the third's second half
+    is a flat number, so a rider laid off any of them would be a gate on a
+    row with nothing conditional about its dice. They want their own
+    written block, which is `#1608`'s own note on them.
+
+    The condition is returned as **the page's words**, lowercased and with
+    the typographic apostrophe folded, because the engine is what turns it
+    into a predicate and the engine may not read `game.db`. Folding the
+    apostrophe here rather than there: the column prints `while you're
+    bloodied` with U+2019 and a gate table keyed on a character nobody can
+    type is a table nobody can extend.
+    """
+    whole = (printed or "").replace("\u2019", "'")
+    _, sep, tail = whole.partition(", or ")
+    if not sep:
+        return ()
+    dice = re.findall(r"\d+d\d+", whole)
+    if len(set(dice)) < 2:
+        return ()
+    got = _CRIT_SECOND.match(tail.strip())
+    if got is None:
+        return ()
+    second, word = got.group(1), (got.group(2) or "").lower()
+    dtype = word if word in _CRIT_TYPES else ""
+    rest = tail.strip()[got.end():].strip()
+    if word and not dtype:
+        # Not a damage type, so it was the condition's first word.
+        rest = f"{word} {rest}".strip()
+    # `damage` and `per plus` survive in the orders the regex above cannot
+    # take in one pass -- `+1d8 per plus when ...` leaves `plus when ...`
+    # when `per` is consumed by the optional group and `plus` is not.
+    for lead in ("damage ", "per plus ", "plus ", "damage"):
+        if rest.startswith(lead):
+            rest = rest[len(lead):].strip()
+            break
+    rest = rest.rstrip(".").strip().lower()
+    return (second, dtype, rest) if rest else ()
 
 
 def spellbook(cls: str, level: int, prepared: list[str], held: int = 2) -> list[str]:

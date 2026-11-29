@@ -1887,6 +1887,223 @@ def reroll_low(out: Result) -> None:
 
 ############################################################
 
+def conditional_crit(out: Result) -> None:
+    """"+1d6 damage per plus, **or** +1d12 damage per plus against dragons."
+
+    43 heroic items print a second, conditional crit expression and until
+    `#1608` none of them had it: `chargen._crit_dice` was
+    `re.search(r"(\\d+d\\d+)", printed)` and took the first. So every one
+    crit for the smaller die in exactly the circumstance the card prints
+    the bigger one, and nothing ever failed -- the engine's documented
+    failure mode.
+
+    **The printed "or" is two mutually exclusive `Mod.when` gates**, which
+    is the arithmetic the first draft got wrong. Laying the second
+    expression as a *difference* and rolling the base again to cancel it
+    cancels an expectation rather than the roll actually made: base rolls
+    3, the rider rolls 10 and subtracts a fresh 4, and the blow gets 9
+    where the card says 10. It also cannot express `i2409`, whose second
+    die is **smaller** than its first.
+
+    Three gate shapes are exercised rather than one, because they read
+    three different things and a rule that proved only the first would say
+    nothing about the other two:
+
+    ```
+    a context key      "if you have combat advantage"      ctx["advantage"]
+    the WEARER         "while you're bloodied"             query.bloodied(me)
+    the TARGET         "against a bloodied target"         query.bloodied(target)
+    ```
+
+    The wearer/target pair is the one that most wants a control: the
+    wordings are a word apart and the questions are opposite, which is the
+    trap `c.bloodied()` with no argument already set once in this project.
+
+    Read through `Mods.split`, not by calling the gates: `split` is what
+    `resolve._split_mods` calls and the only place `Mod.applies` is
+    consulted, so a rider whose gate is never read would pass a direct
+    call and fail here.
+    """
+    from combat_engine.chargen import _crit_conditional
+    from combat_engine.db import game
+    from combat_engine.engine import equipment
+    from combat_engine.engine.components import Health, Magic, Mods
+    from combat_engine.engine.query import bloodied, enemies
+    from combat_engine.engine.types import DamageType
+
+    MINE = "drivers:cc"
+
+    def rider(cond: str, *, dice: str = "1d12", dtype: str = "") -> tuple:
+        """A board wearing one item whose crit prints `cond`, plus its mods."""
+        # **`_board`'s third value is a set of event NAMES, not the
+        # foes** -- a probe that read it as entity ids staged nothing and
+        # passed for the wrong reason. `query.enemies` gives real ids.
+        world, me, _ = _board()
+        mods = world.get(me, Mods)
+        before = len(mods.items)
+        equipment._crit_rider(world, me, Magic(
+            ref=MINE, crit="1d6", plus=3,
+            crit_more=(dice, dtype, cond) if cond else ()))
+        laid = [m for m in mods.items[before:] if m.what == "crit_damage"]
+        return world, me, enemies(world, me), laid
+
+    def paid(world, me, ctx) -> int:  # noqa: ANN001
+        """What this item's riders contribute to one critical, by label."""
+        mods = world.get(me, Mods)
+        return sum(m.amount() for m in mods.items
+                   if m.what == "crit_damage" and MINE in (m.label or "")
+                   and m.applies(ctx))
+
+    # --- the premise: an item with no second expression is untouched ----
+    world, me, foes, laid = rider("")
+    out.that(len(laid) == 1 and laid[0].when is None,
+             "an item printing one crit expression lays one ungated rider",
+             f"{len(laid)} rider(s), when={laid[0].when if laid else None}")
+
+    # --- shape one: a context key ---------------------------------------
+    world, me, foes, laid = rider("if you have combat advantage")
+    out.that(len(laid) == 2,
+             "a second printed expression lays a SECOND rider, not a bigger "
+             "one", f"{len(laid)}")
+    out.that(all(m.when is not None for m in laid),
+             "and both are gated, so the printed 'or' is exclusive")
+    plain = [paid(world, me, {"advantage": False}) for _ in range(SAMPLE)]
+    adv = [paid(world, me, {"advantage": True}) for _ in range(SAMPLE)]
+    out.that(plain and min(plain) >= 3 and max(plain) <= 18,
+             "without the advantage the card pays 1d6 per plus over three "
+             "plusses, 3..18", f"{min(plain)}..{max(plain)}")
+    out.that(adv and min(adv) >= 3 and max(adv) <= 36,
+             "with it, 1d12 per plus, 3..36", f"{min(adv)}..{max(adv)}")
+    out.that(sum(adv) / len(adv) > sum(plain) / len(plain),
+             "so the gate is read and the bigger die is the one that pays",
+             f"{sum(adv) / len(adv):.1f} vs {sum(plain) / len(plain):.1f}")
+    # **The assertion that catches a non-exclusive pair**, and the first
+    # wording of it did not. It read `max(plain) <= 18 and max(adv) > 18`,
+    # which is true of a board paying BOTH riders -- planted by laying the
+    # base rider ungated, it stayed green while the blow reached 54.
+    out.that(adv and max(adv) <= 36,
+             "and never BOTH on one blow -- 1d6 and 1d12 per plus together "
+             "reach 54, which is what an ungated base rider gives",
+             f"max {max(adv)}")
+
+    # --- shape two: the WEARER's own state ------------------------------
+    world, me, foes, laid = rider("while you're bloodied")
+    hp = world.get(me, Health)
+    # **Both states are SET, and the first draft read the board's instead.**
+    # It asserted "the dealt character starts unbloodied" and the dealt
+    # character starts at 18 of 38, which is bloodied -- so the arm that
+    # was supposed to measure the small die measured the big one and two
+    # assertions failed for a reason that had nothing to do with the gate.
+    # The board's starting hit points are incidental to this rule; the
+    # premise it needs is `query.bloodied` answering each way, so each way
+    # is staged and asserted.
+    hp.hp = hp.max_hp
+    out.that(not bloodied(world, me), "the premise: healed, the wearer is "
+             "not bloodied", f"{hp.hp}/{hp.max_hp}")
+    hale = [paid(world, me, {}) for _ in range(SAMPLE)]
+    hp.hp = hp.max_hp // 2 - 1
+    out.that(bloodied(world, me), "and hurt to under half, it is",
+             f"{hp.hp}/{hp.max_hp}")
+    hurt = [paid(world, me, {}) for _ in range(SAMPLE)]
+    out.that(hale and max(hale) <= 18, "unbloodied, the smaller die pays",
+             f"max {max(hale)}")
+    out.that(hurt and max(hurt) > 18, "bloodied, the bigger one does",
+             f"max {max(hurt)}")
+
+    # --- shape three: the TARGET's state, and the control ---------------
+    world, me, foes, laid = rider("against a bloodied target")
+    out.that(bool(foes), "the premise: the board fields a foe to aim at")
+    who = foes[0] if foes else 0
+    theirs = world.get(who, Health)
+    theirs.hp = theirs.max_hp
+    out.that(not bloodied(world, who), "and healed, it is not bloodied",
+             f"{theirs.hp}/{theirs.max_hp}")
+    whole = [paid(world, me, {"target": who}) for _ in range(SAMPLE)]
+    # **The control for the pair above.** Hurting the WEARER must not pay a
+    # rider printed about the target, and vice versa -- the two wordings
+    # differ by one word and the questions are opposite.
+    mine = world.get(me, Health)
+    mine.hp = mine.max_hp // 2 - 1
+    out.that(bloodied(world, me) and not bloodied(world, who),
+             "the wearer bloodied and the target not, which is the pose "
+             "the two wordings differ on")
+    wrong = [paid(world, me, {"target": who}) for _ in range(SAMPLE)]
+    theirs.hp = theirs.max_hp // 2 - 1
+    right = [paid(world, me, {"target": who}) for _ in range(SAMPLE)]
+    out.that(whole and max(whole) <= 18, "a whole target pays the smaller die")
+    out.that(wrong and max(wrong) <= 18,
+             "and bloodying the WEARER does not pay a rider printed about "
+             "the target", f"max {max(wrong)}")
+    out.that(right and max(right) > 18,
+             "bloodying the target does", f"max {max(right)}")
+
+    # --- the typed second expression ------------------------------------
+    world, me, foes, laid = rider("while you're bloodied", dice="1d10",
+                                  dtype="cold")
+    gated = [m for m in laid if m.when is not None and m.dtype]
+    out.that(len(gated) == 1 and gated[0].dtype == (DamageType.COLD,),
+             "a card typing its second expression carries the type, so "
+             "those points meet the target's cold resistance and the "
+             "weapon's own do not",
+             f"{[m.dtype for m in laid]}")
+
+    # --- the negative control: a condition with no gate ------------------
+    #
+    # Two of them, and the second is the one worth asserting: "when used
+    # as a melee weapon" WAS gated in the first draft, on `weapon and not
+    # ranged`, which reads like the card and pays on any melee swing the
+    # wearer makes. `i2611` is a staff its Power transforms, so the card
+    # means this item and an implement is not a `Weapon` in gear. A gate
+    # going back in here would be a silent widening.
+    world, me, foes, laid = rider("when used as a melee weapon")
+    out.that(len(laid) == 1,
+             "and the card whose condition is about the ITEM is ungated, "
+             "not gated on 'any melee swing' -- #1570 is the handle",
+             f"{len(laid)}")
+    world, me, foes, laid = rider("during a surprise round")
+    out.that(len(laid) == 1,
+             "a printed condition with no reader lays ONE rider -- the "
+             "card keeps exactly what it had, rather than a gate that is "
+             "always or never true",
+             f"{len(laid)}")
+
+    # --- the census, which is the half that keeps the rest honest -------
+    rows = {r["ref"]: _crit_conditional(r["crit"]) for r in game().execute(
+        "SELECT ref, crit FROM item WHERE crit IS NOT NULL AND crit <> ''")}
+    conditional = {ref: got for ref, got in rows.items() if got}
+    out.that(len(conditional) == 43,
+             "43 item rows print a second conditional crit expression",
+             f"{len(conditional)}")
+    gates = set(equipment._CRIT_WHEN)
+    named = set(equipment._CRIT_NO_GATE)
+    out.that(not (gates & named),
+             "no condition is both gated and listed as ungated",
+             f"{sorted(gates & named)}")
+    homeless = {ref: got[2] for ref, got in conditional.items()
+                if got[2] not in gates and got[2] not in named
+                and ref not in equipment._CRIT_NARRATIVE}
+    out.that(not homeless,
+             "and every printed condition is gated, named as ungated, or "
+             "declined by ref -- a 44th row reds here rather than losing "
+             "its bigger die the way all 43 of these did",
+             f"{homeless}")
+    covered = sum(1 for got in conditional.values() if got[2] in gates)
+    out.that(covered == 29,
+             "29 of the 43 rows have a gate today", f"{covered}")
+    stale = gates - {got[2] for got in conditional.values()}
+    out.that(not stale,
+             "and no gate is written for a condition no card prints -- a "
+             "dead entry here reads exactly like a working one",
+             f"{sorted(stale)}")
+    dead = named - {got[2] for got in conditional.values()}
+    out.that(not dead, "nor any excuse", f"{sorted(dead)}")
+    out.that(set(conditional) >= equipment._CRIT_NARRATIVE,
+             "and the declined ref still prints a conditional crit",
+             f"{sorted(equipment._CRIT_NARRATIVE - set(conditional))}")
+
+
+############################################################
+
 def crit_die_reroll(out: Result) -> None:
     """"Reroll one of the extra damage dice granted by a critical hit. You
     must use the second result, even if it's lower." `i2299x1`.
@@ -156191,6 +156408,9 @@ DRIVERS = {
                 "taking a weapon up, and what it costs"),
     "reroll_low": (reroll_low,
                    "each damage die that shows a 1, rolled again"),
+    "conditional_crit": (conditional_crit,
+                         "the second crit expression 43 items print, and "
+                         "the printed 'or' paying one of the two"),
     "crit_die_reroll": (crit_die_reroll,
                         "one of a critical's extra dice rolled again, and "
                         "the second result standing even when it is worse"),
