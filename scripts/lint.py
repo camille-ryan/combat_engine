@@ -244,6 +244,15 @@ def main() -> int:
         return 0
 
     if "--record-dead-triggers" in sys.argv:
+        # **Read before the walk, which clears `argv`.**
+        # `_hit_triggers_on_attackless` does `sys.argv = sys.argv[:1]`
+        # so importing content does not see this script's flags -- so a
+        # flag read *after* it is always absent, and the override below
+        # refused its own reason until this moved up here.
+        why = ""
+        if "--narrowed" in sys.argv:
+            at = sys.argv.index("--narrowed")
+            why = sys.argv[at + 1] if at + 1 < len(sys.argv) else ""
         live = _hit_triggers_on_attackless()
         known = (json.loads(DEAD_HIT_TRIGGERS.read_text())
                  if DEAD_HIT_TRIGGERS.exists() else None)
@@ -263,13 +272,28 @@ def main() -> int:
             # count cannot distinguish. Two thirds at once is not a day's
             # content work.
             lost = sorted(set(known) - set(live))
-            if len(lost) > max(2, len(known) // 3):
+            if len(lost) > max(2, len(known) // 3) and not why.strip():
                 print(f"  REFUSED: {len(lost)} of {len(known)} row(s)"
                       f" vanished at once, which is more like a blind"
                       f" matcher than a fix. Check the walk still reads"
                       f" the predicate's CLOSURE -- 13 of the 27 are only"
-                      f" visible there -- then record a smaller step")
+                      f" visible there -- then record a smaller step, or"
+                      f" say why:"
+                      f" `--record-dead-triggers --narrowed \'<reason>\'`")
                 return 1
+            if why.strip():
+                # **An override that has to be typed out, which is the
+                # point.** The guard exists because a blind matcher
+                # reports fewer and reads as progress -- but a walk whose
+                # *definition* narrows legitimately also reports fewer,
+                # and that happened the first time this guard was hit:
+                # 25 of 33 findings were refs the predicate compares to
+                # something other than `ev.power`. A bare `--force`
+                # would be reached for reflexively; one that demands a
+                # sentence leaves the reason in the shell history and in
+                # the commit beside it.
+                print(f"  a drop of {len(lost)} row(s) accepted:"
+                      f" {why.strip()}")
         DEAD_HIT_TRIGGERS.parent.mkdir(parents=True, exist_ok=True)
         DEAD_HIT_TRIGGERS.write_text(
             json.dumps(live, indent=2, sort_keys=True) + "\n")
@@ -3722,7 +3746,6 @@ def _hit_triggers_on_attackless() -> dict[str, int]:
       Five more.
     """
     import dataclasses  # noqa: F401
-    import inspect
     import sys as _sys
 
     _sys.argv = _sys.argv[:1]
@@ -3731,8 +3754,7 @@ def _hit_triggers_on_attackless() -> dict[str, int]:
 
     power_ref = re.compile(
         r"^(?:x_)?(?:p\d+[a-z]*\d*|m\d+(?:c\d+)?a\d+|i\d+[px]\d+"
-        r"|f\d+b?|cf:[\w-]+)$"
-    )
+        r"|f\d+b?|cf:[\w-]+)$")
     out: dict[str, int] = {}
     for ref, declared in sorted(REGISTRY.items()):
         for trig in (getattr(declared, "triggers", None) or ()):
@@ -3741,24 +3763,97 @@ def _hit_triggers_on_attackless() -> dict[str, int]:
             when = getattr(trig, "when", None)
             if when is None:
                 continue
-            try:
-                src = inspect.getsource(when)
-            except (OSError, TypeError):
-                src = ""
-            names = set(re.findall(r"[\"\']((?:x_)?[\w:-]+)[\"\']", src))
-            for cell in (getattr(when, "__closure__", None) or ()):
-                held = cell.cell_contents
-                if isinstance(held, str):
-                    names.add(held)
-                elif isinstance(held, (tuple, list, set, frozenset)):
-                    names |= {x for x in held if isinstance(x, str)}
-            for name in sorted(names):
+            for name in sorted(_refs_compared_to_power(when)):
                 if not power_ref.fullmatch(name) or name == ref:
                     continue
                 other = REGISTRY.get(name)
                 if other is None or getattr(other, "attack", None) is None:
                     out[ref] = out.get(ref, 0) + 1
     return out
+
+
+#: `ev.power` read as an attribute or through `getattr`, as one side of a
+#: comparison, with the **other** side captured.
+_POWER_CMP = re.compile(
+    r"""(?:\.power\b|getattr\([^,)]+,\s*['"]power['"][^)]*\))"""
+    r"""\s*(?:==|!=|in\b|not\s+in\b)\s*([^\n:]*)"""
+    r"""|([^\n=!<>]*?)\s*(?:==|!=|in\b|not\s+in\b)\s*"""
+    r"""(?:[\w.]*\.power\b|getattr\([^,)]+,\s*['"]power['"][^)]*\))"""
+)
+
+_REF_STRING = re.compile(r"""['"]((?:x_)?[\w:-]+)['"]""")
+
+
+def _refs_compared_to_power(when: object) -> set[str]:
+    """Ref-shaped strings this predicate tests the event's **power**
+    against. Empty when it never looks at `power` at all.
+
+    **Every string in the predicate's source was being collected, and 25
+    of the 33 live findings were names used for something else.** The
+    walk above asks "can this ref emit a Hit", which is only a question
+    about a ref the predicate compares to `ev.power`. The three other
+    things a ref does inside a trigger predicate all have `attack=None`
+    legitimately:
+
+    * `"<ref>" not in known.all` -- do I hold that feature. The six
+      bladespells, 12 refs, with `p14285` as an effect label beside it.
+    * `ref not in result.rerolled_by` -- did that power make me roll
+      again. The whole reroll family: `f761`, `f1522`, `f1524`, `f2753`,
+      `f2846`, `f2849`, `f3001`, `f1145`, `f1162`.
+    * `e.label == "<ref>"` -- is that power's hold standing. `p3877b`
+      and `p5192b`.
+
+    A racial power that forces a reroll **has** no attack line, and a
+    feat answering that reroll is written exactly right; the old walk
+    called all eleven of them dead. So the finding was 4x its true size,
+    and the eight that survive are each a real dead trigger.
+
+    Three shapes have to be read, each learned from a row the first
+    narrowing lost:
+
+    * `ev.power == "<ref>"` -- the ordinary one;
+    * `getattr(ev, "power", "") == "<ref>"` -- `m1996a2`, which an
+      `ast.Attribute` test alone does not see;
+    * a **lambda** declared inside `@power(...)` -- `f203`. Its
+      `inspect.getsource` is the decorator call, which does not parse
+      standalone, so `ast.parse` raises `SyntaxError` and the row
+      vanishes silently. That is why this reads the source with a regex
+      rather than walking a tree.
+
+    The closure is still read -- it is where `_hit_with("p1450")` keeps
+    its ref and 13 findings are only visible there -- but **only when
+    the source compares `power` at all.** That is the fix in one
+    sentence: a closure's strings mean "the power this waits for" only
+    in a predicate that asks about the power.
+
+    Combinators are recursed through `parts`, for `_predicates`' reason:
+    `both(...)` and `either(...)` return a `check` closure whose own
+    source is the combinator in `triggers.py` and compares nothing.
+    """
+    import inspect
+
+    parts = getattr(when, "parts", None)
+    if parts:
+        return {n for part in parts for n in _refs_compared_to_power(part)}
+    try:
+        src = inspect.getsource(when)
+    except (OSError, TypeError):
+        return set()
+    named: set[str] = set()
+    compares = False
+    for left, right in _POWER_CMP.findall(src):
+        compares = True
+        for side in (left, right):
+            named |= set(_REF_STRING.findall(side))
+    if not compares:
+        return set()
+    for cell in (getattr(when, "__closure__", None) or ()):
+        held = cell.cell_contents
+        if isinstance(held, str):
+            named.add(held)
+        elif isinstance(held, (tuple, list, set, frozenset)):
+            named |= {x for x in held if isinstance(x, str)}
+    return named
 
 
 def _dead_triggers() -> list[tuple[str, str, str, str]]:

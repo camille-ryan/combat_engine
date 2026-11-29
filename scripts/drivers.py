@@ -75196,6 +75196,89 @@ def two_branches_that_place_a_body_pass_its_size(out: Result) -> None:
              up or f"{here} -> {inside} -> {world.get(me, Position).square}")
 
 
+def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
+    """#1409. The dead-`Hit`-trigger walk counted every ref-shaped string
+    in a predicate's source, and 25 of its 33 findings were refs used for
+    something else entirely.
+
+    The question the walk asks is *"can this ref emit a `Hit`"*, which is
+    only a question about a ref the predicate compares to `ev.power`. A
+    trigger predicate uses a ref for three other things, and all three
+    are attackless legitimately:
+
+    * `"<ref>" not in known.all` -- do I hold that feature. The six
+      bladespells, 12 refs.
+    * `ref not in result.rerolled_by` -- did that power make me roll
+      again. Nine rows: a racial power that forces a reroll **has** no
+      attack line, and the feat answering it is written exactly right.
+    * `e.label == "<ref>"` -- is that power's hold standing. Two rows.
+
+    So the finding was 4x its true size and the eight that survive are
+    each a real dead trigger.
+
+    This rule asserts the narrowing rather than the number: three live
+    predicates that must **not** be read, and two live ones that must.
+    Asked of `lint._refs_compared_to_power` directly, because that is the
+    function whose definition changed and a count would move with the
+    corpus.
+    """
+    import sys as _sys
+
+    _sys.path.insert(0, str(ROOT / "scripts"))
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    import lint as _lint
+    from combat_engine.engine.dsl import REGISTRY
+
+    def read(ref: str) -> set[str]:
+        got: set[str] = set()
+        for trig in (getattr(REGISTRY[ref], "triggers", None) or ()):
+            if getattr(trig.event, "__name__", "") in ("Hit", "Miss"):
+                got |= _lint._refs_compared_to_power(trig.when)
+        return got
+
+    # ---- the three shapes that must NOT be read -----------------------
+    out.that("p14285" not in read("p14286")
+             and "cf:wizard-bladesinger-f16" not in read("p14286"),
+             "a ref tested for feature membership or as an effect label"
+             " is not read -- the bladespell predicate names two and"
+             " compares neither to ev.power",
+             f"{sorted(read('p14286'))}")
+    out.that("p1452" not in read("f1522"),
+             "nor a ref asked about through `result.rerolled_by` -- the"
+             " power that FORCED the reroll has no attack line and the"
+             " feat answering it is correct",
+             f"{sorted(read('f1522'))}")
+    out.that("p3877" not in read("p3877b"),
+             "nor an effect label, which is how a second card finds the"
+             " hold its parent laid",
+             f"{sorted(read('p3877b'))}")
+
+    # ---- and the three shapes that MUST be ----------------------------
+    out.that("p1628" in read("f203"),
+             "a bare `ev.power == \"<ref>\"` inside a LAMBDA is read --"
+             " its getsource is the @power call and does not parse, so an"
+             " ast walk alone loses this row silently",
+             f"{sorted(read('f203'))}")
+    out.that("m1996a1" in read("m1996a2"),
+             "and the `getattr(ev, \"power\", \"\") == ...` spelling,"
+             " which an ast.Attribute test does not see",
+             f"{sorted(read('m1996a2'))}")
+    out.that(bool(read("f1025")),
+             "and a ref held in the predicate's CLOSURE, where"
+             " `_hit_with(\"p1450\")` keeps it -- still read, but only"
+             " because this predicate compares `power` at all",
+             f"{sorted(read('f1025'))}")
+
+    # ---- the baseline agrees with the walk ----------------------------
+    live = _lint._hit_triggers_on_attackless()
+    import json as _json
+    known = _json.loads(_lint.DEAD_HIT_TRIGGERS.read_text())
+    out.that(live == known,
+             "and the recorded baseline is exactly what the walk now"
+             " finds -- a row healing or a new one appearing moves this",
+             f"live {len(live)} vs recorded {len(known)}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -149755,6 +149838,11 @@ DRIVERS = {
         two_branches_that_place_a_body_pass_its_size,
         "the two _free_square_near branches a board never reaches pass"
         " the body's own size instead of raising TypeError (#1398)",
+    ),
+    "dead_trigger_is_a_power_ref": (
+        a_dead_trigger_ref_is_one_compared_to_the_power,
+        "the dead-Hit-trigger walk counts only a ref the predicate"
+        " compares to ev.power, not a feature or an effect label (#1409)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,
