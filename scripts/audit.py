@@ -3587,6 +3587,70 @@ def _party() -> list[dict]:
     return json.loads(PARTY.read_text())["parties"]
 
 
+def _body_runs(refs: list[str]) -> int:
+    """Rows whose verdict is non-silent and whose body never ran. `#1637`.
+
+    `f3482` audited **green for its whole life** with its body never
+    executed once. Its credited event was a `ConditionApplied` it cannot
+    have caused -- its two branches are `c.cancel()` and
+    `c.cure(PRONE)` -- so the credit came from the raw window, where any
+    event landing inside the row's slice counts. And the credit was
+    **board luck**: four different ways of adding one more bus
+    subscription each flipped the verdict to SILENT, because the extra
+    listener shifted the provocation enough that the stray event landed
+    outside the slice.
+
+    A green that any unrelated board change can delete was never
+    evidence about the row, and nothing distinguished it from a real
+    one. This is the measurement `#1637` asked for and could not get
+    from the verdict: wrap `.body` in a counter, audit, and report every
+    ref that comes out non-silent having run **zero** times.
+
+    **`get(ref) is REGISTRY[ref]`**, so replacing `.body` reaches the
+    object the harness fires -- which is what makes this a measurement
+    rather than a guess. Verified on the known case before being
+    trusted: `f3482` runs 0 of 21 firings, `f1704` runs once, and
+    `m6086a5` runs 20 times and emits `DamageSpared`.
+
+    About **0.95s a row**, so the whole corpus is a little over six
+    hours and this takes a ref list. It is not in `check.py`: the
+    question is "which greens are luck", which is asked after a change
+    to the harness rather than per commit.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    bad: list[tuple[str, int, list[str]]] = []
+    looked = 0
+    for ref in refs:
+        row = REGISTRY.get(ref)
+        if row is None or getattr(row, "body", None) is None:
+            continue
+        real = row.body
+        runs: list[int] = []
+
+        def counted(c: object, _real: object = real,
+                    _runs: list[int] = runs) -> object:
+            _runs.append(1)
+            return _real(c)
+
+        object.__setattr__(row, "body", counted)
+        try:
+            got = audit(ref)
+        except Exception as exc:                 # a raising row reports itself
+            print(f"  RAISED   {ref}: {exc}", flush=True)
+            continue
+        finally:
+            object.__setattr__(row, "body", real)
+        looked += 1
+        if got.events and not runs:
+            bad.append((ref, got.fired, sorted(got.events)))
+            print(f"  GREEN, BODY NEVER RAN   {ref}  fired={got.fired}"
+                  f"  credited={sorted(got.events)}", flush=True)
+    print(f"\n{len(bad)} of {looked} row(s) audit non-silent with 0 body"
+          f" runs -- each is a green nothing in the row earned")
+    return 1 if bad else 0
+
+
 def _record_party() -> int:
     """Write `fixtures/board_party.json` from what the dealer makes today.
 
@@ -14571,12 +14635,24 @@ def main() -> int:
                          "verb -- see `_calls` for when it is not enough")
     ap.add_argument("--record-party", action="store_true",
                     help="re-record fixtures/board_party.json from the dealer")
+    ap.add_argument("--body-runs", action="store_true",
+                    help="which of the named rows audit non-silent with "
+                         "their body never run -- a green the row did not "
+                         "earn. Takes a ref list; ~0.95s a row (#1637)")
     ap.add_argument("--jobs", type=int, default=0,
                     help="worker processes; 0 picks one per core, 1 stays serial")
     args = ap.parse_args()
 
     if args.record_party:
         return _record_party()
+
+    if args.body_runs:
+        if not args.refs:
+            print("--body-runs takes a ref list: the whole corpus is over"
+                  " six hours at ~0.95s a row, and the question it asks is"
+                  " about a change to this file rather than about a commit")
+            return 2
+        return _body_runs(list(args.refs))
 
     # **A ref list and a way of choosing refs are different arguments, and
     # nothing should be able to be read as both.** `wanted` below is
