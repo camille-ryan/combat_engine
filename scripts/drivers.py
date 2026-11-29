@@ -86582,6 +86582,17 @@ def a_set_clause_counts_what_the_creature_wears(out: Result) -> None:
                  " of its condition",
                  f"{now}")
 
+    def _Gear_for_sets():  # noqa: ANN202
+        from combat_engine.engine.components import Gear
+        return Gear
+
+    def _Weapon_for_sets():  # noqa: ANN202
+        from combat_engine.engine.components import Weapon
+        return Weapon
+
+    #: An implement power, so `_implement_for` has a keyword to answer on.
+    _AN_IMPLEMENT_POWER = "p259"
+
     def _payout(w: World, caster: int, friend: int, ref: str) -> int | None:
         """What the row lands on `friend`, in the row's own currency.
 
@@ -86599,8 +86610,27 @@ def a_set_clause_counts_what_the_creature_wears(out: Result) -> None:
             laid = [m.value for m in (mods.items if mods else [])
                     if m.what == "attack"]
             return max(laid) if laid else None
+        # **The implement has to be in hand and the heal has to name an
+        # implement power**, which this did not and did not need to until
+        # `279cf741`. `i2777x1` prints *"when you use a healing power
+        # through this holy symbol"*, and that narrowing is written now
+        # (`#1600`, `#1646`) -- so `c.through_implement(ev=)` reads the
+        # `Healed`'s own `power`, and on `audit.board` the symbol is WORN
+        # rather than wielded and `Gear.implement` is None.
+        #
+        # Staged here rather than loosened: this rule is about the item
+        # **set** clause, and a `Healed` from no implement is a board the
+        # row is right to decline. Same staging
+        # `drivers.implement_consequence_rows` does, for the same reason.
+        gear = w.get(caster, _Gear_for_sets())
+        if gear is not None:
+            symbol = _Weapon_for_sets()(ref="w3610", group="implement",
+                                        item=entry_of(ref))
+            gear.held.append(symbol)
+            gear.weapons.append(symbol)
         dsl.use(w, caster, ref, spend=False)
-        w.bus.emit(Healed(source=caster, target=friend, amount=5, hp=5))
+        w.bus.emit(Healed(source=caster, target=friend, amount=5, hp=5,
+                          power=_AN_IMPLEMENT_POWER))
         res = w.get(friend, Defences)
         return max(res.resist.values()) if res and res.resist else None
 
