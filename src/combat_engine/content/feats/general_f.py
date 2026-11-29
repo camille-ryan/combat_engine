@@ -309,15 +309,24 @@ def f609(c: Cast) -> None:
 
 @power("f203", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you use p1628",
-       on=Trigger(Hit, lambda w, me, ev: (
-           ev.attacker == me and ev.power == "p1628"
-       ), "you hit with that racial power"))
+       implemented_in=("p1628",))
 def f203(c: Cast) -> None:
-    """Declared on the hit rather than on the use, because the printed
-    line is "in addition to any damage you deal" -- a push handed out
-    before the roll would land on a miss too."""
-    c.push(1, on=c.trigger.target)
+    """"When you use the p1628 power, you can push the target 1 square in
+    addition to any damage you deal."
+
+    **In `p1628`'s body now, and the declared trigger could never
+    fire.** It waited on a `Hit` carrying `p1628`, and that row has no
+    attack line -- it is a free action answering an enemy's hit, so it
+    never calls `resolve.attack`.
+
+    The old note argued the event was right: *"declared on the hit
+    rather than on the use, because the printed line is 'in addition to
+    any damage you deal' -- a push handed out before the roll would land
+    on a miss too"*. There is no roll and no miss here. `p1628` deals
+    its damage unconditionally, so "in addition to any damage you deal"
+    is satisfied by putting the push **after** the damage in that body,
+    which is where it is. `#550`, `#1409`.
+    """
 
 
 @power("f445", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

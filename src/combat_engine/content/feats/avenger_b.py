@@ -375,13 +375,29 @@ def f1551(c: Cast) -> None:
 
 @power("f2011", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you hit your oath target with p8278",
-       on=Trigger(Hit, _hit_oath_with("p8278"), "you hit your oath"))
+       implemented_in=("p8278",))
 def f2011(c: Cast) -> None:
-    """The extra die is paid straight rather than as a bonus, because
-    the printed total names it as part of that power's damage and
-    `c.flat` takes the type `c.bonus` cannot."""
-    c.flat(c.roll("1d8"), dtype=DamageType.NECROTIC, on=c.trigger.target)
+    """"If the creature triggering your p8278 was also your oath of
+    enmity target, you deal 1d8 extra necrotic damage with p8278, for a
+    total of 2d8 + your Constitution modifier necrotic damage."
+
+    **In `p8278`'s body now, and reading the card moved what the clause
+    asks.** The condition is about the creature that **triggered** the
+    power -- the one reduced to 0 hit points, which `Dropped.actor`
+    carries -- and not about whoever the rider is later spent on. This
+    row read it the second way, as *"you hit your oath target with
+    p8278"*, and declared `Trigger(Hit, _hit_oath_with("p8278"))`: an
+    event that row can never emit, because it has no attack line. So it
+    fired on nothing and the misreading never showed.
+
+    The extra is a second one-shot damage bonus rather than a `c.flat`,
+    which is the other half the move corrected. The printed total --
+    *"2d8 + your Constitution modifier"* -- is `p8278`'s own rider made
+    bigger, and that rider is spent by the next blow; a `c.flat` paid at
+    trigger time would have dealt the damage to the creature that just
+    dropped. `f1652` on the same power is the shape, and it is a
+    separate `c.bonus` for the same `c.credit` reason. `#550`, `#1409`.
+    """
 
 
 @power("f2289", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

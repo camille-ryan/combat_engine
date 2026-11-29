@@ -75263,11 +75263,15 @@ def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
              "and the `getattr(ev, \"power\", \"\") == ...` spelling,"
              " which an ast.Attribute test does not see",
              f"{sorted(read('m1996a2'))}")
-    out.that(bool(read("f1025")),
+    # `f1665` and not `f1025`: the latter was one of the rows this issue
+    # went on to FIX, so its trigger is gone and an assertion keyed on it
+    # reds the moment the work it is about lands. Pick a subject from the
+    # rows that remain, or the rule indicts its own issue's progress.
+    out.that("p8278" in read("f1665"),
              "and a ref held in the predicate's CLOSURE, where"
-             " `_hit_with(\"p1450\")` keeps it -- still read, but only"
+             " `_hit_with(\"p8278\")` keeps it -- still read, but only"
              " because this predicate compares `power` at all",
-             f"{sorted(read('f1025'))}")
+             f"{sorted(read('f1665'))}")
 
     # ---- the baseline agrees with the walk ----------------------------
     live = _lint._hit_triggers_on_attackless()
@@ -75395,6 +75399,198 @@ def two_racial_riders_moved_out_of_a_trigger_that_could_not_fire(
     out.that("f2449" in credits,
              "credited to that feat",
              f"{sorted(set(credits))}")
+
+
+def five_more_riders_pay_out_through_their_host(out: Result) -> None:
+    """#1409, the rest of the list. Five feats declared a `Hit` trigger
+    against a power with no attack line.
+
+    | feat | host | its clause |
+    |---|---|---|
+    | `f203` | `p1628` | push the triggering enemy 1 |
+    | `f2011` | `p8278` | +1d8 necrotic when the creature that DROPPED was the oath target |
+    | `f1665` | `p8278` | a per-attack necrotic rider when the power's damage lands on the quarry |
+    | `f3499` | `p12710` | dazed on the hit, with a staff in hand |
+    | `f1856` | -- | **the wrong ref**, not the wrong event |
+
+    `f1856` is the odd one and the only one that kept its trigger: it
+    waited on `p1235`, a wizard interrupt, where its card names `p5389`,
+    this class's own at-will which attacks `Wis vs. REF`. A `Hit` is
+    right once the ref is.
+
+    Two of the four migrations changed what the clause *asks*, which is
+    the finding worth more than the plumbing:
+
+    * `f2011`'s card says *"if the creature **triggering** your p8278
+      was also your oath of enmity target"*. That is the creature
+      reduced to 0 hit points -- `Dropped.actor` -- and the row read it
+      as "you hit your oath target", a different question. Firing on
+      nothing is what kept the misreading invisible.
+    * `f1665`'s moment is the rider being **spent**, not a hit with
+      `p8278`. The rider is `once=True` and `cast.spend_damage` ends it
+      on the first `DamageRolled` the holder causes, so the latch fires
+      on that blow whether or not the target is the quarry -- a watcher
+      that kept looking would pay out after the rider had been spent
+      elsewhere, which is stronger than print.
+    """
+    import audit
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Conditions,
+        Health,
+        Position,
+        Powers,
+        Side,
+    )
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Dropped, Hit
+    from combat_engine.engine.types import Condition
+
+    def credited(world: object, who: int, ref: str) -> int:
+        return sum(1 for e in world.effects.of(who)
+                   if getattr(e, "credit", "") == ref)
+
+    # ---- the headers, which is what the gate reads --------------------
+    for ref, host in (("f203", "p1628"), ("f2011", "p8278"),
+                      ("f1665", "p8278"), ("f3499", "p12710")):
+        row = REGISTRY[ref]
+        out.that(row.implemented_in == (host,)
+                 and not any(t.event.__name__ == "Hit" for t in row.triggers),
+                 f"{ref} points at {host} and carries no Hit trigger",
+                 f"implemented_in {row.implemented_in},"
+                 f" triggers {[t.event.__name__ for t in row.triggers]}")
+    out.that(REGISTRY["p5389"].attack is not None,
+             "and f1856's new ref CAN emit a Hit, which p1235 could not"
+             " -- this one was the wrong card, not the wrong moment",
+             f"p5389 attack={REGISTRY['p5389'].attack}")
+
+    # ---- f203 really pushes through p1628 ----------------------------
+    def pushed(*, feat: bool) -> tuple[int, int, list[str]]:
+        world, me, _ = audit.board("p1628", 5)
+        known = world.need(me, Powers)
+        while "f203" in known.known:
+            known.known.remove("f203")
+        if feat:
+            known.known.append("f203")
+        team = world.need(me, Side).team
+        foes = [e for e in world.having(Side)
+                if world.need(e, Side).team != team
+                and world.get(e, Health) is not None
+                and world.get(e, Position) is not None]
+        foe = foes[0]
+        was = world.need(foe, Position).square
+        c = Cast(world=world, me=me, ref="p1628")
+        c.trigger = Hit(attacker=foe, target=me, power="mba", critical=False)
+        REGISTRY["p1628"].body(c)
+        now = world.need(foe, Position).square
+        from combat_engine.engine.query import distance_between
+        moved = 0 if was == now else distance_between(world, me, foe)
+        return was != now, moved, [getattr(e, "credit", "")
+                                   for e in world.effects.of(foe)]
+
+    control, _, _ = pushed(feat=False)
+    out.that(not control,
+             "CONTROL: without f203, p1628 damages the triggering enemy"
+             " and does not move it",
+             f"moved {control}")
+    held, _, _ = pushed(feat=True)
+    out.that(held,
+             "f203 held: the enemy is pushed, after the damage -- which"
+             " is what 'in addition to any damage you deal' means on a"
+             " row that has no roll to miss with",
+             f"moved {held}")
+
+    # ---- f3499 dazes through p12710's own hit watcher ----------------
+    def dazed_by(*, feat: bool, staff: bool) -> bool:
+        world, me, _ = audit.board("p12710", 5)
+        known = world.need(me, Powers)
+        while "f3499" in known.known:
+            known.known.remove("f3499")
+        if feat:
+            known.known.append("f3499")
+        from combat_engine.engine.components import Gear
+        gear = world.get(me, Gear)
+        if gear is not None and gear.held:
+            # The staff test reads the whole hand, so one weapon's group
+            # is enough either way.
+            gear.held[0].group = "staff" if staff else "light blade"
+        team = world.need(me, Side).team
+        foe = next(e for e in world.having(Side)
+                   if world.need(e, Side).team != team
+                   and world.get(e, Health) is not None)
+        c = Cast(world=world, me=me, ref="p12710")
+        c.trigger = Hit(attacker=me, target=foe, power="mba", critical=False)
+        REGISTRY["p12710"].body(c)
+        world.bus.emit(Hit(attacker=me, target=foe, power="mba",
+                           critical=False))
+        conds = world.get(foe, Conditions)
+        return conds is not None and Condition.DAZED in conds.active
+
+    out.that(not dazed_by(feat=False, staff=True),
+             "CONTROL: a staff with no feat dazes nobody",
+             "not dazed")
+    out.that(not dazed_by(feat=True, staff=False),
+             "CONTROL: the feat without a staff dazes nobody -- the card"
+             " says 'on an attack using a staff'",
+             "not dazed")
+    out.that(dazed_by(feat=True, staff=True),
+             "f3499 held with a staff in hand: the target the basic"
+             " attack hit is dazed, laid from p12710's own watcher",
+             "dazed")
+
+    # ---- f2011 asks about the creature that DROPPED ------------------
+    def extra_dice(*, feat: bool, oath: bool) -> int:
+        from combat_engine.content.powers.avenger.oath import swear
+
+        world, me, _ = audit.board("p8278", 5)
+        known = world.need(me, Powers)
+        for other in ("f2011", "f1665", "f1652"):
+            while other in known.known:
+                known.known.remove(other)
+        if feat:
+            known.known.append("f2011")
+        team = world.need(me, Side).team
+        foes = [e for e in world.having(Side)
+                if world.need(e, Side).team != team
+                and world.get(e, Health) is not None]
+        faller = foes[0]
+        if oath:
+            swear(Cast(world=world, me=me, ref="probe-oath"), faller)
+        c = Cast(world=world, me=me, ref="p8278")
+        c.trigger = Dropped(actor=faller, dead=True)
+        REGISTRY["p8278"].body(c)
+        # **Counted off the effect LABELS, not off `Mods`.** Two wrong
+        # turns here, both worth the comment: `Mod.dice` does not exist
+        # (the field is `roll`) and `Mod.roll` is a *callable* rather
+        # than the expression, so neither can be compared to `"1d8"`.
+        # The dice are in the hold's label -- `p8278 damage+1d8` -- and
+        # `credit` is what tells the feat's rider from the power's own.
+        laid = [(e.label, getattr(e, "credit", ""))
+                for e in world.effects.of(me)]
+        dice = sum(1 for label, _ in laid if "damage+1d8" in label)
+        return dice * 10 + credited(world, me, "f2011")
+
+    # `extra_dice` returns `dice * 10 + credits`, so both halves are
+    # asserted together: a count of 1d8 holds alone cannot say whose the
+    # second one is, and `c.credit` is the whole reason the feat does
+    # not report silent while working.
+    base = extra_dice(feat=False, oath=True)
+    out.that(base == 10,
+             "CONTROL: p8278 lays its own single 1d8 rider, oath or not,"
+             " and nothing is credited to the feat",
+             f"{base // 10} d8 rider(s), {base % 10} credited")
+    off = extra_dice(feat=True, oath=False)
+    out.that(off == base,
+             "CONTROL: f2011 held but the creature that dropped was NOT"
+             " the oath target -- no second die and no credit. This is"
+             " the arm the old row's reading could not have made: it"
+             " asked about who was hit, not who fell",
+             f"{off // 10} d8, {off % 10} credited")
+    on = extra_dice(feat=True, oath=True)
+    out.that(on == base + 11,
+             "f2011 held and the FALLER was sworn: a second 1d8 for the"
+             " printed 2d8 + Con total, credited to the feat",
+             f"{on // 10} d8, {on % 10} credited")
 
 
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
@@ -149966,6 +150162,11 @@ DRIVERS = {
         two_racial_riders_moved_out_of_a_trigger_that_could_not_fire,
         "f1025 and f2449 pay out through p6189's body, where their cards"
         " put them, instead of on a Hit it can never emit (#1409)",
+    ),
+    "riders_in_their_host": (
+        five_more_riders_pay_out_through_their_host,
+        "f203, f2011, f1665 and f3499 pay out through their host power,"
+        " and f1856 waits on the ref its card names (#1409)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

@@ -1316,6 +1316,27 @@ def m1996a1(c: Cast) -> None:
 
 
 def _hit_with_m1996a1(world: World, me: int, ev: Hit) -> bool:
+    """**This can never be true, and it is the defect above showing
+    through rather than a fault of its own.**
+
+    `#1409`'s gate names it: a `Hit` carries the ref of the row that
+    called `resolve.attack`, and `m1996a1` has no attack line -- *"the
+    card's attack is the basic one"*, which `c.basic` rolls, so the
+    `Hit` the trample produces carries `basic.MELEE` (`"mba"`) and not
+    this ref.
+
+    It is **deliberately left dead** rather than re-pointed at the basic
+    attack. `m1996a1` carries `defect=` and `dsl.entry_defect` drops the
+    whole stat block, so this creature is never offered and the clause
+    this trigger guards is the one `m1996a1`'s own note records as lost
+    in the `c.basic` swap. Re-pointing it would make an unfieldable row
+    look finished and would have to guess at an attack line the page
+    does not print.
+
+    The day `#612`'s ruling on `+N vs <blank>` is revisited, this
+    predicate and `m1996a1`'s dropped no-damage clause are one piece of
+    work.
+    """
     return ev.attacker == me and getattr(ev, "power", "") == "m1996a1"
 
 

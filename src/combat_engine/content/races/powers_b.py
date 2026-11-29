@@ -569,7 +569,20 @@ def p14397(c: Cast) -> None:
 def p1628(c: Cast) -> None:
     """The target is the triggering enemy, read off the event rather than
     chosen -- `target=NO_TARGET` so nothing else is offered."""
-    c.damage("1d6", max(c.int_mod, c.cha_mod), dtype=DamageType.FIRE, on=c.trigger.attacker)
+    foe = c.trigger.attacker
+    c.damage("1d6", max(c.int_mod, c.cha_mod), dtype=DamageType.FIRE, on=foe)
+    # `#550`'s convention: *"when you use the p1628 power, you can push
+    # the target 1 square in addition to any damage you deal"*. The feat
+    # declared `Trigger(Hit, ...)` against this ref and waited for a
+    # `Hit` that cannot come -- this row has no attack line, it is a free
+    # action answering one. `#1409`.
+    #
+    # "In addition to any damage you deal" is why the push is after the
+    # damage rather than instead of it, and `foe` is read once so both
+    # halves are about the same creature.
+    if c.feat("f203"):
+        with c.credit("f203"):
+            c.push(1, on=foe)
 
 
 @power(
@@ -1525,6 +1538,71 @@ def p8278(c: Cast) -> None:
                 "damage", 2, until=When.EONT, on=c.me, once=True,
                 kind="feat", dtype=DamageType.NECROTIC,
             )
+    # **`f2011`, and reading its card moved what the clause asks.**
+    # *"If the creature **triggering** your p8278 was also your oath of
+    # enmity target, you deal 1d8 extra necrotic damage with p8278."*
+    # The condition is about the creature that dropped -- which this
+    # row's trigger carries -- and not about who the rider is later
+    # spent on. The feat row read it the second way, as *"you hit your
+    # oath target with p8278"*, and declared `Trigger(Hit,
+    # _hit_oath_with("p8278"))`: an event this attackless row can never
+    # emit, so it fired on nothing and the misreading never showed.
+    # `#1409`.
+    #
+    # A second one-shot die rather than a bigger first one, for
+    # `f1652`'s reason three lines up: `c.credit` stamps only what is
+    # laid inside its block, so folding it into the amount above would
+    # make the whole rider this row's doing.
+    from combat_engine.content.powers.avenger.oath import sworn
+
+    # `Dropped.actor` is the creature that dropped -- the one this row's
+    # own `_anyone_drops_within_5` measured the distance to, and so the
+    # "creature triggering your p8278" the card means.
+    dropped = getattr(c.trigger, "actor", None)
+    if c.feat("f2011") and sworn(c.world, c.me, dropped):
+        with c.credit("f2011"):
+            c.bonus(
+                "damage", 0, dice="1d8", until=When.EONT, on=c.me,
+                once=True, kind="feat", dtype=DamageType.NECROTIC,
+            )
+    # **`f1665`, whose clause was already right and whose trigger could
+    # not fire.** *"When you deal the necrotic damage from your p8278
+    # racial power to a target that is also your quarry, each attack
+    # that hits that target before the end of your next turn also deals
+    # extra necrotic damage equal to your Constitution modifier."*
+    #
+    # The moment is the **rider being spent**, not a hit with this row:
+    # the feat declared `Trigger(Hit, _hit_quarry_with("p8278"))` and no
+    # `Hit` ever carries an attackless ref. The rider above is
+    # `once=True` and `cast.spend_damage` ends it on the first
+    # `DamageRolled` this creature causes, so that blow is the one that
+    # dealt the necrotic damage -- which is what the latch below
+    # matches, and why it fires on the first blow whether or not the
+    # target is the quarry. A watcher that kept looking until a quarry
+    # was hit would pay out after the rider had already been spent
+    # elsewhere, which is stronger than print. `#550`, `#1409`.
+    if c.feat("f1665"):
+        me = c.me
+        spent: list[int] = []
+
+        def rider_lands(ev: DamageRolled) -> None:
+            if ev.source != me or spent:
+                return
+            spent.append(1)
+            if not c.is_quarry(ev.target):
+                return
+            foe = ev.target
+            # Necrotic and saying so, which is the feat's own note: a
+            # creature resisting necrotic shrugs this off even when the
+            # blow carrying it is a sword.
+            with c.credit("f1665"):
+                c.bonus(
+                    "damage", c.con_mod, on=me, until=When.EONT,
+                    dtype=DamageType.NECROTIC,
+                    when=lambda ctx: ctx.get("target") == foe,
+                )
+
+        c.watch(DamageRolled, rider_lands, on=c.me, until=When.EONT)
 
 
 # -- r49 --------------------------------------------------------------------

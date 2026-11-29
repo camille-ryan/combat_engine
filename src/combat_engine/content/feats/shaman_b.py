@@ -467,12 +467,23 @@ def f1866(c: Cast) -> None:
 
 @power("f1856", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you hit with p1235",
-       on=Trigger(Hit, _hit_with("p1235"), "you hit with p1235"))
+       trigger="you hit with p5389",
+       on=Trigger(Hit, _hit_with("p5389"), "you hit with p5389"))
 def f1856(c: Cast) -> None:
     """Paid with `c.flat` rather than as a damage bonus: the printed line
     is extra damage belonging to that attack, and a bonus would be
-    rolled into every other one."""
+    rolled into every other one.
+
+    **The ref was wrong, and that is the whole of the fault here.** This
+    waited on `p1235` -- a wizard interrupt with no attack line -- where
+    the card names `p5389`, this class's own at-will, which attacks
+    `Wis vs. REF`. So it was two faults at once, as `#1409` says: a ref
+    that is not the one printed *and* a ref that cannot emit a `Hit`.
+    Unlike the other rows on that list this needed no change of event --
+    `Hit` is right once the ref is -- and it is the only one of the eight
+    where the trigger was pointing at the wrong card rather than at the
+    wrong moment of the right one.
+    """
     c.flat(c.roll("1d8"), on=c.trigger.target)
 
 

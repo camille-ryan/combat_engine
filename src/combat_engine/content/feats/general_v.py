@@ -833,20 +833,29 @@ def f3498(c: Cast) -> None:
     c.shift(1)
 
 
-def _staff_p12710(world: Any, me: int, ev: Any) -> bool:
-    return (
-        ev.attacker == me
-        and ev.power == "p12710"
-        and "staff" in _groups(world, me)
-    )
-
-
 @power("f3499", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=NO_TARGET,
-       trigger="you hit with p12710 using a staff",
-       on=Trigger(Hit, _staff_p12710, "you hit with p12710 using a staff"))
+       implemented_in=("p12710",))
 def f3499(c: Cast) -> None:
-    c.dazed(on=c.trigger.target, until=When.EONT)
+    """"When you use p12710 on an attack using a staff, on a hit the
+    target is also dazed until the end of your next turn."
+
+    **In `p12710`'s body now, inside the hit watcher that row already
+    arms.** The trigger here was `Trigger(Hit, _staff_p12710)` and
+    `_staff_p12710` asked for `ev.power == "p12710"` -- a `Hit` carrying
+    that ref, which cannot happen: `p12710` is a free action that
+    bonuses somebody else's basic attack and has no attack line of its
+    own. The attack that lands is the *basic* one, and its `Hit` carries
+    `"mba"`.
+
+    So "on a hit" is `p12710`'s `sting` watcher, which is already
+    looking at exactly that blow and already knows which creature.
+    `#550`, `#1409`.
+
+    The staff test moved with the clause. `_groups` read the holder's
+    whole hand, which is the right question and is spelled out there
+    instead now, because this file is no longer the one asking it.
+    """
 
 
 @power("f3500", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

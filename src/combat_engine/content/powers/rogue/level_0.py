@@ -71,8 +71,21 @@ def p12710(c: Cast) -> None:
     victim = getattr(c.trigger, "target", None)
 
     def sting(ev: Hit) -> None:
-        if ev.attacker == c.me and ev.target == victim:
-            c.flat(c.roll(f"{dice}d6"), on=victim)
+        if ev.attacker != c.me or ev.target != victim:
+            return
+        c.flat(c.roll(f"{dice}d6"), on=victim)
+        # `#550`'s convention: *"when you use p12710 on an attack using
+        # a staff, on a hit the target is also dazed until the end of
+        # your next turn"*. Inside the hit watcher because "on a hit" is
+        # exactly this moment -- the feat declared its own
+        # `Trigger(Hit, ...)` against `p12710`, which has no attack line
+        # and so never emits one. `#1409`.
+        held = c.world.get(c.me, Gear)
+        staff = held is not None and any(
+            w.group == "staff" for w in held.held)
+        if staff and c.feat("f3499"):
+            with c.credit("f3499"):
+                c.dazed(on=victim, until=When.EONT)
 
     c.watch(Hit, sting, until=When.EOT, once=True)
 

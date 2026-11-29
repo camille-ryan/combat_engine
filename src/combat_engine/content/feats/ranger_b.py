@@ -48,7 +48,6 @@ from combat_engine.engine import (
     Cast,
     Condition,
     DamageApplied,
-    DamageType,
     Dropped,
     Gear,
     Hit,
@@ -336,21 +335,24 @@ def f2183(c: Cast) -> None:
 
 @power("f1665", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you hit your quarry with p8278",
-       on=Trigger(Hit, _hit_quarry_with("p8278"), "you hit your quarry"))
+       implemented_in=("p8278",))
 def f1665(c: Cast) -> None:
-    """Extra damage on every later blow against that target.
+    """"When you deal the necrotic damage from your p8278 racial power to
+    a target that is also your quarry, each attack that hits that target
+    before the end of your next turn also deals extra necrotic damage
+    equal to your Constitution modifier."
 
-    The extra is necrotic and says so, so it is shrugged off by a
-    creature that resists necrotic even when the blow carrying it is a
-    sword.
+    **The clause was already right and the trigger could never fire.**
+    It read `Trigger(Hit, _hit_quarry_with("p8278"))`, and no `Hit` ever
+    carries that ref -- `p8278` is a free action answering a creature
+    dropping to 0 hit points and has no attack line. So the body, which
+    is a correct `when=`-gated necrotic damage bonus, ran on nothing.
+
+    It is in `p8278`'s body now, armed on the blow that **spends** that
+    power's rider: the rider is `once=True`, and `cast.spend_damage`
+    ends it on the first `DamageRolled` the holder causes, so that blow
+    is the one that "dealt the necrotic damage". `#550`, `#1409`.
     """
-    foe = c.trigger.target
-    c.bonus(
-        "damage", c.con_mod, on=c.me, until=When.EONT,
-        dtype=DamageType.NECROTIC,
-        when=lambda ctx: ctx.get("target") == foe,
-    )
 
 
 @power("f2389", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
