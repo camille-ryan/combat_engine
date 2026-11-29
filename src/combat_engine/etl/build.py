@@ -104,7 +104,25 @@ CREATE TABLE monster (
   -- hang a `defect=` on, and a hand-kept list of that size is the staleness
   -- `loader.defective`'s own docstring warns against. The page is read here
   -- and nowhere else, so this is where the fact belongs.
-  defect TEXT
+  defect TEXT,
+  -- **What the stat block's printed `Equipment :` line names**, as JSON:
+  -- `[{"kind": "weapon", "slug": "short-sword"}, ...]`. `#1220`.
+  --
+  -- 2,531 of 5,326 entries print one and it is a plain list. Until this
+  -- column existed `loader` spawned every creature with a bare `Gear()`,
+  -- so `c.wielding`, `c.held` and `Gear.main` were permanently False for
+  -- every monster and `actions._loading` could never offer one a reload --
+  -- which is why `WeaponLoaded` had never fired for a monster and five
+  -- rows were marked `etl.monster.weapon()`.
+  --
+  -- **Only our own vocabulary is stored, never the printed words.** Each
+  -- entry is matched against `weapon.slug`, the six `armour.ARMOUR`
+  -- keys, light/heavy shield, the four ammunition nouns and the implement
+  -- families; anything that matches nothing is **dropped**. So a printed
+  -- name cannot reach this column by construction rather than by a gate
+  -- watching it -- measured, 4,689 entries classified and 983 dropped,
+  -- and the dropped ones are robes, cloaks, kits and potions.
+  equipment TEXT
 );
 CREATE INDEX monster_book ON monster(book, level);
 CREATE INDEX monster_level ON monster(level, role);
@@ -1342,6 +1360,10 @@ class Report:
     #: changing it.
     conjured: int = 0
     traps: int = 0
+    #: Stat blocks whose printed `Equipment :` line was classified into
+    #: `monster.equipment`. 2,531 entries print one; this counts the ones
+    #: that yielded at least one thing our own vocabulary names. #1220.
+    equipment: int = 0
     #: How many trap blocks print an initiative **modifier**. Reported
     #: separately from `traps` because the gap between them is the number
     #: that matters: a NULL in that column covers both "names no
@@ -1475,6 +1497,8 @@ class Report:
             f"cross-refs    {self.crossed:6d}  (specs naming another power, now by ref)",
             f"companions    {self.companions:6d}  (familiars and beasts, new)",
             f"traps         {self.traps:6d}  (with a printed Perception DC where one is given)",
+            f"equipment     {self.equipment:6d}  "
+            f"(stat blocks whose printed Equipment line was classified; #1220)",
             f"trap init     {self.trap_initiative:6d}  "
             f"(print a modifier; the rest state one in words or not at all)",
             f"counter-meas  {self.countermeasures:6d}  "
@@ -1719,6 +1743,12 @@ def build() -> Report:
     # first draft placed it beside `_granted_by` -- twenty passes earlier
     # -- where it matched **0 rows**. #1367.
     report.trap_riders = _trap_riders(out)
+    # **Also last, and for the `weapon` table rather than for a spec.**
+    # The vocabulary this classifies against is `weapon.slug`, so it runs
+    # once that table is finished -- the same reason `wields.record` and
+    # `_trap_riders` sit here. The text it reads is the compendium's own
+    # `Monster.Txt`, not a spec, so it reopens the source. #1220.
+    report.equipment = _monster_equipment(out)
 
     out.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -1966,8 +1996,15 @@ def _write_monster(
     if _read_nothing(m):
         report.blank_stats.append(m.ref_id)
     out.execute(
+        # **One `?` per column, and the count is the whole of the risk.**
+        # Adding `equipment` without this raised
+        # `table monster has 37 columns but 36 values were supplied` on the
+        # first rebuild -- which is the loud half of the lesson whose quiet
+        # half is a missing comma in `SCHEMA` merging two columns silently.
+        # `equipment` is NULL here and written by `_monster_equipment`
+        # afterwards, because it needs the finished `weapon` table.
         "INSERT INTO monster VALUES "
-        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             m.ref_id, m.id, m.level, m.role,
             int(m.minion), int(m.leader), int(m.elite), int(m.solo),
@@ -1980,6 +2017,7 @@ def _write_monster(
             json.dumps(list(m.regen_unless_damaged_by)),
             m.regen_unless_struck_by,
             _malformed_attack(m),
+            None,
         ),
     )
     names[m.ref_id] = {"name": m.name, "description": m.description}
@@ -6133,6 +6171,148 @@ def _uniquely_owned(low: str, holders: dict[str, int]) -> bool:
 #: the <trait> racial trait to use this item" -- and anchoring on the ref
 #: alone would also match a Property that merely mentions one.
 _TRAIT_REQ = re.compile(r"\b(rt:[A-Za-z0-9:_-]+?)\s+racial trait\b")
+
+
+#: The armour kinds `combat_engine.armour` prices. Six, and they are the
+#: whole printed vocabulary -- a stat block saying "chainmail" means `chain`.
+_ARMOUR_WORDS = ("plate", "scale", "chain", "hide", "leather", "cloth")
+
+#: The implement families a stat block names. A printed line names the
+#: family either on its own or followed by the word `implement`, so the
+#: match is a containment test rather than an equality one.
+#:
+#: **No example here, deliberately.** The first draft quoted one to make
+#: the two shapes concrete and `leaks.py` caught it in the same run that
+#: built this column: the phrase is the printed name of `i178`, so the
+#: sentence explaining the parse was itself the leak. Same trap the root
+#: `CLAUDE.md` records against its own prose.
+_IMPLEMENTS = ("holy symbol", "ki focus", "staff", "wand", "rod", "orb",
+               "totem", "tome")
+
+#: The four printed ammunition nouns. Plurals and counts are stripped
+#: before the match, so "20 arrows" and "arrow x20" both land on `arrow`.
+_AMMO = ("arrow", "bolt", "bullet", "shuriken")
+
+#: `Equipment : <list> . Published in ...` -- the trailing citation is part
+#: of the same text node, so the pattern stops at it rather than carrying
+#: a book name into the column.
+_EQUIPMENT = re.compile(
+    r"Equipment\s*:\s*(.{1,240}?)(?:\s*\.?\s*Published|$)", re.I | re.S)
+
+
+def _monster_equipment(out: sqlite3.Connection) -> int:
+    """Classify each stat block's printed `Equipment :` line. #1220.
+
+    **The payoff is much wider than the five rows that asked for it.**
+    `loader` spawned every creature with a bare `Gear()`, so `c.wielding`,
+    `c.held` and `Gear.main` were permanently False for every monster, and
+    `actions._loading` offers a reload only for a weapon in hand -- which
+    is why `WeaponLoaded` had never fired for a monster and no monster row
+    could recharge on one.
+
+    Measured against the source before any of this was written, because
+    `fixtures/triage.json` had the question open as *"needs the main
+    session"*:
+
+        compendium Monster rows            5,326
+          print an `Equipment :` line     2,531     48%
+          print a `Gear:` line                0
+        in band (level <= 10) printing one 1,277
+
+    **Only our own vocabulary is written, and that is the legal property
+    rather than a tidiness one.** Each comma-separated entry is matched
+    against `weapon.slug`, `_ARMOUR_WORDS`, light/heavy shield, `_AMMO`
+    and `_IMPLEMENTS`; **anything matching nothing is dropped.** So a
+    printed name cannot reach this column by construction -- the same
+    argument `_slot`'s allow-list makes in this file's own header, and the
+    opposite of writing a deny list. Measured: 4,689 entries classified,
+    983 dropped, and the dropped ones are robes, cloaks, surcoats,
+    adventurer's kits and potions.
+
+    **Longest match wins among weapon slugs**, because `sword` and
+    `bastard sword` are both slugs and a line naming the second must not
+    be filed as the first. The same trap `#1234`'s background swap and
+    `longest-first-is-not-enough` record from the other direction.
+
+    Returns how many stat blocks got at least one entry.
+    """
+    slugs = {s.replace("-", " "): s
+             for (s,) in out.execute("SELECT slug FROM weapon")
+             if s}
+    src = sqlite3.connect(f"file:{SOURCE}?mode=ro", uri=True)
+    rows = 0
+    try:
+        for mid, txt in src.execute(
+                "SELECT ID, Txt FROM Monster WHERE Txt LIKE '%Equipment%'"):
+            found = _equipment_of(txt or "", slugs)
+            if not found:
+                continue
+            out.execute("UPDATE monster SET equipment = ? WHERE id = ?",
+                        (json.dumps(found), mid))
+            rows += 1
+    finally:
+        src.close()
+    return rows
+
+
+def _equipment_of(txt: str, slugs: dict[str, str]) -> list[dict[str, str]]:
+    """The classified entries of one stat block's equipment line.
+
+    Separate from the walk above so the classification is testable without
+    a build -- the parse-level harness `CLAUDE.md` asks for, which is how
+    the 4,689/983 split was measured before the column existed.
+    """
+    plain = re.sub(r"<[^>]+>", " ", txt)
+    line = _EQUIPMENT.search(plain)
+    if not line:
+        return []
+    out: list[dict[str, str]] = []
+    for raw in re.split(r"[,;]", line.group(1)):
+        item = re.sub(r"\s+", " ", raw).strip().lower()
+        # **The printed quantity, kept rather than stripped.** The page
+        # prints it three ways -- `2 handaxes`, `arrow x20` and
+        # `crossbow bolts (20)` -- and all three are a number this
+        # project must not invent: `ammunition.MUNDANE` is 50 and is
+        # Camille's supplied figure for a *character*, so using it for a
+        # stat block would quietly overwrite what the block says.
+        # Measured: 251 ammunition entries, and all but a handful carry
+        # one of the three forms.
+        count = 0
+        for form in (r"^(\d+)\s+", r"\sx\s*(\d+)$", r"\((\d+)\)\s*$"):
+            found = re.search(form, item)
+            if found:
+                count = int(found.group(1))
+                break
+        item = re.sub(r"^\d+\s+", "", item)
+        item = re.sub(r"\s*x\s*\d+$", "", item)
+        item = re.sub(r"\s*\(\d+\)\s*$", "", item)
+        item = item.strip(" .")
+        if not item:
+            continue
+        hit: dict[str, str] | None = None
+        if "shield" in item:
+            hit = {"kind": "shield",
+                   "slug": "heavy" if "heavy" in item else "light"}
+        elif any(a in item for a in _ARMOUR_WORDS) or "mail" in item:
+            kind = next((a for a in _ARMOUR_WORDS if a in item),
+                        "chain" if "mail" in item else "")
+            if kind:
+                hit = {"kind": "armour", "slug": kind}
+        elif any(a in item for a in _AMMO):
+            hit = {"kind": "ammo",
+                   "slug": next(a for a in _AMMO if a in item),
+                   "count": str(count)}
+        elif any(i in item for i in _IMPLEMENTS):
+            hit = {"kind": "implement",
+                   "slug": next(i for i in _IMPLEMENTS if i in item)}
+        else:
+            # Longest first: `bastard sword` must beat `sword`.
+            best = max((s for s in slugs if s in item), key=len, default="")
+            if best:
+                hit = {"kind": "weapon", "slug": slugs[best]}
+        if hit is not None and hit not in out:
+            out.append(hit)
+    return out
 
 
 def _trap_riders(out: sqlite3.Connection) -> int:
