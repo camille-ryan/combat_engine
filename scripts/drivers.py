@@ -144390,7 +144390,7 @@ def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
              f"{len(gated)} rows")
     declared_too = [r for r in gated
                     if getattr(getattr(REGISTRY[r], "target", None),
-                               "kinds", ()) or ()]
+                               "kinds", ())]
     out.that(len(declared_too) * 20 < len(gated),
              "and nearly none of them declares the kind on its target"
              " line, which is why the declared arm reached almost none of"
@@ -144425,8 +144425,8 @@ def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
     # The control: a row that asks about no kind gets no extra creature.
     plain = next((r for r, p in REGISTRY.items()
                   if not _audit._kinds_in_body(p)
-                  and not (getattr(getattr(p, "target", None), "kinds", ())
-                           or ())
+                  and not getattr(getattr(p, "target", None),
+                                  "kinds", ())
                   and r.startswith("f")), "")
     out.that(bool(plain),
              "there is a row that asks about no kind at all, to compare"
@@ -144707,7 +144707,7 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
         alone.grid.place(who, footprint(where, pos.size))
     _ = tail
     out.that(len(solo) > 1
-             and alone.get(solo[1], Position).square == beside
+             and alone.need(solo[1], Position).square == beside
              and not flanked_by(alone, boss2, solo[1]),
              "the control's second enemy is in REACH and not flanking --"
              " across the room it would be excluded by the reach filter"
@@ -144878,7 +144878,7 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
 
     bard = next((r for r in _audit._typed_rows(world, me, "i1510p1",
                                                Keyword.THUNDER)
-                 if (get(r).cls or "") == "bard"), "")
+                 if (must(get(r), r).cls or "") == "bard"), "")
     out.that(bool(bard),
              "and a BARD thunder row exists for the trigger to name --"
              " the half the predicate narrows on, and the thing a"
@@ -145021,10 +145021,10 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
 
     cast = Cast(world=world, me=me, ref="i1271p1")
     cast.trigger = _Declared(me, foe)
-    was = world.get(me, Position).square
+    was = world.need(me, Position).square
     n = len(world.bus.log)
     REGISTRY["i1271p1"].body(cast)
-    now = world.get(me, Position).square
+    now = world.need(me, Position).square
     moves = [e for e in world.bus.log[n:] if isinstance(e, Moved)]
     out.that(now != was,
              "the wearer teleports off the square it was standing on",
@@ -145052,9 +145052,9 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
             alone.grid.place(who, footprint((1, 1), pos.size))
     cast2 = Cast(world=alone, me=me2, ref="i1271p1")
     cast2.trigger = _Declared(me2, foes2[0])
-    stood = alone.get(me2, Position).square
+    stood = alone.need(me2, Position).square
     REGISTRY["i1271p1"].body(cast2)
-    out.that(alone.get(me2, Position).square == stood,
+    out.that(alone.need(me2, Position).square == stood,
              "with every ally in a corner the wearer stays put -- the"
              " clause names a square that must flank, and this is the"
              " control that tells a search from a teleport to anywhere",
@@ -145079,10 +145079,12 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
              "a miss in melee buys a basic attack against that same"
              " enemy, which is the whole printed Effect",
              f"{[type(e).__name__ for e in rolled][:4]}")
+    aimed = sorted({t for e in rolled
+                    if (t := getattr(e, "target", None)) is not None})
     out.that(all(getattr(e, "target", victim) == victim for e in rolled),
              "and against THAT enemy rather than whoever is nearest --"
              " `_foe` reads the triggering event",
-             f"targets {sorted({getattr(e, 'target', None) for e in rolled})}")
+             f"targets {aimed}")
 
 
 def a_boars_maximum_rises_and_says_so(out: Result) -> None:
@@ -145473,7 +145475,7 @@ def a_disjoint_footprint_travels_through_the_search_too(out: Result) -> None:
     dx, dy = dest[0] - here[0], dest[1] - here[1]
     lands = (twin[0] + dx, twin[1] + dy)
     foe = foes[0]
-    fpos = world.get(foe, Position)
+    fpos = world.need(foe, Position)
     world.grid.lift(foe)
     fpos.square, fpos.spans = lands, frozenset()
     world.grid.place(foe, footprint(lands, fpos.size))
@@ -145487,9 +145489,9 @@ def a_disjoint_footprint_travels_through_the_search_too(out: Result) -> None:
              "and `step` refuses it, which it always did: the two agree"
              " now rather than one offering what the other declines",
              f"step({dest}) -> False")
-    out.that(world.get(me, Position).square == here,
+    out.that(world.need(me, Position).square == here,
              "and the mover has not moved",
-             f"{world.get(me, Position).square}")
+             f"{world.need(me, Position).square}")
 
     # **The STOP half, which the path half hides.** Three sites inside
     # `reachable` derived the footprint from the size, and the first
@@ -146363,8 +146365,9 @@ def a_power_that_targets_gear_is_known_by_its_printed_target_line(out: Result) -
 
     holders = [ref for ref, p in REGISTRY.items()
                if getattr(getattr(p, "target", None), "holding", None)]
-    out.that(len(holders) <= 1 and all(get(r).cls != "artificer"
-                                      for r in holders),
+    out.that(len(holders) <= 1
+             and all(must(get(r), r).cls != "artificer"
+                     for r in holders),
              "`Target.holding` is a field with no writer -- at most one row"
              " in the corpus populates it and it is not an artificer row,"
              " so the structural read could never have been true",
@@ -146470,8 +146473,9 @@ def the_breath_type_comes_from_the_power_not_the_class_build(out: Result) -> Non
              " race at all",
              f"classes: {sorted({cls for cls, _ in bound})}")
 
-    out.that(REF in chargen.BUILD_OPTIONS
-             and len(chargen.BUILD_OPTIONS[REF]) > 1,
+    printed: tuple[str, ...] = tuple(
+        chargen.BUILD_OPTIONS.get(REF, ()))
+    out.that(len(printed) > 1,
              "the real store is a `BUILD_OPTIONS` entry on the POWER, which"
              " is where the card attaches the choice",
              f"{REF} -> {chargen.BUILD_OPTIONS.get(REF)}")
@@ -146486,7 +146490,7 @@ def the_breath_type_comes_from_the_power_not_the_class_build(out: Result) -> Non
              " choice",
              f"{recorded}")
     got = breath_type(cast)
-    out.that(got is not None and got.value in chargen.BUILD_OPTIONS[REF],
+    out.that(got is not None and got.value in printed,
              "`breath_type` reads it back, and the answer is one of the"
              " printed types",
              f"{got}")
@@ -146572,12 +146576,16 @@ def a_staff_implement_is_not_the_staff_weapon(out: Result) -> None:
         return
 
     class _Used:
+        """A `PowerUsed` with the two fields these rows read."""
+
+        targets: tuple[int, ...] = ()
+
         def __init__(self, who: int, ref: str) -> None:
             self.actor, self.power = who, ref
 
     ev = _Used(me, arcane[0])
 
-    def holding(*weapons: object) -> bool:
+    def holding(*weapons: Any) -> bool:
         """Put exactly those in hand and ask the trigger."""
         gear.weapons[:] = list(weapons)
         gear.stowed.clear()
