@@ -144244,6 +144244,96 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_weapon_kill_stamps_the_weapon(out: Result) -> None:
+    """A kill through a weapon stamps `Dropped.weapon`, and the swinger
+    has to be a creature that CAN stamp one. `#1204`.
+
+    The pass was already there and was worthless, which is the finding.
+    `Cast._swung_weapon` returns `""` unless the swinging row carries
+    `Keyword.WEAPON` -- correctly, so an implement power does not claim
+    the sword in the other hand -- and a **monster's** basic is one of its
+    own abilities. `m6518a0` is keyworded `NECROTIC`, so the pass swung
+    the caster's basic, stamped nothing, and `m6518a1` stayed UNUSED with
+    the fix for it already in the tree.
+
+    Traced: three calls into `_swung_weapon`, every one declaring
+    `m6518a0`, every one returning `""`.
+
+    The party the board already builds is where a real swinger comes from
+    -- `m6518a1`'s board stands a cleric and a fighter with weapons in
+    hand, and the fighter's `mba` is `MELEE|WEAPON`.
+
+    **The attacker moves and the victim does not.** These triggers are
+    about a creature dropping *near the caster* -- a close burst 2 on
+    `m6518a1` -- so dragging the victim into a swinger's reach can take it
+    out of the clause's own range.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.components import Gear, Health, Powers
+    from combat_engine.engine.dsl import get as _get
+    from combat_engine.engine.events import Dropped
+    from combat_engine.engine.query import enemies
+
+    world, me, _ = _audit.board("m6518a1", 1)
+    mine = (world.get(me, Powers) or Powers()).basic
+    out.that(not _audit._can_stamp_a_weapon(world, me, mine),
+             "a MONSTER cannot stamp a weapon -- its basic is one of its"
+             " own abilities and carries no weapon keyword, which is why"
+             " the caster was the wrong creature to swing",
+             f"caster basic {mine!r}")
+    # **Armed first, or the keyword half of the test is never reached.**
+    # A monster holds nothing, so the gear half alone excludes it -- which
+    # made a plant that deleted the keyword test PASS. The real claim is
+    # that a weapon in a monster's hand still does not help, because its
+    # basic is `m6518a0` and keyworded `NECROTIC`.
+    out.that(_audit._put_in_hand(world, me, "w3607"),
+             "a weapon can be put in the monster's hand, so the next"
+             " assertion is about the KEYWORD and not about empty hands",
+             f"held {[w.ref for w in (world.get(me, Gear) or Gear()).held]}")
+    out.that(not _audit._can_stamp_a_weapon(world, me, mine),
+             "and it STILL cannot stamp one, which is the half that made"
+             " the pass worthless: the gate is on the swinging row's"
+             " keyword, not on what the creature is carrying",
+             f"basic {mine!r} keywords "
+             f"{sorted(k.name for k in (_get(mine).keywords or ())) if _get(mine) else None}")
+
+    armed = [who for who in sorted(enemies(world, me))
+             if _audit._can_stamp_a_weapon(
+                 world, who, (world.get(who, Powers) or Powers()).basic)]
+    out.that(armed,
+             "and the board already stands somebody who can -- the party"
+             " it builds, with weapons in hand",
+             f"{armed} can stamp; held "
+             f"{[[w.ref for w in (world.get(a, Gear) or Gear()).held] for a in armed]}")
+
+    dropped: list[object] = []
+    world.bus.on(Dropped, lambda ev: dropped.append(ev))
+    swinger = armed[0]
+    victim = next(v for v in sorted(enemies(world, swinger)) if v != me)
+    health = world.get(victim, Health)
+    if health is not None:
+        health.hp = 1
+    world.rng.loaded = 20  # a swing has to LAND for a kill to be stamped
+    _audit._swing_from_reach(
+        world, swinger, victim,
+        (world.get(swinger, Powers) or Powers()).basic)
+    world.rng.loaded = None
+    stamped = [getattr(ev, "weapon", "") for ev in dropped]
+    out.that(any(stamped),
+             "a kill through that swing stamps the weapon on `Dropped`,"
+             " which no `world.damage` kill in this harness can do",
+             f"{len(dropped)} Dropped, weapons {stamped}")
+
+    # ---- and the row the issue is about reaches its verdict -----------
+    ran = _audit.audit("m6518a1")
+    out.that(ran.fired > 0 and not ran.silent,
+             "and `m6518a1` -- whose printed Trigger narrows to being"
+             " dropped BY a weapon attack -- is no longer UNUSED, which is"
+             " the whole of what this pass is for",
+             f"fired {ran.fired}, silent {ran.silent}, error {ran.error!r}")
+
+
 def an_implement_is_armable_and_findable(out: Result) -> None:
     """`chargen.PRINTED` holds 117 weapons and **zero** implements, so a
     row naming `w:tome` or `w:staff` was handed nothing. `#1167`.
@@ -147336,6 +147426,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "weapon_drop_swinger": (
+        a_weapon_kill_stamps_the_weapon,
+        "a kill through a weapon stamps Dropped.weapon, and the swinger is"
+        " a creature that can stamp one (#1204)",
     ),
     "implement_armable": (
         an_implement_is_armable_and_findable,

@@ -6403,6 +6403,33 @@ def _wants_a_hurt_master(ref: str) -> bool:
     return _reaches_a_master(getattr(trigger, "when", None))
 
 
+def _can_stamp_a_weapon(world, who: int, swing: str) -> bool:  # noqa: ANN001
+    """Will a basic attack by `who` stamp `Dropped.weapon`? `#1204`.
+
+    Two conditions, and the first is the one that made the weapon-drop
+    pass worthless for a year. `Cast._swung_weapon` returns `""` unless
+    the swinging row carries `Keyword.WEAPON` -- correctly, because an
+    implement power held by somebody with a sword in the other hand must
+    not claim the sword. A **monster's** basic is one of its own
+    abilities, so `m6518a0` is keyworded `NECROTIC` and a kill through it
+    stamps nothing however many weapons the creature is holding.
+
+    The second is the obvious one: something has to be in hand.
+
+    Asked of a named swing rather than derived here, because `Powers.basic`
+    is what the pass will actually use and a second derivation could
+    disagree with it.
+    """
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import Keyword
+
+    p = get(swing)
+    if p is None or Keyword.WEAPON not in (p.keywords or ()):
+        return False
+    gear = world.get(who, Gear)
+    return bool(gear and gear.held)
+
+
 def _wants_a_weapon_drop(ref: str) -> bool:
     """Does this row ask **which weapon** dropped a creature? `#1204`.
 
@@ -8474,15 +8501,42 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # account). An ungated pass would swing a real attack for all 23,896
     # and shift the die stream for every pass after it, which is `#1266`'s
     # complaint about this very function.
+    #
+    # **And the CASTER is usually the wrong creature to swing it**, which
+    # is the half that made the pass above worthless on the row it was
+    # written for. `_swung_weapon` returns `""` unless the swinging row
+    # carries `Keyword.WEAPON`, and a monster's basic is one of its own
+    # abilities -- `m6518a0` is keyworded `NECROTIC`, so the swing stamped
+    # nothing and `m6518a1` stayed UNUSED with the pass in place. Traced
+    # on that row: three calls into `_swung_weapon`, every one declaring
+    # `m6518a0` and returning `""`.
+    #
+    # So the swinger is whoever on this board can actually stamp one, and
+    # the caster is merely first in that list so a character board behaves
+    # exactly as it did. The party the board already builds is where they
+    # come from -- `m6518a1`'s board stands a cleric and a fighter with
+    # weapons in hand, and the fighter's `mba` is `MELEE|WEAPON`.
+    #
+    # The victim is NOT moved, and the attacker is: these triggers are
+    # about a creature going down *near the caster* (a close burst on
+    # `m6518a1`), so dragging the victim into the swinger's reach can take
+    # it out of the clause's range. `_swing_from_reach` steps the attacker
+    # in and puts it back, which is the direction that leaves the pose
+    # intact.
     if _wants_a_weapon_drop(ref):
-        for victim in foes:
-            health = world.get(victim, Health)
-            if health is None or health.hp <= 0:
-                continue
-            health.hp = 1
-            _swing_from_reach(world, caster, victim, basic(caster))
-            if probe():
-                return True
+        swingers = [who for who in (caster, *foes, *_allies_of(world, caster))
+                    if _can_stamp_a_weapon(world, who, basic(who))]
+        for swinger in swingers:
+            for victim in (*foes, *_allies_of(world, caster), caster):
+                if victim == swinger:
+                    continue
+                health = world.get(victim, Health)
+                if health is None or health.hp <= 0:
+                    continue
+                health.hp = 1
+                _swing_from_reach(world, swinger, victim, basic(swinger))
+                if probe():
+                    return True
 
     mates = [a for a in _allies_of(world, caster) if a != caster]
     if mates:
