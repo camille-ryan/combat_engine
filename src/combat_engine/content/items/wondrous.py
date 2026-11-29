@@ -3925,46 +3925,42 @@ def i1154x1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.CONJURATION],
+    defect="the conjured block's attack line names no defence",
 )
 def i1179p1(c: Cast) -> None:
-    """One of the two blocks printing a real level and role, so this is a
-    level-6 creature with 70 hit points rather than a surge-value beast
-    with a guessed speed.
+    """A figurine conjuring a level-6 creature -- **refused, because the
+    creature it conjures is defective.**
 
-    **Camille's ruling stands and its premise failed.** #1059, verbatim:
+    Camille's ruling on `#1059`, which is the general rule:
 
     > *"if the conjuraiton is defective, the thing that summons it is also
     > defective and should be removed as a defect."*
 
-    That is still the rule, and it is conditional: the summoner is
-    defective *because* the conjuration is. The main session has since
-    read the page and the conjuration is not. `m1179c0a0` and `m1179c0a1`
-    are both written, neither carries a `defect=`, and
-    `loader.defective("m1179c0")` is therefore `""` -- the ruling's
-    antecedent is false here, so its consequent does not fire. What
-    remains is `monster.defect`, the ETL column that
-    `etl.build._malformed_attack` writes off the page before anybody looks
-    at it, and `conjured.py`'s module docstring records the look: the
-    `+9 vs ;` fragment with its doubled full stop is import junk rather
-    than a second attack line, and blank attack defences run 5-11x the
-    corpus rate in these imports (#360).
+    and her ruling on `#1290`, which supplies the antecedent:
 
-    **It stays pointed at `m1179c0`, not at the second id for the same
-    block.** The creature is also imported standalone as `m1807`, and the
-    two `monster` rows are the same numbers -- level 6, skirmisher, 70 hit
-    points, AC 20 / Fort 17 / Ref 19 / Will 18, speed 2, initiative 9. The
-    difference is in the declared rows: `m1807a1` still carries the
-    `defect=` that `m1179c0a1` was written without, so `m1807` is not
-    `loader.usable` and `m1179c0` is the clean half of the pair. Naming it
-    also keeps this row on the convention every other figurine here
-    follows -- the block cut out of the item's own entry.
+    > *"It looks like it's a defect for both the creature and subsequently
+    > the item that summons it."*
 
-    **Why the marker belonged here and not only on the conjuration**, kept
-    because it is the part that is still true of the mechanism:
-    `loader.usable` consults the defect and `pick` stops offering a
-    defective creature, but `loader.spawn` consults none of it, so a row
+    So this is the chain firing rather than a second judgement. `m1179c0a1`
+    and `m1807a1` -- the same printed card under two compendium ids -- now
+    both carry `defect="the printed attack line names no defence"`, which
+    takes both stat blocks out through `loader.defective`.
+
+    **This docstring previously argued the opposite and it is worth saying
+    why it was wrong rather than deleting it.** It read: *"Camille's ruling
+    stands and its premise failed ... the main session has since read the
+    page and the conjuration is not [defective] ... the ruling's antecedent
+    is false here, so its consequent does not fire."* The reasoning was
+    sound and the premise was a reading of a garbled line that Camille has
+    now read the other way. The ruling never changed; what changed is
+    whether its antecedent holds.
+
+    **Why the marker belongs here and not only on the conjuration**, which
+    is the part that is true of the mechanism whichever way the reading
+    goes: `loader.usable` consults the defect and `pick` stops offering a
+    defective creature, but `loader.spawn` consults none of it -- so a row
     naming the ref directly puts the creature on the board whatever either
-    verdict says. This is the only declared thing that does -- the printed
+    verdict says. This is the only declared thing that does. The printed
     summoner `m1179` is level 12 and out of tier, so it is not declared at
     all.
     """

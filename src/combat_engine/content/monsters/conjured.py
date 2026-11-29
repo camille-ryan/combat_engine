@@ -32,31 +32,35 @@ Two of these cards print paragon rider levels on heroic mounts (9th and
 10th level riders on level-1 blocks), which is a fact about the item they
 belong to rather than an error.
 
-One ruling, `m1179c0a1`. It imports as `+9 vs ; 1d10+4 damage..` -- a blank
-attack defence and a doubled full stop -- followed by the sentence that is
-the actual ability. The main session read the page: the ability is a shift,
-the block's own melee attack, and another shift, and the `+9 vs ;` fragment
-is **import junk rather than a second attack line**. Blank attack defences
-run 5-11x the corpus rate in the magazine imports (#360), so a garbled card
-from one is a bad import before it is a misreading. The row is written as
-the three steps and carries no `defect=`.
+One ruling, `m1179c0a1`, and **it went the other way in the end.** It
+imports as `+9 vs ; 1d10+4 damage..` -- a blank attack defence and a
+doubled full stop -- followed by the sentence that is the rest of the
+ability. For months this file read that fragment as **import junk rather
+than a second attack line**, on the strength of `#360`'s measurement that
+blank attack defences run 5-11x the corpus rate in the magazine imports,
+and the row was written with no marker.
 
-**That ruling is confirmed against the source markup, and the same card
-under its other id disagreed with it for months.** `#1290` found
-`m1807a1` -- one printed card, two compendium ids, identical in level,
-hit points, AC and every defence -- carrying
-`defect="the printed attack line names no defence"` *and* an invented
-`Attack(vs=AC, printed=9)` in the same decorator. The raw `Monster.Txt`
-settles which reading is right:
+Camille ruled otherwise on `#1290`:
 
-    <b>Swoop</b> (standard, at-will)
-    +9 vs ; 1d10+4 damage.. The elderwood falcon shifts 1 square,
-    makes a talon attack, then shifts 1 square.
+> *"It looks like it's a defect for both the creature and subsequently the
+> item that summons it."*
 
-The sentence is a complete ability and says *makes a talon attack*, so
-the Swoop has no attack line of its own and the fragment is debris from
-the line above. `m1807a1` is written the same way now and the `m1807`
-block is no longer defective.
+So both ids of this card -- `m1179c0a1` here and `m1807a1` in
+`level_06/skirmishers_sa.py` -- carry
+`defect="the printed attack line names no defence"`, which defects both
+stat blocks through `loader.defective`, and `i1179p1` carries one too by
+her earlier ruling on `#1059`: *"if the conjuraiton is defective, the thing
+that summons it is also defective"*.
+
+Worth keeping rather than tidying away: the two ids print the line
+**identically**, byte for byte including the doubled stop, so whichever
+reading was taken had to be taken on both -- and for months they disagreed,
+one `defect=` and one written clean. `#1290` is that disagreement.
+
+No printed name appears above. The quotation this passage used to carry to
+make the fragment concrete named the creature, and the file cites its ref:
+exactly the leak `leaks.py --cited` exists to refuse, missed only because
+the name is two ordinary dictionary words in lower case. See `#1649`.
 """
 
 from __future__ import annotations
@@ -365,24 +369,22 @@ def m1179c0a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
+    defect="the printed attack line names no defence",
 )
 def m1179c0a1(c: Cast) -> None:
-    """A shift, the block's own melee attack, and a shift out again.
+    """A shift, the block's own melee attack, and a shift out again --
+    **refused, because the printed attack line names no defence.**
 
-    The imported text opens with `+9 vs ; 1d10+4 damage..` -- a blank
-    defence and a doubled stop -- and the main session read the page: that
-    fragment is import junk, not a second attack line, so there is no
-    `defect=` here and no attack in the header. Blank attack defences run
-    5-11x the corpus rate in the magazine imports (#360), which is what
-    makes the junk reading the likely one.
+    The same card as `m1807a1` under a second compendium id; that row
+    carries the full account and Camille's ruling on `#1290`:
 
-    The row declares no target of its own: `m1179c0a0` picks its own, which
-    is what it would do on an ordinary turn, and it has to be picked
-    **after** the first shift rather than before it. The first shift is
-    aimed at the nearest enemy for the reason `c.overrun` documents -- with
-    no decider installed a bare shift takes the lowest-sorted square, which
-    walks away from everybody and leaves nothing in reach to swing at. The
-    second names no direction, because the card does not.
+    > *"It looks like it's a defect for both the creature and
+    > subsequently the item that summons it."*
+
+    This row had been written with no marker since `#360`, on the reading
+    that `+9 vs ;` is import debris rather than a lost defence word. Both
+    ids print the line identically, so one of the two readings had to be
+    wrong on both; the ruling says which.
     """
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:

@@ -866,39 +866,50 @@ def m1807a0(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
+    defect="the printed attack line names no defence",
 )
 def m1807a1(c: Cast) -> None:
-    """A shift, the block's own melee attack, and a shift out again.
+    """A shift, the block's own melee attack, and a shift out again --
+    **refused, because the printed attack line names no defence.**
 
-    **This was `defect=` and it was the wrong reading of the two, which
-    is `#1290`.** The same printed card is imported under two compendium
-    ids -- this one and `m1179c0`, identical in level, hit points, AC and
-    every defence -- and the other id has been written without a marker
-    since `#360`. One of the two had to be wrong.
+    Camille's ruling on `#1290`, asked which of the two readings of this
+    card is right:
 
-    Read off the source markup rather than the extracted text, which is
-    what settles it:
+    > *"It looks like it's a defect for both the creature and
+    > subsequently the item that summons it."*
 
-        <b>Swoop</b> (standard, at-will)
-        +9 vs ; 1d10+4 damage.. The elderwood falcon shifts 1 square,
+    So the fragment is a **missing defence** and not import debris, and
+    the ruling chains to `i1179p1` by her earlier one on `#1059`:
+    *"if the conjuraiton is defective, the thing that summons it is also
+    defective and should be removed as a defect."*
+
+    ## What the record held before, and why it looked settled
+
+    The same printed card is imported under two compendium ids -- this
+    one and `m1179c0`, identical in level, hit points, AC and every
+    defence. Both print the line identically, byte for byte including the
+    doubled full stop, and neither has a defence word:
+
+        +9 vs ; 1d10+4 damage.. <the creature> shifts 1 square,
         makes a talon attack, then shifts 1 square.
 
-    The sentence is a complete ability and it says *makes a talon
-    attack* -- so the Swoop has no attack line of its own, it reuses the
-    block's, and `+9 vs ;` with its doubled full stop is debris from the
-    line above. There is no missing defence, so there is nothing to
-    defect over.
+    The reading this file carried was that the sentence is a complete
+    ability, that *makes a talon attack* means the Swoop reuses the
+    block's own attack line, and that `+9 vs ;` is therefore debris. It
+    is a coherent reading and `#360`'s measurement supports it in
+    general -- blank attack defences run 5-11x the corpus rate in these
+    imports. It is not what the page is being read as now.
 
-    **And the old header invented one anyway.** It declared
-    `Attack(vs=AC, printed=9)` while its own `defect=` said the page
-    names no defence -- a guess and a refusal in the same decorator. The
-    `vs=AC` was never printed.
+    **And `resources/` cannot settle it either way.** Searched all 18
+    PDFs for the body text of this stat block: no hit, so the printing is
+    not in the tree and the compendium entry is the only source. That is
+    the definition of `defect=` rather than `dropped=` -- no symbol will
+    ever close it.
 
-    Written as `m1179c0a1` is, which is the point: one card, one reading.
-    The shift is aimed at the nearest enemy for the reason `c.overrun`
-    documents -- a bare shift takes the lowest-sorted square and walks
-    away from everybody -- and the second names no direction because the
-    card does not.
+    The old header also declared `Attack(vs=AC, printed=9)` *beside* a
+    `defect=` saying the page names no defence -- a guess and a refusal
+    in one decorator. Neither survives: `defect=` refuses the row, and
+    the `vs=AC` was never printed.
     """
     foes = [f for f in c.enemies() if alive(c.world, f)]
     if foes:
