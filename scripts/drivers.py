@@ -18347,7 +18347,12 @@ def zone_crossing_tax(out: Result) -> None:
         ({"closed_to_for": "enemies"}, "a side with no kind of move to refuse"),
     ):
         try:
-            world.zones.create(me, "bad", one, When.ENCOUNTER, **kwargs)
+            # The same deliberately-invalid `**kwargs` as the refusal
+            # loop above, and the same 24 diagnostics for the same
+            # reason -- a second refusal block, for the per-side taxes.
+            world.zones.create(
+                me, "bad", one, When.ENCOUNTER,
+                **kwargs)  # ty: ignore[invalid-argument-type]
             out.that(False, f"{why} is refused at `Zones.create`", "accepted")
         except ValueError:
             out.that(True, f"{why} is refused at `Zones.create` -- it would"
