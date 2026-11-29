@@ -144377,6 +144377,123 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def ignoring_resistance_is_spent_once(out: Result) -> None:
+    """An ignore-resistance modifier is spent once across both resistance
+    arms. `#1237`.
+
+    `resolve.deal_damage` read `_ignored_resist` in **both** of its
+    resistance arms -- the flat one reducing `resist`, the gated one
+    reducing `amount` -- so a creature holding a flat and a gated
+    resistance of one type lost it twice.
+
+    The table, measured on a live board with 30 cold damage. Only the
+    split case was ever wrong, which is why it stayed hidden:
+
+        flat gated ignore   before   right
+          5    15     0       10      10    control
+          5    15     5     * 20 *    15    the bug
+          0    20     5       15      15    control, all gated
+         20     0     5       15      15    control, all flat
+          5    15    20       30      30    control, fully ignored
+
+    **Carried, not precomputed.** The two arms are structurally different
+    -- the second has its own per-type `min` -- so subtracting one smaller
+    number in both places is the same bug with different numbers. The flat
+    arm spends what it can and hands the remainder on.
+
+    And the remainder is `None` rather than `0` when the flat arm never
+    looked: that block is conditional on the target having `Defences` and
+    the blow being preventable, and `0` would silently read as *"all of it
+    was spent"* and take the ignore away from every target with no flat
+    resistance of the type.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defences, Health
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType
+
+    def took(flat: int, gated: int, ignore: int) -> int:
+        world, me, _ = _board()
+        foe = sorted(enemies(world, me))[0]
+        if flat:
+            must(world.get(foe, Defences),
+                 "the foe has Defences").resist[DamageType.COLD] = flat
+        if gated:
+            Cast(world=world, me=foe, ref="probe").bonus(
+                "resist", gated, on=foe, until=When.ENCOUNTER)
+        if ignore:
+            Cast(world=world, me=me, ref="probe").bonus(
+                "ignore resist", ignore, on=me, until=When.ENCOUNTER)
+        hp = must(world.get(foe, Health), "the foe has Health")
+        before = hp.hp
+        world.damage(me, foe, 30, DamageType.COLD)
+        return before - hp.hp
+
+    # The case the issue is about.
+    out.that(took(5, 15, 5) == 15,
+             "a split resistance spends the ignore ONCE -- flat 5 + gated"
+             " 15 against an ignore of 5 leaves 15 standing, where it used"
+             " to take 20",
+             f"{took(5, 15, 5)}")
+
+    # The three controls from the issue, each of which was already right
+    # and so each of which catches a fix that moved the ignore to the
+    # wrong arm.
+    for flat, gated, ignore, want, why in (
+        (5, 15, 0, 10, "no ignore at all"),
+        (0, 20, 5, 15, "all gated"),
+        (20, 0, 5, 15, "all flat"),
+        (5, 15, 20, 30, "fully ignored"),
+    ):
+        out.that(took(flat, gated, ignore) == want,
+                 f"and the {why} case is unchanged at {want}",
+                 f"flat {flat} gated {gated} ignore {ignore} ->"
+                 f" {took(flat, gated, ignore)}")
+
+    # Two the issue does not name, and both are about the carry itself.
+    out.that(took(0, 0, 5) == 30,
+             "a target with NO resistance of the type takes everything --"
+             " the flat arm never spends, so the remainder must not read"
+             " as zero",
+             f"{took(0, 0, 5)}")
+    out.that(took(10, 10, 25) == 30,
+             "and an ignore larger than the whole resistance does not go"
+             " negative and start adding damage",
+             f"{took(10, 10, 25)}")
+
+    # **A target with NO `Defences` component at all**, which is the case
+    # the `None` remainder exists for and the one a plain `0` default
+    # breaks. The flat block is conditional on that component, so it never
+    # runs here and the gated arm has to read the modifier itself.
+    #
+    # Reachable rather than theoretical: three creatures on this board
+    # carry `Health` and no `Defences`.
+    from combat_engine.engine.query import creatures as _creatures
+    world, me, _ = _board()
+    bare = [e for e in _creatures(world)
+            if world.get(e, Defences) is None
+            and world.get(e, Health) is not None]
+    out.that(bare,
+             "a target with `Health` and no `Defences` is on the board, so"
+             " this arm is about a real case",
+             f"{bare}")
+    foe = bare[0]
+    Cast(world=world, me=foe, ref="probe").bonus(
+        "resist", 20, on=foe, until=When.ENCOUNTER)
+    Cast(world=world, me=me, ref="probe").bonus(
+        "ignore resist", 5, on=me, until=When.ENCOUNTER)
+    hp = must(world.get(foe, Health), "the bare target has Health")
+    before = hp.hp
+    world.damage(me, foe, 30, DamageType.COLD)
+    out.that(before - hp.hp == 15,
+             "gated 20 against an ignore of 5 on a target with no"
+             " `Defences` takes 15 -- the flat arm never ran, so a"
+             " remainder defaulting to 0 would hand it the full 20",
+             f"{before - hp.hp}")
+
+
 def a_one_shot_skill_bonus_is_spent_where_it_is_read(out: Result) -> None:
     """A `once=True` skill bonus is spent by a check its own gate matches,
     and not by any other. `#1400`.
@@ -148862,6 +148979,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "ignore_resistance_once": (
+        ignoring_resistance_is_spent_once,
+        "an ignore-resistance modifier is spent once across both"
+        " resistance arms (#1237)",
     ),
     "one_shot_skill_hold": (
         a_one_shot_skill_bonus_is_spent_where_it_is_read,

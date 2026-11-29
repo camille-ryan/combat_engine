@@ -2188,6 +2188,22 @@ def deal_damage(
     # and nothing else, and a row wanting "my resistance reduced this" was
     # reading it and getting False in every fight without temp hp.
     resisted = 0
+    # **How much of the attacker's ignore-resistance the flat arm did not
+    # spend.** `#1237`. Both resistance arms used to read the same
+    # modifier, so a creature holding a flat and a gated resistance of one
+    # type lost it twice.
+    #
+    # Initialised here, **outside** the flat block, because that block is
+    # conditional (`if defences is not None and not unpreventable`) -- so
+    # a target with no `Defences` at all, or an unpreventable blow, must
+    # still hand the gated arm the whole ignore rather than a name that
+    # does not exist.
+    #
+    # `None` means "the flat arm never looked", and the gated arm reads
+    # the modifier itself in that case. A plain `0` would silently become
+    # "all of it was spent" and take the ignore away from every target
+    # with no flat resistance.
+    ignore_left: int | None = None
     defences = world.get(target, Defences)
     # **`unpreventable` skips this whole block, vulnerability included.**
     # Ten cards print "this damage cannot be reduced or prevented in any
@@ -2246,9 +2262,26 @@ def deal_damage(
                     ignored += value
                     continue
                 resist = max(resist, becomes)
-            resist = max(
-                0, resist - _ignored_resist(world, source, part_types, dmg_ctx)
-            )
+            # **The ignore is SPENT here, and the remainder is carried**
+            # to the gated arm below. `#1237`: both arms read the same
+            # modifier, so a creature holding a flat and a gated
+            # resistance of one type lost it twice -- 30 cold against
+            # flat 5 + gated 15 with an ignore of 5 took **20** where 15
+            # is right. All three single-source cases were correct, which
+            # is why it stayed hidden: only the split one is wrong.
+            #
+            # Carried rather than subtracted from a precomputed total,
+            # because the two arms are structurally different -- this one
+            # reduces `resist`, the other reduces `amount` through a
+            # separate path with its own per-type `min` -- so reading one
+            # smaller number in both places is the same bug with different
+            # numbers.
+            walk = _ignored_resist(world, source, part_types, dmg_ctx)
+            spent = min(resist, walk)
+            # The most any part left over, because `parts` may hold
+            # several and the gated arm is asked once for the blow.
+            ignore_left = max(ignore_left or 0, walk - spent)
+            resist = max(0, resist - spent)
             worst_vuln = max(
                 worst_vuln,
                 max(defences.vulnerable.get(t, 0) for t in part_types),
@@ -2309,9 +2342,17 @@ def deal_damage(
             _mods(world, target, f"resist {t.value}", {**resist_ctx, "dtype": t.value})
             for t in types
         )
-        left = max(
-            0, amount - max(0, gated - _ignored_resist(world, source, types, dmg_ctx))
-        )
+        # **What the flat arm did not spend**, which is `#1237`. Reading
+        # `_ignored_resist` again here charged the attacker's ignore twice
+        # against one creature's two resistances.
+        #
+        # `ignore_left` is the whole ignore when the flat arm never ran --
+        # a target with no flat resistance of the type -- so the
+        # all-gated case is unchanged, and it is 0 when the flat arm ate
+        # all of it.
+        spare = (ignore_left if ignore_left is not None
+                 else _ignored_resist(world, source, types, dmg_ctx))
+        left = max(0, amount - max(0, gated - spare))
         resisted += amount - left
         amount = left
 
