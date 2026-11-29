@@ -144244,6 +144244,80 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def the_implement_category_words_are_mechanical(out: Result) -> None:
+    """The eight implement category words are vocabulary, not names.
+    `#1633`.
+
+    `items/implement_d.py` carries one implement's category word four
+    times, every one inside a `trigger=` string -- tier 1 by `#447`,
+    because a `trigger=` is what the page renders. `leaks.py --cited`
+    found them the moment that file cited a base item's ref, and the
+    question was whether the word is a name at all: it is also the
+    engine's own category, stored as a ref fragment, as a `Weapon.group`
+    and in `game.db`.
+
+    Camille, asked directly, 2026-11-28:
+
+    > *"mechanical words. they are fine."*
+
+    Read off `chargen.IMPLEMENTS` rather than added to `RULES_TERMS`, for
+    the reason `_property_words` gives: `sanitise.py` reads `RULES_TERMS`
+    at two sites that decide what counts as a mechanic **while scrubbing**,
+    so a word added there can move spec text corpus-wide and a word read
+    here cannot move a character of one.
+
+    **The constituents are seated too**, which is the `#1584` shape: a
+    multi-word phrase is waived only when every word in it is trusted, and
+    `Empowered Crit` stayed red on `crit` alone.
+    """
+    import leaks as _leaks
+    from combat_engine import chargen
+
+    trusted = _leaks._trusted_vocabulary()
+    words = _leaks._implement_words()
+    out.that(len(chargen.IMPLEMENTS) == 8,
+             "all eight implement categories are in the table this reads,"
+             " so the ruling reaches the whole class and not a sample",
+             f"{len(chargen.IMPLEMENTS)} categories")
+    # The phrase is built from the ref rather than written out: the
+    # two-word category is also `i270`'s printed name, and spelling it in a
+    # tracked file is the thing `leaks.py` exists to stop -- it caught
+    # exactly that in this change's first draft.
+    two_word = next(r.split(":", 1)[-1].replace("-", " ")
+                    for r in sorted(chargen.IMPLEMENTS) if "-" in r)
+    out.that({two_word, two_word.split()[0]} <= trusted,
+             "the one word of the nine that the dictionary did not already"
+             " have is seated -- and so is the phrase it is half of,"
+             " because a phrase is waived only when every word is",
+             f"{len(words)} words seated, the two-word one from its ref")
+    out.that(all(w in trusted for w in words),
+             "and every word this returns really reaches the vocabulary,"
+             " rather than being computed and dropped",
+             f"{len(words)} words")
+
+    # ---- and it is not a blanket waiver on implement NAMES ------------
+    import sqlite3
+    try:
+        con = sqlite3.connect("compendium.sqlite")
+        rows = con.execute(
+            "SELECT Name FROM Item WHERE Category='Implement' LIMIT 600"
+        ).fetchall()
+    except Exception:
+        rows = []
+    if rows:
+        loose = [n for (n,) in rows if n and not all(
+            w.lower().strip(",.'") in trusted for w in n.split())]
+        out.that(len(loose) > 100,
+                 "a real printed implement name is still NOT trusted --"
+                 " the ruling seats the category word and waives nothing"
+                 " else, which is the direction that matters",
+                 f"{len(loose)} of {len(rows)} implement names still"
+                 f" untrusted")
+    else:
+        out.skip("the compendium is not here, so the negative control"
+                 " about printed names cannot be asked")
+
+
 def no_board_hands_a_row_twice(out: Result) -> None:
     """The caster's hand holds no ref twice. `#1263`.
 
@@ -147662,6 +147736,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "implement_vocabulary": (
+        the_implement_category_words_are_mechanical,
+        "the eight implement category words are trusted vocabulary, and a"
+        " printed implement name still is not (#1633)",
     ),
     "hand_has_no_duplicate": (
         no_board_hands_a_row_twice,

@@ -3034,15 +3034,20 @@ def i3343p1(c: Cast) -> None:
     abilities, and neither is a thing a character can use. `Keyword.SHADOW`
     exists and 257 declared rows carry it.
 
-    **The trigger says "this implement" and not the base item's ref, on
-    purpose.** Citing that ref turns four pre-existing uses of the
-    implement's printed *name* in this file -- all of them in `trigger=`
-    strings the page renders -- into `leaks.py --cited` findings, which
-    is the gate working: a file may not print the name of a ref it also
-    cites. The name is also the engine's own category word
-    (`chargen.KI_FOCUS`, `w:ki-focus`), so whether it counts is a
-    judgement rather than a measurement, and `#1633` asks it rather than
-    this change deciding it.
+    **The trigger says "this implement" and not the base item's ref**, and
+    the reason has changed from "pending a ruling" to "settled". Citing the
+    base item's ref turns four pre-existing uses of the implement's
+    category word in this file -- all of them in `trigger=` strings the
+    page renders -- into `leaks.py --cited` findings. Camille ruled on
+    whether that word is a name, `#1633`, asked directly 2026-11-28:
+
+    > *"mechanical words. they are fine."*
+
+    So they are the engine's own vocabulary, not a printed title, and
+    `leaks._implement_words` seats all eight off `chargen.IMPLEMENTS` --
+    only `ki` was not already in the dictionary. The wording here stays
+    generic because it is accurate and is this file's majority convention
+    (`i738p1`, `i929p1`), not because a gate forbids the alternative.
 
     **"Using this implement" is deliberately not asked**, which is the
     majority convention in this file -- `i738p1` and `i929p1` print the

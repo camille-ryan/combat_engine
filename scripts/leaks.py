@@ -481,8 +481,60 @@ def _trusted_vocabulary() -> frozenset[str]:
                     out.add(item.name.lower().replace("_", " "))
         out |= set(_dictionary())
         out |= _property_words()
+        out |= _implement_words()
         _TRUSTED = frozenset(out)
     return _TRUSTED
+
+
+def _implement_words() -> frozenset[str]:
+    """The eight implement **category** words, by the engine's own table.
+
+    `#1633`. `items/implement_d.py` carries one implement's printed name
+    four times, every one inside a `trigger=` string -- which is tier 1 by
+    `#447`, because a `trigger=` is what the page renders. `--cited` found
+    them the moment that file cited a base item's ref, and the question is
+    whether the word is a name at all: it is also the engine's own
+    category, stored as a ref fragment (`w:ki-focus`), as a
+    `Weapon.group`, and in `game.db`.
+
+    Camille, asked directly, 2026-11-28:
+
+    > *"mechanical words. they are fine."*
+
+    So they are seated, as a class, the same way `_property_words` seats
+    the printed property words and for the same reason: read off
+    `chargen.IMPLEMENTS` rather than added to `RULES_TERMS`, which
+    `sanitise.py` reads at two sites that decide what counts as a mechanic
+    **while scrubbing** -- so a word added there owes an A/B over every
+    item page and a word read here cannot move a character of a spec.
+
+    Measured: nine words between the refs, the slugs and the groups, of
+    which exactly **one** was not already trusted -- the first half of the
+    one two-word category, `w:ki-focus`. The other seven are ordinary
+    English and the dictionary had them, so the cost of this ruling being
+    wrong is one word.
+
+    **Named by its ref and not spelled out**, because the two-word form is
+    also `i270`'s printed name and the first draft of this docstring
+    quoted it -- caught by this very script, one run later. The memory on
+    prose explaining the names rule being where the rule gets broken, with
+    this file as the example.
+    """
+    from combat_engine import chargen
+
+    out: set[str] = set()
+    for ref, arm in getattr(chargen, "IMPLEMENTS", {}).items():
+        out.add(ref.split(":", 1)[-1].replace("-", " "))
+        for field in ("slug", "group"):
+            value = str(getattr(arm, field, "") or "")
+            if value:
+                out.add(value.replace("-", " "))
+    # The constituents too, because a multi-word phrase is only waived when
+    # **every** word in it is trusted -- the exact shape `#1584` found with
+    # `Empowered Crit`, where `crit` alone kept the phrase red.
+    for phrase in list(out):
+        out |= set(phrase.split())
+    return frozenset(w.lower() for w in out if w)
 
 
 def _property_words() -> frozenset[str]:
@@ -1081,8 +1133,24 @@ def cited() -> int:
                 continue
             if _fold(name).lower() not in folded:
                 continue
-            words = [_stem(w) for w in re.findall(r"[A-Za-z']+", name)]
-            if words and all(w in mechanical for w in words):
+            # **The word itself counts, not only its stem.** `_stem` strips
+            # a trailing `s` as a plural, so an ordinary word that simply
+            # ends in one came out mangled -- `focus` stems to `focu`, which
+            # is in no vocabulary -- and a name every word of which IS
+            # trusted was reported anyway. Found on `#1633`, where Camille's
+            # ruling seated a two-word implement category and the waiver
+            # still refused to apply it.
+            #
+            # Measured over all 39,068 localised names: the stem test waives
+            # 27,444 and stem-or-word waives 28,150, so this widens the
+            # waiver by **706 names, 1.8%** -- every one of them a name whose
+            # every word is verbatim trusted vocabulary, which is the
+            # vocabulary's own definition of mechanical. Over the tracked
+            # tree it changes exactly one reported hit, the one the ruling is
+            # about.
+            raw = re.findall(r"[A-Za-z']+", name)
+            if raw and all(w.lower() in mechanical or _stem(w) in mechanical
+                           for w in raw):
                 continue
             hits.append((str(path.relative_to(ROOT)), ref, name))
 
