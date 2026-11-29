@@ -115,6 +115,25 @@ CREATE TABLE monster_power (
 );
 CREATE INDEX monster_power_owner ON monster_power(monster_ref);
 
+-- **A printed ability several stat blocks each own a private copy of.**
+-- `#1392`, `#1622`.
+--
+-- `monster_power` mints a ref per block, so one printed ability is 2 to
+-- 100 refs and a clause reading *"when an ally uses that ability"* has no
+-- handle. The shared token `_opaque_shared_abilities` already mints --
+-- `x12_<digest of the printed name>`, stable across corpus growth because
+-- it is a digest rather than a counter -- was cited in 43 specs and
+-- resolved to nothing. This is the row it needed.
+--
+-- Deliberately **not** a column on `monster_power`: an ability belongs to
+-- its block and this says which blocks share a printing, which is a
+-- relation and not a property. The join also keeps `monster_power`'s own
+-- shape, which five passes read.
+CREATE TABLE shared_ability (
+  ref TEXT, copy_ref TEXT, PRIMARY KEY (ref, copy_ref)
+);
+CREATE INDEX shared_ability_copy ON shared_ability(copy_ref);
+
 CREATE TABLE common_word (
   word TEXT PRIMARY KEY, documents INTEGER
 );
@@ -1785,6 +1804,7 @@ def _monsters(
         _write_monster(out, m, names, report)
     report.scores["monster"] = sum(scores) / max(1, len(scores))
     report.worst = sorted(report.worst, key=lambda p: p[1])[:10]
+    _shared_abilities(out)
 
 
 #: `+N vs` with no defence after it. **The conjunction left behind by a
@@ -1815,6 +1835,35 @@ def _malformed_attack(m: monster_parser.Monster) -> str | None:
             return (f"a{a.index}: the printed attack line names no defence"
                     f" -- malformed, so the entry drops (#612)")
     return None
+
+
+def _shared_abilities(out: sqlite3.Connection) -> int:
+    """Write the shared-ability join. `#1392`, `#1622`.
+
+    `SHARED_COPIES` was filled by `_opaque_shared_abilities` while the
+    name index was built, which is the only pass that knows a printed
+    ability name has several owners. Written here because this is the
+    first point at which the `monster_power` rows those copies name exist.
+
+    **Only the copies that really became rows**, which is the one check
+    this needs: the index is built from the parse and a row can still be
+    dropped afterwards -- a defective block, a creature out of band -- so
+    an unfiltered insert would put a dead ref in a table whose whole
+    purpose is being followable. That is the fault `#1392` is about,
+    reproduced one table over.
+    """
+    live = {ref for (ref,) in out.execute("SELECT ref FROM monster_power")}
+    rows = sorted(
+        (token, copy)
+        for token, copies in SHARED_COPIES.items()
+        for copy in copies
+        if copy in live
+    )
+    out.executemany(
+        "INSERT OR IGNORE INTO shared_ability (ref, copy_ref) VALUES (?, ?)",
+        rows,
+    )
+    return len(rows)
 
 
 def _write_monster(
@@ -2049,6 +2098,12 @@ def _creature_names(
     #: told from a uniquely-held one. A set, so one creature printing a name
     #: on two of its own clauses counts once.
     holders: dict[str, set[str]] = {}
+    #: And each copy's **own ability ref**, which is what a reader needs.
+    #: `holders` is creature refs, so it can say a name is shared and
+    #: cannot say which row to point at -- and `#1622`'s five triggers ask
+    #: exactly that: *"an ally used that ability"*, where the ability is a
+    #: private copy in each of 51 blocks. `#1392`.
+    copies: dict[str, set[str]] = {}
     creatures: set[str] = set()
     for row in rows:
         m = monster_parser.parse(row["ID"], row["Txt"], row["Source"])
@@ -2063,7 +2118,19 @@ def _creature_names(
             if worth_swapping(nm):
                 out.setdefault(nm, f"{m.ref_id}a{a.index}")
                 holders.setdefault(nm, set()).add(m.ref_id)
-    return _opaque_shared_abilities(out, holders, creatures, names)
+                copies.setdefault(nm, set()).add(f"{m.ref_id}a{a.index}")
+    return _opaque_shared_abilities(out, holders, creatures, names, copies)
+
+
+#: Every shared ability token mapped to the ability refs that are copies
+#: of it, filled by `_opaque_shared_abilities` and written out by
+#: `_shared_abilities`. `#1392`, `#1622`.
+#:
+#: A module global because the token is minted deep inside the name-index
+#: pass, which has no `out` connection and three callers that want nothing
+#: to do with a table -- and threading a fourth return value through it
+#: would change the contract of a function four passes read.
+SHARED_COPIES: dict[str, set[str]] = {}
 
 
 def _opaque_shared_abilities(
@@ -2071,6 +2138,7 @@ def _opaque_shared_abilities(
     holders: dict[str, set[str]],
     creatures: set[str],
     names: dict[str, dict[str, str]],
+    copies: dict[str, set[str]] | None = None,
 ) -> dict[str, str]:
     """An ability name several creatures print resolves to **nobody**. #1027.
 
@@ -2120,10 +2188,18 @@ def _opaque_shared_abilities(
         nm for nm, who in holders.items()
         if len(who) > 1 and nm not in creatures
     )
+    SHARED_COPIES.clear()
     for nm in shared:
         token = f"x12_{hashlib.sha1(nm.encode()).hexdigest()[:8]}"
         out[nm] = token
         names.setdefault(token, {"name": nm})
+        # **The copies, recorded so the token can become a row.** `#1392`:
+        # 21 of these tokens are cited in a spec, 43 citations, every one
+        # in `monster_power`, and every one resolves to nothing -- while
+        # the ability it names sits in 2 to 100 stat blocks under as many
+        # private refs. `#1622` is the same gap from the reader's side.
+        if copies and nm in copies:
+            SHARED_COPIES[token] = set(copies[nm])
     return out
 
 
@@ -5116,6 +5192,30 @@ def _cross_reference(
     return changed
 
 
+#: **The one alias table that also imports as a row, and so keeps its own
+#: ref spelling.** `#1625`.
+#:
+#: The docstring on `_alias_names` says *"nothing here will ever be a
+#: row"*, and `Trap` is the exception: `_traps` writes 631 rows under
+#: `t:<id>`. So the alias index minted `x3_<id>` for the scrub while the
+#: row sat under another name, and **27 spec rows cited a ref that
+#: resolves to nothing** -- the row existing the whole time.
+#:
+#: Fixed here rather than by renaming the table's ref to `x3_`, which was
+#: the other option on the issue: `trap.ref` is read outside ETL,
+#: `trap.t:529` is in `leaks.UNSWAPPED_BASELINE`, and a trap *is* content
+#: in a way a deity is not. The citation follows the row; the row does not
+#: follow the citation.
+#:
+#: Measured before: 23 distinct `x3_<id>` tokens in spec columns, **23 of
+#: 23** with a `t:<id>` row in `game.db` and 0 with a row under the alias
+#: spelling. So this is a naming bug and not a missing entity -- the
+#: opposite of `#1392`'s `x12_`, which has no row anywhere.
+_ALIAS_REFS: dict[str, Callable[[object], str]] = {
+    "Trap": lambda i: f"t:{i}",
+}
+
+
 #: Compendium tables whose rows are never content but whose names are
 #: printed inside things that are. The prefix is the **tuple index below**,
 #: so `x0_` is a ritual and `x1_` a deity -- which `_rituals` and `_deities`
@@ -5409,7 +5509,8 @@ def _other_names(
             name = (row["Name"] or "").strip()
             if len(name) < 3:
                 continue
-            ref = f"x{n}_{row['ID']}"
+            spell = _ALIAS_REFS.get(table)
+            ref = spell(row["ID"]) if spell else f"x{n}_{row['ID']}"
             # **`setdefault` on the NAME, not on the entry**, and that one
             # word is `#1116`. An importer that has already written
             # `names.setdefault(ref, {})["rules_text"] = prose` created the
