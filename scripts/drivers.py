@@ -144341,6 +144341,82 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def an_all_missed_resolution_comes_from_a_real_power(out: Result) -> None:
+    """A row handing back the use of the power that just missed gets a
+    real power to hand back. `#1143`.
+
+    Two rows print *"you miss every target with an attack using this ->
+    you do not expend the use"*, and their body is one line:
+    `c.restore_use(c.trigger.power)`. The board's all-missed
+    `PowerResolved` came from a **basic attack**, whose `rba` is a
+    pseudo-ref with no row in `Powers` -- so `powers.times('rba')` is 0 by
+    construction and `restore_use` returned False on exactly the branch
+    that is the printed Requirement.
+
+    **And the row reported green while that clause had never worked**,
+    which is the half worth gating. Traced before the fix: `i1676p1` was
+    handed `rba` on every attempt, `restore_use` answered False every
+    time, and the verdict was *"fires and does something"* -- credited
+    with `ItemPowerUsed` and `EffectExpired`, which is the firing and not
+    the payload.
+
+    So the arm is the **event**, not the verdict: `UseRestored` is emitted
+    only by a `restore_use` that succeeded.
+
+    The pose runs before the basic-attack passes, which is `#1149`'s
+    lesson and this issue's own: a row that fires and pays nothing does
+    not stop the search, but it does spend the resource a later pass
+    needs. `i1676p1` is a DAILY.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    import combat_engine.engine.cast as _cast
+    from combat_engine.engine.dsl import REGISTRY
+
+    rows = [r for r in REGISTRY if _audit._restores_the_resolved(r)]
+    out.that(sorted(rows) == ["i1676p1", "i3271p1"],
+             "the gate names exactly the two rows, read off the"
+             " declaration rather than off prose -- so nothing else pays"
+             " for the die load or the real spend",
+             f"{sorted(rows)}")
+
+    real = _cast.Cast.restore_use
+    for ref in sorted(rows):
+        seen: list[tuple[str, bool]] = []
+
+        def spy(self, named, *a: object, mine=ref, into=seen,  # noqa: ANN001, ANN202
+                **kw: object):
+            got = real(self, named, *a, **kw)
+            if self.ref == mine:
+                into.append((named, bool(got)))
+            return got
+
+        _cast.Cast.restore_use = spy
+        try:
+            ran = _audit.audit(ref)
+        finally:
+            _cast.Cast.restore_use = real
+
+        out.that(seen,
+                 f"`{ref}` reaches its own `restore_use` at all, which is"
+                 f" the floor -- a row that never fires would pass every"
+                 f" assertion below by saying nothing",
+                 f"{seen}")
+        out.that(seen and any(got for _, got in seen),
+                 "and it SUCCEEDS: the power it is handed is a real row"
+                 " with a use to give back, not the `rba` pseudo-ref",
+                 f"{seen}")
+        out.that(seen and not any(named == "rba" for named, _ in seen),
+                 f"`{ref}` is never handed the basic attack's pseudo-ref,"
+                 f" which was the whole fault",
+                 f"{[n for n, _ in seen]}")
+        out.that("UseRestored" in ran.events,
+                 "and the run carries `UseRestored` -- the event only a"
+                 " successful restore emits, which is the arm this issue"
+                 " asked for rather than the verdict",
+                 f"{sorted(ran.events)}")
+
+
 def the_surrender_check_is_keyed_on_the_bare_skill(out: Result) -> None:
     """`Cast.surrender` rolls a real Intimidate check. `#1399`.
 
@@ -148395,6 +148471,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "all_missed_real_power": (
+        an_all_missed_resolution_comes_from_a_real_power,
+        "a row handing back the use of the power that just missed gets a"
+        " real power rather than the basic attack's pseudo-ref (#1143)",
     ),
     "surrender_skill_key": (
         the_surrender_check_is_keyed_on_the_bare_skill,

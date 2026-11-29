@@ -8015,6 +8015,21 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # Requirement names its parent *and* whose trigger reads a mark, so it
     # is the one row where re-using the parent mid-provocation disturbs
     # what was already provoking it.
+    # **An all-missed resolution from a real spent power, before any basic
+    # attack.** `#1143`. Gated on `_restores_the_resolved` -- 2 rows -- and
+    # first among these because the basic-attack passes below fire those
+    # rows on a pseudo-ref and spend their daily use doing it.
+    # **The gate is OUTSIDE the `_free_the_immediate`**, which the eight
+    # passes below cannot be: each of those is reached by every row, so
+    # the budget refresh belongs with them. This one serves 2 rows, and
+    # an unconditional refresh here would be a board change the other
+    # 23,895 pay for -- the exact shape `#663` states for every axis in
+    # `_attempts`.
+    if _restores_the_resolved(ref):
+        _free_the_immediate(world, caster)
+        if _misses_every_target(world, caster, ref, cursor):
+            return True
+
     _free_the_immediate(world, caster)
     if _starts_a_turn_held(world, caster, ref, cursor):
         return True
@@ -10847,6 +10862,75 @@ def _opens_with_surprise(world, caster: int, ref: str, cursor: int) -> bool:  # 
 #: A row whose trigger names a trap or a hazard. Six rows do, and five of
 #: them were unreachable: nothing on this board had ever put a trap down.
 _WANTS_A_TRAP = re.compile(r"\btrap\b|\bhazard\b", re.I)
+
+
+def _misses_every_target(world, caster: int, ref: str,  # noqa: ANN001
+                         cursor: int) -> bool:
+    """Fire a real spendable power of the caster's and miss with all of it.
+
+    `#1143`. Two rows print *"you miss every target with an attack using
+    this -> you do not expend the use"*, and their body is one line:
+    `c.restore_use(c.trigger.power)`. The board's all-missed
+    `PowerResolved` came from a **basic attack**, whose `rba` is a
+    pseudo-ref with no row in `Powers` -- so `powers.times('rba')` is 0 by
+    construction and `restore_use` returned False on exactly the branch
+    that is the printed Requirement.
+
+    Traced before this existed: `i1676p1` was handed `rba` on every
+    attempt and `restore_use` answered False every time, while the row
+    still reported *"fires and does something"* -- credited with
+    `ItemPowerUsed` and `EffectExpired`, which is the firing and not the
+    payload. So the verdict was green and the clause had never worked.
+
+    **It runs before the basic-attack passes, and that is the whole
+    point.** `#1149` measured the same shape and `#1143` says it outright:
+    a row that fires and pays nothing does not stop the search, but it
+    does spend the resource a later pass needs. `i1676p1` is a DAILY, so
+    the basic attack's all-missed resolution fires it, pays nothing, and
+    the use is gone before any real power is offered.
+
+    Gated on `_restores_the_resolved`, which is **2 of 23,897** rows, so
+    nothing else pays for the die load or the real spend.
+
+    The die goes to 1 rather than the attack being arranged to miss:
+    `LOADED` already pins a 1 for a whole attempt elsewhere, and a natural
+    1 misses every defence in the game.
+    """
+    if not _restores_the_resolved(ref):
+        return False
+    from combat_engine.engine.components import Powers as _Powers
+    from combat_engine.engine.types import Usage as _Usage
+
+    known = world.get(caster, _Powers)
+    if known is None:
+        return False
+    foe = _nearest_foe(world, caster)
+    if foe is None:
+        return False
+    # A real, spendable, target-taking attack the caster owns. Spendable
+    # because the clause hands a use **back**, so there has to be one to
+    # hand; an at-will has nothing to count down and `restore_use` says so
+    # itself.
+    candidates = []
+    for named in sorted(known.all):
+        if named == ref:
+            continue
+        row = get(named)
+        if row is None or row.usage is _Usage.AT_WILL or not row.attack:
+            continue
+        if known.times(named) >= (row.uses or 1):
+            continue
+        candidates.append(named)
+    was = getattr(world.rng, "loaded", None)
+    try:
+        for named in candidates[:4]:
+            world.rng.loaded = 1
+            _use(world, caster, named, targets=[foe], spend=True)
+            if _fired(world, ref, cursor):
+                return True
+    finally:
+        world.rng.loaded = was
+    return False
 
 
 def _springs_a_trap(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: ANN001
