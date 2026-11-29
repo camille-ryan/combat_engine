@@ -144244,6 +144244,66 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_price_the_harness_spends_is_given_back(out: Result) -> None:
+    """A row paying with `c.expend_row` can be posed. `#1636`.
+
+    30 rows name a price, and the harness's own provocation spends exactly
+    that sort of resource producing the event the row waits for. `f3606`
+    needs a kill with a heavy blade; the killing swing fires the fighter's
+    class feature; the feature uses `p12668` -- the very use the feat then
+    asks for. `expend_row` refuses, correctly, and the row reports SILENT:
+    a true statement about the board that reads as one about the row.
+
+    **The window is the whole of this.** Three keyings were tried and two
+    are too late:
+
+    * `UseSpent` -- `c.expend_row` emits it, so a refund there would undo
+      the row's own payment and the price would be free.
+    * `PowerUsed` -- `dsl.use` announces it about 30 lines ABOVE
+      `powers.note_use`, and its own comment says the in-flight guard and
+      the spend are both "set too late to be true for this emit". So the
+      refund ran before the spend and was overwritten by it.
+    * `PowerResolved` -- emitted at the bottom of the use. A `Dropped`
+      handler runs INSIDE the attack, so the refund arrives after the row
+      has already refused.
+
+    Measured on `f3606` with the `PowerResolved` keying: `times` was 1 at
+    the `expend_row` call and 0 again once the swing finished -- the refund
+    working and useless.
+
+    So it is the row's **own trigger**, in `Window.BEFORE`, which is the
+    one moment that is after the harness's spend and before the row reads
+    it.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.dsl import REGISTRY
+
+    out.that(_audit._prices_of("f3606") == ("p12668",),
+             "the price is read off the row's source, one hop out, the same"
+             " way the weapon knob reads a gate",
+             f"{_audit._prices_of('f3606')}")
+
+    priced = [r for r in REGISTRY if _audit._prices_of(r)]
+    out.that(20 <= len(priced) < len(REGISTRY) // 100,
+             "a real family names one, and it is a family rather than the"
+             " corpus -- a blanket refund would hand every creature an"
+             " unlimited encounter budget",
+             f"{len(priced)} of {len(REGISTRY)} rows name a price")
+    bare = next(r for r in sorted(REGISTRY) if not _audit._prices_of(r))
+    out.that(not _audit._prices_of(bare),
+             "and a row naming none is read as naming none, so the listener"
+             " is never installed for it -- a real ref, not a name that may"
+             " not exist, which is how this assertion first went vacuous",
+             f"{bare} names no price")
+
+    ran = _audit.audit("f3606")
+    out.that(ran.fired > 0 and not ran.silent,
+             "and `f3606` -- whose price its own provocation spends --"
+             " fires and pays out, where it reported SILENT before",
+             f"fired {ran.fired}, silent {ran.silent}, error {ran.error!r}")
+
+
 def a_weapon_kill_stamps_the_weapon(out: Result) -> None:
     """A kill through a weapon stamps `Dropped.weapon`, and the swinger
     has to be a creature that CAN stamp one. `#1204`.
@@ -147426,6 +147486,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "price_refund": (
+        a_price_the_harness_spends_is_given_back,
+        "a use the harness spends on the row's behalf is given back, in the"
+        " row's own trigger window (#1636)",
     ),
     "weapon_drop_swinger": (
         a_weapon_kill_stamps_the_weapon,

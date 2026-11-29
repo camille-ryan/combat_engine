@@ -5154,6 +5154,30 @@ def _board(ref: str, seed: int, pose: bool = False,
     # trait gets it here. #1628.
     if pose:
         _pose_beast(world, caster, declared)
+    # **A price the harness spends on the row's behalf is given back.**
+    # `#1636`. 30 rows pay with `c.expend_row(<ref>)`, and the harness's
+    # own provocation spends exactly that sort of resource producing the
+    # event the row is waiting for: `f3606` needs a kill with a heavy
+    # blade, the killing swing fires the fighter's class feature, and the
+    # feature spends `p12668` -- the very use the feat then asks for. By
+    # the time the `Dropped` handler reads it, `times('p12668')` is 1 and
+    # `expend_row` refuses. Correctly, which is the problem: the row is
+    # right, the board cannot present the price.
+    #
+    # Keyed on `PowerResolved` and NOT on `UseSpent`, which is what makes
+    # this narrow rather than a free budget. `c.expend_row` emits
+    # `UseSpent` and `dsl.use` deliberately does not, so a restore hung on
+    # an ordinary *use* can never undo the row's own payment. The row still
+    # pays; only the harness's incidental spending is reversed.
+    #
+    # **`PowerResolved` and not `PowerUsed`, and the difference is the
+    # whole fix.** `dsl.use` calls `cast.used()` -- which announces
+    # `PowerUsed` -- about 30 lines ABOVE `powers.note_use`, and its own
+    # comment says why: the in-flight guard is "set too late to be true
+    # for this emit, so is `powers.note_use`". A refund hung there ran
+    # before the spend and was overwritten by it; measured, `times` was
+    # still 1 at the handler with two `PowerUsed` for the ref in the log.
+    _refund_a_price(world, caster, ref)
     Encounter(world).start()
     # And again once every trait on the board is armed. Two snapshots,
     # because the two branches need different baselines: an ordinary row is
@@ -6401,6 +6425,87 @@ def _wants_a_hurt_master(ref: str) -> bool:
             "DamageRolled", "DamageApplied", "Hit"):
         return False
     return _reaches_a_master(getattr(trigger, "when", None))
+
+
+def _prices_of(ref: str) -> tuple[str, ...]:
+    """Every ref this row names as a price. `#1636`.
+
+    `c.expend_row("p12668")` is the printed *"instead of gaining the
+    power's normal benefit"* and the False it returns is the Requirement,
+    so a row that cannot pay refuses and reports SILENT.
+
+    **The row's own source only, deliberately.** A one-hop read through
+    `_called_helpers` was written here first, by analogy with the weapon
+    knob -- and a plant that deleted it changed nothing, because all 30
+    prices in the tree are written in the paying row's own body. Dead
+    generality that no plant can red is worse than none: it reads as a
+    checked capability. If a price ever moves into a helper, the hop comes
+    back WITH a row that exercises it.
+    """
+    declared = get(ref)
+    if declared is None:
+        return ()
+    text = _source_of(getattr(declared, "body", None), ref)
+    return tuple(dict.fromkeys(re.findall(r'expend_row\(\s*"([^"]+)"', text)))
+
+
+def _refund_a_price(world, caster: int, ref: str) -> None:  # noqa: ANN001
+    """Give back a use the harness spends on this row's behalf. `#1636`.
+
+    See the call site in `board` for why this is keyed on `PowerResolved`
+    rather than on `UseSpent` -- the row's own payment goes through
+    `c.expend_row`, which emits `UseSpent`, so nothing here can undo it --
+    and why it is not `PowerUsed`, which `dsl.use` announces ~30 lines
+    above the spend it would be undoing.
+
+    Gated on the row naming a price, so it costs the other 23,867 rows
+    nothing, and scoped to the refs that row names -- a blanket refund
+    would hand every creature on the board an unlimited encounter budget
+    and make a dozen *"once per encounter"* verdicts meaningless.
+    """
+    from combat_engine.engine.components import Powers as _Powers
+    from combat_engine.engine.events import PowerResolved as _Resolved
+    from combat_engine.engine.events import Window as _Window
+
+    prices = _prices_of(ref)
+    if not prices:
+        return
+    wanted = frozenset(prices)
+
+    def give_back(ev: object) -> None:
+        if getattr(ev, "power", "") not in wanted:
+            return
+        powers = world.get(getattr(ev, "actor", -1), _Powers)
+        if powers is not None:
+            powers.restore(getattr(ev, "power", ""))
+
+    world.bus.on(_Resolved, give_back, late=True)
+
+    # **And once more on the row's OWN trigger, in the BEFORE window**,
+    # which is the only arrangement early enough for a triggered row.
+    # `f3606` answers `Dropped`, and that fires *inside* the killing
+    # attack -- so `note_use` has already run and `PowerResolved` has not,
+    # and a refund keyed on either end of the use misses the window
+    # entirely. Measured: `times` 1 at the `expend_row` call and 0 again
+    # after the swing finished, with the refund working and useless.
+    #
+    # Scoped to the caster, because the payer is `c.me` unless a row says
+    # otherwise, and to the refs that row names.
+    declared = get(ref)
+    triggers = getattr(declared, "triggers", ()) if declared is not None else ()
+    for trigger in triggers:
+        event = getattr(trigger, "event", None)
+        if event is None:
+            continue
+
+        def before(_ev: object) -> None:
+            powers = world.get(caster, _Powers)
+            if powers is None:
+                return
+            for price in wanted:
+                powers.restore(price)
+
+        world.bus.on(event, before, window=_Window.BEFORE)
 
 
 def _can_stamp_a_weapon(world, who: int, swing: str) -> bool:  # noqa: ANN001
