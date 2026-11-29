@@ -1559,11 +1559,24 @@ def p8278(c: Cast) -> None:
     # own `_anyone_drops_within_5` measured the distance to, and so the
     # "creature triggering your p8278" the card means.
     dropped = getattr(c.trigger, "actor", None)
+    #
+    # **Untyped, and `kind="feat"` here was my invention.** `f1652`
+    # prints *"a +2 **feat bonus** to the damage dealt"* and so carries
+    # the word; this card prints *"you deal 1d8 **extra** necrotic
+    # damage ... for a total of 2d8 + your Constitution modifier"*,
+    # which names no bonus type at all. `bonuses.py` caught it --
+    # *"code says 'feat', the card says ['untyped']"* -- and it is the
+    # one thing in this repository that can.
+    #
+    # Two untyped damage bonuses **add**: measured, 6 then 11 with the
+    # second laid. So the printed total comes out right without folding
+    # the dice into the row's own call, which is what keeps the credit
+    # honest.
     if c.feat("f2011") and sworn(c.world, c.me, dropped):
         with c.credit("f2011"):
             c.bonus(
                 "damage", 0, dice="1d8", until=When.EONT, on=c.me,
-                once=True, kind="feat", dtype=DamageType.NECROTIC,
+                once=True, dtype=DamageType.NECROTIC,
             )
     # **`f1665`, whose clause was already right and whose trigger could
     # not fire.** *"When you deal the necrotic damage from your p8278
