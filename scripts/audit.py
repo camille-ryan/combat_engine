@@ -4619,6 +4619,7 @@ def _board(ref: str, seed: int, pose: bool = False,
     #
     # Only the *level* moves, and only upwards: the rider's own statistics are
     # whatever `chargen` dealt it, so nothing else about the board changes.
+    from combat_engine.engine.components import Position
     from combat_engine.engine.components import Stats as _Stats
 
     _mount_stats = world.get(caster, _Stats)
@@ -4626,13 +4627,38 @@ def _board(ref: str, seed: int, pose: bool = False,
     if _mount_stats is not None and _rider_stats is not None:
         _rider_stats.level = max(_rider_stats.level, _mount_stats.level)
 
+    # **And the rider is SEATED, not merely declared.** `#1356`.
+    #
+    # `movement.step` already treats a rider as sharing the mount's square
+    # -- it lifts the passenger into `to` when the mount arrives, and its
+    # own comment says why the square is not re-indexed: *"a rider is a
+    # sharer like a flyer overhead"*. The board set the relation and left
+    # the rider standing where it was placed, one square off, so a rider
+    # and its mount disagreed about where they were from the first moment.
+    #
+    # `m5319a3` is the measured case and it is why `#1356` looked for the
+    # cause in leftover displacement. Its clause is *"the rider makes a
+    # basic attack against the target of the charge"*, and
+    # `c.basic(who=rider, on=victim)` returned **False on all 48
+    # attempts** -- the mount's own footprint reached the victim and the
+    # rider at one square off did not. Nothing about that is displacement:
+    # the rider was never in the saddle.
+    #
+    # Same two-step as `movement.step`, and deliberately not indexed for
+    # the same reason: `grid.place` would refuse a square the mount is
+    # already standing in.
+    _saddle = world.get(caster, Position)
+    _seat = world.get(ally, Position)
+    if _saddle is not None and _seat is not None:
+        world.grid.lift(ally)
+        _seat.square = _saddle.square
+
     # Where everybody was put, so setup can be undone. Several things
     # between here and the return move creatures -- the caster's own
     # class features, an ally's, a companion arriving -- and a board that
     # has walked its own pieces about measures itself rather than the row.
     # An ally ended up three squares from where it was placed, which took
     # "grant an ally a basic attack" from working to impossible.
-    from combat_engine.engine.components import Position
     from combat_engine.engine.query import creatures as _everyone
 
     spawned = {
@@ -6500,6 +6526,33 @@ def _class_swing_outcome(world, attacker: int, swung: str,  # noqa: ANN001
         if getattr(e, "critical", False):
             crit = True
     return legal, crit
+
+
+def _reseat_rider(world, mount: int) -> None:  # noqa: ANN001
+    """Put this creature's rider back in its square. `#1356`.
+
+    `movement.step` already shares a square between a mount and its rider
+    -- it lifts the passenger into `to` when the mount arrives, and says
+    why it does not re-index: *"a rider is a sharer like a flyer
+    overhead"*. This is the same two-step, for the case no move triggers:
+    the board's own shift pass moves the pair independently and nothing
+    puts them back together.
+
+    Idempotent, and silent when the creature has no rider, so a pass can
+    call it without asking first.
+    """
+    from combat_engine.engine.components import Position as _Position
+    from combat_engine.engine.types import Relation as _Rel
+
+    saddle = world.get(mount, _Position)
+    if saddle is None:
+        return
+    for rider in sorted(world.relations.targets(_Rel.RIDDEN_BY, mount)):
+        seat = world.get(rider, _Position)
+        if seat is None or seat.square == saddle.square:
+            continue
+        world.grid.lift(rider)
+        seat.square = saddle.square
 
 
 def _wanted_chassis(ref: str) -> tuple[str, ...]:
@@ -8641,6 +8694,24 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
         try:
             for _runner, _victim in _runs:
                 _revive_everyone(world, caster)
+                # **Back in the saddle, and the passes above are why.**
+                # `#1356`. The board seats the rider on its mount, and
+                # `movement.step` carries it faithfully through every
+                # push, pull and slide -- measured, eight carries in a
+                # row. Then the **shift** pass moves the rider and the
+                # mount independently, as it must, and they end up one
+                # square apart with no pass restoring them before this
+                # one.
+                #
+                # `m5319a3`'s clause is *"the rider makes a basic attack
+                # against the target of the charge"*, so a rider one
+                # square off the saddle is out of melee reach of a victim
+                # the mount's own footprint reaches, and
+                # `c.basic(who=rider, ...)` returned False on all 48
+                # attempts. That is what `#1356` was looking for in
+                # leftover displacement: not displacement, a dismounted
+                # rider.
+                _reseat_rider(world, _runner)
                 if not alive(world, _runner) or not alive(world, _victim):
                     continue
                 # **The natural roll first, then the loaded faces.** A

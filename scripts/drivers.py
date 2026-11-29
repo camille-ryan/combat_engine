@@ -144244,6 +144244,76 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_rider_is_in_the_saddle(out: Result) -> None:
+    """A rider shares its mount's square, and is put back there before the
+    charge pass. `#1356`.
+
+    `movement.step` already treats the pair as sharing: it lifts the
+    passenger into `to` when the mount arrives and says why it does not
+    re-index -- *"a rider is a sharer like a flyer overhead"*. The board
+    set `Relation.RIDDEN_BY` and left the rider standing one square off,
+    so the pair disagreed about where they were from the first moment.
+
+    Two separate facts, and the first is not enough on its own. Measured on
+    `m5319a3`: the forced-movement pass pushes, pulls and slides the mount
+    and the rider is carried faithfully **eight times in a row** -- and
+    then the shift pass moves the two independently, as it must, and
+    nothing puts them back together before the charge pass that the row
+    needs.
+
+    So the board seats the rider, and the charge pass re-seats it.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.types import Relation
+
+    world, me, _ = _audit.board("m5319a3", 1, True)
+    riders = sorted(world.relations.targets(Relation.RIDDEN_BY, me))
+    out.that(riders,
+             "the board really mounts somebody on the caster, which is the"
+             " premise",
+             f"{riders}")
+    rider = riders[0]
+    saddle = world.get(me, Position)
+    seat = world.get(rider, Position)
+    out.that(seat is not None and saddle is not None
+             and seat.square == saddle.square,
+             "and the rider is IN the saddle rather than beside it",
+             f"mount {saddle.square if saddle else None},"
+             f" rider {seat.square if seat else None}")
+
+    # ---- and it is put back after being separated --------------------
+    out.that(_audit._stand_off(world, me, rider, 3),
+             "the rider can be moved off the mount, so the next assertion"
+             " is about putting it back and not about it never having"
+             " left",
+             f"rider now {world.need(rider, Position).square}")
+    _audit._reseat_rider(world, me)
+    out.that(world.need(rider, Position).square == world.need(me, Position).square,
+             "and `_reseat_rider` puts it back -- which the charge pass"
+             " calls, because the shift pass above it separates the pair"
+             " and nothing else restores them",
+             f"{world.need(rider, Position).square}")
+
+    # Idempotent and quiet, so a pass can call it without asking first.
+    _audit._reseat_rider(world, me)
+    out.that(world.need(rider, Position).square == world.need(me, Position).square,
+             "calling it twice changes nothing",
+             "idempotent")
+    # Called on a creature with no rider of its own: nothing raises and
+    # nothing moves. Asserted on the board rather than with a bare `True`,
+    # which is an assertion that cannot fail.
+    was = {e: world.need(e, Position).square
+           for e in (me, rider) if world.get(e, Position) is not None}
+    _audit._reseat_rider(world, rider)
+    after = {e: world.need(e, Position).square for e in was}
+    out.that(after == was,
+             "and calling it on a creature with no rider of its own moves"
+             " nobody",
+             f"{was} -> {after}")
+
+
 def a_row_naming_no_chassis_gets_one_board_each(out: Result) -> None:
     """A row whose ref names no chassis is measured against each of them,
     one board apiece. `#1638`, `#1263`.
@@ -147962,6 +148032,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "rider_in_the_saddle": (
+        a_rider_is_in_the_saddle,
+        "a rider shares its mount's square, and the charge pass puts it"
+        " back there (#1356)",
     ),
     "chassis_axis": (
         a_row_naming_no_chassis_gets_one_board_each,
