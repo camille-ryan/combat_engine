@@ -135426,10 +135426,45 @@ def a_herding_wall_penalises_shots_into_and_through_it(out: Result) -> None:
     out.that(bool(covered), "the wall covers squares", f"{covered}")
     if not covered:
         return
+    # **The squares are DERIVED from the wall, and computing them by
+    # hand was the bug.** The wall is a vertical run at `x=5` with a
+    # **hole** in it -- `[(5,4),(5,5),(5,6),(5,8),(5,9),(5,10),(5,11)]`,
+    # the caster's own square left out -- so `covered[len//2]` is `(5,8)`
+    # and `middle - 2` lands back **inside** at `(5,6)`. The control step
+    # therefore cost 3, correctly, and the arm read it as a failure.
+    #
+    # Three squares are wanted and each is asked for rather than
+    # assumed: one in the wall, one beside it and outside, and one
+    # outside with nothing of the wall between it and the second.
     middle: Square = covered[len(covered) // 2]
     step = world.crossing(shooter)
-    beside: Square = (middle[0], middle[1] - 1)
-    further: Square = (beside[0], beside[1] - 1)
+    wall_squares = set(wall.squares)
+
+    def outside(from_: Square, dx: int, dy: int, how_far: int) -> Square | None:
+        """The nearest square this many steps off that is not in the wall."""
+        for n in range(1, how_far + 1):
+            sq = (from_[0] + dx * n, from_[1] + dy * n)
+            if not world.grid.inside(sq):
+                return None
+            if sq not in wall_squares:
+                return sq
+        return None
+
+    beside = outside(middle, 1, 0, 3) or outside(middle, -1, 0, 3)
+    out.that(beside is not None,
+             "premise: a square beside the wall that is not itself wall"
+             " -- derived, because this wall has a hole in it and a"
+             " hand-computed neighbour lands back inside",
+             f"middle {middle}, beside {beside}, wall {covered}")
+    if beside is None:
+        return
+    further = outside(beside, 0, -1, 4) or outside(beside, 0, 1, 4)
+    out.that(further is not None and further not in wall_squares,
+             "and a second square the ordinary step below runs to, also"
+             " outside it",
+             f"{further}")
+    if further is None:
+        return
     out.that(step(beside, middle) == 3,
              "THE arm for the cost half: one step INTO a wall square costs"
              " three squares of movement -- the ordinary one plus the two"
@@ -135440,9 +135475,16 @@ def a_herding_wall_penalises_shots_into_and_through_it(out: Result) -> None:
              " so the toll is on the wall and not on the creature",
              f"{step(beside, further)}")
 
-    near: Square = (middle[0], middle[1] - 4)
-    beyond: Square = (middle[0], middle[1] + 3)
-    clear: Square = (middle[0], middle[1] - 3)
+    # **The three shooting squares are derived too, and for the same
+    # reason.** `middle - 3` was meant to be clear of the wall and is
+    # inside it, so the negative control had the wall on its line and
+    # read -2. The wall runs along one axis, so "near" and "beyond" are
+    # taken ACROSS it -- the axis `beside` was found on -- and "clear" is
+    # a square on the near side with no wall between.
+    across = 1 if beside[0] > middle[0] else -1
+    near: Square = (middle[0] - across * 3, middle[1])
+    beyond: Square = (middle[0] + across * 3, middle[1])
+    clear: Square = (middle[0] - across * 2, middle[1])
     probe = Cast(world=world, me=me, ref="probe")
     crossing_line = [sq for sq in probe.line(near, beyond)
                      if sq in wall.squares]
@@ -143810,8 +143852,34 @@ def a_summoned_demon_left_alone_picks_the_printed_branch(out: Result) -> None:
     for a in c.within(20, of=who, side="team"):
         if a != who:
             heal(world, a)
-    stand(world, foes[0], (sq[0] + 1, sq[1]))
+    # **`stand` returns a bool and this threw it away**, which is how
+    # the arm came to be about the board. The square beside the summon
+    # was taken by another creature, `stand` refused, the bloodied foe
+    # stayed nine squares off, and the demon correctly *moved* -- so the
+    # arm read `hurt=[] moved=True` and indicted the row for obeying its
+    # own printed list. Measured: `stand(...)` False, distance 2.
+    #
+    # The occupant is moved out of the way first, and the placement is
+    # asserted as a premise.
+    beside = (sq[0] + 1, sq[1])
+    sitting = world.grid.occupant(beside)
+    if sitting not in (None, foes[0]):
+        stand(world, sitting,
+              (min(sq[0] + 12, world.grid.width - 1), min(sq[1] + 3,
+                                                          world.grid.height - 1)))
+    out.that(stand(world, foes[0], beside),
+             "premise: a foe really stands in the square beside the"
+             " summon -- `stand` refuses an occupied one, and ignoring"
+             " that is what made this arm a statement about the pose",
+             f"{beside}, occupant now"
+             f" {world.grid.occupant(beside)}")
     bloody(world, foes[0])
+    out.that(query.distance_between(world, who, foes[0]) <= 1
+             and query.bloodied(world, foes[0]),
+             "and it is adjacent and bloodied, which is the first printed"
+             " choice's whole condition",
+             f"distance {query.distance_between(world, who, foes[0])},"
+             f" bloodied {query.bloodied(world, foes[0])}")
     moved, hurt = go(world, me, c, who)
     out.that(foes[0] in hurt and not moved,
              "a bloodied enemy standing beside it is attacked where it"
