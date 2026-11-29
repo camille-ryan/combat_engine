@@ -24451,11 +24451,26 @@ def two_rows_printed_a_denial_and_called_nothing(out: Result) -> None:
                  " together", f"{window.cancelled!r}")
 
     # -- p5857's two halves end on ONE save -------------------------------
+    # **Only the burns THIS ROW laid.** This counted every burn standing
+    # on the victim and asserted exactly one, which made it a statement
+    # about the board: `audit.board` stages an `ongoing 2 poison` of its
+    # own with `by="audit:setup"`, so the arm held only while the victim
+    # the rule picks is not the foe the board burned. It stopped being
+    # that foe and the arm went red on a row doing exactly what its card
+    # says.
+    #
+    # `e.by` is what tells them apart and it is already written -- the
+    # row's own ref against the harness's label. The claim is about *the
+    # clock the clause names*, so the row's own burn is the only one in
+    # scope.
     world, me, victim = denied("p5857")
-    burns = [e for e in world.effects.of(victim) if e.ongoing]
+    burns = [e for e in world.effects.of(victim)
+             if e.ongoing and getattr(e, "by", "") == "p5857"]
     out.that(len(burns) == 1,
-             "`p5857` leaves exactly one burn, which is the clock the"
-             " clause names", f"{[(e.label, e.when.name) for e in burns]}")
+             "`p5857` leaves exactly one burn OF ITS OWN, which is the"
+             " clock the clause names",
+             f"{[(e.label, e.when.name, getattr(e, 'by', ''))
+                 for e in world.effects.of(victim) if e.ongoing]}")
     if len(burns) != 1:
         return
     for burn in burns:
