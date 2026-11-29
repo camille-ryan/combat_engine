@@ -96624,6 +96624,42 @@ def what_provoked_the_opening_reaches_the_attack(out: Result) -> None:
              " read -- `i3085p1` narrows there",
              f"{on_events[:4]}")
 
+    # **Every attacker sees the SAME delta**, which is `#1275`'s arm and
+    # the one nobody wrote.
+    #
+    # This rule was repaired while that issue was traced so that it
+    # compares each attacker against **its own** row-provoked figure --
+    # right for reading the table, and it means a board where one
+    # attacker disagrees with the other four **passes**. That is exactly
+    # what hid the 22/20 attacker the issue found.
+    #
+    # The rider is a property of the caster's defence and the provoking
+    # shape, not of who is swinging, so two attackers disagreeing is a
+    # finding at any numbers. Re-measured when this arm was added: 5 of 5
+    # attackers at delta 4, so the symptom is gone and the property is
+    # asserted rather than assumed.
+    from combat_engine.engine.query import defence as _defence_for
+    from combat_engine.engine.types import Defense as _Def
+
+    spreads = {}
+    for who in sorted(enemies(world, me)):
+        shared = {"attacker": who, "target": me, "opportunity": True}
+        spreads[who] = (
+            _defence_for(world, me, _Def.AC,
+                         {**shared, "provoked_reach": "ranged"})
+            - _defence_for(world, me, _Def.AC,
+                           {**shared, "provoked_reach": ""})
+        )
+    out.that(spreads and len(set(spreads.values())) == 1,
+             "every attacker on the board sees the same row-provoked"
+             " against move-provoked delta -- `#1275` found one attacker"
+             " of four disagreeing and no assertion could see it",
+             f"{spreads}")
+    out.that(spreads and next(iter(set(spreads.values()))) > 0,
+             "and the delta is real rather than zero everywhere, which a"
+             " board holding no rider would also satisfy",
+             f"delta {sorted(set(spreads.values()))}")
+
 
 def opening_a_lock_is_a_standard_action_beside_it(out: Result) -> None:
     """Open Lock is a standard action adjacent to the lock, and half of
