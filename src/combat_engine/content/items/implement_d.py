@@ -1513,9 +1513,33 @@ def i2317x1(c: Cast) -> None:
 )
 def i2317p1(c: Cast) -> None:
     """"The next power you use" is `once=True`: the bonus is spent by
-    whichever attack roll comes first."""
+    whichever attack roll comes first.
+
+    **Both printed narrowings are written now and the row had neither.**
+    `#1600`: the card is *"a +2 power bonus to attack rolls with the
+    next **c127 attack power** you use **through this rod**"*, and the
+    bonus was laid for the next attack of any kind made with anything in
+    hand.
+
+    `c127` is a **class ref**, and `game.db`'s `class` table resolves
+    it: Controller, Player's Handbook 2, divine power source, *"Rods,
+    staffs"* -- the invoker. Content carries the slug rather than the
+    ref, which is `#339`'s gap, and `i2317x1` on this same rod already
+    reads `p.cls != "invoker"` -- so the two blocks of one item now
+    agree about which class the card means.
+
+    `once=True` is unchanged: a bonus narrowed to one class through one
+    implement is still spent by the first blow that matches it."""
+    from combat_engine.content.items.implement_b import _through_this
+
+    def invoker_power(ctx: dict[str, Any]) -> bool:
+        row = get(str(ctx.get("power") or ""))
+        return row is not None and row.cls == "invoker"
+
     c.bonus(
-        "attack", 2, kind="power", on=c.me, until=When.ENCOUNTER, once=True
+        "attack", 2, kind="power", on=c.me, until=When.ENCOUNTER,
+        once=True,
+        when=_through_this("i2317", invoker_power),
     )
 
 

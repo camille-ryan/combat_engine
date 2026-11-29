@@ -76380,6 +76380,44 @@ def through_this_implement_is_narrowed(out: Result) -> None:
              " shown to apply",
              "False")
 
+    # ---- the two blocks of one rod agree about the class -------------
+    #
+    # `i2317p1`'s card names `c127` and `i2317x1`'s says "invoker" in so
+    # many words. `c127` is a **class ref** and `game.db` resolves it --
+    # Controller, PHB2, divine, "Rods, staffs" -- so the two blocks of
+    # one item are about the same class and must not disagree. Content
+    # carries the slug rather than the ref, which is `#339`'s gap, and a
+    # hand-written mapping is exactly where the two could drift.
+    # **Parsed, not counted, for the third time in this file today.** A
+    # substring count read 3 because this rule's own explanation of
+    # `c127` spells the slug out -- the same trap `_wanted_weapon`
+    # records three times over and `zone_bonus_clock` hit an hour ago.
+    def class_slugs(ref: str) -> set[str]:
+        """Strings this body compares a row's `cls` against."""
+        tree = ast.parse(textwrap.dedent(
+            inspect.getsource(REGISTRY[ref].body)))
+        out_: set[str] = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Compare):
+                continue
+            sides = [node.left, *node.comparators]
+            if not any(isinstance(x, ast.Attribute) and x.attr == "cls"
+                       for x in sides):
+                continue
+            for x in sides:
+                for sub in ast.walk(x):
+                    if (isinstance(sub, ast.Constant)
+                            and isinstance(sub.value, str)):
+                        out_.add(sub.value)
+        return out_
+
+    out.that(class_slugs("i2317p1") == class_slugs("i2317x1") == {"invoker"},
+             "both blocks of the rod gate on the same class slug, which"
+             " is the hand-written half of `c127` and the one place the"
+             " two could disagree",
+             f"p1 {sorted(class_slugs('i2317p1'))},"
+             f" x1 {sorted(class_slugs('i2317x1'))}")
+
     # **Two helpers, because the 31 split by WHERE the effect is read.**
     # `_through_this` is the `Mods` half -- a `when=` gate on an attack
     # or damage context. `_hit_through` is the event half, for a clause
@@ -76395,6 +76433,7 @@ def through_this_implement_is_narrowed(out: Result) -> None:
         ("i3017x1", "_through_this"), ("i569x1", "_through_this"),
         ("i744x1", "_through_this"), ("i1098x1", "_through_this"),
         ("i1093p1", "_through_this"),
+        ("i2317p1", "_through_this"),
         ("i2717x1", "_hit_through"), ("i1303x1", "_hit_through"),
         ("i1260p1", "_hit_through"), ("i1303p1", "_hit_through"),
         ("i1828x1", "_hit_through"), ("i2317x1", "_hit_through"),
