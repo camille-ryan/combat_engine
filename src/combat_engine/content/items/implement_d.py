@@ -1109,7 +1109,14 @@ def i1516x1(c: Cast) -> None:
     arcane: set[str] = set()
 
     def used(ev: PowerUsed) -> None:
-        if ev.actor == me and Keyword.ARCANE in _keywords_of(ev.power):
+        # **"Through this wand", which `PowerUsed` can answer.** It carries
+        # `power`, so `c.through_implement(ev=)` reads the implement off
+        # the event -- `#1646`. Before that the row collected every arcane
+        # power this holder used, so a save bonus laid by a power cast
+        # through a *staff* was rerolled off the wand: print's case for a
+        # wizard carrying one implement and wider for one carrying two.
+        if (ev.actor == me and Keyword.ARCANE in _keywords_of(ev.power)
+                and c.through_implement("i1516", ev=ev)):
             arcane.add(ev.power)
 
     def granted(who: int) -> bool:

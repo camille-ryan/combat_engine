@@ -3788,10 +3788,18 @@ def i2879p2(c: Cast) -> None:
 def i2894x1(c: Cast) -> None:
     """`ConditionApplied` names the caster `source` and the victim
     `target`, which is why this reads `source` rather than using
-    `about_me`."""
+    `about_me`.
+
+    **And it names the `power`, which is what makes "through this tome"
+    sayable.** `_through_this` in this file is a `when=` gate on an attack
+    context and `_hit_through` reads `ev.result`; this clause is laid in a
+    watch on a *consequence*, so neither reached it and the rider was laid
+    whenever the tome was merely held. `c.through_implement(ev=)` is the
+    reader for that moment. `#1646`."""
 
     def pinned(ev: ConditionApplied) -> None:
-        if ev.source == c.me and ev.condition == Condition.IMMOBILIZED:
+        if (ev.source == c.me and ev.condition == Condition.IMMOBILIZED
+                and c.through_implement("i2894", ev=ev)):
             c.flat(c.con_mod, on=ev.target)
 
     c.watch(ConditionApplied, pinned, until=When.ENCOUNTER)

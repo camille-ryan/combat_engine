@@ -1746,11 +1746,20 @@ def i2900x1(c: Cast) -> None:
     No test for the cost here: that would be asking the row to re-derive a
     refusal the clock already makes.
 
-    **"Through this tome" is unaskable and is deliberately not gated**, which
-    is this file's first premise rather than a shortcut taken here: neither
-    context carries the item, so every such rider is written always-on, and
-    it over-applies only for a wizard carrying a second, non-magical
-    implement.
+    **"Through this tome" is gated now, and this paragraph used to say it
+    was unaskable.** It read *"neither context carries the item, so every
+    such rider is written always-on"*, which was this file's first
+    premise and was true of the two gates that existed -- a `when=` on an
+    attack context and `_hit_through`'s `ev.result`. Neither reaches an
+    `EffectApplied`.
+
+    `#1646` is the third reader and it needed no new field: an effect's
+    label **leads with the ref of the row that laid it** -- the convention
+    `audit._claimed` already depends on -- so
+    `c.through_implement(ev=)` resolves the power from the label and asks
+    `resolve._implement_for`. The rider is no longer always-on, and the
+    over-application this paragraph describes (a wizard carrying a second
+    implement) is gone.
 
     **A green audit here is earned by the arming and not by the mend**, so
     do not read one as evidence. The board credits this row off
@@ -1800,6 +1809,16 @@ def i2900x1(c: Cast) -> None:
         if row is None or row.cls != "wizard":
             return
         if Keyword.FIRE not in _keywords_of(row.ref):
+            return
+        # **"Through this tome", and `ref=` rather than `ev=` here.**
+        # `c.through_implement(ev=)` resolves an `EffectApplied`'s power
+        # from the label's leading ref, and this handler has already done
+        # better than that: `_laid_by(held)` reads `Effect.by`, which is
+        # the source `#580` established is right for all 333 call sites
+        # and still right for the six that label by content. Reading the
+        # label when the effect is in hand would be the bug that issue
+        # fixed, one layer out. `#1646`.
+        if not c.through_implement("i2900", ref=row.ref):
             return
 
         def mend() -> None:

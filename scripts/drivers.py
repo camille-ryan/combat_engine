@@ -78065,6 +78065,133 @@ def implement_off_a_consequence_event(out: Result) -> None:
              "tell apart")
 
 
+############################################################
+
+def a_consequence_clause_is_narrowed_to_its_implement(out: Result) -> None:
+    """#1600, the six rows `#1646` unblocked, driven on their own boards.
+
+    Each prints *"when you use a <kind> power through this <implement>"*
+    and lays its clause inside a `watch` on a **consequence** -- not on an
+    attack -- so until `#1646` the narrowing was not sayable and every one
+    paid whenever the implement was held.
+
+    **The implement has to be STAGED, and that is the finding worth
+    recording.** `audit.board` does not put these items in hand: on
+    `i2894x1`'s own board `Gear.held` is an axe and `Gear.implement` is
+    `None`, with the tome worn rather than wielded. So the clause is now
+    correctly unreachable there, and the rows still audit **green off
+    their arming** -- the `c.watch` emits `EffectApplied`, which is in
+    `DID_SOMETHING`. `i2900x1`'s own note already says a green here is
+    earned by the arming and not by the clause; that is why this rule
+    exists and why a verdict is not evidence for any of the six.
+
+    Each arm is a pair. A consequence event naming an **implement** power
+    pays, and the same event naming a non-implement power pays
+    **nothing** -- which is the assertion that matters, because without it
+    the gate is "is an implement in hand", the sentence these rows were
+    already too wide by.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Weapon
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import (
+        ConditionApplied,
+        ForcedMove,
+        Healed,
+    )
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Condition, Forced
+
+    #: An implement power and one that is not, so every arm has a control.
+    THROUGH, NOT_THROUGH = "p259", "p1"
+
+    def staged(ref: str, item: str) -> tuple:
+        """That row's board, with `item` in hand as the implement.
+
+        A fresh `Weapon` rather than re-pointing what is held: these
+        boards hold no implement at all, so there is nothing to re-point.
+        """
+        world, me, _ = _board(ref, 1)
+        gear = must(world.get(me, Gear), "the caster has gear")
+        tome = Weapon(ref="w3610", group="implement", item=item)
+        gear.held.append(tome)
+        gear.weapons.append(tome)
+        c = Cast(world=world, me=me, ref=ref)
+        must(REGISTRY.get(ref), f"{ref} is declared").body(c)
+        return world, me, c, sorted(enemies(world, me))[0]
+
+    # --- i2894x1: ConditionApplied, extra damage equal to Con -----------
+    world, me, c, foe = staged("i2894x1", "i2894")
+    gear = must(world.get(me, Gear), "gear")
+    out.that(getattr(gear.implement, "item", "") == "i2894",
+             "the premise: the tome is in hand as the implement -- the "
+             "board does not do this, it holds an axe and wears the tome",
+             f"{getattr(gear.implement, 'item', None)}")
+    out.that(c.through_implement("i2894", ref=THROUGH),
+             "and an implement power read through it answers True")
+    hp = must(world.get(foe, Health), "the foe has hit points")
+
+    def pinned(power: str) -> int:
+        was = hp.hp
+        world.bus.emit(ConditionApplied(source=me, target=foe,
+                                        condition=Condition.IMMOBILIZED,
+                                        duration="", power=power))
+        return was - hp.hp
+
+    out.that(pinned(NOT_THROUGH) == 0,
+             "i2894x1: immobilising with a power that did NOT go through "
+             "the tome pays nothing")
+    out.that(pinned(THROUGH) > 0,
+             "and one that did pays the Constitution modifier",
+             f"{pinned(THROUGH)}")
+
+    # --- i1160x1: both halves of one printed condition -------------------
+    #
+    # Two watches, because "pushed, slid, or knocked prone" is one
+    # condition over two consequences. A row gated on half of it pays the
+    # other half off a sword, so both are driven.
+    world, me, c, foe = staged("i1160x1", "i1160")
+    hp = must(world.get(foe, Health), "the foe has hit points")
+
+    def shoved(power: str) -> int:
+        was = hp.hp
+        world.bus.emit(ForcedMove(source=me, target=foe, how=Forced.PUSH,
+                                  squares=1, power=power))
+        return was - hp.hp
+
+    def felled(power: str) -> int:
+        was = hp.hp
+        world.bus.emit(ConditionApplied(source=me, target=foe,
+                                        condition=Condition.PRONE,
+                                        duration="", power=power))
+        return was - hp.hp
+
+    out.that(shoved(NOT_THROUGH) == 0,
+             "i1160x1: a push from a power not through the totem pays "
+             "nothing")
+    out.that(shoved(THROUGH) > 0, "and one through it pays 1d6")
+    out.that(felled(NOT_THROUGH) == 0,
+             "and the OTHER half of the same printed condition is gated "
+             "too -- a knock-prone off a sword pays nothing")
+    out.that(felled(THROUGH) > 0, "where one through the totem pays")
+
+    # --- i2921x1: Healed, a speed bonus on the ally ---------------------
+    world, me, c, _ = staged("i2921x1", "i2921")
+    mate = next((a for a in sorted(c.allies()) if a != me), 0)
+    out.that(mate != 0, "the premise: the board fields an ally to heal")
+
+    def quickened(power: str) -> bool:
+        before = c.speed_of(mate)
+        world.bus.emit(Healed(source=me, target=mate, amount=1, hp=1,
+                              power=power))
+        return c.speed_of(mate) > before
+
+    out.that(not quickened(NOT_THROUGH),
+             "i2921x1: a heal from a power not through the totem grants no "
+             "speed")
+    out.that(quickened(THROUGH), "and one through it grants +1")
+
+
 def through_this_implement_is_narrowed(out: Result) -> None:
     """#1600. 31 cards print *"when you use an attack power through this
     <implement>"* and the attack context had no `implement` key, so every
@@ -153013,6 +153140,12 @@ DRIVERS = {
         through_this_implement_is_narrowed,
         "a 'through this <implement>' clause is gated on the implement"
         " the attack really went through (#1600)",
+    ),
+    "implement_consequence_rows": (
+        a_consequence_clause_is_narrowed_to_its_implement,
+        "the six rows whose 'through this <implement>' clause is laid in a"
+        " watch on a consequence pay only when the power went through it"
+        " (#1600, #1646)",
     ),
     "implement_off_event": (
         implement_off_a_consequence_event,

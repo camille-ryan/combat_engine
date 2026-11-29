@@ -1157,16 +1157,32 @@ def i1098p1(c: Cast) -> None:
 def i1160x1(c: Cast) -> None:
     """"Pushed, slid, or knocked prone" is two events, not one: `ForcedMove`
     names the shove before it happens and `ConditionApplied` names the
-    fall. Declaring half of it would look finished."""
+    fall. Declaring half of it would look finished.
+
+    **"Through this totem" is gated now, on both halves.** It could not be
+    written at all until `#1646`: the narrowing lived on `ev.result`,
+    which only the four attack events carry, and neither of these is an
+    attack event. Both carry `power`, so
+    `c.through_implement(ev=)` reads the implement off the event and ends
+    at the same `resolve._implement_for` the other three gates do.
+
+    Laid on **both** watches rather than one, because the printed sentence
+    is one condition over two consequences -- a push through the totem and
+    a fall through the totem -- and a row gated on half of it pays the
+    other half off a sword."""
     from combat_engine.engine import ConditionApplied
 
     def shoved(ev: ForcedMove) -> None:
         if ev.source != c.me or ev.how is Forced.PULL:
             return
+        if not c.through_implement("i1160", ev=ev):
+            return
         c.damage("1d6", on=ev.target)
 
     def felled(ev: ConditionApplied) -> None:
         if ev.source != c.me or ev.condition is not Condition.PRONE:
+            return
+        if not c.through_implement("i1160", ev=ev):
             return
         c.damage("1d6", on=ev.target)
 
@@ -1827,6 +1843,13 @@ def i2777x1(c: Cast) -> None:
 
     def ward(ev: Healed) -> None:
         if ev.source != c.me or not _my_side(c.world, c.me, ev.target):
+            return
+        # **"Through this holy symbol", which `Healed` can answer.** It
+        # carries `power`, so `c.through_implement(ev=)` reads the
+        # implement off the event -- `#1646`. Before that the clause was
+        # laid for any heal while the symbol was held, which is print's
+        # case for a cleric carrying one and wider for one carrying two.
+        if not c.through_implement("i2777", ev=ev):
             return
         pick = c.choose(list(_ELEMENTS), "which damage type")
         amount = 5
@@ -3394,6 +3417,10 @@ def i2921x1(c: Cast) -> None:
         if ev.source != c.me or ev.target == c.me:
             return
         if not _my_side(c.world, c.me, ev.target):
+            return
+        # "From a primal power used through this totem" -- the implement
+        # half, read off the event's `power`. `#1646`.
+        if not c.through_implement("i2921", ev=ev):
             return
         c.bonus("speed", 1, on=ev.target, until=When.EOTNT)
 
