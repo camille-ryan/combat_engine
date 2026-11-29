@@ -4180,7 +4180,15 @@ def _board(ref: str, seed: int, pose: bool = False,
         # `_pooled_trade_for`; a row that does not ask this gets `""`.
         trade_bait = _pooled_trade_for(ref, cls, at_level)
         # Siblings first, so a second card's parent is armed before it.
-        hand = [*named, *features] if a_feat else [ref, *named, *features]
+        #
+        # **Deduplicated, and `#1263` found the one case.** `features` is
+        # every level-0 row of the class, so a row that *is* one of those
+        # was in the hand twice -- `cf:paladin-cavalier-f13` measured on
+        # its own board arrived as two cards. `dict.fromkeys` keeps the
+        # order, which is load-bearing: the comment above and the
+        # `keep=` pin below both depend on it.
+        hand = list(dict.fromkeys(
+            [*named, *features] if a_feat else [ref, *named, *features]))
         if trade_bait and trade_bait not in hand:
             hand.append(trade_bait)
         # **The row under test is pinned out of the swap.** This hand holds
