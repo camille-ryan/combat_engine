@@ -11567,7 +11567,7 @@ def _an_opportunity_attack_lands(world, caster: int, ref: str, cursor: int) -> b
             with _ctx.suppress(Exception):
                 _swing_from_reach(world, foe, mate, basic_of(foe),
                                   opportunity=True)
-            if _fired(world, ref, cursor):
+            if _did_something(world, ref, cursor):
                 return True
 
         # The caster's own, landed.
@@ -11577,7 +11577,7 @@ def _an_opportunity_attack_lands(world, caster: int, ref: str, cursor: int) -> b
         with _ctx.suppress(Exception):
             _swing_from_reach(world, caster, foe, basic_of(caster),
                               opportunity=True)
-        if _fired(world, ref, cursor):
+        if _did_something(world, ref, cursor):
             return True
 
         # "An **adjacent** enemy hits an ally": the ally beside the caster
@@ -11593,7 +11593,7 @@ def _an_opportunity_attack_lands(world, caster: int, ref: str, cursor: int) -> b
                 world.rng.loaded = 20
                 _swing_from_reach(world, foe, mate, basic_of(foe),
                                   opportunity=True)
-            if _fired(world, ref, cursor):
+            if _did_something(world, ref, cursor):
                 return True
     finally:
         if was is None:
@@ -13215,6 +13215,41 @@ def _fired(world, ref: str, cursor: int) -> bool:  # noqa: ANN001
         getattr(e, "power", None) == ref or getattr(e, "ref", None) == ref
         for e in world.bus.log[cursor:]
     )
+
+
+def _did_something(world, ref: str, cursor: int) -> bool:  # noqa: ANN001
+    """Did the row **pay out**, rather than merely get offered? `#1645`.
+
+    `_fired` answers *"any event since the cursor names this ref"*, which
+    includes the `PowerUsed` the dispatcher emits before the body runs.
+    As a *success* test for a provocation pass that is the wrong
+    question, and it cost four rows their verdict:
+
+    `f2476` prints *"whenever you hit a creature with an opportunity
+    attack, you also knock that creature prone"* and its predicate is
+    `ev.attacker == me`, which says nothing about opportunity. So the
+    pass's **first** branch -- a foe swinging at an ally -- produced a
+    hit the caster answered with an ordinary attack of its own, `f2476`
+    was offered on that, `_fired` said True, and the pass returned
+    before reaching the branch that swings the **caster's own**
+    opportunity attack. The row then read
+    `getattr(c.trigger, "opportunity", False)`, correctly declined, and
+    reported SILENT.
+
+    So a pass that keeps trying must ask whether the row did anything,
+    which is the same question the verdict asks: `_payout`'s kind set,
+    intersected with `DID_SOMETHING`. `#1637` is the general version of
+    the confusion -- `fired` counts offers, not body runs.
+
+    Falls back to `_fired` when the slice cannot be read: `_payout`
+    answers an empty set both for a row that never ran and for one whose
+    window is unreadable, and treating the second as a failure would
+    make a pass retry forever.
+    """
+    kinds, own, _nested, _dealt = _payout(world, ref, cursor)
+    if own is None:
+        return _fired(world, ref, cursor)
+    return bool(kinds & DID_SOMETHING)
 
 
 #: Touching any of these changes how every row behaves, so a narrowed run
