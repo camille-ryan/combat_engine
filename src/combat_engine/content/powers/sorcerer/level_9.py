@@ -242,7 +242,7 @@ def p3041(c: Cast) -> None:
 )
 def p3769(c: Cast) -> None:
     """The burn lands on both branches; only the damage is lost on a miss.
-    The Dragon Magic clause that sizes the AC bonus off Strength goes with
+    The `cf:sorcerer-f0s1` clause that sizes the AC bonus off Strength goes with
     the fork."""
     if c.strike():
         c.damage("2d6", c.cha_mod, dtype=DamageType.THUNDER)
@@ -295,7 +295,7 @@ def p5279(c: Cast) -> None:
     """The hold is `until=When.SAVE_ENDS` **on the target**, so the target's
     own saving throw is what takes the watch away with it.
 
-    **The Wild Magic clause widens the reach rather than adding a second
+    **The `cf:sorcerer-f0s3` clause widens the reach rather than adding a second
     one**, which is the thing to get right here: the base sentence is *"any
     enemy that starts its turn **adjacent** to the target"* and the even-roll
     one is the same sentence at *"within 2 squares"*. Two watchers would

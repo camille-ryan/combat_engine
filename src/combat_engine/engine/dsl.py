@@ -2139,7 +2139,7 @@ class Power:
     #: make a trigger depend on how a row happens to be written.
     #:
     #: **Set only where the clause actually fires.** Nine sorcerer rows
-    #: print one, in three shapes -- seven gated on the Wild Magic build,
+    #: print one, in three shapes -- seven gated on the `cf:sorcerer-f0s3` build,
     #: one on an active familiar, one unconditional -- and flagging a row
     #: whose clause is still dropped would offer `p5845` a choice that
     #: changes nothing, which is the bug it is meant to fix rather than a

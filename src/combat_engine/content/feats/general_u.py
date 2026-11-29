@@ -683,7 +683,7 @@ def f3435(c: Cast) -> None:
     construction.
 
     **What is left is the energy type itself, and a wild sorcerer has
-    none.** The card's prerequisite is the Wild Magic class feature and it
+    none.** The card's prerequisite is the `cf:sorcerer-f0s3` class feature and it
     says *"roll twice and choose either result **for the energy type**"* --
     so it presupposes that the type is rolled. Measured:
 

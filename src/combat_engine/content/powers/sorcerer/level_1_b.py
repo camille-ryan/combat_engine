@@ -153,7 +153,7 @@ def p5259(c: Cast) -> None:
     reads_parity=True,
 )
 def p5260(c: Cast) -> None:
-    """The Wild Magic chain lands now: an even primary roll buys a secondary
+    """The `cf:sorcerer-f0s3` chain lands now: an even primary roll buys a secondary
     attack, and an even secondary roll buys another, and so on.
 
     **Three printed restrictions, all three asked.** The secondary is aimed
@@ -234,7 +234,7 @@ def p5261(c: Cast) -> None:
     reads_parity=True,
 )
 def p5262(c: Cast) -> None:
-    """The Wild Magic clause lands now: a slide **instead of** the push, on
+    """The `cf:sorcerer-f0s3` clause lands now: a slide **instead of** the push, on
     an even roll.
 
     The distance is unchanged -- the card says "you slide the target
@@ -280,7 +280,7 @@ def p5263(c: Cast) -> None:
     reads_parity=True,
 )
 def p5264(c: Cast) -> None:
-    """The Wild Magic clause lands now: a save-ends penalty to the target's
+    """The `cf:sorcerer-f0s3` clause lands now: a save-ends penalty to the target's
     attacks **against you**, equal to your Dexterity modifier.
 
     Gated on the attack context's `target` rather than laid flat, so it is
@@ -338,7 +338,7 @@ def p5265(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p5266(c: Cast) -> None:
-    """**The Dragon Magic clause is written now** -- 5 lightning on top of
+    """**The `cf:sorcerer-f0s1` clause is written now** -- 5 lightning on top of
     the shove -- and "goes with the fork" was the premise `#1303`
     refuted for `wild`: a missing class-feature
     row read as a missing build. `BUILDS["sorcerer"]` carries all four
@@ -386,7 +386,7 @@ def p5266(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p5840(c: Cast) -> None:
-    """The burning ground is the whole Cosmic Magic clause and goes with the
+    """The burning ground is the whole `cf:sorcerer-f0s0` clause and goes with the
     fork; the burst itself is what every sorcerer gets."""
     if c.strike():
         c.damage("1d4", c.cha_mod, dtype=DamageType.RADIANT)
@@ -425,7 +425,7 @@ def p5842(c: Cast) -> None:
     """"Cannot shift" is `c.cannot_shift` rather than immobilised -- the
     target still walks.
 
-    **The Cosmic Magic penalty is written now** and "goes with the fork"
+    **The `cf:sorcerer-f0s0` penalty is written now** and "goes with the fork"
     was the premise `#1303` refuted for `wild`: a missing class-feature
     row read as a missing build. `BUILDS["sorcerer"]` carries all four
     sources, and the printed ref maps to its leg off its own spec text.
@@ -455,7 +455,7 @@ def p5842(c: Cast) -> None:
     attack=Attack(CHA, vs=WILL),
 )
 def p5843(c: Cast) -> None:
-    """**The Cosmic Magic clause is written now, and "goes with the fork"
+    """**The `cf:sorcerer-f0s0` clause is written now, and "goes with the fork"
     was false.** `chargen.BUILDS["sorcerer"]` carries `cosmic`, and
     `cf:sorcerer-f0s0`'s own spec text is the one about the sun, the moon
     and the stars -- so the ref maps to the leg by reading rather than by

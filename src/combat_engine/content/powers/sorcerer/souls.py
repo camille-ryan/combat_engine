@@ -521,7 +521,7 @@ def rolled_energy(c: Cast, among: tuple[DamageType, ...], *,
     through `c.choose` rather than taken. Two equal rolls offer nothing and
     return at once, which keeps a pointless prompt off the page.
 
-    The prerequisite is not re-checked here: Wild Magic is a **column**
+    The prerequisite is not re-checked here: `cf:sorcerer-f0s3` is a **column**
     enforced by `chargen.meets`, which is the convention for every
     printed prerequisite in this tree.
     """

@@ -216,7 +216,7 @@ def p3176(c: Cast) -> None:
     attack=Attack(CHA, vs=FORT),
 )
 def p3765(c: Cast) -> None:
-    """The Dragon Magic clause -- a Fortitude penalty on top -- goes with
+    """The `cf:sorcerer-f0s1` clause -- a Fortitude penalty on top -- goes with
     the fork."""
     if c.strike():
         c.damage("2d8", c.cha_mod, dtype=DamageType.COLD)

@@ -2,13 +2,28 @@
 
 Three things recur across the whole class and are settled once here.
 
-**The forks are not modelled.** `chargen` derives one build, `standard`, so
-a rider printed under Dragon Magic, Wild Magic, Storm Magic, Cosmic Magic or
-Chaos Sorcerer has no leg to ask for. Where such a rider is the *whole* of a
-row the row is left out and recorded; where it is one clause of a row that
-works without it, the rest is written and the dropped clause is named in a
-comment. Neither is an approximation: the base line is what the card prints
-for everybody.
+**The forks ARE modelled, and this paragraph asserted the opposite while
+six rows in this very file asked for one.** It read *"`chargen` derives
+one build, `standard`, so a rider printed under <a source> has no leg to
+ask for"*. `chargen.BUILDS["sorcerer"]` carries eight legs:
+
+    wild  dragon  air  earth  fire  water  storm  cosmic
+
+and none of them is called `standard`, so `c.build("standard")` was False
+for every sorcerer ever dealt -- the premise named a leg that does not
+exist, which is worse than being stale. `#1303` refuted it for `wild`,
+`#1351` for the other three, and the header outlived both.
+
+Each printed source maps to a leg off its **own spec text**, not by
+inference:
+
+    cf:sorcerer-f0s0   cosmic      cf:sorcerer-f0s2   storm
+    cf:sorcerer-f0s1   dragon      cf:sorcerer-f0s3   wild
+    b:c128-0           wild        -- a build option, not a source
+
+So a fork rider is `c.build("<leg>")` and nothing is dropped for want of
+one. Where a clause is still missing it is missing for its own reason and
+says which.
 
 **One damage type per packet.** `DamageType` carries a single type, so a
 line reading "cold and lightning damage" is dealt as the first printed type
@@ -16,8 +31,9 @@ and the second rides in the keywords, which is what every level below
 settled on.
 
 **A d6 table is rolled, not chosen.** `c.roll("1d6")` indexes a tuple of
-types. The Cosmic and Chaos riders that let the sorcerer pick instead of
-rolling are exactly the dropped clauses above.
+types. The `cf:sorcerer-f0s0` and `b:c128-0` riders that let the sorcerer
+pick instead of rolling were named here as "the dropped clauses above";
+both are written now, each on its own leg.
 """
 
 from __future__ import annotations
@@ -221,7 +237,7 @@ def p12467(c: Cast) -> None:
 
     **`reads_parity=True`, and this is the one row where the clause is
     unconditional.** The other eight sorcerer rows printing a parity clause
-    gate it on the Wild Magic build or on an active familiar; this one
+    gate it on the `cf:sorcerer-f0s3` build or on an active familiar; this one
     simply reads the roll, so it qualifies for `p5845` on every character
     that holds it. `#1302`.
 
@@ -347,7 +363,7 @@ def p13426(c: Cast) -> None:
     attack=Attack(CHA, vs=REF),
 )
 def p3005(c: Cast) -> None:
-    """The Storm Magic clause -- moving the Storm Power bonus from one
+    """The `cf:sorcerer-f0s2` clause -- moving the Storm Power bonus from one
     packet to the other -- is still dropped, and **the reason is narrower
     than "with the fork"**. `c.build("storm")` answers, and
     `features/sorcerer.py` already gates a row on that leg.
@@ -524,7 +540,7 @@ def p3035(c: Cast) -> None:
     reads_parity=True,
 )
 def p3162(c: Cast) -> None:
-    """The Wild Magic clause lands now: a slide by Dexterity **instead of**
+    """The `cf:sorcerer-f0s3` clause lands now: a slide by Dexterity **instead of**
     the push, on an even roll.
 
     It was dropped "with the fork", on the premise that the build was not
@@ -563,7 +579,7 @@ def p3171(c: Cast) -> None:
     printed refs map to legs off their own spec text: `f0s0` cosmic,
     `f0s1` dragon, `f0s2` storm, `f0s3` wild. #1341, #1346.
 
-    So the Dragon Magic clause is written: `c.build("dragon")` for the
+    So the `cf:sorcerer-f0s1` clause is written: `c.build("dragon")` for the
     leg and `c.bloodied()` for the target's state. **It replaces the
     distance rather than adding to it** -- "3 squares **instead of** 1"
     -- so it is one `c.push` with a chosen number and not a second push
@@ -616,7 +632,7 @@ def p3701(c: Cast) -> None:
     printed refs map to legs off their own spec text: `f0s0` cosmic,
     `f0s1` dragon, `f0s2` storm, `f0s3` wild. #1341, #1346.
 
-    So the Dragon Magic clause is written. Three words in it carry the
+    So the `cf:sorcerer-f0s1` clause is written. Three words in it carry the
     whole shape:
 
     * "**the next** enemy" -- one payout, spent by the first melee hit
@@ -700,7 +716,7 @@ def p3716(c: Cast) -> None:
     opposite sentence and would have made this row help the creature it is
     aimed at. #1341.
 
-    **The Dragon Magic concealment is written now**, and "goes with the
+    **The `cf:sorcerer-f0s1` concealment is written now**, and "goes with the
     fork" was the premise `#1303` refuted for `wild`: a missing class-feature
     row read as a missing build. `BUILDS["sorcerer"]` carries all four
     sources, and the printed ref maps to its leg off its own spec text.

@@ -327,7 +327,7 @@ def p5277(c: Cast) -> None:
     sorcerer, and an interrupt resolves before that roll -- so the one it
     lands on is the attack that provoked it.
 
-    **The Dragon Magic clause is written now** and "goes with the fork"
+    **The `cf:sorcerer-f0s1` clause is written now** and "goes with the fork"
     was the premise `#1303` refuted for `wild`: a missing class-feature
     row read as a missing build. `BUILDS["sorcerer"]` carries all four
     sources, and the printed ref maps to its leg off its own spec text.
@@ -355,7 +355,7 @@ def p5277(c: Cast) -> None:
     on=Trigger(AttackDeclared, when=_splashed_me, text=_HIT_BY_A_SPLASH),
 )
 def p5511(c: Cast) -> None:
-    """The Wild Magic clause -- a distance off Dexterity -- goes with the
+    """The `cf:sorcerer-f0s3` clause -- a distance off Dexterity -- goes with the
     fork, so the printed 3 stands."""
     c.teleport(3)
 

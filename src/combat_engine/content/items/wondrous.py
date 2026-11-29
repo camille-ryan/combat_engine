@@ -1984,7 +1984,7 @@ def i961x1(c: Cast) -> None:
     advances it -- stars wrapping back to sun.
 
     No check for the feature. `step_phase` returns `""` for a creature in no
-    phase, which is every character without Cosmic Magic, so the printed "if
+    phase, which is every character without `cf:sorcerer-f0s0`, so the printed "if
     you have the sorcerer class feature" enforces itself rather than being
     asked separately.
 

@@ -87,7 +87,7 @@ def p12470(c: Cast) -> None:
     exist and answer exactly the printed requirement.
 
     **Not `wild_even`**, which is the trap this row sits next to: the gate
-    here is the *familiar*, not the Wild Magic build, and the two clauses
+    here is the *familiar*, not the `cf:sorcerer-f0s3` build, and the two clauses
     look identical on the page. Reusing that helper would have made the
     clause fire for a wild sorcerer with no familiar and not for a familiar
     sorcerer on another leg -- both wrong, and silently.

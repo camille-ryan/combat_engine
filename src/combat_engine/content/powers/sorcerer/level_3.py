@@ -5,7 +5,7 @@ Nothing new in shape. Two notes that apply to the whole level:
 **"Cold and lightning damage"** is dealt as the first printed type and the
 second rides in the keywords -- one packet carries one `DamageType`.
 
-**Fork riders** (Dragon Magic, Wild Magic, Storm Magic, Chaos Sorcerer) are
+**Fork riders** (`cf:sorcerer-f0s1`, `cf:sorcerer-f0s3`, `cf:sorcerer-f0s2`, `b:c128-0`) are
 dropped, each named where it falls; see `level_1.py` for why.
 """
 
@@ -62,11 +62,11 @@ def p10320(c: Cast) -> None:
     square is named rather than left to `c.teleport`'s own offer -- which
     takes anything within the range.
 
-    **The Chaos Sorcerer clause is written now** -- choosing d4, d6 or d8
+    **The `b:c128-0` clause is written now** -- choosing d4, d6 or d8
     -- and "goes with the fork" was the premise `#1303` refuted for `wild`: a missing class-feature
     row read as a missing build. `BUILDS["sorcerer"]` carries all four
     sources, and the printed ref maps to its leg off its own spec text.
-    #1351. Chaos Sorcerer is the `wild` leg,
+    #1351. `b:c128-0` is the `wild` leg,
     which is the one `#1303` already proved `c.build` answers.
 
     The choice is made **before** the roll and replaces which die is
@@ -170,7 +170,7 @@ def p3010(c: Cast) -> None:
     """The second bite is hung off the target's own next turn start rather
     than dealt now.
 
-    **The Dragon Magic splash is written now**, and "goes with the fork"
+    **The `cf:sorcerer-f0s1` splash is written now**, and "goes with the fork"
     was the premise `#1303` refuted for `wild`: a missing class-feature
     row read as a missing build. `BUILDS["sorcerer"]` carries all four
     sources, and the printed ref maps to its leg off its own spec text.
@@ -214,7 +214,7 @@ def p3010(c: Cast) -> None:
     attack=Attack(CHA, vs=FORT),
 )
 def p3012(c: Cast) -> None:
-    """**The Storm Magic clause is written now** -- a flight bought by
+    """**The `cf:sorcerer-f0s2` clause is written now** -- a flight bought by
     declining every slide -- and "goes with the fork" was the premise
     `#1303` refuted for `wild`: a missing class-feature row read as a
     missing build. `BUILDS["sorcerer"]` carries `storm`. #1351.
@@ -278,7 +278,7 @@ def p3013(c: Cast) -> None:
     reads_parity=True,
 )
 def p3163(c: Cast) -> None:
-    """The Wild Magic clause lands now: the target loses **all** resistances
+    """The `cf:sorcerer-f0s3` clause lands now: the target loses **all** resistances
     until the end of your next turn, on an even roll.
 
     Written as `c.resistances()` read back and each one negated with
@@ -408,7 +408,7 @@ def p5269(c: Cast) -> None:
     attack=Attack(CHA, vs=FORT),
 )
 def p5270(c: Cast) -> None:
-    """The Dragon Magic clause -- a bigger penalty off Strength -- goes with
+    """The `cf:sorcerer-f0s1` clause -- a bigger penalty off Strength -- goes with
     the fork, so the printed -2 stands."""
     if c.strike():
         c.damage("2d8", c.cha_mod, dtype=DamageType.POISON)
@@ -428,7 +428,7 @@ def p5270(c: Cast) -> None:
     reads_parity=True,
 )
 def p5271(c: Cast) -> None:
-    """The Wild Magic slide lands now -- by Dexterity, on an even roll, and
+    """The `cf:sorcerer-f0s3` slide lands now -- by Dexterity, on an even roll, and
     **as well as** the immobilisation rather than instead of it: the clause
     adds a sentence where `p3162`'s replaces one. See `wild_even`. `#1303`."""
     shot = c.strike()

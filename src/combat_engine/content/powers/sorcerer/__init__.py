@@ -6,10 +6,10 @@ from combat_engine.engine import World
 
 
 def wild_even(c, shot) -> bool:  # noqa: ANN001
-    """Does this row's Wild Magic clause fire on this attack?
+    """Does this row's `cf:sorcerer-f0s3` clause fire on this attack?
 
     Eight rows print one, each as *"If you rolled an even number on the
-    attack roll, ..."* under the sorcerer's Wild Magic class feature, and
+    attack roll, ..."* under the sorcerer's `cf:sorcerer-f0s3` class feature, and
     the gate is the same two questions every time -- which is what makes
     this a shared helper rather than eight copies: `content/CLAUDE.md`
     allows one for a run of rows that genuinely share a marker, and these
