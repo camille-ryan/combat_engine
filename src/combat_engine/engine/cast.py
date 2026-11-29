@@ -4549,15 +4549,54 @@ class Cast:
     def _enhancement_of(self, p: Power | None) -> int:
         """The enhancement bonus of whatever this power is cast through.
 
-        An implement row reads the implement, a weapon row reads the
-        weapon, and a row that is neither -- a class feature's attack, the
-        probe `Attack.bonus_for` builds -- reads the weapon too, because
-        that is what an unqualified attack swings.
+        **Three cases pay and nothing else does.** Camille's ruling on
+        `#1226`, given as the rule rather than as a choice between the
+        options the issue offered:
+
+        > *"Just to be clear enhancement bonuses on weapons and implements
+        > add to both attack and damage.*
+        >
+        > *1. If using a weapon with a weapon power, apply the bonus.*
+        > *2. If using an implement with an implement power, apply the
+        > bonus.*
+        > *3. If using a weapon as an implement with an implement power,
+        > apply the bonus (e.g. swordmage implement powers with a heavy
+        > blade)*
+        >
+        > *Otherwise, no bonus!"*
+
+        So a row declaring **neither** keyword gets nothing, where this
+        used to fall back to the wielded weapon. That fallback was added
+        for a good reason -- gating on `Keyword.WEAPON` alone *"silently
+        threw away every implement's bonus"* -- and it is the single cause
+        behind every over-payment found on `#1225`:
+
+        * six wizard bladespells collected the wizard's *melee weapon's*
+          plus for damage that is not a roll of it (6 to 3 at +3);
+        * `p12191` is `MARTIAL` only, `Melee 1`, requires a shield, and
+          still collected the weapon's plus on all three of its damage
+          calls -- the row this ruling was asked for;
+        * `bmba`, a **beast companion's** basic attack, read its master's
+          weapon. The beast rolls the die on its own block and has no
+          hands; this is the clearest case that the fallback was wrong
+          rather than merely wide.
+
+        Measured before the change: **625** declared rows carry neither
+        keyword and call `c.damage` -- 426 monster, 107 item, 66 power, 20
+        feat. Most are unaffected because nothing on their board is
+        enchanted; the number is the exposure, not the error.
+
+        **`p is None` returns 0 too, and that is the ruling's "otherwise"
+        rather than an oversight.** It means `self.ref` names no declared
+        row at all -- a bare `Cast(ref="")` probe. A real basic attack is
+        not this case: `mba` and `rba` both declare `Keyword.WEAPON` and
+        so take branch 1.
         """
         gear = self.world.get(self.me, Gear)
         if gear is None:
             return 0
-        if p is not None and Keyword.IMPLEMENT in self.keywords_of(p):
+        keywords = self.keywords_of(p) if p is not None else frozenset()
+        if Keyword.IMPLEMENT in keywords:
             arm = gear.implement
             if arm is None and gear.lends_enhancement:
                 # **A weapon standing in for an implement lends its
@@ -4571,8 +4610,12 @@ class Cast:
                 arm = next(
                     (w for w in gear.held
                      if w.group in gear.lends_enhancement), None)
-        else:
+        elif Keyword.WEAPON in keywords:
             arm = self._wielded()
+        else:
+            # Case "otherwise" above: neither keyword, so there is nothing
+            # the printed bonus is a bonus *of*.
+            return 0
         if arm is None:
             return 0
         # **One family of implements lends its enhancement to a natural

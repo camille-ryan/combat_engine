@@ -102100,6 +102100,88 @@ def mark_knows_its_row(out: Result) -> None:
              f"{bare.marked(on=foe, via='p3323')}")
 
 
+def enhancement_needs_the_keyword_it_is_a_bonus_of(out: Result) -> None:
+    """A row declaring neither WEAPON nor IMPLEMENT collects no
+    enhancement, however enchanted the thing in its hands is.
+
+    Camille's ruling on `#1226`, given as the rule rather than as a pick
+    from the options the issue offered:
+
+    > *"1. If using a weapon with a weapon power, apply the bonus.
+    > 2. If using an implement with an implement power, apply the bonus.
+    > 3. If using a weapon as an implement with an implement power, apply
+    > the bonus (e.g. swordmage implement powers with a heavy blade)
+    > Otherwise, no bonus!"*
+
+    `Cast._enhancement_of` used to fall back to the **wielded weapon** for
+    a row that is neither, and that fallback is the single cause behind
+    every over-payment found on `#1225`. The three worked cases:
+
+    * six wizard bladespells took the wizard's melee weapon's plus for
+      damage that is not a roll of it;
+    * `p12191` -- `MARTIAL` only, `Melee 1`, requires a shield -- took it
+      on all three of its damage calls;
+    * `bmba`, a **beast companion's** basic attack, read its *master's*
+      weapon. The beast rolls on its own block and has no hands, so this
+      is the case that shows the fallback was wrong rather than wide.
+
+    **The premise is asserted first and that is what keeps the zeros
+    honest.** A board that happens to deal a plain weapon makes every
+    "no bonus" arm below pass for a reason that has nothing to do with
+    the ruling, so each arm reads the enhancement actually in hand and
+    refuses to conclude anything if it is 0.
+
+    Case 3 has its own rule -- `a_weapon_standing_in_for_an_implement` --
+    which poses what no board poses, and that branch of the reader is
+    untouched by this change.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Keyword
+
+    def seen(ref: str) -> tuple[int, int, frozenset]:
+        """The row's enhancement, the best plus in hand, and its keywords."""
+        world, me, _ = _board(ref)
+        gear = world.get(me, Gear)
+        best = max((w.enhancement for w in (gear.held if gear else ())),
+                   default=0)
+        c = Cast(world=world, me=me, ref=ref)
+        kws = frozenset(getattr(get(ref), "keywords", ()) or ())
+        return c._enhancement_of(get(ref)), int(best), kws
+
+    # -- case 1: a weapon power with a weapon ------------------------------
+    for ref in ("mba", "rba"):
+        got, best, kws = seen(ref)
+        out.that(Keyword.WEAPON in kws,
+                 f"{ref} declares WEAPON -- the premise for case 1",
+                 f"{sorted(k.name for k in kws)}")
+        out.that(best > 0,
+                 f"{ref}'s board puts an enchanted weapon in hand, without"
+                 f" which the arm below says nothing",
+                 f"best plus in hand {best}")
+        out.that(got == best,
+                 f"{ref} collects it -- case 1 of the ruling, and the"
+                 f" regression a bare keyword gate would cause",
+                 f"got {got}, in hand {best}")
+
+    # -- "otherwise": neither keyword, enchanted weapon in hand ------------
+    for ref in ("bmba", "p12191"):
+        got, best, kws = seen(ref)
+        out.that(Keyword.WEAPON not in kws and Keyword.IMPLEMENT not in kws,
+                 f"{ref} declares NEITHER keyword -- the premise, and if"
+                 f" the row ever gains one this rule is about nothing",
+                 f"{sorted(k.name for k in kws)}")
+        out.that(best > 0,
+                 f"{ref}'s board holds an enchanted weapon, so a 0 below"
+                 f" is the reader refusing it rather than there being"
+                 f" nothing to collect",
+                 f"best plus in hand {best}")
+        out.that(got == 0,
+                 f"{ref} collects nothing -- the ruling's *otherwise*",
+                 f"got {got} with {best} in hand")
+
+
 def a_weapon_standing_in_for_an_implement(out: Result) -> None:
     """"Use a longsword as an implement ... it adds its enhancement."
 
@@ -158209,6 +158291,10 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "enhancement_needs_a_keyword": (
+        enhancement_needs_the_keyword_it_is_a_bonus_of,
+        "a row declaring neither WEAPON nor IMPLEMENT collects no"
+        " enhancement, however enchanted the thing in hand is (#1226)"),
     "a_flank_from_a_square_nobody_stands_in": (
         a_flank_from_a_square_nobody_stands_in,
         "a flank from a square nobody stands in"),
