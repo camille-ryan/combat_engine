@@ -98,7 +98,6 @@ from combat_engine.engine.query import allies, has_combat_advantage
 
 from .styles import (
     among,
-    hit_with_one_of,
     longer_shift_on_a_martial_hit,
     used_one_of,
 )
@@ -766,13 +765,21 @@ def f810(c: Cast) -> None:
 
 @power("f2449", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you hit with p6189",
-       on=Trigger(Hit, hit_with_one_of("p6189"), "you hit with it"))
+       implemented_in=("p6189",))
 def f2449(c: Cast) -> None:
-    """"The enemy you hit" is the blow rather than the declaration, so
-    this hangs on `Hit` and not on `PowerUsed` -- the racial power can
-    miss."""
-    c.grants_advantage(on=c.trigger.target, until=When.EONT)
+    """"Whenever you use your p6189 racial power, the enemy you hit
+    grants combat advantage to you until the end of your next turn."
+
+    **In `p6189`'s body now; the declared trigger could never fire.**
+    The old note said *"the blow rather than the declaration, so this
+    hangs on `Hit` and not on `PowerUsed` -- the racial power can
+    miss"*. `p6189` cannot miss: it has no attack line at all, which is
+    also why no `Hit` ever carries its ref. The blow is the *triggering*
+    attack's, and `p6189`'s body already holds it as `c.trigger`.
+
+    `#550`'s convention, beside `f1025` and `f1114` on the same power.
+    `#1409`.
+    """
 
 
 @power("f819", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

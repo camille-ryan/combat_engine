@@ -75279,6 +75279,124 @@ def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
              f"live {len(live)} vs recorded {len(known)}")
 
 
+def two_racial_riders_moved_out_of_a_trigger_that_could_not_fire(
+    out: Result,
+) -> None:
+    """#1409. `f1025` and `f2449` both declared `Trigger(Hit,
+    _hit_with("p6189"))` and waited for a `Hit` that cannot exist.
+
+    `p6189` has no attack line -- it is a free action answering somebody
+    else's hit -- so it never calls `resolve.attack` and no `Hit` ever
+    carries its ref. Both rows fired on nothing for their whole lives
+    and audited green on their headers.
+
+    Their cards say *"when you use your p6189"*, so the clause belongs
+    in that power's body gated on `c.feat`, which is `#550`'s convention
+    and which `f1114` was **already** written as in the same function.
+
+    The target is `ev.target` and not `c.target`: `p6189` is
+    `target=None`, and "the enemy you hit" is the one the *triggering*
+    attack landed on -- which the body holds as `c.trigger`.
+
+    Staged the way `an_area_power_s_racial_rider_pays_every_target_it_hit`
+    stages the same host, including taking `p6189` out of `Powers.known`
+    so the free action is not re-offered mid-probe.
+    """
+    import audit
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Powers, Side
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import defence, has_combat_advantage
+    from combat_engine.engine.types import Defense
+
+    HOST = "p6189"
+
+    out.that(REGISTRY[HOST].attack is None,
+             "the premise, and the whole reason both rows were dead:"
+             " p6189 has no attack line, so no Hit can carry its ref",
+             f"attack={REGISTRY[HOST].attack}")
+    for ref in ("f1025", "f2449"):
+        row = REGISTRY[ref]
+        out.that(not any(t.event.__name__ == "Hit" for t in row.triggers)
+                 and row.implemented_in == (HOST,),
+                 f"{ref} carries no Hit trigger now and points at {HOST}",
+                 f"triggers {[t.event.__name__ for t in row.triggers]},"
+                 f" implemented_in {row.implemented_in}")
+
+    def staged(*, feat: str) -> tuple[int, int, int, bool, list[str]]:
+        """Fire p6189 off a real hit, with or without one feat held.
+
+        Returns the victim's AC before and after, its defence spread,
+        whether it grants the caster combat advantage, and what the
+        laid effects are credited to.
+        """
+        world, me, _ = audit.board(HOST, 3)
+        known = world.need(me, Powers)
+        for other in ("f1025", "f2449"):
+            while other in known.known:
+                known.known.remove(other)
+        if feat:
+            known.known.append(feat)
+        while HOST in known.known:
+            known.known.remove(HOST)
+        team = world.need(me, Side).team
+        foes = [e for e in world.having(Side)
+                if world.need(e, Side).team != team
+                and world.get(e, Health) is not None]
+        victim = foes[0]
+        swung = sorted(
+            r for r, row in REGISTRY.items()
+            if r.startswith("p") and row.attack is not None
+            and row.reach is not None and row.reach.kind == "ranged"
+        )[0]
+        before = defence(world, victim, Defense.AC)
+        c = Cast(world=world, me=me, ref=HOST)
+        c.trigger = Hit(attacker=me, target=victim, power=swung,
+                        critical=False)
+        REGISTRY[HOST].body(c)
+        after = defence(world, victim, Defense.AC)
+        gives = has_combat_advantage(world, me, victim)
+        credits = [getattr(e, "credit", "") for e in world.effects.of(victim)]
+        return victim, before, after, gives, credits
+
+    # ---- CONTROL: neither feat held --------------------------------------
+    _, was, now, gave, credits = staged(feat="")
+    out.that(was == now,
+             "CONTROL: with neither feat, firing p6189 leaves the"
+             " victim's AC where it was",
+             f"{was} -> {now}")
+    # **Asserted on the credit and NOT on `has_combat_advantage`.** The
+    # audit board already grants the caster combat advantage against
+    # this creature for its own reasons -- the pose, not the row -- so
+    # the control read True and the raw predicate cannot tell the feat's
+    # doing from the board's. The credit can.
+    out.that("f2449" not in credits and "f1025" not in credits,
+             "and lays nothing either feat is credited with",
+             f"{sorted(set(credits))} (board CA {gave})")
+
+    # ---- f1025: -1 to all defences --------------------------------------
+    _, was, now, _, credits = staged(feat="f1025")
+    out.that(now == was - 1,
+             "f1025 held: the enemy hit takes -1 to AC",
+             f"{was} -> {now}")
+    out.that("f1025" in credits,
+             "and the penalty is credited to the FEAT, not to p6189 --"
+             " `c.credit`, which is what keeps the feat from reporting"
+             " silent while working",
+             f"{sorted(set(credits))}")
+
+    # ---- f2449: grants combat advantage ---------------------------------
+    _, _, _, gave, credits = staged(feat="f2449")
+    out.that(gave,
+             "f2449 held: the enemy hit grants the caster combat"
+             " advantage",
+             f"{gave}")
+    out.that("f2449" in credits,
+             "credited to that feat",
+             f"{sorted(set(credits))}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -149843,6 +149961,11 @@ DRIVERS = {
         a_dead_trigger_ref_is_one_compared_to_the_power,
         "the dead-Hit-trigger walk counts only a ref the predicate"
         " compares to ev.power, not a feature or an effect label (#1409)",
+    ),
+    "racial_riders_in_the_host": (
+        two_racial_riders_moved_out_of_a_trigger_that_could_not_fire,
+        "f1025 and f2449 pay out through p6189's body, where their cards"
+        " put them, instead of on a Hit it can never emit (#1409)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

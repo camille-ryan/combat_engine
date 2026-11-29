@@ -626,14 +626,26 @@ def f1059(c: Cast) -> None:
 
 @power("f1025", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
-       trigger="you hit with p6189",
-       on=Trigger(Hit, _hit_with("p6189"), "you hit with that racial power"))
+       implemented_in=("p6189",))
 def f1025(c: Cast) -> None:
-    """"The enemy you hit", so this is declared on the hit rather than on
-    the use: the power picks its targets before the body runs but only
-    the ones it lands on take the penalty."""
-    for defence in (AC, FORT, REF, WILL):
-        c.penalty(defence, 1, on=c.trigger.target, until=When.EONT)
+    """"When you use your p6189 racial power, the enemy you hit also
+    takes a -1 penalty to all defenses until the end of your next turn."
+
+    **The clause is in `p6189`'s body now, and the declared trigger it
+    used to carry could never fire.** It read
+    `Trigger(Hit, _hit_with("p6189"))`, which waits for a `Hit` carrying
+    that ref -- and `p6189` has no attack line, so it never calls
+    `resolve.attack` and no `Hit` ever carries it. The old docstring
+    argued the opposite, that *"only the ones it lands on take the
+    penalty"* so the hit was the right event; the reasoning is sound
+    about the card and wrong about which row emits the event. The
+    triggering attack's own `Hit` is what landed, and `p6189`'s body
+    reads it as `c.trigger`.
+
+    `#550`'s convention, and `f1114` was already written that way in the
+    same function -- so this is the shape the file was asking for.
+    `#1409`.
+    """
 
 
 @power("f719", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

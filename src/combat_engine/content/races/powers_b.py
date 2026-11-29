@@ -1177,6 +1177,24 @@ def p6189(c: Cast) -> None:
     if c.feat("f1114"):
         with c.credit("f1114"):
             _spread_extra(c, ev, extra)
+    # **Two more of `#550`'s convention, and they were declared on this
+    # power's `Hit` instead.** Both cards read *"when you use your
+    # p6189"*, and a feat declaring `Trigger(Hit, _hit_with("p6189"))`
+    # waits for a `Hit` carrying this ref -- which never comes, because
+    # this row has no attack line and so never calls `resolve.attack`.
+    # The two rows fired on nothing for their whole lives and audited
+    # green on their headers. `#1409`.
+    #
+    # `ev.target` and not `c.target`: this row is `target=None` and the
+    # enemy is the one the triggering attack landed on, which is the
+    # only thing either card means by "the enemy you hit".
+    if c.feat("f1025"):
+        with c.credit("f1025"):
+            for defence in (AC, FORT, REF, WILL):
+                c.penalty(defence, 1, on=ev.target, until=When.EONT)
+    if c.feat("f2449"):
+        with c.credit("f2449"):
+            c.grants_advantage(on=ev.target, until=When.EONT)
 
 
 def _spread_extra(c: Cast, ev: Any, extra: str) -> None:
