@@ -2043,10 +2043,20 @@ def i1093p1(c: Cast) -> None:
     looser than the card -- `p16535`'s `name=` now makes that gateable and
     it is a separate sentence on a separate item.
     """
+    from combat_engine.content.items.implement_b import _through_this
+
     c.resize(Size.LARGE, on=c.me, until=When.ENCOUNTER)
+    # **And through this totem**, which is the other narrowing the card
+    # prints: *"a power bonus to damage rolls using beast form powers
+    # through this totem"*. `#1600`. Composed with the beast-form test
+    # rather than replacing it -- the sentence names both -- and the
+    # damage context carries the key (`resolve.py:1903`).
     c.bonus(
         "damage", c.enhancement, kind="power", on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: Keyword.BEAST_FORM in _keywords_of(ctx.get("power")),
+        when=_through_this(
+            "i1093",
+            lambda ctx: Keyword.BEAST_FORM in _keywords_of(ctx.get("power")),
+        ),
     )
 
 

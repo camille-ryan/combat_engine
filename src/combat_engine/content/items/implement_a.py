@@ -2013,13 +2013,27 @@ def i3503x1(c: Cast) -> None:
 )
 def i569x1(c: Cast) -> None:
     """Plain "extra damage", so untyped."""
+    # Imported here as `_tome_trade` is in this file: the helper lives
+    # beside `i2301x1`'s worked example rather than being copied.
+    from combat_engine.content.items.implement_b import _through_this
+
     c.bonus(
         "damage",
         1 + c.enhancement // 2,
         on=c.me,
         until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("target") is not None
-        and c.bloodied(on=ctx["target"]),
+        # **Narrowed to a blow made through this totem.** `#1600`: the
+        # card says *"attacks made through this totem"* and the bonus was
+        # laid for the whole encounter while the totem was held --
+        # print's case for one implement in hand and wider than print for
+        # two. `_through_this` is composed with the bloodied test rather
+        # than replacing it, so the two halves of the sentence cannot
+        # disagree.
+        when=_through_this(
+            "i569",
+            lambda ctx: ctx.get("target") is not None
+            and c.bloodied(on=ctx["target"]),
+        ),
     )
 
 

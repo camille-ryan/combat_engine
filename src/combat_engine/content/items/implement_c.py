@@ -784,6 +784,8 @@ def i744x1(c: Cast) -> None:
     property -- choosing them happens when the tome is acquired, and the
     only thing that ever spends them is `i744p1` beside this, which now
     does."""
+    from combat_engine.content.items.implement_b import _through_this
+
 
     def wizard_fire(ctx: dict[str, Any]) -> bool:
         p = get(ctx.get("power", ""))
@@ -791,8 +793,16 @@ def i744x1(c: Cast) -> None:
             p is not None and p.cls == "wizard" and Keyword.FIRE in p.keywords
         )
 
+    # **Narrowed to a power cast through this tome.** `#1600`: the card
+    # says *"when you use a wizard fire power through this tome"* and the
+    # reduction was laid for the encounter while the tome was held --
+    # print's case for one implement in hand, wider than print for two.
+    # The resist context carries the key: `resolve.py:1903` sets it for
+    # exactly this, so a damage clause of the same sentence has something
+    # to read.
     c.ignore_resistance(
-        10, DamageType.FIRE, on=c.me, until=When.ENCOUNTER, when=wizard_fire
+        10, DamageType.FIRE, on=c.me, until=When.ENCOUNTER,
+        when=_through_this("i744", wizard_fire),
     )
 
 
@@ -1104,9 +1114,16 @@ def i1098x1(c: Cast) -> None:
     `c.feat` gate has no equivalent of here. The marker stays on the
     facility rather than being re-pointed at a file this row cannot
     edit."""
+    from combat_engine.content.items.implement_b import _through_this
+
+    # **And through this tome.** `#1600`. Composed with the row test
+    # rather than replacing it, because the card names both a power and
+    # the implement it goes through -- and the attack context carries
+    # the key (`resolve.py:883`).
     c.bonus(
         "attack", 2, on=c.me, until=When.ENCOUNTER, kind="item",
-        when=lambda ctx: ctx.get("power") == "p2273",
+        when=_through_this(
+            "i1098", lambda ctx: ctx.get("power") == "p2273"),
     )
 
 

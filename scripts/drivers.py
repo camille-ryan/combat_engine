@@ -76340,7 +76340,11 @@ def through_this_implement_is_narrowed(out: Result) -> None:
     import inspect
     import textwrap
 
-    for ref in ("i2724x1", "i2898x1", "i3017x1"):
+    # Eight rows across four files now, which is why the helper is
+    # imported rather than copied: `implement_a`, `_c` and `_d` reach it
+    # the way they already reach `_tome_trade`.
+    for ref in ("i2724x1", "i2898x1", "i3017x1",
+                "i569x1", "i744x1", "i1098x1", "i1093p1"):
         tree = ast.parse(textwrap.dedent(
             inspect.getsource(REGISTRY[ref].body)))
         named = {
