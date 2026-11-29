@@ -3182,6 +3182,27 @@ def _reprint_of(
 
     `ref` defaults to empty so a caller with no ref to fold still works;
     the only caller passes one.
+
+    **A `None` is sometimes the right answer, and `#1448` asked which of
+    the remaining nulls were.** Re-measured over the 15 `cf:...fNcM` refs
+    a feat prerequisite names: **13** carry a `duplicate_of` and **2** do
+    not, where that issue counted 11 and 4. The two it listed and this
+    pass fixed are `cf:druid-f3c0` and `cf:paladin-f2c0` -- the mid-page
+    SIDEBARS cut and the self-reference fold above, both of which name
+    `#1448`.
+
+    The two still null are **correct**, and the reason is in the source
+    rather than here:
+
+        cf:ranger-f1c0    its parent's spec says "your <power> power" in
+                          prose and cites no `p` ref at all
+        cf:warlock-f4c0   the same
+
+    Both carry the power's whole card inline -- an `At-Will: Minor
+    Action` / `Effect:` block in their *own* spec -- so there is no
+    separate `power` row to be a reprint **of**. `duplicate_of` means
+    "this card is a copy of that row", and a copy of nothing is a `NULL`.
+    Not a gap, and nothing to build.
     """
     table = _BY_SPEC.get(id(out))
     if table is None:
@@ -3403,22 +3424,77 @@ def _skill_powers(
 _SKILL_FALLBACK = "skill"
 
 
+#: The printed header line of a skill power: `<skill> Utility <level>`,
+#: or `Attack`. Anchored at a line start, so a skill word sitting in the
+#: card's own printed **name** cannot satisfy it. #1169.
+_SKILL_HEADER = re.compile(
+    r"^(?P<skill>[a-z]+(?: [a-z]+)?) (?:attack|utility) \d+", re.M)
+
+
 def _skill_of(plain: str, names: list[str]) -> str:
-    """Which skill opens this card, off its own first line.
+    """Which skill this card is filed under, off its printed header line.
 
-    Longest first, because one skill's name contains another's and a
-    shortest-first match would file both under the stub -- the same hazard
-    `_theme_of` records for themes that share a first word.
+    **Not a word scan over a window, which filed two of 144 rows under
+    the wrong skill.** The old form took the first 80 characters and
+    looked for any skill name in them, longest first. Two things combined
+    to make that wrong:
 
-    Matched against the **head** of the line rather than anywhere in the
-    body: every one of these cards opens with its skill, and a body search
-    would catch a skill merely mentioned in the effect, of which there are
-    many.
+    * `PlainTxt` opens with the printed **name**, not the header line, so
+      the window holds both. The old docstring said *"every one of these
+      cards opens with its skill"*, which is true of the card as printed
+      and false of this column.
+    * Longest-first is a tie-break on *length*, so position never entered
+      into it: `insight` (7) beats `arcana` (6) beats `bluff` (5)
+      wherever each sits. On both failing rows the **name's** word was the
+      longer one and won.
+
+    Longest-first was correct for its stated purpose -- one skill's name
+    containing another's -- and the wrong tie-break here, where the two
+    candidates are a name and a header.
+
+    So this matches the header's **shape** instead. `<skill>
+    (Attack|Utility) <level>` is what the card line is, and a name cannot
+    satisfy it however many skill words it holds. That retires the window
+    and the ordering together, both of which existed only because the
+    match had no shape to anchor on.
+
+    **It is the SUFFIX that does the work, not the `^`**, and `#1169`
+    (and my own first draft of this) credited the anchor. Planted three
+    ways over all 144 rows:
+
+        `^` removed                   144 rows unchanged, 0 unparsed
+        `(?:attack|utility) \d+` gone  90 unparsed, and p9299 wrong again
+        `utility` dropped             144 unparsed
+
+    A printed name does not happen to be followed by `attack|utility`
+    and a number, so the line-start is belt to the suffix's braces. It
+    stays because it costs nothing and says what the pattern means -- but
+    a reader should not believe it is the guard.
+
+    `names` is still taken, and still checked: the regex finds the shape
+    and `names` decides whether what it found is a skill this engine
+    knows. A two-word skill may be preceded by a name word on the same
+    line, so the tail is tried as well.
+
+    Measured against the compendium with no rebuild -- 144 rows, 142
+    unchanged, 0 unparsed either way, and the two that move are the two
+    `#1169` names:
+
+        p9299   insight -> arcana     card header `Arcana Utility 6`
+        p9306   arcana  -> bluff      card header `Bluff Utility 10`
+
+    `chargen.loadout` selects a skill power on this column (`#1162`), so
+    both of those were offered to a character trained in the wrong skill
+    and never to one trained in the right one. Neither direction raised.
     """
-    head = " ".join((plain or "").split())[:80].lower()
-    for name in names:
-        if name in head:
-            return name
+    known = set(names)
+    for match in _SKILL_HEADER.finditer((plain or "").lower()):
+        got = match.group("skill").strip()
+        if got in known:
+            return got
+        tail = got.split()[-1]
+        if tail in known:
+            return tail
     return ""
 
 

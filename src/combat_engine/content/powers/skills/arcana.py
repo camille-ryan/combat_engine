@@ -331,7 +331,11 @@ def p16512(c: Cast) -> None:
 @power(
     "p9306",
     level=10,
-    cls="arcana",
+    # **`bluff`, verified against the page** -- Player's Handbook 3, found
+    # by its body phrase rather than a heading, printed in the Bluff
+    # section at Level 10. The file is organisation; `cls` is what
+    # `chargen.loadout` selects on. #1169.
+    cls="bluff",
     usage=DAILY,
     action=FREE,
     reach=PERSONAL,
@@ -344,7 +348,10 @@ def p9306(c: Cast) -> None:
     check the ritual asks for. Inert for the same reason: the circumstance
     is a ritual, which no board sets up.
 
-    **Its heading names a different skill from the column it is filed
-    under**, and both halves of its text name that other skill too. Filed
-    as given, because the `power.class` column is what `chargen.loadout`
-    selects on; flagged in the batch report rather than decided here."""
+    **Its heading named a different skill from the column, and the
+    column was the wrong one.** Printed `Bluff Utility 10` -- verified
+    against Player's Handbook 3 by its body phrase rather than a heading,
+    in the Bluff section at Level 10. `etl`'s `_skill_of` was reading a
+    skill word out of a window that holds the printed name, so the name's
+    word won on length. `cls` says `bluff` now; the file it sits in is
+    organisation. #1169."""

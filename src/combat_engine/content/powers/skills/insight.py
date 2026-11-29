@@ -11,9 +11,12 @@ a check is about to be rolled as, answered on `CheckDeclared` through
 one trigger here still names a window explicitly; `CheckDeclared` precedes
 the d20, so there is no too-late window for the first.
 
-`p9299`'s card heads itself with a **different skill** from the one the
-database files it under. `cls` follows the database, since that is what
-`chargen.loadout` selects on; named in the report.
+`p9299` used to be filed here because the database said so while its
+card heads itself `Arcana Utility 6`. The database was wrong -- `etl`'s
+`_skill_of` read a skill word out of an 80-character window that holds
+the printed **name** as well as the header, and longest-first made the
+name's word win. The column says `arcana` now and the row stays in this
+file, which is organisation rather than meaning. #1169.
 
 `cls` is the skill and not a class, which is the module's own convention;
 see `__init__.py`.
@@ -415,7 +418,11 @@ def p16497(c: Cast) -> None:
 @power(
     "p9299",
     level=6,
-    cls="insight",
+    # **`arcana`, which its printed header says and this column did not.**
+    # The file it sits in is organisation; `cls` is what
+    # `chargen.loadout` selects on, so it is the one that has to be
+    # right. #1169.
+    cls="arcana",
     usage=ENCOUNTER,
     action=INTERRUPT,
     reach=PERSONAL,
