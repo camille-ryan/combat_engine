@@ -1394,8 +1394,26 @@ class Effects:
         return holder.total("save_early", ctx) > 0
 
     def _on_turn_start(self, ev: TurnStart) -> None:
+        from .components import Conjuration as _Conj
+
         for eff in list(self.live.values()):
             if eff.ongoing is not None and eff.owner == ev.actor:
+                # **A conjuration takes an attack's damage and not a
+                # tick.** PHB2 page 221, the Appendix's CONJURATION
+                # entry: *"Unless an attack specifically targets
+                # conjurations, only the attack's damage (not including
+                # ongoing damage) affects the conjuration."*
+                #
+                # `c.conjure` gives an attackable conjuration a real
+                # `Health`, so ongoing damage reached it through the
+                # ordinary path and would have destroyed a thing the
+                # page says it cannot. One guard, at the one call site
+                # that is the tick -- the discrimination the printed
+                # rule needs is *available here* and nowhere further
+                # down, because by `deal_damage` the two are the same
+                # call. `#1358`.
+                if self.world.get(eff.owner, _Conj) is not None:
+                    continue
                 amount, dtype = eff.ongoing
                 self.world.damage(
                     eff.source, eff.owner, amount, dtype, detail=str(eff),

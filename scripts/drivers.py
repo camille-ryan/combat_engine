@@ -76054,6 +76054,94 @@ def removed_from_play_is_off_the_board(out: Result) -> None:
              f" returner {sorted(world.grid.squares_of(away))}")
 
 
+def a_conjuration_takes_an_attacks_damage_and_not_a_tick(
+    out: Result,
+) -> None:
+    """#1358. PHB2 page 221, the Appendix's CONJURATION entry:
+
+    > *"Unless an attack specifically targets conjurations, **only the
+    > attack's damage (not including ongoing damage)** affects the
+    > conjuration."*
+
+    `c.conjure(hp=)` gives an attackable conjuration a real `Health`, so
+    ongoing damage reached it through the ordinary path and would have
+    destroyed a thing the page says it cannot.
+
+    **One guard, at the tick.** The discrimination the printed rule
+    needs is available in `Effects._on_turn_start` and nowhere further
+    down: by the time `deal_damage` is reached, an attack's damage and a
+    tick are the same call. So this is not a redesign and it is not a
+    flag on the conjuration -- it is the one site that knows which kind
+    of damage it is paying.
+
+    Nothing in the tree lays ongoing damage on a conjuration today,
+    which is why `#1358` was filed rather than fixed in passing, and it
+    is also why this rule poses the situation by hand: there is no row
+    to audit.
+
+    The second arm is the one that makes the first mean anything -- an
+    attack's damage still lands, so the guard is about ongoing damage
+    and not about conjurations being invulnerable.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Conjuration, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.types import DamageType
+
+    world, me, _ = _board("m145a0", 1)
+    c = Cast(world=world, me=me, ref="drivers:conjure")
+    # `defences_of=` is the printed general rule -- *"it uses your
+    # defenses"* -- and is what makes the thing attackable at all.
+    thing = c.conjure(hp=10, defences_of=me)
+    out.that(world.get(thing, Conjuration) is not None
+             and must(world.get(thing, Health), "it has hit points").hp == 10,
+             "premise: an ATTACKABLE conjuration, with the hit points its"
+             " card prints -- the unattackable kind has nothing to"
+             " protect",
+             f"{thing}")
+
+    laid = world.effects.apply(thing, me, When.ENCOUNTER,
+                               label="drivers ongoing",
+                               ongoing=(5, DamageType.FIRE))
+    out.that(laid is not None and laid.ongoing is not None,
+             "and ongoing damage really stands on it, which is what the"
+             " page is about -- no row in the tree lays this, so the"
+             " situation is posed rather than audited",
+             f"{laid.ongoing if laid else None}")
+
+    before = must(world.get(thing, Health), "hit points").hp
+    world.bus.emit(TurnStart(actor=thing, round=world.round + 1))
+    after = must(world.get(thing, Health), "hit points").hp
+    out.that(after == before,
+             "the tick does NOTHING to it -- *'not including ongoing"
+             " damage'*",
+             f"{before} -> {after}")
+
+    world.damage(me, thing, 3, DamageType.FIRE, detail="drivers attack")
+    hurt = must(world.get(thing, Health), "hit points").hp
+    out.that(hurt == after - 3,
+             "while an attack's damage still lands, which is the half"
+             " that makes the guard about ongoing damage rather than"
+             " about conjurations being invulnerable",
+             f"{after} -> {hurt}")
+
+    # ---- and an ordinary creature is untouched by the guard ------------
+    from combat_engine.engine.query import enemies
+
+    foe = sorted(enemies(world, me))[0]
+    world.effects.apply(foe, me, When.ENCOUNTER, label="drivers ongoing foe",
+                        ongoing=(5, DamageType.FIRE))
+    was = must(world.get(foe, Health), "hit points").hp
+    world.bus.emit(TurnStart(actor=foe, round=world.round + 1))
+    now = must(world.get(foe, Health), "hit points").hp
+    out.that(now == was - 5,
+             "CONTROL: a creature with no `Conjuration` still takes its"
+             " ongoing damage -- the guard reads the component, so"
+             " widening it to every owner would pass the arms above",
+             f"{was} -> {now}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -150626,6 +150714,11 @@ DRIVERS = {
         removed_from_play_is_off_the_board,
         "a creature removed from play is off the grid and out of the"
         " target pool, and still a combatant (#1329)",
+    ),
+    "conjuration_ongoing": (
+        a_conjuration_takes_an_attacks_damage_and_not_a_tick,
+        "a conjuration takes an attack's damage and not ongoing damage,"
+        " which PHB2 p221 states outright (#1358)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,
