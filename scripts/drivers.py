@@ -74940,6 +74940,106 @@ _RETRACTED = {
 }
 
 
+#: Sentence shapes that assert a named symbol is absent. Each is a claim
+#: about the tree that nothing re-reads once the symbol lands -- which is
+#: how three notes came to explain `query.can_wield` as inert on the
+#: ground that `c.pick_up()` did not exist. #1241.
+#: **Only the EXISTENCE phrasings.** A first draft also took
+#: ``there is no `c.X` `` and ``no `c.X` exists``, and both catch ordinary
+#: prose about *this row*: ``there is no `c.credit` block to open`` and
+#: ``there is no `c.hit` here at all`` are statements about a body, not
+#: about the surface. Four of seven findings were that, so the loose
+#: patterns are out rather than waived.
+_ABSENCE_CLAIMS = (
+    r"`(c|query)\.([a-z_]+)\(?\)?` does not exist",
+    r"`(c|query)\.([a-z_]+)\(?\)?` is not a verb",
+    r"no such verb as `(c|query)\.([a-z_]+)",
+    r"nothing (?:named|called) `(c|query)\.([a-z_]+)",
+)
+
+
+def no_note_says_a_symbol_is_absent_when_it_exists(out: Result) -> None:
+    """A docstring may not assert a `Cast` verb or a `query` reader does
+    not exist while it does. #1241, #1434.
+
+    The shape this catches has cost real work four times. A row or a
+    module note explains a gap by naming the facility it needs; the
+    facility lands; nothing re-reads the note. The note then reads as a
+    **measurement** -- it names a symbol, which looks checked -- and the
+    next reader inherits it.
+
+    Three instances were the same symbol and the same sentence:
+
+    ```
+    engine/cast.py            "`c.pick_up()` does not exist -- two rows
+                               wait on it"
+    engine/components.py      "and `c.pick_up()` does not exist"
+    content/features/racial.py "it is waiting on a way to pick a sword up"
+    ```
+
+    and all three were explaining `query.can_wield`'s printed refusals as
+    inert. `c.pick_up` existed, it was the one route by which an
+    arbitrary weapon reaches a hand, and it consulted nothing -- so the
+    premise was false in the clause that mattered.
+
+    `#1434` is the same fault one layer out: a whole issue filed for
+    `c.split_weapon` while the verb was built and both its rows carried no
+    marker.
+
+    **Checked against the live surface**, so it cannot go stale the way
+    the notes do: `dir(Cast)` and `dir(query)`. A claim about a symbol
+    that really is absent is left alone -- that is the honest kind, and
+    `powers/avenger/oath.py`'s *"there is no `c.strike(twice=True)`"* is
+    one: the verb exists and that **parameter** does not, which the
+    pattern deliberately does not reach.
+    """
+    import pathlib as _pathlib
+    import re
+
+    from combat_engine.engine import query as _query
+    from combat_engine.engine.cast import Cast
+
+    have = {"c": set(dir(Cast)), "query": set(dir(_query))}
+    out.that(len(have["c"]) > 300 and len(have["query"]) > 50,
+             "the live surface is readable, or every claim below is"
+             " compared against nothing",
+             f"{len(have['c'])} Cast, {len(have['query'])} query")
+
+    pats = [re.compile(x, re.I) for x in _ABSENCE_CLAIMS]
+    stale = []
+    looked = 0
+    for path in sorted(_pathlib.Path("src/combat_engine").rglob("*.py")):
+        text = path.read_text()
+        looked += 1
+        for n, line in enumerate(text.splitlines(), 1):
+            for rx in pats:
+                for m in rx.finditer(line):
+                    where, name = m.group(1), m.group(2)
+                    if name not in have[where]:
+                        continue
+                    # **A corrected note quotes the old claim to retire
+                    # it**, which is the shape every fix in this tree
+                    # takes. Quoting is the discriminator, for the reason
+                    # `no_class_lacks_its_legs` records at length: a
+                    # prose tell or a line window either reds the fixes
+                    # or goes blind in a file that has ever been fixed.
+                    if any(name in part
+                           for part in re.findall(r'"([^"]*)"', line)):
+                        continue
+                    stale.append(f"{path.name}:{n} {where}.{name}")
+    out.that(looked > 500,
+             "and the walk really reaches the tree -- a path typo here"
+             " would report clean",
+             f"{looked} file(s)")
+    out.that(not stale,
+             "no note asserts a `Cast` verb or `query` reader is absent"
+             " while it exists -- three said so of `c.pick_up` while it"
+             " was the one door the weapon-size refusals could be read"
+             " at, and `#1434` was a whole issue filed for a verb that"
+             " was already built",
+             f"{len(stale)}: {stale[:4]}")
+
+
 def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
     """#1241. The glossary's weapon-size refusals had no production
     caller, and the one door that can reach them said it did not exist.
@@ -152403,6 +152503,11 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "no_stale_absence_claim": (
+        no_note_says_a_symbol_is_absent_when_it_exists,
+        "no note asserts a Cast verb or query reader does not exist while"
+        " it does (#1241, #1434)",
     ),
     "pick_up_reads_weapon_size": (
         taking_a_weapon_off_the_floor_reads_the_size_rules,

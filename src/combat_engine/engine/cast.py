@@ -4085,13 +4085,13 @@ class Cast:
         `categories` because the sentence says "one size larger" and a
         second row saying two would otherwise want a second verb.
 
-**Provokable now, and this paragraph said it was not.** It read
-        *"nothing hands a creature a weapon of the wrong size ... and
-        `c.pick_up()` does not exist -- two rows wait on it"*. That verb
-        exists, taking an arbitrary weapon off the floor is exactly the
-        case, and until `#1241`'s wiring it did so **without consulting
-        `query.can_wield`** -- so the printed refusals were unread at the
-        one door that could reach them.
+        **Provokable now, and this paragraph said it was not.** It read
+        *"nothing hands a creature a weapon of the wrong size"* and
+        *"`c.pick_up()` does not exist -- two rows wait on it"*. That
+        verb exists, taking an arbitrary weapon off the floor is exactly
+        the case, and until `#1241`'s wiring it did so **without
+        consulting `query.can_wield`** -- so the printed refusals were
+        unread at the one door that could reach them.
 
         Both doors read them now: `actions._picking_up` does not offer a
         weapon the creature cannot use, and `c.pick_up` refuses one. The
