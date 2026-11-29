@@ -451,6 +451,28 @@ def _through_this(item: str, gate=None):  # noqa: ANN001, ANN202
     return when
 
 
+def _hit_through(item: str, ev: Any) -> bool:
+    """Was this blow made **through this implement**? `#1600`.
+
+    `_through_this` above is the `Mods` half: a `when=` gate reading the
+    `implement` key off an attack or damage context. This is the **event**
+    half, for the many rows whose clause is laid inside a `c.watch(Hit,
+    ...)` handler and so never sees a context at all.
+
+    **`ev.result.implement` and not `ev.ctx`**, which is the choice
+    `equipment._on_hit_property` already made and recorded: *"the result
+    is the one that stays true for the whole blow -- a rider reading the
+    context would be reading the dict that produced the roll, where the
+    question here is what the blow was made with"*. `#1609` put the
+    implement on both for that reason.
+
+    Answers False when the event carries no result at all, which is the
+    safe direction for a narrowing: a clause gated on an implement the
+    blow cannot name has not been shown to apply.
+    """
+    return getattr(getattr(ev, "result", None), "implement", "") == item
+
+
 def _of_type(*types: DamageType):  # noqa: ANN202
     def gate(ctx: dict[str, Any]) -> bool:
         return ctx.get("dtype") in types
@@ -5420,6 +5442,13 @@ def i2717x1(c: Cast) -> None:
 
     def on_hit(ev: Hit) -> None:
         if ev.attacker != c.me or not getattr(ev, "opportunity", False):
+            return
+        # **And through this tome.** `#1600`: the extra was paid on every
+        # qualifying opportunity hit while the tome was held, where the
+        # card says *"through this tome"*. The event half of the gate,
+        # because the clause is laid inside a `Hit` handler and never
+        # sees a `Mods` context.
+        if not _hit_through("i2717", ev):
             return
         p = get(ev.power)
         if p is None:

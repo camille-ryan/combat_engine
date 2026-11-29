@@ -76291,6 +76291,7 @@ def through_this_implement_is_narrowed(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
     from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
     from combat_engine.engine.types import Keyword
 
     lit = next(r for r, p in sorted(REGISTRY.items())
@@ -76343,8 +76344,61 @@ def through_this_implement_is_narrowed(out: Result) -> None:
     # Eight rows across four files now, which is why the helper is
     # imported rather than copied: `implement_a`, `_c` and `_d` reach it
     # the way they already reach `_tome_trade`.
-    for ref in ("i2724x1", "i2898x1", "i3017x1",
-                "i569x1", "i744x1", "i1098x1", "i1093p1"):
+    # ---- the event half, asked of the helper itself ------------------
+    #
+    # **A behavioural arm and not only a "is it called" one**, because a
+    # plant proved the difference: replacing `_hit_through`'s body with
+    # `return True` left every "is narrowed through" assertion green and
+    # all three affected rows auditing 3 of 3. The verdict cannot see
+    # this at all -- `#1600` measured 0 of 18 boards with two implements
+    # in hand -- so the gate has to be asked directly on both sides.
+    from combat_engine.content.items.implement_b import _hit_through
+    from combat_engine.engine.resolve import AttackResult
+
+    def swung(implement: str) -> object:
+        res = AttackResult()
+        res.implement = implement  # ty: ignore[invalid-assignment]
+        ev = Hit(attacker=me, target=me, power="probe", critical=False)
+        ev.result = res            # ty: ignore[invalid-assignment]
+        return ev
+
+    out.that(_hit_through("i1303", swung("i1303")),
+             "THE arm for the event half: a blow whose result names this"
+             " totem passes",
+             "True")
+    out.that(not _hit_through("i1303", swung("i9999")),
+             "CONTROL: one naming a different implement does not",
+             "False")
+    out.that(not _hit_through("i1303", swung("")),
+             "CONTROL: nor one naming none",
+             "False")
+    out.that(not _hit_through("i1303", Hit(attacker=me, target=me,
+                                           power="probe", critical=False)),
+             "CONTROL: and an event with no result at all answers False,"
+             " which is the safe direction for a narrowing -- a clause"
+             " gated on an implement the blow cannot name has not been"
+             " shown to apply",
+             "False")
+
+    # **Two helpers, because the 31 split by WHERE the effect is read.**
+    # `_through_this` is the `Mods` half -- a `when=` gate on an attack
+    # or damage context. `_hit_through` is the event half, for a clause
+    # laid inside a `c.watch(Hit, ...)` handler that never sees a
+    # context: it reads `ev.result.implement`, which is the choice
+    # `equipment._on_hit_property` already made and recorded.
+    #
+    # Fourteen rows across four files, which is why both are imported
+    # rather than copied -- the way these files already reach
+    # `_tome_trade`.
+    for ref, helper in (
+        ("i2724x1", "_through_this"), ("i2898x1", "_through_this"),
+        ("i3017x1", "_through_this"), ("i569x1", "_through_this"),
+        ("i744x1", "_through_this"), ("i1098x1", "_through_this"),
+        ("i1093p1", "_through_this"),
+        ("i2717x1", "_hit_through"), ("i1303x1", "_hit_through"),
+        ("i1260p1", "_hit_through"), ("i1303p1", "_hit_through"),
+        ("i1828x1", "_hit_through"), ("i2317x1", "_hit_through"),
+    ):
         tree = ast.parse(textwrap.dedent(
             inspect.getsource(REGISTRY[ref].body)))
         named = {
@@ -76352,8 +76406,8 @@ def through_this_implement_is_narrowed(out: Result) -> None:
             for node in ast.walk(tree)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
         }
-        out.that("_through_this" in named,
-                 f"{ref} is narrowed through the shared helper",
+        out.that(helper in named,
+                 f"{ref} is narrowed through {helper}",
                  f"{sorted(named)}")
 
 

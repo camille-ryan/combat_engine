@@ -1481,10 +1481,14 @@ def i2317x1(c: Cast) -> None:
     trigger exactly. The payout is a negative `c.resist`, clamped to what
     is standing so the rod cannot drive a resistance below zero, and the
     class is read off `detail` -- the ref of the row that rolled it."""
+    from combat_engine.content.items.implement_b import _hit_through
+
     me, plus = c.me, c.enhancement
 
     def blunted(ev: DamageApplied) -> None:
         if ev.source != me or ev.resisted <= 0:
+            return
+        if not _hit_through("i2317", ev):
             return
         p = get(ev.detail)
         if p is None or p.cls != "invoker":
@@ -2098,11 +2102,20 @@ def i1303x1(c: Cast) -> None:
     """"Granting combat advantage to you" is asked of the blow that landed,
     not of the creature afterwards: a one-shot grant has already been spent
     by then."""
+    from combat_engine.content.items.implement_b import _hit_through
+
 
     def burn(ev: Hit) -> None:
         if ev.attacker != c.me:
             return
         if not getattr(getattr(ev, "result", None), "advantage", False):
+            return
+        # **And through this totem.** `#1600`: the fire was paid on every
+        # qualifying hit while the totem was held. The event half of the
+        # gate, because the clause is laid inside a `Hit` handler and so
+        # never sees a `Mods` context -- `ev.result.implement` is what
+        # stays true for the whole blow.
+        if not _hit_through("i1303", ev):
             return
         c.damage("1d6", dtype=DamageType.FIRE, on=ev.target)
 
@@ -2123,10 +2136,12 @@ def i1303p1(c: Cast) -> None:
     """"The next power ... during this turn" is latched on the first ref
     seen, so the burn rides every target of that one power and nothing
     after it. Paragon numbers are out of scope."""
+    from combat_engine.content.items.implement_b import _hit_through
+
     latch: list[str] = []
 
     def kindle(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if ev.attacker != c.me or not _hit_through("i1303", ev):
             return
         if not latch:
             latch.append(ev.power)

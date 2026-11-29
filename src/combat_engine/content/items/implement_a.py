@@ -2224,10 +2224,12 @@ def i1260p1(c: Cast) -> None:
     """"The next power ... during this turn" is latched on the first ref
     seen, so the rider rides every target of that one power and nothing
     after it. Paragon numbers are out of scope."""
+    from combat_engine.content.items.implement_b import _hit_through
+
     latch: list[str] = []
 
     def bite(ev: Hit) -> None:
-        if ev.attacker != c.me:
+        if ev.attacker != c.me or not _hit_through("i1260", ev):
             return
         if not latch:
             latch.append(ev.power)
@@ -2873,10 +2875,13 @@ def i1828x1(c: Cast) -> None:
     the body runs, so a push laid there would happen before the damage
     the printed line waits for. "Used through this wand" cannot be gated,
     as the file's opening note says, so it is written always-on."""
+    from combat_engine.content.items.implement_b import _hit_through
+
     me = c.me
 
     def shove(ev: Hit) -> None:
-        if ev.attacker == me and ev.power == "p463":
+        if (ev.attacker == me and ev.power == "p463"
+                and _hit_through("i1828", ev)):
             c.push(1, on=ev.target)
 
     c.watch(Hit, shove, until=When.ENCOUNTER)
