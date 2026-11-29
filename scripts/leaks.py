@@ -1035,6 +1035,55 @@ def _stem(word: str) -> str:
     return word
 
 
+#: Ref prefixes whose printed name is **never** a rules word, so the
+#: two-ordinary-word waiver must not reach it. Camille's ruling on `#1649`,
+#: asked which narrowing she wanted:
+#:
+#:     "ok try the first option."
+#:
+#: and the option she picked was *"only names belonging to class features
+#: and builds -- those can never be a rules word"*. `cf:` is a class
+#: feature or one of its sub-options, `b:` a build option; 90 build-option
+#: rows and 395 class-feature parents.
+NEVER_MECHANICAL = ("cf:", "b:")
+
+
+def _printed_as_a_name(ref: str, name: str, text: str) -> bool:
+    """Is this a class-feature name written the way the card prints it?
+
+    The waiver above exists because a name made of two ordinary words --
+    and these are nearly all two ordinary words -- collides with ordinary
+    prose about the mechanic. Camille's ruling turns the waiver off for
+    `cf:`/`b:` refs, and this is the **case test** that makes the ruling
+    satisfiable rather than merely stricter.
+
+    Measured over the tracked tree the day the ruling landed, with the
+    waiver off for those two prefixes:
+
+        111  hits with the waiver off entirely
+         39  of those occur in PROPCASE -- the card's own spelling
+         72  occur only in lower case
+
+    All 39 were real and were removed; all 72 are prose using the words --
+    *"an expended channel divinity power"*, *"the pact weapon"*, *"the
+    heartland fork"*. So reporting the 111 would have made the gate
+    unsatisfiable by 72 sentences that leak nothing, which is the failure
+    `scripts/CLAUDE.md` calls *"a check that cannot pass"*, and the thing
+    that makes the other 39 findable is exactly the thing this project
+    already recorded: a printed name is propcase in the source, and case
+    is what tells a card from a common phrase.
+
+    The cost is stated rather than hidden: a leak written in lower case,
+    mid-sentence, is still waived here. That case belongs to the
+    tree-wide walk, and `m1179c0`'s is the worked example -- two
+    dictionary words, lower case in a docstring quoting the card, missed
+    by every pass. #1649.
+    """
+    if not ref.startswith(NEVER_MECHANICAL):
+        return False
+    return _fold(name) in _fold(text)
+
+
 def cited() -> int:
     """A file may not print the name of a ref it also cites.
 
@@ -1149,8 +1198,10 @@ def cited() -> int:
             # tree it changes exactly one reported hit, the one the ruling is
             # about.
             raw = re.findall(r"[A-Za-z']+", name)
-            if raw and all(w.lower() in mechanical or _stem(w) in mechanical
-                           for w in raw):
+            if (raw
+                    and all(w.lower() in mechanical or _stem(w) in mechanical
+                            for w in raw)
+                    and not _printed_as_a_name(ref, name, text)):
                 continue
             hits.append((str(path.relative_to(ROOT)), ref, name))
 

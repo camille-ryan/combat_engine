@@ -2,7 +2,7 @@
 
 Three families, and two of them share one gap.
 
-**"An attack granted by Combat Challenge."** Four rows turn on it, and
+**"An attack granted by `cf:fighter-weaponmaster-f1`."** Four rows turn on it, and
 they are written now: a use carries `granted_by`/`granted_via`, so the
 swing `p7419` hands the fighter is no longer indistinguishable from a
 standard-action `mba`. `CHALLENGE` below is that ref.
@@ -280,7 +280,7 @@ def f402(c: Cast) -> None:
 
 # -- the family that was waiting on a granted swing -------------------------
 
-#: **The row Combat Challenge's punishment is written as.** The feature
+#: **The row `cf:fighter-weaponmaster-f1`'s punishment is written as.** The feature
 #: itself is the mark (`cf:fighter-weaponmaster-f1`, which is what these
 #: prerequisites name); the swing it allows is `p7419`, and `p7419` is
 #: what calls `c.basic` -- so that is the ref the grant is stamped with.
@@ -288,7 +288,7 @@ CHALLENGE = "p7419"
 
 
 def _challenged(c: Cast, ev: Any) -> list[int]:
-    """Who this use hit, if it was the swing Combat Challenge granted.
+    """Who this use hit, if it was the swing `cf:fighter-weaponmaster-f1` granted.
 
     Read off `PowerResolved` rather than `Hit`, because every clause
     here is "*if you hit*, then ..." and two of them happen after the
@@ -310,7 +310,7 @@ def _granted_swing(c: Cast, ctx: dict[str, Any]) -> bool:
 @power("f286", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF)
 def f286(c: Cast) -> None:
-    """A rider on the swing Combat Challenge grants.
+    """A rider on the swing `cf:fighter-weaponmaster-f1` grants.
 
     The Special line -- a shield must be equipped -- is asked when the
     swing lands rather than when the trait arms, because a fighter can

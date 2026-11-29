@@ -3209,7 +3209,7 @@ def i2665x1(c: Cast) -> None:
     on=Trigger(Hit, by_me, "you hit with this holy symbol"),
 )
 def i2665p1(c: Cast) -> None:
-    """Channel Divinity is not a keyword, it is an allowance: every
+    """the channelled feature is not a keyword, it is an allowance: every
     channelled row declares `group=CHANNEL_DIVINITY` and `dsl._group_spent`
     is what enforces the one-per-fight. So "an additional use of the class
     feature" is a use handed back to whichever row of that group has been

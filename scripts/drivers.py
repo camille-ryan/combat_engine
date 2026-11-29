@@ -54856,7 +54856,7 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             #
             # Added with `#1537`'s first slice, which resolved six terms
             # to one named power or a list of chassis features -- the
-            # cleric's channelled row, three artificer Healing Infusion
+            # cleric's channelled row, three `cf:artificer-f2`
             # options and two per-chassis features. All six read as
             # *never satisfiable* until this arm existed, which is the
             # arm doing its job: the builder is the thing that has to
@@ -59979,7 +59979,7 @@ def mage_school_riders(out: Result) -> None:
 
 
 def shaman_spirits(out: Result) -> None:
-    """Each Companion Spirit option keeps its own two powers and loses the
+    """Each `cf:shaman-f0` option keeps its own two powers and loses the
     others'.
 
     **Two of the four were crossed.** `cf:shaman-f0s2` is the Watcher
@@ -75649,7 +75649,7 @@ def a_known_term_reaches_a_dealt_character(out: Result) -> None:
       construction and a ref list would need re-counting whenever a
       chassis lands.
     * **one named power, by ref** -- the cleric's channelled row and three
-      artificer Healing Infusion options.
+      `cf:artificer-f2` options.
 
     And two that are printed on *some* chassis only, where a ref list is
     the right answer precisely because `{"class": ...}` would deal the
@@ -80204,7 +80204,7 @@ def the_thief_shares_the_scoundrels_latch_and_none_of_its_rows(
     `cf:rogue-tactic-*` bonuses keyed on it and `FORGO_A_DIE`'s `f952`
     trade -- none of which a label of its own would reach.
 
-    `cf:rogue-thief-f1` is the scoundrel's First Strike sentence word for
+    `cf:rogue-thief-f1` is the scoundrel's `cf:rogue-scoundrel-f0` sentence word for
     word and is **not** shared: a thief is not dealt
     `cf:rogue-scoundrel-f0` at all, so if its own row did not pay the
     clause nobody would. One chassis, two opposite calls, and the
@@ -80253,7 +80253,7 @@ def the_thief_shares_the_scoundrels_latch_and_none_of_its_rows(
                                 if "scoundrel" in r}
     out.that(not crossed,
              "a dealt thief gets NONE of the scoundrel's rows, which is why "
-             "`-f1` writes First Strike out again instead of leaning on "
+             "`-f1` writes that sentence out again instead of leaning on "
              "`cf:rogue-scoundrel-f0`",
              f"{sorted(crossed)}")
     out.that(len([r for r in dealt["thief"] if "thief" in r]) == 26,
@@ -128032,7 +128032,7 @@ def a_feat_granted_remnant_offers_pays_and_augments(out: Result) -> None:
     pact boon" away reaches this boon too.
 
         Benefit   adds the remnant to your **primary** vestiges
-        Pact Boon on an enemy under your curse dropping, slide a
+        the boon  on an enemy under your curse dropping, slide a
                   *different* cursed creature your Intelligence modifier
         Augment   a clause on cf:warlock-f1c11 while it is active
 
@@ -128077,7 +128077,7 @@ def a_feat_granted_remnant_offers_pays_and_augments(out: Result) -> None:
              " access and took the bargain too would decide for the player",
              f"active: {c.active_vestige()!r}")
 
-    # -- the Pact Boon ----------------------------------------------------
+    # -- the `cf:warlock-hexblade-f1` boon ------------------------------
     # Two cursed enemies are needed: one to drop and a *different* one to
     # slide. With one, "a different creature" finds nobody and the clause
     # pays nothing while looking as though it had been asked.
@@ -131438,7 +131438,7 @@ def every_warpriest_domain_grants_its_four(out: Result) -> None:
     * all nine domains grant exactly four;
     * every set is a contiguous run of ids;
     * the two recovered sets sit where the structure says -- adjacent to
-      their own Channel Divinity;
+      their own `cf:cleric-templar-f0` row;
     * eight of nine are three `Cleric Attack 1` and one
       `Cleric Utility 1`, and both recovered sets are among the eight;
     * every one of the 36 refs is a declared, unmarked row, so no domain
@@ -131498,7 +131498,7 @@ def every_warpriest_domain_grants_its_four(out: Result) -> None:
         gap = min(abs(int(channel[i][1:]) - nums[0]),
                   abs(int(channel[i][1:]) - nums[-1]))
         out.that(gap <= 6,
-                 f"s{i}'s four sit beside its own Channel Divinity"
+                 f"s{i}'s four sit beside its own channelled row"
                  f" ({channel[i]}, gap {gap}) -- the neighbourhood every"
                  " domain's set occupies")
 
@@ -146392,7 +146392,7 @@ def a_domain_feat_boosts_only_its_own_associated_at_wills(out: Result) -> None:
     **The board cannot pose this row and that is measured, not assumed.**
     `audit.board("f1962", 1)` deals a character holding exactly one feat --
     `f1962` itself -- and **no** `Domain` feat, so the body returns before
-    laying anything. Channel Divinity *is* known, so the trigger is
+    laying anything. `cf:cleric-templar-f0` *is* known, so the trigger is
     reachable; what is missing is the second feat the clause reads. Hence
     the `KNOWN_SILENT` entry, and hence this rule: an audit excuse with no
     driver behind it is how a real bug gets filed as a board gap.
@@ -156223,7 +156223,7 @@ DRIVERS = {
     ),
     "shaman_spirits": (
         shaman_spirits,
-        "each Companion Spirit keeps its own powers and loses the others'",
+        "each `cf:shaman-f0` option keeps its own powers and loses the others'",
     ),
     "feats_clause": (
         a_feats_clause_in_its_power,

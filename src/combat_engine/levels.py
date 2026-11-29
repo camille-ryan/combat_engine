@@ -18,22 +18,27 @@ imports nothing, and a table rather than behaviour -- `armour.py` and
 Four printed sources, and the provenance is on every line so a reader can
 check one entry without re-deriving the set:
 
-    compendium name       169  the name itself begins `Level N ` --
-                               `cf:fighter-slayer-f3` is printed "Level 3
-                               Improved Power Strike". This is in the
-                               compendium and needed no page at all
-    progression table      91  the class page's level/feature table, e.g.
-                               `2,250 3 -- Improved Power Strike`, joined
+    compendium name       169  the printed name itself begins `Level N `,
+                               so `cf:fighter-slayer-f3`'s own name gives
+                               its 3. This is in the compendium and needed
+                               no page at all
+    progression table      91  the class page's level/feature table, whose
+                               rows run `<xp> <level> -- <feature>`, joined
                                on the feature's printed name
     `Level N:` heading     70  the body heading above the feature's own text
     first block            57  named by no table row and no heading, so it
                                belongs to the chassis's 1st-level block.
                                6 of these are a *list* the chassis grants at
                                1st level -- stances, knacks, at-will powers
-    f3583's card            2  *"Choose one of the 7th level Weapon
-                               Specialization options of the knight or the
-                               slayer"* -- a feat naming another chassis's
-                               level, which is the only source for those two
+    f3583's card            2  that feat's own text points at a named 7th
+                               level option of two other chassis, which is
+                               the only source for those two
+
+No printed name appears above, deliberately: the three worked examples this
+passage used to carry were each a cited ref's name, which is the leak
+`leaks.py --cited` exists to refuse. Describe the shape and let the glossary
+in `scripts/spec.py` supply the names. See the module note in
+`content/CLAUDE.md`.
 
 Books: `Heroes of The Fallen Lands.pdf`, `Heroes of The Forgotten
 Kingdoms.pdf`, `Players Option - Heroes of Shadow.pdf`. All in `resources/`.

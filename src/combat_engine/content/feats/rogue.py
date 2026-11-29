@@ -125,7 +125,7 @@ def f751(c: Cast) -> None:
     `DamageRolled` carrying `cf:rogue-scoundrel-f4` in `detail` -- rolled
     and not yet landed, which is exactly the seam "forgo rolling" needs.
 
-    "Counts as using Sneak Attack for the round" comes free: the
+    "Counts as using `cf:rogue-scoundrel-f4` for the round" comes free: the
     feature's own latch was spent before it rolled, so nothing has to say
     it. `default=False` so a fight with nobody playing takes the damage,
     which is the printed default.

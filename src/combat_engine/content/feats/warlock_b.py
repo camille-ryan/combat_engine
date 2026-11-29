@@ -119,7 +119,7 @@ def _cursed(c: Cast, who: int | None) -> bool:
 
 
 def _shadow_concealed(c: Cast) -> bool:
-    """Concealment **from Shadow Walk**, not from anywhere.
+    """Concealment **from `cf:warlock-f3`**, not from anywhere.
 
     `query.concealment_of` answers the wider question and three of these
     feats print the narrower one. `c.conceal` is a modifier and
@@ -801,7 +801,7 @@ def f2035(c: Cast) -> None:
 
         Benefit   adds a remnant to your **primary** vestiges, with access
                   to the boon below while it is the active one
-        Pact Boon when an enemy under your cf:warlock-f4 drops to 0 hit
+        `cf:warlock-hexblade-f1` when an enemy under your cf:warlock-f4 drops to 0 hit
                   points, slide a *different* creature under that curse a
                   number of squares equal to your Intelligence modifier
         Augment   a clause on cf:warlock-f1c11 while this remnant is active

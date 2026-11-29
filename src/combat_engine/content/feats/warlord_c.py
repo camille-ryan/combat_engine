@@ -10,7 +10,7 @@ word's own heal lands on top. `f822` marked the healing half
 `c.heal` is the same number against a capped pool, so `f2797` and
 `f2434` are written rather than marked.
 
-**Combat Leader is `cf:warlord-marshal-f3` in `features/leaders_sc.py`,
+**`cf:warlord-marshal-f3` lives in `features/leaders_sc.py`,
 and it gives +2.** So "the bonus increases to +3" is one more point,
 and `f2413` copies the feature's own shielding-build exclusion rather
 than inventing a second version of the question.
@@ -170,7 +170,7 @@ def _martial(ref: str) -> bool:
 
 
 def _led(c: Cast) -> list[int]:
-    """The allies Combat Leader reaches -- within 10 and able to see me,
+    """The allies `cf:warlord-marshal-f3` reaches -- within 10 and able to see me,
     which is how `cf:warlord-marshal-f3` asks it."""
     me = c.me
     return [
@@ -524,7 +524,7 @@ def f2434(c: Cast) -> None:
     c.watch(PowerUsed, paid, on=me, until=When.ENCOUNTER)
 
 
-# -- Combat Leader, and the rest of the board -------------------------------
+# -- `cf:warlord-marshal-f3`, and the rest of the board -------------------------------
 
 
 @power("f2413", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

@@ -2704,7 +2704,7 @@ def f3633(c: Cast) -> None:
     **Which boon is settled by the compendium rather than guessed.** The
     binder's own class page is entirely about vestiges -- it describes keeping
     one active, and names the two a beginning character has -- so "a binder
-    pact boon" is the Vestige Pact's, which is `cf:warlock-f1s6`. Its at-will
+    pact boon" is `cf:warlock-f1s6`'s. Its at-will
     attack is `cf:warlock-f1c11` and the boon itself is `cf:warlock-f1c12`; both are
     declared.
 

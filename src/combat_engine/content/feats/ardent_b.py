@@ -1,6 +1,6 @@
 """Ardent feats.
 
-Two thirds of the list reads "within the radius of your Ardent Mantle",
+Two thirds of the list reads "within the radius of your `cf:ardent-f0`",
 which is `cf:ardent-f0` -- a close burst 5 the class page prints in full,
 and the only mantle the compendium gives text for. So the radius is five
 squares here, measured when the row fires rather than when the mantle was

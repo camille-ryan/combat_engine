@@ -2,12 +2,12 @@
 
 Three things run through this list.
 
-**Combat Leader is implemented, under another name.** The feats gate on
+**`cf:warlord-marshal-f3` is implemented, under another name.** The feats gate on
 `cf:warlord-marshal-f3`; the tree declares the same feature as
 `cf:warlord-marshal-f3` in `features/leaders_sc.py`, hand-named before
 the class-feature table existed. That mismatch is worth knowing and is
 not worth working around here: the printed question is "an ally who
-benefits from Combat Leader", and the feature's own body says what that
+benefits from `cf:warlord-marshal-f3`", and the feature's own body says what that
 means -- an ally within 10 who can see you. `_led` asks it the same
 way, so the two cannot disagree about the set.
 
@@ -112,7 +112,7 @@ WORD = "p1590"
 
 
 def _led(c: Cast) -> list[int]:
-    """The allies Combat Leader reaches.
+    """The allies `cf:warlord-marshal-f3` reaches.
 
     Asked the way the feature itself asks it -- within 10 and able to
     see me -- rather than by looking for a mark the feature does not
@@ -316,7 +316,7 @@ def f822(c: Cast) -> None:
             label=f"{c.ref} heal rider")
 
 
-# -- Combat Leader ----------------------------------------------------------
+# -- `cf:warlord-marshal-f3` ----------------------------------------------------------
 
 
 @power("f2057", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,

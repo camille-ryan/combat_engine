@@ -10,7 +10,7 @@ and `p1747` are refs, so a rider on one is an ordinary `PowerUsed`
 trigger. `m4421a6` and `m5139a3` are printed as refs and are **declared
 nowhere in the tree**, so a rider on either is written out whole and
 marked with the ref it waits for -- f3112 and f3160. Dilettante,
-Ferocity, Augment Energy and the r44 racial powers are named in prose
+Ferocity, `cf:artificer-f0s0` and the r44 racial powers are named in prose
 and carry the usual markers.
 
 **The granted pair.** A feat whose printed benefit is "you gain the

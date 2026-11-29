@@ -4,7 +4,8 @@ Implement powers throughout: no Weapon keyword, so no proficiency rides
 along with the attack.
 
 **The pacts are readable now and the pact lines are written.** Four rows
-print "if you have the Fey/Infernal/Star Pact, this number is different",
+print "if you have one of `cf:warlock-f1s2`, `cf:warlock-f1s3` or
+`cf:warlock-f1s5`, this number is different",
 and each used to stand at the base number under a comment saying pacts
 were not modelled. `chargen.BUILDS["warlock"]` carries a leg for every
 one of them, so `c.build("fey")` is the gate and the printed number goes
@@ -149,7 +150,7 @@ def p1333(c: Cast) -> None:
 def p1334(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.cha_mod, dtype=DamageType.PSYCHIC)
-        # The Star Pact line, which is `cf:warlock-f1s5`: `c.build("star")`
+        # The `cf:warlock-f1s5` line: `c.build("star")`
         # answers whether this character took that pact, so the pact
         # number is written rather than dropped.
         c.penalty(WILL, 1 + c.int_mod if c.build("star") else 1)
@@ -169,7 +170,7 @@ def p1334(c: Cast) -> None:
 def p1376(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.con_mod, dtype=DamageType.NECROTIC)
-        # The Infernal Pact line, `cf:warlock-f1s3`, adds Intelligence.
+        # The `cf:warlock-f1s3` line, `cf:warlock-f1s3`, adds Intelligence.
         c.temp_hp(5 + (c.int_mod if c.build("infernal") else 0), on=c.me)
 
 
@@ -278,7 +279,7 @@ def p1458(c: Cast) -> None:
 def p1459(c: Cast) -> None:
     if c.strike():
         c.damage("2d6", c.cha_mod, dtype=DamageType.FIRE)
-        # The Fey Pact line, `cf:warlock-f1s2`.
+        # The `cf:warlock-f1s2` line, `cf:warlock-f1s2`.
         c.penalty("attack", 2 + c.int_mod if c.build("fey") else 2)
 
 
@@ -298,7 +299,7 @@ def p1459(c: Cast) -> None:
 def p1460(c: Cast) -> None:
     if c.strike():
         c.damage("2d8", c.con_mod)
-        # The Infernal Pact line, `cf:warlock-f1s3`. It replaces the
+        # The `cf:warlock-f1s3` line, `cf:warlock-f1s3`. It replaces the
         # distance rather than adding to it, so it is the smaller number
         # for a warlock with no Intelligence to speak of -- written as
         # printed, not as the better of the two.
@@ -404,7 +405,7 @@ def p1471(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=SELF,
-    # Prerequisite: Fey Pact -- `cf:warlock-f1s2`, the build leg
+    # Prerequisite: `cf:warlock-f1s2` -- `cf:warlock-f1s2`, the build leg
     # `c.build("fey")` reads. It is expressible now, and it is still not
     # written as `requires=`: a Prerequisite is settled when the
     # character is built and `Power.requires` is asked of a creature on
@@ -425,7 +426,7 @@ def p2094(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=SELF,
-    # Prerequisite: Infernal Pact. See p2094.
+    # Prerequisite: `cf:warlock-f1s3`. See p2094.
     trigger=_CURSED_DROPS,
     on=_ON_CURSED_DROPS,
 )
@@ -525,7 +526,7 @@ def one_d20_bonus(c: Cast) -> None:
 # `#1043`.
 #
 # The comment that used to sit in this header is the whole reason the issue
-# existed: it read `# Prerequisite: Star Pact. See p2094.` -- the printed
+# existed: it read `# Prerequisite: `cf:warlock-f1s5`. See p2094.` -- the printed
 # prerequisite recorded where nothing reads it. The twin says the same thing
 # in the one place that is enforced, `requires=on_leg("star")`, and a
 # `requires=` here could not have helped: `chargen.meets` is build-time and

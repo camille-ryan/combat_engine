@@ -6498,7 +6498,7 @@ def _cross_reference_rest(
         # index of the `cf:` side and let `_named_powers` pick by it.
         #
         # **And a name can be a feature of several classes at once.**
-        # Four divine classes print `Channel Divinity`, five classes
+        # Four divine classes print `the channelled feature`, five classes
         # print `cf:artificer-f3`'s name, three print `cf:ardent-f2`'s.
         # Both indexes are single-valued, so whichever class was
         # imported first won, and 213 rows that are not avenger rows --
@@ -6552,7 +6552,7 @@ def _cross_reference_rest(
     # hold becomes an **alternatives list**, `a/b/c`, which `_pick`
     # narrows to one using the citing row's class and otherwise leaves
     # whole. Leaving it whole is the honest answer and not a fallback:
-    # `Channel Divinity` on a divine feat any of four classes may take
+    # `the channelled feature` on a divine feat any of four classes may take
     # really does mean any of the four, which is exactly what those
     # feats' own `prereq` already says.
     for key, refs in held.items():
@@ -7770,7 +7770,7 @@ def _pick(ref: str, cls: str) -> str:
     see `crossref`. This is where the list is narrowed.
 
     **The citing row's own class is the disambiguator and it was there
-    all along.** A cleric feat that says "your Channel Divinity" means
+    all along.** A cleric feat that says "your the channelled feature" means
     the cleric's, and the row knows it is a cleric row. A build's slug
     is a prefix of its class's -- `cf:cleric-templar-f0` for a row whose
     class reads `cleric` -- so one test covers both.

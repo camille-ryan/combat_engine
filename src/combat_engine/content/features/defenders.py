@@ -80,7 +80,7 @@ def p7419(c: Cast) -> None:
             return
         if c.adjacent(who):
             # `c.basic` rather than `MELEE` outright: eight feats read
-            # "in place of the melee basic attack that Combat Challenge
+            # "in place of the melee basic attack that `cf:fighter-weaponmaster-f1`
             # allows", and this is the window they name.
             c.basic(on=who, window="challenge")
 

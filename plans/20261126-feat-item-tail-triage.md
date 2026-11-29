@@ -26,7 +26,7 @@ parked, 0 answered-and-waiting, 0 without one.
 | row | marker | issue |
 |---|---|---|
 | `i1839p1` | `c.steer()` | **#1602** -- `#1578` recorded the design question and closed without making it. Three readings of *"you determine the first square"*; my pick is constraining the offer, the only one that cannot produce the two non-raising failures (walking through a wall, extra movement) |
-| `f3435` | `cf:sorcerer-f0s3` | **#1606** -- the symbol **cannot finish the row**: the Wild Magic mechanism is already in `cf:sorcerer-f0`'s `wild` arm. What is left is per-attack vs per-rest |
+| `f3435` | `cf:sorcerer-f0s3` | **#1606** -- the symbol **cannot finish the row**: the `cf:sorcerer-f0s3` mechanism is already in `cf:sorcerer-f0`'s `wild` arm. What is left is per-attack vs per-rest |
 | `i2305p1` | `c.decline_boon()` | **#1536** -- may the boon pay late |
 | `f1307` | `poisons.ingested` | **#1599** |
 | `i2301x1` | `resolve.attack(implement)` | **#1600** |

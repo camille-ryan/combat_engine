@@ -1386,7 +1386,7 @@ def f1561(c: Cast) -> None:
 # -- the channel divinity multiclass feats ----------------------------------
 
 
-#: What each divine class's Channel Divinity feature actually offers.
+#: What each divine class's channelled feature actually offers.
 #:
 #: **The feature deals no card**, which is what made five rows in this run
 #: unwritable: "a power available as a class feature for that class" named an

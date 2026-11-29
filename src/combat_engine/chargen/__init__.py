@@ -4992,7 +4992,7 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # and a ref list would have to enumerate the forks and be re-counted
     # whenever a chassis lands:
     #
-    #   the monk's flurry   5 refs, one per Monastic Tradition arm
+    #   the monk's flurry   5 refs, one per `cf:monk-f0` arm
     #   the fighter's       3, and the weaponmaster's is itself a fork
     #                       arm (one-handed / two-handed)
     #   the wizard's book   3, one per chassis
@@ -5007,7 +5007,7 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     #
     # The `ref` atom answers "does this character hold that row", which
     # is what each of these terms says. Three are the artificer's
-    # Healing Infusion options and one is the cleric's channelled row --
+    # `cf:artificer-f2` options and one is the cleric's channelled row --
     # `f1089`'s own body gates on it, which is how the ref was confirmed
     # rather than matched on a name alone.
     "q69": {"ref": "p146"},
@@ -6315,7 +6315,7 @@ OPTION_PICKS: dict[str, int] = {
     "cf:ranger-scout-f16": 2,
     # *"the recipes for TWO 1st-level assassin poisons."*
     "cf:assassin-executioner-f3": 2,
-    # *"three Primal Attunement powers of your choice."*
+    # *"three `cf:druid-protector-f2` powers of your choice."*
     "cf:druid-protector-f2": 3,
     # The stances, the tricks and the cantrips.
     "cf:fighter-knight-f22": 2,

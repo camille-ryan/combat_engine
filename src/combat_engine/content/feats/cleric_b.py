@@ -509,7 +509,7 @@ def f1960(c: Cast) -> None:
     """Shield and weapon proficiency are build-time permissions."""
 
 
-#: The Channel Divinity feature, which is the moment this feat's clause
+#: The channelled feature, which is the moment this feat's clause
 #: hangs off. One undifferentiated ref: the page grants extra *uses* of it
 #: through the divinity feats rather than a row per domain, so which
 #: domain's use was invoked is a decision and not something the event

@@ -35,7 +35,7 @@ What is left is what is genuinely new: the arms of each fork that the parent
 reads no leg for and leaves out, and the two covenant cards, which are not
 `p5186` or `p7150` and are not anywhere else either.
 
-**Channel Divinity is already sayable.** "You can use only one such ability
+**the channelled feature is already sayable.** "You can use only one such ability
 per encounter" is a budget across a set of rows, which is exactly
 `group=CHANNEL_DIVINITY` plus `dsl._group_spent`: `usable` refuses a row
 whose group sibling has been used this fight. So `cf:avenger-f2` and

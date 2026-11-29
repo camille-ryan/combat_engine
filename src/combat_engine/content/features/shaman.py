@@ -8,7 +8,7 @@ block reached from the class page instead of the power list -- so declaring
 them would deal a shaman the same card twice. They are an extraction fault
 and are left out rather than stubbed.
 
-What the class page genuinely adds is the choice between Companion Spirits,
+What the class page genuinely adds is the choice between `cf:shaman-f0` options,
 which is the `cf:shaman-f0sN` run. `chargen.loadout` deals a shaman every
 level 0 row its class has, so the choice is only real if the rows the other
 spirits hand out are taken *away* -- the same trick `features/builds.py`
@@ -75,7 +75,7 @@ TRAIT: _Trait = {
 
 
 def _spirit_choice(c: Cast, leg: str, refs: tuple[str, str]) -> None:
-    """The half of a Companion Spirit option that is its two rows.
+    """The half of a `cf:shaman-f0` option that is its two rows.
 
     Granting is nearly a no-op -- `loadout` already dealt them -- so the
     load-bearing branch is the other one: a shaman who chose a different
@@ -147,7 +147,7 @@ def shaman_f0(c: Cast) -> None:
     refusal evaluated against a live predicate, which is what `requires=`
     already is: asked at the moment of use, every time.
 
-    The Companion Spirit choice is the `cf:shaman-f0sN` rows.
+    The `cf:shaman-f0` choice is the `cf:shaman-f0sN` rows.
         """
     c.grant_row("p6515")
 

@@ -25910,7 +25910,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
 
         The twin of `c.quarry_damage`, and for the same reason: the number
         lives in a closure inside `cf:rogue-scoundrel-f4` and nothing could read it
-        back, so "extra damage equal to your Sneak Attack damage" -- a line
+        back, so "extra damage equal to your `cf:rogue-scoundrel-f4` damage" -- a line
         one row hands to somebody else -- had no number to name. Kept as one
         expression beside that feature's so the two cannot disagree; the
         modifier half is `c.total("cf:rogue-scoundrel-f4 damage")`, which is what
