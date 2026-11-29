@@ -58,6 +58,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+# **The registry, filled once at import, and this is the only
+# module-level import of `src/` in the file.** It is legal exactly here
+# and not above: the two lines before it are what put `src/` on the
+# path, which is the reason the note below gives for keeping everything
+# else function-local.
+#
+# It is here because **`REGISTRY` being empty reads as a clean run.** A
+# rule that walks it finds nothing, every census over it reports zero,
+# and an emptiness assertion passes -- `halve_reads_an_amount` was
+# written that way and reported `0 rows` as a pass. The registry used to
+# be filled by accident, as a side effect of `import audit` inside
+# whichever rule happened to run first, so a single-rule invocation and
+# a suite run disagreed about what the tree contained.
+#
+# `#1265`'s conversion is what forced it: taking `audit.board` out of
+# 302 rules took the accidental fill with it, and `ruff` removed the
+# now-unused imports. Three rules raised `KeyError` immediately and the
+# other 299 were one reordering away from the quiet version.
+import combat_engine.content  # noqa: E402, F401
+
 # **Types only, and under `TYPE_CHECKING` for a reason this file depends
 # on**: every other import here is function-local, because a module-level
 # one would run `src/` at import time and `sys.path` is not set up until
@@ -161,8 +181,17 @@ def _at(world, eid: int) -> tuple[int, int]:  # noqa: ANN001
     return here.square
 
 
-def _board(ref: str = "m145a0", seed: int = 1, **how):  # noqa: ANN202, ANN003
+def _board(ref: str = "m145a0", seed: int = 1,  # noqa: ANN202
+           pose: bool = False, **how):  # noqa: ANN003
     """A legal world, borrowed from the auditor rather than built again.
+
+    **`pose` is named explicitly so this is a drop-in for
+    `audit.board`.** It was `**how` only, and `#1265`'s conversion --
+    302 rules moved off `audit.board` onto this -- found 81 call sites
+    passing it as a third positional, which `**how` cannot take. Mirrored
+    rather than rewritten at the call sites, because a helper that is not
+    signature-compatible with the thing it replaces makes the next
+    conversion a rewrite instead of a rename.
 
     **`**how` forwards `audit.board`'s own knobs** -- `pose=True` above
     all, which is off by default there and is what runs the per-row poses
@@ -200,7 +229,7 @@ def _board(ref: str = "m145a0", seed: int = 1, **how):  # noqa: ANN202, ANN003
 
     chargen.SCORED_CHOICES = False
     try:
-        return board(ref, seed, **how)
+        return board(ref, seed, pose, **how)
     finally:
         chargen.SCORED_CHOICES = was
 
@@ -1153,7 +1182,7 @@ def two_types(out: Result) -> None:
     # field being set is worth nothing if the verb that reads the header
     # drops the second type -- #420 named that forwarding line as the known
     # trap, and a plant removing it passed everything above.
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.dsl import REGISTRY
 
     ref = "m2615a3"                      # acid, cold, fire, lightning, poison
@@ -3467,8 +3496,7 @@ def a_weapon_write_rebuilds_the_weapon(out: Result) -> None:
     to be **visible afterwards**, which is the half a mirroring assertion
     cannot see.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Weapon
 
@@ -3582,8 +3610,7 @@ def a_basic_attack_that_becomes_a_burst(out: Result) -> None:
     board's character for both rows carries none, and `usable` answered
     `(False, 'requirement not met')` before any of this.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.chargen import LONGBOW
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -3778,8 +3805,7 @@ def ground_made_harder_for_one_creature(out: Result) -> None:
     `c.zone(difficult=)` would have roughed the ground for all six, which
     is the card inverted.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -10270,8 +10296,7 @@ def two_printed_triggers_on_one_row_are_two_watches(out: Result) -> None:
     one hit worth two squares, which is how the first draft of this rule got
     a number nobody's card prints.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.content.feats.rogue_b import _holding
     from combat_engine.engine.cast import Cast
@@ -10407,8 +10432,7 @@ def a_feat_may_widen_what_another_rows_trigger_answers(out: Result) -> None:
       already does, and admitting it here would offer one die two rerolls;
     * a creature that is **not** my mount is not answered either.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import AttackRolled, Rerolled
@@ -10553,8 +10577,7 @@ def a_reach_hold_cannot_reach_a_ranged_line(out: Result) -> None:
     carries no `kind` at all -- and the `"melee"` default is right there too,
     since a threatened square is melee by definition.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
@@ -10623,8 +10646,7 @@ def two_holds_on_one_keyword_do_not_collapse(out: Result) -> None:
     rule would pass by never lifting the bar at all, which is the other way
     to get this wrong.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -10709,8 +10731,7 @@ def a_shared_shift_ends_in_the_occupied_square(out: Result) -> None:
     by letting everything through, which is the failure mode a waiver
     introduces.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -10795,8 +10816,7 @@ def a_lengthened_move_says_how_much_of_the_extra_was_spent(out: Result) -> None:
     differs, so an assertion that passes in both directions is measuring
     something other than the clause.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -10952,8 +10972,7 @@ def an_area_can_be_reshaped_and_not_only_stretched(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import (
         REGISTRY,
@@ -11049,8 +11068,7 @@ def each_banked_reroll_names_its_own_roll(out: Result) -> None:
     about the rows and not about `c.reroll_attack`.
     """
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import (
@@ -11217,8 +11235,7 @@ def a_banked_reroll_names_the_roll_it_was_handed(out: Result) -> None:
     and a rule that only tried the happy path would pass with any one of
     them deleted. #607-adjacent, filed under the reroll family.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import DAILY, ENCOUNTER
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -11352,8 +11369,7 @@ def a_dead_familiar_is_not_an_active_one(out: Result) -> None:
     Driven on `cf:wizard-sha-ir-f1`, the one row in the tree that calls
     `c.call_companion(kind="familiar")`.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content.feats.general_c import _familiar
     from combat_engine.content.feats.general_h import _familiar_is_active
     from combat_engine.content.powers.sorcerer import has_familiar
@@ -11476,8 +11492,7 @@ def a_condition_sticks_to_a_creature_with_no_cache(out: Result) -> None:
     hand-built entity -- `cf:wizard-sha-ir-f1` is the one row in the tree
     that calls `c.call_companion(kind="familiar")`. #635.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import Condition
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Conditions, Health
@@ -11609,7 +11624,6 @@ def a_header_only_clause_is_spent_by_chargen(out: Result) -> None:
     matters is deleting `swap=` from `f3725`, and a rule that builds its own
     would stay green through it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.chargen import power_swap
     from combat_engine.engine.dsl import REGISTRY
 
@@ -11695,7 +11709,6 @@ def the_board_keeps_the_row_it_is_measuring(out: Result) -> None:
     a plant deleting `if p not in keep` from `power_swap`'s pool reds the
     second arm while the first stays green and honest. #1335.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import Bus, Grid, Rng, World
     from combat_engine.engine.components import Powers
@@ -11752,7 +11765,6 @@ def a_choose_one_fork_does_not_forbid_itself(out: Result) -> None:
     writes the exclusivity out by hand precisely so it is not derivable
     from the refs. #1336.
     """
-    import audit
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY, usable
 
@@ -11761,7 +11773,7 @@ def a_choose_one_fork_does_not_forbid_itself(out: Result) -> None:
     # the clause working. `p13796` belongs to a different guild from
     # `p13795`, so on `p13795`'s board it is forbidden by a trait that is
     # not being waived for it.
-    world, caster, _ = audit.board("p13795", 1)
+    world, caster, _ = _board("p13795", 1)
     held = world.get(caster, Powers)
     out.that(held is not None, "the caster carries Powers")
     if held is None:
@@ -11806,7 +11818,7 @@ def the_board_walks_an_enemy_and_not_only_shifts(out: Result) -> None:
 
     seen = {}
     for name, mover in (("shift", shift), ("walk", walk)):
-        world, caster, _ = audit.board("p12865", 1)
+        world, caster, _ = _board("p12865", 1)
         foe = sorted(foes_of(world, caster))[0]
         square = sorted(world.reachable_squares(foe, 2))[0]
         mark = len(world.bus.log)
@@ -11852,7 +11864,7 @@ def the_board_runs_a_charge(out: Result) -> None:
     from combat_engine.engine import Cast
     from combat_engine.engine.query import enemies as foes_of
 
-    world, caster, _ = audit.board("p14145", 1)
+    world, caster, _ = _board("p14145", 1)
     victim = sorted(foes_of(world, caster))[0]
     mark = len(world.bus.log)
     out.that(Cast(world=world, me=caster, ref="audit:charge").charge_at(victim),
@@ -11891,7 +11903,7 @@ def a_bare_sword_hand_is_posed(out: Result) -> None:
     import audit
     from combat_engine.engine import Gear
 
-    world, caster, _ = audit.board("p14286", 1)
+    world, caster, _ = _board("p14286", 1)
     gear = world.get(caster, Gear)
     out.that(len(gear.held) > 1,
              "the board deals the wizard more than one thing to hold")
@@ -11940,7 +11952,7 @@ def a_zone_row_grants_its_printed_move_action(out: Result) -> None:
     from combat_engine.engine.zones import Zone
 
     ref, squares = "p3034", 3
-    world, caster, _ = audit.board(ref, 1)
+    world, caster, _ = _board(ref, 1)
     was = {eid for eid, _ in world.each(Zone)}
     use(world, caster, ref, spend=False)
     mine = {eid: min(z.squares) for eid, z in world.each(Zone)
@@ -11987,7 +11999,6 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
     Both halves are asserted, because the first alone would pass for a
     verb that simply barred everything. #1345.
     """
-    import audit
     from combat_engine.engine import Cast, When, actions
     from combat_engine.engine.components import Budget, Position
     from combat_engine.engine.movement import place
@@ -12007,7 +12018,7 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
 
     def staged() -> tuple:
         """A foe four squares back, so a run-up exists to be offered."""
-        world, caster, _ = audit.board("p15984", 1)
+        world, caster, _ = _board("p15984", 1)
         hand = Cast(world=world, me=caster, ref="drivers:no_charge")
         foe = sorted(hand.enemies())[0]
         here = must(world.get(caster, Position), "Position").square
@@ -12070,7 +12081,6 @@ def a_familiar_changing_mode_is_announced(out: Result) -> None:
     familiar at all, so the feat's own board cannot pose its trigger -- the
     first probe reported None and proved nothing.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -12173,7 +12183,6 @@ def one_die_forgone_buys_one_clause(out: Result) -> None:
     The last assertion is that ruling and is the one worth keeping: holding
     both feats slows and does **not** push, and the damage drops once.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.features.strikers import (
         _one_die_less,
         pay_extra,
@@ -12285,7 +12294,6 @@ def one_reading_of_an_area_or_close_attack(out: Result) -> None:
     which excludes close bursts for a reason. Folding either in would be
     the one-symbol-several-needs mistake this issue exists to avoid.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import AREA_OR_CLOSE
     from combat_engine.engine.dsl import REGISTRY
 
@@ -12361,7 +12369,6 @@ def the_mover_may_have_permission_the_occupant_does_not(out: Result) -> None:
     `action=NONE` trait, so the permission is already in place when the rule
     looks. The `f755` lesson -- firing the body again lays everything twice.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.movement import _clear, may_enter
@@ -12446,7 +12453,6 @@ def a_terrain_waiver_names_going_something_can_carry(out: Result) -> None:
     one printed line said three ways -- so no static census saw them. The
     raise did, which is the argument for a gate over a survey.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import DIFFICULT_LABELS, Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -12575,7 +12581,6 @@ def a_recharge_can_name_the_moment_it_waits_for(out: Result) -> None:
     `PowerUsed` names it `actor`, so the wrong one is silently false
     forever.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Companion
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import Dropped, Hit, PowerUsed
@@ -12699,7 +12704,6 @@ def a_whole_usage_category_can_be_barred(out: Result) -> None:
     A creature barred from standard actions may still use a minor-action
     encounter power. It waits on `c.forbid(action=)`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY, usable
@@ -12854,7 +12858,6 @@ def a_retype_can_name_what_it_replaces(out: Result) -> None:
     `c.ranged` is derived from the declared reach and has no setter -- which
     is the honest way to ask it anyway.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageApplied
@@ -13021,7 +13024,6 @@ def an_immunity_gated_on_the_attacking_defence(out: Result) -> None:
     leave the condition standing, because a gate that cannot tell what
     attacked has no business refusing anything.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -13102,7 +13104,6 @@ def a_pact_feat_augments_the_power_it_names(out: Result) -> None:
     without it. Nothing else distinguishes "written" from "written and
     never reachable".
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.features.warlock import FELL
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Position, Powers
@@ -13494,7 +13495,6 @@ def a_feat_lends_an_augment(out: Result) -> None:
     """
     import inspect
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.augment import spent_on
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position, Powers
@@ -13605,7 +13605,6 @@ def the_invigorating_keyword_pays(out: Result) -> None:
     row: an invigorating power pays the raised number, a plain one pays
     the bare one.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import Keyword
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
@@ -13803,7 +13802,6 @@ def a_bare_skill_key_is_read_by_nothing(out: Result) -> None:
     Asserted through `skills.modifier`, which is the fixed part of a
     real roll -- ability, half level and the modifiers.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -13882,7 +13880,6 @@ def immunity_gated_on_the_attacking_power(out: Result) -> None:
     against a power declaring Will, and **no** immunity against one
     declaring AC. The dead gate passed the second for the wrong reason.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import AC, WILL
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, Condition
@@ -13951,7 +13948,6 @@ def terrain_words_are_a_closed_set(out: Result) -> None:
     `c.terrain` and the whole of the fix is `content.terrain.dress` adding
     the words it already has a seed to choose with.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import TERRAIN_WORDS, Cast
 
     world, me, _ = _board("m145a0", 1)
@@ -14030,7 +14026,6 @@ def thrown_is_not_fired(out: Result) -> None:
     covering only the broken one would leave open to a "fix" that breaks
     both.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.feats.general import _shoots, _throws
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Mods, Weapon
@@ -14130,7 +14125,6 @@ def every_manifestation_pays_its_printed_half(out: Result) -> None:
     temperature are printed on three legs and deliberately unwritten: no
     fight reaches either, and the row says so.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import FORT, REF, WILL
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Mods, Powers
@@ -14275,7 +14269,6 @@ def one_manifestation_not_thirteen(out: Result) -> None:
     and asking what a character would carry is the question; waiting until
     the 18 land and then asking is how the fault ships.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.chargen import RACES
     from combat_engine.engine.dsl import REGISTRY
 
@@ -14357,7 +14350,6 @@ def resistance_taken_off_the_target(out: Result) -> None:
     stronger than its card, which `m5808a0` names as worse than an absent
     one.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Health
@@ -14528,7 +14520,6 @@ def vulnerability_held_by_a_zone(out: Result) -> None:
     key passed it and would never have fired in a fight.
     """
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Health, Position
@@ -14699,7 +14690,6 @@ def a_worship_prerequisite_is_answered_by_ref_and_by_domain(out: Result) -> None
     So there are two atoms, and `deity.domains` -- already a JSON list on
     all 134 rows -- answers the second with no new import.
     """
-    import combat_engine.content  # noqa: F401 -- legal_feats filters on REGISTRY
     from combat_engine.chargen import Character as _C
     from combat_engine.chargen import domains_of, meets
     from combat_engine.chargen.choices import legal_feats
@@ -14830,7 +14820,6 @@ def a_skill_gated_feat_reads_a_pinned_characters_training(out: Result) -> None:
     #: assertion below passes or fails on nothing. The first run of this
     #: rule reported "0 more feats" for exactly that reason, which is the
     #: shape of a control that cannot tell two implementations apart.
-    import combat_engine.content  # noqa: F401
     from combat_engine.chargen import Character as _Chr
     from combat_engine.chargen import given_skills, meets
     from combat_engine.chargen.choices import feat_gates, legal_feats
@@ -14966,12 +14955,11 @@ def a_remnant_history_outlives_the_fight_and_dies_at_a_rest(out: Result) -> None
     the row, recorder off does **not**. The same shape as the board
     granting the row under test, and the reason that half is asserted here.
     """
-    import audit as _audit_v
     from combat_engine.engine import turns as _turns
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers as _VPowers
 
-    world, me, _ = _audit_v.board("f1166", 3)
+    world, me, _ = _board("f1166", 3)
     held = world.get(me, _VPowers)
     assert held is not None, "the caster has no Powers to record on"
     #: Cleared first: the board poses a history on purpose for this very
@@ -15018,7 +15006,7 @@ def a_remnant_history_outlives_the_fight_and_dies_at_a_rest(out: Result) -> None
              " the clear only in the extended one would be half the rule",
              f"history={held.vestiges_used}")
 
-    world2, me2, _ = _audit_v.board("f1166", 3)
+    world2, me2, _ = _board("f1166", 3)
     held2 = world2.get(me2, _VPowers)
     assert held2 is not None, "the caster has no Powers to record on"
     held2.vestiges_used[:] = ["v:three"]
@@ -15056,7 +15044,6 @@ def a_row_that_targets_the_dead_reaches_its_body(out: Result) -> None:
     a row that did *not* ask for the dead must still lose a target that
     died, or this has quietly made every burst hit corpses.
     """
-    import audit as _audit_dead
     from combat_engine.engine import resolve as _resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health as _DeadHealth
@@ -15075,7 +15062,7 @@ def a_row_that_targets_the_dead_reaches_its_body(out: Result) -> None:
              f"conditions={sorted(str(c) for c in (asked.target.conditions or ()))}")
 
     # -- it reaches its body and raises the corpse ------------------------
-    world, me, _ = _audit_dead.board("m4502a5", 3)
+    world, me, _ = _board("m4502a5", 3)
     corpses = [a for a in Cast(world=world, me=me, ref="drivers").fallen()]
     out.that(bool(corpses),
              "the board poses a body for it -- `audit._asks_for_a_corpse`,"
@@ -15101,7 +15088,7 @@ def a_row_that_targets_the_dead_reaches_its_body(out: Result) -> None:
     #: being run; the commonest case is a creature killed by the first
     #: square of a burst. If the fix had gone into `targetable` itself, that
     #: creature would keep taking hits.
-    plain, who, _ = _audit_dead.board("m189a2", 3)
+    plain, who, _ = _board("m189a2", 3)
     victim = sorted(_foes_dead(plain, who))[0]
     hurt = plain.need(victim, _DeadHealth)
     hurt.hp = hurt.dying_at
@@ -15164,7 +15151,6 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     argued the clause could not be written -- *"a skill check carries no
     such purpose to gate on"* -- which `#1111` had already made false.
     """
-    import audit as _audit_spot
     from combat_engine.engine import actions as _A
     from combat_engine.engine import skills as _skills
     from combat_engine.engine.actions import SPOT_PURPOSE, spot_failed
@@ -15179,7 +15165,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
                 if a.kind == "spot"]
 
     # 1. Nothing to spot, nothing offered.
-    world, me, _ = _audit_spot.board("p377", 3)
+    world, me, _ = _board("p377", 3)
     out.that(not offers(world, me),
              "no spot is offered while nobody is hidden -- the action exists"
              " for a creature you cannot see, not as a free minor every turn",
@@ -15207,7 +15193,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
              f"{len(got)} offer(s), cost={got[0].cost if got else None}")
 
     # 3. Success reveals THIS PAIR only, with both watchers really set.
-    pair, who, _ = _audit_spot.board("p377", 3)
+    pair, who, _ = _board("p377", 3)
     quarry = sorted(enemies(pair, who))[0]
     mate = next(a for a in allies(pair, who) if a != who)
     Cast(world=pair, me=quarry, ref="drivers:hide").hide(from_=who, check=True)
@@ -15249,7 +15235,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
              f" {mate in hidden_from(pair, quarry)}")
 
     # 4. Failure stands against that creature, budget or no budget.
-    miss, who2, _ = _audit_spot.board("p377", 3)
+    miss, who2, _ = _board("p377", 3)
     quarry2 = sorted(enemies(miss, who2))[0]
     Cast(world=miss, me=quarry2, ref="drivers:hide").hide(from_=who2, check=True)
     quarry2_powers = miss.get(quarry2, Powers)
@@ -15285,7 +15271,7 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
              f"{len(offers(miss, who2))} offer(s)")
 
     # 5. The row this was built for, and the narrowing it prints.
-    ard, caster, _ = _audit_spot.board("p13783", 9)
+    ard, caster, _ = _board("p13783", 9)
 
     def one_point(actor, kind, options, prompt):  # noqa: ANN001, ANN202
         return options.index(1) if kind == "choose" and 1 in options else 0
@@ -15415,7 +15401,6 @@ def class_form(out: Result) -> None:
     #: Both arms asserted, because either alone passes the wrong fix: drop
     #: the exemption and the second reddens; drop the restriction and the
     #: first does.
-    import audit as _audit_cf
     from combat_engine.content.powers.druid.forms import in_beast_form as _ibf
     from combat_engine.engine.components import Powers as _PowersCF
     from combat_engine.engine.dsl import REGISTRY as _REG
@@ -15423,7 +15408,7 @@ def class_form(out: Result) -> None:
     from combat_engine.engine.dsl import use as _use_cf
     from combat_engine.engine.types import ActionType as _AT
 
-    w3, who3, _ = _audit_cf.board("f2284", 3)
+    w3, who3, _ = _board("f2284", 3)
     known3 = w3.get(who3, _PowersCF)
     if known3 is not None and "p5032" not in known3.known:
         known3.known.append("p5032")
@@ -15459,7 +15444,7 @@ def class_form(out: Result) -> None:
     #:
     #: Asserted here rather than left to the sweep, because the sweep is
     #: 35 minutes and reports it as 75 rows' own fault.
-    bare, who4, _ = _audit_cf.board("p15858", 3)
+    bare, who4, _ = _board("p15858", 3)
     ok4, why4 = _usable_cf(bare, who4, _REG["p15858"])
     out.that(ok4,
              "a druid row is usable on its own audit board -- the setup fires"
@@ -15475,7 +15460,7 @@ def class_form(out: Result) -> None:
     #: refuses it and `_unforbid` has no reason to fire. The shape must
     #: therefore still be on that board. A blanket strip would pass the
     #: assertion above and fail this one.
-    kept, who5, _ = _audit_cf.board("p5036", 3)
+    kept, who5, _ = _board("p5036", 3)
     keyworded = get("p5036")
     assert keyworded is not None, "p5036 is not declared"
     out.that(Keyword.BEAST_FORM in (keyworded.keywords or ()),
@@ -15975,7 +15960,6 @@ def substitute_check(out: Result) -> None:
     explicitly and are correct; #1212 is what they actually want from this
     verb, which is that the swap be observable at all.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import (
         CheckDeclared,
@@ -15995,7 +15979,7 @@ def substitute_check(out: Result) -> None:
         ability: Ability | None = None, event: type[Event] = CheckDeclared,
         window: Window = Window.AFTER, ref: str = "driver",
     ) -> tuple[CheckResult, bool | None, list[CheckSubstituted], World, int]:
-        world, me, _ = audit.board("p11552", 1)
+        world, me, _ = _board("p11552", 1)
         got: dict[str, bool] = {}
 
         def swap(ev: Event) -> None:
@@ -16103,7 +16087,7 @@ def substitute_check(out: Result) -> None:
     # whose `trigger` is what *armed* the watch rather than the check. So
     # the parameter is load-bearing for `f3274`, `f3028` and `f2228`, and
     # without it each of them would read `self.trigger` and silently refuse.
-    world, me, _ = audit.board("p11552", 1)
+    world, me, _ = _board("p11552", 1)
     caught: list[CheckSubstituted] = []
     world.bus.on(CheckSubstituted, caught.append)
 
@@ -16156,7 +16140,6 @@ def reroll_as_another_skill(out: Result) -> None:
     worse outcome some fraction of the time and look exactly like a working
     reroll -- the failure this component is named for.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import CheckSubstituted, Rerolled, SkillCheck
     from combat_engine.engine.skills import CheckResult, modifier
@@ -16172,7 +16155,7 @@ def reroll_as_another_skill(out: Result) -> None:
         in place, so reading `res` afterwards gives the outcome and not the
         thing it beat. `fresh` is the verb's own return -- the second face.
         """
-        world, me, _ = audit.board("p11538", 1)
+        world, me, _ = _board("p11538", 1)
         caught: list[object] = []
         seen: dict[str, int] = {}
         # **Filtered to this driver's own ref.** The board is `p11538`'s,
@@ -16201,7 +16184,7 @@ def reroll_as_another_skill(out: Result) -> None:
     # Measured on its own board, not off `play`'s return: the two numbers
     # are what every arm below compares against, so they must not come
     # through the thing under test.
-    w0, m0, _ = audit.board("p11538", 1)
+    w0, m0, _ = _board("p11538", 1)
     high, low = modifier(w0, m0, "bluff"), modifier(w0, m0, "streetwise")
     # **The pair is chosen so the modifier gap can outweigh the face gap.**
     # `audit.board` seeds deterministically: the first check rolls a 13 and
@@ -16295,7 +16278,7 @@ def reroll_as_another_skill(out: Result) -> None:
     # call degenerates to the reroll the old body did by hand. Nothing is
     # stood in for, so **nothing may be announced as stood in for** -- the
     # line that keeps the ledger admission honest, as `c.substitute_check`.
-    world_s, me_s, _ = audit.board("p11538", 1)
+    world_s, me_s, _ = _board("p11538", 1)
     said_s: list[object] = []
     world_s.bus.on(Rerolled, said_s.append)
     world_s.bus.on(CheckSubstituted, said_s.append)
@@ -16337,7 +16320,7 @@ def reroll_as_another_skill(out: Result) -> None:
     # reroll as a `c.watch`, that is not the check, so it returned False
     # and **nothing re-derived the outcome**: the natural moved and the
     # total did not. #1214.
-    world_b, me_b, _ = audit.board("p11552", 1)
+    world_b, me_b, _ = _board("p11552", 1)
     moved: dict[str, object] = {}
 
     done_b: set[int] = set()
@@ -16379,7 +16362,7 @@ def reroll_as_another_skill(out: Result) -> None:
                      " one, which would read as correct")
 
     # -- no skill= is the old behaviour, untouched --------------------------
-    world, me, _ = audit.board("p11538", 1)
+    world, me, _ = _board("p11538", 1)
     seen: list[object] = []
     world.bus.on(Rerolled, seen.append)
     world.bus.on(CheckSubstituted, seen.append)
@@ -16493,7 +16476,6 @@ def creature_or_object(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import audit
     from combat_engine.content.terrain import put
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY, Target, candidates
@@ -16501,7 +16483,7 @@ def creature_or_object(out: Result) -> None:
     from combat_engine.engine.types import Size
 
     def board() -> tuple[World, int, int, int, int]:
-        world, me, _ = audit.board("p465", 1)
+        world, me, _ = _board("p465", 1)
         here = sorted(squares(world, me))[0]
         statue = put(world, (here[0] + 2, here[1]), kind="object", hp=0,
                      size=Size.MEDIUM)
@@ -16604,14 +16586,13 @@ def summoned_is_a_fact(out: Result) -> None:
     because it goes through `loader.spawn` and builds no `Companion` at
     all. That is the control that tells the two implementations apart.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Summon
     from combat_engine.engine.dsl import REGISTRY, get
     from combat_engine.engine.query import enemies, is_summoned, squares
 
     # -- the common path: c.summon, which builds no Companion -------------
-    world, me, _ = audit.board("i2716p1", 1)
+    world, me, _ = _board("i2716p1", 1)
     c = Cast(world=world, me=me, ref="driver")
     made = c.summon("m145")
     out.that(made != 0, "the board can be summoned onto at all")
@@ -16670,7 +16651,7 @@ def summoned_is_a_fact(out: Result) -> None:
     ref = next((r.ref for r in REGISTRY.values()
                 if getattr(r, "summon", None) is not None), "")
     out.that(ref, "some declared row carries an inline summon block")
-    w2, me2, _ = audit.board(ref, 1)
+    w2, me2, _ = _board(ref, 1)
     c2 = Cast(world=w2, me=me2, ref=ref)
     c2.origin = sorted(squares(w2, me2))[0]
     made2 = c2.summon_inline(
@@ -17750,7 +17731,6 @@ def zone_crossing_tax(out: Result) -> None:
     own area must be **untaxed** and a difficult one taxed. One fixture
     could not tell that from a plain tax -- see the note on the pair below.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -18176,7 +18156,6 @@ def chosen_die_face(out: Result) -> None:
     ally's view goes False -> True, which is what `to="team"` means and the
     only reading that can fail.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Mods, Powers
@@ -18376,7 +18355,6 @@ def lent_surge_pool(out: Result) -> None:
     an empty pool cannot spend at all. Without it, "the spend succeeded"
     says nothing about where the surge came from.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -18529,7 +18507,6 @@ def immunity_to_a_keyword(out: Result) -> None:
     immunity that refuses everything, which is a far stronger rule than any
     card prints.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conditions, Defences
@@ -18736,7 +18713,6 @@ def granted_to_all(out: Result) -> None:
     the whole drawback inert while the row reports finished, which is this
     component's named failure mode. Both readers are asserted here.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -18923,7 +18899,6 @@ def held_fire(out: Result) -> None:
     the aura is still dousable, or "the dousing was refused" is equally
     consistent with `c.douse` having simply stopped working.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Scenery
     from combat_engine.engine.dsl import REGISTRY
@@ -19022,7 +18997,6 @@ def a_trap_can_be_set_off(out: Result) -> None:
     standing and missing by 5 must set it off. The DCs are staged so the
     roll is pinned, not hoped for.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.terrain import arm
     from combat_engine.engine import actions as acts
     from combat_engine.engine import dsl
@@ -19276,7 +19250,6 @@ def unseen_by_a_sense(out: Result) -> None:
     senses as normal"* is about. Without that arm a verb that suppressed
     every sense would pass.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -19405,7 +19378,6 @@ def a_monster_knowledge_check(out: Result) -> None:
     words can both apply -- an undead answers religion, not nature, and set
     iteration would have answered differently between runs.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.dc import dc
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
@@ -19573,7 +19545,6 @@ def a_feature_sized_resistance(out: Result) -> None:
     numbers on the component, because the component cannot show the
     addition.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -19640,7 +19611,6 @@ def an_off_hand_swing_ends_it(out: Result) -> None:
     `AttackRolled` and not `Hit`: the card says *attack with*, which is the
     swing and not its outcome.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
@@ -19707,7 +19677,6 @@ def a_save_against_a_traps_effect(out: Result) -> None:
     dropped -- `#1367`. That is why the row is `dropped=("etl.trap_rider")`
     now rather than waiting on this verb.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.terrain import arm
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -19813,7 +19782,6 @@ def a_card_knows_whether_it_is_a_utility(out: Result) -> None:
     `printed_kind` takes no world, deliberately -- it is a header fact, and
     two characters holding the same row hold the same card.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -19929,7 +19897,6 @@ def a_printed_hazard_is_softened_like_a_trap(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.terrain import arm
     from combat_engine.db import game
     from combat_engine.engine.cast import Cast
@@ -20019,7 +19986,6 @@ def one_additional_creature_with_the_feature(out: Result) -> None:
     equally consistent with a board that simply offers two targets, which
     is the reading that would have made a broken row look finished.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
@@ -20181,7 +20147,6 @@ def an_ally_provokes_from_the_stancer(out: Result) -> None:
     `_survive_provoking` unions into a `set`. Said here rather than left as
     five plants and a green run.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -20393,7 +20358,6 @@ def a_free_hop_inside_the_zone(out: Result) -> None:
     capped hop is a shorter hop taken more often. It costs clicks, never an
     outcome. `actions._movement` carries the measurement beside the filter.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -20580,7 +20544,6 @@ def a_doubled_range_is_proportional(out: Result) -> None:
     2. It counts squares out of `area_of` now, which is also what the
     clause is about: 25 into 81.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, get, within_of
@@ -20726,7 +20689,6 @@ def a_stated_wall_height_stops_only_the_grounded(out: Result) -> None:
     printed "4 squares high", which is why `drivers.sealed_space` is
     untouched.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
@@ -20912,7 +20874,6 @@ def a_fire_zone_is_put_out_by_beating_its_maker(out: Result) -> None:
     zones are staged a square apart, identical but for the row each is
     marked as coming from.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, get
@@ -21002,7 +20963,6 @@ def a_species_rider_pays_only_for_its_own_categories(out: Result) -> None:
     not as an absolute: the row rolls `2[W] + Strength`, which no assertion
     here should be pinning.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Health
     from combat_engine.engine.dsl import REGISTRY
@@ -21091,7 +21051,6 @@ def a_rider_keyed_on_an_opportunity_attack(out: Result) -> None:
 
     Then the row arm, because the reader working is not the clause working.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -21228,7 +21187,6 @@ def a_penalty_that_ends_on_a_quiet_turn(out: Result) -> None:
     quiet-turn assertion and silently throw away the save-ends half of the
     card.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
     from combat_engine.engine.dsl import REGISTRY
@@ -21345,7 +21303,6 @@ def a_rest_requirement_refuses_mid_fight(out: Result) -> None:
     as well as correct -- which is the other half, and the reason the
     audit arm is here rather than taken on trust.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import turns
     from combat_engine.engine.dsl import get, usable
     from combat_engine.engine.query import resting
@@ -21418,7 +21375,6 @@ def a_creature_standing_in_two_squares(out: Result) -> None:
     creature covers four squares and does not flank by itself, so spanning
     alone must not grant it -- asserted directly, with the flag off.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -21616,7 +21572,6 @@ def a_shift_out_of_the_blast_halves_it(out: Result) -> None:
     same board, the same 20 points, and one thing changed -- how wide the
     attacker's area was.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -21700,7 +21655,6 @@ def half_damage_can_be_narrowed(out: Result) -> None:
     "the modifier is there" is equally true of a gate that always answers
     yes, which is the shape `c.weakened` would have given these rows.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods
     from combat_engine.engine.dsl import REGISTRY
@@ -21863,7 +21817,6 @@ def a_blow_absorbed_whole_carries_no_rider(out: Result) -> None:
     every reduction would pass the absorbed arm; the card gates on the blow
     being taken *whole*.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
@@ -21933,7 +21886,6 @@ def a_second_vantage_adds_rather_than_moves(out: Result) -> None:
     "the spot is a vantage" and silently take `p12407`'s eye off the
     creature.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -22006,7 +21958,6 @@ def a_zone_that_bites_the_ring_only_on_a_turn_start(out: Result) -> None:
     The once-per-round cap is shared between all three arms, so a creature
     both inside and adjacent bites once.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -22127,7 +22078,6 @@ def an_origin_can_be_a_bare_square(out: Result) -> None:
     answer squares -- is three call sites on the targeting hot path for one
     printed row, and this touches none of them.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -22219,7 +22169,6 @@ def an_initiative_bonus_moves_the_order(out: Result) -> None:
     `InitiativeRolled.rolled` changes a copy the sort never looks at, which
     is what `adjust_initiative`'s docstring records.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Initiative
     from combat_engine.engine.dsl import REGISTRY
@@ -22306,7 +22255,6 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Mods
@@ -22395,7 +22343,6 @@ def the_attack_context_says_where_the_swing_came_from(out: Result) -> None:
     -- gets no bonus, because the card is a narrowing and granting on a
     guess would make the row wider than print.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Position, Powers
@@ -22537,7 +22484,6 @@ def a_shot_round_a_corner_is_allowed_by_waiver_only(out: Result) -> None:
     `when=` and `candidates` asks per candidate: it allows the shot only
     while there is line of effect to a square *adjacent* to the enemy.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -22635,7 +22581,6 @@ def a_chosen_shape_brings_its_own_modes(out: Result) -> None:
     assumed"; what the card buys is the chosen beast's own numbers, so one
     pick must bring a mode the other does not and the same for the senses.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.themes.batch_g import (
         _tiny_natural_beasts,
     )
@@ -22731,7 +22676,6 @@ def a_day_lock_sits_on_the_ally(out: Result) -> None:
     The short-rest line is the control that makes the extended-rest one mean
     something: a lock cleared by any rest would pass without it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, turns
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -22841,7 +22785,6 @@ def a_ring_round_a_conjuration_grants_advantage(out: Result) -> None:
     moves, and it is moved **after** the conjuration exists -- which is
     exactly the case a fixed hold cannot cover.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conjuration, Position
@@ -22956,7 +22899,6 @@ def a_conjured_suit_comes_off_the_class_page(out: Result) -> None:
     `audit.board` has no level knob, so the printed Level 6 rung is staged
     by setting `Stats.level`, which is what `c.level` reads.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Stats
@@ -23087,7 +23029,6 @@ def a_silenced_creature_cannot_be_heard(out: Result) -> None:
     "allies who can hear you" rows find nobody -- which is the second half
     of the printed clause.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.durations import When
@@ -23198,7 +23139,6 @@ def a_pact_clause_can_be_a_granted_row(out: Result) -> None:
     is `gloom`, which is what tells a real gate from a line that always
     runs.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Position, Powers
@@ -23339,7 +23279,6 @@ def a_build_may_print_its_own_range(out: Result) -> None:
     header reading alone would pass on a row whose branches nothing
     consulted.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.components import Build, Position
     from combat_engine.engine.query import distance_between, enemies
@@ -23431,7 +23370,6 @@ def a_disease_can_be_improved_by_stages(out: Result) -> None:
     unreachable wherever it was put after: the petrification arm **returns
     early** when nobody is stone.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Afflictions, Health
@@ -23543,7 +23481,6 @@ def a_prohibition_may_lift_on_a_position(out: Result) -> None:
     below would pass for the wrong reason. And the first assertion is the
     positive control: prone and *able* to stand before anything is laid.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions, dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Condition, Position
@@ -23668,7 +23605,6 @@ def a_conjuration_may_lend_its_square_to_a_threat(out: Result) -> None:
     assertion here would also pass on a board where the enemy simply
     walked away from the caster itself.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conjuration, Position
@@ -23766,7 +23702,6 @@ def a_climbing_creature_grants_advantage(out: Result) -> None:
     engine models balancing, so nothing can put a creature in it. Recorded
     in `p16066`'s note; there is no state here to assert against.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement
@@ -23870,7 +23805,6 @@ def commanding_a_summon_needs_line_of_effect(out: Result) -> None:
     is exactly what the first probe showed, four refusals in a row proving
     nothing.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Position
@@ -23974,7 +23908,6 @@ def a_card_may_print_two_action_costs(out: Result) -> None:
     the clock, which is what the first probe watched and why it read four
     Falses.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions, dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -24078,7 +24011,6 @@ def denying_immediate_attacks_spares_other_immediates(out: Result) -> None:
     for a third category. A verb that denied every immediate would pass
     every other assertion here.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Powers
@@ -24218,7 +24150,6 @@ def two_rows_printed_a_denial_and_called_nothing(out: Result) -> None:
     killed it in the first probe, so `can_react` read False after the save
     -- for the right answer and the wrong reason. `Conditions` said `DEAD`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods
@@ -24326,7 +24257,6 @@ def a_summon_may_carry_an_ally_and_set_it_down(out: Result) -> None:
     Both are asserted, because only the pair says the fall reads the
     height rather than a constant.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, falling
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Health, Position
@@ -24428,7 +24358,6 @@ def the_attacker_may_pick_a_new_target(out: Result) -> None:
     replacement, which is the permission the old note was careful to
     distinguish.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -24541,7 +24470,6 @@ def a_reroll_may_be_aimed_at_a_different_creature(out: Result) -> None:
     `AttackDeclared` -- not the event handed to the handler. That is the
     closure trap `reroll_attack`'s own `ev=` parameter exists for.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.query import enemies
@@ -24724,7 +24652,6 @@ def a_zone_can_wander_and_catch(out: Result) -> None:
       `catch` taking them off: the flames then sit on the board beside a
       burning creature, and step 3 reds.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import TurnStart
@@ -24906,7 +24833,6 @@ def a_recharge_roll_can_be_moved(out: Result) -> None:
     the printed sentence is about the **die**, and two dice taking the
     worse is a different distribution from a flat penalty.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions, dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -25345,7 +25271,6 @@ def f2823_teleports_instead_of_shifting(out: Result) -> None:
     `MoveEnd` either way, and only its kind changes. A second move would
     show as two.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -25420,7 +25345,6 @@ def m5870a2_may_enter_other_creatures_spaces(out: Result) -> None:
     `may_enter`. `#1396`'s sibling gap, marked
     `movement._can_stop(may_end_on=)`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -25482,7 +25406,6 @@ def m4388a3_sharpens_only_the_drag_of_a_small_enough_creature(out: Result) -> No
     already, and calling the body again laid the hold twice and read
     **10**. The board pre-sets the number being measured.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Mods, Position
     from combat_engine.engine.query import enemies
     from combat_engine.engine.types import Size
@@ -25559,7 +25482,6 @@ def f619_rides_the_aegis_interrupt_it_cannot_observe(out: Result) -> None:
     `c.bonus("attack", 2)` would pass a test that only looked at the
     triggering foe while sharpening every swing the caster makes.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Position, Powers
@@ -25653,7 +25575,6 @@ def f1305_exempts_a_designated_ally_from_its_own_cloud(out: Result) -> None:
     that ally, and the rule asserts the blindness is gone rather than only
     that the exemption is recorded.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
@@ -25796,7 +25717,6 @@ def f1308_widens_who_the_riposte_answers_for(out: Result) -> None:
     most boards and the same one on a few, which is the quietest kind of
     wrong.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
@@ -25904,7 +25824,6 @@ def a_felling_blow_can_penalise_death_saves(out: Result) -> None:
     the two coincide whenever a rest follows, and part only across two
     fights with no rest between. Re-pointed to `When.SHORT_REST`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When, dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
@@ -26022,7 +25941,6 @@ def a_poison_aura_spares_a_poison_immune_creature(out: Result) -> None:
     immunity reads -- a gate against a row that declares nothing is a gate
     that can never fire.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
@@ -26112,7 +26030,6 @@ def two_feats_decline_the_counter_p653_arms(out: Result) -> None:
     the attack *context*, not on the event. Two attacks is the strike plus
     the counter; one is the counter having been replaced.
     """
-    import combat_engine.content  # noqa: F401
     import combat_engine.engine.cast as cast_mod
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
@@ -26237,7 +26154,6 @@ def a_bridge_puts_an_already_prone_creature_over_the_side(out: Result) -> None:
     the fall distance moves with it. Without that, "it falls 4 squares"
     is equally consistent with a 4 somebody wrote down.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When, dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
@@ -26352,8 +26268,7 @@ def a_declared_check_may_name_an_ability_or_a_choice(out: Result) -> None:
     `affliction.tick`'s first draft paid for with two DCs and one printed
     check.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine import dsl
     from combat_engine.engine.events import SkillCheck
     from combat_engine.engine.skills import modifier as skill_modifier
@@ -26475,7 +26390,7 @@ def the_audit_board_does_not_depend_on_what_ran_before_it(out: Result) -> None:
 
     A measurement that depends on what ran before it is not a measurement.
     """
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine import chargen
     from combat_engine.engine.components import Gear
 
@@ -26548,7 +26463,6 @@ def a_compelled_creature_cannot_decline_an_opening(out: Result) -> None:
     stand-in controller *after* the compulsion and asserts the controller's
     choice survives, which is false if `late` is dropped.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When, dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Movement, Position
@@ -26913,7 +26827,6 @@ def a_flier_hops_over_the_ground_it_crosses(out: Result) -> None:
     # this rule exists to catch, since the general rule inverts the card
     # the moment the flag goes. A marker is bookkeeping; the zone is the
     # behaviour.
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
 
@@ -26995,7 +26908,6 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     Sampled, because every arm rides on an Intimidate check against a live
     Will defence -- about half land, so a single trial proves neither side.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions, dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Position
@@ -27199,7 +27111,6 @@ def recorded_rolls_outlive_the_fight(out: Result) -> None:
     exactly like a row that does not work -- the same staging fault three
     other rules in this file record.
     """
-    import combat_engine.content  # noqa: F401
     import combat_engine.story as story
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
@@ -27358,7 +27269,6 @@ def a_grant_of_combat_advantage_can_be_copied(out: Result) -> None:
     member below stands on one side of the foe, and the rule asserts the
     baseline is False before asserting anything else.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.durations import When
@@ -27506,7 +27416,6 @@ def a_card_may_print_a_second_way_of_being_used(out: Result) -> None:
     probe -- so "the domination ended" is not evidence and nearly credited
     this row for another feature's work.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -27673,7 +27582,6 @@ def a_printed_effect_can_run_before_the_row_aims(out: Result) -> None:
       both carry it, because the card punishes *making* the attack rather
       than landing it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Health, Position, Powers
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import EnterSquare, Miss
@@ -27940,7 +27848,6 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
     actor returns nothing -- which reads exactly like an offer that was
     never built. Four of twelve seeds pose this at all.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions
     from combat_engine.engine.components import Health, Position, Powers
     from combat_engine.engine.query import allies
@@ -28093,7 +28000,6 @@ def a_miss_can_land_on_the_creature_you_ride(out: Result) -> None:
     roll: the row's own strike has to land before the hold exists, and the
     swings afterwards have to miss before there is anything to redirect.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
@@ -28279,7 +28185,6 @@ def a_second_action_cost_carries_the_row_alone(out: Result) -> None:
     and it is what a one-branch row could not do -- which is why the plant
     that removes `action_alt` reds it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions
     from combat_engine.engine.dsl import get
     from combat_engine.engine.turns import Encounter
@@ -28378,7 +28283,6 @@ def a_condition_can_be_refused_by_an_interrupt(out: Result) -> None:
     holding the install back -- see `ConditionApplied`'s docstring. So the
     announce did not move and every other listener sees what it saw.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.durations import When
@@ -28543,7 +28447,6 @@ def a_minor_buys_a_refusal_instead_of_a_penalty(out: Result) -> None:
     rather than -4 and 0. A rule asserting `== -4` would have failed on a
     correct engine and one asserting `< 0` would pass on both arms.
     """
-    import combat_engine.content  # noqa: F401
     import combat_engine.content.powers.themes.batch_b as _theme
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
@@ -28676,7 +28579,6 @@ def a_grab_may_widen_another_rows_trigger(out: Result) -> None:
     The `finally` restoring `c.trigger` is the one guard left that no
     fixture reds, and the row says so beside it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
@@ -30524,7 +30426,6 @@ def paragon_gains_and_swaps(out: Result) -> None:
       `chargen.power_swap` could not see: it iterated feats only, and a
       class feature arrives in `powers`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
 
@@ -30770,7 +30671,6 @@ def scope_boundary(out: Result) -> None:
     """
     import re
 
-    import combat_engine.content  # noqa: F401
     import combat_engine.levels as levels
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
@@ -32673,7 +32573,6 @@ def a_feature_chain_reads_its_own_earlier_choice(out: Result) -> None:
     The no-pick case lays nothing, which is the honest direction: a
     character on another build never took `f3585`, so there is no school.
     """
-    import audit as _audit
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import use
 
@@ -32681,7 +32580,7 @@ def a_feature_chain_reads_its_own_earlier_choice(out: Result) -> None:
     FAMILIES = ("cf:wizard-mage-f4s", "cf:wizard-mage-f6s")
 
     def armed(pick: str | None) -> list[str]:
-        world, me, _ = _audit.board("f3586", 2)
+        world, me, _ = _board("f3586", 2)
         known = world.get(me, Powers)
         assert known is not None
         known.known = [r for r in known.known
@@ -32715,7 +32614,7 @@ def a_feature_chain_reads_its_own_earlier_choice(out: Result) -> None:
              f"got={armed(None)}")
 
     # The store itself, through the caller rather than by reaching in.
-    world, me, _ = _audit.board("f3586", 2)
+    world, me, _ = _board("f3586", 2)
     known = world.get(me, Powers)
     assert known is not None
     known.known = [r for r in known.known
@@ -33003,7 +32902,6 @@ def raises_the_fallen(out: Result) -> None:
     The rows are then driven through `REGISTRY`, not re-implemented, so this
     survives either row being reverted and says nothing about it.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content import loader
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Ident, Initiative, Position
@@ -33159,7 +33057,6 @@ def named_in_prose(out: Result) -> None:
       power than the card: the shield followed the attack instead of the
       creature.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content import loader
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Ident, Position, Powers
@@ -33386,7 +33283,6 @@ def blank_defence_is_defective(out: Result) -> None:
     from collections import Counter
     from html import unescape
 
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content import loader
     from combat_engine.db import SOURCE, localisation
     from combat_engine.engine.dsl import REGISTRY
@@ -33578,7 +33474,6 @@ def area_or_close_is_one_set(out: Result) -> None:
     asserts that too: the provoke set excludes close shapes on purpose, and
     `_stretched`'s excludes `"wall"` because a wall's size is its length.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content.feats import sorcerer as fs
     from combat_engine.content.monsters.level_03 import artillery as ar
     from combat_engine.content.powers.psion import level_10 as ps
@@ -33651,7 +33546,6 @@ def band_stays_in_tier(out: Result) -> None:
     are the pair that moved, and a level in the middle of a tier would pass
     without the clamp.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content import loader
     from combat_engine.db import game
 
@@ -33719,7 +33613,6 @@ def shield_penalty_waived(out: Result) -> None:
     skills and Diplomacy is not one. And the armour's own share must
     survive: the card waives the shield and says nothing about plate.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.armour import ARMOUR_CHECK, SHIELD_CHECK
     from combat_engine.engine import skills
     from combat_engine.engine.cast import Cast
@@ -33810,7 +33703,6 @@ def offered_aiming_is_what_area_answers(out: Result) -> None:
       `c.feat` instead of on the aiming, which is the mistake its docstring
       is about.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import (
@@ -33909,7 +33801,6 @@ def both_printed_shapes_offered(out: Result) -> None:
     markers -- if either ever grows an `alt`, the branch mechanism is being
     stretched to carry a condition, which no branch can be gated on.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import actions as A
     from combat_engine.engine.dsl import REGISTRY, area_of
 
@@ -33992,7 +33883,6 @@ def one_rows_burst_grows_by_a_modifier(out: Result) -> None:
     something on this board. A `+0` would make every other assertion here
     vacuously true.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content.powers.barbarian.rage import RAGE, raging
     from combat_engine.engine import Keyword
     from combat_engine.engine.cast import Cast
@@ -34593,8 +34483,7 @@ def milestones_carry_across_a_day(out: Result) -> None:
     laying a modifier under the wrong key before this rule existed, and a
     verb-level check would have stayed green for both.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
     from combat_engine.engine.dsl import REGISTRY, get
@@ -34959,8 +34848,7 @@ def a_kind_waived_for_one_attacker(out: Result) -> None:
     which is how a feat meant to widen its owner's targets comes to widen
     what may be aimed at its owner.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import enemies, kind_waived
@@ -35092,8 +34980,7 @@ def a_flurry_traded_for_a_resistance(out: Result) -> None:
     slide, a pull, a barred shift -- has to survive the trade. Three of the
     five have one.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -35190,8 +35077,7 @@ def damage_forgone_for_a_rider(out: Result) -> None:
     and the control is the same board **without** the feat: the damage has
     to come back.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -35286,8 +35172,7 @@ def a_levitation_that_drifts(out: Result) -> None:
     is that the creature is *still airborne at its original height* after
     drifting, not merely that it moved.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import falling
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Movement, Position
@@ -35418,8 +35303,7 @@ def invisibility_taken_away(out: Result) -> None:
     and be the wrong rule; the card says the target benefits from it against
     nobody.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
@@ -35524,8 +35408,7 @@ def a_clause_keyed_on_a_weapon(out: Result) -> None:
     whatever was in hand would pass every positive assertion below while
     being a feat that works with the wrong weapon.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
 
@@ -35597,8 +35480,7 @@ def hindering_terrain_burns_and_reads(out: Result) -> None:
     Line of sight is deliberately untouched: this category hurts and
     hinders, it does not blind. #952.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.durations import When
@@ -35702,8 +35584,7 @@ def an_active_search_finds_a_trap(out: Result) -> None:
     275 of the 631 rows print none -- and a search that beat that would
     quietly undo it. #959.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.api.render import _noticed
     from combat_engine.engine import actions as acts
     from combat_engine.engine.components import Position, Trap
@@ -35862,8 +35743,7 @@ def disarming_a_found_trap(out: Result) -> None:
     pattern. So the 130 is measured and the split is the ETL's claim,
     approximately reproducible and not asserted.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import actions as acts
     from combat_engine.engine import traps as _traps
     from combat_engine.engine.components import Budget, Position, Trap
@@ -36215,8 +36095,7 @@ def a_policy_memo_dies_with_its_board(out: Result) -> None:
     """
     import gc
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.query import alive, enemies
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import threat as T
@@ -36376,7 +36255,6 @@ def a_printed_region_reaches_the_floor(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.content import loader
     from combat_engine.content.terrain import lay, printed_region
     from combat_engine.engine import Bus, Rng, World
@@ -36560,7 +36438,6 @@ def a_terrain_power_is_offered_to_whoever_stands_by_it(out: Result) -> None:
     would otherwise use is the one the prone condition refuses -- which is
     how the bug above was found in the first place.
     """
-    import audit as _audit
     from combat_engine.engine import actions as A
     from combat_engine.engine import dsl as _DSL
     from combat_engine.engine import movement as M
@@ -36583,7 +36460,7 @@ def a_terrain_power_is_offered_to_whoever_stands_by_it(out: Result) -> None:
 
     def laid(offset: tuple[int, int], *, reach: int = 1, uses: int = 0,
              run: bool = True) -> tuple[World, int, tuple[int, int]]:
-        world, me, _ = _audit.board(REF, 7)
+        world, me, _ = _board(REF, 7)
         here = square_of(world, me)
         where = (here[0] + offset[0], here[1] + offset[1])
         world.zones.create(0, REF, frozenset({where}), When.ENCOUNTER,
@@ -37045,7 +36922,6 @@ def a_charge_can_go_through_one_body(out: Result) -> None:
     **not** trample. A rule that only checks the charge case cannot tell the
     gate from an unconditional trample."* Both halves are here.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content import loader
     from combat_engine.engine import actions as acts
     from combat_engine.engine.components import (
@@ -37516,8 +37392,7 @@ def a_zero_damage_row_says_why(out: Result) -> None:
     import ast
     import inspect
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import dsl
     from combat_engine.policy import threat as T
 
@@ -37654,8 +37529,7 @@ def an_ongoing_trap_takes_a_turn(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content import terrain
     from combat_engine.db import game
     from combat_engine.engine.components import Health, Initiative, Position
@@ -38985,8 +38859,7 @@ def a_minion_missed_takes_nothing(out: Result) -> None:
     test would hand them a protection their stat block does not print.
     #950.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import resolve as _resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -39420,8 +39293,7 @@ def a_mark_that_lapses(out: Result) -> None:
     inside the creature -- which made the "it swung" arm read as a lapse
     and the verb look broken.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.durations import When
@@ -39632,8 +39504,7 @@ def a_zone_that_grants_a_die(out: Result) -> None:
     standing there. `_while_inside` is the whole point of the verb: it lays
     the modifier on whoever is inside *now*.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -39788,8 +39659,7 @@ def concealment_without_cover(out: Result) -> None:
     both                 -2            -2            0
     ```
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -39926,8 +39796,7 @@ def another_legs_option(out: Result) -> None:
     nothing -- until they picked a *leg* instead of borrowing a row. Driven
     below, since "fires and does something" cannot tell those apart.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content.features.builds import (
         ARDENT_F0_OPTIONS,
         BATTLEMIND_F2_OPTIONS,
@@ -40143,7 +40012,6 @@ def a_conjuration_uses_the_casters_defences(out: Result) -> None:
     quietly making every conjuration a target.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conjuration, Defenses, Health
     from combat_engine.engine.dsl import use
@@ -40153,7 +40021,7 @@ def a_conjuration_uses_the_casters_defences(out: Result) -> None:
     FOUR = (Defense.AC, Defense.FORT, Defense.REF, Defense.WILL)
 
     def conjured(ref: str, seed: int = 1) -> tuple:
-        world, caster, _ = _audit.board(ref, seed, pose=True)
+        world, caster, _ = _board(ref, seed, pose=True)
         use(world, caster, ref)
         made = [e for e, c in world.each(Conjuration) if c.ref == ref]
         return world, caster, (made[0] if made else 0)
@@ -40276,8 +40144,6 @@ def a_bar_lasts_one_creatures_turn(out: Result) -> None:
     does not give. That is the last assertion here and the one a careless
     fix fails.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget
     from combat_engine.engine.durations import When
@@ -40288,7 +40154,7 @@ def a_bar_lasts_one_creatures_turn(out: Result) -> None:
 
     IMM, OPP = ActionType.IMMEDIATE_INTERRUPT, ActionType.OPPORTUNITY
 
-    world, caster, _ = _audit.board("p16673", 1, pose=True)
+    world, caster, _ = _board("p16673", 1, pose=True)
     foes = [f for f in _enemies(world, caster) if alive(world, f)]
     if len(foes) < 2:
         out.skip("needs two enemies -- one barred and one control")
@@ -40345,7 +40211,7 @@ def a_bar_lasts_one_creatures_turn(out: Result) -> None:
     # this one rule failed that way, which is `#1337`'s lesson arriving
     # twice: a plant that does not go red is a finding about the
     # assertion.
-    w3, caster3, _ = _audit.board("p16673", 1, pose=True)
+    w3, caster3, _ = _board("p16673", 1, pose=True)
     foes3 = [f for f in _enemies(w3, caster3) if alive(w3, f)]
     fight3 = w3.encounter
     if len(foes3) < 2 or fight3 is None:
@@ -40369,7 +40235,7 @@ def a_bar_lasts_one_creatures_turn(out: Result) -> None:
     # the restore never ran and a broken one looked identical to a correct
     # one. A fresh bar held `ENCOUNTER` is live when the assertion reads
     # it. The memory is `a-plant-must-target-the-case-the-assertion-can-see`.
-    world2, caster2, _ = _audit.board("p16673", 1, pose=True)
+    world2, caster2, _ = _board("p16673", 1, pose=True)
     foes2 = [f for f in _enemies(world2, caster2) if alive(world2, f)]
     fight2 = world2.encounter
     if not foes2 or fight2 is None:
@@ -40426,7 +40292,6 @@ def immunity_to_a_damage_type(out: Result) -> None:
     probe one wrong answer before it was noticed.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Health
     from combat_engine.engine.durations import When
@@ -40434,7 +40299,7 @@ def immunity_to_a_damage_type(out: Result) -> None:
     from combat_engine.engine.query import enemies as _enemies
     from combat_engine.engine.types import DamageType
 
-    world, caster, _ = _audit.board("p11549", 1, pose=True)
+    world, caster, _ = _board("p11549", 1, pose=True)
     mates = [a for a in _audit._allies_of(world, caster) if a != caster]
     if not mates:
         out.skip("no ally on this board to make immune")
@@ -40512,7 +40377,7 @@ def immunity_to_a_damage_type(out: Result) -> None:
              f"{again} after, {before} before")
 
     # -- printed immunity survives the hold ------------------------------
-    world2, caster2, _ = _audit.board("p11549", 1, pose=True)
+    world2, caster2, _ = _board("p11549", 1, pose=True)
     foes = [f for f in _enemies(world2, caster2) if alive(world2, f)]
     if not foes:
         out.skip("no creature to give printed immunity to")
@@ -40569,7 +40434,6 @@ def a_borrowed_origin_for_a_melee_line(out: Result) -> None:
       and the set lending must equal the set adjacent.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import Range, measured_from, origins, use
@@ -40584,7 +40448,7 @@ def a_borrowed_origin_for_a_melee_line(out: Result) -> None:
     RANGED = Range(kind="ranged", size=10)
 
     def board() -> tuple:
-        world, me, _ = _audit.board("p11769", 1, pose=True)
+        world, me, _ = _board("p11769", 1, pose=True)
         foes = [f for f in _enemies(world, me) if alive(world, f)]
         seat = world.get(me, Position)
         return world, me, foes, (seat.square if seat else None)
@@ -40759,8 +40623,6 @@ def a_lent_eye_travels_but_does_not_shoot(out: Result) -> None:
     `Effect.rolls_the_save` is `saver or owner`, and without the split the
     caster would roll against their own power.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.durations import When
@@ -40768,7 +40630,7 @@ def a_lent_eye_travels_but_does_not_shoot(out: Result) -> None:
     from combat_engine.engine.query import alive, sight_squares, squares
     from combat_engine.engine.query import enemies as _enemies
 
-    world, me, _ = _audit.board("p12345", 1, pose=True)
+    world, me, _ = _board("p12345", 1, pose=True)
     foes = [f for f in _enemies(world, me) if alive(world, f)]
     seat = world.get(me, Position)
     if not foes or seat is None or seat.square is None:
@@ -40849,8 +40711,6 @@ def a_summons_commands_are_rows(out: Result) -> None:
     still work for it. That is the regression this change could cause and
     nothing else watches.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Powers
@@ -40858,7 +40718,7 @@ def a_summons_commands_are_rows(out: Result) -> None:
     from combat_engine.engine.types import ActionType
 
     def summoned(ref: str) -> tuple:
-        world, me, _ = _audit.board(ref, 1, pose=True)
+        world, me, _ = _board(ref, 1, pose=True)
         use(world, me, ref)
         mine = [e for e, cp in world.each(Companion) if cp.owner == me]
         return world, me, (mine[-1] if mine else 0)
@@ -40970,14 +40830,13 @@ def a_grab_can_be_sustained(out: Result) -> None:
     grabbed.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import EffectSustained
     from combat_engine.engine.types import ActionType
 
-    world, me, _ = _audit.board("p16626", 1, pose=True)
+    world, me, _ = _board("p16626", 1, pose=True)
     foes = [f for f in _audit._foes(world, me) if _audit.alive(world, f)]
     if not foes:
         out.skip("no creature to grab")
@@ -41148,12 +41007,11 @@ def a_printed_choice_between_a_slide_and_a_longer_shove(out: Result) -> None:
     them.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import ForcedMove, Hit, PowerResolved
 
-    world, me, _ = _audit.board("p11221", 1, pose=True)
+    world, me, _ = _board("p11221", 1, pose=True)
     foes = [f for f in _audit._foes(world, me) if _audit.alive(world, f)]
     if not foes:
         out.skip("no creature to mark")
@@ -41215,7 +41073,7 @@ def a_printed_choice_between_a_slide_and_a_longer_shove(out: Result) -> None:
         **how many blows landed** -- that last one is what the gate
         assertion reads, because a count cannot be moved by a die.
         """
-        board, caster, _ = _audit.board("p9405", 1, pose=True)
+        board, caster, _ = _board("p9405", 1, pose=True)
         mark = next(
             (f for f in _audit._foes(board, caster)
              if _audit.alive(board, f)), 0,
@@ -41318,8 +41176,6 @@ def a_weapon_is_conjured_and_its_siblings_know_it(out: Result) -> None:
     the other 117 printed weapons, and the wide audit and the replay
     fixtures are what would move on it.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import events as _ev
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -41332,7 +41188,7 @@ def a_weapon_is_conjured_and_its_siblings_know_it(out: Result) -> None:
              " `game.db` rather than named in code",
              f"{len(conjurable_weapons())} one-handed melee shapes")
 
-    world, me, _ = _audit.board("p15895", 1)
+    world, me, _ = _board("p15895", 1)
     gear = world.get(me, Gear)
     if gear is None:
         out.skip("p15895's caster has no Gear to put a weapon in")
@@ -41492,8 +41348,6 @@ def a_sense_can_be_taken_away(out: Result) -> None:
     consulted, and a sense suppressed for one and not the other is the
     same fault.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY, use
@@ -41501,7 +41355,7 @@ def a_sense_can_be_taken_away(out: Result) -> None:
     from combat_engine.engine.query import alive, enemies, has_sense, sees_in
     from combat_engine.engine.types import Light
 
-    world, me, _ = _audit.board("p16486", 1)
+    world, me, _ = _board("p16486", 1)
     foes = sorted(enemies(world, me))
     if not foes:
         out.skip("p16486's board fielded nobody to blind")
@@ -41567,7 +41421,7 @@ def a_sense_can_be_taken_away(out: Result) -> None:
              f"dark {sees_in(world, foe, Light.DARK, 3)}")
 
     # -- it takes away only what the card names -------------------------
-    world, me, _ = _audit.board("p16486", 1)
+    world, me, _ = _board("p16486", 1)
     foe = sorted(enemies(world, me))[0]
     giver = Cast(world=world, me=foe, ref="drivers-senses")
     giver.blindsight(5, on=foe, until=When.ENCOUNTER)
@@ -41627,8 +41481,6 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
     `movement._SAFE` is why this is an addition rather than a widening: a
     shift is in it, so the engine opens no window for one at all.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import events as _ev
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -41638,7 +41490,7 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
     from combat_engine.engine.query import alive, can_act, enemies, threatened_by
 
     def board() -> tuple[World, int, int, Square] | None:
-        world, me, _ = _audit.board("p11790", 1)
+        world, me, _ = _board("p11790", 1)
         live = [f for f in sorted(enemies(world, me))
                 if alive(world, f) and can_act(world, f)]
         if not live:
@@ -41790,8 +41642,6 @@ def armour_is_conjured_onto_a_creature(out: Result) -> None:
     under-grants: `ClassLine.armour` is the page's answer and lives in
     `chargen`, which this component may not reach.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.armour import ARMOUR, LADDER
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -41799,7 +41649,7 @@ def armour_is_conjured_onto_a_creature(out: Result) -> None:
     from combat_engine.engine.query import defence
     from combat_engine.engine.types import Defense
 
-    world, me, _ = _audit.board("p16411", 1)
+    world, me, _ = _board("p16411", 1)
     gear = world.get(me, Gear)
     if gear is None:
         out.skip("p16411's caster has no Gear to don anything over")
@@ -41843,7 +41693,7 @@ def armour_is_conjured_onto_a_creature(out: Result) -> None:
     # the arm wanted to use, and the verb correctly refused. A lighter
     # rung is always allowed, so the difference is tested that way and the
     # expected figure is negative.
-    world, me, _ = _audit.board("p16411", 1)
+    world, me, _ = _board("p16411", 1)
     gear = world.get(me, Gear)
     heavy = gear.armour or "cloth"
     if heavy == "cloth":
@@ -41900,7 +41750,7 @@ def armour_is_conjured_onto_a_creature(out: Result) -> None:
     # retired claim*. Asserting the behaviour instead is strictly
     # stronger: a marker string cannot tell a written clause from an
     # unwritten one, and the watch either ends the hold or it does not.
-    world, me, _ = _audit.board("p16411", 1)
+    world, me, _ = _board("p16411", 1)
     c = Cast(world=world, me=me, ref="p16411")
     before = {e.id for e in world.effects.of(me)}
     use(world, me, "p16411")
@@ -41949,8 +41799,6 @@ def a_passive_check_is_lent_across_creatures(out: Result) -> None:
     mine. The two allies on this board are lent **different numbers**,
     which is the whole of what one shared zone value could not do.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, use
@@ -41962,7 +41810,7 @@ def a_passive_check_is_lent_across_creatures(out: Result) -> None:
     from combat_engine.engine.skills import passive
     from combat_engine.engine.types import Condition
 
-    world, me, _ = _audit.board("p11587", 1)
+    world, me, _ = _board("p11587", 1)
     mates = [a for a in allies(world, me) if a != me]
     if len(mates) < 2:
         out.skip("p11587 wants two allies to show a per-ally difference")
@@ -42009,7 +41857,7 @@ def a_passive_check_is_lent_across_creatures(out: Result) -> None:
     # on that board can see the caster and the clause is satisfied either
     # way. So this is a fresh board with one ally blinded AND deafened --
     # both, since the printed `or` means either sense is enough.
-    world, me, _ = _audit.board("p11587", 1)
+    world, me, _ = _board("p11587", 1)
     mates = [a for a in allies(world, me) if a != me]
     here = world.need(me, Position).square
     for mate in mates:
@@ -42067,8 +41915,6 @@ def an_allys_body_is_cover_for_hiding(out: Result) -> None:
     provided by intervening allies"* -- and keeps today's behaviour, which
     is why this is opt-in rather than a change to the default.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import actions as _actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget
@@ -42081,7 +41927,7 @@ def an_allys_body_is_cover_for_hiding(out: Result) -> None:
     def pose(
         ally_flag: bool | None, *, run_the_row: str = "",
     ) -> tuple[Cover, Cover, bool] | tuple[()]:
-        world, me, _ = _audit.board("p14032", 1)
+        world, me, _ = _board("p14032", 1)
         mates = [a for a in allies(world, me) if a != me]
         foes = sorted(enemies(world, me))
         if not mates or not foes:
@@ -42166,8 +42012,6 @@ def a_shove_may_refuse_a_square(out: Result) -> None:
     square it cannot enter -- so the clause costs the push rather than
     redirecting it, which is the printed reading.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -42177,7 +42021,7 @@ def a_shove_may_refuse_a_square(out: Result) -> None:
     from combat_engine.engine.types import DamageType
 
     def shove(ring_it: bool, *, filtered: bool = True) -> tuple[Square, Square, int, int, int]:
-        world, me, _ = _audit.board("p11582", 1)
+        world, me, _ = _board("p11582", 1)
         victim = sorted(enemies(world, me))[0]
         here = must(world.get(victim, Position), "Position").square
         ring = sorted(spread({here}, 1) - {here})
@@ -42235,7 +42079,7 @@ def a_shove_may_refuse_a_square(out: Result) -> None:
     # they call `c.push(avoid=)` directly, so deleting `avoid=` from
     # `p11582` left this rule green. The facility was asserted and the row
     # was not -- the same hole `p13442`'s flag had two commits ago.
-    world, me, _ = _audit.board("p11582", 1)
+    world, me, _ = _board("p11582", 1)
     victim = sorted(enemies(world, me))[0]
     here = must(world.get(victim, Position), "Position").square
     ring = sorted(spread({here}, 1) - {here})
@@ -42296,8 +42140,6 @@ def being_bloodied_is_a_question_with_an_asker(out: Result) -> None:
     `c.considered_bloodied`'s *"for all purposes"* reached those 585
     callers and **not one** of the 18 rows with a bloodied target line.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import dsl as _dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -42312,7 +42154,7 @@ def being_bloodied_is_a_question_with_an_asker(out: Result) -> None:
     HUNTER = "m5399a1"
 
     def board() -> tuple[World, int, int] | None:
-        world, me, _ = _audit.board(HUNTER, 1)
+        world, me, _ = _board(HUNTER, 1)
         prey = sorted(enemies(world, me))
         if not prey:
             return None
@@ -42378,7 +42220,7 @@ def being_bloodied_is_a_question_with_an_asker(out: Result) -> None:
     out.that(not REGISTRY["p16001"].dropped,
              "and p16001 carries no marker",
              f"marks {REGISTRY['p16001'].dropped!r}")
-    world, me, _ = _audit.board("p16001", 1)
+    world, me, _ = _board("p16001", 1)
     use(world, me, "p16001", targets=[me], spend=False)
     out.that(any(e.label == "hides-bloodied"
                  for e in world.effects.of(me)),
@@ -42405,8 +42247,6 @@ def a_recharge_held_shut_and_a_terrain_exemption_read(out: Result) -> None:
     marked.** Its `c.ignores_difficult` call was unscoped, so it exempted
     walking and charging as well; the print is "when you shift".
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import actions as _actions
     from combat_engine.engine import events as _ev
     from combat_engine.engine.cast import Cast
@@ -42418,7 +42258,7 @@ def a_recharge_held_shut_and_a_terrain_exemption_read(out: Result) -> None:
 
     # ---- p16565: all four clauses, the fourth being the refusal --------
     def fight(use_the_row: bool) -> tuple[int, list]:
-        world, me, _ = _audit.board("p16565", 1)
+        world, me, _ = _board("p16565", 1)
         foes = sorted(enemies(world, me))
         foe = foes[0]
         known = world.get(foe, Powers)
@@ -42452,7 +42292,7 @@ def a_recharge_held_shut_and_a_terrain_exemption_read(out: Result) -> None:
              f" {[e.cancelled for e in said]}")
 
     # ---- query.ignores_difficult: the reader, both scopes --------------
-    world, me, _ = _audit.board("p13701", 1)
+    world, me, _ = _board("p13701", 1)
     probe = Cast(world=world, me=me, ref="drivers-terrain")
     out.that(not ignores_difficult(world, me, when="shift"),
              "the reader says no before anything is granted",
@@ -42467,7 +42307,7 @@ def a_recharge_held_shut_and_a_terrain_exemption_read(out: Result) -> None:
              " answer the unscoped question",
              f"unscoped {ignores_difficult(world, me)}")
 
-    world, me, _ = _audit.board("p13701", 1)
+    world, me, _ = _board("p13701", 1)
     probe = Cast(world=world, me=me, ref="drivers-terrain")
     probe.ignores_difficult(on=me)
     out.that(ignores_difficult(world, me, when="shift"),
@@ -42479,7 +42319,7 @@ def a_recharge_held_shut_and_a_terrain_exemption_read(out: Result) -> None:
 
     # ---- p13701 itself: the grant is sized by the answer ---------------
     def ranger(already: bool) -> int:
-        world, me, _ = _audit.board("p13701", 1)
+        world, me, _ = _board("p13701", 1)
         if already:
             Cast(world=world, me=me, ref="drivers-already").ignores_difficult(
                 on=me, when="shift")
@@ -42520,8 +42360,6 @@ def a_recharge_can_be_refused_and_a_hide_forbidden(out: Result) -> None:
     run before the work, and a cancel skips the AFTER window entirely, so
     `p2975`'s two printed halves have to live in one listener.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import actions as _actions
     from combat_engine.engine import events as _ev
     from combat_engine.engine.cast import Cast
@@ -42540,7 +42378,7 @@ def a_recharge_can_be_refused_and_a_hide_forbidden(out: Result) -> None:
     SPENT = "m4881a2"
 
     def recharge(hold_it_back: bool) -> tuple[int, list]:
-        world, me, _ = _audit.board("p2975", 1)
+        world, me, _ = _board("p2975", 1)
         victim = sorted(enemies(world, me))[0]
         known = world.get(victim, Powers)
         known.known.append(SPENT)
@@ -42576,7 +42414,7 @@ def a_recharge_can_be_refused_and_a_hide_forbidden(out: Result) -> None:
              f"cancelled {[e.cancelled for e in said]}")
 
     # ---- p2975's second half, in the same listener ---------------------
-    world, me, _ = _audit.board("p2975", 1)
+    world, me, _ = _board("p2975", 1)
     victim = sorted(enemies(world, me))[0]
     known = world.get(victim, Powers)
     known.known.append(SPENT)
@@ -42607,7 +42445,7 @@ def a_recharge_can_be_refused_and_a_hide_forbidden(out: Result) -> None:
                  f"restored {[(e.power, e.who) for e in back]}")
 
     # ---- p5677: cannot become hidden -----------------------------------
-    world, me, _ = _audit.board("p5677", 1)
+    world, me, _ = _board("p5677", 1)
     victim = sorted(enemies(world, me))[0]
     free = Cast(world=world, me=victim, ref="drivers-p5677").hide(from_=me)
     out.that(free is not None,
@@ -42615,7 +42453,7 @@ def a_recharge_can_be_refused_and_a_hide_forbidden(out: Result) -> None:
              " which is what makes the next line about the prohibition",
              f"hide gave {free and free.label!r}")
 
-    world, me, _ = _audit.board("p5677", 1)
+    world, me, _ = _board("p5677", 1)
     victim = sorted(enemies(world, me))[0]
     world.rng.loaded = 20
     use(world, me, "p5677", targets=[victim], spend=False)
@@ -42649,7 +42487,6 @@ def a_conjuration_flanks_and_a_penalty_is_clipped(out: Result) -> None:
     applies it where the arithmetic is, after the penalties are bucketed.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import events as _events
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conjuration as _Conjuration
@@ -42661,7 +42498,7 @@ def a_conjuration_flanks_and_a_penalty_is_clipped(out: Result) -> None:
 
     # ---- p13442: a conjuration holds the far side ----------------------
     def pose(flanks: bool) -> tuple[World, int, int, int, int] | None:
-        world, me, _ = _audit.board("p13442", 1)
+        world, me, _ = _board("p13442", 1)
         mates = [a for a in _audit._allies_of(world, me) if a != me]
         if not mates:
             return None
@@ -42705,7 +42542,7 @@ def a_conjuration_flanks_and_a_penalty_is_clipped(out: Result) -> None:
         # from `p13442` left this rule green -- the facility was asserted
         # and the row was not. The body is run with a `Miss` trigger,
         # which is what the card's interrupt reads to place the thing.
-        world, me, _ = _audit.board("p13442", 1)
+        world, me, _ = _board("p13442", 1)
         mates = [a for a in _audit._allies_of(world, me) if a != me]
         foe = sorted(enemies(world, me))[0]
         place(world, foe, (5, 5))
@@ -42730,7 +42567,7 @@ def a_conjuration_flanks_and_a_penalty_is_clipped(out: Result) -> None:
                  f"flankers {sorted(flankers(world, mates[0]))}, laid {laid}")
 
     # ---- c.bonus(clip=True): the arithmetic ----------------------------
-    world, me, _ = _audit.board("p2384", 1)
+    world, me, _ = _board("p2384", 1)
     probe = Cast(world=world, me=me, ref="drivers-clip")
     mods = world.get(me, Mods)
     base = mods.total("attack", {})
@@ -42753,7 +42590,7 @@ def a_conjuration_flanks_and_a_penalty_is_clipped(out: Result) -> None:
              " before it could be written",
              f"{clipped} -> {mods.total('attack', {})}")
 
-    world, me, _ = _audit.board("p2384", 2)
+    world, me, _ = _board("p2384", 2)
     probe = Cast(world=world, me=me, ref="drivers-clip")
     mods = world.get(me, Mods)
     was = mods.total("attack", {})
@@ -42795,7 +42632,6 @@ def power_points_can_be_given_back(out: Result) -> None:
     argument one resource over.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import PowerPoints
     from combat_engine.engine.dsl import use
@@ -42808,7 +42644,7 @@ def power_points_can_be_given_back(out: Result) -> None:
              " shape `c.restore_use` paid for first")
 
     # ---- p2638: the plain line, on a spent pool ------------------------
-    world, me, _ = _audit.board("p2638", 1)
+    world, me, _ = _board("p2638", 1)
     pool = world.get(me, PowerPoints)
     if pool is None or pool.maximum <= 0:
         out.skip("p2638's caster has no power point pool")
@@ -42830,7 +42666,7 @@ def power_points_can_be_given_back(out: Result) -> None:
              f"events {[(e.who, e.amount, e.by) for e in given]}")
 
     # ---- the clamp, which is the printed rule --------------------------
-    world, me, _ = _audit.board("p2638", 1)
+    world, me, _ = _board("p2638", 1)
     pool = world.get(me, PowerPoints)
     pool.points = pool.maximum
     foe = sorted(enemies(world, me))[0]
@@ -42851,7 +42687,7 @@ def power_points_can_be_given_back(out: Result) -> None:
              "1 of 3, asked for 5")
 
     # ---- p11118: somebody else's pool, on the target's miss -----------
-    world, me, _ = _audit.board("p11118", 1)
+    world, me, _ = _board("p11118", 1)
     pool = world.get(me, PowerPoints)
     if pool is None or pool.maximum <= 0:
         out.skip("p11118's caster has no power point pool")
@@ -42880,7 +42716,7 @@ def power_points_can_be_given_back(out: Result) -> None:
              f" {[(e.who, e.amount, e.by) for e in fed]}")
 
     # The negative control: the CASTER missing is not the printed trigger.
-    world, me, _ = _audit.board("p11118", 1)
+    world, me, _ = _board("p11118", 1)
     pool = world.get(me, PowerPoints)
     victim = sorted(enemies(world, me))[0]
     world.rng.loaded = 20
@@ -42914,8 +42750,6 @@ def a_parameter_the_printed_line_needed(out: Result) -> None:
     | `p13781` | `c.pass_on(from_=)` | the ally's effect lands on **you** |
     | `p11173` | `c.resist(onto=)` | *"(save ends both)"* -- one save |
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import dsl as _dsl
     from combat_engine.engine import events as _events
     from combat_engine.engine.actions import legal
@@ -42937,7 +42771,7 @@ def a_parameter_the_printed_line_needed(out: Result) -> None:
         ("p16573", 0, Size.MEDIUM, Size.LARGE),
         ("p13437", 1, Size.LARGE, Size.HUGE),
     ):
-        world, me, _ = _audit.board(ref, 1)
+        world, me, _ = _board(ref, 1)
         aim = REGISTRY[ref].target
         pool = [x for x in sorted(_dsl.candidates(world, me, REGISTRY[ref],
                                                   None, 0, 0)) if x != me]
@@ -42977,7 +42811,7 @@ def a_parameter_the_printed_line_needed(out: Result) -> None:
     # `usable` answers "requirement not met" -- which reads exactly like a
     # grant that never landed. `w3593` is a printed one-handed melee
     # weapon, which is all this row's Requirement wants.
-    world, me, _ = _audit.board("p3464", 1, arm="w3593")
+    world, me, _ = _board("p3464", 1, arm="w3593")
     world.rng.loaded = 20
     # **The nearest enemy, not the lowest-numbered one.** `p3464` is melee,
     # so `usable()` refuses it against a foe out of reach -- and which
@@ -43028,7 +42862,7 @@ def a_parameter_the_printed_line_needed(out: Result) -> None:
                  f"{len(spots)} offered, {len(astray)} not beside the bard")
 
     # ---- c.grant_action(toward=): p9432's teleport must close ----------
-    world, me, _ = _audit.board("p9432", 1)
+    world, me, _ = _board("p9432", 1)
     victim = sorted(enemies(world, me))[0]
     place(world, victim, (14, 14))
     # The build gate is a chargen draw, so it is set rather than hoped for
@@ -43065,7 +42899,7 @@ def a_parameter_the_printed_line_needed(out: Result) -> None:
         f" {sorted({min(distance(d, t) for t in theirs) for d in spots})}")
 
     # ---- c.pass_on(from_=): the ardent volunteers ----------------------
-    world, me, _ = _audit.board("p13781", 1)
+    world, me, _ = _board("p13781", 1)
     mates = [a for a in allies(world, me) if a != me]
     if not mates:
         out.skip("p13781: no ally to shield")
@@ -43110,7 +42944,7 @@ def a_parameter_the_printed_line_needed(out: Result) -> None:
                  f" ardent={is_(world, me, kind)}")
 
     # ---- c.resist(onto=): "(save ends both)" is ONE save ---------------
-    world, me, _ = _audit.board("p11173", 1)
+    world, me, _ = _board("p11173", 1)
     victim = sorted(enemies(world, me))[0]
     world.rng.loaded = 20
     use(world, me, "p11173", targets=[victim], spend=False)
@@ -43182,8 +43016,6 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
     | `p10278c0` | the zone stands, once per round |
     | `p7428c0`  | the turn the power was **sustained**, not used |
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import actions as _actions
     from combat_engine.engine.components import Health, Position, Powers
     from combat_engine.engine.dsl import REGISTRY, use
@@ -43198,7 +43030,7 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
 
     # ---- p12423c0: speed + 1d4, and odd rolls do not provoke -----------
     def ride(seed: int) -> tuple[int, int, bool]:
-        world, me, _ = _audit.board("p12423", seed)
+        world, me, _ = _board("p12423", seed)
         foe = enemies(world, me)[0]
         use(world, me, "p12423", targets=[foe], spend=False)
         here = must(world.get(me, Position), "Position").square
@@ -43234,7 +43066,7 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
         )
         return far, d4, free, left
 
-    world, me, _ = _audit.board("p12423", 1)
+    world, me, _ = _board("p12423", 1)
     foe = enemies(world, me)[0]
     out.that(not offers(world, me, "p12423c0"),
              "**p12423c0 is not offered before the stance is assumed** --"
@@ -43284,7 +43116,7 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
     # the refusal never happens, and the shift closes on *that* creature
     # instead of the one this rule wounds, so the distance to the
     # intended quarry does not move.
-    world, me, _ = _audit.board("p13621", 1)
+    world, me, _ = _board("p13621", 1)
     for other in enemies(world, me):
         whole = world.need(other, Health)
         whole.hp = whole.max_hp
@@ -43313,7 +43145,7 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
              f"distance {was} -> {now}")
 
     # ---- p10278c0: the zone, and once per round ------------------------
-    world, me, _ = _audit.board("p10278", 1)
+    world, me, _ = _board("p10278", 1)
     foe = sorted(enemies(world, me))[0]
     out.that(not offers(world, me, "p10278c0"),
              "p10278c0 is not offered before the zone is laid",
@@ -43391,7 +43223,7 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
                  f" {world.need(victim, Position).square}")
 
     # ---- p7428c0: granted by the SUSTAIN, not by the use ---------------
-    world, me, _ = _audit.board("p7428", 1)
+    world, me, _ = _board("p7428", 1)
     foes = sorted(enemies(world, me))
     world.rng.loaded = 20
     use(world, me, "p7428", targets=foes, spend=False)
@@ -43433,8 +43265,6 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
     *prefers* is a policy question and not this rule's; what is asserted here
     is that paying 1 pays out.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content.powers import augment as _augment
     from combat_engine.engine import events as _ev
     from combat_engine.engine.cast import Cast
@@ -43462,7 +43292,7 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
 
     def play(aspect: str, row: str, *, up: bool = True, aim: int = 1,
              points: int = 1, hit: bool = True) -> dict[str, Any] | None:
-        world, me, _ = _audit.board(aspect, 1)
+        world, me, _ = _board(aspect, 1)
         known, pp = world.get(me, Powers), world.get(me, PowerPoints)
         if known is None or pp is None:
             return None
@@ -43494,7 +43324,7 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
         }
 
     # -- the lend lands on the class, not on a row ------------------------
-    world, me, _ = _audit.board("p11158", 1)
+    world, me, _ = _board("p11158", 1)
     known = world.get(me, Powers)
     foes = enemies(world, me)
     out.that(not known.lent_class_augments,
@@ -43562,7 +43392,7 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
              " augmentable**, which is the other clause and the one a"
              " single negative case cannot test")
     reached = _augment._lenders
-    world2, me2, _ = _audit.board("p11158", 1)
+    world2, me2, _ = _board("p11158", 1)
     foes2 = enemies(world2, me2)
     use(world2, me2, "p11158", targets=[foes2[0]], spend=False)
 
@@ -43665,12 +43495,11 @@ def one_effect_two_enders(out: Result) -> None:
     like a bug if it were not stated.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.actions import legal
     from combat_engine.engine.dsl import use
     from combat_engine.engine.types import ActionType
 
-    world, me, _ = _audit.board("p11273", 1, pose=True)
+    world, me, _ = _board("p11273", 1, pose=True)
     mates = [a for a in _audit._allies_of(world, me) if a != me]
     if not mates:
         out.skip("no ally to lift")
@@ -43730,7 +43559,7 @@ def one_effect_two_enders(out: Result) -> None:
     from combat_engine.engine.components import Budget, Conditions
 
     def shake_off(hopeless: bool) -> tuple:
-        board, caster, _ = _audit.board("p13878", 1, pose=True)
+        board, caster, _ = _board("p13878", 1, pose=True)
         mark = next((f for f in _audit._foes(board, caster)
                      if _audit.alive(board, f)), 0)
         if not mark:
@@ -43793,7 +43622,7 @@ def one_effect_two_enders(out: Result) -> None:
     from combat_engine.engine.query import can_act
     from combat_engine.engine.types import Condition
 
-    board, caster, _ = _audit.board("p14468", 1, pose=True)
+    board, caster, _ = _board("p14468", 1, pose=True)
     friends = [a for a in _audit._allies_of(board, caster) if a != caster]
     marks = [f for f in _audit._foes(board, caster)
              if _audit.alive(board, f)]
@@ -43838,7 +43667,7 @@ def one_effect_two_enders(out: Result) -> None:
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import _stretched
 
-    board, caster, _ = _audit.board("p2633", 1, pose=True)
+    board, caster, _ = _board("p2633", 1, pose=True)
     gear = board.get(caster, Gear)
     arms = [a.ref for a in (gear.weapons if gear is not None else [])]
     if len(arms) < 2:
@@ -43872,7 +43701,7 @@ def one_effect_two_enders(out: Result) -> None:
 
         melee = Range(kind="melee", size=1)
         with_wep = _reach_of(board, caster, melee, "drivers")
-        bare, bare_caster, _ = _audit.board("p2633", 1, pose=True)
+        bare, bare_caster, _ = _board("p2633", 1, pose=True)
         without = _reach_of(bare, bare_caster, melee, "drivers")
         out.that(with_wep > without,
                  "**and `dsl._reach_of` supplies the weapon itself** -- the"
@@ -43886,7 +43715,7 @@ def one_effect_two_enders(out: Result) -> None:
     from combat_engine.engine.events import ZoneEntered
     from combat_engine.engine.query import can_hear
 
-    board, caster, _ = _audit.board("p16369", 1, pose=True)
+    board, caster, _ = _board("p16369", 1, pose=True)
     friends = [a for a in _audit._allies_of(board, caster) if a != caster]
     if len(friends) < 2:
         out.skip("p16369's board deals fewer than two allies")
@@ -43933,7 +43762,7 @@ def one_effect_two_enders(out: Result) -> None:
     from combat_engine.engine.types import Light
     from combat_engine.engine.zones import Zone as _Zone
 
-    board, caster, _ = _audit.board("p11298", 1, pose=True)
+    board, caster, _ = _board("p11298", 1, pose=True)
     use(board, caster, "p11298")
     rows_aura = [z for _e, z in board.each(_Zone) if z.aura]
     out.that(any(z.obscured == Light.DARK for z in rows_aura),
@@ -43964,7 +43793,7 @@ def one_effect_two_enders(out: Result) -> None:
     from combat_engine.engine.actions import _sustaining
     from combat_engine.engine.movement import place
 
-    board, caster, _ = _audit.board("p13804", 1, pose=True)
+    board, caster, _ = _board("p13804", 1, pose=True)
     use(board, caster, "p13804")
     zid = next((e for e, z in board.each(_Zone) if z.label == "p13804"), 0)
     seat = board.get(caster, Position)
@@ -44044,7 +43873,6 @@ def defective_entry(out: Result) -> None:
       creature plays meanwhile;
     * anything at all, when no row in the entry is defective.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import dsl
     from combat_engine.engine.dsl import REGISTRY, entry_defect, entry_of
 
@@ -44736,7 +44564,6 @@ def recharge_announced(out: Result) -> None:
     `rolled` is either **0** -- the condition did it -- or **at least the
     printed recharge**. Never a number below it.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content import loader
     from combat_engine.engine import actions
     from combat_engine.engine.components import Powers
@@ -44937,7 +44764,6 @@ def regeneration_resumed(out: Result) -> None:
     regeneration is currently inactive" and a minor action spent on an
     empty set is a minor action the creature did not have to spend.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content import loader
     from combat_engine.content.monsters.level_10 import soldiers_sa
     from combat_engine.engine.cast import Cast
@@ -45024,7 +44850,6 @@ def racial_power_riders(out: Result) -> None:
     `f3160`'s Will bonus is gated on still holding a power point when the
     racial power goes off, so at zero points it must pay nothing.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content.feats import general_j, general_o
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, PowerPoints, Powers
@@ -47735,8 +47560,7 @@ def a_retype_can_name_one_row_and_one_victim(out: Result) -> None:
     Four narrowings, asserted one at a time, because a label read by
     position fails silently when a field shifts.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import DamageType, When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -47863,8 +47687,7 @@ def a_weapons_range_is_a_field_a_row_can_write(out: Result) -> None:
     So this rule asserts the two that are range rows, and that the three are
     no longer filed under a verb that exists.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -48031,8 +47854,7 @@ def a_marks_penalty_is_the_markers_to_set(out: Result) -> None:
     so a -3 feat that broke it would be a regression in a rule somebody
     already had to fix once.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When as _When
     from combat_engine.engine import resolve
     from combat_engine.engine.cast import Cast
@@ -48127,8 +47949,7 @@ def a_reroll_floor_can_be_narrowed_by_the_victim(out: Result) -> None:
     So both landed together, and this rule asks the floor itself rather
     than the hold: same holder, same effect, two different victims.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -48276,8 +48097,7 @@ def a_feats_swap_is_written_where_it_is_read(out: Result) -> None:
     only tested the accept path would pass on a body that had lost the
     `else`.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import DamageType as _DamageType
     from combat_engine.engine import When as _When
     from combat_engine.engine.cast import Cast
@@ -48491,8 +48311,7 @@ def an_item_adds_to_what_a_pact_pays(out: Result) -> None:
     star leg holding this rod. A verdict that is the board's reach rather
     than the row's, which is why this is driven here.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
     from combat_engine.engine.dsl import REGISTRY
@@ -48582,8 +48401,7 @@ def a_blanket_line_lengthens_every_blink(out: Result) -> None:
     teleport you make" actually says. A row that lays the modifier and a row
     that is never armed look identical from the modifier's side.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
 
@@ -50760,7 +50578,6 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
     import pathlib
     import re
 
-    import combat_engine.content  # noqa: F401 -- the import IS what fills REGISTRY
     from combat_engine import db
     from combat_engine.engine.dsl import REGISTRY
 
@@ -51172,11 +50989,11 @@ def the_board_party_is_what_the_dealer_makes(out: Result) -> None:
             setattr(mod, name, tally())
     try:
         with redirect_stdout(io.StringIO()):
-            audit.board("m145a0", 1)
+            _board("m145a0", 1)
         monster_deals = seen["n"]
         seen["n"] = 0
         with redirect_stdout(io.StringIO()):
-            audit.board("p2248", 1)
+            _board("p2248", 1)
         power_deals = seen["n"]
     finally:
         for mod, name, fn in originals:
@@ -51857,7 +51674,6 @@ def a_target_line_naming_an_earlier_swing(out: Result) -> None:
       hit field one commit ago, so this is the control for my own error;
     * the memory dies with the turn.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.dsl import REGISTRY, Power, Target, candidates
     from combat_engine.engine.events import Hit, Miss, TurnStart
     from combat_engine.engine.query import enemies
@@ -51980,7 +51796,6 @@ def a_hit_earlier_this_turn(out: Result) -> None:
     # This one scans the corpus *first*, to pick its controls, and the scan
     # silently found nothing -- so the rule skipped itself with a message
     # blaming the corpus for a gap that was really an unimported package.
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import Cast
     from combat_engine.engine.components import Position, Powers
     from combat_engine.engine.dsl import REGISTRY, usable
@@ -56609,12 +56424,11 @@ def the_marshals_two_choices(out: Result) -> None:
 
     # **And the board itself, which is where the red was read.** One value
     # under the fork on every seed `_attempts` walks.
-    import audit as _audit
     from combat_engine.engine.components import Build as _Build
 
     spread_board: dict[int, int] = {}
     for seed in range(1, 9):
-        world, me, _ = _audit.board(FORK, seed)
+        world, me, _ = _board(FORK, seed)
         build = world.get(me, _Build)
         spread_board[seed] = len([
             c for c in (build.choices if build else ())
@@ -59226,7 +59040,7 @@ def the_board_says_when_it_never_dealt_the_row(out: Result) -> None:
     # asserted -- it is kept against a regression rather than against a
     # live fault. Expect `_why_never`'s unheld bucket to be **empty** on a
     # healthy tree now; a row appearing in it is the thing to chase.
-    world, me, _ = _audit.board("p10100", 1)
+    world, me, _ = _board("p10100", 1)
     from combat_engine.engine.components import Powers
 
     known = world.get(me, Powers)
@@ -59416,7 +59230,6 @@ def mage_school_riders(out: Result) -> None:
     rule that only fired the matching power would pass whether the gate
     read the keyword or just said yes.
     """
-    import combat_engine.content  # noqa: F401  -- populates REGISTRY
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -59794,7 +59607,6 @@ def shaman_spirits(out: Result) -> None:
     must be **forbidden**, not merely absent, because `loadout` deals them
     and the row's job is to take them away again.
     """
-    import combat_engine.content  # noqa: F401  -- populates REGISTRY
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -59867,7 +59679,6 @@ def a_feats_clause_in_its_power(out: Result) -> None:
       the negative control passed for the wrong reason. A control that
       holds because nothing happens at all is not a control.
     """
-    import combat_engine.content  # noqa: F401  -- populates REGISTRY
     from combat_engine.engine.basic import RANGED
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
@@ -59950,7 +59761,6 @@ def a_coup_de_grace_finisher(out: Result) -> None:
     "if it kills the target", so a row that healed on any swing would be
     strictly better than the card and this is what catches it.
     """
-    import combat_engine.content  # noqa: F401  -- populates REGISTRY
     from combat_engine.content.monsters.level_01 import settle
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -60014,7 +59824,6 @@ def a_tome_charges_before_it_lends(out: Result) -> None:
     price is charged **first**, so a bearer with nothing to spend gets no
     card -- and a bearer who pays loses the power it paid with.
     """
-    import combat_engine.content  # noqa: F401  -- populates REGISTRY
     from combat_engine.content.items.implement_c import _spend_unused
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -60097,7 +59906,7 @@ def a_radius_two_races_print(out: Result) -> None:
     a rule that only asked about allies would pass while a third of the
     rows it exists for were wrong.
     """
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import Hit
@@ -60292,7 +60101,7 @@ def a_one_shot_grant_spent_by_its_beneficiary(out: Result) -> None:
     everybody's. So a third creature swings first and the grant has to
     survive that.
     """
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import AttackRolled
@@ -60369,7 +60178,7 @@ def once_during_each_of_your_turns(out: Result) -> None:
     So this rule drives the row through its declared trigger and counts
     grants, and the second swing in the same turn is the assertion.
     """
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import AttackRolled
@@ -60468,7 +60277,6 @@ def the_run_action_costs_what_it_costs(out: Result) -> None:
     question.
     """
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -60705,8 +60513,7 @@ def a_printed_weapon_property_a_feat_grants(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Weapon
     from combat_engine.engine.dsl import REGISTRY
@@ -60834,8 +60641,7 @@ def what_a_saving_throw_says_about_itself(out: Result) -> None:
       Both are put on one board to show they are different questions.
     """
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import SavingThrow, TurnEnd, TurnStart
@@ -61052,8 +60858,7 @@ def a_permission_to_cross_one_sort_of_creature(out: Result) -> None:
     shift that walks its squares is, which `p12426b` already named
     `c.shift(path=)`.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.content import loader
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -61178,8 +60983,7 @@ def high_crit_on_a_creature_with_no_weapon(out: Result) -> None:
     wrong before: the property was readable and the reader could not reach
     a monster.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -61272,8 +61076,7 @@ def the_price_the_policy_puts_on_running(out: Result) -> None:
     the feature only when it *differed* from the printed figure deleted the
     price altogether for everybody else, and a run became free.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.durations import When
@@ -61368,8 +61171,7 @@ def a_teleport_that_must_land_somewhere_dark(out: Result) -> None:
     ordinary board, which is correct and means they read silent in a
     sweep.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
@@ -61493,8 +61295,7 @@ def what_a_carried_light_does_and_what_a_dimmer_does(out: Result) -> None:
     which is this component's signature failure. Dim light has to cost an
     attacker something.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -61690,8 +61491,7 @@ def one_lamp_three_settings_and_putting_the_lights_out(out: Result) -> None:
     state would have been the wrong one -- the same correction
     `c.resize_aura` got.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -61866,8 +61666,7 @@ def one_carried_light_level_at_a_time(out: Result) -> None:
     rule, and the reason a plant on `i1062p1`'s clearing stayed green in
     the increment before this. Only the reverse order shows the exclusivity.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -61994,8 +61793,7 @@ def drawing_stowing_and_a_running_jump(out: Result) -> None:
     their cards say, and reported silent. `WeaponHeld` is the fix, the same
     one `WeaponChanged`, `ZoneResized` and `EffectSuspended` each got.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -62198,7 +61996,7 @@ def a_run_up_doubles_a_jump_and_a_trait_can_grant_one(out: Result) -> None:
     and hard-codes `// 5`. That stays correct and is left alone: its card
     grants the run-up outright, so there is no condition for it to read.
     """
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement
     from combat_engine.engine.dsl import REGISTRY
@@ -62328,7 +62126,7 @@ def a_weapon_is_refused_for_the_wrong_size_of_wielder(out: Result) -> None:
     """
     from dataclasses import replace
 
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Position, Weapon
     from combat_engine.engine.dsl import REGISTRY
@@ -62802,8 +62600,7 @@ def the_nearest_enemy_is_one_answer_and_a_card_widens_it(out: Result) -> None:
     clause is about geometry: the assertions below move one creature and
     read what the answer becomes.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import NEAREST_ENEMY, ONE_CREATURE, REGISTRY
     from combat_engine.engine.query import enemies, nearest_enemy, squares
@@ -63361,7 +63158,7 @@ def the_damage_context_says_which_hand_swung(out: Result) -> None:
     idiom `resolve` already states for `landed.vs` -- off the wire and out
     of a replay fixture.
     """
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Health
     from combat_engine.engine.dsl import REGISTRY
@@ -63452,8 +63249,7 @@ def a_fight_rolls_skill_checks_and_these_rows_change_them(out: Result) -> None:
     consults is this project's commonest bug, and three of these rows are
     nothing but a modifier.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import Rerolled, SkillCheck
@@ -63675,8 +63471,7 @@ def the_expectation_model_prices_high_crit(out: Result) -> None:
     """
     from fractions import Fraction
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.components import Gear
     from combat_engine.engine.expect import expected, mean
     from combat_engine.engine.query import enemies
@@ -63864,8 +63659,7 @@ def a_shift_walks_the_squares_in_between(out: Result) -> None:
     run, because `audit.board` had already laid the mark. The control clears
     it and asserts that it was there.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageApplied, EnterSquare
@@ -64002,8 +63796,7 @@ def a_blocker_with_a_gap_in_it(out: Result) -> None:
     porous square and still refuses the solid one. Either half alone would
     pass for `c.phasing`, which is the verb this is not.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -64164,8 +63957,7 @@ def a_zone_exempts_by_naming_the_going(out: Result) -> None:
     creatures that cannot see in it -- which no label can say. That row
     keeps its marker.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import use
@@ -64248,8 +64040,7 @@ def a_row_that_stands_in_for_a_basic_on_its_own_card(out: Result) -> None:
     modifier. Asserted below by asking the opportunity window, which the
     declaration must not answer.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.dsl import REGISTRY, basic_options, basics_of
 
     for ref in ("m3566a2", "p15932"):
@@ -64335,8 +64126,7 @@ def run_only_bar(out: Result) -> None:
     -- a stat line parsed to all zeroes -- so nothing stands it up on a
     board. The verb is proved here instead.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.durations import When
@@ -64407,8 +64197,7 @@ def was_an_attack_behind_it(out: Result) -> None:
     every field the event carries"*. The first draft did that and the probe
     caught it.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import DamageApplied, DamageRolled
     from combat_engine.engine.query import enemies
@@ -64533,8 +64322,7 @@ def a_prohibition_the_actor_consults(out: Result) -> None:
     heal is a line inside the one implementation, so in both cases the only
     place to consult is the verb and the only thing to consult is a hold.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -64652,8 +64440,7 @@ def a_riders_own_amount(out: Result) -> None:
     cost is stated in all three rows: any necrotic the character deals
     answers, not only that power's rider.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -64752,8 +64539,7 @@ def a_swing_is_passed_on(out: Result) -> None:
     through the verb now, which is the only version that can fail when the
     verb is wrong.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import AttackRolled
     from combat_engine.engine.query import enemies
@@ -64848,8 +64634,7 @@ def a_damage_die_is_pinned(out: Result) -> None:
     does not have to: `DamageRolled` carries its live `Roll` since #703, so
     the dice are still there afterwards and a set is a plain write.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageRolled
@@ -65034,8 +64819,7 @@ def a_weapon_is_re_filed(out: Result) -> None:
     figure is already in the swing -- so the assertion that matters is how
     much the attack total moves.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -65213,8 +64997,7 @@ def every_swing_is_recorded(out: Result) -> None:
     middling face -- board setup, not a patched method, so the row's own body
     decides both outcomes.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position, Powers
     from combat_engine.engine.dsl import use
@@ -65351,8 +65134,7 @@ def reroll_after_the_roll(out: Result) -> None:
     every miss-half blow, and the event carries a recipe from the place that
     did the arithmetic rather than a raw delta.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageRolled
@@ -65653,8 +65435,7 @@ def dice_rerolled_where_the_card_prints_no_threshold(out: Result) -> None:
     clauses answer a roll already made, and that event carries a total with
     no dice behind it.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import ANY_FACE, EVERY_DIE, Cast
 
     def mean(dice: str, lay, tries: int = 600) -> float:  # noqa: ANN001
@@ -65869,8 +65650,7 @@ def a_reroll_handed_to_somebody_else(out: Result) -> None:
       not to any ally, and not on a hit that dealt nothing -- and the token
       is spent by one roll.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import use
@@ -66032,8 +65812,7 @@ def three_context_keys_where_one_word_served_four(out: Result) -> None:
     is a content row -- and the probe is the thing under test there, not the
     thing being trusted.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine import When
     from combat_engine.engine import skills as engine_skills
     from combat_engine.engine.cast import Cast
@@ -66153,8 +65932,7 @@ def a_charge_banked_in_somebody_elses_weapon(out: Result) -> None:
     nothing, and the loan `f3044` lends must end on the charge being spent
     rather than outlive it.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.content.features.martial_leaders import BANKED_LABEL
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Powers
@@ -66343,7 +66121,6 @@ def a_race_that_trains_a_skill(out: Result) -> None:
     checked against the class page rather than against a second reading of
     the same code.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.chargen import Character, spawn
     from combat_engine.engine import Bus, Rng, World
@@ -66611,8 +66388,7 @@ def a_racial_skill_pool_and_the_one_race_that_has_none(out: Result) -> None:
     That third case is the negative control and it is why this rule exists
     rather than an assertion that the bonus lands.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.dsl import use
     from combat_engine.engine.query import race_skills, races_sized
     from combat_engine.engine.skills import SKILLS, modifier
@@ -66731,8 +66507,7 @@ def a_check_called_before_its_die_is_thrown(out: Result) -> None:
     `ability_check` announces its declaration under `ability:<name>` for
     exactly that reason.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine import skills as engine_skills
     from combat_engine.engine.components import Skills
     from combat_engine.engine.events import CheckDeclared
@@ -66865,8 +66640,7 @@ def a_count_of_feats_of_one_printed_category(out: Result) -> None:
     * a category no feat carries must answer **nothing**, not everything --
       the failure a truthy-filter bug gives.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.components import Mods, Powers
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import Bloodied
@@ -67047,8 +66821,7 @@ def which_weapon_the_blow_came_through(out: Result) -> None:
     comment warns about, "a field would reach the wire and every replay
     fixture, neither of which is a change in how a fight resolves".
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -67258,8 +67031,7 @@ def a_tome_lends_a_card_and_charges_for_it(out: Result) -> None:
     assertion is that it charges *nothing*, which is the fault from (1)
     in its only live instance.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as audit_board
+    audit_board = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -67575,8 +67347,7 @@ def a_retype_can_be_of_two_types_at_once(out: Result) -> None:
     "any row", and `f1488` names a card carrying neither -- so its clause
     was unwritable for that reason alone, independently of the two types.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Powers
@@ -67799,8 +67570,7 @@ def a_retype_names_its_keyword_its_sources_and_one_use(out: Result) -> None:
     this line needs" and missed that the card names the source types too --
     so the row was written as a blanket override, wider than the card.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -68068,8 +67838,7 @@ def what_a_creature_is_wearing(out: Result) -> None:
     victim. Two siblings defaulting opposite ways is a trap, so the
     assertion below is that the default really is the target.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -68304,8 +68073,7 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
       `query.defence` reaches for `world.need(eid, Defenses)` and a
       spectral hound has none.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
@@ -68560,8 +68328,7 @@ def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
@@ -68815,7 +68582,6 @@ def counting_as_bloodied(out: Result) -> None:
     hit points throughout. A card that says "without losing hit points"
     must not take any.
     """
-    import combat_engine.content  # noqa: F401
     # **`_board`, not `audit.board`.** `#1037` pins the draw flag off
     # for the length of a board build and puts it back, and `_board`
     # is the only thing that does it -- a rule importing `audit.board`
@@ -68942,8 +68708,7 @@ def moving_an_attack_onto_somebody_else(out: Result) -> None:
     went on hurting the wrong one -- exactly when the card's next sentence
     says the tentacle may be aimed at somebody new.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import AC, WILL
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, running_below
@@ -69186,7 +68951,6 @@ def a_weapon_the_build_chose(out: Result) -> None:
     `proficiency=("w3593", "w3596")` and its own docstring asserts the grant
     lands. It did not. #718.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.chargen import IMPLEMENTS, PRINTED
     from combat_engine.engine import DEX, Bus, Keyword, Rng, Trigger, World
@@ -69580,8 +69344,7 @@ def death_ends_what_the_dead_creature_laid(out: Result) -> None:
     zone on the board at the first refresh and still pass an assertion that
     only looked at the dead case. #998.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conjuration, Health, Position
@@ -69696,8 +69459,7 @@ def becoming_hidden_needs_the_greater_degree(out: Result) -> None:
     offer the hide on both and a gate that refused everything would offer
     it on neither. #997.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.query import concealment_of, enemies
@@ -69927,8 +69689,7 @@ def a_prone_creature_crawls_at_half_speed(out: Result) -> None:
     movement would offer shifts and runs too, and would pass an assertion
     that only counted destinations. #995.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import Condition
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
@@ -70143,7 +69904,6 @@ def a_build_time_sub_choice_is_recorded(out: Result) -> None:
     pays out, on the old reading. A reader defaulting the wrong way would
     make the feat deal nothing at all on a hand-built board. #758.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.content import dummy
     from combat_engine.engine import Bus, Rng, World
@@ -70295,7 +70055,6 @@ def a_power_held_ready_and_paid_for_in_kind(out: Result) -> None:
         L1: unspent(cls=wizard, usage=ENC, attacks=True) -> ['p1424']
         L3:                                             -> ['p1424', 'p173']
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import ENCOUNTER, Bus, Rng, World
     from combat_engine.engine.cast import Cast
@@ -70417,8 +70176,7 @@ def a_simple_weapon_is_a_category(out: Result) -> None:
     matched `category` all along and is what `p14301`'s note already named
     -- while saying no weapon answered it.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.chargen import PRINTED
     from combat_engine.content.powers.cleric.level_1_d import _simple
     from combat_engine.content.powers.cleric.level_7_b import _simple_weapon
@@ -70550,7 +70308,6 @@ def a_dealt_weapon_is_the_printed_one(out: Result) -> None:
     line above already proves and this is a different question.
     """
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.chargen import BUILDS, CLASSES, PRINTED
     from combat_engine.engine import Bus, Rng, World
@@ -70709,8 +70466,7 @@ def a_creature_that_may_not_come_closer(out: Result) -> None:
     **A dead anchor cuts it**, which is the waiver `leash_of` already makes
     rather than measuring against a corpse's last position.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import Condition
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Leash, Position
@@ -70870,8 +70626,7 @@ def darkvision_sees_through_the_cloud(out: Result) -> None:
     nothing ever read it, so such a zone blocked nothing"*. An assertion on
     the field would have passed for that version too.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -70974,8 +70729,7 @@ def a_creature_in_the_middle_of_a_charge(out: Result) -> None:
     even on offer, so the creature is not charging yet at the moment that
     bonus must count. Both facts are real and they are a moment apart.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import AC, FORT, REF, WILL, When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement
@@ -71198,8 +70952,7 @@ def it_can_attack_with_only_one_row(out: Result) -> None:
     pass for a row refused by the restriction. That mistake was made twice
     tonight on another rule.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -71299,8 +71052,7 @@ def three_creatures_the_sun_hurts(out: Result) -> None:
     silence**, which matters more than usual here: one of the three
     destroys the creature outright.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Health
     from combat_engine.engine.dsl import REGISTRY
@@ -71438,8 +71190,7 @@ def a_weapon_called_back_to_the_hand(out: Result) -> None:
     `within=5` must refuse and `within=20` must fetch -- a verb that
     ignored the distance would pass the second alone.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Item, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -71580,8 +71331,7 @@ def a_range_that_is_longer_than_printed(out: Result) -> None:
     tempting place to lay the plus and would have taken a burst from 9
     squares to 49.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import (
@@ -71907,8 +71657,7 @@ def resistance_instead_of_the_extra_hit_points(out: Result) -> None:
     wrapped one line higher would have taken both, which reads the same on
     the resistance and is wrong by ten hit points.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.actions import _variants
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
@@ -72022,7 +71771,6 @@ def a_beast_form_row_is_known_by_its_keyword(out: Result) -> None:
     **And the negative control is a row with neither**, because a reader
     that answered True for everything would satisfy every other line here.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.druid.forms import (
         beast_row,
         in_beast_form,
@@ -72094,7 +71842,7 @@ def a_beast_form_row_is_known_by_its_keyword(out: Result) -> None:
     # the three rows that were getting nothing. Scoped to f3774's own label,
     # because a pooled `Mods.total` credits every source to whoever is
     # asking -- which broke another rule outright earlier today.
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.components import Mods
 
     # **The board arms it; the rule must not arm it again.**
@@ -72151,8 +71899,7 @@ def a_disarmed_weapon_caught_in_a_free_hand(out: Result) -> None:
       victim's, which is what the card prints and the opposite of
       `c.disarm`'s default. Measured as two squares, not as "somewhere".
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content.monsters.level_08.skirmishers_sa import (
         _caught_from_a_hand,
     )
@@ -72333,8 +72080,7 @@ def a_feats_three_riders_on_three_named_rows(out: Result) -> None:
     this card and not a blanket exemption -- and the gate is what the
     control measures.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Health, Mods
@@ -72479,7 +72225,6 @@ def insubstantial_to_one_attacker(out: Result) -> None:
       reading as a blanket one would make the AI treat a creature as hard to
       hurt by everybody.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -72727,8 +72472,7 @@ def an_extra_square_only_against_the_named_kind(out: Result) -> None:
     would have reported -- so the squares are counted between the two
     positions instead.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
@@ -72820,7 +72564,6 @@ def what_happened_since_your_turn_ended(out: Result) -> None:
     2d8 and not 3d8 -- which a careless `if`/`if` would get wrong and
     nothing else here would notice.
     """
-    import combat_engine.content  # noqa: F401
     # **`_board`, not `audit.board`.** `#1037` pins the draw flag off
     # for the length of a board build and puts it back, and `_board`
     # is the only thing that does it -- a rule importing `audit.board`
@@ -74054,7 +73797,7 @@ def a_migrated_feat_clause_is_still_credited_to_the_feat(out: Result) -> None:
     from combat_engine.engine.dsl import get
     from combat_engine.engine.events import EffectApplied
 
-    made = A.board("f995", 1)
+    made = _board("f995", 1)
     if made is None:
         out.skip("f995's board could not be built")
         return
@@ -74769,7 +74512,6 @@ def a_trait_fires_when_the_skill_challenge_it_waits_on_ends(out: Result) -> None
     taken away. All five were live and green before the entry was
     dropped.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content import loader
     from combat_engine.engine.dsl import REGISTRY
 
@@ -74938,7 +74680,6 @@ def a_returned_payout_is_announced(out: Result) -> None:
     to be able to tell a refund from a no-op.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.events import PayoutReturned
@@ -75016,7 +74757,6 @@ def three_more_note_only_verbs_announce_properly(out: Result) -> None:
     gives: the encounter method knows the counts and not the row that
     paid, and an event with no `by` is one `audit.DID_SOMETHING` refuses.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Initiative
     from combat_engine.engine.events import (
@@ -75128,7 +74868,6 @@ def two_branches_that_place_a_body_pass_its_size(out: Result) -> None:
     a Large body offered a corner is placed overlapping two occupied
     squares.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.grid import spread
@@ -75246,7 +74985,6 @@ def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
     import sys as _sys
 
     _sys.path.insert(0, str(ROOT / "scripts"))
-    import combat_engine.content  # noqa: F401  -- fills the registry
     import lint as _lint
     from combat_engine.engine.dsl import REGISTRY
 
@@ -75275,24 +75013,31 @@ def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
              f"{sorted(read('p3877b'))}")
 
     # ---- and the three shapes that MUST be ----------------------------
-    out.that("p1628" in read("f203"),
+    # **`f1319` and not `f203`, and the swap is this rule indicting its
+    # own issue's progress.** `f203` was the lambda case when this was
+    # written and `#1409` then MIGRATED it into `p1628`'s body, so it
+    # carries no trigger at all and the assertion went red on work that
+    # closed the finding. A subject has to be picked from the rows the
+    # issue is not about to fix.
+    out.that("p1758" in read("f1319"),
              "a bare `ev.power == \"<ref>\"` inside a LAMBDA is read --"
              " its getsource is the @power call and does not parse, so an"
              " ast walk alone loses this row silently",
-             f"{sorted(read('f203'))}")
+             f"{sorted(read('f1319'))}")
     out.that("m1996a1" in read("m1996a2"),
              "and the `getattr(ev, \"power\", \"\") == ...` spelling,"
              " which an ast.Attribute test does not see",
              f"{sorted(read('m1996a2'))}")
-    # `f1665` and not `f1025`: the latter was one of the rows this issue
-    # went on to FIX, so its trigger is gone and an assertion keyed on it
-    # reds the moment the work it is about lands. Pick a subject from the
-    # rows that remain, or the rule indicts its own issue's progress.
-    out.that("p8278" in read("f1665"),
+    # **`f1060` and not `f1025` or `f1665`.** Both of those were rows
+    # `#1409` went on to fix, and this assertion was re-keyed off the
+    # first onto the second and went red again when the second landed --
+    # twice in one day. `f1060` is not on that issue's list at all,
+    # which is the property a subject needs.
+    out.that("p2480" in read("f1060"),
              "and a ref held in the predicate's CLOSURE, where"
-             " `_hit_with(\"p8278\")` keeps it -- still read, but only"
+             " `_hit_with(\"p2480\")` keeps it -- still read, but only"
              " because this predicate compares `power` at all",
-             f"{sorted(read('f1665'))}")
+             f"{sorted(read('f1060'))}")
 
     # ---- the baseline agrees with the walk ----------------------------
     live = _lint._hit_triggers_on_attackless()
@@ -75327,7 +75072,6 @@ def two_racial_riders_moved_out_of_a_trigger_that_could_not_fire(
     stages the same host, including taking `p6189` out of `Powers.known`
     so the free action is not re-offered mid-probe.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers, Side
     from combat_engine.engine.dsl import REGISTRY
@@ -75356,7 +75100,7 @@ def two_racial_riders_moved_out_of_a_trigger_that_could_not_fire(
         whether it grants the caster combat advantage, and what the
         laid effects are credited to.
         """
-        world, me, _ = audit.board(HOST, 3)
+        world, me, _ = _board(HOST, 3)
         known = world.need(me, Powers)
         for other in ("f1025", "f2449"):
             while other in known.known:
@@ -75454,7 +75198,6 @@ def five_more_riders_pay_out_through_their_host(out: Result) -> None:
       that kept looking would pay out after the rider had been spent
       elsewhere, which is stronger than print.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
         Conditions,
@@ -75487,7 +75230,7 @@ def five_more_riders_pay_out_through_their_host(out: Result) -> None:
 
     # ---- f203 really pushes through p1628 ----------------------------
     def pushed(*, feat: bool) -> tuple[int, int, list[str]]:
-        world, me, _ = audit.board("p1628", 5)
+        world, me, _ = _board("p1628", 5)
         known = world.need(me, Powers)
         while "f203" in known.known:
             known.known.remove("f203")
@@ -75523,7 +75266,7 @@ def five_more_riders_pay_out_through_their_host(out: Result) -> None:
 
     # ---- f3499 dazes through p12710's own hit watcher ----------------
     def dazed_by(*, feat: bool, staff: bool) -> bool:
-        world, me, _ = audit.board("p12710", 5)
+        world, me, _ = _board("p12710", 5)
         known = world.need(me, Powers)
         while "f3499" in known.known:
             known.known.remove("f3499")
@@ -75563,7 +75306,7 @@ def five_more_riders_pay_out_through_their_host(out: Result) -> None:
     def extra_dice(*, feat: bool, oath: bool) -> int:
         from combat_engine.content.powers.avenger.oath import swear
 
-        world, me, _ = audit.board("p8278", 5)
+        world, me, _ = _board("p8278", 5)
         known = world.need(me, Powers)
         for other in ("f2011", "f1665", "f1652"):
             while other in known.known:
@@ -75642,7 +75385,6 @@ def a_trigger_on_the_wrong_card_is_caught(out: Result) -> None:
     import sys as _sys
 
     _sys.path.insert(0, str(ROOT / "scripts"))
-    import combat_engine.content  # noqa: F401  -- fills the registry
     import lint as _lint
     from combat_engine.engine.dsl import REGISTRY
 
@@ -75721,7 +75463,6 @@ def a_dropped_object_can_be_picked_back_up_to_recharge(out: Result) -> None:
     carries the difference, stored on the thing because the menu is
     built from the board turns after the row ran.
     """
-    import audit
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
@@ -75747,7 +75488,7 @@ def a_dropped_object_can_be_picked_back_up_to_recharge(out: Result) -> None:
                  f" recharges {[t.event.__name__ for t in row.recharges]}")
 
     # ---- the object knows its row -------------------------------------
-    world, me, _ = audit.board("m4620a2", 3)
+    world, me, _ = _board("m4620a2", 3)
     encounter = getattr(world, "encounter", None)
     if encounter is None:
         out.skip("the audit board hands out no encounter, so no action"
@@ -75866,6 +75607,78 @@ def _lint_squares(world: object, eid: int) -> set[tuple[int, int]]:
             if world.grid.inside(sq) and world.grid.occupant(sq) is None
             and world.grid.passable(sq)}
     return free or {min(sorted(spread(mine, 1) - mine))}
+
+
+def no_rule_reaches_past_the_board_helper(out: Result) -> None:
+    """#1265. `_board` pins the draw flag for the length of a board build
+    and puts it back; a rule that calls `audit.board` directly does not,
+    so its verdict depends on what ran before it.
+
+    `#1037` is the failure: three rules went red **only in company**,
+    and `insubstantial_to_one`'s baseline assertion -- *"with nothing
+    standing, a 10 takes 10"* -- read **1**, with three later assertions
+    comparing against that baseline and failing with it.
+
+    **The issue counted 158 and there were 302**, because it grepped for
+    `from audit import board as X` and missed the other spelling
+    entirely: `import audit` then `audit.board(...)`, which 137 rules
+    used -- including rules written the same day this was fixed. Both
+    are gone now.
+
+    This asserts **zero**, by both spellings, parsed per rule rather
+    than grepped over the file: a module-level `import audit` for some
+    other purpose is fine and only a `.board(` call through it is the
+    fault. No baseline, because zero is reachable and a count would
+    invite the 303rd.
+    """
+    import ast
+    import re
+
+    src = (ROOT / "scripts" / "drivers.py").read_text()
+    lines = src.split("\n")
+    tree = ast.parse(src)
+    rules = [n for n in tree.body
+             if isinstance(n, ast.FunctionDef)
+             and any(a.arg == "out" for a in n.args.args)]
+    out.that(len(rules) > 900,
+             "the premise: this walk really finds the suite's rules",
+             f"{len(rules)} rule(s)")
+
+    alias = re.compile(r"^\s*from audit import board as (\w+)\s*$")
+    bring = re.compile(r"^(\s*)import audit(?: as (\w+))?\s*$")
+
+    by_alias: list[str] = []
+    by_module: list[str] = []
+    for fn in rules:
+        body = lines[fn.lineno - 1:fn.end_lineno]
+        mods = {m.group(2) or "audit"
+                for m in (bring.match(ln) for ln in body) if m}
+        if any(alias.match(ln) for ln in body):
+            by_alias.append(fn.name)
+            continue
+        joined = "\n".join(body)
+        if any(re.search(rf"\b{re.escape(mod)}\.board\(", joined)
+               for mod in mods):
+            by_module.append(fn.name)
+
+    out.that(not by_alias,
+             "no rule aliases `audit.board` -- the spelling #1265"
+             " counted, 165 of them",
+             f"{by_alias[:6]}")
+    out.that(not by_module,
+             "and none reaches it through the module either -- the"
+             " spelling #1265 did NOT count, and there were 137",
+             f"{by_module[:6]}")
+
+    # The pin is what the conversion was for, so assert it is still there.
+    import inspect
+
+    pin = inspect.getsource(_board)
+    out.that("SCORED_CHOICES" in pin and "finally" in pin,
+             "and `_board` still pins the draw flag and restores it in a"
+             " `finally` -- a conversion to a helper that stopped"
+             " pinning would be worth nothing",
+             "pinned")
 
 
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
@@ -76005,7 +75818,6 @@ def declaring_an_essentials_chassis_does_not_cost_the_plain_one(out: Result) -> 
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
 
     # -- the setup, asserted, because the whole point turns on it --------
@@ -76104,8 +75916,7 @@ def a_chassis_whose_fork_is_a_build_option_deals_one_of_it(out: Result) -> None:
     of the chassis. That is `#851` -- one character being two sub-classes
     -- arriving through a door the leg clause did not cover.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Powers
@@ -76211,8 +76022,7 @@ def the_berserkers_fury_starts_on_a_primal_attack_and_costs_the_aura(
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import AC, Gear, Keyword, When
     from combat_engine.engine.cast import Cast
@@ -76408,8 +76218,7 @@ def the_protectors_circle_is_a_leg_the_base_druid_also_has(out: Result) -> None:
     -- not the chassis losing rows, but the base class losing **legs** --
     so the first assertion here is about the plain druid.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Position
@@ -76599,8 +76408,7 @@ def the_bladesingers_four_gated_rows_each_read_what_is_in_the_hand(
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.content.features.bladesinger import _one_handed_swing
     from combat_engine.engine import Gear
@@ -76746,8 +76554,7 @@ def the_thief_shares_the_scoundrels_latch_and_none_of_its_rows(
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
@@ -76953,8 +76760,7 @@ def the_slayers_three_masteries_each_answer_their_own_weapon(
     from dataclasses import replace
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
@@ -77127,8 +76933,7 @@ def the_executioners_guild_forbids_the_six_it_did_not_choose(
     from dataclasses import replace
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.content.features.executioner import GUILDS
     from combat_engine.engine import Gear
@@ -77354,8 +77159,7 @@ def the_knights_grants_are_measured_per_ref_and_its_watches_fire(
     from dataclasses import replace
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
@@ -77568,8 +77372,7 @@ def the_blackguards_four_vice_parents_never_disagree(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.content.features.blackguard import VICE, VICES
     from combat_engine.engine.cast import Cast
@@ -77778,8 +77581,7 @@ def the_scouts_off_hand_forks_read_the_hand_and_not_each_other(
     from dataclasses import replace
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
@@ -77957,8 +77759,7 @@ def the_cavaliers_virtue_agrees_and_its_temp_hp_goes_to_the_ally(
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.content.features.cavalier import VIRTUE, VIRTUES
     from combat_engine.engine.actions import legal
@@ -78215,8 +78016,7 @@ def the_hunters_third_rider_lives_in_the_power_it_names(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
@@ -78412,8 +78212,7 @@ def the_sentinels_season_agrees_across_five_parents(out: Result) -> None:
     from dataclasses import replace
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.content.features.sentinel import SEASON, SEASONS
     from combat_engine.engine.cast import Cast
@@ -78631,8 +78430,7 @@ def the_hexblades_pact_forks_deal_one_option_without_knowing_which(
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import Keyword
     from combat_engine.engine.cast import Cast
@@ -78921,7 +78719,6 @@ def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
     import re
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import Build as BuildState
     from combat_engine.engine import Bus, Grid, Rng, World
@@ -79230,7 +79027,6 @@ def the_mages_whole_ladder_was_refused_for_a_list_the_page_prints(
     neighbouring rung would deal real powers of the wrong level, and
     every other check here would pass.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen, db, levels
     from combat_engine.engine import Build as BuildState
     from combat_engine.engine import Bus, Grid, Rng, World
@@ -79375,7 +79171,6 @@ def the_poison_recipes_and_the_spellbook_are_both_dealt(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen, db
     from combat_engine.engine import Build as BuildState
     from combat_engine.engine import Bus, Grid, Rng, World, turns
@@ -79603,7 +79398,6 @@ def a_short_rest_spends_surges_and_the_song_pays_per_surge(out: Result) -> None:
     than totalling at the end: a character spending three gets the
     modifier three times.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import turns
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -79733,7 +79527,6 @@ def a_waived_bonus_feat_reaches_the_build_and_not_only_the_fight(
     and the feat declared no `proficiency=` at all, so even once held its
     permission went nowhere.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import Build as BuildState
     from combat_engine.engine import Bus, Grid, Rng, World
@@ -79858,7 +79651,6 @@ def a_class_feature_can_train_a_skill(out: Result) -> None:
     string that matches nothing and trains nobody -- the fourth time
     that shape has bitten.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import Build as BuildState
     from combat_engine.engine import Bus, Grid, Rng, World
@@ -79977,7 +79769,6 @@ def a_later_row_adds_one_more_pick_of_an_earlier_rows_fork(
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import Build as BuildState
     from combat_engine.engine import Bus, Grid, Rng, World
@@ -80170,7 +79961,6 @@ def three_more_facilities_the_class_work_asked_for(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen, levels
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Ident
@@ -80387,7 +80177,6 @@ def a_defect_marker_the_compendium_disproves(out: Result) -> None:
     """
     import re
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen, db, levels
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Ident, Powers
@@ -80590,7 +80379,6 @@ def a_chassis_rung_is_dealt_at_the_level_the_page_prints(out: Result) -> None:
     """
     import re
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen, levels
     from combat_engine.engine.dsl import REGISTRY
 
@@ -80701,7 +80489,6 @@ def a_feat_hands_over_a_chassis_feature_it_did_not_take(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import Bus, Grid, Rng, When, World
     from combat_engine.engine.cast import Cast
@@ -80817,8 +80604,7 @@ def three_facilities_the_chassis_wave_asked_for(out: Result) -> None:
     is one of these calls would otherwise be silent by construction, and
     seventeen of them are exactly that shape.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -81074,7 +80860,6 @@ def every_printed_chassis_has_its_rows_declared(out: Result) -> None:
     """
     import re
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import db
     from combat_engine.engine.dsl import REGISTRY
 
@@ -81183,8 +80968,7 @@ def the_mages_second_school_is_chosen_and_differs_from_the_first(out: Result) ->
     the school the leg already named, the next of the three is taken --
     deterministically, so a seed always gives the same second school.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -81278,7 +81062,6 @@ def a_class_feature_may_grant_an_extra_power_gain(out: Result) -> None:
     card prints, and "of your choice" is the whole at-will list. One
     symbol for both would be the collapse `content/CLAUDE.md` is about.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.types import Usage
@@ -81363,7 +81146,6 @@ def a_blast_spares_allies_and_still_pays_them(out: Result) -> None:
     **Both arms matter together**, which is why this rule measures damage
     and the benefit in the same run rather than in two.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Position, Powers
@@ -81470,7 +81252,6 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
     of this read `True` and said nothing. The arms compare the set of
     immobilised enemies instead.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -81565,7 +81346,6 @@ def an_egg_variety_grants_its_own_minor_action(out: Result) -> None:
     which is the condition `scripts/CLAUDE.md` sets before a silent row
     may be recorded as known.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
@@ -81746,7 +81526,6 @@ def a_card_printed_inside_another_gets_a_coined_ref(out: Result) -> None:
     `$`-anchored, so a colon suffix cannot match one and the ref is
     classed hand-coined with nothing added to a list.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY, get
@@ -81859,7 +81638,6 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
 
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.components import Gear
     from combat_engine.engine.components import Powers as _Powers
@@ -82189,7 +81967,6 @@ def a_grab_may_reach_two_and_need_no_hand(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Mods, Position
@@ -82363,7 +82140,6 @@ def a_lapsing_arcane_hold_is_sustained_free(out: Result) -> None:
     lapse, so both report `never usable here` -- `i2740p1` too, which is
     the control for that claim rather than a worry about this row.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, get
@@ -82509,7 +82285,6 @@ def being_inside_a_creature_is_a_relation(out: Result) -> None:
     which is the arm below that would have caught it.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -82675,7 +82450,6 @@ def a_heal_can_report_its_ceiling(out: Result) -> None:
     did at the last full sweep too.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -82807,7 +82581,6 @@ def a_surge_buys_two_expiring_points(out: Result) -> None:
     appended it inside `_movement`, which returns early for a prone
     creature; nothing about lying down stops a character losing a surge.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, PowerPoints
@@ -82922,7 +82695,6 @@ def a_keyword_pair_opens_one_cold_window(out: Result) -> None:
     before `_scoped_vuln` is ever consulted.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import Keyword, dsl
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -83102,7 +82874,6 @@ def a_set_clause_counts_what_the_creature_wears(out: Result) -> None:
     clauses ask about two different creatures, so a default would be
     wrong for one of them whichever way it went.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import AC, dsl, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
@@ -83348,7 +83119,6 @@ def a_tome_unmakes_two_zones_instead_of_one(out: Result) -> None:
     second target cannot re-pick the thing the first attack missed. A
     `return None` on a miss would have let one zone be chosen twice.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -83506,7 +83276,6 @@ def crawling_in_beast_form_opens_no_window(out: Result) -> None:
     The three negatives are one per clause of the predicate, because a
     predicate of three cannot be tested by one.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.druid.forms import (
         in_beast_form,
         take_beast_form,
@@ -83625,7 +83394,6 @@ def a_lit_item_put_down_goes_on_lighting(out: Result) -> None:
     card and the one thing no composition of the four pieces gave for
     free.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions as _A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Position
@@ -83775,7 +83543,6 @@ def an_area_centred_where_the_card_says(out: Result) -> None:
     aim takes over -- weaker than the card and never stronger, which is
     the direction this project takes when it cannot read something.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -83926,7 +83693,6 @@ def switching_a_familiar_is_an_action_the_menu_offers(out: Result) -> None:
     calls `c.call_companion(kind="familiar")` and is what this rule arms
     -- which is why the row audits SILENT and is not evidence against it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions as _A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion
@@ -84090,7 +83856,6 @@ def a_cheaper_aid_narrowed_to_a_bloodied_ally(out: Result) -> None:
     cannot stop the option being *offered*, and a condition on the option
     cannot know which ally was chosen. It needed both ends.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions as _A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -84218,7 +83983,6 @@ def deep_liquid_is_crossed_or_paid_for(out: Result) -> None:
     permission mean something and never stops a creature doing what the
     rules allow. `World._wet_squares` says so in full.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.terrain import dress
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
@@ -84516,7 +84280,6 @@ def a_zone_hinders_whoever_aims_through_it(out: Result) -> None:
     takes the larger of two taxes: two walls of light between a shooter
     and its target are one worse shot, not two.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Size
     from combat_engine.engine.durations import When
@@ -84699,7 +84462,6 @@ def a_standing_wall_is_reshaped_around_one_square(out: Result) -> None:
     into `blocking`, so a reshape that blocked unconditionally would make
     every water wall solid.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -84824,7 +84586,6 @@ def a_rod_pays_the_dark_pact_tally(out: Result) -> None:
     class and one predicate, and `cursed_by_me`-style relational reads
     are what make the curse this warlock's rather than anybody's.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.warlock.pacts import TALLY, raise_tally
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -84922,7 +84683,6 @@ def allies_cross_rough_ground_on_a_granted_shift(out: Result) -> None:
     the difference between four options and none. `c.ignores_difficult`'s
     own docstring records that reading.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -85072,7 +84832,6 @@ def no_sound_crosses_a_silenced_zone(out: Result) -> None:
     mid-emit sees the membership as it was. Hearing is asked from
     anywhere, so live geometry is the only safe source.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -85201,7 +84960,6 @@ def a_feat_offers_shedding_light_as_an_action(out: Result) -> None:
     so `execute` re-reads `query.granted_actions` -- one lookup, and the
     menu entry stays the same shape as every other granted word.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions as _actions
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import granted_actions, light_level
@@ -85296,7 +85054,6 @@ def the_sixth_fighter_style_is_an_untrained_weapon(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Gear, Mods
@@ -85428,7 +85185,6 @@ def a_borrowed_power_rolls_on_charisma(out: Result) -> None:
     declaring `Swap.pool == "multiclass"`, and asking the registry
     cannot go stale the way a tuple of three refs in the row would.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -85508,7 +85264,6 @@ def a_form_ended_from_outside_it(out: Result) -> None:
     natural form"* is singular about the destination rather than about how
     many shapes are being left.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Shapes
     from combat_engine.engine.dsl import REGISTRY
@@ -85610,7 +85365,6 @@ def a_creature_takes_a_different_stat_block(out: Result) -> None:
     coming out of every defence, surges by tier, the basic attacks: one
     place for all of it to be right.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
         Conditions,
@@ -85855,7 +85609,6 @@ def the_hexblade_boon_taken_from_a_new_moment(out: Result) -> None:
     board spends it during setup, which is why every arm here hands the
     use back first and why the refusal is asserted on its own.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.features.warlock import BOONS
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -85971,7 +85724,6 @@ def a_feat_buys_an_attack_power_from_another_class(out: Result) -> None:
     be measuring the shuffle. Measured: zero rows of the named class
     before, exactly one after.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY, PowerChoice
 
@@ -86080,7 +85832,6 @@ def a_dose_of_poison_goes_on_a_weapon(out: Result) -> None:
     and keeps one saving throw against the whole printed sentence. Both
     are asserted, because a row using the wrong one reads plausibly.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Health, Position, Powers
     from combat_engine.engine.dsl import REGISTRY, get, use
@@ -86302,7 +86053,6 @@ def the_spiked_chain_feats_four_clauses(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.db import game
     from combat_engine.engine.cast import Cast
@@ -86508,7 +86258,6 @@ def an_infusion_fired_from_the_familiars_square(out: Result) -> None:
     from the familiar. A heal landing there cannot have been measured
     from the caster.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.feats.artificer_b import _INFUSIONS
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position, Powers
@@ -86653,7 +86402,6 @@ def what_the_floor_is_made_of(out: Result) -> None:
     rather than any particular stuff, so the gate is weaker than its card
     on a board nobody dressed and never stronger.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.terrain import _GROUND, dress
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -86815,7 +86563,6 @@ def a_feature_ref_the_hand_holds_under_its_other_name(out: Result) -> None:
     arms are the load-bearing half: a bard on one leg taking a feat
     printed for another would fire its clauses.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.chargen import choices
 
@@ -87018,8 +86765,7 @@ def a_build_time_option_is_drawn_and_both_halves_are_dealt(out: Result) -> None:
     # you choose [it] you cannot create [`p7635`] at all."* So a character
     # holds one of the pair, and **which** one it loses depends on the
     # draw -- the assertion a fixed `options[0]` could not pose at all.
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
 
@@ -87090,7 +86836,6 @@ def a_build_option_naming_rows_matches_the_rows(out: Result) -> None:
     **Equal, not a subset.** A subset test would pass a copy that had lost
     an entry, which is the direction that silently narrows the choice.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen as _cg
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine.dsl import REGISTRY as _REG
@@ -88209,7 +87954,6 @@ def a_terrain_power_comes_out_of_the_feature_not_its_user(out: Result) -> None:
     source is a different key by construction. Nothing to invalidate, and
     no aim-through-walls exposure.
     """
-    import audit as _audit
     from combat_engine.engine import actions as A
     from combat_engine.engine import dsl as D
     from combat_engine.engine.components import Position, Powers
@@ -88235,7 +87979,7 @@ def a_terrain_power_comes_out_of_the_feature_not_its_user(out: Result) -> None:
         good origins and reports no problem at all -- which is how this bug
         survived every instrument.
         """
-        world, me, _foe = _audit.board(ref, 3)
+        world, me, _foe = _board(ref, 3)
         known = world.get(me, Powers)
         if known is not None and ref in known.known:
             known.known.remove(ref)
@@ -88963,10 +88707,9 @@ def holding_your_breath_costs_a_surge_in_a_round_you_are_hurt(
              f"{kept} surge(s) kept")
 
     # -- the row that waited on it, which can now gate on the purpose ------
-    import audit as _audit
     from combat_engine.engine.skills import modifier
 
-    belt_world, belt_me, _ = _audit.board("i2746x1", 5, terrain="aquatic")
+    belt_world, belt_me, _ = _board("i2746x1", 5, terrain="aquatic")
     plain = modifier(belt_world, belt_me, "endurance")
     held = modifier(belt_world, belt_me, "endurance", purpose="suffocation")
     other = modifier(belt_world, belt_me, "athletics", purpose="suffocation")
@@ -89018,7 +88761,6 @@ def an_area_attack_announces_the_squares_it_covered(out: Result) -> None:
     `Grid.aims` memoises the geometry, so a second path to the same answer
     would be the thing `#1014` is about.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.events import PowerUsed
@@ -89225,7 +88967,6 @@ def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
     """
     from pathlib import Path
 
-    import combat_engine.content  # noqa: F401 -- declares x2_125
     from combat_engine.engine.zones import Zone
     from combat_engine.story import Party
     from combat_engine.story import module as mod
@@ -89416,7 +89157,6 @@ def a_printed_check_gates_a_power_and_an_attack_rides_the_level(
         terrain  14 print a `Check:`        <- terrain_powers.py said 21
         terrain  11 print BOTH              <- the rows this unblocks
     """
-    import combat_engine.content  # noqa: F401 -- declares the row
     from combat_engine.dc import dc as dc_for
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Stats
@@ -90098,7 +89838,6 @@ def a_bonus_can_be_gated_on_what_a_check_is_for(out: Result) -> None:
     control was void. A board built for another ref does not hold the belt,
     which is the real negative.
     """
-    import audit as _audit
     from combat_engine.engine.components import Powers
     from combat_engine.engine.events import SkillCheck
     from combat_engine.engine.movement import swims
@@ -90107,7 +89846,7 @@ def a_bonus_can_be_gated_on_what_a_check_is_for(out: Result) -> None:
     Rolls = list[tuple[str, str, int, int]]
 
     def dive(ref: str) -> tuple[bool, Rolls, int | None]:
-        world, me, _ = _audit.board(ref, 5, terrain="aquatic")
+        world, me, _ = _board(ref, 5, terrain="aquatic")
         holds = world.need(me, Powers)
         seen: Rolls = []
         world.bus.on(SkillCheck, lambda ev: seen.append(
@@ -90152,7 +89891,7 @@ def a_bonus_can_be_gated_on_what_a_check_is_for(out: Result) -> None:
              f"{bonus} vs {bare_bonus}")
 
     # And the narrowing itself: the same bonus must not reach other checks.
-    world, me, _ = _audit.board("i2746x1", 5, terrain="aquatic")
+    world, me, _ = _board("i2746x1", 5, terrain="aquatic")
     plain = modifier(world, me, "athletics")
     swimming = modifier(world, me, "athletics", purpose="swim")
     other = modifier(world, me, "stealth", purpose="swim")
@@ -93686,7 +93425,7 @@ def a_fired_crossbow_is_empty_until_it_is_reloaded(out: Result) -> None:
     """
     import dataclasses
 
-    from audit import board as _posed
+    _posed = _board
     from combat_engine import chargen
     from combat_engine.engine import actions
     from combat_engine.engine.ammunition import spend_load
@@ -93790,7 +93529,7 @@ def the_caster_is_not_its_own_ally(out: Result) -> None:
     """
     import dataclasses
 
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.dsl import REGISTRY, Target, candidates
 
     ref = next(r for r, p in sorted(REGISTRY.items())
@@ -93898,7 +93637,7 @@ def a_missed_attack_is_repeated_against_the_one_you_swapped_with(
     hand on the next miss of the encounter by anybody against anybody -- and
     would still have passed the positive case.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -94020,7 +93759,7 @@ def one_row_answers_either_of_two_printed_occasions(out: Result) -> None:
     spends the use and the other cannot fire. That is what this asserts, and
     it is the assertion the issue was really about.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import (
         AttackRolled,
@@ -94116,7 +93855,7 @@ def concealment_is_modelled_and_ten_rows_said_it_was_not(out: Result) -> None:
     write that landed somewhere nothing reads is exactly what these rows
     claimed was the situation.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -94471,7 +94210,7 @@ def a_lent_property_lasts_exactly_one_attack(out: Result) -> None:
     and third and be useless, so this reads the weapon *from inside the
     damage event* -- the moment `i1151x1`'s own `when=` gate is evaluated.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -95295,7 +95034,7 @@ def hiding_is_a_check_and_moving_fast_makes_it_harder(out: Result) -> None:
     which is the fault `f3447` refuses to commit, and which the last
     assertion here is the control for.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -95440,7 +95179,7 @@ def a_widened_crit_range_widens_crits_and_not_hits(out: Result) -> None:
     Both directions are asserted, because fixing it the lazy way -- dropping
     `floor` everywhere -- would silently stop the widener working at all.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import AC, When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.query import enemies
@@ -95526,7 +95265,7 @@ def a_trait_given_up_for_a_turn_comes_back(out: Result) -> None:
     fight, where the card lends it for a turn. `c.suspend_when`'s docstring
     argues the identical point for the triggered case.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.query import takes_half
@@ -95624,7 +95363,7 @@ def crossing_a_hazard_can_cost_nothing(out: Result) -> None:
     level-11 rows print -- they are immune to the stuff they live in and to
     nothing else.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Movement, Position
@@ -95764,7 +95503,7 @@ def a_target_can_be_narrowed_to_whoever_carries_equipment(out: Result) -> None:
     creature in the game, so a filter honouring it would pass everybody and
     read exactly like a filter that worked.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.components import Gear, Position
     from combat_engine.engine.dsl import REGISTRY, candidates
     from combat_engine.engine.query import enemies, squares
@@ -95861,7 +95600,7 @@ def training_is_asked_and_can_be_lent(out: Result) -> None:
     the sheet is made once and this lasts until the end of a turn. Asserted
     by reading `Skills.trained` before, during and after.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import Skills
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
@@ -95975,7 +95714,7 @@ def an_aura_deals_more_to_the_creature_its_owner_is_grabbing(out: Result) -> Non
     pre-sets totals and a pooled number cannot say which creature the 6
     landed on.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -96061,7 +95800,7 @@ def a_kept_d20_is_used_instead_of_rolling_one(out: Result) -> None:
     are driven through `p15889`'s body, because a charge spent twice is a
     row fault rather than a verb fault.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import AC
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -96204,7 +95943,7 @@ def a_feat_can_thin_the_cloud_its_racial_power_lays(out: Result) -> None:
     head of the list, so an assertion about the softer cloud would pass on
     a row that never offered a choice at all.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -96321,7 +96060,7 @@ def a_zone_can_hold_a_condition_and_takes_it_back(out: Result) -> None:
     the card reads "any **enemy** within the zone", so the caster standing
     in its own zone of horrors must not be slowed by it.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -96414,7 +96153,7 @@ def an_obscuring_zone_can_have_a_side(out: Result) -> None:
     zone: the grade is the same, the answer differs, and a non-directional
     implementation gets both the same.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import (
@@ -96567,7 +96306,7 @@ def raising_a_defence_withdraws_the_critical_it_no_longer_reaches(out: Result) -
     because the total no longer reaches. Any formula that conflates the two
     gets one of those wrong.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import Hit
@@ -96671,7 +96410,7 @@ def a_rerolled_die_is_judged_by_the_same_rule_as_the_first(out: Result) -> None:
     one is about the arithmetic, so it poses the rolls directly rather than
     hunting a seed that produces each of six shapes.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mod, Mods
     from combat_engine.engine.resolve import AttackResult
@@ -96784,7 +96523,7 @@ def a_banked_reroll_turns_a_miss_into_a_hit(out: Result) -> None:
     freezing. The counts are reported so a future change that quietly stops
     producing misses cannot read as a pass.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import Miss, Rerolled
@@ -96875,7 +96614,7 @@ def a_kill_names_the_weapon_that_made_it(out: Result) -> None:
     `Dropped`, which is what `resolve._check_down` now emits: the weapon as
     an attached attribute, so it stays off `Event.wire()`.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -96956,7 +96695,7 @@ def an_object_holds_a_row_and_hands_it_back(out: Result) -> None:
     audit called it `ok` on the strength of the `ActionGranted` that spend
     emitted. A row green on the wrong clause.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import AT_WILL, ENCOUNTER, ActionType, Keyword
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -97056,7 +96795,7 @@ def a_turned_blow_says_so_and_stays_turned(out: Result) -> None:
     standing reason: calling `c.hit_becomes` proves the mechanism and says
     nothing about whether a row reaches it.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import BlowTurned, Hit, Miss
@@ -97213,7 +96952,7 @@ def a_demoted_critical_says_so_out_loud(out: Result) -> None:
     """
     from types import SimpleNamespace
 
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import CritChanged, Hit
@@ -97339,7 +97078,7 @@ def a_redirected_blow_says_so_and_the_damage_follows(out: Result) -> None:
     for the standing reason: calling `c.redirect` proves the mechanism and
     says nothing about whether a row reaches it.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import BlowRedirected, Hit
@@ -97521,7 +97260,7 @@ def what_provoked_the_opening_reaches_the_attack(out: Result) -> None:
     The `finally` specifically is the narrower of the two: it matters for a
     listener that raises mid-emit, which neither plant reproduces.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine import movement, resolve
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, _survive_provoking
@@ -97805,7 +97544,7 @@ def opening_a_lock_is_a_standard_action_beside_it(out: Result) -> None:
     nothing, which is what makes this an action with a reach rather than a
     button.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Mods, Position
@@ -97954,7 +97693,7 @@ def mounting_is_an_action_and_a_size_rule_with_an_exception(
     not by calling `c.ride` -- the row's whole content *is* the permission,
     so a rule that set the relation itself would assert nothing about it.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.actions import legal, perform
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -98130,7 +97869,7 @@ def a_restored_or_expended_use_says_so(out: Result) -> None:
     Driven through two rows' own bodies -- `i3271p1` for the restore and
     `f2843` for the expenditure -- rather than by calling either verb.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -98258,7 +97997,7 @@ def an_area_stops_being_aimable_when_a_wall_arrives(out: Result) -> None:
     leaves a boxed-in caster reporting **121 aimable squares instead of 9**,
     and this rule goes red on it.
     """
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, aim_points
 
@@ -98411,7 +98150,6 @@ def weapon_is_mine(out: Result) -> None:
     """
     import dataclasses
 
-    import audit as A
     from combat_engine.engine import Gear
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -98454,7 +98192,7 @@ def weapon_is_mine(out: Result) -> None:
         widening: exactly one board weapon may carry the item, and the rule
         says so out loud if that stops being true.
         """
-        world, me, _start = A.board(REF, 1)
+        world, me, _start = _board(REF, 1)
         gear = gear_of(world, me)
         printed = [w for w in gear.weapons if w.slug == "greataxe"]
         if len(printed) != 1:
@@ -98518,7 +98256,7 @@ def weapon_is_mine(out: Result) -> None:
     # `i968x1` is the fourth site and was inline rather than on the shared
     # helper, so it is asserted separately: one row's re-point proves one
     # row.
-    world, me, _ = A.board("i968x1", 1)
+    world, me, _ = _board("i968x1", 1)
     gear = gear_of(world, me)
     gear.weapons = [dataclasses.replace(
         w, thrown=None,
@@ -98554,7 +98292,6 @@ def mark_knows_its_row(out: Result) -> None:
     by a *different* row must buy this row nothing. Dropping the `via=`
     filter from either `c.marked` or the row turns it red.
     """
-    import audit as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageRolled
@@ -98566,7 +98303,7 @@ def mark_knows_its_row(out: Result) -> None:
         Returns what the 20-point blow was reduced to, and the `via` the
         store ended up holding.
         """
-        world, me, _start = A.board("i531p1", 1)
+        world, me, _start = _board("i531p1", 1)
         foe = next(e for e in world.entities if e != me)
         Cast(world=world, me=me, ref=ref, target=foe).mark()
         via = world.relations.via(Relation.MARKED_BY, me, foe)
@@ -98634,7 +98371,7 @@ def mark_knows_its_row(out: Result) -> None:
     # `via` -- which passed, on a mark attributed to `audit:setup`, so it
     # was green for a reason it did not state. The plant is what exposed
     # it. Cleared first, so "unattributed" is the fact and not the hope.
-    world, me, _ = A.board("i531p1", 1)
+    world, me, _ = _board("i531p1", 1)
     foe = next(e for e in world.entities if e != me)
     world.relations.clear(Relation.MARKED_BY, me, foe, "cleared for the control")
     world.relations.set(Relation.MARKED_BY, me, foe)
@@ -98667,13 +98404,12 @@ def a_weapon_standing_in_for_an_implement(out: Result) -> None:
     """
     import dataclasses
 
-    import audit as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY, get
     from combat_engine.engine.types import Keyword
 
-    world, me, _start = A.board("f1128", 1)
+    world, me, _start = _board("f1128", 1)
     gear = world.get(me, Gear)
     out.that(gear is not None,
              "the taker carries gear to read", f"{gear is not None}")
@@ -98808,7 +98544,6 @@ def a_flank_from_a_square_nobody_stands_in(out: Result) -> None:
       this feat instead, so the two answers separate: flanked, and no
       combat advantage for it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen as _chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Mods, Position
@@ -99025,7 +98760,6 @@ def a_stand_in_offered_after_its_use_is_gone(out: Result) -> None:
     is still refused, and a stand-in filed *without* the waiver still
     drops out of the menu the moment it is spent.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conditions, Powers
     from combat_engine.engine.dsl import REGISTRY, basic_options, usable
@@ -99200,7 +98934,6 @@ def a_granted_shift_that_must_end_beside_somebody(out: Result) -> None:
     and which nothing in the menu would have announced. Asserted
     directly, in both directions.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.actions import _shift_offers
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -99385,7 +99118,6 @@ def an_origin_lent_to_one_named_row(out: Result) -> None:
     caller like `melee=`, so `close_burst` and the two rows already
     borrowing are untouched.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion
     from combat_engine.engine.dsl import REGISTRY, get, measured_from
@@ -99538,7 +99270,6 @@ def a_weapon_barred_while_it_holds_somebody(out: Result) -> None:
     fight, which is a penalty worse than print. The bar is tied to the
     grab's own effect instead.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Powers
     from combat_engine.engine.dsl import REGISTRY, usable
@@ -99692,7 +99423,6 @@ def two_stances_at_once(out: Result) -> None:
     makes *while* mean while: put the weapon away and the next stance
     sheds the first, with the effect still standing.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -99806,7 +99536,6 @@ def a_miss_redirected_and_judged_again(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -99917,7 +99646,6 @@ def every_attack_gains_a_keyword(out: Result) -> None:
     a heal as well. So the control here is a **trait**, which must not
     gain it while an attack does.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, keywords_of
     from combat_engine.engine.events import PowerResolved
@@ -100031,7 +99759,6 @@ def a_companion_walked_for_a_minor_action(out: Result) -> None:
     other once-a-turn payout here uses, and it is spent only when the
     companion actually moved.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.actions import GRANTABLE, legal, perform
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Mods, Position
@@ -100185,7 +99912,6 @@ def cover_ignored_and_what_is_left_capped(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -100335,7 +100061,6 @@ def a_type_word_that_only_helps(out: Result) -> None:
     asserted here because nothing produces it: an ally's *harmful* line,
     or an enemy's *beneficial* one. No card in this tree prints either.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import (
         FRIENDLY_SIDES,
@@ -100456,7 +100181,6 @@ def one_square_of_rough_going_is_free(out: Result) -> None:
     path honest: with `free_difficult == 0` there is one layer and the key
     is the square, exactly as before.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Movement, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -100676,7 +100400,6 @@ def an_instinctive_effect_lent_to_a_block_that_prints_none(out: Result) -> None:
     conditional on the creature *normally doing nothing*. Asserted, since
     that is the half a loan read first would have got wrong.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion
     from combat_engine.engine.dsl import REGISTRY
@@ -100798,7 +100521,6 @@ def a_granted_swing_traded_for_a_standard_action(out: Result) -> None:
     after the grant's own refusals so a listener cannot claim a swing
     that was never going to be made.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Mods, Position, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -100929,7 +100651,6 @@ def a_feat_raises_a_maximum_rather_than_healing(out: Result) -> None:
     `feats/invoker_b._on_hit_with`'s recorded decision for the same
     reason.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, PowerPoints
     from combat_engine.engine.dsl import REGISTRY
@@ -101104,7 +100825,6 @@ def the_weapon_most_recently_sheathed(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.content.items.wondrous import _swinging_the_sheathed
     from combat_engine.engine.cast import Cast
@@ -101274,7 +100994,6 @@ def an_intimidate_check_names_who_it_cowed(out: Result) -> None:
     and was always writable, where a *successful check against a named
     enemy* needs an event carrying both the outcome and the creature.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import REGISTRY
@@ -101396,7 +101115,6 @@ def a_basic_swung_with_the_off_hand(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -101500,7 +101218,6 @@ def two_power_points_with_strings_attached(out: Result) -> None:
     that no longer exists is the kind of stale state a later
     `temporary +=` would inherit.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import turns
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import PowerPoints
@@ -101617,7 +101334,6 @@ def a_one_on_an_area_damage_die(out: Result) -> None:
     and `#644`'s vocabulary, rather than hunting for a keyword: *"an
     area or close attack power"* is a shape and not a word.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.feats.general_n import (
         _a_one_on_my_area_damage,
     )
@@ -101724,7 +101440,6 @@ def two_moments_the_engine_passed_over(out: Result) -> None:
     what *"as a result of one of your shaman attack powers"* and *"on an
     arcane attack power"* are asked of.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.features.warlock import FELL
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
@@ -101906,7 +101621,6 @@ def a_second_elemental_manifestation(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.content.feats.general_k import R33
     from combat_engine.engine.cast import Cast
@@ -102044,7 +101758,6 @@ def a_multiclass_swap_pays_power_points(out: Result) -> None:
     for the printed table and bands two and three are exercised by
     nothing.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.types import Usage
@@ -102151,7 +101864,6 @@ def a_tome_contains_two_chosen_dailies(out: Result) -> None:
     import's shortfall rather than the row's. Asserted, so nobody reads
     the one as a bug in the draw.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Powers
@@ -102279,7 +101991,6 @@ def a_feat_widens_the_skill_power_pool(out: Result) -> None:
     and takes no feats, so no feat can reach it; the arm below asserts
     that and a plant giving it a `feats` parameter reds it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
 
@@ -102394,7 +102105,6 @@ def a_provoked_window_knows_what_was_in_hand(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
@@ -102606,7 +102316,6 @@ def only_the_bonded_wielder_uses_the_sword(out: Result) -> None:
     **Possession, not wielding**, which is what `c.bond` asks for: the
     resistance clause is a sheathed sword's too.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY, usable
@@ -102747,7 +102456,6 @@ def a_swapped_power_goes_back_at_a_rest(out: Result) -> None:
     after the trade, so re-running the swap on it answers a different
     question.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
 
@@ -102901,7 +102609,6 @@ def a_parry_turns_a_blow_aside(out: Result) -> None:
     turns the blow, a lower one does not, and the parry itself hurts
     nobody either way.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Mods, Position
@@ -103070,7 +102777,6 @@ def a_weapon_splits_into_two(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -103258,7 +102964,6 @@ def a_saving_throw_is_declined_not_failed(out: Result) -> None:
     feature rolls it -- which is why the row declares
     `Trigger(AttackRolled, ...)` and not a watch on `SavingThrow`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Health
     from combat_engine.engine.dsl import REGISTRY
@@ -103463,7 +103168,6 @@ def a_resistance_lasts_an_extra_round(out: Result) -> None:
     `When.EOTAN` carries `Effect.extra_ends`, a counted turn end the
     sweep spends **after** the latch.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
@@ -103718,7 +103422,6 @@ def one_creature_counts_as_nearer(out: Result) -> None:
     is still out of range -- that arm is the whole difference between
     this and a reach bonus.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -103858,7 +103561,6 @@ def becoming_invisible_is_not_hiding(out: Result) -> None:
     `dsl.candidates`, which is the only side of the question
     `c.forbid` cannot reach.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY, candidates
     from combat_engine.engine.durations import When
@@ -103998,7 +103700,6 @@ def a_heal_comes_out_maximum(out: Result) -> None:
     `c.choose`'s own menu, because a benefit the menu cannot reach is a
     benefit nobody gets.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
     from combat_engine.engine.dsl import REGISTRY
@@ -104110,7 +103811,6 @@ def a_mount_uses_its_riders_numbers(out: Result) -> None:
     substitution that also threw those away would be a different and
     quieter error.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defenses, Ident, Mods, Skills, Stats
     from combat_engine.engine.dsl import REGISTRY
@@ -104371,7 +104071,6 @@ def a_pool_set_and_four_dice_maximised(out: Result) -> None:
     *"Up to"* means taking fewer is never better, and
     `_roll_damage_dice` has the faces in hand and nobody to ask.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.feats.artificer_b import _familiar_active
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -104561,7 +104260,6 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
       renderer's call and the targeting pass agree, which is a promise
       about two calls rather than about one.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -104772,7 +104470,6 @@ def a_borrowed_origin_reaches_the_lines_its_card_names(out: Result) -> None:
     *"You can choose"* is a menu entry: `measured_from` still answers the
     spirit, and `origins` offers both squares.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -104957,7 +104654,6 @@ def a_shooter_that_fills_the_off_hand(out: Result) -> None:
     """
     from dataclasses import replace as _replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear
@@ -105067,7 +104763,7 @@ def a_blow_that_knows_it_is_a_finisher(out: Result) -> None:
     from combat_engine.engine.query import enemies
     from combat_engine.engine.types import Condition
 
-    world, me, _start = A.board("f2071", 1)
+    world, me, _start = _board("f2071", 1)
     A._revive_everyone(world, except_=())
     foe = sorted(enemies(world, me))[0]
     seen: list[bool] = []
@@ -105131,7 +104827,7 @@ def a_blow_that_knows_it_is_a_finisher(out: Result) -> None:
 
     from combat_engine.engine.components import Gear, Mods
 
-    world, me, _r = A.board("f2071", 1)
+    world, me, _r = _board("f2071", 1)
     gear = world.get(me, Gear)
     if gear is not None and not any(
             w.group == "axe" and w.two_handed for w in gear.melee):
@@ -105204,7 +104900,7 @@ def an_ender_named_by_a_test(out: Result) -> None:
     from combat_engine.engine.query import allies, distance_between, enemies, team
     from combat_engine.engine.types import ActionType, Condition
 
-    world, me, _start = A.board("i3484x1", 1)
+    world, me, _start = _board("i3484x1", 1)
     A._revive_everyone(world, except_=())
     c = Cast(world=world, me=me, ref="drivers:ender", target=me)
     held = c.condition(Condition.RESTRAINED, on=me, until=When.ENCOUNTER)
@@ -105303,12 +104999,11 @@ def a_boost_carries_a_bonus_type(out: Result) -> None:
     Untyped stays stacking, which is every other caller of this verb and
     is what the rule says about untyped bonuses.
     """
-    import audit as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.resolve import AttackResult
 
-    world, me, _start = A.board("i1743x1", 1)
+    world, me, _start = _board("i1743x1", 1)
     c = Cast(world=world, me=me, ref="drivers:boost", target=me)
 
     class _Roll:
@@ -105390,7 +105085,6 @@ def a_waiver_that_is_narrowed_rather_than_removed(out: Result) -> None:
     `c.size_of` answering `small` and every arm read True, before and
     after, for a reason that had nothing to do with the clause.
     """
-    import audit as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -105398,7 +105092,7 @@ def a_waiver_that_is_narrowed_rather_than_removed(out: Result) -> None:
     from combat_engine.engine.types import Size
 
     # -- a radius around a THIRD creature --------------------------------
-    world, me, _start = A.board("i2923x1", 1)
+    world, me, _start = _board("i2923x1", 1)
     reader = Cast(world=world, me=me, ref="drivers", target=me)
     spirit = reader.companion()
     out.that(spirit is not None,
@@ -105454,7 +105148,7 @@ def a_waiver_that_is_narrowed_rather_than_removed(out: Result) -> None:
     # Read that way first: the printed ladder came out reaching two sizes
     # up, which looked like the printed rule being wrong.
     def ladder(ref: str, *, undo: bool = False) -> tuple[dict, object]:
-        world, me, _b = A.board(ref, 1)
+        world, me, _b = _board(ref, 1)
         foe = sorted(e for e in world.entities if e != me)[0]
         c = Cast(world=world, me=me, ref="drivers", target=foe)
         if undo:
@@ -105513,7 +105207,7 @@ def a_waiver_that_is_narrowed_rather_than_removed(out: Result) -> None:
     from combat_engine.engine.movement import may_enter as _may_enter
     from combat_engine.engine.query import enemies as _enemies
 
-    world, me, _n = A.board("m1092a0", 1)
+    world, me, _n = _board("m1092a0", 1)
     foe = sorted(_enemies(world, me))[0]
     c = Cast(world=world, me=me, ref="drivers:shift", target=me)
     kinds = ("shift", "walk", "run")
@@ -105571,7 +105265,7 @@ def a_riderless_mount_takes_two_kinds_of_action(out: Result) -> None:
     from combat_engine.engine.types import ActionType
 
     # -- the parameter itself, on a creature that holds a bit of everything
-    world, me, _start = A.board("p1333", 1)
+    world, me, _start = _board("p1333", 1)
     known = world.get(me, Powers)
     by_kind: dict = {}
     for ref in known.all:
@@ -105628,7 +105322,7 @@ def a_riderless_mount_takes_two_kinds_of_action(out: Result) -> None:
              f"{ {k.value: offered(k) for k in wanted} }")
 
     # -- and the row: a mount restricted while riderless ------------------
-    world, me, _s = A.board("i1662p1", 1)
+    world, me, _s = _board("i1662p1", 1)
     A._revive_everyone(world, except_=())
     before = set(world.entities)
     world.decider = lambda who, kind, pool, what="": pool[0]
@@ -105669,7 +105363,7 @@ def a_riderless_mount_takes_two_kinds_of_action(out: Result) -> None:
     # left behind it. Its ban ends with the **shape** -- one printed
     # sentence, so one moment -- where the mount's is re-decided each
     # turn.
-    world, hers, _m = A.board("m5948a5", 1)
+    world, hers, _m = _board("m5948a5", 1)
     mine_ = world.get(hers, Powers)
     out.that(not mine_.forbidden_actions,
              "nothing is banned before the row runs -- the baseline",
@@ -105739,7 +105433,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
 
     def blow(*, bound: bool, consent: bool) -> list[list[str]]:
         """Fire the named row and report each blow's damage types."""
-        world, me, _start = A.board("f2179", 1)
+        world, me, _start = _board("f2179", 1)
         A._revive_everyone(world, except_=())
         budget = world.get(me, Budget)
         if budget is not None:
@@ -105793,7 +105487,7 @@ def a_retype_that_is_offered_each_use(out: Result) -> None:
     # above green, because each of them fires the row once. So the
     # per-use half needs two blows on one board, consented then
     # declined.
-    world, me, _s = A.board("f2179", 1)
+    world, me, _s = _board("f2179", 1)
     A._revive_everyone(world, except_=())
     budget = world.get(me, Budget)
     if budget is not None:
@@ -105888,7 +105582,7 @@ def a_basic_attack_names_its_weapon(out: Result) -> None:
     rider keyed on one reads.
     """
     import audit as A
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Gear, Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -106075,7 +105769,7 @@ def a_defence_against_what_the_attack_would_do(out: Result) -> None:
     false positive hands one out against an attack that was never going
     to immobilise anybody.
     """
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine import AC, FORT, REF, WILL, When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods
@@ -106283,7 +105977,7 @@ def a_racial_fork_is_read_off_the_dealt_power(out: Result) -> None:
     that race and reports nothing for the other half, which is why the
     pair is driven rather than the one the board happens to deal.
     """
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -106408,7 +106102,6 @@ def a_multiclass_swap_limits_both_halves(out: Result) -> None:
     # by importing `audit`. This one builds no board -- the whole trade is
     # `chargen` -- so it has to say so itself, or `REGISTRY["f2697"]`
     # raises `KeyError` on an empty registry.
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY, augmentable
 
@@ -106541,7 +106234,7 @@ def a_use_traded_for_a_chosen_power(out: Result) -> None:
     hold the row being charged: `f3588`'s price reads *"not known"* on its
     board, which is a fact about the pose and not about the write.
     """
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -106663,7 +106356,7 @@ def a_racial_power_buys_an_extra_use(out: Result) -> None:
     board state deliberately and say so; a negative control is the one
     place that is safe, because the claim is that nothing happens.
     """
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -106794,7 +106487,7 @@ def borrowed_without_its_powers(out: Result) -> None:
     import inspect
     import textwrap
 
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -106983,7 +106676,7 @@ def offer_reads_the_door(out: Result) -> None:
     offer count is an implementation detail.
     """
     import audit as A
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine import actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget, Position, Powers
@@ -107117,7 +106810,7 @@ def reroll_ignores_cover(out: Result) -> None:
     waived at the first roll and crediting it twice is the obvious way to
     get this wrong.
     """
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine import AC
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -107236,7 +106929,6 @@ def raised_grant_allowance(out: Result) -> None:
     means a **second use is actually allowed**. The allowance is spent
     against `dsl.usable`, which is what refuses the row in play.
     """
-    import audit as A
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -107255,7 +106947,7 @@ def raised_grant_allowance(out: Result) -> None:
         assertions were quietly measuring the default pick. Recording it
         cannot drift from the row.
         """
-        world, me, _start = A.board(TRAIT, 1)
+        world, me, _start = _board(TRAIT, 1)
         seen: list[str] = []
 
         def record(who: int, kind: str, pool: list, what: str = ""):  # noqa: ANN202
@@ -107283,7 +106975,7 @@ def raised_grant_allowance(out: Result) -> None:
         definition rows it does not.
         """
         for ref in candidates(martial):
-            world, me, _start = A.board(TRAIT, 1)
+            world, me, _start = _board(TRAIT, 1)
             Cast(world=world, me=me, ref="drivers", target=me).grant_row(
                 ref, on=me, uses=1)
             if dsl.usable(world, me, dsl.REGISTRY[ref])[0]:
@@ -107305,7 +106997,7 @@ def raised_grant_allowance(out: Result) -> None:
         and the clause looked unwritten. The premise assertion below is
         what caught it.
         """
-        world, me, _start = A.board(TRAIT, 1)
+        world, me, _start = _board(TRAIT, 1)
         known = world.get(me, Powers)
         if feat and FEAT not in known.known:
             known.known.append(FEAT)
@@ -107440,7 +107132,6 @@ def mark_counts_as_the_aegis(out: Result) -> None:
     assertion from the other side: making `_install_state` read `eff.by`
     alone reds the same three and leaves the fallback case green.
     """
-    import audit as A
     from combat_engine.content.features.builds import SWORDMAGE_F1_OPTIONS
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
@@ -107454,7 +107145,7 @@ def mark_counts_as_the_aegis(out: Result) -> None:
         aegis refs -- which is the reader every card asking about one goes
         through.
         """
-        world, me, _start = A.board("i457p1", 1)
+        world, me, _start = _board("i457p1", 1)
         foe = next(e for e in world.entities if e != me)
         if leg_ref:
             Cast(world=world, me=me, ref="drivers", target=me).set_build(
@@ -107530,14 +107221,13 @@ def save_ends_for_somebody_else(out: Result) -> None:
     announcement-only check. Dropping `saver` from `rolls_the_save` turns
     three of these red.
     """
-    import audit as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Hit, SavingThrow
 
     def laid() -> tuple[Any, int, int, Any]:
-        world, me, _start = A.board("i806p1", 1)
+        world, me, _start = _board("i806p1", 1)
         foe = next(e for e in world.entities if e != me)
         c = Cast(world=world, me=me, ref="i806p1", target=foe,
                  trigger=Hit(attacker=me, target=foe, power="i806p1",
@@ -107586,7 +107276,7 @@ def save_ends_for_somebody_else(out: Result) -> None:
     # The control: an ordinary save-ends hold is unmoved. `saver` is 0 for
     # every other effect in the tree, so this is what says the field is
     # inert until a row asks for it.
-    world, me, _ = A.board("i806p1", 1)
+    world, me, _ = _board("i806p1", 1)
     foe = next(e for e in world.entities if e != me)
     plain = Cast(world=world, me=me, ref="drivers:probe", target=foe).dazed(
         until=When.SAVE_ENDS, on=foe)
@@ -107617,7 +107307,6 @@ def immune_to_a_keyword(out: Result) -> None:
     the shape a gate needs: a rule that only tried the immune enemy would
     pass just as well against a row that never pays anybody.
     """
-    import audit as A
     from combat_engine.content import loader
     from combat_engine.db import game
     from combat_engine.engine import Defences
@@ -107642,7 +107331,7 @@ def immune_to_a_keyword(out: Result) -> None:
 
     def advantage_against(ref: str) -> tuple[bool, bool, Any]:
         """Run `f2107b` with `ref` as the attacker. Did it grant anything?"""
-        world, me, _start = A.board("f2107b", 1)
+        world, me, _start = _board("f2107b", 1)
         foe = loader.spawn(world, ref, (12, 12))
         shields = world.need(foe, Defences)
         c = Cast(world=world, me=me, ref="f2107b", target=me,
@@ -107674,7 +107363,7 @@ def immune_to_a_keyword(out: Result) -> None:
     # The condition reading is a separate question and must not have moved:
     # `Defences.immune` is damage and is read in `resolve.deal_damage`, not
     # here, so a fear-immune creature is not thereby immune to being dazed.
-    world, _me, _start = A.board("f2107b", 1)
+    world, _me, _start = _board("f2107b", 1)
     foe = loader.spawn(world, ref=fearless[0], square=(12, 12))
     out.that(not immune_to(world, foe, Condition.DAZED),
              "and keyword immunity is not condition immunity -- still dazeable",
@@ -108060,7 +107749,6 @@ def an_object_can_be_hit_for_the_numbers_the_page_prints(out: Result) -> None:
     for a Medium object, and an indestructible one still cannot be
     attacked, which is a narrower and true statement.
     """
-    import audit as A
     from combat_engine.content.terrain import OBJECT_DEFENCES, object_defences
     from combat_engine.engine import dsl, query
     from combat_engine.engine.components import Health, Scenery
@@ -108089,7 +107777,7 @@ def an_object_can_be_hit_for_the_numbers_the_page_prints(out: Result) -> None:
              f"{med.scale!r}")
 
     # -- through the board, which is the half a table cannot prove -------
-    world, me, _ = A.board("p465", 1)
+    world, me, _ = _board("p465", 1)
     objs = [e for e, _ in world.each(Scenery)]
     attackable = [e for e in objs if world.get(e, Health) is not None]
     out.that(bool(attackable),
@@ -108154,8 +107842,7 @@ def a_flurry_traded_for_an_attack_penalty(out: Result) -> None:
     with it and declining, and with it and taking. A rule that checked only
     the third would pass on a row that always traded.
     """
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Powers
@@ -108272,14 +107959,13 @@ def a_granted_teleport_reaches_the_menu_and_moves_somebody(out: Result) -> None:
     and without it this would pass just as well on a menu that offered
     teleports to everybody.
     """
-    import audit as A
     from combat_engine.engine import actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
-    world, me, _ = A.board("i476x1", 1)
+    world, me, _ = _board("i476x1", 1)
     enc = Encounter(world)
     enc._begin(me)
     bare = [a for a in actions.legal(world, enc, me) if a.kind == "teleport"]
@@ -108329,7 +108015,7 @@ def a_granted_teleport_reaches_the_menu_and_moves_somebody(out: Result) -> None:
              "a draught, a cloak answering a critical hit, and a stance",
              f"{ {r: (reg[r].todo or ()) + (reg[r].dropped or ()) for r in rows} }")
 
-    w2, me2, _ = A.board("i1265p1", 1)
+    w2, me2, _ = _board("i1265p1", 1)
     enc2 = Encounter(w2)
     enc2._begin(me2)
     from combat_engine.engine import dsl
@@ -108374,7 +108060,6 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
     **The slot must empty.** A stowed thing is stowed once, so a ref left
     behind lets one flask coat a weapon every round -- which is the plant.
     """
-    import audit as A
     from combat_engine.content.items.hands import _I465_COATINGS
     from combat_engine.engine import dsl
     from combat_engine.engine.components import Gear, Powers
@@ -108392,7 +108077,7 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
         row: str, prop: str, item: str, block: str, by_trigger: bool
     ) -> tuple[dict[str, str], dict[str, str], list[str],
                list[tuple[str, str]]]:
-        w, who, _ = A.board(row, 1)
+        w, who, _ = _board(row, 1)
         g, kn = w.need(who, Gear), w.need(who, Powers)
         g.carried[:] = [item]
         if block not in kn.known:
@@ -108494,7 +108179,7 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
              f"{named}")
 
     # -- the control: nothing stowed ------------------------------------
-    w3, me3, _ = A.board("i465p1", 1)
+    w3, me3, _ = _board("i465p1", 1)
     kn3 = w3.need(me3, Powers)
     kn3.stored.pop("i465", None)
     n3 = len(w3.bus.log)
@@ -108648,7 +108333,6 @@ def a_saved_flask_goes_back_on_the_belt_once_a_day(out: Result) -> None:
     without the hold, five misses restore more than one. Asserting "about
     half of seeds restore" would be measuring the dice.
     """
-    import audit as A
     from combat_engine.content import declared
     from combat_engine.content.items.alchemical import ALCHEMICAL
     from combat_engine.engine import dsl, query
@@ -108670,7 +108354,7 @@ def a_saved_flask_goes_back_on_the_belt_once_a_day(out: Result) -> None:
         return
 
     def misses(power: str, times: int, seed: int) -> list[tuple[str, str]]:
-        w, who, _ = A.board("f1983", seed)
+        w, who, _ = _board("f1983", seed)
         dsl.use(w, who, "f1983", targets=[who], spend=False)
         foe = next(e for e in w.entities if e != who)
         n = len(w.bus.log)
@@ -108711,7 +108395,7 @@ def a_saved_flask_goes_back_on_the_belt_once_a_day(out: Result) -> None:
              f"{misses('p1', 5, 1)}")
 
     # -- and the verb refuses to mint one ----------------------------
-    w2, me2, _ = A.board("f1983", 1)
+    w2, me2, _ = _board("f1983", 1)
     c2 = Cast(world=w2, me=me2, ref="probe", target=me2)
     held = list(w2.need(me2, Gear).carried)
     n2 = len(w2.bus.log)
@@ -108763,7 +108447,6 @@ def a_destroyed_item_takes_what_it_was_giving_with_it(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import audit as A
     from combat_engine.armour import ARMOUR
     from combat_engine.chargen import _blocks_of, magic_for
     from combat_engine.engine import dsl, equipment, query
@@ -108773,7 +108456,7 @@ def a_destroyed_item_takes_what_it_was_giving_with_it(out: Result) -> None:
     from combat_engine.engine.types import Defense
 
     # -- worn=, on a row destroying its own item -------------------------
-    world, me, _ = A.board("i476x1", 1)
+    world, me, _ = _board("i476x1", 1)
     gear, powers = world.need(me, Gear), world.need(me, Powers)
     magic = replace(must(magic_for("i3466", plus=0), "i3466's magic block"),
                     powers=_blocks_of("i3466"))
@@ -108814,7 +108497,7 @@ def a_destroyed_item_takes_what_it_was_giving_with_it(out: Result) -> None:
     # audit board rusts anybody.
     import combat_engine.content.monsters.level_08.brutes_sa as RUST
 
-    w2, rust, _ = A.board("m115879a2", 1)
+    w2, rust, _ = _board("m115879a2", 1)
     victim = next(
         (e for e, _ in w2.each(Gear)
          if e != rust and (w2.need(e, Gear).armour or "cloth") != "cloth"),
@@ -108863,7 +108546,7 @@ def a_destroyed_item_takes_what_it_was_giving_with_it(out: Result) -> None:
              f"{[(e.item, e.by) for e in gone]}")
 
     # -- the control: nothing to destroy ---------------------------------
-    w3, me3, _ = A.board("i476x1", 2)
+    w3, me3, _ = _board("i476x1", 2)
     g3 = w3.need(me3, Gear)
     g3.armour = "cloth"
     c3 = Cast(world=w3, me=me3, ref="probe", target=me3)
@@ -108915,7 +108598,6 @@ def an_alchemical_attack_is_told_apart_from_an_ordinary_one(out: Result) -> None
     the key itself. That is the exact failure `engine/CLAUDE.md` calls
     silently false, and going through the caller is what caught it.
     """
-    import audit as A
     from combat_engine.content import declared
     from combat_engine.content.items.alchemical import ALCHEMICAL
     from combat_engine.engine import dsl, query
@@ -108937,7 +108619,7 @@ def an_alchemical_attack_is_told_apart_from_an_ordinary_one(out: Result) -> None
              f"i3309p1={cats.get('i3309p1')!r} i476x1={cats.get('i476x1')!r}")
 
     # -- the attack bonus, with its control ------------------------------
-    world, me, _ = A.board("i476x1", 1)
+    world, me, _ = _board("i476x1", 1)
     mods = world.need(me, Mods)
 
     def bonus(ref: str) -> int:
@@ -108968,7 +108650,7 @@ def an_alchemical_attack_is_told_apart_from_an_ordinary_one(out: Result) -> None
         return
 
     def windows(ref: str) -> list[bool]:
-        w, who, _ = A.board("i468x1", 1)
+        w, who, _ = _board("i468x1", 1)
         reach = dsl.spread(occupies(w, who), 1)
         adj = [f for f in enemies(w, who)
                if (pos := w.get(f, Position)) is not None
@@ -109054,7 +108736,7 @@ def an_alchemical_attack_is_told_apart_from_an_ordinary_one(out: Result) -> None
         have been asserting that an unobservable effect stays
         unobservable, which is exactly what the event was added to stop.
         """
-        w, who, _ = A.board("f2864", 1)
+        w, who, _ = _board("f2864", 1)
         foes = [e for e in w.entities if e != who][:hits]
         n = len(w.bus.log)
         for f in foes:
@@ -109094,7 +108776,7 @@ def an_alchemical_attack_is_told_apart_from_an_ordinary_one(out: Result) -> None
         # offer already filed -- the first draft of this read `mba` plus
         # the flask in BOTH arms and the `added` set was empty. The feat
         # is granted and armed by hand here instead.
-        w, who, _ = A.board("i476x1", seed)
+        w, who, _ = _board("i476x1", seed)
         kn = w.need(who, Powers)
         if "f1256" not in kn.known:
             kn.known.append("f1256")
@@ -109597,14 +109279,13 @@ def a_borrowed_row_records_which_one_was_taken(out: Result) -> None:
     The other leg of its printed fork is a *trait*, which `RaceLine` cannot
     put in the same list. That is a separate gap and it is filed.
     """
-    import audit as A
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import use
 
     def borrow(ref: str) -> tuple[Any, int, str, list[str]]:
         """Run `ref` on its own board. Returns the pick and the grant labels."""
-        world, me, _start = A.board(ref, 1)
+        world, me, _start = _board(ref, 1)
         world.turn = me
         use(world, me, ref, spend=False)
         c = Cast(world=world, me=me, ref="drivers:borrowed")
@@ -109668,7 +109349,7 @@ def a_borrowed_row_records_which_one_was_taken(out: Result) -> None:
     # -- the negative control: a row that does not borrow records nothing --
     # Same shape of board, a row that grants a *named* row rather than
     # choosing one. `grant_row` deliberately does not write here.
-    world3, me3, _s3 = A.board("f1512", 1)
+    world3, me3, _s3 = _board("f1512", 1)
     world3.turn = me3
     use(world3, me3, "f1512", spend=False)
     c3 = Cast(world=world3, me=me3, ref="drivers:borrowed")
@@ -110168,7 +109849,6 @@ def a_once_per_board_latch_dies_with_the_board(out: Result) -> None:
     address collision is not, and it is the one a module-level store of any
     kind fails however it is keyed.
     """
-    import audit as A
     from combat_engine.engine.dsl import use
     from combat_engine.engine.query import enemies
 
@@ -110178,7 +109858,7 @@ def a_once_per_board_latch_dies_with_the_board(out: Result) -> None:
                       if str(e.label).startswith("p9400"))
 
     def arm(seed: int) -> tuple[Any, int, list[str], list[str], int]:
-        world, me, _start = A.board("p9400", seed)
+        world, me, _start = _board("p9400", seed)
         world.turn = me
         started_with = len(world.latches)
         foe = sorted(enemies(world, me))[0]
@@ -110565,7 +110245,6 @@ def a_thing_on_the_floor_can_be_an_objective(out: Result) -> None:
     And the five old kinds are asserted to field nothing and capture
     nothing, because `field_thing` runs on every combat scene now.
     """
-    import audit as _audit
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position, Scenery
@@ -110598,7 +110277,7 @@ def a_thing_on_the_floor_can_be_an_objective(out: Result) -> None:
 
     def board(kind: str, *, position: str = "", place: bool = True,
               hp: int = 0) -> tuple[World, int, Watch, int]:
-        world, me, _ = _audit.board("x2_124", LEVEL)
+        world, me, _ = _board("x2_124", LEVEL)
         aim = Objective(kind=kind, thing=THING, position=position, hp=hp)
         eid = field_thing(world, aim, LEVEL) if place else 0
         watch = watcher(world, aim, 4)
@@ -110736,7 +110415,7 @@ def a_thing_on_the_floor_can_be_an_objective(out: Result) -> None:
 
     # --- the five old kinds are untouched ---------------------------------
     for kind in ("defeat_all", "diminish", "defeat_foe", "survive", "hold"):
-        world, me, _ = _audit.board("x2_124", LEVEL)
+        world, me, _ = _board("x2_124", LEVEL)
         aim = Objective(
             kind=kind, position="west" if kind == "hold" else "",
             foes=("m258",) if kind == "defeat_foe" else ())
@@ -116812,7 +116491,6 @@ def armour_prereq(out: Result) -> None:
     # against `dsl.REGISTRY`, which is populated by importing the content
     # tree -- so a rule that calls it first sees an empty registry and
     # every pool comes back empty. Third time today, in three rules.
-    import combat_engine.content  # noqa: F401
     from combat_engine import armour as _arm
     from combat_engine import chargen as _cg
     from combat_engine import db as _db
@@ -117044,8 +116722,7 @@ def a_background_grants_a_skill_bonus(out: Result) -> None:
     """
     from random import Random as _Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed_board
+    _posed_board = _board
     from combat_engine import chargen as _cg
     from combat_engine import db as _db
     from combat_engine.engine import skills as _sk
@@ -117174,7 +116851,6 @@ def a_trained_character_can_be_dealt_a_skill_power(out: Result) -> None:
     """
     from random import Random as _Rng
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen as _cg
     from combat_engine.engine.dsl import REGISTRY as _REG
     from combat_engine.engine.skills import SKILLS as _SK
@@ -117300,7 +116976,6 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
     # `REGISTRY` is populated by importing the content tree, and a rule
     # that reads it before that import sees an empty dict -- which looks
     # exactly like a corpus with no fighter dailies in it.
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen as _cg
     from combat_engine import ratings as _rt
     from combat_engine.engine.dsl import REGISTRY as _REG
@@ -122742,8 +122417,7 @@ def a_delayed_or_disabled_trap_is_not_there(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
-    from audit import board as _posed
+    _posed = _board
     from combat_engine.content import terrain
     from combat_engine.db import game
     from combat_engine.engine.components import Health, Position, Trap
@@ -123005,7 +122679,6 @@ def a_weapon_clause_reaches_every_power(out: Result) -> None:
       *and* in `instead_of`; the second write was redundant because the very
       next call makes the first. `c.damage` reads it, `instead_of` writes it.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Rng, World
     from combat_engine.engine.cast import Cast
@@ -123159,7 +122832,6 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     import json
     from dataclasses import asdict
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.chargen import Character as Who
     from combat_engine.chargen import Magic, band, magic_for, treasure
     from combat_engine.engine import dsl
@@ -123354,7 +123026,6 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.content import loader
     from combat_engine.content.terrain import arm
     from combat_engine.engine import Bus, Rng, World
@@ -123513,7 +123184,6 @@ def a_creature_with_no_melee_gets_no_charge_bonus(out: Result) -> None:
     the charge winning on its damage alone with no bonus for being a charge,
     which is a different claim from the one the term was blamed for.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Ident
     from combat_engine.engine.events import Bus
     from combat_engine.policy import WEIGHTS as FLAT
@@ -123644,7 +123314,6 @@ def an_artillery_minion_is_discounted_up_close(out: Result) -> None:
     their own, since a test that only ever poses both together cannot tell a
     conjunction from a disjunction.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.by_level import minion_damage
     from combat_engine.engine import dsl
     from combat_engine.engine.monster_math import (
@@ -127143,9 +126812,13 @@ def the_draw_is_declared_not_inherited(out: Result) -> None:
     seen: list[bool] = []
     real = audit.board
 
-    def spy(ref: str, seed: int) -> object:
+    # `*a, **kw` rather than the two arguments `audit.board` used to be
+    # called with: `#1265`'s conversion made `_board` mirror the real
+    # signature, so it forwards `pose` positionally too and a spy with a
+    # fixed arity raises instead of measuring.
+    def spy(ref: str, seed: int, *a: object, **kw: object) -> object:
         seen.append(chargen.SCORED_CHOICES)
-        return real(ref, seed)
+        return real(ref, seed, *a, **kw)
 
     audit.board = spy  # ty: ignore[invalid-assignment]
     try:
@@ -127372,7 +127045,7 @@ def prone_defences(out: Result) -> None:
     from combat_engine.engine.events import AttackRolled
 
     for mode_ref, expected in (("melee", True), ("ranged", False)):
-        fresh, me2, _ = _audit.board("f3626", 1)
+        fresh, me2, _ = _board("f3626", 1)
         enemy = sorted(_enemies(fresh, me2))[0]
         fresh.relations.clear(_Rel.HIDDEN_FROM, me2, enemy)
         fresh.relations.clear(_Rel.HIDDEN_FROM, enemy, me2)
@@ -128051,7 +127724,6 @@ def every_warpriest_domain_grants_its_four(out: Result) -> None:
     ground truth from its own spec -- which is why the profile test counts
     eight of nine rather than demanding nine.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import db
     from combat_engine.engine.dsl import REGISTRY
 
@@ -128145,7 +127817,6 @@ def the_skald_spends_fewer_dailies_than_it_knows(out: Result) -> None:
     * and an **encounter** bard attack is untouched, so the cap is about
       dailies and not about the class.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Powers, Stats
     from combat_engine.engine.dsl import REGISTRY, usable, use
     from combat_engine.engine.types import Usage
@@ -128257,7 +127928,6 @@ def a_pact_weapon_takes_the_implements_magic(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import use
@@ -128356,7 +128026,6 @@ def the_protector_pays_for_its_summon(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.components import Powers, Stats
     from combat_engine.engine.dsl import REGISTRY, get, use
@@ -128451,7 +128120,6 @@ def a_natural_weapon_needs_a_hand_free(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Weapon
@@ -128579,7 +128247,6 @@ def the_orb_mastery_offers_two_effects(out: Result) -> None:
     * and `cf:wizard-arcanist-f0`'s control leg lays **nothing** when the
       character holds this card, so the sentence is paid once.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.features.controllers import ORB_CARD
     from combat_engine.content.features.mage_ladder import _a_wizard_at_will
     from combat_engine.engine.cast import Cast
@@ -128720,7 +128387,6 @@ def an_untrained_weapon_is_treated_as_improvised(out: Result) -> None:
       the plant: a verb that re-stated the whole hand would hand every
       fighter 1d10 and look like a working clause.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Health, Position, Weapon
     from combat_engine.engine.events import AttackRolled
@@ -128856,7 +128522,6 @@ def a_forced_swing_at_an_ally_is_refused(out: Result) -> None:
     * and the holder's **own** swing at an ally lands, which the card
       insists on: *"You can attack an ally if you choose to do so."*
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.query import adjacent, allies, enemies
@@ -128951,7 +128616,6 @@ def a_waiver_answers_the_question_that_asks_it(out: Result) -> None:
     * a creature with no waiver answers neither, which is the control for
       both halves.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Weapon
@@ -129065,7 +128729,6 @@ def a_chosen_option_opens_its_printed_weapons(out: Result) -> None:
     """
     from random import Random
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
 
@@ -130347,14 +130010,13 @@ def damage_in_flight_is_spared_and_the_amount_is_announced(out: Result) -> None:
     not 8, and a row reporting 8 would be announcing damage that was never
     coming.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.events import DamageRolled, DamageSpared
     from combat_engine.engine.types import DamageType
 
     def spare(asked: int, coming: int = 20) -> tuple[int, int, list]:
         """Fire one reduction on a fresh board and report what happened."""
-        world, me, _ = audit.board("p1441", 1)
+        world, me, _ = _board("p1441", 1)
         said: list = []
         world.bus.on(DamageSpared, said.append)
         ev = DamageRolled(source=me, target=me, amount=coming,
@@ -130482,7 +130144,6 @@ def a_lent_square_moves_sight_and_not_the_firing_position(out: Result) -> None:
     that borrowed a shooting position from it would be strictly more
     generous than print.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Senses
     from combat_engine.engine.dsl import REGISTRY
@@ -130494,7 +130155,7 @@ def a_lent_square_moves_sight_and_not_the_firing_position(out: Result) -> None:
         squares,
     )
 
-    world, me, _ = audit.board("p12407", 1)
+    world, me, _ = _board("p12407", 1)
     here = sorted(squares(world, me))[0]
 
     # -- the control that protects every existing row -----------------------
@@ -130570,7 +130231,7 @@ def a_lent_square_moves_sight_and_not_the_firing_position(out: Result) -> None:
              " a measurement of the lent square rather than of the wall")
 
     # -- the row itself picks a legal square --------------------------------
-    world2, me2, _ = audit.board("p12407", 1)
+    world2, me2, _ = _board("p12407", 1)
     mine2 = squares(world2, me2)
     REGISTRY["p12407"].body(Cast(world=world2, me=me2, ref="p12407"))
     lent = world2.get(me2, Senses)
@@ -130610,7 +130271,6 @@ def a_denied_reaction_is_not_a_daze(out: Result) -> None:
     still *act*, is not granting combat advantage, and carries no condition
     -- the three things a daze would have brought with it.
     """
-    import audit
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -130623,7 +130283,7 @@ def a_denied_reaction_is_not_a_daze(out: Result) -> None:
         has_combat_advantage,
     )
 
-    world, me, _ = audit.board("p13855", 1)
+    world, me, _ = _board("p13855", 1)
     foe = next(e for e in enumerate(()) if False) if False else next(
         e for e in enemies(world, me) if world.get(e, Health))
 
@@ -130675,7 +130335,7 @@ def a_denied_reaction_is_not_a_daze(out: Result) -> None:
              " `until=` means and what a bare flag would not have given")
 
     # -- and the row lays it ------------------------------------------------
-    world2, me2, _ = audit.board("p13855", 1)
+    world2, me2, _ = _board("p13855", 1)
     foe2 = next(e for e in enemies(world2, me2) if world2.get(e, Health))
     c2 = Cast(world=world2, me=me2, ref="p13855", targets=[foe2])
     c2.target = foe2
@@ -130731,7 +130391,7 @@ def the_last_two_pacts_field_their_own_creature(out: Result) -> None:
         the same face eight times, which is what the first draft of the
         last assertion here mistook for the branch being fixed.
         """
-        world, me, _ = audit.board("p13649", 1)
+        world, me, _ = _board("p13649", 1)
         known = world.need(me, Powers)
         for held in list(known.known):
             if held.startswith(("cf:warlock-binder-f12s",
@@ -130811,13 +130471,12 @@ def a_stance_doubles_a_thrown_range_and_gives_it_back(out: Result) -> None:
     own printed numbers instead. That is the assertion a one-weapon board
     cannot make, so this puts two differently-ranged weapons in the hand.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Weapon
     from combat_engine.engine.dsl import REGISTRY
 
     def board():  # noqa: ANN202
-        world, me, _ = audit.board("p10744", 1)
+        world, me, _ = _board("p10744", 1)
         gear = world.need(me, Gear)
         gear.weapons = [
             Weapon(ref="w:dagger", slug="dagger", group="light blade",
@@ -130879,14 +130538,13 @@ def a_rift_is_adjacent_for_melee_and_not_for_a_burst(out: Result) -> None:
     reading that made the rift adjacent "for all purposes" would be a rule
     no page prints, so the negative is the arm that keeps this honest.
     """
-    import audit
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.movement import reachable
     from combat_engine.engine.query import adjacent, enemies, line_of_effect
 
-    world, me, _ = audit.board("p13887", 1)
+    world, me, _ = _board("p13887", 1)
     here = sorted(world.need(me, Position).squares)[0]
     # Far enough apart that nothing is adjacent by geometry, and a wall
     # between them so the negative arm is about the link and not the gap.
@@ -130948,12 +130606,11 @@ def a_printed_pair_must_stand_together(out: Result) -> None:
     stand apart must yield **one** target and not two, and Augment 2 on the
     same board must still take both.
     """
-    import audit
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.dsl import REGISTRY, Target, pick_targets
     from combat_engine.engine.query import adjacent, enemies
 
-    world, me, _ = audit.board("p8239", 1)
+    world, me, _ = _board("p8239", 1)
     foes = [e for e in enemies(world, me) if world.get(e, Health)]
     out.that(len(foes) >= 3, "the board fields three creatures to choose from",
              f"{len(foes)}")
@@ -131032,7 +130689,6 @@ def a_heavy_blade_lengthens_a_printed_range(out: Result) -> None:
     must still be at 5, or the row is simply Ranged 10 and the Special line
     is decoration.
     """
-    import audit
     from combat_engine.engine.components import Gear, Weapon
     from combat_engine.engine.dsl import REGISTRY, reach_of
     from combat_engine.engine.query import holding
@@ -131042,7 +130698,7 @@ def a_heavy_blade_lengthens_a_printed_range(out: Result) -> None:
     MACE = Weapon(ref="w:mace", slug="mace", group="mace", damage="1d8")
 
     def reach_with(*held: Weapon) -> int:
-        world, me, _ = audit.board("p12305", 1)
+        world, me, _ = _board("p12305", 1)
         gear = world.need(me, Gear)
         gear.weapons = list(held)
         gear.stowed = set()
@@ -131069,7 +130725,7 @@ def a_heavy_blade_lengthens_a_printed_range(out: Result) -> None:
              " lengthen the wrong one",
              f"{reach_with(LIGHT)}")
 
-    world, me, _ = audit.board("p12305", 1)
+    world, me, _ = _board("p12305", 1)
     gear = world.need(me, Gear)
     gear.weapons = [BLADE]
     gear.stowed = {BLADE.ref}
@@ -131098,14 +130754,13 @@ def a_tether_to_one_or_more_anchors(out: Result) -> None:
     other, and a rule using one anchor could not tell the two
     implementations apart.
     """
-    import audit
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.movement import reachable
     from combat_engine.engine.query import enemies, leash_of
 
-    world, me, _ = audit.board("p13318", 1)
+    world, me, _ = _board("p13318", 1)
     foes = [e for e in enemies(world, me) if world.get(e, Health)]
     out.that(len(foes) >= 3, "the board fields three creatures", f"{len(foes)}")
     if len(foes) < 3:
@@ -131157,7 +130812,7 @@ def a_tether_to_one_or_more_anchors(out: Result) -> None:
              "so the square beside the dead one is no longer allowed")
 
     # -- and one anchor is a set of one, so nothing else moved -----------
-    world2, me2, _ = audit.board("p13318", 1)
+    world2, me2, _ = _board("p13318", 1)
     foes2 = [e for e in enemies(world2, me2) if world2.get(e, Health)]
     lone, post = foes2[0], foes2[1]
     here2 = sorted(world2.need(me2, Position).squares)[0]
@@ -131181,7 +130836,7 @@ def a_tether_to_one_or_more_anchors(out: Result) -> None:
     from combat_engine.engine.components import Leash
     from combat_engine.engine.dsl import REGISTRY
 
-    world3, me3, _ = audit.board("p13318", 1)
+    world3, me3, _ = _board("p13318", 1)
     foes3 = [e for e in enemies(world3, me3) if world3.get(e, Health)]
     out.that(len(foes3) >= 3, "the second board fields three creatures too")
     if len(foes3) < 3:
@@ -131262,7 +130917,6 @@ def a_granted_card_is_usable_while_shaped_and_opens_nothing(
     so nothing threatens the caster and no window opens at all -- the
     whole rule would go vacuously green.
     """
-    import audit
     from combat_engine.content.powers.druid.forms import take_beast_form
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers, Side
@@ -131284,7 +130938,7 @@ def a_granted_card_is_usable_while_shaped_and_opens_nothing(
     def posed(
         *, armed: bool, shaped: bool
     ) -> tuple[bool, list[OpportunityWindow]]:
-        world, me, _ = audit.board("p5032", 3)
+        world, me, _ = _board("p5032", 3)
         known = world.need(me, Powers)
         if CARD not in known.known:
             known.known.append(CARD)
@@ -131306,7 +130960,7 @@ def a_granted_card_is_usable_while_shaped_and_opens_nothing(
         return ran, seen
 
     # -- the keyword half, asked through `usable` --------------------------
-    world, me, _ = audit.board("p5032", 3)
+    world, me, _ = _board("p5032", 3)
     known = world.need(me, Powers)
     if CARD not in known.known:
         known.known.append(CARD)
@@ -131327,7 +130981,7 @@ def a_granted_card_is_usable_while_shaped_and_opens_nothing(
              f"{(lifted, why2)}")
 
     # -- arming order must not matter -------------------------------------
-    world, me, _ = audit.board("p5032", 3)
+    world, me, _ = _board("p5032", 3)
     known = world.need(me, Powers)
     if CARD not in known.known:
         known.known.append(CARD)
@@ -131411,10 +131065,9 @@ def a_passive_only_bonus_is_blind_to_a_rolled_check(out: Result) -> None:
     wrong, and anything calling `skills.modifier` to measure "what would
     this check come to" sees it too.
     """
-    import audit
     from combat_engine.engine import skills
 
-    world, me, _ = audit.board("i2656x1", 3)
+    world, me, _ = _board("i2656x1", 3)
     before_passive = skills.passive(world, me, "perception")
     before_rolled = skills.modifier(world, me, "perception", natural=11)
     before_other = skills.passive(world, me, "stealth")
@@ -131489,7 +131142,6 @@ def a_top_face_on_any_die_pays_once(out: Result) -> None:
     A line with no dice answers False, which is why a flat payout, an
     ongoing tick and a minion's damage are never "the maximum result".
     """
-    import audit
     from combat_engine.engine.components import Position, Side
     from combat_engine.engine.events import DamageApplied, DamageRolled
     from combat_engine.engine.movement import place
@@ -131499,7 +131151,7 @@ def a_top_face_on_any_die_pays_once(out: Result) -> None:
     # `audit.board` already runs `arm_traits`, and `arm_traits` is NOT
     # idempotent -- a second call installs a second watch and every payout
     # doubles. Do not arm the row here.
-    world, me, _ = audit.board("i834x1", 3)
+    world, me, _ = _board("i834x1", 3)
     mine = world.need(me, Side).team
     foes = [e for e in world.having(Side)
             if world.need(e, Side).team != mine]
@@ -131586,13 +131238,12 @@ def a_wearer_knocked_prone_lands_one_square_over(out: Result) -> None:
     without the item knocked down beside the wearer is the cleanest
     negative available, and it costs nothing to stage.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Side
     from combat_engine.engine.query import can_act, can_shift
     from combat_engine.engine.types import Condition
 
-    world, me, _ = audit.board("i1478x1", 3)
+    world, me, _ = _board("i1478x1", 3)
     mine = world.need(me, Side).team
     others = [e for e in world.having(Side)
               if world.need(e, Side).team != mine]
@@ -131622,7 +131273,7 @@ def a_wearer_knocked_prone_lands_one_square_over(out: Result) -> None:
              f"{was} -> {world.need(plain, Position).square}")
 
     # -- THE arm that pins the verb: unconscious, where a shift is barred --
-    world, me, _ = audit.board("i1478x1", 3)
+    world, me, _ = _board("i1478x1", 3)
     out.that(can_act(world, me) and can_shift(world, me),
              "the premise, stated so the arm below cannot pass vacuously:"
              " before the condition this creature could act and could"
@@ -131676,7 +131327,6 @@ def a_beast_s_keeper_reaches_the_creature_that_hit_it(out: Result) -> None:
     """
     from types import SimpleNamespace
 
-    import audit
     from combat_engine import policy
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Position, Side
@@ -131686,7 +131336,7 @@ def a_beast_s_keeper_reaches_the_creature_that_hit_it(out: Result) -> None:
     from combat_engine.engine.triggers import Window
 
     def staged(*, gap: int, pet_dy: int) -> list[tuple[int, int]]:
-        world, me, _ = audit.board("f753", 3)
+        world, me, _ = _board("f753", 3)
         mine = world.need(me, Side).team
         foes = [e for e in world.having(Side)
                 if world.need(e, Side).team != mine]
@@ -131769,7 +131419,6 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     because the printed rule has three bands -- make it, miss it, miss it
     by 5 -- and a sample over a d20 would leave which band fired to luck.
     """
-    import audit
     from combat_engine.content.terrain import arm
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
@@ -131779,7 +131428,7 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     def staged(
         *, loaded: int, gap: int = 1, found: bool = True
     ) -> tuple[Trap, list[str], bool]:
-        world, me, _ = audit.board("i1371p1", 3)
+        world, me, _ = _board("i1371p1", 3)
         x, y = world.need(me, Position).square
         laid = arm(world, (x + gap, y), level=1, ref="audit:trap")
         trap = world.need(laid, Trap)
@@ -131858,16 +131507,15 @@ def an_item_raises_another_row_s_die(out: Result) -> None:
     the thing, or the item is not raising anything, it is supplying the
     only value there is.
     """
-    import audit
     from combat_engine.engine.cast import Cast
 
-    world, me, _ = audit.board("i3525x1", 3)
+    world, me, _ = _board("i3525x1", 3)
     held = Cast(world=world, me=me, ref="probe").dice_for("p13853", "1d10")
     out.that(held == "1d12",
              "THE arm: holding the item, the power's die is a d12",
              f"{held}")
 
-    bare_world, bare_me, _ = audit.board("p13853", 3)
+    bare_world, bare_me, _ = _board("p13853", 3)
     bare = Cast(world=bare_world, me=bare_me,
                 ref="probe").dice_for("p13853", "1d10")
     out.that(bare == "1d10",
@@ -131895,17 +131543,16 @@ def an_item_raises_another_row_s_amount(out: Result) -> None:
     key that both files read; spelling it again here would be a fourth
     copy and the first one to drift.
     """
-    import audit
     from combat_engine.content.features.warlock import SPREAD
     from combat_engine.engine.cast import Cast
 
-    world, me, _ = audit.board("i1825x1", 3)
+    world, me, _ = _board("i1825x1", 3)
     held = Cast(world=world, me=me, ref="probe").amount_for(SPREAD, 3)
     out.that(held == 5,
              "THE arm: holding the item, the spread is 5",
              f"{held}")
 
-    bare_world, bare_me, _ = audit.board("cf:warlock-f1c11", 3)
+    bare_world, bare_me, _ = _board("cf:warlock-f1c11", 3)
     bare = Cast(world=bare_world, me=bare_me,
                 ref="probe").amount_for(SPREAD, 3)
     out.that(bare == 3,
@@ -131938,7 +131585,6 @@ def a_rage_power_trades_a_die_for_a_burn(out: Result) -> None:
     `turns.arm_traits`, so `ENCOUNTER` would be spent by the first offer
     and the card prints no limit.
     """
-    import audit
     from combat_engine.engine.components import Side
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageRolled
@@ -131953,7 +131599,7 @@ def a_rage_power_trades_a_die_for_a_burn(out: Result) -> None:
              f"{row.usage}")
     trigger = row.on if not isinstance(row.on, (list, tuple)) else row.on[0]
 
-    world, me, _ = audit.board("f1858", 3)
+    world, me, _ = _board("f1858", 3)
     mine = world.need(me, Side).team
     foes = [e for e in world.having(Side)
             if world.need(e, Side).team != mine]
@@ -132012,13 +131658,12 @@ def a_reckoning_can_kill_its_own_wielder(out: Result) -> None:
     route. The survivable arm is the control that makes both mean
     something: the blow lands and the wielder is still standing.
     """
-    import audit
     from combat_engine.engine.components import Health
     from combat_engine.engine.dsl import use
     from combat_engine.engine.events import Died, TurnEnd
 
     def reckoned(start_hp: int) -> tuple[int, int, int]:
-        world, me, _ = audit.board("i3188p1", 3)
+        world, me, _ = _board("i3188p1", 3)
         health = world.need(me, Health)
         died: list[Died] = []
         world.bus.on(Died, died.append)
@@ -132083,7 +131728,6 @@ def a_banked_reroll_is_spent_once_across_both_printed_rolls(
     *later* roll, and the row reads `ev is opened` rather than trusting the
     bus to snapshot its listeners.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import AttackRolled, Rerolled, SavingThrow
@@ -132108,7 +131752,7 @@ def a_banked_reroll_is_spent_once_across_both_printed_rolls(
 
     def staged(seed: int) -> tuple[World, int, list[int], list[Rerolled]]:
         """A board, its caster, its enemies, and every `Rerolled` seen."""
-        world, me, _ = audit.board("f631b", seed)
+        world, me, _ = _board("f631b", seed)
         seen: list[Rerolled] = []
         world.bus.on(Rerolled, lambda ev: seen.append(ev))
         return world, me, enemies(world, me), seen
@@ -132269,7 +131913,6 @@ def a_missed_boosted_roll_buys_exactly_one_free_card(out: Result) -> None:
     action"*, and the target asserted is `Miss.target` -- *"against the
     target you missed"* rather than any enemy.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import PowerUsed
@@ -132294,7 +131937,7 @@ def a_missed_boosted_roll_buys_exactly_one_free_card(out: Result) -> None:
 
     def staged(seed: int) -> tuple[World, int, list[int], list[PowerUsed]]:
         """A board, its caster, its enemies, and every `PowerUsed` seen."""
-        world, me, _ = audit.board("f2030", seed)
+        world, me, _ = _board("f2030", seed)
         used: list[PowerUsed] = []
         world.bus.on(PowerUsed, lambda ev: used.append(ev))
         return world, me, enemies(world, me), used
@@ -132409,7 +132052,6 @@ def an_enemy_follows_the_ally_a_virtue_slid(out: Result) -> None:
     which is why the second premise reads the marker rather than ignoring
     it.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -132450,7 +132092,7 @@ def an_enemy_follows_the_ally_a_virtue_slid(out: Result) -> None:
         to a row along the bottom edge so `pending["foes"]` holds one
         candidate and the ally has somewhere to be slid.
         """
-        world, me, _ = audit.board("f469", seed)
+        world, me, _ = _board("f469", seed)
         friends = allies(world, me)
         foes = enemies(world, me)
         for n, who in enumerate(friends + foes):
@@ -132568,7 +132210,6 @@ def an_illusions_advantage_outlasts_the_turn_only_for_a_save_ends_hold(
     `features/controllers.py`'s `orb_imposition` makes, and the reason a
     `When` member could never have said this card.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import Effect, When
@@ -132577,7 +132218,7 @@ def an_illusions_advantage_outlasts_the_turn_only_for_a_save_ends_hold(
 
     def staged(seed: int) -> tuple[World, int, int, Effect | None]:
         """A board, the caster, a victim, and the relation the row laid."""
-        world, me, _ = audit.board("f682", seed)
+        world, me, _ = _board("f682", seed)
         victim = enemies(world, me)[0]
         c = Cast(world=world, me=me, ref="f682")
         c.trigger = Hit(attacker=me, target=victim, power="pILL",
@@ -132731,7 +132372,6 @@ def a_borrowed_divine_card_and_the_racial_pick_are_one_per_encounter(
     prohibited" is an honest reading only with the exhausted case
     excluded, and every arm below excludes it.
     """
-    import audit
     from combat_engine.chargen import power_source
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Ident, Powers
@@ -132763,7 +132403,7 @@ def a_borrowed_divine_card_and_the_racial_pick_are_one_per_encounter(
     def staged(
         *, trait_first: bool, with_feat: bool = True
     ) -> tuple[World, int, Powers, str, str]:
-        world, me, _ = audit.board(seat[0], 3)
+        world, me, _ = _board(seat[0], 3)
         known = world.need(me, Powers)
         for ref in [TRAIT] + ([FEAT] if with_feat else []):
             if ref not in known.known:
@@ -132981,7 +132621,6 @@ def a_feat_adds_a_second_necrotic_feat_bonus_to_a_racial_rider(
     creature of your choice that you hit"*, so the pair travels together
     and is spent together.
     """
-    import audit
     from combat_engine.engine import resolve
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
@@ -133000,7 +132639,7 @@ def a_feat_adds_a_second_necrotic_feat_bonus_to_a_racial_rider(
     def armed(
         *, feat: bool, rival: bool
     ) -> tuple[int, int, int, list[str]]:
-        world, me, _ = audit.board(HOST, 3)
+        world, me, _ = _board(HOST, 3)
         known = world.need(me, Powers)
         if feat and FEAT not in known.known:
             known.known.append(FEAT)
@@ -133126,7 +132765,6 @@ def an_area_power_s_racial_rider_pays_every_target_it_hit(
     damage. Nothing on the page settles the judgement either, which is
     what the row's own note says.
     """
-    import audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers, Side
     from combat_engine.engine.dsl import AREA_KINDS, REGISTRY
@@ -133160,7 +132798,7 @@ def an_area_power_s_racial_rider_pays_every_target_it_hit(
     def staged(ref: str, *, feat: bool) -> tuple[
         list[int], list[int], list[int], list[int], list[int], list[str]
     ]:
-        world, me, _ = audit.board(HOST, 3)
+        world, me, _ = _board(HOST, 3)
         known = world.need(me, Powers)
         if feat and FEAT not in known.known:
             known.known.append(FEAT)
@@ -133292,7 +132930,6 @@ def an_implement_attack_may_trade_two_off_the_roll_for_two_radiant(
     clean miss and is collected by the next attack, so a -2 paid once
     buys the extra twice.
     """
-    import audit
     from combat_engine.engine import resolve
     from combat_engine.engine.components import (
         Defences,
@@ -133324,7 +132961,7 @@ def an_implement_attack_may_trade_two_off_the_roll_for_two_radiant(
     IMP, WEP = imps[0], weps[0]
 
     def staged(*, yes: bool) -> tuple[World, int, list[int]]:
-        world, me, _ = audit.board(FEAT, 3)
+        world, me, _ = _board(FEAT, 3)
         if FEAT not in world.need(me, Powers).all:
             raise AssertionError(
                 f"this board does not know {FEAT}, so nothing is armed and"
@@ -133500,7 +133137,6 @@ def a_borrowed_card_counts_as_a_beast_form_power(out: Result) -> None:
     grant is keyed on the borrowed ref and is not a blanket waiver of the
     package's own restriction.
     """
-    import audit
     from combat_engine.content.powers.druid.forms import take_beast_form
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
@@ -133524,7 +133160,7 @@ def a_borrowed_card_counts_as_a_beast_form_power(out: Result) -> None:
     def staged(
         board: str, *, run_body: bool
     ) -> tuple[World, int, Powers, str]:
-        world, me, _ = audit.board(board, 3)
+        world, me, _ = _board(board, 3)
         known = world.need(me, Powers)
         if TRAIT not in known.known:
             known.known.append(TRAIT)
@@ -133669,7 +133305,6 @@ def a_lent_check_is_keyed_to_what_it_was_lent_for(out: Result) -> None:
     with it, which then reads four). The two gates are different code and
     neither plant touches the other's assertion.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement, skills
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -133862,7 +133497,6 @@ def a_flurry_burns_instead_of_striking(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine import movement
@@ -134021,7 +133655,6 @@ def a_slung_flurry_reaches_exactly_ten(out: Result) -> None:
     """
     from dataclasses import replace
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine import movement
@@ -134175,7 +133808,6 @@ def an_extra_target_for_one_named_racial_row(out: Result) -> None:
     """
     import dataclasses
 
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import dsl, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
@@ -134334,7 +133966,6 @@ def both_halves_of_the_pairing_pay_the_extra(out: Result) -> None:
     `c.feat` gate reds only the no-feat control, which is how that control
     is known to be live rather than vacuous.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.druid.level_0 import (
         _racial_die,
         _swings_with,
@@ -134549,7 +134180,6 @@ def a_withdrawn_shot_and_a_double_miss_both_keep_the_hide(out: Result) -> None:
     **change** in cover rather than a state, and no assertion here says
     anything about it. A green run on this rule is not a finished card.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Health, Powers, Weapon
     from combat_engine.engine.dsl import use
@@ -134810,7 +134440,6 @@ def a_printed_pool_is_substituted_and_not_widened(out: Result) -> None:
     feat's own body, which `audit.py` does fire, and no assertion here is
     about them -- which is why that row carries no `implemented_in=`.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Health, Position, Powers
     from combat_engine.engine.dsl import use
     from combat_engine.engine.movement import place
@@ -134971,7 +134600,6 @@ def a_charge_in_the_surprise_round_offers_the_exploit_instead_of_a_basic(
     menu offers both ahead of the plain swing; unheld, the store still
     carries them and the menu offers neither.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import basic_options
     from combat_engine.engine.durations import When
@@ -135146,7 +134774,6 @@ def a_feat_shoots_instead_of_closing_on_the_reaction(out: Result) -> None:
     is the plausible author's reading of a printed "can". Reds the
     adjacent cell and **nothing else** -- 9 of 10 still green.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
         Conditions,
@@ -135323,7 +134950,6 @@ def a_feat_types_a_riders_damage_and_adds_a_keyword(out: Result) -> None:
       is the wrong implementation this rule exists for -- 2 reds, the
       "exactly one modifier" arm and the single-bucket arm.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Mods, Powers, Side
     from combat_engine.engine.dsl import REGISTRY, keywords_of
@@ -135820,7 +135446,6 @@ def a_curse_die_raises_an_ongoing_burn_once_a_turn(out: Result) -> None:
     reds only the two-dice arm; dropping the `_warlock_row` gate reds
     only the other class's burn.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Powers, Side
     from combat_engine.engine.dsl import REGISTRY, get
@@ -137141,7 +136766,6 @@ def a_borrowed_divine_power_ignores_both_of_its_allowances(out: Result) -> None:
     burst the attack is declared twice -- against the two, and not against
     the third. An `on=` would make that one.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
@@ -137316,7 +136940,6 @@ def one_flurry_a_turn_carries_the_extra_damage(out: Result) -> None:
     flurry's `Hit`, which killed the first enemy in the list and made three
     cases measure nothing.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.content.powers.monk.level_0 import FLURRIES
     from combat_engine.engine import dsl, movement, resolve
     from combat_engine.engine.components import Health, Position, Powers
@@ -137499,7 +137122,6 @@ def a_fumbled_swing_restrains_until_a_hard_check(out: Result) -> None:
     not one square further, which is the reading `c.blindsight(radius)`
     exists to support.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.engine import actions, movement
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Conditions, Position
@@ -137687,7 +137309,6 @@ def the_light_silvers_only_the_weapons_it_lent(out: Result) -> None:
     this row keeps, and the guard is what keeps one wearer from being both
     sources.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.chargen import LONGBOW
     from combat_engine.engine import actions, movement
     from combat_engine.engine.cast import Cast
@@ -137981,7 +137602,6 @@ def two_hands_under_one_power_buys_an_extra_attack(out: Result) -> None:
     """
     from dataclasses import replace as _replace_
 
-    import combat_engine.content  # noqa: F401
     from combat_engine import chargen as chargen_
     from combat_engine.content.items.arms import _hit_with_both_hands
     from combat_engine.engine import dsl, movement
@@ -138159,7 +137779,6 @@ def this_weapon_doubles_damage_only_against_an_object(out: Result) -> None:
     *previous* case's number -- three of four negative controls were
     vacuous until each one healed and checked for a fresh announcement.
     """
-    import combat_engine.content  # noqa: F401
     from combat_engine.chargen import LONGBOW
     from combat_engine.content.terrain import put
     from combat_engine.engine import resolve
@@ -138550,7 +138169,7 @@ def a_borrowed_power_marks_what_it_hits(out: Result) -> None:
     marking the attacker instead of the target -- each reddening the arm
     it should and no other.
     """
-    from audit import board as posed
+    posed = _board
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.events import Hit
@@ -138672,7 +138291,7 @@ def a_second_races_power_shares_one_use(out: Result) -> None:
     """
     from random import Random
 
-    from audit import board as posed
+    posed = _board
     from combat_engine import chargen
     from combat_engine.engine import dsl
     from combat_engine.engine.cast import Cast
@@ -144798,7 +144417,7 @@ def the_board_deals_a_beast_of_the_category_the_row_asks_about(
 
     got = {}
     for ref in reached:
-        world, me, _ = _audit.board(ref, 1, True)
+        world, me, _ = _board(ref, 1, True)
         mine = [world.get(x, Companion) for x in world.having(Companion)
                 if getattr(world.get(x, Companion), "owner", None) == me]
         c = Cast(world=world, me=me, ref=ref)
@@ -144844,7 +144463,7 @@ def the_board_deals_a_beast_of_the_category_the_row_asks_about(
                  if r.startswith("p") and _audit._category_asked(get(r)) == ""
                  and "companion" in str(getattr(get(r), "requires_text", "")
                                         or "").lower())
-    world, me, _ = _audit.board(plain, 1, True)
+    world, me, _ = _board(plain, 1, True)
     untouched = [getattr(world.get(x, Companion), "ref", None)
                  for x in world.having(Companion)
                  if getattr(world.get(x, Companion), "owner", None) == me]
@@ -144898,7 +144517,7 @@ def the_board_arms_one_chassis_and_not_its_siblings(out: Result) -> None:
 
     def held(ref: str) -> dict[str, int]:
         """`cf:` rows the board's caster knows, split by chassis."""
-        world, me, _ = _audit.board(ref, 1)
+        world, me, _ = _board(ref, 1)
         rows = [r for r in (world.get(me, Powers).all or ())
                 if r.startswith("cf:")]
         out_: dict[str, int] = {"plain": 0}
@@ -144976,7 +144595,7 @@ def the_board_can_present_a_weapon_that_dropped_somebody(out: Result) -> None:
 
     def drop(ref: str, *, by_weapon: bool):  # noqa: ANN202
         """Kill a foe and report `(weapon, holds)` off the `Dropped`."""
-        world, me, _ = _audit.board(ref, 1)
+        world, me, _ = _board(ref, 1)
         gear = world.get(me, Gear)
         holds = [getattr(w, "ref", "") for w in (gear.held if gear else ())]
         known = world.get(me, Powers)
@@ -145194,7 +144813,7 @@ def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
     from combat_engine.engine.types import Relation
 
     REF = "m4322a6"
-    world, me, _ = _audit.board(REF, 1, True)
+    world, me, _ = _board(REF, 1, True)
     kept = sorted(world.relations.targets(Relation.MASTER_OF, me))
     mine = sorted(world.relations.targets(Relation.MASTER_OF, kept[0])
                   if kept else ())
@@ -145312,7 +144931,7 @@ def the_board_puts_a_wall_against_a_row_that_names_one(out: Result) -> None:
         _beside_blocking,
     )
 
-    world, me, _ = _audit.board(REF, 1, True)
+    world, me, _ = _board(REF, 1, True)
     here = world.get(me, Position).square
     near = [sq for sq in world.grid.blocking
             if max(abs(sq[0] - here[0]), abs(sq[1] - here[1])) <= 1]
@@ -145334,7 +144953,7 @@ def the_board_puts_a_wall_against_a_row_that_names_one(out: Result) -> None:
                       getattr(get(r), "trigger", "") or "",
                       getattr(getattr(get(r), "on", None), "text", "") or "",
                   )))), "")
-    world2, me2, _ = _audit.board(plain, 1, True)
+    world2, me2, _ = _board(plain, 1, True)
     here2 = world2.get(me2, Position).square
     near2 = [sq for sq in world2.grid.blocking
              if max(abs(sq[0] - here2[0]), abs(sq[1] - here2[1])) <= 1]
@@ -145374,7 +144993,7 @@ def a_paired_item_answers_only_for_the_other_wearer(out: Result) -> None:
     from combat_engine.engine.components import Gear, Health
 
     REF, ITEM = "i1492p1", "i1492"
-    world, me, _ = _audit.board(REF, 1, True)
+    world, me, _ = _board(REF, 1, True)
 
     def worn(who: int) -> list[str]:
         gear = world.get(who, Gear)
@@ -145461,7 +145080,7 @@ def a_row_can_put_an_object_on_the_floor(out: Result) -> None:
         return len(list(world.having(Scenery)))
 
     def swing(face: int):  # noqa: ANN202
-        world, me, _ = _audit.board(REF, 1, True)
+        world, me, _ = _board(REF, 1, True)
         foes = sorted(_audit._foes(world, me))
         c = Cast(world=world, me=me, ref=REF)
         c.target = foes[0]
@@ -145544,7 +145163,6 @@ def a_refusal_is_announced(out: Result) -> None:
     tell.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.events import ForcedMove, Refused
 
     out.that("Refused" in _audit.DID_SOMETHING,
@@ -145718,7 +145336,6 @@ def every_printed_trigger_owns_its_subscription(out: Result) -> None:
     action with a printed trigger appears whenever content declares one,
     so naming the six would pass the day a seventh arrived.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.triggers import WINDOW_OF
 
@@ -145780,7 +145397,6 @@ def a_summoned_body_fits_the_square_it_is_given(out: Result) -> None:
     Large bear, **stopped arriving at all** with the test and no widening.
     Medium is unchanged because radius 1 is still tried first.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast, _associate_size
     from combat_engine.engine.components import Position
     from combat_engine.engine.grid import Size, footprint
@@ -145858,7 +145474,6 @@ def ignoring_resistance_is_spent_once(out: Result) -> None:
     was spent"* and take the ignore away from every target with no flat
     resistance of the type.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Defences, Health
@@ -145965,7 +145580,6 @@ def a_one_shot_skill_bonus_is_spent_where_it_is_read(out: Result) -> None:
     handed one of three different contexts. `SkillCheck` carries every
     key.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
 
@@ -146033,7 +145647,6 @@ def a_condition_can_charge_a_skill(out: Result) -> None:
     `SKILLS.get("skill:perception")` is `None` and a prefixed key would be
     read by nothing.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.conditions import RULES
@@ -146118,7 +145731,6 @@ def firing_a_trap_records_that_it_sprang(out: Result) -> None:
     """
     import random
 
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content.terrain import arm, printed_trap
     from combat_engine.engine import traps
     from combat_engine.engine.components import Initiative, Trap
@@ -146328,7 +145940,6 @@ def an_all_missed_resolution_comes_from_a_real_power(out: Result) -> None:
     needs. `i1676p1` is a DAILY.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     import combat_engine.engine.cast as _cast
     from combat_engine.engine.dsl import REGISTRY
 
@@ -146399,8 +146010,6 @@ def the_surrender_check_is_keyed_on_the_bare_skill(out: Result) -> None:
     measured at a modifier of **0** against **10** for the same creature
     on the same board.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine import When
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health
@@ -146413,7 +146022,7 @@ def the_surrender_check_is_keyed_on_the_bare_skill(out: Result) -> None:
              f"bare {SKILLS.get('intimidate')},"
              f" prefixed {SKILLS.get('skill:intimidate')}")
 
-    world, me, _ = _audit.board("f3626", 1)
+    world, me, _ = _board("f3626", 1)
     Cast(world=world, me=me, ref="probe").bonus(
         "skill:intimidate", 5, on=me, until=When.ENCOUNTER, kind="power")
     bare = modifier(world, me, "intimidate")
@@ -146483,7 +146092,6 @@ def an_ally_of_another_block_counts(out: Result) -> None:
     rows had before is intact; the arm below is the one that was
     impossible to write.
     """
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.content.monsters.level_03.controllers_sa import (
         _ally_used,
     )
@@ -146541,7 +146149,7 @@ def an_ally_of_another_block_counts(out: Result) -> None:
     # ---- the predicate itself, through the content reader -------------
     import audit as _audit
     from combat_engine.engine.events import PowerUsed
-    world, me, _ = _audit.board("m3617a3", 1)
+    world, me, _ = _board("m3617a3", 1)
     mate = next((a for a in _audit._allies_of(world, me) if a != me), -1)
     out.that(mate != -1,
              "the board stands an ally for somebody else to be",
@@ -146584,7 +146192,6 @@ def an_unguarded_multiclass_feat_is_not_dealt(out: Result) -> None:
     the ability and the number would be deriving a prerequisite the page
     does not print.
     """
-    import combat_engine.content  # noqa: F401  -- `legal_feats` filters on
 
     #                                  `REGISTRY`, so without this every
     #                                  pool is empty and every assertion
@@ -146662,11 +146269,10 @@ def a_rider_is_in_the_saddle(out: Result) -> None:
     So the board seats the rider, and the charge pass re-seats it.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.components import Position
     from combat_engine.engine.types import Relation
 
-    world, me, _ = _audit.board("m5319a3", 1, True)
+    world, me, _ = _board("m5319a3", 1, True)
     riders = sorted(world.relations.targets(Relation.RIDDEN_BY, me))
     out.that(riders,
              "the board really mounts somebody on the caster, which is the"
@@ -146735,7 +146341,6 @@ def a_row_naming_no_chassis_gets_one_board_each(out: Result) -> None:
     body as well finds **252**, and `f3583` fires.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine import chargen
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
@@ -146772,7 +146377,7 @@ def a_row_naming_no_chassis_gets_one_board_each(out: Result) -> None:
         getattr(REGISTRY["f3583"], "body", None), "f3583")
     every = sorted(chargen.declared_chassis("fighter"))
     for pick in every:
-        world, me, _ = _audit.board("f3583", 1, True, chassis=pick)
+        world, me, _ = _board("f3583", 1, True, chassis=pick)
         held = [r for r in (world.get(me, Powers) or Powers()).known
                 if r.startswith("cf:fighter-")]
         foreign = [r for r in held
@@ -146816,7 +146421,6 @@ def a_companions_roll_is_your_hit(out: Result) -> None:
     posed here.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     import combat_engine.content.feats.general_q as _gq
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
@@ -146843,7 +146447,7 @@ def a_companions_roll_is_your_hit(out: Result) -> None:
         if rig:
             _gq._on_hit_with = spy
         try:
-            world, me, _ = _audit.board("f3249", 1, True)
+            world, me, _ = _board("f3249", 1, True)
         finally:
             _gq._on_hit_with = real
         setup = Cast(world=world, me=me, ref="audit:setup")
@@ -146906,7 +146510,7 @@ def a_companions_roll_is_your_hit(out: Result) -> None:
 
     _gq._on_hit_with = spy2
     try:
-        world, me, _ = _audit.board("f3249", 1, True)
+        world, me, _ = _board("f3249", 1, True)
     finally:
         _gq._on_hit_with = real
     strangers = [a for a in _audit._allies_of(world, me) if a != me]
@@ -147033,8 +146637,6 @@ def no_board_hands_a_row_twice(out: Result) -> None:
     """
     from collections import Counter
 
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
 
@@ -147046,7 +146648,7 @@ def no_board_hands_a_row_twice(out: Result) -> None:
              f"{len(level0)} level-0 rows with a class")
 
     for ref in ("cf:paladin-cavalier-f13", "cf:fighter-knight-f10", "f2470"):
-        world, me, _ = _audit.board(ref, 1, True)
+        world, me, _ = _board(ref, 1, True)
         known = list((world.get(me, Powers) or Powers()).known)
         twice = sorted(r for r, n in Counter(known).items() if n > 1)
         out.that(not twice,
@@ -147057,7 +146659,7 @@ def no_board_hands_a_row_twice(out: Result) -> None:
     # composition puts siblings first so a second card's parent is armed
     # before it, and pins the row under test out of the swap by finding it
     # in the list -- both of which a `set()` would have destroyed.
-    world, me, _ = _audit.board("cf:paladin-cavalier-f13", 1, True)
+    world, me, _ = _board("cf:paladin-cavalier-f13", 1, True)
     known = list((world.get(me, Powers) or Powers()).known)
     out.that("cf:paladin-cavalier-f13" in known,
              "and the row under test is still in its own hand, which is"
@@ -147088,10 +146690,9 @@ def a_borrowed_class_swing_reports_legal_apart_from_crit(out: Result) -> None:
     import io
 
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.components import Powers
 
-    world, me, _ = _audit.board("f2470", 1, True)
+    world, me, _ = _board("f2470", 1, True)
     mine = sorted((world.get(me, Powers) or Powers()).known)
     out.that(mine,
              "the board lends the caster its class's rows, which is what"
@@ -147134,7 +146735,7 @@ def a_borrowed_class_swing_reports_legal_apart_from_crit(out: Result) -> None:
     # A FRESH board: the arm above swung a loaded 20 at this creature and
     # may have dropped it, and a dead creature swings nothing -- which read
     # as the keying failing rather than as the pose being spent.
-    fresh, caster, _ = _audit.board("f2470", 1, True)
+    fresh, caster, _ = _board("f2470", 1, True)
     other = sorted(enemies(fresh, caster))[0]
     theirs = (fresh.get(other, Powers) or Powers()).basic
     mark = len(fresh.bus.log)
@@ -147220,7 +146821,6 @@ def a_price_the_harness_spends_is_given_back(out: Result) -> None:
     it.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.dsl import REGISTRY
 
     out.that(_audit._prices_of("f3606") == ("p12668",),
@@ -147273,13 +146873,12 @@ def a_weapon_kill_stamps_the_weapon(out: Result) -> None:
     out of the clause's own range.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.components import Gear, Health, Powers
     from combat_engine.engine.dsl import get as _get
     from combat_engine.engine.events import Dropped
     from combat_engine.engine.query import enemies
 
-    world, me, _ = _audit.board("m6518a1", 1)
+    world, me, _ = _board("m6518a1", 1)
     mine = (world.get(me, Powers) or Powers()).basic
     out.that(not _audit._can_stamp_a_weapon(world, me, mine),
              "a MONSTER cannot stamp a weapon -- its basic is one of its"
@@ -147365,7 +146964,6 @@ def an_implement_is_armable_and_findable(out: Result) -> None:
     over the text armed it an implement.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine import chargen
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
@@ -147383,7 +146981,7 @@ def an_implement_is_armable_and_findable(out: Result) -> None:
     # ---- arming one ---------------------------------------------------
     superior = sorted(chargen.SUPERIOR)[0]
     for ref in ("w:tome", "w:staff", superior):
-        world, me, _ = _audit.board("f3502", 1, True)
+        world, me, _ = _board("f3502", 1, True)
         armed = _audit._put_in_hand(world, me, ref)
         held = {w.ref for w in (world.get(me, Gear) or Gear()).held}
         out.that(armed and ref in held,
@@ -147570,7 +147168,6 @@ def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
     moves.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.query import creatures
 
@@ -147599,7 +147196,7 @@ def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
              f"{_audit._kinds_in_body(REGISTRY[REF])}")
 
     # The board really fields one.
-    world, me, _ = _audit.board(REF, 1, True)
+    world, me, _ = _board(REF, 1, True)
     kinds_present = set()
     for who in creatures(world):
         got = _audit._kinds_of(world, who) if hasattr(_audit, "_kinds_of") else ()
@@ -147625,7 +147222,7 @@ def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
              " against",
              f"{plain}")
     if plain:
-        bare, me2, _ = _audit.board(plain, 1, True)
+        bare, me2, _ = _board(plain, 1, True)
         cast2 = _audit_cast(bare, me2, plain)
         stray = [w for w in creatures(bare)
                  if w != me2 and cast2.is_kind("elemental", on=w)]
@@ -147668,7 +147265,6 @@ def a_factory_built_rows_own_words_are_readable(out: Result) -> None:
     this file.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.dsl import REGISTRY
 
     built = [r for r, p in REGISTRY.items()
@@ -147747,7 +147343,6 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
     board cannot be made to arrange.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -147757,7 +147352,7 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
     from combat_engine.engine.query import squares as _squares_of
 
     # ---- i3406p2: the threshold ---------------------------------------
-    world, me, _ = _audit.board("i3406p2", 1, True)
+    world, me, _ = _board("i3406p2", 1, True)
     foes = sorted(_audit._foes(world, me))
     out.that(bool(foes), "the board fields an enemy to finish",
              f"{foes[:3]}")
@@ -147771,7 +147366,7 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
             self.amount, self.power = 5, "i3406p2"
 
     def finishes(left: int) -> bool:
-        w, mine, _ = _audit.board("i3406p2", 1, True)
+        w, mine, _ = _board("i3406p2", 1, True)
         victim = sorted(_audit._foes(w, mine))[0]
         pool = w.need(victim, Health)
         pool.max_hp, pool.hp = 80, max(1, left)
@@ -147800,7 +147395,7 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
             self.source, self.target, self.hp = me, victim, 0
             self.amount, self.power = 5, "i3406p2"
 
-    w2, me2, _ = _audit.board("i3406p2", 1, True)
+    w2, me2, _ = _board("i3406p2", 1, True)
     v2 = sorted(_audit._foes(w2, me2))[0]
     pool2 = w2.need(v2, Health)
     pool2.max_hp, pool2.hp = 80, 1
@@ -147815,7 +147410,7 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
              "0 -> no second kill")
 
     # ---- m2908a3: the flanked reaction --------------------------------
-    brute, boss, _ = _audit.board("m2908a3", 1, True)
+    brute, boss, _ = _board("m2908a3", 1, True)
     enemies = sorted(_audit._foes(brute, boss))
     out.that(len(enemies) >= 2,
              "the board fields two enemies, so a flanking PAIR can be"
@@ -147873,7 +147468,7 @@ def a_wand_threshold_and_a_flanked_brutes_answer(out: Result) -> None:
              f"the partner {two} is among {sorted(x for x in hit_at if x is not None)}")
 
     # The control: one flanker only, so there is no partner to find.
-    alone, boss2, _ = _audit.board("m2908a3", 1, True)
+    alone, boss2, _ = _board("m2908a3", 1, True)
     solo = sorted(_audit._foes(alone, boss2))
     spot = alone.get(boss2, Position)
     if spot is None:
@@ -147947,7 +147542,6 @@ def the_weapon_knob_reads_the_polarity_of_the_gate(out: Result) -> None:
     projectile and a thrown blade.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine import chargen
     from combat_engine.content.features.bladesinger import BLADES
 
@@ -148050,7 +147644,6 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
     class's keyworded row, and a step of at least half a speed.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, get
@@ -148059,7 +147652,7 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
     from combat_engine.engine.types import Condition, Keyword
 
     # ---- i1510p1: the daze spreads two squares from the one hit -------
-    world, me, _ = _audit.board("i1510p1", 1, True)
+    world, me, _ = _board("i1510p1", 1, True)
     foes = sorted(_audit._foes(world, me))
     out.that(len(foes) >= 2,
              "the board fields at least two enemies, so the spread has"
@@ -148104,7 +147697,7 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
              " row excludes it explicitly",
              f"the struck enemy {foes[0]} not in {sorted(dazed)}")
 
-    out_of_reach, me2, _ = _audit.board("i1510p1", 1, True)
+    out_of_reach, me2, _ = _board("i1510p1", 1, True)
     others = sorted(_audit._foes(out_of_reach, me2))
     for i, who in enumerate(others):
         pos = out_of_reach.get(who, Position)
@@ -148127,7 +147720,7 @@ def a_thunder_daze_and_a_long_move_ward_on_a_staged_board(out: Result) -> None:
              f"{sorted(spread)}")
 
     # ---- i724p1: the ward after a long move ---------------------------
-    ward, me3, _ = _audit.board("i724p1", 1, True)
+    ward, me3, _ = _board("i724p1", 1, True)
     from combat_engine.engine.components import Mods
 
     cast3 = Cast(world=ward, me=me3, ref="i724p1")
@@ -148174,7 +147767,6 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
     before a roll, and a `Miss` by the caster in melee.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY
@@ -148182,7 +147774,7 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
     from combat_engine.engine.grid import footprint
 
     # ---- i1271p1: teleport to a flanking square ------------------------
-    world, me, _ = _audit.board("i1271p1", 1, True)
+    world, me, _ = _board("i1271p1", 1, True)
     foes = sorted(_audit._foes(world, me))
     mates = [a for a in _audit._allies_of(world, me) if a != me]
     out.that(bool(foes) and bool(mates),
@@ -148234,7 +147826,7 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
              f"{now} opposite {(at[0] - 1, at[1])} across {at}")
 
     # The control: no ally beside the enemy, so no square flanks.
-    alone, me2, _ = _audit.board("i1271p1", 1, True)
+    alone, me2, _ = _board("i1271p1", 1, True)
     foes2 = sorted(_audit._foes(alone, me2))
     for who in [a for a in _audit._allies_of(alone, me2) if a != me2]:
         pos = alone.get(who, Position)
@@ -148253,7 +147845,7 @@ def a_flank_teleport_and_a_miss_riposte_on_a_staged_board(out: Result) -> None:
              f"{stood}")
 
     # ---- i1437p1: a basic attack after a miss -------------------------
-    swung, me3, _ = _audit.board("i1437p1", 1, True)
+    swung, me3, _ = _board("i1437p1", 1, True)
     foes3 = sorted(_audit._foes(swung, me3))
     if not foes3:
         out.skip("no enemy for the riposte")
@@ -148304,8 +147896,6 @@ def a_boars_maximum_rises_and_says_so(out: Result) -> None:
     reaches its last two statements"* -- was false, and fixing only the
     announcement would have left it silent.
     """
-    import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion, Health
     from combat_engine.engine.dsl import REGISTRY
@@ -148313,7 +147903,7 @@ def a_boars_maximum_rises_and_says_so(out: Result) -> None:
 
     REF, BOAR = "f824", "comp:2"
 
-    world, me, _ = _audit.board(REF, 1, True)
+    world, me, _ = _board(REF, 1, True)
     cast = Cast(world=world, me=me, ref=REF)
     pet = cast.beast()
     out.that(pet is not None,
@@ -148352,7 +147942,7 @@ def a_boars_maximum_rises_and_says_so(out: Result) -> None:
         return
 
     # Re-arm on a fresh board so the before and after are the row's.
-    fresh, me2, _ = _audit.board(REF, 1, True)
+    fresh, me2, _ = _board(REF, 1, True)
     cast2 = Cast(world=fresh, me=me2, ref=REF)
     pup = cast2.beast()
     if pup is None:
@@ -148384,7 +147974,7 @@ def a_boars_maximum_rises_and_says_so(out: Result) -> None:
              f"{[str(getattr(e, 'label', '')) for e in laid][:2]}")
 
     # The category gate: a companion of another kind gets nothing.
-    other, me3, _ = _audit.board(REF, 1, True)
+    other, me3, _ = _board(REF, 1, True)
     cast3 = Cast(world=other, me=me3, ref=REF)
     mutt = cast3.beast()
     if mutt is None:
@@ -148426,7 +148016,6 @@ def a_vampire_feeds_and_sheds_surges_over_a_short_rest(out: Result) -> None:
     to regain has paid for nothing. `#1620`.
     """
     import audit as _audit
-    import combat_engine.content  # noqa: F401  -- fills the registry
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.dsl import REGISTRY
@@ -148455,7 +148044,7 @@ def a_vampire_feeds_and_sheds_surges_over_a_short_rest(out: Result) -> None:
         below runs the real default so the row is shown to work in the
         path a fight actually takes.
         """
-        world, me, _ = _audit.board(REF, 1, True)
+        world, me, _ = _board(REF, 1, True)
         mine = world.need(me, Health)
         mine.max_hp, mine.max_surges = 40, 2
         mine.hp = 10 if hurt else mine.max_hp
@@ -148482,7 +148071,7 @@ def a_vampire_feeds_and_sheds_surges_over_a_short_rest(out: Result) -> None:
         return mine, lender
 
     # -- the board really does arm it, which the arms below rest on -----
-    probe, me_probe, _ = _audit.board(REF, 1, True)
+    probe, me_probe, _ = _board(REF, 1, True)
     before = len(probe.bus.log)
     short_rest(probe, surges=False)
     out.that(any(type(e).__name__ == "ShortRested"
@@ -148556,7 +148145,7 @@ def a_vampire_feeds_and_sheds_surges_over_a_short_rest(out: Result) -> None:
     # would sit unarmed. So it calls the same helper -- and that is a
     # second call site this rule has to watch, or the feat silently stops
     # granting the clause while the feature keeps working.
-    feat_world, feat_me, _ = _audit.board("f3626", 1, True)
+    feat_world, feat_me, _ = _board("f3626", 1, True)
     fine = feat_world.need(feat_me, Health)
     fine.max_hp, fine.max_surges, fine.hp = 40, 2, 10
     fine.surges = fine.max_surges + 3
@@ -148623,7 +148212,7 @@ def a_disjoint_footprint_travels_through_the_search_too(out: Result) -> None:
     from combat_engine.engine.components import Position
     from combat_engine.engine.grid import footprint
 
-    world, me, _ = _audit.board("p13051", 1, True)
+    world, me, _ = _board("p13051", 1, True)
     pos = world.get(me, Position)
     foes = sorted(_audit._foes(world, me))
     if pos is None or not foes:
@@ -148759,7 +148348,7 @@ def a_shadow_attack_power_is_a_keyword_not_a_monster_ability(out: Result) -> Non
              " narrow reading of the card, it was the wrong table",
              f"m880a0 keywords: {sorted(k.name for k in (REGISTRY['m880a0'].keywords or ()))}")
 
-    world, me, _ = _audit.board("i3343p1", 1, True)
+    world, me, _ = _board("i3343p1", 1, True)
     foes = sorted(_audit._foes(world, me))
     if not foes:
         out.skip("no enemy on the board")
@@ -148819,7 +148408,7 @@ def a_shroud_target_is_the_creature_not_the_power(out: Result) -> None:
              " naming it is an event that cannot happen",
              f"p9400 attack line: {getattr(row, 'attack', None)}")
 
-    world, me, _ = _audit.board("f1787", 1, True)
+    world, me, _ = _board("f1787", 1, True)
     foes = sorted(_audit._foes(world, me))
     if len(foes) < 2:
         out.skip("the board fielded fewer than two enemies")
@@ -148898,7 +148487,7 @@ def a_proficient_scimitar_is_two_refs_and_not_a_group(out: Result) -> None:
              " what \"attacking with\" asks about",
              f"{[(r, rows[r]['secondary_of']) for r in _SCIMITARS]}")
 
-    world, me, _ = _audit.board("f2803", 1, True)
+    world, me, _ = _board("f2803", 1, True)
     gear = world.get(me, Gear)
     if gear is None:
         out.skip("the board armed no Gear")
@@ -148971,7 +148560,7 @@ def a_chosen_skill_bonus_lands_on_every_target_once(out: Result) -> None:
              "the row is no longer declared complete-and-inert in a fight",
              f"out_of_combat={row.out_of_combat}")
 
-    world, me, _ = _audit.board("p4990", 1, True)
+    world, me, _ = _board("p4990", 1, True)
     mates = [a for a in _audit._allies_of(world, me) if a != me]
     if not mates:
         out.skip("the board fielded no ally, so the burst has one target")
@@ -149094,7 +148683,7 @@ def a_wielding_requirement_names_a_weapon_ref(out: Result) -> None:
     # And the gate answers on a board holding the thing.
     from combat_engine.engine.components import Gear
 
-    world, me, _ = _audit.board("f3212b", 1, True)
+    world, me, _ = _board("f3212b", 1, True)
     gear = world.get(me, Gear)
     if gear is None:
         out.skip("the board armed no Gear")
@@ -149161,7 +148750,7 @@ def a_feat_on_a_personal_racial_reads_the_trigger_not_the_targets(out: Result) -
     )
 
     for ref, i_hit, feat in RIDERS:
-        world, me, _ = _audit.board(ref, 1, True)
+        world, me, _ = _board(ref, 1, True)
         foes = sorted(_audit._foes(world, me))
         if not foes:
             out.skip(f"{ref}: the board fielded no enemy")
@@ -149228,7 +148817,7 @@ def _bodies_of_the_racial_riders(out: Result) -> None:
     from combat_engine.content.powers.avenger.oath import swear as _swear
     from combat_engine.content.powers.avenger.oath import sworn as _sworn
 
-    world, me, _ = _audit.board("f1523", 1, True)
+    world, me, _ = _board("f1523", 1, True)
     foes = sorted(_audit._foes(world, me))
     if len(foes) >= 2:
         foe, other = foes[0], foes[1]
@@ -149275,7 +148864,7 @@ def _bodies_of_the_racial_riders(out: Result) -> None:
                  f"mods on the unsworn enemy: {was2} -> {now2}")
 
     # f2102: a shift, and only when the attacker is larger.
-    world, me, _ = _audit.board("f2102", 1, True)
+    world, me, _ = _board("f2102", 1, True)
     foes = sorted(_audit._foes(world, me))
     if foes:
         foe = foes[0]
@@ -149303,7 +148892,7 @@ def _bodies_of_the_racial_riders(out: Result) -> None:
                      f"{back} -> {pos_me.square}")
 
     # f2131: a watch is armed, so an attack by that enemy provokes.
-    world, me, _ = _audit.board("f2131", 1, True)
+    world, me, _ = _board("f2131", 1, True)
     foes = sorted(_audit._foes(world, me))
     if foes:
         foe = foes[0]
@@ -149362,7 +148951,7 @@ def two_feats_narrow_a_racial_blast_to_enemies(out: Result) -> None:
 
     def fired(feat: str | None, at: str) -> list[str]:
         """What the host's body emits against that creature."""
-        world, me, _ = _audit.board(HOST, 1, True)
+        world, me, _ = _board(HOST, 1, True)
         known = world.get(me, Powers)
         if feat and known is not None:
             known.known.append(feat)
@@ -149436,7 +149025,7 @@ def a_flail_knockdown_slides_the_enemy_it_felled(out: Result) -> None:
     from combat_engine.engine.events import ConditionApplied, ForcedMove
     from combat_engine.engine.types import Condition
 
-    world, me, _ = _audit.board("f772", 1, True)
+    world, me, _ = _board("f772", 1, True)
     gear = world.get(me, Gear)
     if gear is None:
         out.skip("the board armed no Gear, so no flail can be staged")
@@ -149576,7 +149165,7 @@ def a_power_that_targets_gear_is_known_by_its_printed_target_line(out: Result) -
              " the card is about",
              f"{labelled}")
 
-    world, me, _ = _audit.board("f1370", 1, True)
+    world, me, _ = _board("f1370", 1, True)
 
     class _Used:
         def __init__(self, who: int, ref: str) -> None:
@@ -149672,7 +149261,7 @@ def the_breath_type_comes_from_the_power_not_the_class_build(out: Result) -> Non
              " is where the card attaches the choice",
              f"{REF} -> {chargen.BUILD_OPTIONS.get(REF)}")
 
-    world, me, _ = _audit.board("f2175", 1, True)
+    world, me, _ = _board("f2175", 1, True)
     held = world.get(me, Build)
     cast = Cast(world=world, me=me, ref="f2175")
     recorded = sorted(x for x in (held.choices if held else ())
@@ -149744,13 +149333,12 @@ def a_staff_implement_is_not_the_staff_weapon(out: Result) -> None:
     trigger is False either way and the row reports the same verdict on
     both sides of the fix.
     """
-    import audit as _audit
     from combat_engine import chargen
     from combat_engine.content.feats.general_v import _close_arcane_staff
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
 
-    world, me, _ = _audit.board("f3502", 1, True)
+    world, me, _ = _board("f3502", 1, True)
     gear = world.get(me, Gear)
     if gear is None:
         out.skip("the board armed no Gear, so nothing can be put in hand")
@@ -149866,7 +149454,7 @@ def a_once_per_roll_latch_does_not_outlive_its_board(out: Result) -> None:
 
     def pays(twice: bool = False) -> list[bool]:
         """Lay the clause on a fresh board; report what each call paid."""
-        world, me, _ = _audit.board(REF, 1, True)
+        world, me, _ = _board(REF, 1, True)
         foes = sorted(_audit._foes(world, me))
         cast = Cast(world=world, me=me, ref=REF)
         cast.trigger = _Roll(me, foes[0])
@@ -150475,6 +150063,11 @@ DRIVERS = {
         a_dropped_object_can_be_picked_back_up_to_recharge,
         "a monster picks back up the object its own expended row"
         " dropped, and the row recharges (#1641)",
+    ),
+    "board_helper_only": (
+        no_rule_reaches_past_the_board_helper,
+        "no rule builds a board past `_board`, by either spelling, so"
+        " #1037's draw-flag pin covers the whole suite (#1265)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,
