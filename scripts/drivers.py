@@ -144244,6 +144244,87 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def the_surrender_check_is_keyed_on_the_bare_skill(out: Result) -> None:
+    """`Cast.surrender` rolls a real Intimidate check. `#1399`.
+
+    It passed `"skill:intimidate"` where `skills.py` is keyed on the bare
+    name, and the prefix missed **three** reads, each silently:
+
+    * `SKILLS.get("skill:intimidate")` is `None`, and the caller guards on
+      `is not None`, so the **ability modifier** was never added;
+    * `"skill:intimidate" in trained.trained` is never true, so the
+      **trained +5** was never added;
+    * `mods.total(f"skill:{skill.lower()}")` read the bucket
+      `skill:skill:intimidate`, which nothing writes -- so every standing
+      **bonus** was lost.
+
+    The third is the one with content behind it: four rows lay
+    `c.bonus("skill:intimidate", ...)`, which is the right spelling
+    because `skills.modifier` prefixes the bare name itself. Their bonus
+    could not reach the only check of that skill the engine rolls.
+
+    So the check resolved on `half_level` plus a bucket nobody writes --
+    measured at a modifier of **0** against **10** for the same creature
+    on the same board.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine import When
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.skills import SKILLS, modifier
+
+    out.that(SKILLS.get("intimidate") and not SKILLS.get("skill:intimidate"),
+             "`SKILLS` is keyed on the bare name, which is the premise --"
+             " the prefixed form resolves to nothing",
+             f"bare {SKILLS.get('intimidate')},"
+             f" prefixed {SKILLS.get('skill:intimidate')}")
+
+    world, me, _ = _audit.board("f3626", 1)
+    Cast(world=world, me=me, ref="probe").bonus(
+        "skill:intimidate", 5, on=me, until=When.ENCOUNTER, kind="power")
+    bare = modifier(world, me, "intimidate")
+    prefixed = modifier(world, me, "skill:intimidate")
+    out.that(bare >= 10 and prefixed == 0,
+             "and the two spellings give completely different answers on"
+             " one board -- which is why this was silent rather than red",
+             f"bare {bare}, prefixed {prefixed}")
+
+    rolled: list[tuple[str, int]] = []
+    real = Cast.check
+
+    def spy(self, skill, dc=0, **kw: object):  # noqa: ANN001, ANN202
+        got = real(self, skill, dc, **kw)
+        rolled.append((skill, got.bonus))
+        return got
+
+    Cast.check = spy
+    try:
+        foe = sorted(enemies(world, me))[0]
+        hp = world.get(foe, Health)
+        if hp is not None:
+            hp.hp = max(1, hp.max_hp // 3)   # bloodied, or it refuses
+        world.rng.loaded = 10
+        Cast(world=world, me=me, ref="probe").surrender(on=foe)
+        world.rng.loaded = None
+    finally:
+        Cast.check = real
+
+    out.that(rolled,
+             "`surrender` really rolls a check -- it refuses outright on a"
+             " creature that is not bloodied, which is how a first version"
+             " of this arm measured nothing",
+             f"{rolled}")
+    out.that(rolled and rolled[0][0] == "intimidate",
+             "and it asks for the skill by the name `skills.py` knows",
+             f"{rolled[0][0]!r}")
+    out.that(rolled and rolled[0][1] == bare,
+             "so the modifier it rolls with is the creature's real one,"
+             " including the standing bonus a content row laid",
+             f"rolled with {rolled[0][1]}, the skill is worth {bare}")
+
+
 def an_ally_of_another_block_counts(out: Result) -> None:
     """*"When an ally uses that ability"* means any creature printing it,
     not the copy in this block. `#1622`.
@@ -148217,6 +148298,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "surrender_skill_key": (
+        the_surrender_check_is_keyed_on_the_bare_skill,
+        "Cast.surrender rolls a real Intimidate check rather than one"
+        " keyed on a name skills.py does not know (#1399)",
     ),
     "shared_ability_ally": (
         an_ally_of_another_block_counts,

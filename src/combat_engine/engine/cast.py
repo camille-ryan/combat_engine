@@ -19256,7 +19256,21 @@ class Cast:
         # is the field that answers it -- left `None` here, the event
         # fired with nobody on it and both rows had a trigger with no
         # creature behind it.
-        if not self.check("skill:intimidate",
+        # **The bare name, and `#1399` is why.** `skills.py` is keyed on
+        # it: `SKILLS.get("skill:intimidate")` is `None`, so the ability
+        # modifier was never added; `"skill:intimidate" in trained` is
+        # never true, so the trained +5 was never added; and
+        # `mods.total(f"skill:{skill.lower()}")` read the bucket
+        # `skill:skill:intimidate`, which nothing writes. Measured on one
+        # board with a +5 power bonus standing: `modifier(..., 
+        # "intimidate")` is **10** and `modifier(..., "skill:intimidate")`
+        # is **0**, so this check resolved on the die alone.
+        #
+        # Four content rows lay `c.bonus("skill:intimidate", ...)` -- the
+        # house spelling, which is correct, because `skills.modifier`
+        # prefixes the bare name itself. Their bonus could not reach the
+        # only check of that skill the engine rolls.
+        if not self.check("intimidate",
                           _defence(self.world, foe, Defense.WILL),
                           against=foe):
             # *"On a failure the same creature cannot be tried again for the
