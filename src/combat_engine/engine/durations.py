@@ -655,12 +655,23 @@ class Effects:
                 # is ended as before -- an empty save-ends effect would
                 # otherwise sit there asking for a saving throw against
                 # nothing.
+                #
+                # **The end comes BEFORE the strip, and only the survivors
+                # are stripped.** Clearing `ongoing` first and then ending
+                # left the event identical in every way but its display
+                # string -- `Effect.__str__` reads `ongoing`, so
+                # `EffectExpired.what` lost the burn it was naming and one
+                # `replay` fixture diverged on a label with no behaviour
+                # behind it. Ordering it this way keeps the burn-only case
+                # byte-identical to what it has always emitted, so the net
+                # owes no re-record for a change it cannot see.
                 for e in standing:
-                    e.ongoing = None
-                    e.ongoing_types = ()
                     if not (e.conditions or e.mods or e.relations
                             or e.subs or e.on_end or e.escalate):
                         self.end(e, "superseded by worse of the same type")
+                        continue
+                    e.ongoing = None
+                    e.ongoing_types = ()
 
         # "You cannot be slowed until the end of your next turn" is refused
         # here rather than by the callers, because every route to a

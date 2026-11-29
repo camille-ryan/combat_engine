@@ -74910,8 +74910,15 @@ def one_save_ends_both(out: Result) -> None:
     from combat_engine.engine.query import enemies
 
     def holds(ref: str, seed: int = 1) -> tuple[int, int]:
-        """`(save-ends holds on the victim, mods hanging on them)`."""
-        world, me, _ = A.board(ref, seed)
+        """`(save-ends holds on the victim, mods hanging on them)`.
+
+        **`_board`, not `audit.board`.** `#1037`'s draw-flag pin lives in
+        the helper, and `drivers.board_helper_only` asserts that no rule
+        reaches past it -- by either spelling. Reaching `A.board` through
+        the module is the order-dependence that rule exists to catch, and
+        this rule tripped it on its first full-suite run.
+        """
+        world, me, _ = _board(ref, seed)
         foe = sorted(enemies(world, me))[0]
         A.use(world, me, ref, origin=None)
         mine = [
@@ -75137,7 +75144,9 @@ def a_green_row_ran_its_own_body(out: Result) -> None:
                  f"runs={runs} green={green} {kinds}")
 
     # ---- the forged hold is recorded, not merely absent ---------------
-    world, _me, _ = A.board("f3318", 1)
+    # `_board`, not `A.board` -- see `holds` in `one_save_ends_both` and
+    # `drivers.board_helper_only`, which this tripped.
+    world, _me, _ = _board("f3318", 1)
     out.that(A._marks(world) is not None,
              "the board carries marks, or `staged` cannot be read",
              "marked")
@@ -146890,13 +146899,39 @@ def every_printed_trigger_owns_its_subscription(out: Result) -> None:
     # The three rows the two added entries exist for, asserted by verdict
     # rather than by membership: a table entry that reaches no row is the
     # thing this file keeps warning about.
+    #
+    # **`fired > 0`, and NOT `not silent`.** A `WINDOW_OF` entry buys one
+    # thing -- the row gets *offered*, through its own subscription -- and
+    # that is what `fired` reports. `not silent` is a claim about the
+    # row's output, which this table does not touch.
+    #
+    # It passed for `p16497` until `#1637`, and on borrowed evidence:
+    # measured, that row is offered 48 times and **neither of its two
+    # bodies runs once** (`body` 0, `body_alt` 0), so the events it used
+    # to be credited with were the board's. The credit fix made the row
+    # honestly silent and this assertion honestly red -- which is the
+    # instrument starting to work, and the reason to narrow the claim
+    # rather than to carry a waiver for it.
+    #
+    # The row is not broken: `drivers.second_mode` builds a board that
+    # poses *"dominated and a save can end it"* and holds 10 of 10 there.
+    # So this is a board limitation, named in `audit.KNOWN_SILENT`.
     import audit as _audit
     for ref in ("m4741a4", "m3987a4", "p16497"):
         ran = _audit.audit(ref)
-        out.that(ran.fired > 0 and not ran.silent,
-                 f"`{ref}` fires and does something -- it is one of the"
-                 f" rows the table's new entries were added for",
+        out.that(ran.fired > 0,
+                 f"`{ref}` is OFFERED -- it is one of the rows the"
+                 f" table's new entries were added for, and being offered"
+                 f" is the whole of what a window entry buys",
                  f"fired {ran.fired}, silent {ran.silent}")
+    # And two of the three do something as well, which keeps the arm
+    # above from passing on a corpus where nothing works.
+    for ref in ("m4741a4", "m3987a4"):
+        ran = _audit.audit(ref)
+        out.that(not ran.silent,
+                 f"and `{ref}` does something with the offer -- a control,"
+                 f" so `fired > 0` alone cannot carry this rule",
+                 f"silent {ran.silent}, {sorted(ran.events)[:4]}")
 
 
 def a_summoned_body_fits_the_square_it_is_given(out: Result) -> None:

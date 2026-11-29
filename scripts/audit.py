@@ -1067,6 +1067,23 @@ KNOWN_SILENT = {
     # a tether to where the minion happens to stand would be a restriction
     # the card does not impose. Same board limit as `m4736a4` above and the
     # same fix -- a board that can pose the companion block (#437). #512.
+    # **A two-mode card whose every branch needs a state the board cannot
+    # pose**, and the entry exists because `#1637` stopped crediting it
+    # with the board's own events. Measured: offered **48** times and
+    # *neither* body runs once -- `body` 0, `body_alt` 0 -- so what it
+    # used to be green on was the whole fight from `Encounter.start()`.
+    #
+    # Not a broken row, which is the test `scripts/CLAUDE.md` sets for
+    # putting an entry here rather than deleting one: `drivers.second_mode`
+    # builds a board that poses *"dominated and a save can end it"* and
+    # holds **10 of 10** on it, including that the saving throw is the
+    # row's own and that an unendable domination does not spend the card.
+    # So this is a statement about the board.
+    #
+    # The board gap is `#437`'s, like the four entries below: a dummy that
+    # can pose a printed Requirement. Here it would have to dominate the
+    # caster with something a save can end.
+    "p16497": "both printed modes need a save-endable domination; the board poses neither",
     "m5481a0": "tethers to the block it is fielded beside; the board fields it alone",
     "m5482a0": "tethers to the block it is fielded beside; the board fields it alone",
     # Its printed benefit holds only "while you're not wearing heavy armor",
