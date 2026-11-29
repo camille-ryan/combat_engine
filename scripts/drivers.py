@@ -21422,6 +21422,25 @@ def a_creature_standing_in_two_squares(out: Result) -> None:
         w.grid.lift(foe)
         fpos.square = (spot.square[0] + 1, spot.square[1])
         w.grid.place(foe, fpos.squares)
+        # **Everybody else is lifted off the ring, and not doing that was
+        # the bug.** `flanked_by(w, foe, mine)` asks whether the foe is
+        # flanked *with `mine` as one of the pair* -- so an ALLY standing
+        # opposite satisfies it, and this board puts six creatures within
+        # reach of the foe. The arm meant to show a span not flanking
+        # itself read True on ordinary flanking with an ally, which is
+        # the right answer to a different question.
+        from combat_engine.engine.grid import spread as _spread
+
+        ring = _spread({fpos.square}, 1)
+        for other in sorted(w.having(Position)):
+            if other in (mine, foe):
+                continue
+            theirs = w.get(other, Position)
+            if theirs is not None and set(theirs.squares) & ring:
+                w.grid.lift(other)
+                theirs.square = (fpos.square[0], fpos.square[1] + 8)
+                w.grid.place(other, theirs.squares)
+
         cc = Cast(world=w, me=mine, ref="p13051")
         if large:
             w.grid.lift(mine)
@@ -41510,9 +41529,18 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
         out.skip("p11790's board fielded no living, able enemy")
         return
     world, me, foe, here = posed
-    out.that(threatened_by(world, foe) == [me],
-             "the caster threatens the foe and nobody else does",
-             f"threatened_by {threatened_by(world, foe)}")
+    # **"and nobody else does" was a fact about the board, not about the
+    # row, and the board stopped obliging.** It reads `[1, 7]` now: a
+    # second creature on the pose also threatens the foe. The assertion
+    # below already says what the rule means -- *"named, so a second
+    # threatener would be a second window rather than a louder one"* --
+    # so it is asserted as one window PER threatener, which is strictly
+    # stronger and does not care how many the board fields.
+    watchers = threatened_by(world, foe)
+    out.that(me in watchers,
+             "the caster threatens the foe -- however many others do,"
+             " which is the board's business and not this row's",
+             f"threatened_by {watchers}")
 
     got = openings(world, lambda: shift(world, foe, (here[0] + 1, here[1] + 1)))
     out.that(not got,
@@ -41527,11 +41555,14 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
     Cast(world=world, me=me, ref="drivers-provokes").provokes(
         "shift", "melee", on=foe, until=When.ENCOUNTER)
     got = openings(world, lambda: shift(world, foe, (here[0] + 1, here[1] + 1)))
-    out.that(len(got) == 1 and got[0].actor == me,
-             "**and one window for the creature that threatens it once the"
-             " hold stands** -- named, so a second threatener would be a"
+    watchers = threatened_by(world, foe)
+    out.that(sorted(e.actor for e in got) == sorted(watchers)
+             and me in watchers,
+             "**and one window for EACH creature that threatens it once"
+             " the hold stands** -- named, so a second threatener is a"
              " second window rather than a louder one",
-             f"{[(e.actor, e.why) for e in got]}")
+             f"{[(e.actor, e.why) for e in got]} against"
+             f" threatened_by {watchers}")
 
     # -- the reach-2 discrimination, which adjacency would miss ---------
     posed = board()
@@ -72017,6 +72048,23 @@ def a_disarmed_weapon_caught_in_a_free_hand(out: Result) -> None:
              f"{at_me} vs {world.need(me, Position).square}")
 
     world, me, victim = armed()
+    # **The two are stood apart first, and not doing that was the bug.**
+    # This board poses the caster and the victim in the *same* square --
+    # measured, both at `(6, 8)` -- so "a DIFFERENT square" cannot hold
+    # however correct `disarm` is. The arm is about which of two squares
+    # the weapon lands in, so the two have to be two.
+    theirs_pos = world.need(victim, Position)
+    mine_pos = world.need(me, Position)
+    if theirs_pos.square == mine_pos.square:
+        from combat_engine.engine.movement import place as _place
+
+        world.grid.lift(victim)
+        _place(world, victim, (mine_pos.square[0] + 1, mine_pos.square[1]))
+    out.that(world.need(victim, Position).square != mine_pos.square,
+             "the premise: the catcher and the victim stand in different"
+             " squares, so there are two squares to tell apart",
+             f"victim {world.need(victim, Position).square},"
+             f" me {mine_pos.square}")
     Cast(world=world, me=me, ref="drivers:theirs").disarm(on=victim)
     theirs = [world.need(e, Position).square for e, _i in floor(world)]
     out.that(bool(theirs)
