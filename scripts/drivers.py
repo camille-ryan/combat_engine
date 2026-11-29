@@ -144244,6 +144244,86 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def an_unguarded_multiclass_feat_is_not_dealt(out: Result) -> None:
+    """A multiclass feat whose page prints no prerequisite is refused.
+    `#1579`.
+
+    A 4e multiclass feat prints an ability-score minimum, and 141 of the
+    146 in `game.db` carry one. Five do not, so `meets(None, ...)`
+    answered True -- correctly, for the 2,931 ordinary feats that print no
+    prerequisite and are open to everybody -- and the dealer handed a
+    multiclass to anybody. It did: two party allies took one and each lost
+    a trained skill for a class it has no connection to, which is what
+    moved `board_party.json`.
+
+    **The compendium really prints none**, which is the half the issue
+    could not check. Read directly off `compendium.sqlite`: all five pages
+    have no `Prerequisite` line in `PlainTxt` **or** in the raw `Txt`
+    HTML, so there is nothing for the importer to have dropped and this is
+    not an ETL gap.
+
+    Refused rather than given the family's usual gate, because inventing
+    the ability and the number would be deriving a prerequisite the page
+    does not print.
+    """
+    import combat_engine.content  # noqa: F401  -- `legal_feats` filters on
+
+    #                                  `REGISTRY`, so without this every
+    #                                  pool is empty and every assertion
+    #                                  below passes on nothing. It did.
+    from combat_engine.chargen import choices
+    from combat_engine.db import game
+
+    unguarded = choices._unguarded_multiclass_refs()
+    out.that(len(unguarded) == 5,
+             "five multiclass feats carry no printed prerequisite, read"
+             " off `feat.category` -- which is the column that says so",
+             f"{sorted(unguarded)}")
+    rows = game().execute(
+        "SELECT COUNT(*) FROM feat WHERE category LIKE 'Multiclass%'"
+    ).fetchone()[0]
+    out.that(rows > 100,
+             "and the family they are part of is large, so this is a hole"
+             " in a convention rather than the convention",
+             f"{rows} multiclass feats, {len(unguarded)} unguarded")
+
+    open_feats = game().execute(
+        "SELECT COUNT(*) FROM feat"
+        " WHERE (prereq IS NULL OR prereq = '')"
+        "   AND category NOT LIKE 'Multiclass%'"
+    ).fetchone()[0]
+    out.that(open_feats == 396,
+             "while an ORDINARY feat printing no prerequisite is untouched"
+             " -- those are open to everybody by design and always were,"
+             " which is why this is scoped to the category",
+             f"{open_feats} ordinary feats with no prerequisite,"
+             f" {open_feats + len(unguarded)} with none at all")
+
+    for cls in ("fighter", "wizard", "rogue"):
+        pool = choices.legal_feats(cls, 1)
+        out.that(len(pool) > 50 and not (set(pool) & unguarded),
+                 f"none of the five reaches a level-1 {cls}'s pool -- and"
+                 f" the pool is real, which an empty one would also have"
+                 f" satisfied",
+                 f"{len(pool)} legal, {sorted(set(pool) & unguarded)}")
+
+    # A chain built on an unguarded root: `f3620`'s own prerequisite is
+    # `f3626`, so refusing the root refuses the chain by the ordinary
+    # `{"ref": ...}` atom rather than needing anything of its own.
+    gates = choices.feat_gates()
+    chained = [r for r, node in gates.items()
+               if node and "f3626" in str(node)]
+    out.that(chained,
+             "and a feat whose own prerequisite names one of the five"
+             " exists, so the refusal has to reach the chain",
+             f"{sorted(chained)}")
+    pool = set(choices.legal_feats("fighter", 1))
+    out.that(not (set(chained) & pool),
+             "which it does, through the ordinary ref atom -- the root is"
+             " not held, so the chained feat is not legal either",
+             f"{sorted(set(chained) & pool)}")
+
+
 def a_rider_is_in_the_saddle(out: Result) -> None:
     """A rider shares its mount's square, and is put back there before the
     charge pass. `#1356`.
@@ -148032,6 +148112,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "unguarded_multiclass": (
+        an_unguarded_multiclass_feat_is_not_dealt,
+        "a multiclass feat whose page prints no prerequisite is not dealt"
+        " (#1579)",
     ),
     "rider_in_the_saddle": (
         a_rider_is_in_the_saddle,

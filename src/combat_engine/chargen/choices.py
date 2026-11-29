@@ -539,6 +539,41 @@ def _prerequisite_counts() -> dict[str, int]:
 #: the same on every call and `feats_for` asks per slot.
 _GATES: dict[str, dict | None] | None = None
 
+#: `_unguarded_multiclass_refs`' cache. `#1579`.
+_UNGUARDED: frozenset[str] | None = None
+
+
+def _unguarded_multiclass(ref: str) -> bool:
+    """A multiclass feat whose page prints no prerequisite. `#1579`.
+
+    Five of the 146, and the dealer has no other brake on them -- a
+    multiclass feat trains nothing itself, so a character handed one
+    spends a feat slot and loses a trained skill for a class it has no
+    connection to.
+
+    Keyed on `feat.category`, which is the column that says so --
+    `LIKE 'Multiclass%'` is 146 rows exactly, against 16 whose *spec*
+    mentions the word. Cached with the gates, since both read one table
+    once.
+    """
+    return ref in _unguarded_multiclass_refs()
+
+
+def _unguarded_multiclass_refs() -> frozenset[str]:
+    """The refs `_unguarded_multiclass` answers for, read once."""
+    global _UNGUARDED
+
+    if _UNGUARDED is None:
+        from combat_engine.db import game
+
+        _UNGUARDED = frozenset(
+            row["ref"] for row in game().execute(
+                "SELECT ref FROM feat"
+                " WHERE category LIKE 'Multiclass%'"
+                "   AND (prereq IS NULL OR prereq = '')")
+        )
+    return _UNGUARDED
+
 
 def feat_gates() -> dict[str, dict | None]:
     """Every feat ref, mapped to its printed prerequisite tree."""
@@ -693,6 +728,37 @@ def _legal_feats(
         and not entry_defect(ref)
         and not second_block(ref)
         and ref not in held
+        # **A multiclass feat with no printed prerequisite is refused.**
+        # `#1579`. A 4e multiclass feat prints an ability-score minimum,
+        # and 141 of the 146 in `game.db` carry one. Five do not --
+        # `f1280`, `f3615`, `f3618`, `f3626`, `f3633` -- so `meets(None,
+        # ...)` answered True and the dealer handed them to anybody. It
+        # did: two party allies took one and each lost a trained skill
+        # for a multiclass they have no connection to, which is what
+        # moved `board_party.json`.
+        #
+        # **The compendium really prints none**, which is the half the
+        # issue could not check. Read directly: all five pages have no
+        # `Prerequisite` line in `PlainTxt` **or** in the raw `Txt`
+        # HTML, so there is nothing for the importer to have dropped and
+        # this is not an ETL gap.
+        #
+        # Refused rather than given the family's usual gate, because
+        # inventing the ability and the number would be deriving a
+        # prerequisite the page does not print. `meets`' own rule, one
+        # layer up: *"a feat whose gate the engine cannot read is one
+        # nobody can be shown to qualify for"* -- and a multiclass feat
+        # is exactly a feat whose gate must exist.
+        #
+        # Scoped to the category, so the **396** ordinary feats that
+        # print no prerequisite are untouched: those are open to
+        # everybody by design and always were.
+        #
+        # 396 and not 2,931, which this said first: 2,931 is the number
+        # of feats whose `category` is empty, which is a different
+        # question and ten times the answer. 401 feats carry no prereq at
+        # all, 5 of them multiclass.
+        and not _unguarded_multiclass(ref)
         and meets(gates[ref], who, held)
     )
 
