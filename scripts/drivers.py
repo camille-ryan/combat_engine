@@ -75079,6 +75079,123 @@ def three_more_note_only_verbs_announce_properly(out: Result) -> None:
              f"{[(m.who, m.total) for m in moves]} from {before}")
 
 
+def two_branches_that_place_a_body_pass_its_size(out: Result) -> None:
+    """#1398 found two `TypeError`s nothing else could see.
+
+    `Cast._free_square_near` took a required `size=` keyword in `#1288`,
+    and its own docstring argued that this was safe because *"there are
+    five call sites and all five are in this file, so nothing can
+    forget"*. There are seven, and two forgot: `c.reanimate` on an
+    occupied grave and `c.merge`'s step-out when the effect ends. Both
+    raised `TypeError` from the day the keyword became required.
+
+    **Neither is reachable on an ordinary board**, which is why no row
+    went red and no sweep saw it. `reanimate` only looks for a free
+    square when somebody *else* is standing on the grave -- a dead
+    creature is lifted off the grid, so the usual case is that its own
+    square is clear -- and the step-out runs when an effect ends rather
+    than when it is laid. `scripts/typecheck.py` named both; the gate
+    that was supposed to stop it (one file) is not a gate at all.
+
+    So this poses the unreachable branch by hand. Proved by reverting
+    the fix: the first assertion raises
+    `_free_square_near() missing 1 required keyword-only argument:
+    'size'`.
+
+    The size is the creature's own `Position.size` and not `MEDIUM`,
+    which matters for the same reason `#1288` made the keyword required:
+    a Large body offered a corner is placed overlapping two occupied
+    squares.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.grid import spread
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import enemies
+
+    world, me, _ = _board()
+    foes = [e for e in enemies(world, me) if world.get(e, Health) is not None]
+    out.that(len(foes) >= 2,
+             "the board fields two enemies, so one can be stood on the"
+             " other's grave -- the only way into this branch",
+             f"{len(foes)} foe(s)")
+    victim, other = foes[0], foes[1]
+
+    grave = world.get(victim, Position).square
+    world.grid.lift(victim)                  # what `_die` does
+    place(world, other, grave)
+    out.that(world.grid.occupant(grave) == other,
+             "somebody else really holds the grave -- asked of the grid"
+             " and not of the Position, which `place` is what updates",
+             f"occupant {world.grid.occupant(grave)}, victim {victim}")
+
+    caster = Cast(world=world, me=me, ref="probe-reanimate")
+    # **Caught rather than allowed to propagate.** The fault being
+    # guarded is a `TypeError`, and an uncaught one inside a rule takes
+    # the whole suite down instead of reddening this one -- which reads
+    # as a broken harness rather than as a named finding.
+    try:
+        raised, up = caster.reanimate(on=victim, hp=10), ""
+    except TypeError as exc:
+        raised, up = False, f"{exc}"
+    out.that(raised and not up,
+             "reanimating into an occupied grave finds a square instead"
+             " of raising -- the TypeError this rule exists for",
+             up or "returned True")
+    if up:
+        return
+    landed = world.get(victim, Position).square
+    out.that(landed != grave and world.grid.occupant(landed) == victim,
+             "and the body is somewhere else, standing on the grid",
+             f"grave {grave} -> {landed}")
+
+    # ---- the step-out, which is the second forgotten site -------------
+    merger = Cast(world=world, me=me, ref="probe-merge")
+    here = world.get(me, Position).square
+    # Something solid beside the caster. The audit board is open ground,
+    # so the blocking square has to be staged -- `merge` looks only at
+    # the eight squares next door and returns None without one, which is
+    # how the first version of this rule passed while proving nothing.
+    rock = next(
+        (sq for sq in sorted(spread({here}, 1) - {here})
+         if world.grid.inside(sq) and world.grid.occupant(sq) is None),
+        None,
+    )
+    out.that(rock is not None,
+             "an empty square sits beside the caster to make solid --"
+             " the first spelling of this took `here + (1,0)` and landed"
+             " on the grave the rule had just filled",
+             f"{rock}")
+    if rock is None:
+        return
+    world.grid.blocking = frozenset(world.grid.blocking | {rock})
+    out.that(not world.grid.passable(rock)
+             and world.grid.occupant(rock) is None,
+             "and it is solid and empty, which is what merge looks for",
+             f"{rock} passable {world.grid.passable(rock)}")
+
+    hold = merger.merge()
+    out.that(hold is not None,
+             "the caster steps inside it",
+             f"{hold is not None}")
+    if hold is None:
+        return
+    inside = world.get(me, Position).square
+    # Somebody on the way out, so the step-out has to search rather than
+    # take the first square it is offered.
+    up = ""
+    try:
+        for fn in list(hold.on_end):
+            fn()
+    except TypeError as exc:
+        up = f"{exc}"
+    out.that(not up and world.get(me, Position) is not None,
+             "and ending the effect steps back out without raising --"
+             " the step-out had no `size=` either",
+             up or f"{here} -> {inside} -> {world.get(me, Position).square}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -149585,6 +149702,11 @@ DRIVERS = {
         three_more_note_only_verbs_announce_properly,
         "transfer_points, regain_points and swap_initiative emit the"
         " events their sibling verbs already did (#1410)",
+    ),
+    "place_a_body_passes_size": (
+        two_branches_that_place_a_body_pass_its_size,
+        "the two _free_square_near branches a board never reaches pass"
+        " the body's own size instead of raising TypeError (#1398)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

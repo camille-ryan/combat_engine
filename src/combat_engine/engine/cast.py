@@ -11515,8 +11515,18 @@ class Cast:
         **`size` is required and has no default**, which is the issue's
         own caution: a `Size.MEDIUM` default would silently keep the old
         behaviour at any call site that forgot it, and that is the fault
-        being fixed. There are five call sites and all five are in this
-        file, so nothing can forget.
+        being fixed.
+
+        **And two call sites did forget, which is the paragraph that used
+        to sit here being wrong about its own argument.** It read *"there
+        are five call sites and all five are in this file, so nothing can
+        forget"* -- there are seven, and `reanimate` and the step-out of
+        `seal` raised `TypeError` from the day the keyword became
+        required. Both are inside a branch a board rarely takes (an
+        occupied grave, an effect ending), so no row went red and no
+        sweep saw it; `scripts/typecheck.py` named both. Being in one
+        file is not what stops a caller forgetting -- a required keyword
+        and a checker that reads every call is.
 
         `occupant(part) in (None, self.me)` because a creature re-placing
         itself must not collide with the square it is standing in --
@@ -16716,7 +16726,9 @@ class Cast:
             return False
         grave = spot.square
         if self.world.grid.occupant(grave) not in (None, who):
-            free = self._free_square_near(grave)
+            # The creature's own size, not MEDIUM: it is already standing
+            # on the board, so `Position.size` is the body that has to fit.
+            free = self._free_square_near(grave, size=spot.size)
             if free is None:
                 return False
             grave = free
@@ -16996,7 +17008,12 @@ class Cast:
         place(self.world, self.me, stone)
 
         def step_out() -> None:
-            free = self._free_square_near(stone)
+            # The caster's own size -- this is the sealed creature coming
+            # back out of the square it was put in.
+            mine = self.world.get(self.me, Position)
+            free = self._free_square_near(
+                stone, size=mine.size if mine is not None else Size.MEDIUM,
+            )
             if free is not None:
                 place(self.world, self.me, free)
 
