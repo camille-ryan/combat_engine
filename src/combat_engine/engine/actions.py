@@ -3988,8 +3988,16 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # opportunity attacks" applies to it. Swinging through `c.basic`
         # instead would land the same damage uncosted and invisible to every
         # row written about reactions.
-        held = (world.get(actor, Powers) or Powers()).basic
-        power = REGISTRY.get(held) if held else None
+        # **Its own name, and `held` was shared with two later bindings in
+        # this same function.** `strike` below is a closure over it, so
+        # `perform`'s other two `held =` lines (an `Effect` and a `None`)
+        # are in the same scope -- which `ty` reports as `str | Effect |
+        # None` and which is a real hazard rather than a complaint: the
+        # closure is invoked long after `perform` returns, and an edit
+        # moving either binding above its definition would have it capture
+        # the wrong thing silently.
+        readied = (world.get(actor, Powers) or Powers()).basic
+        power = REGISTRY.get(readied) if readied else None
         if power is None:
             return False
 
@@ -4032,7 +4040,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             # `Cast` field would have been the alternative and is the more
             # expensive one -- a field on a repr-carrying dataclass is a
             # fixture re-record.
-            use(world, actor, held, targets=[mover], opportunity=True,
+            use(world, actor, readied, targets=[mover], opportunity=True,
                 granted_via="ready")
 
         # **`SONT` and `once` together are the printed spend rule.**
@@ -4300,6 +4308,12 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # a caller was told the shift succeeded while the creature stood exactly
         # where it was -- the silently-false shape, and `LinearPolicy.act` was
         # being told a wasted action had worked. #246.
+        if action.dest is None:
+            # A shift with no destination is a malformed option rather
+            # than a refused one. Returning False is what every other
+            # branch here does with one, and `movement.shift` would have
+            # been handed `None`.
+            return False
         return shift(world, actor, action.dest)
 
     if action.kind == "coup_de_grace":
@@ -4699,7 +4713,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
 
         walker = _Cast(world=world, me=actor, ref="move-companion")
         standing = walker.companion()
-        if standing is None:
+        if standing is None or action.dest is None:
             return False
         moved = _walk(world, standing, [action.dest])
         if moved:
@@ -5117,7 +5131,15 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         from .components import Gear, Item
         from .query import can_wield
 
-        item = world.get(action.subject or -1, Item)
+        # **Bound once rather than `action.subject or -1`**, which is the
+        # same refusal written so a reader -- and `ty` -- can see it. The
+        # old idiom is also falsy for subject `0`; no entity is ever 0
+        # (`World.spawn` increments before it hands one out), so that was
+        # latent rather than live, and it is gone either way.
+        subject = action.subject
+        if subject is None:
+            return False
+        item = world.get(subject, Item)
         gear = world.get(actor, Gear)
         if item is None or item.owner or item.weapon is None or gear is None:
             return False
@@ -5129,14 +5151,17 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             return False
         gear.weapons.append(item.weapon)
         gear.wield(item.weapon)
-        world.despawn(action.subject)
+        world.despawn(subject)
         world.bus.emit(Note(text=f"{actor} picks up {item.weapon.ref}"))
         return True
 
     if action.kind == "item":
         from .components import Item
 
-        item = world.get(action.subject or -1, Item)
+        subject = action.subject
+        if subject is None:
+            return False
+        item = world.get(subject, Item)
         if item is None or item.owner != actor or item.uses <= 0:
             return False
         item.uses -= 1
@@ -5144,7 +5169,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             item.spend(actor)
         world.bus.emit(Note(text=f"{actor} spends {item.ref}"))
         if item.uses <= 0:
-            world.despawn(action.subject)
+            world.despawn(subject)
         return True
 
     if action.kind == "release_grab":

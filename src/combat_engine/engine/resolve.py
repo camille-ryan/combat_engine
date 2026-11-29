@@ -666,7 +666,7 @@ def attack(
     # fire on a **hit** -- `shielding`, `mobile`, `blinking` -- so they
     # need it here rather than in a context dict, and `i2345p1`'s trigger
     # wants the same thing. #1609.
-    result.implement = _implement_for(  # ty: ignore[unresolved-attribute]
+    result.implement = _implement_for(  # ty: ignore[missing-attribute]
         world, attacker, power)
     # Was this swing bought with an action point? Rides the same road
     # `opportunity` and `charge` do -- in the attack context and on all four
@@ -1045,13 +1045,13 @@ def attack(
         # as the union of everything a ctx holds; narrowing it once here is
         # a real fix where blessing it would only hide the union.
         provoked = str(ctx["provoked_by"])
-        rolled.provoked_by = provoked  # ty: ignore[unresolved-attribute]
+        rolled.provoked_by = provoked  # ty: ignore[missing-attribute]
         # **And which magic items were in the provoker's hand**, for the
         # two rows that print *"with this weapon"* / *"through this
         # dagger"*. Attached beside `provoked_by` and for its reason: a
         # trigger answering the `Hit` has no ctx to read.
         through = ctx["provoked_weapon"]
-        rolled.provoked_weapon = (  # ty: ignore[unresolved-attribute]
+        rolled.provoked_weapon = (  # ty: ignore[missing-attribute]
             frozenset(through) if isinstance(through, frozenset | set) else
             frozenset()
         )
@@ -1154,7 +1154,15 @@ def attack(
         # your AC or Reflex misses you" had nothing to read on the one event
         # that says it missed. A plain attribute, like `result` above, so it
         # stays off the wire and out of a replay fixture.
-        landed.vs = vs
+        # **`vs` stays a `setattr` and cannot join the `Swung` mixin**,
+        # which is the one of these that was tried and reverted.
+        # `AttackDeclared` and `AttackRolled` declare `vs` as an ordinary
+        # positional field, so a `Swung.vs` collides with it and
+        # `dataclasses` refuses the class outright -- *"non-default
+        # argument 'attacker' follows default argument 'vs'"*. `Hit` and
+        # `Miss` have no such field and want the value, so this one
+        # attribute is genuinely irregular. `#1398`.
+        landed.vs = vs  # ty: ignore[invalid-assignment]
         # Which hand swung. Already in the attack context and already
         # thrown away by the time anything could answer "when you hit with
         # an off-hand attack", which is the whole of a two-weapon feat's
@@ -2042,7 +2050,7 @@ def deal_damage(
         # meaning what it has always meant.
         dtypes=types if len(types) > 1 else (),
     )
-    announce.credit = credited  # ty: ignore[unresolved-attribute]
+    announce.credit = credited  # ty: ignore[missing-attribute]
     # The context these mods were read with, for the same reason the attack
     # roll carries its own: `c.bonus(once=True)` decides whether the bonus
     # it is watching applied, and it was rebuilding a two-key context here.
@@ -2074,7 +2082,7 @@ def deal_damage(
         got = _w + delta
         return got // 2 if _h else got
 
-    announce.recrit = _recrit  # ty: ignore[unresolved-attribute]
+    announce.recrit = _recrit  # ty: ignore[missing-attribute]
     if roll is not None and reprice is not None:
         # `reprice` prices the dice as *the caller* did -- bonus,
         # enhancement, and `c.half_damage`'s own halving. Everything this
@@ -2085,11 +2093,11 @@ def deal_damage(
         extra = whole - reprice(roll.total)
 
         def _priced(total: int, _r: object = reprice, _x: int = extra) -> int:
-            got = _r(total) + _x  # ty: ignore[call-non-callable]
+            got = _r(total) + _x  # ty: ignore[not-callable]
             return got // 2 if halved else got
 
-        announce.roll = roll  # ty: ignore[unresolved-attribute]
-        announce.reprice = _priced  # ty: ignore[unresolved-attribute]
+        announce.roll = roll  # ty: ignore[missing-attribute]
+        announce.reprice = _priced  # ty: ignore[missing-attribute]
     # **What the blow is made of, by type.** `parts[0]` is what the power
     # itself rolled and every part after it is a rider that named a type of
     # its own -- which is the only place a rider's *amount* exists. Four
@@ -2107,7 +2115,7 @@ def deal_damage(
     # parts consistent with whatever a listener did to the total, and a
     # reader that wanted the post-listener split would have to ask after
     # the emit, which no printed card does.
-    announce.parts = tuple(parts)  # ty: ignore[unresolved-attribute]
+    announce.parts = tuple(parts)  # ty: ignore[missing-attribute]
     # **"Was an attack behind this blow", which `from_attack` is not.**
     # That flag means "offered damage modifiers": it is `True` by default
     # and only `Cast.absorb` and `falling` pass `False`, so a trait's flat
@@ -2118,7 +2126,7 @@ def deal_damage(
     # This is the other fact, and the three rows waiting wanted **opposite
     # values** of it -- which is what makes it discriminating where
     # `from_attack` is not. #731.
-    announce.by_attack = by_attack  # ty: ignore[unresolved-attribute]
+    announce.by_attack = by_attack  # ty: ignore[missing-attribute]
     rolled = world.bus.emit(announce)
     if rolled.cancelled:
         return 0
@@ -2424,15 +2432,15 @@ def deal_damage(
         dtypes=types if len(types) > 1 else (),
         resisted=resisted,
     )
-    landed_ev.credit = credited  # ty: ignore[unresolved-attribute]
+    landed_ev.credit = credited  # ty: ignore[missing-attribute]
     # **The same provenance on the applied event**, because that is the one
     # the three rows of #731 watch: the printed trigger is damage that
     # *landed*, and a blow a resistance ate whole is not it. Attaching it
     # only to `DamageRolled` would have left all three unable to read it.
-    landed_ev.by_attack = by_attack  # ty: ignore[unresolved-attribute]
+    landed_ev.by_attack = by_attack  # ty: ignore[missing-attribute]
     # An attribute, not a field -- see `DamageApplied.weapon`. A field
     # reached every replay fixture and all seven diverged.
-    landed_ev.weapon = weapon  # ty: ignore[unresolved-attribute]
+    landed_ev.weapon = weapon  # ty: ignore[missing-attribute]
     world.bus.emit(landed_ev)
     if not was_bloodied and health.bloodied and health.hp > 0:
         # `detail` is the row that struck, the same value `DamageApplied`
@@ -2445,7 +2453,7 @@ def deal_damage(
         # -- so "you bloody an enemy with an attack that uses the augmented
         # weapon" had nothing to ask. #653.
         crossed = Bloodied(actor=target, source=source, power=detail)
-        crossed.weapon = weapon  # ty: ignore[unresolved-attribute]
+        crossed.weapon = weapon  # ty: ignore[missing-attribute]
         world.bus.emit(crossed)
     _check_down(world, target, health, source, crit, detail, weapon)
     return landed
@@ -2643,7 +2651,7 @@ def _check_down(world: World, eid: int, health: Health,
     # An attribute, so it stays off `Event.wire()` and out of the fixtures --
     # the `Effect.by` precedent, which is also why `Bloodied` does it this
     # way. #698.
-    went_down.weapon = weapon  # ty: ignore[unresolved-attribute]
+    went_down.weapon = weapon  # ty: ignore[missing-attribute]
     world.bus.emit(went_down)
     # Read hit points again. A row that answers its own `Dropped` by healing
     # itself -- the shape the `dying` flag exists for -- was healed inside

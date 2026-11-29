@@ -1867,7 +1867,7 @@ def _one_real_owner(index: dict[str, list[str]]) -> dict[str, str]:
     # it going dead. The honest gate for that branch is therefore
     # arithmetic -- `browser.py`'s `(of N asked)` lesson, that a count of
     # passes says nothing about how many questions were asked. #1604.
-    _one_real_owner.counts = (by_rowed, by_alias)  # ty: ignore[unresolved-attribute]
+    _one_real_owner.counts = (by_rowed, by_alias)  # ty: ignore[missing-attribute]
     return out
 
 

@@ -3102,7 +3102,12 @@ def _barred_from_flanking(world: World, eid: int) -> bool:
     satisfied here. See that verb. #1299.
     """
     mods = world.get(eid, Mods)
-    return mods is not None and mods.items and mods.total("cannot_flank", {}) > 0
+    # `bool(...)`, because `mods.items and ...` is the LIST when the list
+    # is empty, so this returned `[]` rather than `False` for every
+    # creature carrying no modifiers -- falsy, so no caller was ever
+    # wrong, and the annotation said `bool`.
+    return bool(mods is not None and mods.items
+                and mods.total("cannot_flank", {}) > 0)
 
 
 def _near(world: World, eid: int, space: frozenset[Square]) -> bool:
@@ -5224,7 +5229,13 @@ def granted_amount(
     # moves -- a number fixed at arming would be whatever stood beside
     # the marker when the trait went up. `Mods.total` resolves `Mod.roll`
     # at the same moment and for the same reason.
-    laid = [a() if callable(a) else a
+    # `int(...)` rather than passing the value straight to `max`: the
+    # store holds `object`, so a callable entry's return type is unknown
+    # and `max` cannot be told the values are comparable. Every printed
+    # amount here is a number -- `f2440`'s is a count of adjacent enemies
+    # -- so the cast is a statement of that rather than a conversion, and
+    # a non-numeric entry now raises where it used to compare unpredictably.
+    laid = [int(a() if callable(a) else a)  # ty: ignore[invalid-argument-type]
             for a, gate in known.amounts.get(ref, ())
             if gate is None or gate(seen)]
     return max(laid) if laid else default

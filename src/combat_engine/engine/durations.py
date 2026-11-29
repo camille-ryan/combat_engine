@@ -149,7 +149,14 @@ class Effect:
     #: Runs on a failed save. This is how "and worsens" powers are written.
     escalate: Callable[[Effect], None] | None = None
     subs: list[Sub] = field(default_factory=list)
-    on_end: list[Callable[[], None]] = field(default_factory=list)
+    #: **`object`, not `None`.** These are fire-and-forget undo hooks and
+    #: both call sites ignore what they return (`for fn in eff.on_end: fn()`),
+    #: so `() -> None` demanded something the callers do not. A dozen are
+    #: written as a one-expression `lambda` over `dict.pop`, `set.discard`
+    #: or a comprehension, every one of which returns a value -- so the
+    #: annotation made correct code report as wrong and the real contract
+    #: ("called once, result discarded") was unstated.
+    on_end: list[Callable[[], object]] = field(default_factory=list)
     #: Runs each time the effect is sustained. A sustain line that also
     #: deals damage or moves somebody has a payout half, and the clock
     #: refreshing was all that ever happened -- so that half was silently
@@ -279,7 +286,7 @@ class Effect:
     #: label in `Movement.ignores`, a number in `Defences.vulnerable`. Those
     #: verbs maintain their own side state, so they lift and restore it
     #: themselves. An effect carrying only installed state needs neither.
-    on_suspend: list[Callable[[], None]] = field(default_factory=list)
+    on_suspend: list[Callable[[], object]] = field(default_factory=list)
     on_resume: list[Callable[[], None]] = field(default_factory=list)
     #: A replacement **shape** for another row's area. `Mod.value` is an
     #: `int`, so `c.bonus("blast_size", n)` can stretch a burst and can
@@ -583,8 +590,8 @@ class Effects:
         save_mod: int = 0,
         escalate: Callable[[Effect], None] | None = None,
         subs: Iterable[Sub] = (),
-        on_end: Iterable[Callable[[], None]] = (),
-        on_suspend: Iterable[Callable[[], None]] = (),
+        on_end: Iterable[Callable[[], object]] = (),
+        on_suspend: Iterable[Callable[[], object]] = (),
         on_resume: Iterable[Callable[[], None]] = (),
         sustain_cost: ActionType | None = None,
         drop_cost: ActionType | None = None,
@@ -758,7 +765,7 @@ class Effects:
         # so adding a third silently would grow the carried set for a pattern
         # that is deliberate. Saying it here keeps the intent next to the
         # code and leaves the baseline alone.
-        eff.credit = (  # ty: ignore[unresolved-attribute]
+        eff.credit = (  # ty: ignore[missing-attribute]
             self._credit[-1] if self._credit else ""
         )
         # **And which weapon the blow came through**, an attribute for the
@@ -796,7 +803,7 @@ class Effects:
         # `getattr` on the read, which is the shape `ev.weapon` above uses:
         # the *assignment* of a new attribute passes, the *read* does not, so
         # the ignore has to sit on the side that reads.
-        landed.credit = getattr(eff, "credit", "")  # ty: ignore[unresolved-attribute]
+        landed.credit = getattr(eff, "credit", "")  # ty: ignore[missing-attribute]
         self.world.bus.emit(landed)
         self._warn_sustainless(eff)
 
@@ -849,7 +856,7 @@ class Effects:
                 # The row that laid the effect. `by` is defaulted from the
                 # label, so this is the ref for all 333 call sites without
                 # any of them saying anything.
-                power=eff.by,  # ty: ignore[unresolved-attribute]
+                power=eff.by,  # ty: ignore[missing-attribute]
             ),
             eff,
         ))
@@ -936,7 +943,7 @@ class Effects:
                 _with_weapon(
                     ConditionApplied(
                         source=source, target=eff.owner, condition=c,
-                        duration=duration, power=eff.by,  # ty: ignore[unresolved-attribute]
+                        duration=duration, power=eff.by,  # ty: ignore[missing-attribute]
                     ),
                     eff,
                 )
@@ -1669,7 +1676,7 @@ class Effects:
                 # the object reaching `Event.wire` and every fixture.
                 due = SustainDue(who=eff.source, effect=eff.label,
                                  by=eff.by)
-                due.hold = eff  # ty: ignore[unresolved-attribute]
+                due.hold = eff  # ty: ignore[missing-attribute]
                 self.world.bus.emit(due)
                 # Read back rather than cancelled: a listener that
                 # sustained it has moved `sustained`, and cancelling would

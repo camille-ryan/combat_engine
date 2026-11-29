@@ -54068,7 +54068,12 @@ def forced_into_hindering_terrain(out: Result) -> None:
         foe = sorted(enemies(world, me))[0]
         here = world.need(foe, Position).square
         if hindering:
-            rig.zone(list(neighbours(here)), hindering=True,
+            # **Dice, not a flag.** `hindering=` is the damage the zone
+            # deals, so `True` was both the wrong type and, had anything
+            # rolled it, an unrollable expression. `ty` reported it; the
+            # rule only needs the squares to COUNT as hindering, which any
+            # real expression does.
+            rig.zone(list(neighbours(here)), hindering="1d6",
                      until=When.ENCOUNTER)
             world.zones.refresh()
         if waived:
@@ -54314,7 +54319,7 @@ def forced_into_hindering_terrain(out: Result) -> None:
             place(world, foe, far)
             world.zones.refresh()
             here = far
-        rig.zone(list(neighbours(here)), hindering=True,
+        rig.zone(list(neighbours(here)), hindering="1d6",
                  until=When.ENCOUNTER)
         world.zones.refresh()
         rolled: list[Any] = []
@@ -54404,7 +54409,8 @@ def a_slide_may_refuse_a_square(out: Result) -> None:
         foe = sorted(enemies(world, me))[0]
         here = world.need(foe, Position).square
         if hindering:
-            rig.zone(list(neighbours(here)), hindering=True,
+            # Dice, not a flag -- see the sibling helper above.
+            rig.zone(list(neighbours(here)), hindering="1d6",
                      until=When.ENCOUNTER)
             world.zones.refresh()
         world.rng.loaded = 1
@@ -134228,8 +134234,8 @@ def a_top_face_on_any_die_pays_once(out: Result) -> None:
         before = len(paid)
         ev = DamageRolled(source=me, target=foe, amount=(sum(faces) or 3),
                           dtype=DamageType.UNTYPED, detail="probe")
-        ev.roll = None if crit else Roll(expr, list(faces), 0)  # ty: ignore[unresolved-attribute]
-        ev.ctx = {"crit": True} if crit else {}  # ty: ignore[unresolved-attribute]
+        ev.roll = None if crit else Roll(expr, list(faces), 0)  # ty: ignore[missing-attribute]
+        ev.ctx = {"crit": True} if crit else {}  # ty: ignore[missing-attribute]
         world.bus.emit(ev)
         return paid[before:]
 
@@ -134491,7 +134497,7 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
         laid = arm(world, (x + gap, y), level=1, ref="audit:trap")
         trap = world.need(laid, Trap)
         trap.found = found
-        world.rng.loaded = loaded  # ty: ignore[unresolved-attribute]
+        world.rng.loaded = loaded  # ty: ignore[missing-attribute]
         before = len(world.bus.log)
         REGISTRY["i1371p1"].body(Cast(world=world, me=me, ref="i1371p1"))
         kinds = [type(e).__name__ for e in world.bus.log[before:]]
@@ -139275,12 +139281,12 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
         """A direction with `far` clear squares, as a `1d8` face and a step."""
         from combat_engine.engine.components import Position as _Pos
 
-        here = world.need(me, _Pos).square  # ty: ignore[unresolved-attribute]
+        here = world.need(me, _Pos).square  # ty: ignore[missing-attribute]
         for i, (dx, dy) in enumerate(STEPS):
             run = [(here[0] + dx * k, here[1] + dy * k)
                    for k in range(1, far + 1)]
-            if all(world.grid.passable(sq)  # ty: ignore[unresolved-attribute]
-                   and world.grid.occupant(sq) is None  # ty: ignore[unresolved-attribute]
+            if all(world.grid.passable(sq)  # ty: ignore[missing-attribute]
+                   and world.grid.occupant(sq) is None  # ty: ignore[missing-attribute]
                    for sq in run):
                 return i + 1, (dx, dy)
         return 0, (0, 0)
@@ -139291,7 +139297,7 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
         for _ in range(3):
             ev = ForcedMove(source=me, target=me, how=Forced.SLIDE, squares=1)
             ev.power = "drivers:spend"
-            said.append(bool(world.bus.emit(ev).cancelled))  # ty: ignore[unresolved-attribute]
+            said.append(bool(world.bus.emit(ev).cancelled))  # ty: ignore[missing-attribute]
         return said
 
     def flight(script: list[int], *, block: int = 0, resist: int = 0,

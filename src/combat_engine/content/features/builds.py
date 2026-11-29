@@ -60,7 +60,7 @@ def on_leg(name: str):  # noqa: ANN201
     #
     # An attribute rather than a second table, because the closure already
     # holds the only copy and a table would be a second place to be wrong.
-    check.leg = name  # ty: ignore[unresolved-attribute]
+    check.leg = name  # ty: ignore[missing-attribute]
     return check
 
 

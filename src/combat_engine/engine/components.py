@@ -821,7 +821,11 @@ class Defences:
     #: on 31 and charm on 27** were read out of the database and dropped on
     #: the floor. Two feats were marked `dropped=` for want of the reader
     #: while the facts were already in `game.db`. #560.
-    immune_keywords: set[Keyword] = field(default_factory=set)
+    #: `frozenset`, not `set`: the two writers replace it wholesale and
+    #: nothing mutates it in place, so the mutable annotation said
+    #: something false about how it is used -- and the writers were
+    #: already handing it a `frozenset`, which `ty` reported.
+    immune_keywords: frozenset[Keyword] = frozenset()
     #: Types the creature's insubstantial trait does **not** halve -- "takes
     #: half damage from any damage source, except those that deal force
     #: damage". Counted rather than a set, for the same reason `Conditions`

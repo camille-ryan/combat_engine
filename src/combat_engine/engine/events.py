@@ -59,6 +59,14 @@ class Swung:
     Proven rather than assumed: the fixtures verify 8 of 8 byte-identical
     and `api`/`browser` are unchanged.
 
+    **Eight more were declared later and the gap was the same gap.**
+    `origin`, `vs`, `hand`, `provoked_by`, `provoked_weapon`, `roll` and
+    `reprice` were still `setattr`-only, so `ty` carried six of the
+    sixteen diagnostics `src/` had above its baseline -- and five of those
+    sites already wore a `# ty: ignore`, which is the shape this class
+    exists to remove rather than annotate. Same flags, same proof: 8 of 8
+    byte-identical. `#1398`.
+
     `result` is `Any` deliberately -- it holds an `AttackResult`, which
     lives in `resolve` and importing it here would be a cycle. The
     honest alternatives were a `TYPE_CHECKING` import or this; `Any` is
@@ -109,6 +117,24 @@ class Swung:
     #: The attack context the roll was settled against.
     ctx: dict[str, Any] = field(default_factory=dict, repr=False,
                                 kw_only=True)
+    #: **The squares the attack was measured from**, for a burst or a
+    #: blast. Stamped by `resolve.attack` on the landing event and by
+    #: `dsl.use` on `PowerResolved`.
+    origin: tuple[tuple[int, int], ...] = field(default=(), repr=False,
+                                                kw_only=True)
+    #: Which hand swung, empty for a blow that came from no swing -- the
+    #: same field the damage context carries since `#501`.
+    hand: str = field(default="", repr=False, kw_only=True)
+    #: The provocation window this swing was taken in, and what was in
+    #: hand when it opened. `provoked_weapon` is a set, because a
+    #: provoking creature may have been holding more than one thing.
+    provoked_by: Any = field(default=None, repr=False, kw_only=True)
+    provoked_weapon: frozenset[str] = field(default=frozenset(), repr=False,
+                                            kw_only=True)
+    #: The `Roll` behind the attack, so an interrupt can reach the faces,
+    #: and the repricing closure a reroll has to re-run.
+    roll: Any = field(default=None, repr=False, kw_only=True)
+    reprice: Any = field(default=None, repr=False, kw_only=True)
 
 
 @dataclass
@@ -826,7 +852,16 @@ class PowerResolved(Event):
     `granted_by`/`granted_via` are carried here for the same reason
     again -- "if your ally hits with the attack this exploit provides"
     reads the outcome, not the declaration.
+
+    **`origin` is declared and was `setattr`-only**, stamped at two
+    `dsl.use` sites. `repr=False`, for the reason the `Swung` mixin at the
+    top of this file gives at length: the flag keeps it out of the replay
+    net *and* off the wire, which is where plumbing belongs.
     """
+
+    #: The squares the use was measured from. See `Swung.origin`.
+    origin: tuple[tuple[int, int], ...] = field(default=(), repr=False,
+                                                kw_only=True)
 
     actor: int
     power: str
@@ -2990,7 +3025,7 @@ class SkillCheck(Decision):
     target: int | None = None
     #: Same field as `CheckDeclared.purpose` above, which carries the whole
     #: note. It was `announced.purpose = purpose` with a
-    #: `ty: ignore[unresolved-attribute]` in `skills.check`; declaring it
+    #: `ty: ignore[missing-attribute]` in `skills.check`; declaring it
     #: retires the suppression and makes the datum visible to `lint.py`.
     purpose: str = ""
 

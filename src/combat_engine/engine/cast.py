@@ -977,7 +977,8 @@ class Cast:
         from .types import Keyword as _Kw
         from .types import Usage as _Usage
 
-        known = self.world.get(self._who(on) if on is not None else self.me, Powers)
+        who = self._who(on) if on is not None else self.me
+        known = self.world.get(who, Powers) if who is not None else None
         if known is None:
             return ""
         for ref in known.all:
@@ -1548,7 +1549,12 @@ class Cast:
         """
         from .query import living
 
-        return living(self.world, self._who(on))
+        who = self._who(on)
+        # **False for nobody**, which is the safe direction here: the ten
+        # printed uses are a restriction ("one living creature"), so an
+        # absent subject failing the restriction is what a missing target
+        # should do.
+        return who is not None and living(self.world, who)
 
     def is_minion(self, on: int | None = None) -> bool:
         """Is this creature a minion? What "a nonminion enemy" asks.
@@ -2581,7 +2587,10 @@ class Cast:
         from .components import Position
         from .types import Size
 
-        pos = self.world.get(self._who(on), Position) if self._who(on) else None
+        # Asked once rather than twice, which is also what lets the
+        # `None` be seen: `_who(None)` resolves to `self.target`.
+        who = self._who(on)
+        pos = self.world.get(who, Position) if who else None
         return pos.size if pos else Size.MEDIUM
 
     def resize(
@@ -6195,7 +6204,10 @@ class Cast:
             if ev.actor == victim and ev.kind_ == "shift":
                 openings("a shift")
 
-        watching: list[tuple[type, Any]] = []
+        # `type[Event]`, not a bare `type`: `Bus.on` takes an event class
+        # and the loose annotation was the only thing hiding that from the
+        # checker.
+        watching: list[tuple[type[Event], Any]] = []
         if "melee" in wanted:
             watching += [(Hit, swung), (Miss, swung)]
         if "shift" in wanted:
@@ -6224,7 +6236,7 @@ class Cast:
         window = OpportunityWindow(
             actor=attacker, provoker=victim, why=why or self.ref
         )
-        window.by = self.ref  # ty: ignore[unresolved-attribute]
+        window.by = self.ref  # ty: ignore[missing-attribute]
         # Saved and restored rather than cleared -- windows nest.
         prior = self.world.provocation
         self.world.provocation = window
@@ -6889,11 +6901,17 @@ class Cast:
         # that is both, and resistance reads it as a unit. Passing only the
         # primary would have let a creature resisting the second half shrug
         # off nothing.
+        # **`d.dtype` may be a sequence**, which is the header shape
+        # `dtypes` exists for -- a `Damage` declaring two types carries
+        # them in `dtype` as well. Both doors want the primary there, so
+        # it is taken out rather than passed through as a union.
+        primary = d.dtype if isinstance(d.dtype, DamageType) else (
+            next(iter(d.dtype)) if d.dtype else DamageType.UNTYPED)
         if half:
             return self.half_damage(
-                dice, bonus, dtype=d.dtype, dtypes=d.dtypes, on=on
+                dice, bonus, dtype=primary, dtypes=d.dtypes, on=on
             )
-        return self.damage(dice, bonus, dtype=d.dtype, dtypes=d.dtypes, on=on)
+        return self.damage(dice, bonus, dtype=primary, dtypes=d.dtypes, on=on)
 
     def _converted(self, d: Damage, p: Power | None = None) -> str:
         """The declared dice, under whichever edition's maths is in force."""
@@ -11813,8 +11831,10 @@ class Cast:
         from .components import Scenery
 
         who = self._who(on)
-        thing = self.world.get(who, Scenery) if who is not None else None
-        pos = self.world.get(who, Position) if who is not None else None
+        if who is None:
+            return None
+        thing = self.world.get(who, Scenery)
+        pos = self.world.get(who, Position)
         if thing is None or pos is None or thing.by == self.me:
             return None
         was, stood, spread_to, size = thing.by, pos.square, pos.spans, pos.size
@@ -20873,7 +20893,7 @@ class Cast:
         """
         who = self._who(on) if on is not None else self.me
         if who is None:
-            return None  # ty: ignore[invalid-return-type]
+            return None  # ty: ignore[invalid-explicit-return]
 
         # **"Its regeneration does not function on its next turn after
         # damage from a <property> weapon."** Fifteen stat blocks print
@@ -29223,7 +29243,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         # nothing that reads it sees a new field, and `_retyped` asks for
         # the attribute with a default.
         if laid is not None and when is not None:
-            laid.deals_when = when      # ty: ignore[unresolved-attribute]
+            laid.deals_when = when      # ty: ignore[missing-attribute]
         return laid
 
     def _typed(self, dtype: DamageType) -> tuple[DamageType, ...]:
@@ -30810,7 +30830,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         def halve(hit: DamageRolled) -> None:
             if done[0] or hit.target != who or hit.source != attacker:
                 return
-            if (getattr(hit, "detail", "") or "") and power \
+            if getattr(hit, "detail", "") and power \
                     and power not in (getattr(hit, "detail", "") or ""):
                 # `detail` carries the row when the damage names one; a
                 # mismatch is a different attack landing in the same window.

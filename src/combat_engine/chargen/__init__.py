@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
-from typing import Any
+from typing import Any, cast
 
 from combat_engine.armour import ARMOUR, ARMOUR_SPEED
 from combat_engine.engine import (
@@ -4054,7 +4054,9 @@ def loadout(
             if spare_slots and by_skill and not bought_extra:
                 count += spare_slots
                 bought_extra.append(True)
-        on_leg = [p for p in here if _fits(p, build)]
+        # `build` is guaranteed by the branch this sits in; spelled so
+        # `ty` can see it rather than left for a reader to re-derive.
+        on_leg = [p for p in here if build is not None and _fits(p, build)]
         pool = sorted(p.ref for p in (on_leg or here) if p.ref not in out)
         spare = sorted(p.ref for p in here if p.ref not in out and p.ref not in pool)
         chosen = _best_of(pool, count, cls, build, pick)
@@ -6806,7 +6808,20 @@ def options_for(ref: str, held: Iterable[str] = ()) -> tuple[str, ...]:
     import inspect
 
     wants = len(inspect.signature(entry).parameters)
-    return tuple(entry(frozenset(held)) if wants else entry())
+    # **Called through a local of each arity**, which is three lines where
+    # one conditional expression was -- and the conditional cannot be
+    # typed: `BUILD_OPTIONS` holds tuples and callables of two arities, so
+    # `ty` sees a union of three things and every call site is wrong for
+    # two of them. Splitting the branches lets each call be checked
+    # against the shape that reaches it, and the two `cast`s say which
+    # that is rather than silencing the question -- `cast`, because the
+    # arity was just **measured** at runtime and no annotation can carry
+    # that fact forward.
+    if wants:
+        one = cast("Callable[[frozenset[str]], tuple[str, ...]]", entry)
+        return tuple(one(frozenset(held)))
+    none = cast("Callable[[], tuple[str, ...]]", entry)
+    return tuple(none())
 
 
 def deal_build_option(rng: Random | None, ref: str) -> str:
@@ -8486,8 +8501,13 @@ _CRIT_SECOND = re.compile(
     re.I)
 
 
-def _crit_conditional(printed: str) -> tuple[str, str, str]:
+def _crit_conditional(printed: str) -> tuple[str, ...]:
     """`(dice, damage type, printed condition)` for the second expression.
+
+    `tuple[str, ...]` rather than `tuple[str, str, str]`, which is what it
+    said: the empty return is the ordinary answer -- most items print no
+    second expression -- and a three-tuple annotation made `return ()` a
+    lie at four sites. Same correction `Magic.crit_more` needed beside it.
 
     43 heroic items print *"+1d6 damage per plus, **or** +1d12 damage per
     plus against dragons"*. `_crit_dice` above takes the first and this

@@ -1793,7 +1793,7 @@ def _dead_suppressions() -> dict[str, int]:
     Proved rather than assumed: `engine/skills.py:316` writes an attached
     attribute and I marked it `# type: ignore[attr-defined]`, copying
     `content/powers/druid/forms.py:89`'s identical `check.beast_form = True`.
-    The diagnostic did not move. `# ty: ignore[unresolved-attribute]` on the
+    The diagnostic did not move. `# ty: ignore[missing-attribute]` on the
     same line reports clean.
 
     **The cost is not the count, it is that the site reads as handled.** The

@@ -6874,7 +6874,7 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
             window = OpportunityWindow(
                 actor=foe, provoker=actor, why=f"{ref} is a ranged power"
             )
-            window.by = ref  # ty: ignore[unresolved-attribute]
+            window.by = ref  # ty: ignore[missing-attribute]
             # **And WHICH magic item was in hand**, which two rows ask
             # for: *"opportunity attacks provoked by making a ranged
             # attack with this weapon"* and *"an enemy hits you with an
@@ -6899,7 +6899,7 @@ def _survive_provoking(world: World, actor: int, ref: str) -> bool:
             from .components import Gear as _Gear
 
             arms = world.get(actor, _Gear)
-            window.through = frozenset(  # ty: ignore[unresolved-attribute]
+            window.through = frozenset(  # ty: ignore[missing-attribute]
                 w.item for w in (arms.held if arms is not None else ())
                 if w.item
             )

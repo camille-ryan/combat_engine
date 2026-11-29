@@ -901,10 +901,10 @@ def day(
         # Ignored per line rather than blessed into the baseline: an
         # inline ignore says which write and why, where a baseline entry
         # is a count somebody later has to go and look up. #305.
-        world.paradigm = fielded.paradigm  # ty: ignore[unresolved-attribute]
+        world.paradigm = fielded.paradigm  # ty: ignore[missing-attribute]
         encounter = Encounter(world)
-        world.fights_left = fights - n + 1  # ty: ignore[unresolved-attribute]
-        world.milestones = (n - 1) // 2  # ty: ignore[unresolved-attribute]
+        world.fights_left = fights - n + 1  # ty: ignore[missing-attribute]
+        world.milestones = (n - 1) // 2  # ty: ignore[missing-attribute]
         # `play` installs `pol` itself and clears `T`/`D` per fight, which
         # is the per-fight state `fight.py` gets by building a fresh
         # policy -- so there is nothing extra to reset here.
