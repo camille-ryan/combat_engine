@@ -74889,6 +74889,196 @@ def a_row_that_halves_the_trigger_declares_on_damage(out: Result) -> None:
              f"{dict(readers).get('m6086a5')}")
 
 
+def a_returned_payout_is_announced(out: Result) -> None:
+    """#1410. `c.unlatch` handed a once-a-round payout back and announced
+    nothing, and the row whose whole card that is reported SILENT.
+
+    `f807` is that row -- *"the quarry damage may be dealt a second time
+    this round"* -- and its body is one `if c.unlatch(...)` guarding a
+    `c.note`, which `audit.DID_SOMETHING` refuses because a `Note`
+    carries no `by` and so cannot be attributed to the row that paid.
+
+    **The row is still SILENT on the audit board and that is not this
+    event's failure, which is why the rule exists.** Measured by spying
+    on the verb across the row's 192 firings: every single call is
+    `('f807', 'cf:ranger-f1', False)`. Nothing on that board ever latched
+    the striker's extra damage, so there was never a refund to make --
+    the board cannot pose a ranger who has already dealt quarry damage
+    this round. An honest silence about a precondition, not a quiet verb,
+    and the two look identical from the verdict.
+
+    So this stages the latch by hand and asserts the row does the thing.
+    `audit.KNOWN_SILENT` would be the alternative and would be an excuse;
+    this is the evidence that the excuse would be covering nothing.
+
+    The negative half is the one the verb's own docstring argues for: a
+    second action point spent in a window the striker has not paid in
+    must announce **nothing**, because a row paying for the privilege has
+    to be able to tell a refund from a no-op.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import PayoutReturned
+
+    out.that("PayoutReturned" in _audit.DID_SOMETHING,
+             "the verdict counts a returned payout as doing something",
+             "DID_SOMETHING")
+
+    world, me, _ = _board()
+    seen: list[PayoutReturned] = []
+    world.bus.on(PayoutReturned, lambda ev: seen.append(ev))
+
+    asker = Cast(world=world, me=me, ref="f807")
+    held = world.get(me, Powers) or world.add(me, Powers())
+    out.that(held is not None, "the caster has a Powers component to latch on",
+             f"{held is not None}")
+
+    # ---- the no-op, first: nothing is latched -------------------------
+    held.latched.pop("cf:ranger-f1", None)
+    refunded = asker.unlatch("cf:ranger-f1")
+    out.that(not refunded and not seen,
+             "an unlatch with nothing latched is a no-op and announces"
+             " nothing -- the case f807's own note calls out",
+             f"returned {refunded}, events {len(seen)}")
+
+    # ---- the real refund ----------------------------------------------
+    asker.latch("cf:ranger-f1")
+    out.that(asker.latched("cf:ranger-f1"),
+             "and with the striker's payout spent, the hold is really"
+             " there -- asked through the reader, not the dict",
+             f"{asker.latched('cf:ranger-f1')}")
+
+    refunded = asker.unlatch("cf:ranger-f1")
+    out.that(refunded and len(seen) == 1,
+             "handing it back announces exactly once",
+             f"returned {refunded}, events {len(seen)}")
+    out.that(bool(seen) and seen[0].by == "f807"
+             and seen[0].label == "cf:ranger-f1" and seen[0].who == me,
+             "and the event names the row that bought the override, the"
+             " hold it gave back and whose it was -- `by` being the whole"
+             " reason this is not a Note",
+             f"{seen[0] if seen else None}")
+    out.that(not asker.latched("cf:ranger-f1"),
+             "so the payout may be spent again this window",
+             f"{asker.latched('cf:ranger-f1')}")
+
+
+def three_more_note_only_verbs_announce_properly(out: Result) -> None:
+    """#1410. Three verbs that emitted a `Note`, or nothing, where the
+    event they wanted already existed.
+
+    None of the three needed a new event declared, which is the finding:
+    `PointsSpent`, `PointsRegained` and `InitiativeChanged` were all in
+    `events.py` already, emitted by *sibling* verbs, and these three
+    simply did not reach for them.
+
+    | verb | was | the row it un-silenced |
+    |---|---|---|
+    | `transfer_points` | a `Note` | `p11067` |
+    | `regain_points` | a `Note` | -- (its three are silent for other reasons) |
+    | `swap_initiative` | nothing at all | `i838p1` |
+
+    `c.grant_points` has emitted `PointsRegained` all along, so the verb
+    actually named "regain" was the one that did not. And a transfer is
+    **both** events, which is why it is two emits: the giver spends and
+    the receiver regains, and `PointsSpent.left` is read after the spend
+    because two feats print *"the first time you drop to 0 power points
+    during an encounter"*.
+
+    A swap is the only member of this family that moves two creatures, so
+    it is two `InitiativeChanged` rather than one event with a second
+    field -- anything watching "my place in the order moved" then needs
+    no special case for it. Announced from `Cast` and not from
+    `Encounter.swap_initiative` for the reason that event's own docstring
+    gives: the encounter method knows the counts and not the row that
+    paid, and an event with no `by` is one `audit.DID_SOMETHING` refuses.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Initiative
+    from combat_engine.engine.events import (
+        InitiativeChanged,
+        PointsRegained,
+        PointsSpent,
+    )
+    from combat_engine.engine.query import allies
+
+    # ---- the points pair ----------------------------------------------
+    world, me, _ = _board()
+    spent: list[PointsSpent] = []
+    back: list[PointsRegained] = []
+    world.bus.on(PointsSpent, lambda ev: spent.append(ev))
+    world.bus.on(PointsRegained, lambda ev: back.append(ev))
+
+    friends = [a for a in allies(world, me) if a != me]
+    out.that(bool(friends),
+             "the board has an ally to transfer points to -- a transfer to"
+             " yourself is refused by the verb and would prove nothing",
+             f"{len(friends)} all(y/ies)")
+    mate = friends[0]
+
+    giver = Cast(world=world, me=me, ref="probe-transfer")
+    pool = giver._pool(me)
+    pool.points = 3
+    pool.maximum = max(pool.maximum, 3)
+    moved = giver.transfer_points(2, on=mate)
+    out.that(moved == 2,
+             "two points really change pools",
+             f"moved {moved}")
+    out.that(len(spent) == 1 and spent[0].who == me and spent[0].amount == 2
+             and spent[0].by == "probe-transfer",
+             "the giver's side is a PointsSpent naming the row",
+             f"{spent[0] if spent else None}")
+    out.that(spent and spent[0].left == 1,
+             "and `left` is the pool AFTER the spend, which is the field"
+             " the drop-to-zero feats read",
+             f"left {spent[0].left if spent else None}")
+    out.that(len(back) == 1 and back[0].who == mate and back[0].amount == 2,
+             "the receiver's side is a PointsRegained naming the ally",
+             f"{back[0] if back else None}")
+
+    # the plain regain, which had the same `Note`
+    back.clear()
+    mine = Cast(world=world, me=me, ref="probe-regain")
+    mine._pool(me).points = 0
+    got = mine.regain_points(1)
+    out.that(got == 1 and len(back) == 1 and back[0].by == "probe-regain",
+             "and a plain regain announces the event its sibling verb has"
+             " emitted all along",
+             f"got {got}, events {len(back)}")
+
+    # ---- the swap ------------------------------------------------------
+    moves: list[InitiativeChanged] = []
+    world.bus.on(InitiativeChanged, lambda ev: moves.append(ev))
+    encounter = getattr(world, "encounter", None)
+    if encounter is None or mate not in getattr(encounter, "order", []):
+        out.skip("the board's encounter does not hold both creatures in"
+                 " its order, so a swap cannot be posed here")
+        return
+    before = {
+        who: getattr(world.get(who, Initiative), "rolled", 0)
+        for who in (me, mate)
+    }
+    swapper = Cast(world=world, me=me, ref="probe-swap")
+    out.that(swapper.swap_initiative(mate),
+             "the swap goes through",
+             "swapped")
+    out.that(len(moves) == 2 and {m.who for m in moves} == {me, mate},
+             "and announces once for EACH creature -- a swap is the only"
+             " member of this family that moves two",
+             f"{len(moves)} event(s) for {[m.who for m in moves]}")
+    out.that(all(m.by == "probe-swap" for m in moves),
+             "both naming the row that paid",
+             f"{[m.by for m in moves]}")
+    out.that(all(m.total == before[{me: mate, mate: me}[m.who]]
+                 for m in moves),
+             "each creature's new count is the other's old one, which is"
+             " what a swap means and what `total` has to report",
+             f"{[(m.who, m.total) for m in moves]} from {before}")
+
+
 def a_challenge_can_run_on_the_fight_s_own_board(out: Result) -> None:
     """#911. The challenge's bus and the fight's bus were different objects.
 
@@ -149385,6 +149575,16 @@ DRIVERS = {
         a_row_that_halves_the_trigger_declares_on_damage,
         "a row handing its trigger to c.halve/absorb/reduce is declared"
         " on an event that carries an amount (#1410)",
+    ),
+    "payout_returned": (
+        a_returned_payout_is_announced,
+        "handing a once-a-round payout back announces it, and a no-op"
+        " unlatch stays quiet (#1410)",
+    ),
+    "points_and_initiative_announced": (
+        three_more_note_only_verbs_announce_properly,
+        "transfer_points, regain_points and swap_initiative emit the"
+        " events their sibling verbs already did (#1410)",
     ),
     "refusal_announced": (
         a_refusal_is_announced,

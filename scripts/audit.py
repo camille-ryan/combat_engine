@@ -2328,6 +2328,14 @@ DID_SOMETHING = {
     # that emits. Measured against the committed baseline:
     # give 6, prepare 5, grant_action_point 4+1 never.
     "OneShotGiven", "RowPrepared", "ActionPointGranted",
+    # **`c.unlatch`, the last of the `Note`-only verbs with a blocked row
+    # behind it.** `f807`'s whole card is the override -- the quarry
+    # damage may be dealt a second time this round -- and the row did it
+    # and then said so with a `c.note`, which this set refuses for the
+    # reason the `Refused` and `SurgeRegained` entries above give. One
+    # row, which is why it is last: the census on `#1410` ranks this
+    # family by blocked rows and not by call sites.
+    "PayoutReturned",
     # `Doused` was declared, carries `by` and `what`, and was never
     # admitted -- so a row whose whole printed Effect is putting a fire
     # out reported inert. 5 rows call `c.douse`, 2 of them blocked.

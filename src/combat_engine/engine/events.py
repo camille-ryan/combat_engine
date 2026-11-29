@@ -1930,6 +1930,36 @@ class DiceRewritten(Event):
 
 
 @dataclass
+class PayoutReturned(Event):
+    """A once-a-window payout was handed back, so it may be spent again.
+
+    `c.unlatch` deletes the entry in `Powers.latched` and answered only a
+    bool -- it is the override a feat buys for a limit the engine keeps,
+    and there was nothing to see. `f807` is the row the gap was measured
+    on: *"you can deal the quarry damage a second time this round"* is
+    the whole card, and its body did the work and then said so with a
+    `c.note`, which `audit.DID_SOMETHING` refuses because a `Note`
+    carries no `by`.
+
+    Same argument as `UseRestored` (`#899`) one layer down. That event is
+    a *power* use coming back; this is a payout **inside** a round that a
+    row has already used, named by a label rather than by a ref --
+    `cf:ranger-f1` in `f807`'s case, which is a class feature's extra
+    damage and not a power at all.
+
+    `label` is the hold that was given back and `who` is whose it was,
+    which need not be the caster: `c.unlatch(on=)` takes an argument. Only
+    a real refund announces -- `unlatch` returns False when there was
+    nothing latched, and a row paying an action point for the privilege
+    has to be able to tell that apart from a no-op.
+    """
+
+    who: int
+    label: str
+    by: str
+
+
+@dataclass
 class UseRestored(Event):
     """A spent use of a power was handed back.
 

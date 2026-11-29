@@ -8605,10 +8605,33 @@ class Cast:
         on your own turn hands the rest of that slot to the other creature
         -- see `Encounter.swap_initiative`, which is where that lives.
         """
+        from .components import Initiative
+        from .events import InitiativeChanged
+
         encounter = getattr(self.world, "encounter", None)
         if encounter is None or other == self.me:
             return False
-        return encounter.swap_initiative(self.me, other)
+        before = {
+            who: getattr(self.world.get(who, Initiative), "rolled", 0)
+            for who in (self.me, other)
+        }
+        if not encounter.swap_initiative(self.me, other):
+            return False
+        # **Two `InitiativeChanged`, announced from here and not from
+        # `Encounter.swap_initiative`.** Same argument the event's own
+        # docstring makes for `c.initiative`: the encounter method knows
+        # the creatures and the counts but not the row that paid, and an
+        # event with no `by` is one `audit.DID_SOMETHING` refuses. A swap
+        # is the only member of this family that moves **two** creatures,
+        # so it is two events rather than one with a second field --
+        # anything watching "my place in the order moved" then needs no
+        # special case for it.
+        for who in (self.me, other):
+            now = getattr(self.world.get(who, Initiative), "rolled", 0)
+            self.world.bus.emit(InitiativeChanged(
+                who=who, amount=now - before[who], total=now, by=self.ref,
+            ))
+        return True
 
     def end_turn(self) -> bool:
         """"Your turn ends when you use this power."
@@ -10096,12 +10119,21 @@ class Cast:
         a no-op rather than spending itself on nothing.
         """
         from .components import Powers as _Powers
+        from .events import PayoutReturned
 
         who = on if on is not None else self.me
         known = self.world.get(who, _Powers)
         if known is None or label not in known.latched:
             return False
         del known.latched[label]
+        # Only the real refund announces, which is the distinction the
+        # return value already drew and nothing could see: a row paying an
+        # action point for this needs the no-op to stay quiet. `by` is why
+        # it is emitted here rather than from `Powers` -- the component
+        # knows the label and not the row that bought the override.
+        self.world.bus.emit(
+            PayoutReturned(who=who, label=label, by=self.ref)
+        )
         return True
 
     def lingers_label(self, label: str, *, on: int | None = None) -> bool:
@@ -26750,8 +26782,21 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             return 0
         theirs = self._pool(who)
         theirs.points += gone
+        # **Two events, not a `Note`, and both of the ones a transfer
+        # really is.** A `Note` carries no `by`, so `audit.DID_SOMETHING`
+        # refuses it and a row whose only printed Effect is the transfer
+        # was silent by construction -- the same argument `PointsSpent`
+        # and `PointsRegained` were each declared for, applied to the one
+        # verb that moves points in both directions at once. The giver's
+        # `left` is read after the spend, which is what `f3322`/`f3323`
+        # watch for.
+        from .events import PointsRegained, PointsSpent
+
+        self.world.bus.emit(PointsSpent(
+            who=self.me, amount=gone, left=mine.points, by=self.ref,
+        ))
         self.world.bus.emit(
-            Note(text=f"{self.me} transfers {gone} power point(s) to {who}")
+            PointsRegained(who=who, amount=gone, by=self.ref)
         )
         return gone
 
@@ -26782,7 +26827,12 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if got <= 0:
             return 0
         pool.points += got
-        self.world.bus.emit(Note(text=f"{who} regains {got} power point(s)"))
+        # `PointsRegained` and not a `Note`, which is what the event was
+        # declared for -- `c.grant_points` has emitted it all along and
+        # this verb, the one named "regain", did not.
+        from .events import PointsRegained
+
+        self.world.bus.emit(PointsRegained(who=who, amount=got, by=self.ref))
         return got
 
     def regain_power(
