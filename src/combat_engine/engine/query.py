@@ -245,9 +245,102 @@ def turn_takers(world: World) -> list[int]:
     ]
 
 
-def squares(world: World, eid: int) -> frozenset[Square]:
+def own_squares(world: World, eid: int) -> frozenset[Square]:
+    """The footprint this creature's own size earns, ignoring any mount.
+
+    The narrow half of `squares`, for the one question print answers
+    differently: how big an area a creature's **close burst** covers. See
+    `squares` for why a rider's space is otherwise its mount's.
+    """
     pos = world.get(eid, Position)
     return pos.squares if pos else frozenset()
+
+
+def squares(world: World, eid: int) -> frozenset[Square]:
+    """The space this creature occupies -- **its mount's, if it is riding
+    one.**
+
+    A Medium rider on a Large mount used to occupy **one** of the mount's
+    four squares, so every question about its reach, adjacency and line of
+    effect was answered from a *corner* of the space it is supposed to
+    hold. Measured on `#1639`:
+
+        mount squares   [(6,8), (6,9), (7,8), (7,9)]   large
+        rider squares   [(6,8)]                        medium
+        distance to the same foe:   mount 0,  rider 1
+
+    `m5319a3`'s clause -- *"the rider makes a basic attack against the
+    target of the charge"* -- returned False on all 48 attempts for
+    exactly that: the mount's footprint reached the victim and the rider's
+    single square was one short.
+
+    The engine already half agreed, which is what made it an
+    inconsistency rather than a gap: `movement.step` lifts the passenger
+    into the mount's arrival square and declines to re-index because *"a
+    rider is a sharer like a flyer overhead"*. The **position** was shared
+    and the **space** was not.
+
+    Camille's ruling, with a reference and the qualification that is the
+    whole of the design:
+
+    > *"Reference https://dnd4.fandom.com/wiki/Mount*
+    >
+    > *The knight can choose which square they are in at time of attack.
+    > Basically they can attack from any square on the horse, but if they
+    > are using a close burst power, the area does not become bigger."*
+
+    So **this** reader answers the mount's squares -- *"attack from any
+    square on the horse"* -- and `own_squares` is what a close burst and a
+    close blast are built from, so the area does not grow. One reader for
+    the 97 declared rows that read a rider or a mount, which is the shape
+    `#1639` picked over teaching every new row the rule.
+
+    **Not `Position.size`**, which was the cheaper option and wrong in
+    another direction: the rider would become a Large *target*, earn a
+    Large creature's own reach, and so on.
+
+    **One test, not two.** A guard for *"a creature carrying a rider is a
+    mount and keeps its own footprint"* was written first, because
+    `audit.board` records the caster as a mount **and** as a rider at
+    once. It is **redundant** against the saddle test below and was
+    removed after being measured so: with it gone, `f1491` and `m5319a3`
+    hold their verdicts and all eight arms of `drivers.rider_space` pass.
+    A creature being ridden is standing where it stands, so it fails the
+    saddle test on its own.
+    """
+    pos = world.get(eid, Position)
+    if pos is None:
+        return frozenset()
+    for mount in world.relations.sources(Relation.RIDDEN_BY, eid):
+        seat = world.get(mount, Position)
+        # **Only while it is actually in the saddle.** A rider occupies
+        # its mount's space *because it is on the mount*, so the test is
+        # that its own square is one of the mount's -- which is the state
+        # `movement.step` maintains on every real move, lifting the
+        # passenger into the mount's arrival square.
+        #
+        # Without this the relation alone moved a creature's reported
+        # space to somewhere it was not standing, and `audit.board`
+        # declares a rider it never seats: it stages the caster as a
+        # mount *and* as a rider of a second ally, deliberately, so that
+        # both *"its rider"* and *"your mount"* work for the 16 rows that
+        # print them. Measured, `f1491` -- a row about an invoker
+        # covenant with no mount clause at all -- went from `runs=1` to
+        # `runs=0`, because an ally declared a rider was reported at the
+        # caster's squares while standing elsewhere.
+        #
+        # Seating the board's declared riders instead was tried and is
+        # worse: it stacks a whole party into one square and takes
+        # `m5319a3` down with it. The position is the fact; the relation
+        # is a claim about it.
+        if seat is not None and pos.square in seat.squares:
+            # One mount, by construction -- `c.mount` clears any previous
+            # relation -- so the first seat found is the answer. Written
+            # as a loop rather than `next(iter(...))` so a creature whose
+            # mount has lost its `Position`, or has wandered off it, falls
+            # through to its own footprint instead of raising.
+            return seat.squares
+    return pos.squares
 
 
 def hand_squares(world: World, eid: int) -> frozenset[Square]:

@@ -32,6 +32,7 @@ from .query import (
     line_of_effect,
     my_hits_this_turn,
     my_misses_this_turn,
+    own_squares,
     scenery,
     squares,
     targetable,
@@ -3547,11 +3548,28 @@ def area_of(
     # aiming as well as offered beside it. #884.
     if swap is not None:
         r = swap(r)
+    if r.kind in ("close_burst", "close_blast"):
+        # **A close area is built from the creature's OWN footprint, not
+        # from a mount's.** `query.squares` answers a rider the mount's
+        # space, so that *"they can attack from any square on the horse"*
+        # -- and Camille's ruling on `#1639` carries the exception in the
+        # same breath: *"if they are using a close burst power, the area
+        # does not become bigger."* A Medium rider's burst 1 is 9 squares
+        # whether or not it is sitting on something Large.
+        #
+        # Only these two kinds. A melee or ranged reach is measured *from*
+        # the space, which is the half the ruling's first sentence is
+        # about, and an area burst is centred on a square rather than on
+        # the caster at all.
+        close = set()
+        for eye in origins(world, actor, r, p) if source is None else ():
+            close |= own_squares(world, eye)
+        close = close or set(mine)
     if r.kind == "close_burst":
-        out = spread(mine, r.size)
+        out = spread(close, r.size)
     elif r.kind == "close_blast":
-        aim = origin or next(iter(sorted(spread(mine, 1) - mine)))
-        out = blast(mine, r.size, aim)
+        aim = origin or next(iter(sorted(spread(close, 1) - close)))
+        out = blast(close, r.size, aim)
     elif r.kind == "area_burst":
         out = area_burst(origin or next(iter(sorted(mine))), r.size)
     elif r.kind == "wall":

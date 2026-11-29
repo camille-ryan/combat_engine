@@ -102100,6 +102100,99 @@ def mark_knows_its_row(out: Result) -> None:
              f"{bare.marked(on=foe, via='p3323')}")
 
 
+def a_rider_occupies_its_mounts_space_but_its_burst_does_not(
+        out: Result) -> None:
+    """A rider holds its mount's squares for reach, and its close burst
+    stays its own size.
+
+    `query.squares` gave a creature the footprint its own `Position.size`
+    earns, so a Medium rider on a Large mount occupied **one** of the
+    mount's four squares and every question about its reach, adjacency and
+    line was answered from a *corner* of the space it is supposed to hold.
+    `#1639` measured `m5319a3` -- *"the rider makes a basic attack against
+    the target of the charge"* -- returning False on **all 48 attempts**
+    for exactly that.
+
+    The engine already half agreed, which made it an inconsistency rather
+    than a gap: `movement.step` lifts the passenger into the mount's
+    arrival square and says *"a rider is a sharer like a flyer
+    overhead"*. The position was shared and the space was not.
+
+    Camille's ruling, whose second sentence is the whole of the design:
+
+    > *"The knight can choose which square they are in at time of attack.
+    > Basically they can attack from any square on the horse, but if they
+    > are using a close burst power, the area does not become bigger."*
+
+    So `squares` answers the mount's space and `own_squares` is what a
+    close burst and a close blast are built from.
+
+    **The mount keeps its own footprint even when told it is also a
+    rider**, which is not a hypothetical: this very board seats a cleric
+    on the Large mount *and* seats the mount on a party fighter, so
+    following the relation in both directions sent the mount's space to
+    the fighter's single square four squares away. Its charge then found
+    nothing to attack and the row went from `runs=48` to `runs=0` -- a
+    silent row made quieter by its own fix. That arm is below.
+    """
+    from combat_engine.engine import dsl
+    from combat_engine.engine.query import own_squares, squares
+    from combat_engine.engine.types import Relation
+
+    world, mount, _ = _board("m5319a3")
+    rider = next(iter(world.relations.targets(Relation.RIDDEN_BY, mount)),
+                 None)
+    out.that(rider is not None,
+             "the board seats a rider on this mount -- the premise",
+             f"{rider}")
+    if rider is None:
+        return
+
+    own_mount = own_squares(world, mount)
+    own_rider = own_squares(world, rider)
+    out.that(len(own_mount) > len(own_rider),
+             "the mount is bigger than its rider, which is the normal case"
+             " rather than an edge -- every printed heroic mount is Large"
+             " or larger and every rider Medium or Small",
+             f"mount {len(own_mount)} squares, rider {len(own_rider)}")
+
+    out.that(squares(world, rider) == own_mount,
+             "**the rider holds its mount's whole space** -- *attack from"
+             " any square on the horse*",
+             f"rider reports {sorted(squares(world, rider))}")
+
+    out.that(squares(world, mount) == own_mount,
+             "**and the mount keeps its own**, though this board also"
+             " records it as riding a party member -- following the"
+             " relation both ways moved its space across the board and"
+             " killed its charge",
+             f"mount reports {sorted(squares(world, mount))}")
+
+    # -- the burst does not grow ------------------------------------------
+    burst = dsl.REGISTRY["p10292"]
+    out.that(burst.reach.kind == "close_burst" and burst.reach.size == 1,
+             "p10292 is a close burst 1 -- the premise for the arm below",
+             f"{burst.reach.kind} {burst.reach.size}")
+    area = dsl.area_of(world, rider, burst)
+    out.that(len(area) == 9,
+             "**a mounted rider's close burst 1 is still 9 squares** --"
+             " *the area does not become bigger* -- where building it"
+             " from the shared space gives 16",
+             f"{len(area)} squares")
+
+    # -- and the row the issue was about now lands ------------------------
+    import audit as _audit
+    got = _audit.audit("m5319a3")
+    out.that(got.runs > 0,
+             "m5319a3's body runs, which it stopped doing when the mount"
+             " followed the relation the wrong way",
+             f"runs {got.runs}")
+    out.that(not got.silent,
+             "**and it does something** -- `c.basic(who=rider, on=victim)`"
+             " lands, where `#1639` measured False on all 48 attempts",
+             f"fired {got.fired}, silent {got.silent}")
+
+
 def a_disease_is_not_amplified_by_its_victims_gear(out: Result) -> None:
     """A wielder's "increase the ongoing damage" property does not raise a
     burn standing on the wielder.
@@ -158360,6 +158453,10 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "rider_space": (
+        a_rider_occupies_its_mounts_space_but_its_burst_does_not,
+        "a rider holds its mount's squares for reach and its close burst"
+        " stays its own size (#1639)"),
     "disease_not_amplified": (
         a_disease_is_not_amplified_by_its_victims_gear,
         "a wielder's ongoing-damage property does not raise a burn"
