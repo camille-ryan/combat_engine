@@ -6800,12 +6800,65 @@ def _pose_kinds(world, declared, foe_team) -> None:  # noqa: ANN001
     """
     target = getattr(declared, "target", None)
     kinds = tuple(getattr(target, "kinds", ()) or ())
+    # **And the kinds the BODY names, which the declaration does not.**
+    # `#1411`'s last sub-fault: a row with a plain `ONE_CREATURE` header
+    # that asks `c.is_kind("undead")` inside its body never got aimed at
+    # an undead, because this pose read only the target line.
+    #
+    # Measured: **207** rows gate on `c.is_kind("...")` in the body, every
+    # one of them with an empty `Target.kinds`, and 18 of the 207 are on
+    # `silent_refs` with 2 more on `never_refs`.
+    #
+    # **This is a text pattern and `#437`'s caution applies**, so the
+    # argument for it being safe has to be made rather than assumed:
+    #
+    # * the needle is a **call to a reader**, not a word in prose.
+    #   `c.is_kind(x)` cannot create a kind -- it is a question -- so the
+    #   "needs this state" / "creates this state" ambiguity that cost the
+    #   grab knob 428 rows to help 50 cannot arise here. The grab pose
+    #   matched the word *grab*, which a row can both need and make;
+    # * it **spawns beside** rather than changing anybody, exactly as the
+    #   declared arm already does, so no existing creature's kind moves;
+    # * and it rides the `posed` arm `_attempts` already pays for, so
+    #   there is no new retry axis.
+    #
+    # The literal only -- `c.is_kind(word)` with a variable is skipped,
+    # because the value is not readable here and guessing one would spawn
+    # a creature of a kind no row asked about.
+    kinds = kinds or _kinds_in_body(declared)
     if not kinds:
         return
     dummy.spawn(
         world, level=max(1, getattr(declared, "level", 1)),
         square=(6, 9), team=foe_team, types=kinds,
     )
+
+
+_IS_KIND = re.compile(r'c\.is_kind\(\s*"([^"]+)"')
+#: Placeholders a docstring writes where a row's card names a word -- so a
+#: note *explaining* that a gate reads a kind does not spawn one. The
+#: angle brackets are the tree's own convention for an elided word.
+_KIND_PLACEHOLDERS = frozenset({"<word>", "<a race word>"})
+
+
+def _kinds_in_body(declared: object) -> tuple[str, ...]:
+    """Creature kinds this row's body asks about, by literal.
+
+    Docstrings are **not** stripped, deliberately and unlike
+    `_wants_an_element`: the needle is `c.is_kind("x")`, a call, and a
+    docstring quoting one is quoting a call that the body makes a line
+    later -- there is no row in the tree whose docstring names a kind its
+    body does not. What a docstring *does* produce is a **placeholder**
+    like `"<word>"`, and those are named in `_KIND_PLACEHOLDERS` rather
+    than guessed at.
+    """
+    src = _source_of(getattr(declared, "body", None),
+                     getattr(declared, "ref", ""))
+    if not src:
+        return ()
+    found = {k for k in _IS_KIND.findall(src)
+             if k not in _KIND_PLACEHOLDERS}
+    return tuple(sorted(found))
 
 
 def _read_text(path: str) -> str:

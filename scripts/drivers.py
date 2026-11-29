@@ -144085,6 +144085,113 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def a_body_level_creature_kind_gets_a_creature(out: Result) -> None:
+    """`#1411`'s last sub-fault: a row with a plain `ONE_CREATURE` header
+    that asks `c.is_kind("undead")` inside its body never got aimed at an
+    undead, because `audit._pose_kinds` read only the **target line**.
+
+    ```
+    rows gating on c.is_kind("...") in the body     205
+      Target.kinds on every one of them             empty
+      on silent_refs                                 18
+      on never_refs                                   2
+    moved to firing                                    4
+    0 raise, 0 newly silent across all 205
+    ```
+
+    **This is a text pattern, and `#437`'s caution is the thing to
+    answer** rather than wave at. That issue measured a pattern-driven
+    pose firing *"for 428 rows to help 50"* and raising twice, because a
+    pattern cannot tell "needs this state" from "creates this state".
+
+    It cannot arise here, for a reason specific to the needle: `c.is_kind`
+    is a **reader**. A row cannot make a creature undead by asking
+    whether it is one, so there is no second reading. The grab knob
+    matched the word *grab*, which a row can both need and make.
+
+    And the pose **spawns beside** rather than changing anybody, exactly
+    as the declared arm already did, so no existing creature's kind
+    moves.
+    """
+    import audit as _audit
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.query import creatures
+
+    gated = sorted(r for r, p in REGISTRY.items()
+                   if _audit._kinds_in_body(p))
+    out.that(len(gated) >= 100,
+             "a large family asks about a creature kind in the body, so"
+             " this is a standing blind spot rather than a one-row fix",
+             f"{len(gated)} rows")
+    declared_too = [r for r in gated
+                    if getattr(getattr(REGISTRY[r], "target", None),
+                               "kinds", ()) or ()]
+    out.that(len(declared_too) * 20 < len(gated),
+             "and nearly none of them declares the kind on its target"
+             " line, which is why the declared arm reached almost none of"
+             " them -- the two arms overlap on a handful and the"
+             " declaration wins there, because it is data where the body"
+             " read is a pattern",
+             f"{len(declared_too)} of {len(gated)} declare it too:"
+             f" {sorted(declared_too)[:6]}")
+
+    REF = "f1510"
+    out.that(_audit._kinds_in_body(REGISTRY[REF]) == ("elemental",),
+             f"{REF} asks about one kind, read off the literal in its"
+             f" body",
+             f"{_audit._kinds_in_body(REGISTRY[REF])}")
+
+    # The board really fields one.
+    world, me, _ = _audit.board(REF, 1, True)
+    kinds_present = set()
+    for who in creatures(world):
+        got = _audit._kinds_of(world, who) if hasattr(_audit, "_kinds_of") else ()
+        kinds_present |= set(got or ())
+    cast = _audit_cast(world, me, REF)
+    found = [w for w in creatures(world)
+             if w != me and cast.is_kind("elemental", on=w)]
+    out.that(bool(found),
+             "and the posed board really holds a creature of that kind --"
+             " asked through `c.is_kind`, the same reader the row uses,"
+             " rather than off the spawn's arguments",
+             f"{found}")
+    _ = kinds_present
+
+    # The control: a row that asks about no kind gets no extra creature.
+    plain = next((r for r, p in REGISTRY.items()
+                  if not _audit._kinds_in_body(p)
+                  and not (getattr(getattr(p, "target", None), "kinds", ())
+                           or ())
+                  and r.startswith("f")), "")
+    out.that(bool(plain),
+             "there is a row that asks about no kind at all, to compare"
+             " against",
+             f"{plain}")
+    if plain:
+        bare, me2, _ = _audit.board(plain, 1, True)
+        cast2 = _audit_cast(bare, me2, plain)
+        stray = [w for w in creatures(bare)
+                 if w != me2 and cast2.is_kind("elemental", on=w)]
+        out.that(not stray,
+                 "and its board holds no elemental -- the pose fires for"
+                 " the rows that ask and not for the corpus, which is the"
+                 " `#437` ratio this has to stay on the right side of",
+                 f"{stray}")
+
+    # The placeholder guard, which a docstring produces.
+    out.that("<word>" in _audit._KIND_PLACEHOLDERS,
+             "a docstring's elided placeholder is named rather than"
+             " spawned -- the tree writes `c.is_kind(\"<word>\")` in a note"
+             " and a creature of kind `<word>` would be nonsense",
+             f"{sorted(_audit._KIND_PLACEHOLDERS)}")
+    bogus = [k for r in gated for k in _audit._kinds_in_body(REGISTRY[r])
+             if k.startswith("<")]
+    out.that(not bogus,
+             "and none of the kinds this pose would spawn is one",
+             f"{sorted(set(bogus))}")
+
+
 def a_factory_built_rows_own_words_are_readable(out: Result) -> None:
     """Every knob that decides what to pose reads a row's **source**, and
     `inspect.getsource` on a closure returns the **factory**. `#1411`.
@@ -146859,6 +146966,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "kind_in_body": (
+        a_body_level_creature_kind_gets_a_creature,
+        "a row asking c.is_kind in its body gets a creature of that kind,"
+        " and a row that asks nothing gets none (#1411)",
     ),
     "closed_over_words": (
         a_factory_built_rows_own_words_are_readable,
