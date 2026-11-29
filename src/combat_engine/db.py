@@ -143,6 +143,56 @@ def associated(feat: str, *, usage: str = "") -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=1)
+def shared_abilities() -> dict[str, str]:
+    """Each monster ability ref mapped to the printed ability it is a copy
+    of, or absent if it is the only printing.
+
+    `#1622`. `monster_power` mints a ref per stat block, so one printed
+    ability is 2 to 100 refs -- the largest is printed by 388 blocks --
+    and a clause reading *"when an ally uses that ability"* could only
+    ever match the copy in the reader's own block. `m3617a3` fired for its
+    own kin and nothing else.
+
+    The shared id is `x12_<digest of the printed name>`, which ETL already
+    mints for the scrub and now writes rows for. A digest rather than a
+    counter, so it is stable as the corpus grows; opaque, so no printed
+    name enters a column.
+
+    Read as one dict rather than per ref, because a trigger asks it on
+    every `PowerUsed` on the board and the table is 4,636 rows -- one read
+    and a dict lookup beats a query per event. `shared_abilities.cache_clear()`
+    after a rebuild, like `localisation` below.
+    """
+    try:
+        rows = game().execute("SELECT copy_ref, ref FROM shared_ability")
+    except Exception:
+        # A database built before `#1622` has no such table. An empty map
+        # is the honest answer -- every ability is its own printing -- and
+        # is exactly the behaviour every row had before this existed.
+        return {}
+    return {copy: shared for copy, shared in rows}
+
+
+def same_printed_ability(one: str, two: str) -> bool:
+    """Are these two refs copies of **one** printed ability? `#1622`.
+
+    True for the same ref, which keeps every existing reading intact: a
+    trigger that matched its own block's copy still does.
+
+    False when either is the only printing, rather than falling back to
+    something looser. An ability one block prints identifies that block,
+    and `#175` is the whole argument for not guessing past that.
+    """
+    if one == two:
+        return True
+    if not one or not two:
+        return False
+    shared = shared_abilities()
+    mine = shared.get(one)
+    return bool(mine) and mine == shared.get(two)
+
+
+@lru_cache(maxsize=1)
 def localisation() -> dict[str, dict[str, str]]:
     """Printed names, if this machine has them. The engine never calls this.
 

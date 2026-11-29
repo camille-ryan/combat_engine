@@ -144244,6 +144244,111 @@ def _audit_cast(world, me: int, ref: str):  # noqa: ANN001, ANN202
     return Cast(world=world, me=me, ref=ref)
 
 
+def an_ally_of_another_block_counts(out: Result) -> None:
+    """*"When an ally uses that ability"* means any creature printing it,
+    not the copy in this block. `#1622`.
+
+    `etl` mints a `monster_power` ref per stat block, so one printed
+    ability is 2 to 100 refs -- the largest in the corpus is printed by
+    388 blocks -- and `ev.power == ref` could only ever match the copy in
+    the reader's **own** block. So these rows fired for their own kin and
+    for nobody else, which is the opposite of what the card says.
+
+    Camille's ruling, `#1610` -> `#1622`:
+
+    > *"Option 2. I don't think this is the only case. A quick search on
+    > the compendium reveals SEVERAL monsters which have triggers on an
+    > ally using goblin tactics."*
+
+    Measured: the four declared readers all name a copy of **one** shared
+    ability, and that ability has **45** declared copies across 45
+    different stat blocks. So the answer to *"is this the only case"* is
+    no by a factor of forty-five, on one ability alone.
+
+    `shared_ability` is the table ETL writes and `db.same_printed_ability`
+    is the reader. It is True for an identical ref, so every reading these
+    rows had before is intact; the arm below is the one that was
+    impossible to write.
+    """
+    import combat_engine.content  # noqa: F401  -- fills the registry
+    from combat_engine.content.monsters.level_03.controllers_sa import (
+        _ally_used,
+    )
+    from combat_engine.db import game, same_printed_ability, shared_abilities
+    from combat_engine.engine.dsl import REGISTRY
+
+    shared = shared_abilities()
+    out.that(len(shared) > 1000,
+             "the shared-ability table is populated, which is the premise"
+             " -- an empty one makes every assertion below vacuous and is"
+             " exactly what a database built before this looks like",
+             f"{len(shared)} copies mapped")
+
+    readers = ("m1056a5", "m1652a5", "m3559a4", "m3617a5")
+    token = shared.get(readers[0], "")
+    out.that(token and all(shared.get(r) == token for r in readers),
+             "all four declared readers name a copy of ONE printed"
+             " ability, which is why the per-block ref could never have"
+             " worked for any of them",
+             f"{token}: {[shared.get(r) for r in readers]}")
+
+    family = sorted(r for r, s in shared.items() if s == token)
+    blocks = {
+        game().execute(
+            "SELECT monster_ref FROM monster_power WHERE ref=?", (r,)
+        ).fetchone()[0]
+        for r in family
+    }
+    out.that(len(family) >= 40 and len(blocks) == len(family),
+             "and it has dozens of copies, one per stat block -- so"
+             " Camille's *'I don't think this is the only case'* is right"
+             " by that factor on this ability alone",
+             f"{len(family)} copies across {len(blocks)} blocks")
+    out.that(all(r in REGISTRY for r in family),
+             "every copy is a declared row, so a board can field any two"
+             " of them",
+             f"{len(family)} declared")
+
+    # ---- the question the predicate is asked --------------------------
+    out.that(same_printed_ability(family[0], family[1]),
+             "two copies in DIFFERENT blocks are the same printed ability",
+             f"{family[0]} / {family[1]}")
+    out.that(same_printed_ability(family[0], family[0]),
+             "a ref is the same ability as itself, which is what keeps"
+             " every reading these rows already had",
+             f"{family[0]}")
+    lone = next(r for r in REGISTRY
+                if r.startswith("m") and "a" in r and r not in shared)
+    out.that(not same_printed_ability(family[0], lone),
+             "and an ability only one block prints is NOT swept in -- that"
+             " ability identifies its block, and `#175` is the argument"
+             " for not guessing past it",
+             f"{lone} is nobody else's")
+
+    # ---- the predicate itself, through the content reader -------------
+    import audit as _audit
+    from combat_engine.engine.events import PowerUsed
+    world, me, _ = _audit.board("m3617a3", 1)
+    mate = next((a for a in _audit._allies_of(world, me) if a != me), -1)
+    out.that(mate != -1,
+             "the board stands an ally for somebody else to be",
+             f"{mate}")
+    check = _ally_used("m3617a5")
+    other = next(r for r in family if r != "m3617a5")
+    out.that(check(world, me, PowerUsed(actor=mate, power=other, targets=[])),
+             "and the row's own predicate answers True for an ally using"
+             " ANOTHER block's copy -- the arm `#1622` says is impossible"
+             " to write today",
+             f"ally used {other}")
+    out.that(not check(world, me, PowerUsed(actor=me, power=other, targets=[])),
+             "while the creature's own use is still refused: the pair is"
+             " about somebody else moving",
+             "self")
+    out.that(not check(world, me, PowerUsed(actor=mate, power=lone, targets=[])),
+             "and an unrelated ability by the same ally does not fire it",
+             f"{lone}")
+
+
 def an_unguarded_multiclass_feat_is_not_dealt(out: Result) -> None:
     """A multiclass feat whose page prints no prerequisite is refused.
     `#1579`.
@@ -148112,6 +148217,11 @@ DRIVERS = {
         a_row_can_put_an_object_on_the_floor,
         "a content row stands an object up mid-fight through"
         " content.terrain.put, on both printed branches (#1594)",
+    ),
+    "shared_ability_ally": (
+        an_ally_of_another_block_counts,
+        "an ally of a DIFFERENT stat block printing the same ability fires"
+        " the trigger (#1622)",
     ),
     "unguarded_multiclass": (
         an_unguarded_multiclass_feat_is_not_dealt,

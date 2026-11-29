@@ -60,6 +60,7 @@ from combat_engine.content.monsters.level_03.skirmishers_sa import (
     _recharge_when_bloodied,
     _while_bloodied,
 )
+from combat_engine.db import same_printed_ability
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -217,6 +218,25 @@ def _ally_used(ref: str) -> Callable[[World, int, Any], bool]:
     """"When an ally uses <that row>." Read off `PowerUsed.actor`.
 
     Not `by_me`: the whole point of the pair is that somebody else moved.
+
+    **Any copy of the same printed ability, not the one ref this block
+    got.** `#1622`, and Camille's ruling there was to fix it properly:
+
+    > *"Option 2. I don't think this is the only case. A quick search on
+    > the compendium reveals SEVERAL monsters which have triggers on an
+    > ally using goblin tactics."*
+
+    `etl` mints a `monster_power` ref per stat block, so one printed
+    ability is 2 to 100 refs -- the largest in the corpus is printed by
+    388 blocks -- and `== ref` could only ever match the copy in the
+    reader's **own** block. So this fired for its own kin and for nobody
+    else, which is the opposite of what *"an ally"* means: two creatures
+    of one stat block share refs, and two creatures of different blocks
+    printing the same ability did not.
+
+    `db.same_printed_ability` is the reader, over the `shared_ability`
+    table ETL now writes. It returns True for an identical ref, so every
+    reading this had before is intact.
     """
 
     def check(world: World, me: int, ev: PowerUsed) -> bool:
@@ -225,7 +245,7 @@ def _ally_used(ref: str) -> Callable[[World, int, Any], bool]:
             actor is not None
             and actor != me
             and team(world, actor) is team(world, me)
-            and getattr(ev, "power", "") == ref
+            and same_printed_ability(str(getattr(ev, "power", "")), ref)
         )
 
     return check
