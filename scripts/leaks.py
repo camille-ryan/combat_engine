@@ -1788,6 +1788,16 @@ UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {
         "the phrase sits inside 'into the front of the altar', which is"
         " about the trap's own masonry and not the ability that shares"
         " those three words -- #1604",
+    # **A coincidence, read.** The reprint collapse made this resolve. The
+    # phrase is the associate's **own** ability header inside its own stat
+    # block -- it sits between the Speed line and the aura it describes --
+    # and it happens to be spelled the same as an item three words long.
+    # Swapping it would put an item's ref where the creature's own power
+    # is named.
+    ("associate", "x10_68", "i1409"):
+        "the phrase is this associate's own stat block header, sitting"
+        " between its Speed line and the aura it introduces, and only"
+        " coincidentally the name of an item -- #1604",
 }
 
 #: **60 spec rows when this walk was written; 10 now.** A per-row baseline
@@ -1896,6 +1906,41 @@ UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     ("feat", "f1627", "cf:cleric-warpriest-f0"),
     ("trap", "t:30", "p11722"),
     ("trap", "t:337", "f2247"),
+    # **13 found by widening this walk for `#1604`, read one by one, and
+    # every one real.** Not a coincidence class: four of them swap a
+    # sibling ref in the same sentence and leave this one printed --
+    # `feat.f640` cites `rt:r16-t1` and `p1831` correctly with `p2473`'s
+    # name between them, and `feat.f1411` cites `w3670` and `w3666` with
+    # `w3667`'s name between them. A list of three with two swapped and
+    # one not is the scrub failing on one item.
+    #
+    # The fix is `_cross_reference` in `etl/build.py`, so it costs a
+    # rebuild and belongs to the ETL batch: **#1660**. Remove these by
+    # reading the specs after that rebuild, never by the gate going quiet.
+    #
+    # Hidden until now by two different filters. These eight by the
+    # monster-reprint ambiguity:
+    ("feat", "f640", "p2473"),
+    ("feat", "f2253", "p2473"),
+    ("feat", "f3291", "p2473"),
+    ("feat", "f3507", "rt:r2-t4"),
+    ("item_block", "i1821x1", "p1164"),
+    ("item_block", "i1831x1", "p1167"),
+    ("race", "r16", "p2473"),
+    ("racial_trait", "rt:r16-t1", "p2473"),
+    # And these five by the two-word threshold -- one weapon list, the
+    # same miss five times. **Attributed to a monster ability rather than
+    # to the weapon**, because `weapon` is not a spec table so
+    # `_one_real_owner` prefers the creature's card; the referent is
+    # `w3667` on the first and `w3657` on the other four. The leak is
+    # real either way, which is the slack `_one_real_owner`'s docstring
+    # argues for -- and making `weapon` rowed would leave two real
+    # candidates and lose the finding altogether, which was measured.
+    ("feat", "f1411", "m3287a0"),
+    ("feat", "f2352", "m3310a1"),
+    ("feat", "f2353", "m3310a1"),
+    ("feat", "f2354", "m3310a1"),
+    ("feat", "f2355", "m3310a1"),
 })
 
 
@@ -1972,6 +2017,47 @@ def _entitled_names() -> int:
     return 0
 
 
+#: A monster or a monster's ability, by ref shape. `m<digits>` and
+#: `m<digits>a<n>`, never `cf:`, `p`, `w`, `rt:` or an `x<n>_` id.
+_CREATURE_REF = re.compile(r"^m\d+")
+
+
+def _mechanical_phrase(phrase: str) -> bool:
+    """Is every word of this phrase vocabulary rather than a name?
+
+    **`--cited`'s filter, asked at the two-word threshold**, and the reason
+    `_unswapped_names` can ask about two-word names at all. That function's
+    docstring predicts the floor and `#1604` measured it: at `>= 2` words
+    the walk reports **872** findings, which is unreadable and would need a
+    several-hundred-entry baseline. With this waiver it reports **5**, and
+    5 of 5 were read and are real printed card names.
+
+    Measured: of 12,986 two-word phrases resolving to one ref, **9,770 are
+    mechanical** by this test -- a printed card very often is named for the
+    thing it does, so the name and the prose about the mechanic are the
+    same two words.
+
+    **Scoped to two-word phrases at the call site, and that is load-bearing
+    rather than tidiness.** Planted: applied at every length it silences
+    **20 of the 25** baselined findings -- every pre-existing one and all
+    eight the reprint collapse found -- each already read and recorded as
+    real. The gate does report that, because `UNSWAPPED_BASELINE` reds on
+    an entry that stops leaking; but what it would be reporting is
+    `scripts/CLAUDE.md`'s *"a stale waiver cannot tell 'the duplication was
+    fixed' from 'this check went blind'"*, and only the second is
+    dangerous. Scoping keeps the question the waiver answers the one it was
+    measured on.
+
+    Verbatim-or-stem, which is `--cited`'s own test and for its reason:
+    a ruling seated a two-word implement category and a stem-only test
+    refused to apply it.
+    """
+    raw = re.findall(r"[A-Za-z']+", phrase)
+    return bool(raw) and all(
+        w.lower() in _trusted_vocabulary() or _stem(w) in _trusted_vocabulary()
+        for w in raw)
+
+
 def _one_real_owner(index: dict[str, list[str]]) -> dict[str, str]:
     """Every phrase that names exactly one *implementable* ref, by owner.
 
@@ -2015,10 +2101,29 @@ def _one_real_owner(index: dict[str, list[str]]) -> dict[str, str]:
         except sqlite3.OperationalError:
             continue
     out: dict[str, str] = {}
-    by_rowed = by_alias = 0
+    by_rowed = by_alias = by_reprint = 0
     for phrase, refs in index.items():
         pool = [r for r in refs
                 if not (r.startswith("x_") and r[2:] in refs)]
+        # **A monster's reprint WITH a row of its own**, which is the third
+        # shape `#1604`'s title names and the one that was never done. The
+        # branch above drops a reprint that has no row; a monster's copy of
+        # a character card has a `monster_power` row, so both candidates
+        # were "real", `len(real) == 2`, and the phrase was dropped. That
+        # is the filter that kept `#1604`'s own rows invisible after the
+        # collapse landed -- the issue reported one remaining filter and
+        # there were two.
+        #
+        # Constrained to leave a ROWED candidate, which is not fussiness:
+        # unconstrained it prefers a bare `x12_` cross-reference id with no
+        # row anywhere, and 6 of the 15 findings it then produced were a
+        # stat block naming its own ability header or ordinary prose.
+        if len(pool) > 1:
+            character = [r for r in pool
+                         if not _CREATURE_REF.match(r) and r in rowed]
+            if character:
+                by_reprint += len(character) < len(pool)
+                pool = character
         real = [r for r in pool if r in rowed]
         if len(real) == 1:
             out[phrase] = real[0]
@@ -2033,7 +2138,7 @@ def _one_real_owner(index: dict[str, list[str]]) -> dict[str, str]:
     # it going dead. The honest gate for that branch is therefore
     # arithmetic -- `browser.py`'s `(of N asked)` lesson, that a count of
     # passes says nothing about how many questions were asked. #1604.
-    _one_real_owner.counts = (by_rowed, by_alias)  # ty: ignore[missing-attribute]
+    _one_real_owner.counts = (by_rowed, by_alias, by_reprint)  # ty: ignore[missing-attribute]
     return out
 
 
@@ -2069,6 +2174,7 @@ def _unswapped_names(index: dict[str, list[str]]) -> int:
     unique = {
         phrase: owner for phrase, owner in _one_real_owner(index).items()
         if len(phrase.split()) > 2
+        or (len(phrase.split()) == 2 and not _mechanical_phrase(phrase))
     }
     found: list[tuple[str, str, str]] = []
     for table in _SPEC_TABLES:
@@ -2119,13 +2225,25 @@ def _unswapped_names(index: dict[str, list[str]]) -> int:
         for key in healed[:20]:
             print(f"  {key[0]}.{key[1]} no longer prints {key[2]}'s name")
         return 1
-    by_rowed, by_alias = getattr(_one_real_owner, "counts", (0, 0))
+    by_rowed, by_alias, by_reprint = getattr(
+        _one_real_owner, "counts", (0, 0, 0))
     print(f"no NEW spec prints a uniquely-resolving name it does not cite "
           f"({len(UNSWAPPED_BASELINE)} known and waived with a reason --"
           f" see UNSWAPPED_BASELINE, #628)")
     print(f"  the candidate collapse resolves {by_rowed} ambiguous phrase(s)"
-          f" by preferring the one with a row and {by_alias} by dropping an"
-          f" `x_` alias of a candidate already present")
+          f" by preferring the one with a row, {by_alias} by dropping an"
+          f" `x_` alias of a candidate already present and {by_reprint} by"
+          f" dropping a creature's reprint of a character card")
+    # **Arithmetic, for the reason `browser.py`'s `(of N asked)` gives.**
+    # Neither the `x_` half nor the reprint half has a verdict that can go
+    # dead on its own -- reverting either changed no finding when it was
+    # written -- so the count is the only thing that can tell a branch
+    # that stopped resolving anything from one with nothing to resolve.
+    two = sum(1 for p in _one_real_owner(index)
+              if len(p.split()) == 2 and not _mechanical_phrase(p))
+    print(f"  the two-word threshold admits {two} non-mechanical phrase(s);"
+          f" a phrase whose every word is vocabulary is waived, which is"
+          f" what keeps this question affordable at two words (#1604)")
     return 0
 
 
