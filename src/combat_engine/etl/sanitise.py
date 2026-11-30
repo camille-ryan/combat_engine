@@ -1758,29 +1758,30 @@ def identifies(
     # second way: both its landings are the first word of a **two-word**
     # name, so the swap mangled a name rather than protecting one.
     #
-    # **What this costs is two rows, and they are named.** Both correct
-    # substitutions are a row naming **itself**, which is a position rather
-    # than a coincidence, and both are one word whose base verb is real:
-    # `comp:31` (an invented creature name) and `rt:r10-t0`.
+    # **What this costs is nothing, measured on the rebuild.** 93 specs
+    # moved across 11 of the 15 spec tables, the refs lost were exactly
+    # the five predicted -- `x6_679` (73), `x_m3012a0` (7), `x6_677` (4),
+    # `x_m2350a4` (2), `x_m2010a2` (2) -- and **no spec gained a name**.
     #
-    # The first draft of this note claimed `rt:r10-t0` was untouched
-    # because it arrives through the label-colon path. **Measured, and it
-    # does not.** `_label_refs` emits only a ref beginning `p`, `c` or
-    # `x_` -- a feat modifies a character's powers, never a monster's
-    # claw -- and a racial trait's ref begins `r`, so that path refuses it
-    # and the general scrub is the only thing that was protecting it.
-    # `comp:31` does begin `c`, so its label-colon occurrence survives
-    # `_label_refs` and only its running-prose one is lost.
+    # The draft of this note predicted two casualties, a racial-trait
+    # self-label and a companion self-citation, on the reasoning that
+    # both are one word whose base verb is real and that the general
+    # prose scrub was the only thing protecting them. **Both survived
+    # untouched**, and the reason is a pass this note had not accounted
+    # for: `_self_named_clauses` scrubs a labelled clause of its own
+    # label's name, *"applied per line and late, after every pass that
+    # can turn a label into a ref, because which pass does it varies and
+    # the leak does not"*. A row citing itself is handled **positionally**
+    # and never consults this function at all.
     #
-    # So: one racial-trait self-label and one companion self-citation go
-    # back to being the printed word. Both belong to `#1640`, which is open
-    # and is exactly about a row citing itself, so they are covered there
-    # rather than dropped -- and the asymmetry above is worth its own look,
-    # because it means a racial trait's self-label has no positional
-    # protection at all.
+    # So the vocabulary test and the self-citation test are independent,
+    # and tightening this one cannot cost a self-reference. Worth knowing
+    # before the next guard here is priced: I predicted a 2-row cost,
+    # wrote it into a commit message and an issue, and the rebuild diff
+    # showed zero.
     #
-    # The 34 candidates that are not currently substituted are unaffected
-    # either way: they were not being swapped before this and are not now.
+    # The 34 candidates that are not substituted today are unaffected
+    # either way.
     return (
         name not in rules
         and not any(base in rules for base in _deinflected(name))
