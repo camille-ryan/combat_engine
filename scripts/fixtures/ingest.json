@@ -1,6 +1,6 @@
 {
   "note": "digests only, never the phrases -- see leaks.INGEST",
-  "specs": 28624,
+  "specs": 31766,
   "phrases": [
     "0018ba5c220d",
     "00d5a98898d1",
@@ -150,6 +150,7 @@
     "6311eb4898e1",
     "6326fa436b53",
     "636083a97dd2",
+    "637d337d9d80",
     "639ca138bb43",
     "63eb8d9f5c79",
     "647b34ed6238",
@@ -240,6 +241,7 @@
     "9a6f0e7e8c1d",
     "9b0f0db91083",
     "9b162d2d6ac2",
+    "9c016dd4531f",
     "9c09a0f310a2",
     "9c7bb21a571e",
     "9c8577a5bdf9",
@@ -378,7 +380,6 @@
     "f364af0330fa",
     "f3d7a245b06f",
     "f3d846506e52",
-    "f3f48b8ddb2a",
     "f44254fa5f60",
     "f4b8f73196b7",
     "f4f7795eaeb8",
