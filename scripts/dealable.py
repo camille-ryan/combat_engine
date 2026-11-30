@@ -83,12 +83,25 @@ def _offered(spread: list[tuple[str, int, str, str, str]]) -> set[str]:
     from combat_engine.chargen import choices
 
     seen: set[str] = set()
-    legs_by: dict[tuple[str, str], dict[str, object]] = {}
+    # **`Build`, not `object`.** Annotated `dict[str, object]` the values
+    # came back as `object`, so `loadout` and `legal_feats` -- both
+    # declared `Build | None` -- rejected every call made from this
+    # table. `chargen.legs_for` answers `tuple[Build, ...]`, so the
+    # narrower type is simply the true one. #1277.
+    legs_by: dict[tuple[str, str], dict[str, chargen.Build]] = {}
     for cls, level, chassis, leg, race in spread:
         key = (cls, chassis)
         if key not in legs_by:
             legs_by[key] = {b.name: b for b in (chargen.legs_for(cls, chassis) or ())}
-        build = legs_by[key].get(leg) or chargen.build_of(cls)
+        # **`is not None`, not `or`.** Both halves are properly typed --
+        # `legs_for -> tuple[Build, ...]` and `build_of -> Build` -- and
+        # the `or` was the only thing making this `~AlwaysFalsy | Build`,
+        # which `loadout` and `legal_feats` reject against their declared
+        # `Build | None`. Three diagnostics from one operator, and the
+        # explicit form is what the code means anyway: a named leg if the
+        # chassis has one, the class's default if not. #1277.
+        found = legs_by[key].get(leg)
+        build = found if found is not None else chargen.build_of(cls)
         try:
             powers = list(chargen.loadout(cls, level, build, who_chassis=chassis) or [])
         except TypeError:

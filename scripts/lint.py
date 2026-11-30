@@ -3899,7 +3899,10 @@ def _refs_compared_to_power(when: object) -> set[str]:
     if parts:
         return {n for part in parts for n in _refs_compared_to_power(part)}
     try:
-        src = inspect.getsource(when)
+        # `when` is annotated `object` here because a predicate may be
+        # any callable; `getsource` takes the narrower union. The house
+        # idiom for exactly this, two uses in `audit.py` already.
+        src = inspect.getsource(when)  # ty: ignore[invalid-argument-type]
     except (OSError, TypeError):
         return set()
     named: set[str] = set()

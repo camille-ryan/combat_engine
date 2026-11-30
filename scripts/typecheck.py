@@ -489,7 +489,14 @@ def _migrate(stale: dict[str, int]) -> int:
     # --all` already does to them and for the same reason: this instrument
     # never checks them, so their counts could never go red or be lowered.
     outside = {f: n for f, n in stale.items() if f not in in_scope}
-    fresh[CHECKER_KEY] = _checker_version()
+    # **The one key whose value is a string, not a count map.**
+    # `BASELINE` is `{file: {diagnostic: count}}` plus `_checker`,
+    # which holds the `ty` version the baseline was taken with -- that
+    # is what makes a checker upgrade visible instead of silent. The
+    # annotation cannot say both, so the write is marked rather than
+    # the type widened, which would lose the shape every other reader
+    # relies on. #1277.
+    fresh[CHECKER_KEY] = _checker_version()  # ty: ignore[invalid-assignment]
     BASELINE.write_text(json.dumps(fresh, indent=2, sort_keys=True) + "\n")
     print(f"migrated {len(fresh)} entry(ies), {_total(fresh)} error(s) across"
           f" {sum(len(d) for d in fresh.values())} distinct diagnostic(s)")

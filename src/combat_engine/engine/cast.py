@@ -7448,7 +7448,15 @@ class Cast:
         from .resolve import spend_surge
 
         who = self._who(on)
-        health = self.world.get(who, Health) if who else None
+        # **`is None`, not truthiness.** `_who` answers `int | None` and
+        # `if who` is also false for entity **0** -- no board uses that id
+        # today, so this was correct and fragile. Written out so the
+        # narrowing is real: `ty` could not carry `who`'s non-None-ness
+        # through `health`, and flagged the three reads below as
+        # `Expected int, found int | None`. #1277.
+        if who is None:
+            return 0
+        health = self.world.get(who, Health)
         if health is None:
             return 0
         worth = surge_value(self.world, who) + bonus

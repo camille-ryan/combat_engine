@@ -108,7 +108,11 @@ def _owners(tree: ast.Module) -> Iterator[tuple[ast.FunctionDef, str]]:
                 # failure this hunts: `todo=("chargen.BUILDS",)` is the
                 # author declaring the leg absent, and it goes red in
                 # `todo.py` the day one arrives.
-                if kw.arg in ("todo", "dropped"):
+                if kw.arg in ("todo", "dropped") and value is not None:
+                    # `getattr(kw, "value", None)` can answer None, and
+                    # `ast.dump` takes an `AST` -- so the guard is the
+                    # honest reading rather than a cast: a keyword with no
+                    # value names no leg.
                     marked = marked or "chargen.BUILDS" in ast.dump(value)
             # **After the keywords, not before, and that ordering is the
             # whole of it.** The ref is only a fallback for a row that
@@ -465,7 +469,10 @@ def option_arms() -> tuple[list[str], int]:
         row = REGISTRY.get(arm)
         if row is None or row.body is None:
             continue
-        own = getattr(row.requires_of(None), "leg", None)
+        # `requires_of(0)`, not `None`. The parameter is a branch index
+        # and `None` worked only by being falsy -- the melee branch is
+        # what this wants and 0 says so.
+        own = getattr(row.requires_of(0), "leg", None)
         if own not in legs:
             asks = re.findall(r'c\.build\(\s*["\']([^"\']+)',
                               inspect.getsource(row.body))

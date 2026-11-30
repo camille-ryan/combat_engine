@@ -7186,7 +7186,12 @@ def _pose_conditions(world, caster: int, declared, src: str) -> None:  # noqa: A
     from combat_engine.engine.types import Condition as _Cond
 
     aim = getattr(declared, "target", None)
-    wanted = set(getattr(aim, "conditions", ()) or ()) - {_Cond.DEAD}
+    # **Annotated, because `getattr(..., ())` makes this `set[Never]`.**
+    # The `|=` below then reads as unsupported between `set[Never]`
+    # and `set[Condition]` -- which is the checker being right about
+    # the inference rather than about the code. #1277.
+    wanted: set[_Cond] = set(
+        getattr(aim, "conditions", ()) or ()) - {_Cond.DEAD}
     if _READS_FLOORED.search(src) and not _NEGATED.search(
         getattr(declared, "requires_text", "") or ""
     ):
