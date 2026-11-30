@@ -3770,8 +3770,20 @@ def _deal_party_unscored(choices: Any, seed: int) -> dict:
     for who, cls in (("ally", "cleric"), ("second", "fighter")):
             seen: dict[str, list[Any]] = {}
             originals: list[tuple[Any, str, Any]] = []
+            # **`feats_for` is spied on too, and `#1674` is why.** The
+            # record carried `"feats": []` with the reason *"feats come
+            # out of the hand the dealer built ... there is no separate
+            # deal"* -- and the feat is in **no** recorded field at all,
+            # measured by searching the whole JSON blob for it. So a
+            # reader asking the fixture what a character's feats were got
+            # an empty list that read like a measurement, and `#1467`
+            # eliminated a hypothesis with it.
+            #
+            # It matters because a feat **moves another recorded field**:
+            # a cleric is 4 trained skills always, and one with a feat
+            # carrying `trains_from` comes out 5.
             for name in ("dealt_hand", "deal_race", "deal_deity",
-                         "deal_background", "treasure"):
+                         "deal_background", "treasure", "feats_for"):
                 for mod in (chargen, choices):
                     fn = getattr(mod, name, None)
                     if not callable(fn):
@@ -3804,9 +3816,13 @@ def _deal_party_unscored(choices: Any, seed: int) -> dict:
                 "level": 1,
                 "leg": "",
                 "powers": sorted((seen.get("dealt_hand") or [[]])[0]),
-                # Feats come out of the hand the dealer built, which is
-                # where `spawn` puts them -- there is no separate deal.
-                "feats": [],
+                # **What `feats_for` dealt.** This recorded `[]` with
+                # the reason "feats come out of the hand the dealer
+                # built", and the feat is in no recorded field --
+                # measured by searching the whole record for it. `#1674`.
+                "feats": sorted(
+                    {f for got in (seen.get("feats_for") or [])
+                     for f in (got or ())}),
                 "race": races[0] if races else "",
                 "race2": races[1] if len(races) > 1 else "",
                 "gear": [{"ref": m.ref, "slot": m.slot, "plus": m.plus,
