@@ -11760,9 +11760,20 @@ def _the_caster_assumes_a_form(world, caster: int, ref: str, cursor: int) -> boo
         return True
     foes = [f for f in _foes(world, caster) if alive(world, f)]
     mates = [a for a in _allies_of(world, caster) if a != caster]
-    for hitter, victim in ((foes[0], caster) if foes else (),) + (
-            ((caster, foes[0]),) if foes else ()) + (
-            ((foes[0], mates[0]),) if foes and mates else ()):
+    # **Built as a list, which is `typecheck.py` catching a real crash.**
+    # The first draft wrote this as a sum of conditional tuples, and the
+    # `foes`-empty branch contributed a bare `()` -- so `for hitter,
+    # victim in ((),)` raises *"not enough values to unpack"* on a board
+    # with nobody to swing. `ty` named it `invalid-assignment` before any
+    # such board was posed; it is the `pose()`-returning-`()` shape this
+    # project has already paid for once.
+    pairs: list[tuple[int, int]] = []
+    if foes:
+        pairs.append((foes[0], caster))
+        pairs.append((caster, foes[0]))
+        if mates:
+            pairs.append((foes[0], mates[0]))
+    for hitter, victim in pairs:
         _revive_everyone(world, caster)
         _free_the_immediate(world, caster)
         with _ctx.suppress(Exception):
@@ -15504,7 +15515,19 @@ def main() -> int:
     #
     # Only refs actually audited this run are judged, or a narrow run would
     # report every absent baseline row as healed.
-    base = set(mark.get("silent_refs") or ())
+    def listed(key: str) -> set[str]:
+        """One per-ref list out of the baseline, as a set of refs.
+
+        **Four sites wrote `set(mark.get(key) or ())` and `ty` flagged
+        every one**: `or ()` makes the fallback a `tuple[()]`, which it
+        reads as `Iterable[Never]` against `set.__init__`. The call is
+        correct -- `set(())` is an empty set -- so this is the checker's
+        narrowing rather than a fault, and the honest fix is to say the
+        type once instead of suppressing it four times.
+        """
+        return set(mark.get(key) or [])
+
+    base = listed("silent_refs")
     graded = bool(base)
     fresh = [r for r in silent if r.ref not in base] if graded else list(silent)
     carried = [r for r in silent if r.ref in base] if graded else []
@@ -15534,7 +15557,7 @@ def main() -> int:
     # headline, and a board pose took `f1425b`, `f1491`, `f2150` and
     # `f3236` from firing to UNUSED under a summary reading
     # `0 raise, 2 newly silent`. #1414.
-    base_never = set(mark.get("never_refs") or ())
+    base_never = listed("never_refs")
     graded_never = bool(base_never)
     # **Every bucket that means "did nothing", not just `never`.** A row
     # moving `silent` -> `never` has not regressed in the sense this
@@ -15549,8 +15572,8 @@ def main() -> int:
     # row refused in play is not audited, so its absence from `never`
     # says nothing about the clause.
     was_quiet = (base | base_never
-                 | set(mark.get("known_quiet_refs") or ())
-                 | set(mark.get("refused_refs") or ()))
+                 | listed("known_quiet_refs")
+                 | listed("refused_refs"))
     never_now = {r.ref for r in never}
     refused_now = {ref for ref, _w, how in partial if how in ("TODO", "DEFECT")}
     broke_never = sorted(never_now - was_quiet) if graded_never else []
