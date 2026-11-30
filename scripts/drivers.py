@@ -103149,6 +103149,145 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
+    """`#1655`: the `Equipment :` line reaches a creature's hands, or nothing does.
+
+    Camille's ruling was option 2 of four -- *"2nd."* -- hold the weapon
+    whose shape matches how the creature attacks, falling back to empty
+    hands where nothing carried matches. `monster.equipment` had held the
+    parsed line for 1,466 blocks since `519f036f` with nothing reading it,
+    so `c.wielding`, `c.held` and `Gear.main` were False for **every**
+    monster in the game.
+
+    **Five placements were measured before this one, at
+    `audit --sample 3000`**, and the table is the rule's real content:
+
+        everything in hand (#1655)              3 silent   10 unusable
+        everything stowed (#1655)                 --      158 unusable
+        a grip per shape, both held              1 silent    9 unusable
+        prefer the bow on a two-shape creature   2 silent   41 unusable
+        ONE weapon, one-shape creatures only     0 silent    1 unusable
+
+    The last is what landed and the 1 is `m6420a1`, proven sound below.
+
+    **Why one weapon and not two.** `Gear.__post_init__` wields the first
+    thing that can be swung or fired and **stows the rest** -- rightly, a
+    pair of hands makes one grip, and `#268` records a fighter holding two
+    implements with every melee row refused. `Gear.held` is `weapons`
+    minus `stowed`, so a second weapon is not a second grip: it is a
+    weapon on a belt, and the belt is what cost 158 rows.
+
+    **Why only one-shape creatures.** A creature that both swings and
+    shoots can hold one of the two, and the other shape's rows then
+    refuse. The asymmetry that would have rescued it does not exist:
+    preferring the bow -- which would have armed 204 shooters and 70
+    weapons that can run empty -- cost **41** rows, worse than putting
+    everything in hand.
+    """
+    import audit as _audit
+    from combat_engine.content import loader
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.query import enemies
+
+    def grip(ref: str) -> Gear:
+        stock = loader.load(ref)
+        return loader._in_hand(stock, stock.row)
+
+    # -- a one-shape creature holds the weapon its line names ------------
+    g = grip("m58")
+    out.that([w.slug for w in g.held] == ["greatsword"],
+             "**a creature that only swings holds the weapon its printed"
+             " `Equipment :` line names** -- the whole point of `#1655`,"
+             " and False for every monster in the game before it",
+             f"{[w.slug for w in g.held]}")
+
+    # -- a two-shape creature holds nothing ------------------------------
+    for ref, why in (("m3784", "carries a scimitar and delegates to a"
+                               " ranged 10"),
+                     ("m80", "carries a longsword and prints a ranged"
+                             " at-will"),
+                     ("m3770", "carries only a sling and its melee attack"
+                               " is a reach 2")):
+        two = grip(ref)
+        out.that(not two.weapons,
+                 f"**{ref} holds nothing, because it {why}** -- one grip"
+                 " cannot serve both shapes, and arming one strands the"
+                 " other where empty hands left it working",
+                 f"{[w.slug for w in two.weapons]}")
+
+    # -- nothing is ever on a belt, which is the 158-row trap ------------
+    armed = stowed = 0
+    for ref, in [(r,) for r in ("m58", "m61", "m85", "m100", "m103",
+                                "m81", "m102")]:
+        one = grip(ref)
+        armed += bool(one.weapons)
+        stowed += bool(one.stowed)
+    out.that(armed and stowed == 0,
+             "**no armed creature carries anything STOWED** -- the engine"
+             " is not neutral between 'no gear' and 'gear, all stowed':"
+             " the second reads as a creature standing there with its"
+             " sword in its pack, and `#1655` measured that at 158"
+             " refused rows",
+             f"{armed} armed, {stowed} with a belt")
+
+    # -- the AC is left alone, which is a silent double-count ------------
+    # **An ARMED creature whose line also names armour**, which `m80` is
+    # not: it holds nothing, so it returns the empty fallback and the
+    # assertion below could not tell a set `armour` from an unset one --
+    # planting the armour read left it green. `m103`'s line carries hide
+    # and a morningstar and it is one-shape, so it reaches the grip.
+    worn = grip("m103")
+    out.that(worn.weapons and worn.armour == "cloth" and worn.shield == 0,
+             "**armour and shield are untouched even though the line names"
+             " them** -- a stat block prints its AC with its armour"
+             " already in it, so setting these would have the armour"
+             " table add a bonus the printed number already holds, and no"
+             " row would raise on it",
+             f"armour={worn.armour!r} shield={worn.shield}")
+
+    # -- m6420a1, the one row the audit board can no longer pose ---------
+    #
+    # `audit --sample 3000` reports it `never usable here`, and it is
+    # **sound**: `dsl.usable` answers `(True, '')` on the board, and the
+    # row fires and does its work when a ranged attack actually lands.
+    # What moved is the harness -- see `audit.KNOWN_SILENT`'s own argument
+    # for a row the board stopped arranging. This arm is the evidence
+    # behind its `never_refs` entry, so the entry is not a bare
+    # allowance.
+    # **The board's own caster, not a second creature spawned beside
+    # it.** `_board` already stands the row's own monster up and arms its
+    # triggers; a freshly spawned one has no armed trigger at all, so the
+    # reroll cannot happen and the arm fails for a reason that is about
+    # the probe.
+    world, mon, _ = _board("m6420a1")
+    held = world.get(mon, Gear)
+    out.that([w.slug for w in held.held] == ["short-sword"],
+             "m6420 holds its printed short sword -- the premise, since"
+             " the row was usable before the gear and not after",
+             f"{[w.slug for w in held.held]}")
+    foes = sorted(enemies(world, mon))
+    known = world.get(foes[0], Powers)
+    rerolled = False
+    for other in _audit._range_lenders():
+        lent = other not in known.all
+        if lent:
+            known.known.append(other)
+        before = len(world.bus.log)
+        _audit._swing_from_reach(world, foes[0], mon, other)
+        fresh = world.bus.log[before:]
+        if any(e.kind == "Rerolled" and getattr(e, "by", "") == "m6420a1"
+               for e in fresh):
+            rerolled = True
+            break
+    out.that(rerolled,
+             "**and m6420a1 still fires with that sword in its hand** --"
+             " a ranged attack lands and the row makes the attacker"
+             " reroll, which the audit board reports as `never usable`"
+             " only because it stopped arranging the hit. Evidence for"
+             " the `never_refs` entry rather than an excuse for it",
+             f"rerolled={rerolled}")
+
+
 def an_arcane_daily_can_be_rerolled_at_the_allies_expense(
         out: Result) -> None:
     """The arcane feature written from a page the compendium does not have.
@@ -159772,6 +159911,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "monster_equipment": (
+        a_monster_holds_the_weapon_its_printed_attack_wants,
+        "a monster holds the weapon its printed attack shape wants, and"
+        " nothing when one grip cannot serve both shapes",
+    ),
     "granted_augments": (
         two_granted_augments_hand_a_free_action_to_the_right_creature,
         "p11303 grants the shift to whoever was missed and p11304 grants"

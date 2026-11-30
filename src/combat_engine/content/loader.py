@@ -37,6 +37,7 @@ from combat_engine.engine import (
     Size,
     Stats,
     Team,
+    Weapon,
     World,
 )
 from combat_engine.engine.dsl import REGISTRY, entry_defect
@@ -175,11 +176,159 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
         Mods(),
         Budget(),
         Powers(known=known, basic=_basic(stock), ranged=_ranged_basic(stock)),
-        Gear(),
+        _in_hand(stock, row),
     )
     place(world, eid, square)
     _lay_regeneration(world, eid, ref, row)
     return eid
+
+
+def _in_hand(stock: Stock, row) -> Gear:  # noqa: ANN001
+    """What the printed `Equipment :` line puts in this creature's hands.
+
+    **Camille's ruling on `#1655`, which was option 2 of four:** *"2nd."* --
+    hold the weapon whose shape matches how the creature attacks, falling
+    back to empty hands where nothing carried matches.
+
+    `monster.equipment` has held the parsed line for 1,466 blocks since
+    `519f036f` and nothing read it, so `c.wielding`, `c.held` and
+    `Gear.main` were False for every monster in the game and
+    `actions._loading` could never offer a reload -- `WeaponLoaded` has
+    never fired for a monster.
+
+    **An `Equipment :` line is inventory, not a grip**, which is the whole
+    difficulty and why the two obvious placements were measured and
+    rejected on `#1655`:
+
+        equipment put IN HAND    3 newly silent, 10 newly unusable (sample
+                                 3000) -- about 100 rows across the corpus
+        equipment STOWED         158 newly unusable
+        the column alone         0, 0, 0
+
+    `m3770` carries only a sling and its printed attack is a reach-2
+    melee; `m3784` carries a scimitar and delegates to a ranged 10. Hold
+    everything and the wrong weapon is in the wrong hand.
+
+    **So the match is made against the creature's own attack shape**, which
+    `_basic` and `_ranged_basic` above already read off the declared rows'
+    `reach.kind` -- no second rule and no re-parse of the spec text.
+
+    **Nothing is stowed, deliberately, and that is the half that would be
+    easy to get backwards.** `Gear.held` is `weapons` minus `stowed`, so
+    the engine is *not* neutral between "no gear" and "gear, all stowed":
+    an empty `Gear` reads as unarmed and every monster attack works, while
+    a stowed sword reads as a creature standing there unable to fight --
+    the 158 rows above. The rest of the line therefore stays where it
+    already is, in the column, rather than going on a belt the engine
+    reads as a refusal.
+
+    **Armour and shield are left alone**, for a reason that is about the
+    numbers rather than the hands: a stat block prints its AC with its
+    armour already in it, and `spawn` above takes the level term back out
+    and leaves the rest. Setting `Gear.armour` or `Gear.shield` would have
+    `query.shield_bonus` and the armour table add a bonus the printed AC
+    already includes, which is a silent double-count no row would raise on.
+    """
+    from combat_engine import weapons as printed_weapons
+
+    try:
+        carried = json.loads(row["equipment"] or "[]")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return Gear()
+    slugs = [e.get("slug") for e in carried
+             if isinstance(e, dict) and e.get("kind") == "weapon"]
+    if not slugs:
+        return Gear()
+    by_slug = {p.slug: p for p in printed_weapons.printed().values() if p.slug}
+    mine = [by_slug[s] for s in slugs if s in by_slug]
+    if not mine:
+        return Gear()
+
+    want_melee = bool(_basic(stock))
+    want_ranged = bool(_ranged_basic(stock))
+    melee = [p for p in mine if p.melee][:1]
+    shot = [p for p in mine if p.ranged is not None][:1]
+
+    # **Every shape the creature attacks in has to be covered, or it holds
+    # nothing**, and this is the half the first draft got wrong. Measured
+    # at `audit --sample 3000` with a per-shape grip instead:
+    #
+    #     1 newly silent, 9 newly unusable, 0 raises
+    #
+    # and **8 of the 9 were the same thing** -- a `reach=ranged` row on a
+    # creature whose line carries only a melee weapon (`m2643a1` with a
+    # katar, `m4374a2` with a scimitar, `m5084a2` with a battleaxe).
+    # Empty-handed those rows fall back to the engine's generic ranged
+    # basic and work; hand the creature an axe and the printed shot
+    # refuses, because you cannot fire an axe.
+    #
+    # So the `Equipment :` line is not merely inventory -- it is
+    # **incomplete**, and a block whose ranged attack names no ranged
+    # weapon is the common case. Covering one shape and stranding the
+    # other makes the creature strictly worse off than the empty hands it
+    # had before, which is a regression however correct it looks locally.
+    #
+    # This is the ruling's own fallback read across *all* of how the
+    # creature attacks rather than one shape of it: *"falling back to the
+    # third for creatures where nothing carried matches how they
+    # attack."*
+    # **One weapon, and only when the creature attacks in one shape.**
+    #
+    # `Gear.__post_init__` wields the first thing that can be swung or
+    # fired and **stows the rest** -- by design and rightly, because a pair
+    # of hands makes one grip, and `#268` records what happened when it did
+    # not (a fighter holding two implements with every melee row refused).
+    #
+    # So handing a creature a melee weapon *and* a bow does not arm it
+    # twice: one goes on the belt, and `Gear.held` is `weapons` minus
+    # `stowed`, so that shape's rows refuse. Measured on `m168`, which
+    # carries a warhammer and a crossbow: the crossbow is two-handed, it
+    # is the one stowed, and the creature's printed ranged attack is then
+    # unusable where empty hands left it working.
+    #
+    # Giving it both is therefore strictly worse than giving it one, and
+    # giving it one is worse than nothing whenever the other shape is
+    # printed -- which is why this arms only the creatures that attack in
+    # a single shape. Measured at `audit --sample 3000`, the
+    # cover-one-shape version cost 1 newly silent and 9 newly unusable,
+    # and 8 of those 9 were a `reach=ranged` row on a creature carrying
+    # only a melee weapon.
+    #
+    # This is the ruling's own fallback -- *"falling back to the third for
+    # creatures where nothing carried matches how they attack"* -- read
+    # across all of how the creature attacks rather than one shape of it.
+    if want_melee and want_ranged:
+        return Gear()
+    hands: list[Weapon] = melee if want_melee else shot if want_ranged else []
+    if not hands:
+        # Nothing carried matches how this creature attacks, so there is
+        # no honest grip to put it in -- and empty hands is the state the
+        # engine already treats as fine.
+        return Gear()
+    # **`properties` is NOT carried across, and that is a printed-number
+    # rule rather than caution.** A stat block prints its own damage and a
+    # monster critical is max dice plus the modifier; the book's monster
+    # math does not apply weapon properties. `m4851a2` is the worked case
+    # and `replay` caught it: its printed damage is `1d12 + 4`, so a crit
+    # is 16, and handing it the greataxe it carries -- which is
+    # `high crit` -- made the same crit roll **27**. That is eleven points
+    # the page does not print, on every greataxe-carrying monster in the
+    # game, which is the root `CLAUDE.md`'s *"the printed row wins"* read
+    # from the losing side.
+    #
+    # What the grip is **for** is that the creature is holding the thing:
+    # `c.wielding`, `Gear.main`, a Requirement naming a weapon, and the
+    # reload `#1220` wants. None of those need the property set, and
+    # `damage` and `proficiency` are carried only because a monster
+    # attack never reads them -- `replay`'s one other divergence is
+    # `AttackResult.weapon` going from `''` to the ref, with the same
+    # natural, the same total and the same damage.
+    return Gear(weapons=[
+        Weapon(ref=p.ref, slug=p.slug, damage=p.damage,
+               proficiency=p.proficiency, reach=p.reach, ranged=p.ranged,
+               thrown=p.thrown, group=p.group, category=p.category)
+        for p in hands
+    ])
 
 
 def _lay_regeneration(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
