@@ -363,13 +363,22 @@ def p16497(c: Cast) -> None:
     `Cast.save` fills from the effect being shaken off -- the same gate
     `c.save_early`'s three rows read.
 
-    `dropped=`: the Special line is a **second printed mode** of one card --
-    no action, at the start of your turn, available only while dominated,
-    expending the row to roll one saving throw instead of laying these
-    bonuses. `Power.action` and the body hold one mode each, and `on=`
-    would replace the minor-action use rather than sit beside it, so the
-    alternative has nowhere to go. `c.expend_row` and `c.save` are both
-    already here; what is missing is the second mode.
+    **The Special line is written, and the paragraphs below it argue for
+    a facility that has since landed.** They are kept because the
+    measurements in them are the reason it was built and are worth not
+    re-deriving -- but read them as history: the row's header now carries
+    `action_alt=ActionType.NONE`, `requires_alt` and `body_alt`, which is
+    exactly the *"somewhere in the header to live"* they conclude with.
+
+    So this docstring no longer admits a dropped clause, and
+    `blocked.py --prose` no longer counts it. It was the **last power row
+    in that list** -- `#1341` was filed about 201 of them -- and it was a
+    false positive: the prose said `dropped=` for a clause the header had
+    already grown somewhere to put.
+
+    What the Special is: a second printed mode of one card -- no action,
+    at the start of your turn, available only while dominated, expending
+    the row to roll one saving throw instead of laying these bonuses.
 
     **The obvious way round was built, measured and reverted, so nobody has
     to spend that twice.** The `b` suffix is this tree's convention for a
@@ -401,10 +410,12 @@ def p16497(c: Cast) -> None:
     over under conditions of their own, so it would offer those outside
     their own gating.
 
-    So the gap is real and is one layer up, where the marker says: a second
-    printed mode needs somewhere in the **header** to live. The same gap
-    `p14124` carries as `Power.action_alt` and `m1171a1` waits on, so it is
-    one facility and not three.
+    So the gap was real and one layer up: a second printed mode needed
+    somewhere in the **header** to live. `Power.action_alt` is that place
+    -- `p14124` carried the same gap and `m1171a1` waited on it, one
+    facility rather than three -- and this row uses it, with
+    `requires_alt` holding the printed *"only while dominated"* and
+    `body_alt` the throw.
     """
     c.bonus(WILL, 4, on=c.me, kind="power", until=When.EONT)
     c.bonus(
