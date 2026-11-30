@@ -103283,6 +103283,104 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def the_caster_fingerprint_narrows_and_fails_open(out: Result) -> None:
+    """`audit._caster_rows` narrows by the dealer's own output, and widens
+    whenever the comparison cannot be made. `#1192`.
+
+    A caster is what chargen **produces**, so comparing the output beats
+    re-auditing every row that has one -- the same argument `#1190` used
+    to freeze the board's party. 213 `(class, level)` keys, 5.4s to deal
+    and record all of them.
+
+    **Fails open in three ways**, which is `impact.py`'s shape and the
+    only direction this may fail in: a stale recording must cost a wide
+    sweep, never a wrong verdict.
+    """
+    import json as _json
+
+    import audit as _A
+
+    keys = _A._caster_keys()
+    out.that(len(keys) > 150,
+             "the corpus asks for a substantial set of (class, level)"
+             " casters -- the premise, since an empty set would make"
+             " every arm below pass by narrowing nothing",
+             f"{len(keys)} keys")
+    # **Independent of the ambient scored-draw flag**, which is the bug
+    # this arm exists for. `drivers.main` sets `SCORED_CHOICES` per rule,
+    # and the first draft of the recording did not pin it -- so 200 of
+    # 213 keys "moved" in the suite and none standalone. A fingerprint
+    # that depends on a global the harness flips is not a fingerprint.
+    from combat_engine import chargen as _cg
+
+    was_flag = _cg.SCORED_CHOICES
+    both = []
+    try:
+        for flag in (True, False):
+            _cg.SCORED_CHOICES = flag
+            _A._caster_prints.cache_clear()
+            both.append(_A._caster_prints())
+    finally:
+        _cg.SCORED_CHOICES = was_flag
+        _A._caster_prints.cache_clear()
+    out.that(both[0] == both[1],
+             "**the record is the same under either `SCORED_CHOICES`** --"
+             " pinned to False inside the recording, the way"
+             " `audit.board` pins it for a whole build, because that is"
+             " the draw the audit itself uses",
+             f"{'identical' if both[0] == both[1] else 'DIFFER'}")
+    saved = _A.CASTERS.read_text() if _A.CASTERS.exists() else ""
+    out.that(saved,
+             "the fixture exists -- without it the narrowing is inert and"
+             " the arms below are about the fallback only",
+             f"{len(saved) // 1024} KB")
+    try:
+        out.that(_A._moved_casters() == set(),
+                 "**nothing has moved against the recording**, so a"
+                 " chargen-only change audits nothing -- which `check.py`"
+                 " reports as a SKIP rather than a pass, by `#466`'s third"
+                 " exit code",
+                 f"{_A._moved_casters()}")
+        out.that(_A._caster_rows() == [],
+                 "and the row list is empty rather than the 10,448 a"
+                 " chargen widen used to take",
+                 f"{len(_A._caster_rows())} rows")
+        # -- fails open with no fixture ---------------------------------
+        _A.CASTERS.unlink()
+        out.that(_A._moved_casters() is None,
+                 "**with no fixture the comparison answers None**, not an"
+                 " empty set -- the distinction that matters, since an"
+                 " empty set means 'nothing moved' and would audit"
+                 " nothing on no evidence at all",
+                 "None")
+        wide = len(_A._caster_rows())
+        out.that(wide > 1000,
+                 "**and the whole non-monster corpus comes back** -- fails"
+                 " open, so a missing recording costs a wide sweep rather"
+                 " than a wrong verdict",
+                 f"{wide} rows")
+        # -- fails open on an unreadable fixture ------------------------
+        _A.CASTERS.write_text("not json")
+        out.that(_A._moved_casters() is None
+                 and len(_A._caster_rows()) == wide,
+                 "and an unreadable fixture fails open the same way,"
+                 " rather than raising inside a sweep",
+                 f"{len(_A._caster_rows())} rows")
+        # -- fails open on a moved KEY SET ------------------------------
+        rec = _json.loads(saved)
+        rec.pop(sorted(rec)[0])
+        _A.CASTERS.write_text(_json.dumps(rec, indent=1, sort_keys=True))
+        out.that(_A._moved_casters() is None,
+                 "**and a changed key set fails open too** -- a new"
+                 " (class, level) means rows the recording never saw, and"
+                 " 'absent from the record' must not read as 'unchanged'."
+                 " That is the fail-CLOSED trap `impact.selection` had for"
+                 " a verb written after its map",
+                 "None")
+    finally:
+        _A.CASTERS.write_text(saved)
+
+
 def an_action_whitelist_is_honoured_outside_the_menu_too(out: Result) -> None:
     """`Powers.only_actions` must refuse a power reached outside the menu.
 
@@ -161496,6 +161594,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "caster_fingerprint": (
+        the_caster_fingerprint_narrows_and_fails_open,
+        "the caster fingerprint narrows a chargen widen and fails open on"
+        " a missing, unreadable or out-of-date recording",
+    ),
     "only_actions_outside_menu": (
         an_action_whitelist_is_honoured_outside_the_menu_too,
         "an action whitelist refuses a power reached outside the menu and"

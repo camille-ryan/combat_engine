@@ -13601,7 +13601,174 @@ NARROW: tuple[str, ...] = ()
 CHARGEN = "src/combat_engine/chargen/"
 
 
+#: Where the dealer's own output is recorded, per `(class, level)`.
+CASTERS = ROOT / "scripts" / "fixtures" / "casters.json"
+
+
 @cache
+def _caster_keys() -> list[tuple[str, int]]:
+    """Every `(playable class, heroic level)` a non-monster row asks for."""
+    from combat_engine import chargen as _cg
+
+    out = set()
+    for ref, declared in REGISTRY.items():
+        cls = getattr(declared, "cls", "") or ""
+        lvl = getattr(declared, "level", 0) or 0
+        if (cls in _cg.BUILDS and not MONSTER_ABILITY.match(ref)
+                and 1 <= lvl <= 10):
+            out.add((cls, lvl))
+    return sorted(out)
+
+
+@cache
+def _caster_prints() -> dict[str, dict]:
+    """What the dealer makes for each key, as a readable record.
+
+    **Chargen's output, compared directly rather than re-audited** --
+    `#1192`'s argument, and the same one `#1190` used to freeze the
+    board's party. A caster is what chargen *produces*, and an output can
+    be diffed.
+
+    Every field is a **separate deal**, keyed the way `Party.of` keys
+    them, so the record names which draw moved rather than only that
+    something did. 213 keys, 5.4s to deal and record all of them.
+
+    The full record rather than a hash, despite being 15x larger: 7 KB of
+    hashes says *that* something moved, and this tree's baseline rule is
+    *"read the per-field diff, never the headline"*, which a hash cannot
+    answer.
+
+    **`SCORED_CHOICES` is pinned to False for the whole recording**, the
+    way `audit.board` pins it for a whole build -- and without this the
+    record is meaningless rather than merely different.
+
+    Found by `drivers.caster_fingerprint` failing in the suite and
+    passing alone: **200 of 213 keys "moved"**. `drivers.main` sets
+    `SCORED_CHOICES = name not in UNSCORED_DRAW` per rule, so a record
+    written under one setting and compared under the other differs on
+    nearly every key. The attribution hint `#1243` added is what named
+    it -- *"ran under the SCORED chargen draw"*.
+
+    `False` specifically, because that is the draw the audit itself uses:
+    a fingerprint has to describe the character the board will build, not
+    a different one.
+
+    **Pinned here rather than in a helper.** The first fix split the
+    pinning wrapper from the dealing body, and the docstring claimed that
+    made the pin impossible to forget. It did the opposite -- it created
+    an **unpinned entry point**, and the arm written to test the pin
+    called it and failed. One function, one door.
+    """
+    from random import Random
+
+    from combat_engine import chargen as _cg
+
+    was_scored = _cg.SCORED_CHOICES
+    _cg.SCORED_CHOICES = False
+    out: dict[str, dict] = {}
+    try:
+        for cls, lvl in _caster_keys():
+            seed = f"caster:{cls}:{lvl}"
+            chassis = _cg.deal_chassis(Random(f"{seed}:chassis"), cls)
+            leg = _cg.deal_build(Random(f"{seed}:build"), cls,
+                                 chassis=chassis)
+            out[f"{cls}:{lvl}"] = {
+                "chassis": chassis,
+                "leg": leg.name,
+                "race": _cg.deal_race(Random(f"{seed}:race")),
+                "worships": _cg.deal_deity(Random(f"{seed}:deity"), cls),
+                "background": _cg.deal_background(
+                    Random(f"{seed}:background")),
+                "skills": sorted(_cg.class_training(
+                    cls, "", Random(f"{seed}:skills"), chassis=chassis)),
+                "hand": sorted(_cg.dealt_hand(
+                    seed, cls, lvl, leg, who_chassis=chassis)),
+            }
+    finally:
+        _cg.SCORED_CHOICES = was_scored
+    return out
+
+
+def _record_casters() -> int:
+    """Write `fixtures/casters.json` and report what moved, per field.
+
+    **Its own invocation and its own commit**, like every other fixture
+    here, because a batch that moves several baselines at once cannot say
+    which change moved which.
+
+    Prints the diff by **field** rather than a count: the record exists so
+    that a moved caster names the draw that moved -- chassis, leg, race,
+    deity, background, skills or the hand -- and a headline of "12 keys
+    moved" would throw that away. #1192.
+    """
+    import json as _json
+
+    now = _caster_prints()
+    was: dict[str, dict] = {}
+    if CASTERS.exists():
+        try:
+            was = _json.loads(CASTERS.read_text())
+        except (OSError, ValueError):
+            was = {}
+    gone = sorted(set(was) - set(now))
+    fresh = sorted(set(now) - set(was))
+    moved = sorted(k for k in set(was) & set(now) if was[k] != now[k])
+    CASTERS.write_text(_json.dumps(now, indent=1, sort_keys=True) + "\n")
+    print(f"recorded {len(now)} caster(s) in {CASTERS.name}")
+    if fresh:
+        print(f"  {len(fresh)} new key(s): {', '.join(fresh[:8])}")
+    if gone:
+        print(f"  {len(gone)} key(s) no longer asked for: "
+              f"{', '.join(gone[:8])}")
+    if moved:
+        print(f"  {len(moved)} key(s) moved:")
+        for key in moved[:12]:
+            fields = sorted(f for f in now[key]
+                            if was[key].get(f) != now[key][f])
+            print(f"     {key}: {', '.join(fields)}")
+    if not (fresh or gone or moved):
+        print("  nothing moved")
+    return 0
+
+
+def _moved_casters() -> set[str] | None:
+    """Keys whose dealt character differs from the recorded one.
+
+    `None` means **the comparison could not be made** -- no fixture, an
+    unreadable one, or a key set that has moved -- and the caller widens.
+    That is `impact.py`'s shape and its reason: *"the map narrows on a
+    recorded observation, so a forgotten narrowing costs nothing and a
+    flag nobody remembers costs the whole saving."*
+
+    **Fails open on a changed key set, deliberately.** A new
+    `(class, level)` means rows exist the recording never saw, and
+    "absent from the record" cannot be read as "unchanged" -- the same
+    fail-closed trap `impact.selection` had for a function written after
+    its map was recorded.
+    """
+    import json as _json
+
+    if not CASTERS.exists():
+        return None
+    try:
+        was = _json.loads(CASTERS.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(was, dict) or not was:
+        return None
+    now = _caster_prints()
+    if set(was) != set(now):
+        return None
+    return {key for key, record in now.items() if was.get(key) != record}
+
+
+# **Not cached, and it used to be.** `@cache` was right while this was a
+# pure function of the corpus; `#1192` made it read a **file**, and a
+# cached answer then hides the fail-open paths -- an early `[]` would
+# suppress a later widen for the rest of the process. Found by the rule
+# that tests those paths: three states in one process all returned the
+# first one's answer. The expensive half is cached instead, one level
+# down, where it really is pure.
 def _caster_rows() -> list[str]:
     """Rows whose board still has a `chargen`-built character on it.
 
@@ -13626,7 +13793,42 @@ def _caster_rows() -> list[str]:
     sound -- it asks, in seconds, the one question the wide sweep was
     answering. Camille's call on `#1190`.
     """
-    return [ref for ref in _corpus() if not MONSTER_ABILITY.match(ref)]
+    rows = [ref for ref in _corpus() if not MONSTER_ABILITY.match(ref)]
+    # **And narrowed again by the dealer's own output.** `#1192`: a
+    # caster is what chargen *produces*, so comparing the output beats
+    # re-auditing every row that has one. 213 `(class, level)` keys, 5.4s
+    # to deal and record all of them, against ~10 minutes for the 9,796
+    # rows below.
+    #
+    # Fails open exactly as the impact map does -- `_moved_casters()`
+    # answers `None` when the comparison cannot be made, and the whole
+    # set is returned. A stale recording therefore costs a wide sweep
+    # rather than a wrong verdict, which is the only direction this may
+    # fail in.
+    moved = _moved_casters()
+    if moved is None:
+        return rows
+    if not moved:
+        return []
+    # **Both sets hoisted out of the loop.** The first draft asked
+    # `_caster_prints()` *inside* it -- 213 fresh deals per row, 9,796
+    # times -- and the probe that found it ran for ten minutes without
+    # finishing. A per-row call to a 5-second function is not a slow
+    # loop, it is a hang.
+    known_keys = {f"{cls}:{lvl}" for cls, lvl in _caster_keys()}
+    keep = []
+    for ref in rows:
+        declared = REGISTRY.get(ref)
+        if declared is None:
+            keep.append(ref)
+            continue
+        key = (f"{getattr(declared, 'cls', '') or ''}:"
+               f"{getattr(declared, 'level', 0) or 0}")
+        # A row whose key is not a recorded caster keeps its place: the
+        # fingerprint says nothing about it either way.
+        if key in moved or key not in known_keys:
+            keep.append(ref)
+    return keep
 
 
 def _is_wide(name: str) -> bool:
@@ -15103,6 +15305,9 @@ def main() -> int:
                          "verb -- see `_calls` for when it is not enough")
     ap.add_argument("--record-party", action="store_true",
                     help="re-record fixtures/board_party.json from the dealer")
+    ap.add_argument("--record-casters", action="store_true",
+                    help="re-record fixtures/casters.json, the dealer's"
+                         " output per (class, level) -- see #1192")
     ap.add_argument("--body-runs", action="store_true",
                     help="which of the named rows audit non-silent with "
                          "their body never run -- a green the row did not "
@@ -15113,6 +15318,9 @@ def main() -> int:
 
     if args.record_party:
         return _record_party()
+
+    if args.record_casters:
+        return _record_casters()
 
     if args.body_runs:
         if not args.refs:
