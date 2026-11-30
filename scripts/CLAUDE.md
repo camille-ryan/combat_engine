@@ -347,6 +347,41 @@ strength of one draw.
   -- and does **not** take the caller's shell, which an earlier `killpg` version
   of the same fix did.
 
+* **A hanging `drivers` is a socket, and every recipe above answers "no".**
+  Different instrument, same look, and the three diagnostics that work for
+  `audit` all mislead here: `check.py` runs `drivers.py --quiet` so the log
+  stays **empty**, the *worker* can sit at 0.0% CPU because it is blocked on
+  a socket rather than computing, and `pgrep -f multiprocessing.spawn` finds
+  nothing because `drivers` is **not pooled**.
+
+  What identifies it is `lsof -p <pid>`: an **ESTABLISHED** connection to
+  **port 11434**. A handful of rules reach the real model, and
+  `Role.timeout` is 180s, so an unresponsive one can hold the suite for
+  hours -- `#1333` watched it run 4h20m without finishing.
+
+  **With a model serving and responsive the cost is nothing like that**,
+  which is the half worth knowing before diagnosing a healthy run as hung.
+  Measured 2026-11-30, `curl localhost:11434/api/tags` answering 200 in
+  0.02s:
+
+  ```
+  the whole suite, --tries 40     1094s      1,079 rules
+  affordance_match                 12.9s     the one rule that really calls it
+  dm_constraints                    0.0s     scripted -- "no server at all"
+  graph_furniture                   0.0s
+  ```
+
+  So the model's share is **~1%**, and the slowest rule in the suite is
+  `fight_aftermath` at 120.8s, which touches no model at all. `#1333`'s
+  own table lists `dm_constraints` among the rules that do *not* stub
+  `chat` and it is scripted end to end -- so walking a rule body for
+  `llm.chat` tells you which rules *mention* the model, not which ones
+  spend on it. Time the rule; do not read the import.
+
+  **Check the port first, then the clock.** One `curl` separates "a slow
+  model is holding the gate" from "the gate is slow", and those have
+  opposite fixes. #1333.
+
 ## The measurement instruments are for AI policy work. For rows, the question is "do they work"
 
 **Both `winrate.py` and `scorecard.py` are AI-policy instruments and
