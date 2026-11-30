@@ -454,7 +454,7 @@ def m4503a0(c: Cast) -> None:
     target=NO_TARGET,
     trigger="one of its own drops to 0 hit points",
     on=Trigger(Dropped, lambda world, me, ev: ev.actor != me, "one of its own falls"),
-    dropped=("spec.power_ref()",),
+    dropped=("etl.monster.named_ref()",),
 )
 def m4503a1(c: Cast) -> None:
     """The step toward the fallen is what plays. The other half of the printed
@@ -462,6 +462,25 @@ def m4503a1(c: Cast) -> None:
     that row nowhere on the card -- so there is no ref to restore a use of and
     `spec.ref` is the gap. Guessing one would spend a use of whichever row the
     guess landed on.
+
+    **Re-pointed off `spec.power_ref()`, which asked the wrong layer, and
+    the resolution comes with a caveat worth reading before anybody acts
+    on it.** `spec.py` cannot invent a ref -- it prints what the card
+    prints and its glossary lists only refs the card **cites** -- so the
+    question is whether the named row exists. It does, by **exact**
+    name against the localisation, and it is **`m4502a5`: an ability of a
+    different stat block**, one ref before this creature's.
+
+    That is not obviously the right answer and I have not written it.
+    *"Rolls to recharge"* a row the creature does not have would spend a
+    use of nothing, so either the two blocks are one printed creature
+    split across two ids -- `#1569`'s shape, and this file is not the
+    place to decide it -- or the recharge is of this creature's own row
+    under a name the import attached elsewhere.
+
+    So: the ref exists, the scrub did not substitute it, and **which**
+    ref it should be wants a read of the two pages rather than the
+    unique match. `etl.monster.named_ref()`, and the caveat is on #1672.
 
     The trigger is narrowed here rather than in the predicate, because "one of
     its own" is an `Ident.ref` match and no ready-made predicate asks that.

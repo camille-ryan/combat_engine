@@ -521,13 +521,25 @@ def m1402a5(c: Cast) -> None:
     keywords=[Keyword.COLD],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d6", 4),
-    dropped=("spec.power_ref()",),
+    dropped=("etl.monster.named_ref()",),
 )
 def m1659a0(c: Cast) -> None:
     """The third damage die is conditional on a creature being "under the
     effects of" another card, and the extraction prints that card as prose
     where every other block in this file prints a ref -- so there is no ref to
-    ask about and guessing one would read a different power's effect."""
+    ask about and guessing one would read a different power's effect.
+
+    **Re-pointed off `spec.power_ref()`, which asked the wrong layer.**
+    That symbol asks the authoring **brief** for a ref, and `spec.py`
+    cannot invent one: it prints what the card prints and its glossary
+    lists only refs the card **cites**. The real question is whether the
+    thing named exists to be cited -- and it **does**, by exact name
+    against the localisation: `x2_88`, a terrain feature.
+
+    So the ref exists and the scrub did not substitute it. That is
+    `#1667`'s fault one table over, it costs a rebuild, and the owner is
+    `etl.monster.named_ref()`. #1672.
+    """
     if c.strike():
         c.hit()
         c.damage("1d6", dtype=DamageType.COLD)
@@ -1279,12 +1291,23 @@ def m4312a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("spec.power_ref()",),
+    dropped=("compendium.stat_block_absent",),
 )
 def m4312a3(c: Cast) -> None:
     """The bonus plays. The parenthetical half sets off another stat block's
     attack, and the extraction prints that block as prose where a ref belongs,
-    so there is nothing to reach for."""
+    so there is nothing to reach for.
+
+    **Re-pointed off `spec.power_ref()`, and this one really is absent.**
+    The brief was never the layer to ask -- `spec.py` lists only refs the
+    card cites -- and measured against the localisation, **no ref of any
+    kind carries that printed name**: 0 matches by word boundary. So
+    unlike `m1659a0` above, there is nothing for a scrub to substitute
+    either.
+
+    The owner is `compendium.*`: a stat block the import does not hold,
+    Camille's to supply and then ours. #1671, #1672.
+    """
     c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, when=_while_bloodied(c))
 
 
