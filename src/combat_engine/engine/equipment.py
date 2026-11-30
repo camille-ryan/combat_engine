@@ -318,12 +318,29 @@ _CRIT_WHEN: dict[str, Callable[[Any, int], Callable[[dict[str, Any]], bool]]] = 
         lambda w, me: _target_marked(w, me, or_ally=True),
     # --- the wielder's own state: one card -----------------------------
     "while you're at maximum hit points": lambda w, me: _me_unhurt(w, me),
+    # --- the wielder's psionic pool: two cards, two wordings -----------
+    #
+    # `i2435` and `i2634`. Separate entries rather than a normalisation,
+    # for the reason the bloodied pair above gives: these keys are matched
+    # whole, and a card's wording is what it is.
+    "while you have at least 1 power point":
+        lambda w, me: _me_has_a_point(w, me),
+    "if you have at least 1 power point":
+        lambda w, me: _me_has_a_point(w, me),
 }
 
 
-#: **The printed conditions with no gate, and why each one.** 13 of the 43
+#: **The printed conditions with no gate, and why each one.** 11 of the 43
 #: rows. Every entry is a reader that does not exist in a form a
 #: `Mod.when` can reach -- not a wording this table declined to read.
+#:
+#: **It was 13, and the two that left are the reason to distrust an entry
+#: here.** A reason recorded in this table is a claim about the engine,
+#: and the power-point pair's -- *"power points are a resource bucket no
+#: gate can read"* -- was wrong twice over: the bucket is an ordinary
+#: component, and every builder in `_CRIT_WHEN` is handed the **world and
+#: the wearer**, so any of them can read the wearer's state. The five
+#: bloodied entries beside it already did. `#1608`.
 #:
 #: A card listed here keeps its unconditional rider, which is exactly what
 #: it had before any of this existed, so nothing regresses. What the list
@@ -344,10 +361,6 @@ _CRIT_NO_GATE: dict[str, str] = {
         " crit rider is read",
     "while you're in a guardian form":
         "two cards, and no reader answers which form a creature is in",
-    "while you have at least 1 power point":
-        "power points are a resource bucket no gate can read",
-    "if you have at least 1 power point":
-        "the same bucket, the other wording",
     "with attacks made when you spend an action point":
         "nothing records that the action point paid for THIS attack",
     "if a creature you summoned scored the critical hit":
@@ -417,6 +430,34 @@ def _me_bloodied(world, me: int) -> Callable[[dict[str, Any]], bool]:  # noqa: A
         from .query import bloodied
 
         return bloodied(world, me)
+
+    return gate
+
+
+def _me_has_a_point(world, me: int) -> Callable[[dict[str, Any]], bool]:  # noqa: ANN001
+    """"while you have at least 1 power point" -- the WEARER's pool.
+
+    **`points + temporary`, which is `Cast.points`' own expression** and
+    not `points` alone. Temporary points are granted from outside the
+    pool and sit above `maximum`, so a character holding two of them has
+    power points by any reading of the card.
+
+    `temporary_for` narrows what those may be *spent* on, and is
+    deliberately not consulted: the card asks whether you **have** one,
+    not whether you could spend it here. `dsl` totals them the same way
+    when it decides whether an augment is affordable.
+
+    This was in `_CRIT_NO_GATE` with the reason *"power points are a
+    resource bucket no gate can read"*. That is wrong twice over -- the
+    bucket is an ordinary engine component, and these builders are handed
+    the **world and the wearer**, so every one of them can read the
+    wearer's state. Five bloodied entries beside it already do. `#1608`.
+    """
+    def gate(ctx: dict[str, Any]) -> bool:
+        from .components import PowerPoints
+
+        pool = world.get(me, PowerPoints)
+        return pool is not None and pool.points + pool.temporary >= 1
 
     return gate
 

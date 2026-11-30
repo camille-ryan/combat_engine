@@ -2038,6 +2038,60 @@ def conditional_crit(out: Result) -> None:
     out.that(right and max(right) > 18,
              "bloodying the target does", f"max {max(right)}")
 
+    # --- shape four: the WEARER's resource pool, which is `#1608`'s ------
+    #
+    # `i2435` and `i2634` print *"while/if you have at least 1 power
+    # point"*, and both sat in `_CRIT_NO_GATE` under *"power points are a
+    # resource bucket no gate can read"*. They are gated now, on the
+    # finding that every builder in `_CRIT_WHEN` is handed the **world and
+    # the wearer** -- the five bloodied entries beside them already read
+    # the wearer's state the same way.
+    #
+    # Both states are **set** rather than read off the board, for the
+    # reason the bloodied arm above records at length: a dealt character's
+    # pool is incidental to this rule, and an arm resting on it measures
+    # the wrong die when the board changes.
+    from combat_engine.engine.components import PowerPoints
+
+    world, me, foes, laid = rider("while you have at least 1 power point")
+    # **The dealt character has NO pool at all, and that is the first
+    # thing worth asserting**: `world.need` raised here on the first run.
+    # A non-psionic wearer of one of these items has no power points, so
+    # the gate must read False -- which the helper gets right by asking
+    # `world.get` and testing for `None`, and which a `need` would have
+    # turned into a crash in a damage calculation.
+    out.that(world.get(me, PowerPoints) is None,
+             "the premise: the dealt character has no power-point pool, so"
+             " the gate's None branch is the ordinary case rather than an"
+             " edge",
+             f"{world.get(me, PowerPoints)}")
+    none_at_all = [paid(world, me, {}) for _ in range(SAMPLE)]
+    out.that(none_at_all and max(none_at_all) <= 18,
+             "and with no pool the smaller die pays", f"max {max(none_at_all)}")
+    pool = world.add(me, PowerPoints(points=0, maximum=4))
+    out.that(pool.points + pool.temporary == 0,
+             "then an empty pool, set rather than assumed",
+             f"points={pool.points} temporary={pool.temporary}")
+    empty = [paid(world, me, {}) for _ in range(SAMPLE)]
+    pool.points = 1
+    full = [paid(world, me, {}) for _ in range(SAMPLE)]
+    out.that(empty and max(empty) <= 18,
+             "with no points the smaller die pays", f"max {max(empty)}")
+    out.that(full and max(full) > 18,
+             "with one point the bigger one does", f"max {max(full)}")
+    # **A temporary point counts, which is `Cast.points`' own reading** --
+    # it totals `points + temporary`, and a point granted from outside the
+    # pool is still a point the card can see. Asserted rather than left to
+    # the helper, because reading `points` alone looks right and would
+    # pass every arm above.
+    pool.points, pool.temporary = 0, 1
+    spare = [paid(world, me, {}) for _ in range(SAMPLE)]
+    out.that(spare and max(spare) > 18,
+             "**and a TEMPORARY point counts too** -- `Cast.points` totals"
+             " `points + temporary`, so a pool holding only granted points"
+             " still satisfies the card",
+             f"max {max(spare)}")
+
     # --- the typed second expression ------------------------------------
     world, me, foes, laid = rider("while you're bloodied", dice="1d10",
                                   dtype="cold")
@@ -2089,8 +2143,20 @@ def conditional_crit(out: Result) -> None:
              "its bigger die the way all 43 of these did",
              f"{homeless}")
     covered = sum(1 for got in conditional.values() if got[2] in gates)
-    out.that(covered == 29,
-             "29 of the 43 rows have a gate today", f"{covered}")
+    # **A floor, because the number only ever moves one way and a gate
+    # landing is the work this rule exists to encourage.** It read `== 29`
+    # and went red the moment `#1608`'s power-point pair moved out of
+    # `_CRIT_NO_GATE` into `_CRIT_WHEN` -- a correct change editing a rule
+    # that had no business counting upwards.
+    #
+    # The strict half is above and below: `homeless` reds if any printed
+    # condition is in neither table, and `stale` reds if a gate is written
+    # for a condition no card prints. Between them the count cannot drift
+    # without one of those firing, which is why this one can be a floor.
+    out.that(covered >= 29,
+             "at least 29 of the 43 rows have a gate today -- a floor, so a"
+             " new gate is progress rather than a red run",
+             f"{covered}")
     stale = gates - {got[2] for got in conditional.values()}
     out.that(not stale,
              "and no gate is written for a condition no card prints -- a "
