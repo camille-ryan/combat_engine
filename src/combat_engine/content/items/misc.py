@@ -1182,7 +1182,21 @@ def i1700x1(c: Cast) -> None:
     left here so whoever lands it does not have to re-derive the gate.
 
     **The DC it would roll against is printed TWICE, differently, and
-    `#1471` is parked on which printing governs.** Two books carry these
+    `#1471` is RULED rather than parked -- `ETL-deferred`.** Camille,
+    asked whether to let ETL run for these three, take them out of the
+    tail, or decline them:
+
+    > *"2"*
+
+    Option 2 being *"take them out of the tail -- mark them ETL-deferred
+    and treat 'tail done' as the other 55"*. So this row is **deferred,
+    not owed**: it keeps `etl.rules_break` by that ruling, because the
+    work is real and `blocked.py` should still report it, and it is
+    counted with the ETL batch rather than against the feat/item tail.
+
+    The paragraph below is kept because the *measurement* in it still
+    holds and is why the ruling went that way; only its description of
+    `#1471` as an open question was stale. Two books carry these
     tables and the compendium holds both: a wooden door is DC 16 in one
     and 13 in the other, and the glossary contains **two portcullis
     tables that disagree with each other** -- 23/28/33 against 21/28/35.
@@ -1198,6 +1212,25 @@ def i1700x1(c: Cast) -> None:
     So the DC is a **second gap in a different component** -- an
     extracted `rules_break`-style column, the way `#1001` built
     `rules_dc`.
+
+    **And it is the half the marker names, which leaves the other half
+    unnamed.** Written out because the two are not equally far away and a
+    reader of `blocked.py` cannot tell:
+
+    * the **DC column** is `etl.rules_break`, deferred by the ruling
+      above, and it is the easier of the two -- the tables are in the
+      compendium glossary, structured, which is where `dc.py` already
+      gets its ninety numbers;
+    * the **break action** is not named by any symbol and is the one that
+      actually gates this clause. There is no action to roll a check for,
+      so the `when=` in the recipe above is satisfiable by nothing on
+      every board -- a uniformly dead gate, which looks exactly like a
+      working one.
+
+    Not given a second symbol here, because the ruling says this row
+    keeps the one it has and a row carrying two is the thing this tree
+    forbids. If the action is ever built, that is the moment to split
+    them.
 
     **The marker names THAT and no longer the action**, which is
     `#1471`'s recorded ruling: Camille picked the newer printing with the
