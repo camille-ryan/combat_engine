@@ -85,6 +85,7 @@ from combat_engine.engine import (
     Damage,
     DamageType,
     Effect,
+    Ident,
     Keyword,
     Melee,
     Ranged,
@@ -2198,6 +2199,37 @@ def m5878a4(c: Cast) -> None:
     c.shift(1)
 
 
+#: The creatures of the species `m5878a5` narrows its burst to. Identity by
+#: ref, the way `items/neck.py:_SENSES_THE_CLOAK` does it since `i3560x1`.
+#:
+#: **40, and NEITHER source alone is the set** -- which is the measurement
+#: this exists for:
+#:
+#:     by printed name           30
+#:     by a column               11
+#:     in a column, NOT named    10
+#:     the union                 40
+#:
+#: So a name-only set misses the ten whose block carries the word while
+#: their printed name does not, and a column-only read -- which is what
+#: `c.is_kind` is -- misses 29 of the 30 named ones. That asymmetry is
+#: exactly why this row was dropped while `m5445a3`, asking the identical
+#: question with `c.is_kind`, fires: `m5445` is one of the eleven.
+#:
+#: `\b` boundary both sides, for `_M5749_KIN`'s reason one file over: a
+#: bare substring match on a species word picks up longer words that
+#: contain it. #1663.
+_M5878_KIN = frozenset({
+    "m1164", "m1222", "m1530", "m1531", "m2238", "m300",
+    "m301", "m302", "m304", "m4209", "m4210", "m4211",
+    "m4212", "m4213", "m4214", "m4302", "m4494", "m4513",
+    "m4601", "m4609", "m5443", "m5444", "m5445", "m5658",
+    "m6024", "m6277", "m6489", "m675", "m676", "m855",
+    "m856", "m913", "m931", "m932", "m933", "m934",
+    "m935", "m936", "m937", "m938",
+})
+
+
 @power(
     "m5878a5",
     level=6,
@@ -2262,8 +2294,22 @@ def m5878a5(c: Cast) -> None:
     and the set is "which monsters are of `r23`".
 
     Content work, not an importer gap. #1590, #1663."""
+    # **Gated in the body, and with `everyone=True` that is the pool.**
+    # The target line takes every ally in the burst automatically rather
+    # than offering a pick, so narrowing here and narrowing the pool are
+    # the same thing -- there is no menu to be wider than print.
+    #
+    # `Target.ident` is the field for "of this kind" and holds **one** ref
+    # or the literal `"own"`; this species is 40 refs, so the set does the
+    # narrowing and the field cannot.
+    mate = c.target
+    if mate is None:
+        return
+    ident = c.world.get(mate, Ident)
+    if ident is None or ident.ref not in _M5878_KIN:
+        return
     c.temp_hp(5)
-    c.grant_action("shift", ActionType.FREE, on=c.target)
+    c.grant_action("shift", ActionType.FREE, on=mate)
 
 
 @power(

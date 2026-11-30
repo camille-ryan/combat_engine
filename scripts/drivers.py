@@ -103377,6 +103377,124 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
+    """`m5749a0` and `m5878a5`: *"<species> allies"*, by a hand-written ref set.
+
+    Both rows were marked `etl.monster.species` on the reading that an
+    importer could supply the word. It cannot -- `etl/monster.py:_header`
+    keeps **every** word of the printed type line, so an absence in
+    `keywords` is an absence on the page -- and `#1663` measured the two
+    sets instead.
+
+    **The measurements are the content of this rule**, because a ref set
+    is only as good as how it was built:
+
+        m5749a0   22 by printed name, 0 by any column
+                  a bare substring match returns 30 -- eight longer words
+        m5878a5   30 by name, 11 by a column, 10 column-ONLY, union 40
+                  so neither source alone is the set
+
+    That second asymmetry is why `m5878a5` was dropped while `m5445a3`
+    asks the identical question with `c.is_kind` and fires: `m5445` is one
+    of the eleven whose **column** carries the word.
+
+    Both arms stage a kin ally and a stranger in one world, because the
+    narrowing is the only thing the set buys and a rule that checked the
+    kin alone would pass for a row granting to the whole side.
+    """
+    from combat_engine.content import loader as _loader
+    from combat_engine.content.monsters.level_03.soldiers_sa import (
+        _M5749_KIN,
+    )
+    from combat_engine.content.monsters.level_06.artillery_sa import (
+        _M5878_KIN,
+    )
+    from combat_engine.engine.components import Defences, Health, Ident, Mods
+    from combat_engine.engine.components import Position as _Position
+    from combat_engine.engine.components import Side as _Side
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.types import DamageType as _T
+
+    out.that(len(_M5749_KIN) == 22 and len(_M5878_KIN) == 40,
+             "the two sets are the sizes `#1663` measured -- 22 by name"
+             " with no column, and a union of 40 where neither source"
+             " alone is the set",
+             f"{len(_M5749_KIN)} and {len(_M5878_KIN)}")
+
+    # -- m5749a0: resist and the AC bonus reach the kin ally only ---------
+    world, me, _ = _board("m5749a0")
+    # **Both the kin and the stranger are SPAWNED, and the stranger is
+    # chosen for having no printed fire resistance.** The board's own ally
+    # is a second copy of the caster's block (`m5749`), which prints
+    # `resist 5 fire` -- so the first draft of the control asserted the
+    # stranger had none and was measuring the stat block, not the row.
+    # The memory on asserting the premise is exactly this.
+    here = world.get(me, _Position).square
+    team = world.get(me, _Side).team
+    free = [sq for sq in ((here[0], here[1] - 1), (here[0] - 1, here[1]),
+                          (here[0], here[1] + 1), (here[0] + 1, here[1]))
+            if not world.grid.occupant(sq)]
+    if len(free) < 2:
+        out.skip("fewer than two free squares beside the caster, so the"
+                 " kin and the stranger cannot both stand in the aura")
+        return
+    kin = _loader.spawn(world, sorted(_M5749_KIN)[0], free[0], team=team)
+    stranger = _loader.spawn(world, "m145", free[1], team=team)
+    out.that(not (world.get(stranger, Defences).resist or {}),
+             "the stranger prints NO resistance of its own -- the premise,"
+             " and the board's own ally is a second copy of the caster"
+             " which prints resist 5 fire",
+             f"{dict(world.get(stranger, Defences).resist or {})}")
+    _use(world, me, "m5749a0", spend=False)
+    kin_def = world.get(kin, Defences)
+    odd_def = world.get(stranger, Defences)
+    out.that((kin_def.resist or {}).get(_T.FIRE) == 5,
+             "**the kin ally inside the aura has the printed resist 5**"
+             " -- `c.resist_in`'s `when` takes the eid, which is the"
+             " shape its own docstring exists for",
+             f"{dict(kin_def.resist or {})}")
+    out.that(not (odd_def.resist or {}).get(_T.FIRE),
+             "**and an ally that is not kin has none** -- the control"
+             " that separates the narrowing from `side=\"team\"`, which"
+             " is what the row did before",
+             f"{dict(odd_def.resist or {})}")
+
+    # -- m5878a5: the burst pays its kin and not the stranger ------------
+    world2, me2, _ = _board("m5878a5")
+    # Spawned for the same reason as above: this board stands one ally,
+    # and the narrowing is the only thing the set buys.
+    here2 = world2.get(me2, _Position).square
+    team2 = world2.get(me2, _Side).team
+    free2 = [sq for sq in ((here2[0], here2[1] - 1), (here2[0] - 1, here2[1]),
+                           (here2[0], here2[1] + 1), (here2[0] + 1, here2[1]))
+             if not world2.grid.occupant(sq)]
+    if len(free2) < 2:
+        out.skip("fewer than two free squares beside the caster, so the"
+                 " kin and the stranger cannot both stand in the burst")
+        return
+    kin2 = _loader.spawn(world2, sorted(_M5878_KIN)[0], free2[0], team=team2)
+    stranger2 = _loader.spawn(world2, "m145", free2[1], team=team2)
+    for who in (kin2, stranger2):
+        world2.get(who, Health).temp = 0
+    out.that(world2.get(stranger2, Ident).ref not in _M5878_KIN,
+             "the stranger is genuinely not of the species -- the premise,"
+             " asserted because the board's own ally is a copy of the"
+             " caster",
+             f"{world2.get(stranger2, Ident).ref}")
+    _use(world2, me2, "m5878a5", spend=False)
+    out.that(world2.get(kin2, Health).temp == 5,
+             "**the kin ally takes the printed 5 temporary hit points**",
+             f"{world2.get(kin2, Health).temp}")
+    out.that(world2.get(stranger2, Health).temp == 0,
+             "**and the stranger takes none** -- with `everyone=True`"
+             " there is no menu, so gating the body IS gating the pool",
+             f"{world2.get(stranger2, Health).temp}")
+    held = world2.get(kin2, Mods)
+    out.that(held is not None and int(held.total("shift as free", {})) == 1,
+             "and the kin ally is offered the printed free shift",
+             f"{int(held.total('shift as free', {})) if held else None}")
+
+
 def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
     """`m1593a3`/`a4`: *"each <kin> ally"* and *"adjacent to a <kin>"*.
 
@@ -160535,6 +160653,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "species_auras": (
+        two_auras_narrow_to_a_species_by_ref,
+        "two rows narrow a species clause by a hand-written ref set, and"
+        " an ally that is not of the species gets nothing",
     ),
     "kin_by_ref": (
         a_rider_narrows_to_its_kin_by_ref,

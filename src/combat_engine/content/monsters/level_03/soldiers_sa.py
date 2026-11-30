@@ -99,6 +99,7 @@ from combat_engine.engine import (
     DamageType,
     Effect,
     Health,
+    Ident,
     Keyword,
     Melee,
     Ranged,
@@ -3133,6 +3134,25 @@ def m5534a3(c: Cast) -> None:
 # --------------------------------------------------------------------------
 
 
+#: The creatures whose printed name carries the type word `m5749a0`'s aura
+#: narrows its grants to. Identity by ref, the way
+#: `items/neck.py:_SENSES_THE_CLOAK` does it since `i3560x1`.
+#:
+#: **22, and the measurement is the whole of why this is a set.** The word
+#: is in **no** column of any monster -- 0 in `keywords`, `kind` or
+#: `origin` -- so `c.is_kind` cannot answer it, which is what that row's
+#: own note established. And a bare substring match returns **30**: eight
+#: of those carry the letters inside a longer word, so an `in` match would
+#: arm the aura for eight creatures the card does not name. `\b` boundary
+#: both sides. #1663.
+_M5749_KIN = frozenset({
+    "m1520", "m1521", "m1522", "m258", "m2912", "m2913",
+    "m2914", "m3129", "m3464", "m3475", "m3525", "m381",
+    "m4205", "m430", "m4312", "m432", "m5632", "m5736",
+    "m5737", "m5738", "m6607", "m77",
+})
+
+
 @power(
     "m5749a0",
     level=3,
@@ -3188,9 +3208,24 @@ def m5749a0(c: Cast) -> None:
     species word is in the creature's **name**, and a name cannot enter a
     tracked file, so there is nothing to extract. #570.
     """
+    def kin(who: int | None) -> bool:
+        """Is this one of the creatures the aura's narrowing names?"""
+        if not isinstance(who, int):
+            return False
+        ident = c.world.get(who, Ident)
+        return ident is not None and ident.ref in _M5749_KIN
+
     ring = c.aura(1, label=f"{c.ref} aura", until=When.ENCOUNTER, on=c.me)
-    c.resist_in(ring, 5, DamageType.FIRE, side="team")
-    c.grants_in(ring, AC, 2, side="team", kind="power")
+    # **Both halves narrow, and they take the gate in different shapes.**
+    # `c.resist_in`'s `when` is handed the **eid** -- its own docstring
+    # says it exists for *"each ally who can hear you"*, a clause no side
+    # word can express. `c.grants_in`'s is `c.bonus`' ctx gate, and for a
+    # defence bonus `ctx["target"]` is the creature being attacked, which
+    # is the holder: measured by recording the keys the gate is handed
+    # rather than assumed.
+    c.resist_in(ring, 5, DamageType.FIRE, side="team", when=kin)
+    c.grants_in(ring, AC, 2, side="team", kind="power",
+                when=lambda ctx: kin(ctx.get("target")))
 
 
 @power(
