@@ -103551,6 +103551,27 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
              " refused rows",
              f"{armed} armed, {stowed} with a belt")
 
+    # -- a ranged attack on a MINOR action still counts as a shape -------
+    #
+    # Found by the wide sweep at `99882f423` and by nothing cheaper: this
+    # function asked `_basic` and `_ranged_basic`, both of which require
+    # `action is STANDARD`, so a creature whose ranged attack is a
+    # **minor** read as melee-only, got armed, and its printed ranged row
+    # then refused -- `usable=False requirement not met`. Two rows,
+    # `m2614a2` and `m5361a2`, and a `--sample 3000` reached neither.
+    #
+    # Asserted on the rows themselves rather than on the shape set,
+    # because what went wrong was a row refusing and that is what has to
+    # stay fixed.
+    for ref in ("m2614", "m5361"):
+        minor = grip(ref)
+        out.that(not minor.weapons,
+                 f"**{ref} holds nothing, and its ranged attack is a"
+                 " MINOR** -- the shape test reads every declared"
+                 " attack's reach, not just the two basics, which both"
+                 " require a STANDARD action",
+                 f"{[w.slug for w in minor.weapons]}")
+
     # -- the AC is left alone, which is a silent double-count ------------
     # **An ARMED creature whose line also names armour**, which `m80` is
     # not: it holds nothing, so it returns the empty fallback and the

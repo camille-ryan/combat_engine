@@ -244,8 +244,28 @@ def _in_hand(stock: Stock, row) -> Gear:  # noqa: ANN001
     if not mine:
         return Gear()
 
-    want_melee = bool(_basic(stock))
-    want_ranged = bool(_ranged_basic(stock))
+    # **Every declared attack's reach, not just the two basics.**
+    #
+    # This asked `_basic` and `_ranged_basic`, and both require
+    # `action is ActionType.STANDARD` -- so a creature whose ranged attack
+    # is a **minor** read as melee-only, got armed with its melee weapon,
+    # and its printed ranged row then refused. The wide sweep at
+    # `99882f423` found exactly two: `m2614a2` and `m5361a2`, both
+    # `reach=ranged` on `action=minor`, both `usable=False requirement
+    # not met`. A `--sample 3000` had not reached either.
+    #
+    # So the shape question is about the creature's **whole card**, which
+    # is what the `Equipment :` line is about too. `_basic` and
+    # `_ranged_basic` stay what they are -- they answer "which row is its
+    # basic attack", a different question with its own `STANDARD` reason.
+    shapes = {
+        getattr(declared.reach, "kind", "")
+        for a in stock.abilities
+        if (declared := REGISTRY.get(a["ref"])) is not None
+        and declared.attack is not None
+    }
+    want_melee = bool(shapes & {"melee", "reach"})
+    want_ranged = bool(shapes & {"ranged", "area_burst", "close_blast"})
     melee = [p for p in mine if p.melee][:1]
     shot = [p for p in mine if p.ranged is not None][:1]
 
