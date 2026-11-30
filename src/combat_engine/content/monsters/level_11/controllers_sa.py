@@ -1052,13 +1052,34 @@ def m1822a3(c: Cast) -> None:
     once_per_round=True,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("etl.monster.ability_text()",),
+    todo=("etl.monster.subject_ref()",),
 )
 def m1822a4(c: Cast) -> None:
     """The subject of the printed sentence did not survive extraction: the
     spec has a localisation token where a creature belongs, so there is
     nothing on the board for "makes one attack" to be about and no attack
-    line of its own to roll."""
+    line of its own to roll.
+    **Re-pointed off `etl.monster.ability_text()`, which named the wrong
+    fault.** The text is **not** missing: `game.db` carries the whole
+    sentence. What is wrong is that the scrub put a ref where the
+    sentence's subject belongs, and the ref cannot be it. Three rows share
+    this and in three different ways:
+
+        m1822a4   "The t:80 makes one attack."     a TRAP's ref where a
+                                                   creature belongs
+        m2105a3   "in the space of a m2105"        the creature's OWN ref,
+                                                   and nothing is inside
+                                                   itself
+        m6452a3   "is in its x12_6a12ffbe"         a nameless cross-
+                                                   reference id, which
+                                                   names nothing readable
+
+    So the symbol is `etl.monster.subject_ref()` -- the substitution --
+    rather than the text, which is present. Grouping them under
+    "ability_text" put them beside three rows whose **page** prints no body
+    at all, and those two faults have different owners: this one is ours
+    to fix in the scrub, and that one is `compendium.*`. #1667.
+    """
 
 
 _M1822_CLOSED = "an enemy moves adjacent to it"

@@ -387,12 +387,32 @@ def m3243a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    todo=("etl.monster.ability_text()",),
+    todo=("compendium.ability_text_absent",),
 )
 def m3333a0(c: Cast) -> None:
     """The card is empty. The extraction gives the action, the usage and nothing
     else -- no attack line, no damage, no effect -- so there is no sentence to
-    write and nothing to guess from."""
+    write and nothing to guess from.
+
+    **Re-pointed off `etl.monster.ability_text()`: the PAGE is empty, not
+    the extraction.** Read out of `compendium.sqlite`, this block's two
+    standard actions each print a header carrying the action and the usage,
+    a name whose **last word is "template"**, and no body at all. It is a
+    placeholder stat block that defers to a generic template, so no
+    importer can recover a sentence that was never printed.
+
+    The names are not quoted here: they are the printed names of
+    `m3333a0` and `m3333a1`, so writing them down would be a tier-2 leak
+    in the one paragraph explaining why the row cannot be written. The
+    commit-msg hook caught exactly that in this change's own message --
+    `hooks/commit-msg`, `#1035` -- which is the trap
+    `scripts/CLAUDE.md` names: the places that explain the rule are the
+    places that instance a name to explain it.
+
+    That is the `#1590` mistake in the marker: an absence in `game.db`
+    read as a claim about ETL when it is a claim about the source. Owner
+    is `compendium.*`. #1667.
+    """
 
 
 @power(
@@ -402,10 +422,11 @@ def m3333a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=ONE_CREATURE,
-    todo=("etl.monster.ability_text()",),
+    todo=("compendium.ability_text_absent",),
 )
 def m3333a1(c: Cast) -> None:
-    """Empty, as above."""
+    """Empty, as above -- and empty **on the page**, which `m3333a0`'s note
+    measures. #1667."""
 
 
 # --------------------------------------------------------------------------

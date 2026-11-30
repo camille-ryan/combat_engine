@@ -1954,16 +1954,36 @@ def m6139a2(c: Cast) -> None:
     keywords=[Keyword.RANGED, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=18),
     damage=Damage("4d8", 8),
-    dropped=("etl.monster.ability_text()",),
 )
 def m6139a3(c: Cast) -> None:
-    """The attack plays in full. The printed Effect arrived as four words with
-    no verb and no object -- it names the melee row and stops -- so there is no
-    sentence to implement, and the gap is in the extracted text rather than in
-    anything the engine is missing."""
+    """The ranged attack, and the printed Effect: it may swing the melee row
+    as well.
+
+    **The note here said the Effect was unwritable and that was stale.** It
+    read *"the printed Effect arrived as four words with no verb and no
+    object -- it names the melee row and stops"*. The spec in `game.db`
+    today is a whole sentence:
+
+        Effect: m6139 can use greatclub.
+
+    and the page agrees -- *"Effect: <name> can use greatclub"*, read out
+    of `compendium.sqlite`. So nothing was missing from the extraction;
+    the marker outlived whatever truncation produced it.
+
+    *"can use"* is a **may**, so `c.may` offers it rather than taking it.
+    `targets=None` lets `m6139a2` pick its own, which is the difference
+    from the sibling `m6139a4`: that card says *"twice, at one creature or
+    at two"* so it names them, and this one says only *"can use"* and
+    leaves the melee row's own Melee 2 line to choose.
+
+    `spend=False` for `m6139a4`'s reason -- the greatclub is at-will, and
+    the Effect grants a use rather than costing one.
+    """
     if c.strike():
         c.hit()
         c.prone()
+    if c.may("also swing the greatclub"):
+        use(c.world, c.me, "m6139a2", spend=False)
 
 
 @power(

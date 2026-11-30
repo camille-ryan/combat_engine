@@ -103182,6 +103182,74 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def a_crossbow_shot_may_be_followed_by_the_club(out: Result) -> None:
+    """`m6139a3`'s printed Effect: *"can use greatclub"* -- a may, not a free hit.
+
+    **The row's own note called this unwritable and the note was stale.**
+    It read *"the printed Effect arrived as four words with no verb and no
+    object -- it names the melee row and stops"*. The spec in `game.db`
+    today is a whole sentence (`Effect: m6139 can use greatclub.`) and
+    `compendium.sqlite` agrees, so the marker outlived whatever truncation
+    produced it -- the shape `#1590` is about, one row further on.
+
+    Three things the rule separates, because getting any of them backwards
+    greens the row on the wrong clause:
+
+    * *"can"* is a **may**. Taken rather than offered, a creature with a
+      ranged at-will gets a free melee attack every turn it shoots;
+    * the melee row picks its **own** target. The sibling `m6139a4` names
+      its targets because its card says *"twice, at one creature or at
+      two"*; this one says only *"can use"*;
+    * it is `m6139a2` -- the greatclub -- and not `m6139a4`, which is the
+      twice-swing. Both are "greatclub" in prose and only one is the row
+      the Effect names.
+    """
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.query import enemies
+
+    world, me, _ = _board("m6139a3")
+    foe = sorted(enemies(world, me))[0]
+    before = len(world.bus.log)
+    _use(world, me, "m6139a3", targets=[foe], spend=False)
+    fresh = world.bus.log[before:]
+    used = [getattr(e, "power", "") for e in fresh if e.kind == "PowerUsed"]
+    out.that("m6139a3" in used,
+             "the crossbow row itself is used -- the premise",
+             f"{used}")
+    out.that("m6139a2" in used,
+             "**and the greatclub follows it** -- the printed Effect"
+             " `can use greatclub`, which this row's note called four"
+             " words with no verb",
+             f"{used}")
+    out.that("m6139a4" not in used,
+             "and it is the greatclub row and NOT the twice-swing, which"
+             " is also called `greatclub` in prose -- the wrong one here"
+             " would double the Effect and still read green",
+             f"{used}")
+
+    # -- the control: declining leaves the club alone ---------------------
+    #
+    # `c.may` offers `yes` first with `default=True`, so the headless
+    # decider takes it -- which is what the arm above measures. A decider
+    # answering `no` is the only way to see that this is an OFFER rather
+    # than a free attack, and without it a row that simply swings would
+    # pass every arm above.
+    world2, me2, _ = _board("m6139a3")
+    foe2 = sorted(enemies(world2, me2))[0]
+    world2.decider = lambda actor, kind, options, prompt: (
+        next((o for o in options if str(o).startswith("no")), options[0])
+        if kind == "may" else options[0])
+    before2 = len(world2.bus.log)
+    _use(world2, me2, "m6139a3", targets=[foe2], spend=False)
+    used2 = [getattr(e, "power", "") for e in world2.bus.log[before2:]
+             if e.kind == "PowerUsed"]
+    out.that("m6139a3" in used2 and "m6139a2" not in used2,
+             "**declining the offer leaves the greatclub unswung**, and"
+             " the crossbow still fires -- the half that separates a"
+             " printed `can` from a free extra attack every turn",
+             f"{used2}")
+
+
 def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
     """`#1655`: the `Equipment :` line reaches a creature's hands, or nothing does.
 
@@ -159944,6 +160012,12 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "club_after_crossbow": (
+        a_crossbow_shot_may_be_followed_by_the_club,
+        "m6139a3's printed `can use greatclub` is an offer, takes the"
+        " greatclub row and not the twice-swing, and lets it pick its own"
+        " target",
+    ),
     "monster_equipment": (
         a_monster_holds_the_weapon_its_printed_attack_wants,
         "a monster holds the weapon its printed attack shape wants, and"

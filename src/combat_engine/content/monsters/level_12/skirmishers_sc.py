@@ -1198,14 +1198,35 @@ def m2105a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
-    todo=("etl.monster.ability_text()",),
+    todo=("etl.monster.subject_ref()",),
 )
 def m2105a3(c: Cast) -> None:
     """The brief reads "if it is in the space of a m2105 it teleports to any
     other square in the space of a m2105", which is this creature's own ref
     standing in for whatever the sentence is really about -- a creature
     cannot be inside itself and the row says nothing in that reading. There
-    is no second ref in the brief to recover it from."""
+    is no second ref in the brief to recover it from.
+    **Re-pointed off `etl.monster.ability_text()`, which named the wrong
+    fault.** The text is **not** missing: `game.db` carries the whole
+    sentence. What is wrong is that the scrub put a ref where the
+    sentence's subject belongs, and the ref cannot be it. Three rows share
+    this and in three different ways:
+
+        m1822a4   "The t:80 makes one attack."     a TRAP's ref where a
+                                                   creature belongs
+        m2105a3   "in the space of a m2105"        the creature's OWN ref,
+                                                   and nothing is inside
+                                                   itself
+        m6452a3   "is in its x12_6a12ffbe"         a nameless cross-
+                                                   reference id, which
+                                                   names nothing readable
+
+    So the symbol is `etl.monster.subject_ref()` -- the substitution --
+    rather than the text, which is present. Grouping them under
+    "ability_text" put them beside three rows whose **page** prints no body
+    at all, and those two faults have different owners: this one is ours
+    to fix in the scrub, and that one is `compendium.*`. #1667.
+    """
 
 
 # ==========================================================================

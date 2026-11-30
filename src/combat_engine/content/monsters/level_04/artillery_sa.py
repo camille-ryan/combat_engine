@@ -1552,12 +1552,27 @@ def m3571a6(c: Cast) -> None:
     action=STANDARD,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("etl.monster.ability_text()",),
+    todo=("compendium.ability_text_absent",),
 )
 def m3571a7(c: Cast) -> None:
     """Nothing of this block's text survived extraction -- no range, no
     defence, no damage, no effect line, only the action and the usage. There
-    is a ref and a card, so the row exists; there is nothing to write."""
+    is a ref and a card, so the row exists; there is nothing to write.
+
+    **Re-pointed off `etl.monster.ability_text()`, and "survived
+    extraction" was the wrong reading.** The page prints no body either.
+    Read out of `compendium.sqlite`, this block's text runs through six
+    named abilities and then carries, between the last of them and the
+    Alignment line:
+
+        ... Area burst 2 within 20; +9 vs Reflex; 1d6 + 3 lightning
+        damage. Miss: Half damage. | (standard; encounter) |  | Alignment
+
+    -- a bare `(standard; encounter)` with **no name and no body**. The
+    extraction is faithful to a page entry that is itself empty, so there
+    is nothing for an importer to recover. `#1590`'s distinction, and the
+    owner is `compendium.*`. #1667.
+    """
 
 
 # ==========================================================================
@@ -3034,14 +3049,35 @@ def m6452a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("etl.monster.ability_text()",),
+    dropped=("etl.monster.subject_ref()",),
 )
 def m6452a3(c: Cast) -> None:
     """"At the start of its turn, if an enemy is in its ..." -- the thing the
     enemy has to be inside arrives in the brief as a bare monster ref, which
     is not an ability of this block and names nothing an author can read. The
     recharge is armed on the loosest reading the sentence can carry, an enemy
-    it can see; the narrowing is the dropped half."""
+    it can see; the narrowing is the dropped half.
+    **Re-pointed off `etl.monster.ability_text()`, which named the wrong
+    fault.** The text is **not** missing: `game.db` carries the whole
+    sentence. What is wrong is that the scrub put a ref where the
+    sentence's subject belongs, and the ref cannot be it. Three rows share
+    this and in three different ways:
+
+        m1822a4   "The t:80 makes one attack."     a TRAP's ref where a
+                                                   creature belongs
+        m2105a3   "in the space of a m2105"        the creature's OWN ref,
+                                                   and nothing is inside
+                                                   itself
+        m6452a3   "is in its x12_6a12ffbe"         a nameless cross-
+                                                   reference id, which
+                                                   names nothing readable
+
+    So the symbol is `etl.monster.subject_ref()` -- the substitution --
+    rather than the text, which is present. Grouping them under
+    "ability_text" put them beside three rows whose **page** prints no body
+    at all, and those two faults have different owners: this one is ours
+    to fix in the scrub, and that one is `compendium.*`. #1667.
+    """
     me = c.me
 
     def opens(ev: TurnStart) -> None:
