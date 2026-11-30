@@ -640,7 +640,7 @@ def bard_heal_feature(c: Cast) -> None:
     target=NO_TARGET,
     keywords=ARCANE_HEAL,
 )
-def bard_song_of_rest(c: Cast) -> None:
+def bard_rest_surges(c: Cast) -> None:
     """The bard's song, and every word of it is about a short rest.
 
     *"When you play an instrument or sing during a short rest, you and

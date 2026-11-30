@@ -1090,7 +1090,74 @@ def _printed_as_a_name(ref: str, name: str, text: str) -> bool:
     """
     if not ref.startswith(NEVER_MECHANICAL):
         return False
-    return _fold(name) in _fold(text)
+    return _fold(name) in _fold(text) or _printed_as_an_identifier(name, text)
+
+
+def _joined(name: str) -> str:
+    """The name as an identifier would spell it, or `""`.
+
+    A three-word printed name becomes its three words joined by
+    underscores. Empty below **three** words,
+    and that threshold is measured rather than chosen. `#1267`.
+
+    With two words the identifier form reports **52** file/ref pairs and
+    49 of them are two-word names; sampled, every one is a *mechanism*
+    identifier rather than a leaked title -- `channel_divinity` is a
+    module in `content/features/`, `pact_weapon` is a `drivers` rule key,
+    `c.healing_infusion()` is a symbol in `triage.json`. This engine
+    names its own modules, rules and verbs after the mechanics, and a
+    two-word class-feature name very often *is* the mechanic's name.
+
+    At three it reports **3**, and `cf:bard-f5`'s own function -- the
+    one example `#1267` was left open for -- is among them. A
+    three-word printed name is a specific feature's title rather than a
+    mechanic's, which is the same argument `#1649` makes about case, one
+    dimension over, and the 49-to-3 split is the measurement behind it.
+
+    The cost is stated: a two-word title genuinely leaked into an
+    identifier is waived here. That is the tree-wide walk's case, and
+    `#494`'s budget ceiling is why it is not chased from this pass.
+    """
+    import re as _re
+
+    words = [w.lower() for w in _re.findall(r"[A-Za-z]+", name)]
+    return "_".join(words) if len(words) >= 3 else ""
+
+
+def _printed_as_an_identifier(name: str, text: str) -> bool:
+    """Is the name inside a Python identifier?
+
+    **The one real gap `#1267` was left open for**, and it has a known
+    example: `cf:bard-f5` and `cf:bard-skald-f4` are printed with a
+    three-word name every word of which is trusted vocabulary, and the
+    file citing them carried that name in a **function name**. The
+    propcase test above cannot see it -- an identifier is lower case by
+    convention -- so both passed every run of `leaks.py` and `--cited`
+    on record.
+
+    **An underscore-joined name is not prose**, which is what makes this
+    narrow enough to be worth having where the general lower-case case is
+    not. `#1649` measured that generalising the waiver-off produced 72
+    lower-case hits that leak nothing, every one of them a sentence using
+    the words -- *"an expended channel divinity power"*. None of those
+    sentences writes the words joined by underscores; a programmer does
+    that only when naming the thing.
+
+    Substring rather than a word boundary, because the name sits
+    **inside** a longer identifier -- the worked case prefixes it with
+    the class, so a boundary test would miss it. `#1267`'s own last
+    comment
+    names that clause as the reason its general probe stayed noisy, and
+    it is sound here because the prefix gate above has already narrowed
+    the question to `cf:`/`b:` names, which Camille's ruling records as
+    the ones that *"can never be a rules word"*.
+
+    Two or more words required. A one-word `cf:` name joined to nothing
+    is just the word, and `_fold` above already answers that case for the
+    spelling the card uses.
+    """
+    joined = _joined(name)
+    return bool(joined) and joined in text.lower()
 
 
 def cited() -> int:
@@ -1189,7 +1256,21 @@ def cited() -> int:
             name = (names.get(ref) or {}).get("name", "")
             if len(name) < CITED_MIN:
                 continue
-            if _fold(name).lower() not in folded:
+            # **Or joined by underscores, which is `#1267`'s one real
+            # gap.** This test is what decides whether a ref is
+            # *considered* at all, and it asked for the name as a
+            # **phrase** -- so a printed name living inside an identifier
+            # never reached the waiver below, let alone the case test.
+            # `cf:bard-f5` is the worked example: the file cites the ref
+            # in the row's own decorator and named the function after the
+            # printed title eight lines later, and every pass on record
+            # read it as clean.
+            #
+            # Two or more words required, because a one-word name joined
+            # to nothing is just the word and the phrase test above
+            # already answers it.
+            if _fold(name).lower() not in folded and not (
+                    _joined(name) and _joined(name) in folded):
                 continue
             # **The word itself counts, not only its stem.** `_stem` strips
             # a trailing `s` as a plural, so an ordinary word that simply
