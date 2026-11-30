@@ -104,8 +104,31 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
               if k in DamageType._value2member_map_}
     vulnerable = {DamageType(k): v for k, v in json.loads(row["vulnerable"] or "{}").items()
                   if k in DamageType._value2member_map_}
-    immune = {DamageType(k) for k in json.loads(row["immune"] or "[]")
-              if k in DamageType._value2member_map_}
+    # **Split on `;` here too, which the keyword set fifteen lines below
+    # has always done and this one never learned.** The importer crams a
+    # whole printed line into one token -- `["disease", "poison; resist 10
+    # necrotic; vulnerable 5 radiant"]` is one row -- so the damage type
+    # is not always the whole string, and asking for an exact match
+    # dropped **337** printed immunities. `m80` prints *"Immune poison"*
+    # and took 20 of 20 poison damage.
+    #
+    # The membership filter is kept exactly as it was, which is the half
+    # that makes this safe: a fragment like `"10 radiant"` or `"resist 10
+    # necrotic"` still matches nothing, so this reaches `"poison"` inside
+    # a crammed token without starting to parse the tail. The tail is a
+    # separate extraction fault -- `#1659` for the cramming, `#1684` for
+    # the phantom resistance it also produces -- and is still left alone
+    # rather than guessed at.
+    #
+    # The keyword set's 85 recoveries are the evidence this is the right
+    # shape: the same split, against a different vocabulary, has been
+    # working there since `#560`. #1683.
+    immune = {
+        DamageType(part)
+        for token in json.loads(row["immune"] or "[]")
+        for raw in str(token).split(";")
+        if (part := raw.strip().lower()) in DamageType._value2member_map_
+    }
     # **The other half of the same column, which was being dropped.** A
     # printed "Immune fear" is an immunity to a whole class of effect rather
     # than to damage, and the filter above keeps only `DamageType` members --

@@ -103401,6 +103401,81 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def a_crammed_immune_token_still_grants_its_damage_immunity(
+        out: Result) -> None:
+    """`loader.py`: a printed damage immunity inside a `;`-joined token
+    reaches `Defences.immune`.
+
+    The importer stores a whole printed line as one token --
+    `["disease", "poison; resist 10 necrotic; vulnerable 5 radiant"]` is
+    one row. `loader.py` read that column **twice**, fifteen lines apart:
+    the keyword comprehension split on `;` (with a comment saying the
+    importer crams more than one fact into a token) and the damage-type
+    set above it asked for an exact match. **337 printed immunities were
+    dropped**, and `m80` took 20 of 20 poison damage against a card that
+    calls it immune. #1683.
+
+    **Driven through `deal_damage`, not through the component.** Reading
+    `Defences.immune` back would assert the parse and not the
+    consequence, and the consequence is the whole point: a creature
+    quietly taking damage it should not. No instrument measures a printed
+    column against the component it becomes, which is why this was
+    invisible.
+
+    The resist arm is the control that matters. A split that started
+    parsing the tail would pick up `resist 10 necrotic` as an immunity
+    and this creature would stop taking necrotic damage at all -- so the
+    arm asserting that necrotic still lands for exactly 10 is what says
+    the fix reached the head of the token and nothing else.
+    """
+    from combat_engine.content import loader as _loader
+    from combat_engine.engine import resolve as _resolve
+    from combat_engine.engine.components import Defences, Health
+    from combat_engine.engine.types import DamageType as _DT
+
+    world, _, _ = _board("m145a0")
+    mon = _loader.spawn(world, "m80", (12, 12))
+    foe = _loader.spawn(world, "m145", (11, 11))
+    guard = world.get(mon, Defences)
+    hurt = world.get(mon, Health)
+    out.that(guard is not None and hurt is not None,
+             "the creature stands with defences and hit points -- the"
+             " premise, since every arm below reads damage off it",
+             f"{guard is not None}/{hurt is not None}")
+    if guard is None or hurt is None:
+        return
+    out.that(_DT.POISON in guard.immune,
+             "**the immunity printed inside a crammed token reaches"
+             " `Defences.immune`** -- the column holds"
+             " `\"poison; resist 10 necrotic; ...\"` as ONE token, and an"
+             " exact-match read saw no damage type in it at all",
+             f"{sorted(x.value for x in guard.immune)}")
+    hurt.hp = hurt.max_hp
+    before = hurt.hp
+    _resolve.deal_damage(world, foe, mon, 20, _DT.POISON)
+    out.that(hurt.hp == before,
+             "**and 20 poison costs it nothing in play**, which is the"
+             " consequence rather than the parse. It lost 20 of 20 before"
+             " this -- a creature the page calls immune taking full"
+             " damage, and no gate measures that",
+             f"lost {before - hurt.hp}")
+    hurt.hp = hurt.max_hp
+    before = hurt.hp
+    _resolve.deal_damage(world, foe, mon, 20, _DT.NECROTIC)
+    out.that(before - hurt.hp == 10,
+             "**and 20 necrotic still costs it exactly 10** -- its"
+             " printed `resist 10 necrotic`, which sits in the SAME token"
+             " after the semicolon. This is the arm that says the split"
+             " reached the head and did not start parsing the tail: a"
+             " greedier read would make it immune to necrotic too",
+             f"lost {before - hurt.hp}")
+    out.that(_DT.NECROTIC not in guard.immune,
+             "and necrotic is not in the immunity set at all, stated"
+             " separately because the amount above would also read 10 if"
+             " something else had halved it",
+             f"{sorted(x.value for x in guard.immune)}")
+
+
 def a_sustained_conjuration_stands_on_the_board_beside_its_target(
         out: Result) -> None:
     """`m958a3`: *"Ranged 10; 1d10+9 force damage. Sustain minor: sword
@@ -161028,6 +161103,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "crammed_immune": (
+        a_crammed_immune_token_still_grants_its_damage_immunity,
+        "a damage immunity inside a ';'-joined immune token reaches the"
+        " creature, and the resist after the semicolon still does not",
     ),
     "sustained_sword": (
         a_sustained_conjuration_stands_on_the_board_beside_its_target,
