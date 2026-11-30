@@ -824,7 +824,7 @@ def m4680a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=6),
     damage=Damage("1d6", 3),
     requires_text="must be wielding its handaxe",
-    dropped=("etl.monster.weapon()",),
+    dropped=("Gear.second_grip",),
 )
 def m4680a2(c: Cast) -> None:
     """The grab and the advantage it grants are exact; the Requirement is what
@@ -834,6 +834,15 @@ def m4680a2(c: Cast) -> None:
 
     The advantage is gated rather than given a duration, because "while
     grabbed" ends when the hold does and no `When` says that.
+        **Re-pointed off `etl.monster.weapon()`, which has landed.** The
+    importer is not the gap -- `monster.equipment` has held the printed
+    line since `519f036f` and `0ab38dd1` reaches one weapon into a
+    creature's hands, and `m2051a1` gates on exactly this kind of
+    Requirement now. What stops this row is the **grip**: this creature
+    prints a ranged attack as well as a melee one, `Gear.__post_init__`
+    wields one weapon and stows the rest, so `loader._in_hand` gives it
+    empty hands rather than strand a shape. `Gear.second_grip` is the
+    need. `#1220`, `#1668`.
     """
     if c.strike():
         c.hit()

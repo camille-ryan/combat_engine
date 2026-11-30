@@ -21,6 +21,7 @@ Two riders print a second, genuinely different ref beside the block's own
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from combat_engine.content.monsters.level_02.artillery_sa import _saves_off_prone
@@ -348,6 +349,38 @@ def m2051a0(c: Cast) -> None:
         c.hit()
 
 
+def _armed_with(ref: str) -> Callable[[World, int], bool]:
+    """*"Requires <weapon>"* on a monster's own card, asked of its hands.
+
+    **Writable since `0ab38dd1`** and false for every creature before it:
+    `loader.spawn` built a bare `Gear()`, so `c.wielding` and
+    `query.holding` answered nothing for any monster in the game. The
+    printed `Equipment :` line has been in `monster.equipment` since
+    `519f036f` and now reaches one weapon into the hands of a creature
+    that attacks in a single shape.
+
+    **By `ref` and not by slug**, which is the half worth keeping: a slug
+    **is** the printed name, so the word cannot enter a tracked file --
+    and `query.holding`'s own comment records what guessing cost, a row
+    whose Requirement resolved to a **monster power** that happens to
+    share the weapon's name, false for every creature while its docstring
+    rationalised the result.
+
+    Three sibling rows print the same kind of Requirement and still
+    cannot use this -- `m2508a4`, `m4680a2`, `m954a0`. Their creatures
+    print a ranged attack as well as a melee one, so `_in_hand` gives
+    them empty hands rather than strand a shape, and the gap is the grip
+    rather than the importer. `#1220`, `#1668`.
+    """
+
+    def gate(world: World, eid: int) -> bool:
+        from combat_engine.engine.query import holding
+
+        return bool(holding(world, eid, ref))
+
+    return gate
+
+
 @power(
     "m2051a1",
     level=8,
@@ -358,14 +391,30 @@ def m2051a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("", 5, kind=MINION),
-    dropped=("etl.monster.weapon()",),
+    requires=_armed_with("w3603"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m2051a1(c: Cast) -> None:
-    """"Requires battleaxe" cannot be asked of `c.wielding` -- a monster is
-    spawned with a bare `Gear()`, and nothing in the ETL ever populates a
-    monster's own weapon group onto it, so the check is false for every
-    monster in the tree and not just this one. The attack plays; the
-    Requirement does not gate it."""
+    """The printed Requirement gates this now.
+
+    **The note here said it could not, and `0ab38dd1` is what changed.**
+    It read *"a monster is spawned with a bare `Gear()`, and nothing in
+    the ETL ever populates a monster's own weapon group onto it, so the
+    check is false for every monster in the tree"*. Both halves were true
+    when written and neither is now: `monster.equipment` has held the
+    printed line since `519f036f`, and `loader._in_hand` puts one weapon
+    in hand for a creature that attacks in a single shape. This block
+    carries that weapon and prints no ranged attack, so it holds it.
+
+    **Gated on the weapon's `ref` and not its slug.** `query.holding`
+    matches either, and a slug **is** the printed name -- so passing the
+    word would put a name in a tracked file. `w3603` is the row of the
+    `weapon` table this block's line resolves to.
+
+    `requires_text` beside it, because a `requires=` with none is
+    invisible to every board knob -- the row would refuse on boards the
+    harness cannot see a reason for.
+    """
     if c.strike():
         c.hit()
 

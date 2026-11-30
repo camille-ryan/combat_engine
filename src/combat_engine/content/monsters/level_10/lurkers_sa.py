@@ -579,11 +579,30 @@ def m2508a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     requires_text="requires scimitar",
-    dropped=("etl.monster.weapon()",),
+    dropped=("Gear.second_grip",),
 )
 def m2508a4(c: Cast) -> None:
     """The weapon-group gate cannot be asked -- a monster's own gear is
-    never populated with one -- so the row plays unconditionally."""
+    never populated with one -- so the row plays unconditionally.
+
+    **Re-pointed off `etl.monster.weapon()`, which has landed.** The
+    importer is not the gap: `monster.equipment` has held this block's
+    printed `Equipment :` line since `519f036f`, and `0ab38dd1` reaches
+    one weapon into a creature's hands. `m2051a1` prints the same kind of
+    Requirement and **gates on it now** -- `drivers.monster_requirement`.
+
+    What stops this row is the **grip**. This creature prints a ranged
+    attack as well as a melee one, and `Gear.__post_init__` wields one
+    weapon and stows the rest -- rightly, a pair of hands makes one grip
+    -- so `loader._in_hand` gives a two-shape creature **empty hands**
+    rather than arm one shape and strand the other. `#1655` measured that
+    trade: arming one shape cost 9 rows and preferring the bow cost 41,
+    against 0 for empty hands.
+
+    So the symbol is `Gear.second_grip` -- a creature holding its melee
+    weapon *and* its ranged one, which is `#1220`'s half of this and is
+    the only thing between this row and its printed gate. #1668.
+    """
     c.maximise(on=c.me, until=When.EONT, critical=True)
 
 

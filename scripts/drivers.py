@@ -103182,6 +103182,76 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
+    """`m2051a1`'s *"Requires <weapon>"*, and it refuses without it.
+
+    **False for every creature in the game until `0ab38dd1`.**
+    `loader.spawn` built a bare `Gear()`, so `c.wielding` and
+    `query.holding` answered nothing for any monster -- and this row's own
+    note said so and treated it as permanent. `monster.equipment` has held
+    the printed line since `519f036f`; `loader._in_hand` now puts one
+    weapon in hand for a creature that attacks in a single shape, and this
+    block is one.
+
+    **Both directions, because a gate that is always True is the same bug
+    pointed the other way.** `query.holding`'s own comment records the
+    cost of getting this wrong once: a Requirement resolved to a
+    **monster power** sharing the weapon's printed name, false for every
+    creature, with the docstring rationalising it as a chargen
+    limitation. So this asserts the row is usable with the weapon and
+    **refused without it** -- and the refusal arm takes the weapon away
+    rather than trusting the gate's own answer.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY, usable
+
+    world, me, _ = _board("m2051a1")
+    gear = world.get(me, Gear)
+    out.that(gear is not None and [w.slug for w in gear.held],
+             "the board stands this creature up holding something, which"
+             " is the premise and was false for every monster in the game"
+             " before `0ab38dd1`",
+             f"{[w.slug for w in gear.held] if gear else None}")
+    declared = REGISTRY["m2051a1"]
+    ok, why = usable(world, me, declared)
+    out.that(ok,
+             "**the printed Requirement is met** -- the weapon its own"
+             " `Equipment :` line names is in its hands, so the row is"
+             " usable",
+             f"usable={ok} {why!r}")
+
+    # -- the refusal, by emptying the hands rather than asking the gate --
+    world2, me2, _ = _board("m2051a1")
+    gear2 = world2.get(me2, Gear)
+    gear2.weapons = []
+    gear2.stowed = set()
+    ok2, why2 = usable(world2, me2, REGISTRY["m2051a1"])
+    out.that(not ok2,
+             "**and it refuses with empty hands** -- without this arm a"
+             " gate that answers True for everything passes the one"
+             " above, which is exactly how this Requirement was wrong"
+             " before",
+             f"usable={ok2} {why2!r}")
+
+    # -- and the sibling that has no basic melee-only shape gets nothing --
+    #
+    # The three rows printing the same kind of Requirement on creatures
+    # that ALSO shoot still cannot use this: `_in_hand` gives a two-shape
+    # creature empty hands rather than strand one of its shapes. Asserted
+    # so the distinction is a measured fact rather than a claim in a
+    # docstring. `#1220`, `#1668`.
+    for mon in ("m2508", "m4680", "m954"):
+        stock = loader.load(mon)
+        grip = loader._in_hand(stock, stock.row)
+        out.that(not grip.weapons,
+                 f"{mon} holds nothing, because it prints a ranged attack"
+                 " as well as a melee one -- so its own printed"
+                 " Requirement is still unaskable, and the gap is the"
+                 " grip rather than the importer",
+                 f"{[w.slug for w in grip.weapons]}")
+
+
 def a_crossbow_shot_may_be_followed_by_the_club(out: Result) -> None:
     """`m6139a3`'s printed Effect: *"can use greatclub"* -- a may, not a free hit.
 
@@ -160012,6 +160082,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "monster_requirement": (
+        a_monsters_printed_requirement_reads_its_own_hands,
+        "m2051a1's printed `Requires <weapon>` is met from its own"
+        " equipment line and refuses with empty hands",
+    ),
     "club_after_crossbow": (
         a_crossbow_shot_may_be_followed_by_the_club,
         "m6139a3's printed `can use greatclub` is an offer, takes the"

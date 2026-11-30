@@ -4022,7 +4022,7 @@ def m919a7(c: Cast) -> None:
 
 
 @power("m954a0", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL,
-       target=NO_TARGET, dropped=("etl.monster.weapon()",))
+       target=NO_TARGET, dropped=("Gear.second_grip",))
 def m954a0(c: Cast) -> None:
     """"While armed with a halberd, it can make opportunity attacks against
     enemies within 2 squares of it."
@@ -4037,6 +4037,26 @@ def m954a0(c: Cast) -> None:
     Left ungated rather than gated on something that is always false, which
     would take the zone away in every fight instead of granting it wrongly in
     some. The marker is what says which of the two this is.
+
+    **Re-pointed off `etl.monster.weapon()`, and two sentences above are
+    now false.** *"A monster carries no equipment"* and *"`c.wielding`
+    and the three verbs beside it are permanently false for one"* were
+    both true when written: `monster.equipment` has held this block's
+    printed line since `519f036f` and `0ab38dd1` reaches one weapon into
+    a creature's hands. `m2051a1` prints the same kind of Requirement and
+    **gates on it now** -- `drivers.monster_requirement`.
+
+    What stops this row is the **grip**. This block carries a halberd *and*
+    a crossbow with bolts, and prints both a melee and a ranged at-will;
+    `Gear.__post_init__` wields one weapon and stows the rest, so
+    `loader._in_hand` gives a two-shape creature **empty hands** rather
+    than arm one shape and strand the other -- which `#1655` measured at 9
+    rows for arming the melee and 41 for preferring the bow, against 0 for
+    empty hands.
+
+    So the gate is still unwritable and the reason has moved one layer:
+    `Gear.second_grip`, a creature holding its melee weapon *and* its
+    ranged one. `#1220`, `#1668`.
     """
     c.threatens(2, on=c.me, until=When.ENCOUNTER)
 

@@ -342,7 +342,7 @@ def m5403a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("", 6, kind=MINION),
-    dropped=("etl.monster.weapon()",),
+    dropped=("compendium.equipment_line_absent",),
 )
 def m5403a1(c: Cast) -> None:
     """*"Recharge when it spends a minor action to reload."*
@@ -369,10 +369,28 @@ def m5403a1(c: Cast) -> None:
     reads correctly and never fires -- which is the one thing a trigger
     must not be.
 
-    That gap is `etl.monster.weapon()`, judged real and already carried by
-    four other rows: the `monster` table has 33 columns and no equipment
-    one, so there is nothing for `loader` to populate `Gear` from. This is
-    the fifth row on it. #1220.
+    **That marker said `etl.monster.weapon()` on the ground that "the
+    `monster` table has 33 columns and no equipment one". There is one
+    now -- and it does not help this row, for a different reason.**
+
+    `monster.equipment` has held every block's printed `Equipment :` line
+    since `519f036f`, and `0ab38dd1` reaches one weapon into the hands of
+    a creature that attacks in a single shape. The importer is therefore
+    not the gap. Measured against `compendium.sqlite`:
+
+        this block's page prints an `Equipment :` line      NO
+        monster.equipment for it                            NULL
+
+    So there is nothing to import. The four sibling rows that shared this
+    marker all **have** their equipment imported, and three of them are
+    held by the grip instead (`Gear.second_grip`, `#1668`) while the
+    fourth, `m2051a1`, gates on its Requirement today.
+
+    This one is alone and its owner is the **page**:
+    `compendium.equipment_line_absent`. The crossbow the clause is about
+    is named in the row's own text and nowhere in its inventory, so no
+    importer and no grip reaches it -- a supplied line would, which is the
+    shape `#1618` resolved in one comment. #1220, #1668.
     """
     if c.strike():
         c.hit()
