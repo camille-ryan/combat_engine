@@ -58,8 +58,10 @@ creature the generated boards can leave nobody beneath it, so `m5741a5` and
 **Two rows' whole content is a creature the spec gives no ref for.**
 `m6185a6` creates spawn of three kinds and `m6185a8` is three uses of it, so
 both carry `etl.monster.summon_ref()`. `m5821a2` forbids attacking three
-creatures the card names in prose and that have no ref either, which is
-`spec.monster_ref()`.
+creatures the card names in prose and that have no ref either -- and
+measured against `compendium.sqlite` **none of the three has a row in the
+import**, so no brief could cite one. `compendium.stat_block_absent`;
+`spec.monster_ref()` is retired. #1671.
 
 **None of these rows spends a healing surge.** Each carries two at this tier
 for a leader line to spend and none of them prints one, so none is spent and
@@ -1831,13 +1833,30 @@ def m5821a1(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("spec.monster_ref()",),
+    todo=("compendium.stat_block_absent",),
 )
 def m5821a2(c: Cast) -> None:
     """The whole of this row is a prohibition against attacking three
-    creatures the card names in prose and gives no ref for. `c.cannot_attack`
-    is the verb and it wants an entity; there is nothing on any board for it to
-    point at, so the row has nothing it can do."""
+    creatures the card names in prose and gives no ref for.
+    `c.cannot_attack` is the verb and it wants an entity; there is nothing
+    on any board for it to point at, so the row has nothing it can do.
+
+    **Re-pointed off `spec.monster_ref()`, which could never have been
+    answered.** `spec.py` prints what the card prints and its glossary
+    can only list refs the card **cites** -- it cannot invent one. And
+    measured against `compendium.sqlite`, none of the three exists to be
+    cited:
+
+        the first      an `x_` alias that is localised and has NO row
+        the second     a group, resolving to 4 unrelated candidates and
+                       none of them this creature's
+        the third      a proper name with **no exact match** in the corpus
+
+    So the owner is `compendium.*`: three stat blocks the import does not
+    hold. The clause is an adventure's cast list, which is the same shape
+    as `#1666`'s deck -- a separate product whose rows are not in the
+    compendium. #1671.
+    """
 
 
 @power(

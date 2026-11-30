@@ -48,6 +48,12 @@ with no ref anywhere in the brief to write it from, so each carries
 that still plays: the shape it takes is real and its stat block is the
 missing clause, so that one is `dropped=` and the rows gated on it work.
 
+**All four have been re-pointed and the symbol is retired.** `m1593a3`
+and `m1593a4` are written -- a hand-written ref set, `_M1593_KIN`, the way
+`i3560x1` does it -- and `m4310a5` carries
+`compendium.stat_block_absent`, because the creature it names has no row
+in the import at all and no brief can cite what does not exist. #1671.
+
 **Two briefs arrived malformed and are reported rather than guessed.**
 m2341a1 and m2349a1 each print an attack line with no defence at all
 ("+15 vs ; 4d8+5 damage.") in front of an Effect line naming the attacks they
@@ -2951,7 +2957,7 @@ def m4310a4(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.POLYMORPH],
-    dropped=("spec.monster_ref()",),
+    dropped=("compendium.stat_block_absent",),
 )
 def m4310a5(c: Cast) -> None:
     """The change of shape is real and so is the resistance it prints, and the
@@ -2961,6 +2967,19 @@ def m4310a5(c: Cast) -> None:
     numbers are the dropped clause.
 
     `revert=MINOR` is the printed "revert minor".
+
+    **Re-pointed off `spec.monster_ref()`, which could never have been
+    answered.** That symbol asks the authoring brief for a ref, and
+    `spec.py` cannot invent one: the brief prints what the card prints,
+    and its glossary can only list refs the card **cites**. This card
+    names the stat block it becomes in prose and defers to a page number,
+    and measured against `compendium.sqlite` **no monster row carries
+    that printed name**. So there is nothing for any importer, scrub or
+    brief to resolve.
+
+    The owner is `compendium.*`: a stat block the import does not hold,
+    which is Camille's to supply and then ours -- `#1618` is the
+    precedent for that being a one-line resolution. #1671.
     """
     c.form(until=When.ENCOUNTER, revert=MINOR, label=_M4310_SWARM)
     c.effect(_M4310_SWARM, until=When.ENCOUNTER, on=c.me)
