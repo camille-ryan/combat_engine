@@ -103508,6 +103508,8 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
     import audit as _audit
     from combat_engine.content import loader
     from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.components import Position as _Position
+    from combat_engine.engine.components import Powers as _Powers
     from combat_engine.engine.query import enemies
 
     def grip(ref: str) -> Gear:
@@ -103586,6 +103588,54 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
              " table add a bonus the printed number already holds, and no"
              " row would raise on it",
              f"armour={worn.armour!r} shield={worn.shield}")
+
+    # -- m241a2, the other row the board can no longer pose --------------
+    #
+    # *"Immediate reaction, when missed by a melee attack: it shifts 1
+    # square."* No Requirement, nothing about a weapon, and `dsl.usable`
+    # answers True -- but the wide sweep at `99882f423` reported it newly
+    # unusable once the creature held its printed battleaxe. What moved is
+    # the dice: `Gear` changes what an attack records and therefore when
+    # the stream produces a **miss**, and this row needs one.
+    #
+    # **Swung for real rather than emitted.** The row is an immediate
+    # reaction and reactions are offered through `Triggers.arm` off a
+    # declared attack, so a bare `Miss` on the bus reaches no offer --
+    # the first version of this arm did that and read as a broken row.
+    world4, me4, _ = _board("m241a2")
+    held4 = world4.get(me4, Gear)
+    out.that(held4 is not None and [w.slug for w in held4.held],
+             "m241 holds its printed weapon -- the premise, since the row"
+             " was usable before the gear and not after",
+             f"{[w.slug for w in held4.held] if held4 else None}")
+    foe4 = sorted(enemies(world4, me4))[0]
+    # **The foe's own declared basic, not the `"mba"` pseudo-ref.**
+    # `_swing_from_reach` uses `dsl.use`, which wants a declared row:
+    # passing `"mba"` emitted nothing at all and the arm read as a broken
+    # row rather than a probe that never swung.
+    _basic4 = (world4.get(foe4, _Powers).basic
+               or next(iter(world4.get(foe4, _Powers).known), ""))
+    out.that(bool(_basic4),
+             "the foe has a declared basic attack to swing -- without one"
+             " this probe measures nothing",
+             f"{_basic4!r}")
+    moved4 = False
+    for _ in range(40):
+        where4 = world4.get(me4, _Position).square
+        mark4 = len(world4.bus.log)
+        _audit._swing_from_reach(world4, foe4, me4, _basic4)
+        fresh4 = world4.bus.log[mark4:]
+        if (any(e.kind == "Miss" and getattr(e, "target", None) == me4
+                for e in fresh4)
+                and world4.get(me4, _Position).square != where4):
+            moved4 = True
+            break
+    out.that(moved4,
+             "**and it still shifts when a melee attack misses it** -- the"
+             " whole printed row, with the axe in its hands. The board"
+             " stopped rolling the miss; the row did not stop answering"
+             " it",
+             f"shifted on a miss: {moved4}")
 
     # -- m6420a1, the one row the audit board can no longer pose ---------
     #
