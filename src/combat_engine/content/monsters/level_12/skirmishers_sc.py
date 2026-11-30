@@ -134,6 +134,7 @@ from combat_engine.engine import (
     Effect,
     Health,
     Hit,
+    Ident,
     Keyword,
     Melee,
     Miss,
@@ -590,6 +591,20 @@ def m1593a2(c: Cast) -> None:
     _either_swing(c, _M1593_SWINGS)
 
 
+#: The two creatures whose printed name carries the kin word `m1593a3` and
+#: `m1593a4` narrow to. Identity by ref, the way
+#: `items/neck.py:_SENSES_THE_CLOAK` does it -- the printed word is in **no**
+#: column of any monster (0 in `keywords`, `kind` or `origin`), so
+#: `c.is_kind` cannot answer it.
+#:
+#: **Two, by word boundary, and a bare substring match returns three.** The
+#: third is `m1593` itself, whose own name contains the letters inside a
+#: longer word -- so an `in` match would have this creature count itself
+#: among its own kin and grant the shift to the wrong creature. `#1663`
+#: records the same eight-false-positive trap on another species.
+_M1593_KIN = frozenset({"m487", "m5668"})
+
+
 @power(
     "m1593a3",
     level=12,
@@ -597,13 +612,42 @@ def m1593a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("spec.monster_ref()",),
 )
 def m1593a3(c: Cast) -> None:
-    """The whole clause is about allies of one particular sort, and the brief
-    identifies that sort only by its printed name -- there is no ref anywhere
-    in it to write the test from, and `c.is_kind` wants a word. Nothing here
-    is writable without one, so nothing is written."""
+    """*"When it hits with an attack, each <kin> ally within 5 squares of it
+    can shift 2 squares."*
+
+    **The note said this was unwritable and named the wrong gap.** It read
+    *"there is no ref anywhere in it to write the test from, and
+    `c.is_kind` wants a word"*. Both halves are true and the conclusion
+    was not: the answer is neither a ref in the brief nor a column, but a
+    **hand-written ref set** -- `items/neck.py:_SENSES_THE_CLOAK` has
+    done it this way since `i3560x1`, gating on identity by ref, and eight
+    blocks under `items/` already read `Ident`.
+
+    Measured, so the set is evidence rather than a guess: the printed word
+    is in **no** column of any monster -- 0 in `keywords`, `kind` or
+    `origin` -- so `c.is_kind` really cannot answer it, and `_M1593_KIN`
+    below is the two creatures whose printed **name** carries it.
+
+    `grant_action` and not `c.shift`: the card says each ally *"can"*
+    shift, so it is an offer on each of them and not a move the caster
+    takes. `FREE` because the clause names no action, which is this
+    tree's reading of an unnamed one -- `p11303`'s shift is the same
+    shape.
+    """
+    me = c.me
+
+    def hit(ev: Hit) -> None:
+        if ev.attacker != me:
+            return
+        for mate in c.within(5, side="ally"):
+            ident = c.world.get(mate, Ident)
+            if ident is not None and ident.ref in _M1593_KIN:
+                c.grant_action("shift", FREE, squares_=2, on=mate,
+                               until=When.EONT)
+
+    c.watch(Hit, hit, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 @power(
@@ -613,12 +657,46 @@ def m1593a3(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("spec.monster_ref()",),
+    dropped=("Cast.relocate_into()",),
 )
 def m1593a4(c: Cast) -> None:
-    """Same gap as m1593a3, and the whole row turns on it: both the
-    requirement and the creature that swaps into the vacated square are the
-    one sort of ally the brief names only by name."""
+    """*"If it is adjacent to a <kin>, it can shift 4 squares. The <kin>
+    shifts into the space it vacates."*
+
+    **The gate and the shift play; the swap is the dropped half.** The
+    note here said the whole row was unwritable for want of a ref, which
+    `_M1593_KIN` answers -- so the Requirement and the caster's own 4
+    squares are written and only the second sentence is missing.
+
+    **Why the swap is not written, measured rather than asserted.** All
+    three creatures in `_M1593_KIN`, and this one, are **Large**: each
+    occupies a 2x2 footprint. So *"shifts into the space it vacates"* is
+    a 2x2 footprint moving **two** squares, where a shift of 1 moves it
+    one and leaves it straddling half the vacated space and half of
+    where it stood. `c.shift(1, who=..., to=...)` is duly refused --
+    the destination is not in the mover's reachable set -- and
+    `c.shift(2, ...)` would be a number the card does not print.
+
+    Three stagings were tried and each failed for its own reason, which
+    is why this is a measurement and not a guess: hand-placing with
+    `grid.lift`/`grid.place` left the mover's reachable set wrong; the
+    board's own adjacent ally stands diagonally with both flanking
+    squares occupied, which the engine refuses; and a kin spawned
+    orthogonally beside a Large caster overlaps its footprint.
+
+    So the missing thing is a **relocation into a named footprint**
+    rather than a distance -- `c.shift` measures and `c.teleport` ignores
+    terrain, and the printed word is "shifts". #1670.
+    """
+    mate = next(
+        (a for a in c.within(1, side="ally")
+         if (ident := c.world.get(a, Ident)) is not None
+         and ident.ref in _M1593_KIN),
+        None,
+    )
+    if mate is None:
+        return
+    c.shift(4)
 
 
 @power(

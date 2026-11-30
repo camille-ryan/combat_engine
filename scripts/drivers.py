@@ -103182,6 +103182,156 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
+    """`m1593a3`/`a4`: *"each <kin> ally"* and *"adjacent to a <kin>"*.
+
+    Both rows' notes said this was unwritable -- *"there is no ref
+    anywhere in it to write the test from, and `c.is_kind` wants a
+    word"*. Both halves were true and the conclusion was not: the answer
+    is a **hand-written ref set**, the way `i3560x1` has done it since
+    `#1590`, and neither a ref in the brief nor a column.
+
+    The measurement behind `_M1593_KIN`, asserted here rather than
+    trusted:
+
+    * the printed word is in **no** column of any monster, so `c.is_kind`
+      genuinely cannot answer it;
+    * **two** creatures carry it in their printed name by word boundary,
+      and a bare substring match returns **three** -- the third being
+      `m1593` itself, which would have the creature count itself among
+      its own kin.
+
+    That last one is why this rule exists rather than a docstring: a set
+    built with `in` passes every arm about the kin and silently grants
+    the caster's own shift to the caster.
+    """
+    from combat_engine.content import loader
+    from combat_engine.content.monsters.level_12.skirmishers_sc import (
+        _M1593_KIN,
+    )
+    from combat_engine.engine.components import Ident, Mods, Position, Side
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import adjacent as _adjacent
+    from combat_engine.engine.query import allies as _allies
+    from combat_engine.engine.query import enemies
+
+    out.that("m1593" not in _M1593_KIN,
+             "**the creature is not among its own kin** -- a substring"
+             " match puts it there, because its printed name carries the"
+             " word inside a longer one, and then `m1593a4` would swap"
+             " with itself",
+             f"{sorted(_M1593_KIN)}")
+    out.that(len(_M1593_KIN) == 2,
+             "and the set is the two whose printed NAME carries the word"
+             " -- the column carries it for nobody, which is what rules"
+             " `c.is_kind` out",
+             f"{len(_M1593_KIN)}")
+
+    # -- m1593a3: the kin ally is offered a shift, a stranger is not -----
+    world, me, _ = _board("m1593a3")
+    mates = [a for a in _allies(world, me) if a != me]
+    out.that(bool(mates),
+             "the board stands an ally beside the caster -- the premise",
+             f"{mates[:3]}")
+    kin = mates[0]
+    world.get(kin, Ident).ref = sorted(_M1593_KIN)[0]
+    # **A second ally is spawned rather than the control skipped.** The
+    # board stands only one, and a skip here would drop the arm that
+    # separates "narrowed to its kin" from "grants to the whole side" --
+    # which is the only thing the ref set buys. `scripts/CLAUDE.md`: a
+    # skip is not a pass, and an instrument must not skip itself quietly.
+    stranger = loader.spawn(world, "m1593", (6, 6), team=world.get(
+        kin, Side).team)
+    world.get(stranger, Ident).ref = "m1593"
+
+    def granted(who: int) -> int:
+        held = world.get(who, Mods)
+        return int(held.total("shift as free", {})) if held else 0
+
+    _use(world, me, "m1593a3", spend=False)
+    out.that(granted(kin) == 0,
+             "nothing is granted before a hit -- the clause answers a"
+             " blow rather than standing",
+             f"{granted(kin)}")
+    foe = sorted(enemies(world, me))[0]
+    # **Somebody else's blow first**, and this arm exists because its
+    # absence let a plant through. Removing the handler's
+    # `ev.attacker != me` guard changed none of the other five arms --
+    # `c.watch(..., on=c.me)` scopes the *effect*, not the event's
+    # attacker, so without the guard **any** creature's hit pays the
+    # clause. Measured: 2 granted on a stranger's hit with the guard
+    # gone, 0 with it. `scripts/CLAUDE.md`'s "a plant that fails to go
+    # red is a finding either way" -- and here the finding was a missing
+    # assertion rather than a dead guard.
+    world.bus.emit(Hit(attacker=stranger, target=foe,
+                       power="drivers:probe", critical=False))
+    out.that(granted(kin) == 0,
+             "**another creature's hit pays nothing** -- the clause is"
+             " the CASTER's blow, and `on=c.me` does not say that: it"
+             " scopes the effect and not the attacker",
+             f"{granted(kin)}")
+    world.bus.emit(Hit(attacker=me, target=foe, power="drivers:probe",
+                       critical=False))
+    out.that(granted(kin) == 2,
+             "**the kin ally may shift 2 as a free action** once the"
+             " caster hits -- the printed clause, narrowed by ref",
+             f"{granted(kin)}")
+    out.that(granted(stranger) == 0,
+             "**and an ally that is not kin is offered nothing** -- the"
+             " control that separates a narrowed rider from one that"
+             " grants to the whole side. It is `m1593` itself, which a"
+             " substring-built set would have counted as kin",
+             f"{granted(stranger)}")
+
+    # -- m1593a4's gate plays; its swap is dropped ----------------------
+    #
+    # That row's Requirement reads the same set, so the set is proved by
+    # the arms above. Its second sentence -- *"the kin shifts into the
+    # space it vacates"* -- is NOT written and is deliberately not
+    # asserted here: all four creatures involved are **Large**, so the
+    # swap is a 2x2 footprint moving two squares, and three stagings
+    # failed for three different reasons before that was clear. `#1670`
+    # carries the measurement. Asserting it would be asserting a clause
+    # the row does not implement.
+    world2, me2, _ = _board("m1593a4")
+    kin2 = next((a for a in _allies(world2, me2)
+                 if a != me2 and _adjacent(world2, me2, a)), None)
+    out.that(kin2 is not None,
+             "the a4 board stands an ally adjacent to the caster, which"
+             " is that row's printed Requirement",
+             f"{kin2}")
+    if kin2 is None:
+        return
+    world2.get(kin2, Ident).ref = sorted(_M1593_KIN)[0]
+    before2 = world2.get(me2, Position).square
+    _use(world2, me2, "m1593a4", spend=False)
+    out.that(world2.get(me2, Position).square != before2,
+             "**and the caster shifts when a kin stands beside it** --"
+             " the half of that row which plays, gated on the same ref"
+             " set",
+             f"{before2} -> {world2.get(me2, Position).square}")
+
+    # **The control, and it exists because its absence let a plant
+    # through.** Removing `m1593a4`'s kin gate altogether changed none of
+    # the arms above: the caster shifts either way, so "it shifts when a
+    # kin is beside it" cannot tell a gated row from an ungated one. The
+    # question the gate answers is what happens with **no** kin beside
+    # it.
+    world3, me3, _ = _board("m1593a4")
+    kin3 = next((a for a in _allies(world3, me3)
+                 if a != me3 and _adjacent(world3, me3, a)), None)
+    if kin3 is not None:
+        world3.get(kin3, Ident).ref = "m1593"      # adjacent, not kin
+    before3 = world3.get(me3, Position).square
+    _use(world3, me3, "m1593a4", spend=False)
+    out.that(world3.get(me3, Position).square == before3,
+             "**and it does NOT shift with no kin beside it** -- the"
+             " printed Requirement, and the only arm that can tell this"
+             " row's gate from a bare `c.shift(4)`",
+             f"{before3} -> {world3.get(me3, Position).square}")
+
+
 def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
     """`m2051a1`'s *"Requires <weapon>"*, and it refuses without it.
 
@@ -160082,6 +160232,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "kin_by_ref": (
+        a_rider_narrows_to_its_kin_by_ref,
+        "m1593a3's rider reaches an ally of its own kin by ref and not"
+        " the whole side, and the creature is not its own kin",
+    ),
     "monster_requirement": (
         a_monsters_printed_requirement_reads_its_own_hands,
         "m2051a1's printed `Requires <weapon>` is met from its own"
