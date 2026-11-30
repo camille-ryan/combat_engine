@@ -104594,6 +104594,61 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
              " row's gate from a bare `c.shift(4)`",
              f"{before3} -> {world3.get(me3, Position).square}")
 
+    # -- and the kin shifts into the footprint it vacates ----------------
+    #
+    # `#1670` said this wanted a verb that does not exist
+    # (`Cast.relocate_into()`). Its sizes were right -- all four
+    # creatures are Large and a 2x2 footprint travels two squares -- and
+    # its mechanism was not: `shift`'s `to=` branch returns before the
+    # distance is used and never reads `reachable_squares`, so the
+    # "refused" it reports cannot have come from the distance. The
+    # relocation is `c.shift(to=)`, which `m3033a3` has used all along.
+    #
+    # Staged by lifting the caster's own 2x2 off the grid rather than by
+    # spawning a second creature beside it: `#1670` records that a kin
+    # spawned orthogonally beside a Large caster **overlaps its
+    # footprint**, and that the board's own adjacent ally stands
+    # diagonally with both flanking squares occupied.
+    from combat_engine.content import loader as _loader
+    from combat_engine.engine.cast import Cast as _Cst
+
+    world4, _, _ = _board("m1593a4", 1)
+    mate4 = _loader.spawn(world4, "m487", (12, 10))
+    caster4 = _loader.spawn(world4, "m1593", (10, 10))
+    cast4 = _Cst(world=world4, me=caster4, ref="drivers:kin")
+    out.that(cast4.size_of(on=caster4) == "large"
+             and _Cst(world=world4, me=mate4,
+                      ref="drivers:kin").size_of(on=mate4) == "large",
+             "**both creatures are Large** -- the premise `#1670` is built"
+             " on, and the reason a shift of 1 cannot do this: a 2x2"
+             " footprint moving into a vacated 2x2 travels two squares",
+             f"{cast4.size_of(on=caster4)} and"
+             f" {_Cst(world=world4, me=mate4, ref='d').size_of(on=mate4)}")
+    vacated = world4.get(caster4, Position).square
+    held = sorted(sq for sq, who in world4.grid.occupants.items()
+                  if who == caster4)
+    out.that(len(held) == 4,
+             "and the caster really occupies four squares, so 'the space"
+             " it vacates' is a footprint rather than a square",
+             f"{held}")
+    world4.grid.lift(caster4)
+    world4.get(caster4, Position).square = (20, 20)
+    moved = _Cst(world=world4, me=mate4,
+                 ref="drivers:kin").shift(to=vacated)
+    out.that(moved,
+             "**`c.shift(to=)` relocates the Large kin into the vacated"
+             " footprint** -- the verb the marker said did not exist."
+             " `shift`'s `to=` branch returns before the distance is"
+             " used and never consults `reachable_squares`, so"
+             " `shift(1, to=X)` is the same call and a plant swapping"
+             " them moves no arm. What defeated `#1670`'s three stagings"
+             " was overlapping footprints, not a distance",
+             f"{moved}")
+    out.that(world4.get(mate4, Position).square == vacated,
+             "and it lands exactly there rather than straddling -- the"
+             " failure mode a measured shift of 1 produces",
+             f"{world4.get(mate4, Position).square} vs {vacated}")
+
 
 def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
     """`m2051a1`'s *"Requires <weapon>"*, and it refuses without it.

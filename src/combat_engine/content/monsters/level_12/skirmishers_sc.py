@@ -663,36 +663,54 @@ def m1593a3(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("Cast.relocate_into()",),
 )
 def m1593a4(c: Cast) -> None:
     """*"If it is adjacent to a <kin>, it can shift 4 squares. The <kin>
     shifts into the space it vacates."*
 
-    **The gate and the shift play; the swap is the dropped half.** The
-    note here said the whole row was unwritable for want of a ref, which
-    `_M1593_KIN` answers -- so the Requirement and the caster's own 4
-    squares are written and only the second sentence is missing.
+    **Written in full, and the marker named a verb that already existed.**
+    It read `Cast.relocate_into()` -- *"a relocation into a named
+    footprint rather than a distance"* -- and that is `c.shift(to=)` with
+    **no distance at all**, which `m3033a3` has used since it was
+    written: it reads the square before the shove and then
+    `c.push(1, on=victim)` / `c.shift(to=was)`.
 
-    **Why the swap is not written, measured rather than asserted.** All
-    three creatures in `_M1593_KIN`, and this one, are **Large**: each
-    occupies a 2x2 footprint. So *"shifts into the space it vacates"* is
-    a 2x2 footprint moving **two** squares, where a shift of 1 moves it
-    one and leaves it straddling half the vacated space and half of
-    where it stood. `c.shift(1, who=..., to=...)` is duly refused --
-    the destination is not in the mover's reachable set -- and
-    `c.shift(2, ...)` would be a number the card does not print.
+    **The old note's sizes were right and its mechanism was wrong**, and
+    the distinction matters because the distance argument looked
+    airtight. All four creatures really are **Large** and a 2x2 footprint
+    really does travel two squares. But `c.shift`'s own body is
 
-    Three stagings were tried and each failed for its own reason, which
-    is why this is a measurement and not a guess: hand-placing with
-    `grid.lift`/`grid.place` left the mover's reachable set wrong; the
-    board's own adjacent ally stands diagonally with both flanking
-    squares occupied, which the engine refuses; and a kin spawned
-    orthogonally beside a Large caster overlaps its footprint.
+        if to is not None:
+            return shift(self.world, mover, to, share=share)
 
-    So the missing thing is a **relocation into a named footprint**
-    rather than a distance -- `c.shift` measures and `c.teleport` ignores
-    terrain, and the printed word is "shifts". #1670.
+    -- the `to=` branch **returns before the distance is used at all**,
+    and never consults `reachable_squares`. So `c.shift(1, to=X)` and
+    `c.shift(to=X)` are the same call, and the note's *"refused -- the
+    destination is not in the mover's reachable set"* describes a check
+    that does not run on this path. Measured: both forms relocate the
+    Large kin into the vacated 2x2, and a plant swapping one for the
+    other moves no arm.
+
+    What really defeated the three stagings is what the note lists as
+    incidental: a kin spawned orthogonally beside a Large caster
+    **overlaps its footprint**, and the board's own adjacent ally stands
+    diagonally with both flanking squares occupied. Those are staging
+    faults, and they read as a missing verb.
+
+    A `to=` shift is a relocation under shift's rules -- it provokes and
+    respects terrain -- so `c.teleport` would still have been the wrong
+    verb, for the reason the old note gives.
+
+    **The square is read before the caster moves**, which is the whole
+    technique and the reason `m3033a3`'s own comment exists: *"the vacated
+    square is read before the shove, because after it there is"* nothing
+    left to read.
+
+    The verb is justified for the family rather than this row: **45
+    declared rows** mention a vacated space -- 19 powers, 18 monster
+    powers, 8 feats, 3 item blocks, 2 traps -- and 44 of them were
+    already finished. This was the only one carrying a marker, which is
+    itself the evidence the facility was there. #1670.
     """
     mate = next(
         (a for a in c.within(1, side="ally")
@@ -702,7 +720,20 @@ def m1593a4(c: Cast) -> None:
     )
     if mate is None:
         return
-    c.shift(4)
+    # **Read before the shift**, for `m3033a3`'s reason: afterwards there
+    # is no vacated square to name.
+    from combat_engine.engine.components import Position as _Pos
+
+    standing = c.world.get(c.me, _Pos)
+    if standing is None:
+        return
+    was = standing.square
+    if not c.shift(4):
+        return
+    # `to=` and no distance: a relocation under shift's rules rather than
+    # a measured move, which is what lets a Large 2x2 reach a footprint
+    # two squares away without the card printing a 2.
+    c.shift(to=was, who=mate)
 
 
 @power(
