@@ -538,6 +538,7 @@ def _prerequisite_counts() -> dict[str, int]:
 #: Every feat's printed gate, parsed once. The query and 2,077 JSON trees are
 #: the same on every call and `feats_for` asks per slot.
 _GATES: dict[str, dict | None] | None = None
+_POWER_GATES: dict[str, dict] | None = None
 
 #: `_unguarded_multiclass_refs`' cache. `#1579`.
 _UNGUARDED: frozenset[str] | None = None
@@ -587,6 +588,35 @@ def feat_gates() -> dict[str, dict | None]:
             for row in game().execute("SELECT ref, prereq FROM feat")
         }
     return _GATES
+
+
+def power_gates() -> dict[str, dict]:
+    """Every power ref that carries a printed prerequisite, with its tree.
+
+    The sibling of `feat_gates` and read once for its reason. Only the rows
+    that **have** one are kept, where `feat_gates` keeps every ref mapped to
+    `None`: a feat's gate is asked of every candidate, so the absent ones
+    carry information, while this is consulted as "is this row gated at
+    all" and 4,265 of the 4,401 are not.
+
+    Measured 2026-11-30: 137 power rows carry a prereq, 136 of them
+    declared and every one inside the heroic band. The atoms are `skill`
+    77, `ref` 37, `term` 20, `race` 5 -- and no leaf node carries two, so
+    a row's atoms are all of one kind bar one that mixes `race` and
+    `term`. #1680.
+    """
+    global _POWER_GATES
+
+    if _POWER_GATES is None:
+        from combat_engine.db import game
+
+        _POWER_GATES = {
+            row["ref"]: json.loads(row["prereq"])
+            for row in game().execute(
+                "SELECT ref, prereq FROM power"
+                " WHERE prereq IS NOT NULL AND prereq != ''")
+        }
+    return _POWER_GATES
 
 
 def legal_feats(

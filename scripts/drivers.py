@@ -55039,6 +55039,114 @@ def poison_belt_excludes_a_family(out: Result) -> None:
     )
 
 
+def a_powers_printed_prerequisite_gates_the_draw(out: Result) -> None:
+    """`power.prereq` was imported and read by nothing. `#1680`.
+
+    136 declared heroic powers carried a printed prerequisite that no
+    reader consulted, so the dealer handed them to characters the page
+    says cannot have them -- `p13773` prints a race requirement and was
+    dealt to a fighter of two other races.
+
+    **Which atoms are asked is the whole design**, and the measurement
+    behind it refuted the issue's own plan. `spawn`'s order is powers ->
+    build options -> feats, and all 37 `ref` atoms name a feat (33) or a
+    `cf:` sub-option (4) while **none names another power** -- so the gate
+    needs no incremental hand, and the 37 cannot be answered at this point
+    at all. `skill` and `race` can; `term` fails open for `#1537`'s
+    reasons. See `chargen._READABLE_ATOMS`.
+
+    Six arms: the premise (the column is non-empty and the reader exists),
+    the demonstrated case both ways, the skill half both ways, the waive,
+    and the top-up path.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import Character, _gate_met, _refused_by_prereq
+    from combat_engine.chargen.choices import power_gates
+    from combat_engine.engine.dsl import REGISTRY
+
+    gates = power_gates()
+    out.that(
+        len(gates) > 100,
+        "the premise: the column carries printed prerequisites at all --"
+        " without this every arm below passes on an empty table",
+        f"{len(gates)} power row(s) carry one",
+    )
+
+    # -- the demonstrated case, both ways --------------------------------
+    leg = chargen.build_of("fighter")
+    mine = chargen.dealt_hand(1, "fighter", 10, leg, race="r3")
+    theirs = chargen.dealt_hand(1, "fighter", 10, leg, race="r1")
+    out.that(
+        "p13773" in mine and "p13773" not in theirs,
+        "**THE arm: `p13773` reaches the race its card names and nobody"
+        " else.** Its gate is `{'race': 'r3'}` and before this it was"
+        " dealt to r1 and r7 as well, which is the mis-deal `#1680`"
+        " demonstrated",
+        f"r3 {'p13773' in mine}, r1 {'p13773' in theirs}",
+    )
+
+    # -- the skill half, both ways ---------------------------------------
+    # `p376` is gated on one skill. Asked of the helper rather than of a
+    # dealt hand, because whether a given seed would have drawn it is a
+    # question about the draw and not about the gate.
+    trained = _refused_by_prereq("fighter", 10, leg.name, "r1", {"athletics"})
+    untrained = _refused_by_prereq("fighter", 10, leg.name, "r1", set())
+    out.that(
+        "p376" not in trained and "p376" in untrained,
+        "a skill-gated row is refused to a character not trained in the"
+        " skill and open to one that is -- 77 of the atoms are `skill`,"
+        " so this is the bulk of what the gate reaches",
+        f"trained refuses {'p376' in trained},"
+        f" untrained refuses {'p376' in untrained}",
+    )
+
+    # -- the waive, which is the half a correctness fix must not overreach
+    avenger = _refused_by_prereq("avenger", 10,
+                                 chargen.build_of("avenger").name, "r1", set())
+    feat_gated = sorted(
+        ref for ref, node in gates.items()
+        if str(node).count("'ref'") and (REGISTRY.get(ref) is not None)
+        and (getattr(REGISTRY[ref], "cls", "") or "") == "avenger"
+    )
+    out.that(
+        bool(feat_gated) and not (set(feat_gated) & avenger),
+        "**and a gate naming a FEAT is waived rather than refused** --"
+        " every one of the avenger's feat-gated rows survives the filter,"
+        " because feats are drawn after powers and refusing them would"
+        " drop 33 rows from every draw on a question the deal cannot ask"
+        " yet (#1310's wall, pointed the other way)",
+        f"{len(feat_gated)} feat-gated avenger row(s),"
+        f" {len(set(feat_gated) & avenger)} refused",
+    )
+
+    # -- a race atom is waived when the caller did not say which race ----
+    unknown = _refused_by_prereq("fighter", 10, leg.name, "", {"athletics"})
+    out.that(
+        "p13773" not in unknown,
+        "a `race` atom is waived when the caller named no race, which is"
+        " `loadout`'s honest empty default -- a caller that does not know"
+        " cannot be asked to satisfy one, and the three dealers that do"
+        " know all pass it",
+        f"refused with no race: {len(unknown)}, p13773 among them"
+        f" {'p13773' in unknown}",
+    )
+
+    # -- the structure, asked of the predicate itself --------------------
+    r1 = Character(cls="fighter", level=10, build=leg.name, race="r1")
+    out.that(
+        _gate_met({"all": [{"race": "r3"}, {"term": "q245"}]}, r1, strict=True)
+        is False
+        and _gate_met({"any": [{"race": "r1"}, {"race": "r3"}]}, r1,
+                      strict=True) is True
+        and _gate_met({"all": [{"term": "q245"}]}, r1, strict=True) is True,
+        "`all` and `any` are honoured and an unreadable leaf waives only"
+        " itself -- `p13774`'s tree is `all[race, term]`, so the race half"
+        " is enforced and the term half is not, rather than the whole row"
+        " being waived or the whole row refused",
+        "all[race,term] False, any[race,race] True, all[term] True",
+    )
+
+
 def a_prerequisite_term_resolves(out: Result) -> None:
     """A printed prerequisite **term** is an alias for a node `meets` reads.
 
@@ -55220,6 +55328,25 @@ def a_prerequisite_term_resolves(out: Result) -> None:
     #: resolved past. #1586.
     SANS_OPENER = ("q184", "q185", "q186", "q187", "q189", "q190")
 
+    #: The fifteen paragon-multiclassing terms, which are listed, correctly
+    #: paired, and **deliberately** unsatisfiable: `meets` answers the
+    #: `paragon_multiclass` atom False because chargen records no such
+    #: choice -- no paragon path is in `game.db` at all (`#563`) and
+    #: `Character` carries no field for it. `#1679`.
+    #:
+    #: Named for `SANS_OPENER`'s reason and not as an excuse: they are not
+    #: dead aliases, so they must not red the arm below, and the arm after
+    #: it asserts this list is *exactly* the terms the table maps onto that
+    #: atom. So adding a sixteenth without listing it reds, and listing one
+    #: that is not that atom reds too.
+    #:
+    #: The right trigger to delete this is the paragon tier landing, which
+    #: is when the atom can start answering True.
+    UNRECORDABLE = (
+        "q162", "q163", "q164", "q165", "q166", "q167", "q168", "q169",
+        "q170", "q171", "q172", "q173", "q174", "q175", "q176",
+    )
+
     def merged(leaves: list[dict]) -> tuple[Any, list[str]] | None:
         """One character satisfying EVERY leaf of an `all` alias.
 
@@ -55252,7 +55379,7 @@ def a_prerequisite_term_resolves(out: Result) -> None:
 
     dead = []
     for term, alias in sorted(TERM_MEANS.items()):
-        if term in SANS_OPENER:
+        if term in SANS_OPENER or term in UNRECORDABLE:
             continue
         satisfied = False
         posings = ([merged(alias["all"])] if "all" in alias
@@ -55269,6 +55396,57 @@ def a_prerequisite_term_resolves(out: Result) -> None:
         " evaluated, not inspected, so an alias with an unknown key cannot"
         " sit there answering False for ever",
         f"{len(TERM_MEANS)} listed; never satisfiable: {dead}",
+    )
+
+    # -- the deliberately unsatisfiable atom, checked rather than excused -
+    #
+    # **`UNRECORDABLE` is asserted both ways**, which is what makes it a
+    # statement instead of a waiver. A sixteenth paragon-multiclassing
+    # term added to `TERM_MEANS` without being listed reds the first
+    # clause; a term listed here that is not that atom reds it too; and
+    # the second clause is the behaviour itself, so a `meets` that started
+    # admitting the atom could not hide behind the skip above.
+    on_atom = sorted(t for t, a in TERM_MEANS.items()
+                     if isinstance(a, dict) and "paragon_multiclass" in a)
+    anybody = Character(cls="fighter", level=30, race="r1")
+    out.that(
+        on_atom == sorted(UNRECORDABLE),
+        "the table maps exactly the fifteen listed terms onto"
+        " `paragon_multiclass` -- so the skip above cannot grow quietly,"
+        " in either direction",
+        f"{len(on_atom)} on the atom, {len(UNRECORDABLE)} listed;"
+        f" difference {sorted(set(on_atom) ^ set(UNRECORDABLE))}",
+    )
+    out.that(
+        not any(meets({"term": term}, anybody, list(REGISTRY))
+                for term in UNRECORDABLE),
+        "and every one of them is refused even to a 30th-level character"
+        " holding the whole registry -- paragon multiclassing is a choice"
+        " nothing records, so the atom is False rather than approximated"
+        " by `multiclass`, which would hand fifteen paragon-tier feats to"
+        " a level-1 character (#1679)",
+        f"{sorted(t for t in UNRECORDABLE if meets({'term': t}, anybody, list(REGISTRY)))}",
+    )
+    # **The control is `q21`, the SAME class under the other atom.** `q165`
+    # is *paragon* multiclassing as a fighter and `q21` is holding a
+    # fighter multiclass feat, so the pair differs in the atom and in
+    # nothing else -- which is what makes the False above a statement
+    # about the mechanic rather than about `meets` refusing everything.
+    # `f334` is one of the seven feats whose `category` makes
+    # `multiclass_from` answer "fighter".
+    a_rogue = Character(cls="rogue", level=10, race="r1")
+    out.that(
+        meets({"term": "q21"}, a_rogue, ["f334"])
+        and not meets({"term": "q21"}, a_rogue, [])
+        and not meets({"term": "q165"}, a_rogue, ["f334"]),
+        "CONTROL: the ordinary `multiclass` atom for the SAME class passes"
+        " for a hand holding the feat and fails without it, while the"
+        " paragon term stays refused on that same hand -- so the refusal"
+        " above is the mechanic and not a `meets` that says no to"
+        " everything",
+        f"q21 with f334 {meets({'term': 'q21'}, a_rogue, ['f334'])},"
+        f" without {meets({'term': 'q21'}, a_rogue, [])},"
+        f" q165 with f334 {meets({'term': 'q165'}, a_rogue, ['f334'])}",
     )
 
     # -- and refused by a character it does not name ----------------------
@@ -109186,11 +109364,68 @@ def a_feat_widens_the_skill_power_pool(out: Result) -> None:
              f"{WIDER} changes the hand of an untrained character -- the"
              " pool it widens really is drawn from",
              f"in {came}, out {[p for p in plain if p not in wide]}")
-    out.that(all(REGISTRY[p].cls.lower() in FIVE for p in came),
-             "and what comes in is a skill power of one of the five"
-             " printed skills, which is what makes this the card rather"
-             " than a reshuffle",
-             f"{[(p, REGISTRY[p].cls) for p in came]}")
+    # **Asked of the skill powers in each hand rather than of the
+    # difference between the hands**, and the rewrite is strictly stronger
+    # on the thing the card says while dropping a clause the card never
+    # made. `#1680`.
+    #
+    # The old form asserted that **every** ref entering the hand is a
+    # skill power of the five, with the message *"rather than a
+    # reshuffle"*. That was draw-dependent and passed on luck: widening
+    # the pool changes what `_best_of` samples for the *other* picks too,
+    # so a class power displacing another class power can enter without
+    # the card being implicated. It went red the moment `#1680`'s
+    # prerequisite gate removed one row from the pool, naming a fighter
+    # power with no prerequisite at all -- a reshuffle, correctly
+    # reported, against an assertion that denied reshuffles can happen.
+    #
+    # What the card actually says is that the feat changes *which skill
+    # powers may be chosen*. So: an untrained character holds none, with
+    # the feat it holds some, and every one of them is from the five.
+    # None of those three depends on the draw.
+    # A skill power's `cls` is a **skill** word rather than a class -- which
+    # is `#999`'s import decision and the only thing that identifies one --
+    # so the set comes off `class_skill` rather than being listed here.
+    from combat_engine.db import game as _game
+
+    SKILL_WORDS = {str(r[0]).lower() for r in
+                   _game().execute("SELECT DISTINCT skill FROM class_skill")}
+
+    def skill_powers(hand: list[str]) -> list[str]:
+        return [p for p in hand
+                if (REGISTRY[p].cls or "").lower() in SKILL_WORDS]
+
+    # **Over many draws, because one hand is one sample of the pool.** A
+    # level-10 fighter takes a single skill power, so a hand cannot tell a
+    # pool of five skills from a pool of six: planted with a sixth skill
+    # folded into `as_if`, the single-hand version of this arm stayed
+    # green while nine newly-eligible rows sat in the pool unchosen. The
+    # union over `SAMPLE` streams is what reaches them.
+    from random import Random as _R
+
+    def pooled(feats: tuple[str, ...]) -> set[str]:
+        got: set[str] = set()
+        for i in range(SAMPLE):
+            got |= set(skill_powers(chargen.loadout(
+                "fighter", level=10, rng=_R(i), trained=(), feats=feats)))
+        return got
+
+    mine_plain = sorted(pooled(()))
+    mine_wide = sorted(pooled((WIDER,)))
+    stray = [p for p in mine_wide if (REGISTRY[p].cls or "").lower() not in FIVE]
+    out.that(
+        not mine_plain and mine_wide and not stray,
+        "an untrained character holds NO skill power over SAMPLE draws,"
+        " with the feat it holds some, and every one of them is from the"
+        " five printed skills -- which is what makes this the card."
+        " Asked of each hand's skill powers over many streams rather than"
+        " of the difference between two single hands: widening a sampled"
+        " pool reshuffles the other picks too, and one hand takes one"
+        " skill power out of a pool of hundreds",
+        f"plain {mine_plain}, wide {len(mine_wide)} from"
+        f" {sorted({(REGISTRY[p].cls or '').lower() for p in mine_wide})},"
+        f" stray {[(p, REGISTRY[p].cls) for p in stray]}",
+    )
     out.that(len(wide) == len(plain),
              "while the hand is the same SIZE -- this card widens what"
              " may be chosen and buys no slot, which is the other feat's"
@@ -159999,6 +160234,11 @@ DRIVERS = {
         a_printed_flight_speed_reaches_the_sheet,
         "a race's printed flight speed and its altitude limit reach the"
         " sheet, and f3788 raises the ceiling",
+    ),
+    "power_prereq_gate": (
+        a_powers_printed_prerequisite_gates_the_draw,
+        "a power's printed prerequisite gates the draw for the atoms the"
+        " draw can answer, and waives the ones it cannot",
     ),
     "prereq_term": (
         a_prerequisite_term_resolves,

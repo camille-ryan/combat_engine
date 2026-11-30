@@ -3947,7 +3947,7 @@ def second_card(ref: str) -> str:
 def loadout(
     cls: str, level: int = 1, build: Build | None = None, rng: Random | None = None,
     who_chassis: str = "", trained: Iterable[str] = (),
-    feats: Iterable[str] = (),
+    feats: Iterable[str] = (), race: str = "",
 ) -> list[str]:
     """What one character knows, drawn from the leg of the fork it took.
 
@@ -4017,6 +4017,21 @@ def loadout(
     bought_extra: list[bool] = []
     opened = {s.lower() for s in trained} | as_if
     by_skill = [p for p in REGISTRY.values() if p.cls.lower() in opened] if opened else []
+    # **The printed prerequisite, for the atoms this moment can answer.**
+    # `power.prereq` was imported and read by nobody; `_refused_by_prereq`
+    # has the measurement and `_READABLE_ATOMS` has the reason only two of
+    # the four kinds are asked. `#1680`.
+    #
+    # Applied to `mine` and to `by_skill` rather than inside `deal`, so
+    # the **top-up** path is covered too: `spare` is drawn from `here`,
+    # which is `mine` filtered by level, so a gate applied only to `pool`
+    # would hand a refused row back whenever a leg was thin -- which is
+    # exactly the path a rare row travels.
+    refused = _refused_by_prereq(cls, level, build.name if build else "",
+                                 race, opened)
+    if refused:
+        mine = [p for p in mine if p.ref not in refused]
+        by_skill = [p for p in by_skill if p.ref not in refused]
     riders: dict[str, list[str]] = {}
     for p in list(mine):
         printed_beside = second_card(p.ref)
@@ -4278,7 +4293,94 @@ def dealt_hand(seed: int | str, cls: str, level: int,
         trained = class_training(cls, race, Random(f"{seed}:{cls}:skills"),
                                  chassis=who_chassis)
     return loadout(cls, level, build, Random(f"{seed}:{cls}:{build.name}"),
-                   who_chassis=who_chassis, trained=trained, feats=feats)
+                   who_chassis=who_chassis, trained=trained, feats=feats,
+                   race=race)
+
+
+#: The prerequisite atoms a **power** draw can answer, and the shortest
+#: honest statement of why the other two cannot. `#1680`.
+#:
+#: `spawn`'s step order is **powers -> build options -> feats**, so when
+#: `loadout` runs:
+#:
+#: * `skill` (77 atoms) is knowable -- `loadout(trained=)` already has it,
+#:   and `f3548`'s as-if widening is folded in the same way the skill-power
+#:   pool folds it;
+#: * `race` (5) is knowable only if the caller says so, which is why
+#:   `loadout` grew a `race=` keyword with an honest empty default;
+#: * `ref` (37) is **not** -- every one of the 37 names a feat (33) or a
+#:   `cf:` sub-option (4) and **none names another power**, so both are
+#:   decided after this runs. This is the same wall `#1310` records on the
+#:   `armour_prof` atom, pointed the other way and one step worse: powers
+#:   are first, not last;
+#: * `term` (20) is not, for `#1537`'s reasons.
+#:
+#: So an unreadable atom is **waived**, not refused. Refusing would drop 33
+#: avenger and 4 warlock rows from every draw on a question the deal cannot
+#: ask yet, which is a balance change dressed as a correctness fix.
+_READABLE_ATOMS = frozenset({"skill", "race"})
+
+
+def _gate_met(node: dict | None, who: Character, *, strict: bool) -> bool:
+    """`meets`, restricted to the atoms a power draw can answer.
+
+    `strict` is what `race` costs: False waives a `race` atom, because a
+    caller that did not say which race cannot be asked to satisfy one.
+
+    Structure (`all`/`any`) is honoured; a leaf whose atom is not readable
+    here answers **True**, which is the waive. That is the opposite
+    direction from `meets`, deliberately -- see `_READABLE_ATOMS`.
+    """
+    if not node:
+        return True
+    if "all" in node:
+        return all(_gate_met(n, who, strict=strict) for n in node["all"])
+    if "any" in node:
+        return any(_gate_met(n, who, strict=strict) for n in node["any"])
+    asks = {k for k in node if k in _ATOM_KEYS}
+    readable = asks & _READABLE_ATOMS
+    if not readable or (not strict and "race" in readable):
+        return True
+    if readable != asks:
+        # A leaf carrying a readable atom **and** an unreadable one has to
+        # satisfy both, and one of them cannot be asked -- so the whole
+        # leaf is waived rather than half-enforced.
+        #
+        # **Unreachable today and kept anyway**: measured over all 137
+        # gated rows, no leaf node carries two atoms at all. `p13774` is
+        # the row that looks like the exception and is not -- it is
+        # `all: [{race}, {term}]`, two leaves, so the race half IS
+        # enforced and the term half waived, which is the right answer
+        # and the one the structure above already gives.
+        return True
+    return meets(node, who, [])
+
+
+def _refused_by_prereq(
+    cls: str, level: int, build: str, race: str, skills: set[str]
+) -> frozenset[str]:
+    """The powers whose printed prerequisite this character fails.
+
+    **`power.prereq` was imported and read by nothing**, so 136 declared
+    heroic powers were dealt without their printed gate -- `p13773` prints
+    a race requirement and was dealt to a fighter of another race. The
+    reader was already written and already correct; what was missing was a
+    call site. `#1680`.
+
+    Here rather than in `_fits`, which takes no character, and **not** in
+    `_best_of`'s draw loop: the issue argued for the loop on the grounds
+    that a gate can name another power, and measured over all 37 `ref`
+    atoms, **none does**. So nothing here depends on what has already been
+    drawn, and a static filter is both correct and cheaper.
+    """
+    from .choices import power_gates
+
+    who = Character(cls=cls, level=level, build=build, race=race,
+                    skills=sorted(skills))
+    return frozenset(
+        ref for ref, node in power_gates().items()
+        if not _gate_met(node, who, strict=bool(race))
+    )
 
 
 def _best_of(
@@ -4366,7 +4468,8 @@ def feature_alias() -> dict[str, str]:
 #: were answered on `class` alone. #1537.
 _ATOM_KEYS = frozenset({
     "ability", "armour_prof", "build", "class", "deity", "deity_domain",
-    "leg", "level", "multiclass", "race", "ref", "role", "shield_prof",
+    "leg", "level", "multiclass", "paragon_multiclass", "race", "ref",
+    "role", "shield_prof",
     "size",
     "skill", "source", "term", "weapon", "weapon_prof",
 })
@@ -4620,6 +4723,25 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         took = multiclass_from(powers)
         want = str(node["multiclass"]).strip().lower()
         return bool(took) if want == "*" else took == want
+    # **Paragon multiclassing, which nothing records, so this is False and
+    # says why.** `#1679`. A character paragon-multiclasses *instead of*
+    # taking a paragon path at 11th level, and chargen models neither: no
+    # paragon path is in `game.db` at all (`#563`) and `Character` carries
+    # no field for the choice.
+    #
+    # So this is **not** `multiclass` with a different word. Holding a
+    # multiclass feat is the condition above and it is satisfiable today;
+    # this one cannot be, and reading the 15 terms as the other atom would
+    # hand 15 paragon-tier feats to level-1 characters -- they are all
+    # declared `level=1` and nothing downstream reads that.
+    #
+    # Written as its own atom rather than left unmapped so that the
+    # protection is a **stated** False instead of a term nobody listed:
+    # the previous state was indistinguishable from an oversight, and
+    # `#1537`'s slice list was about to read these as ordinary multiclass
+    # terms. The right trigger to revisit is the paragon tier landing.
+    if "paragon_multiclass" in node:
+        return False
     # **A prerequisite TERM, which is an alias for a node this function
     # can already read.** `prereq_term` holds 247 of them with a `kind`
     # apiece and no machine-readable referent, so the pairing is
@@ -5090,6 +5212,39 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     "q31": {"multiclass": "warlord"},
     "q32": {"multiclass": "wizard"},
     "q9": {"multiclass": "*"},
+    # -- paragon multiclassing, which is a DIFFERENT condition ------------
+    # **Fifteen terms, one per class, and mapping them onto `multiclass`
+    # would be wrong twice.** `#1679`.
+    #
+    # Wrong *mechanic*: paragon multiclassing is what a character takes
+    # instead of a paragon path at 11th level. Holding a multiclass feat
+    # is a different fact, and that is the one `multiclass_from(powers)`
+    # answers off `feat.category`.
+    #
+    # Wrong *tier*: the 15 feats that name these terms are all declared
+    # `level=1`, and nothing downstream reads a declared feat's level --
+    # `choices._legal_feats` asks `meets` and never `REGISTRY[ref].level`,
+    # measured -- so a level-1 character would be offered them.
+    #
+    # Listed here rather than left unmapped so the gap has a **reason**
+    # instead of an absence: `#1537`'s slice list reads the unread
+    # `multiclass` terms as table entries against an existing reader, and
+    # these are the ones that must not be.
+    "q162": {"paragon_multiclass": "bard"},
+    "q163": {"paragon_multiclass": "battlemind"},
+    "q164": {"paragon_multiclass": "cleric"},
+    "q165": {"paragon_multiclass": "fighter"},
+    "q166": {"paragon_multiclass": "paladin"},
+    "q167": {"paragon_multiclass": "ranger"},
+    "q168": {"paragon_multiclass": "rogue"},
+    "q169": {"paragon_multiclass": "sorcerer"},
+    "q170": {"paragon_multiclass": "swordmage"},
+    "q171": {"paragon_multiclass": "warlock"},
+    "q172": {"paragon_multiclass": "warlord"},
+    "q173": {"paragon_multiclass": "wizard"},
+    "q174": {"paragon_multiclass": "avenger"},
+    "q175": {"paragon_multiclass": "invoker"},
+    "q176": {"paragon_multiclass": "assassin"},
     # -- racial: the races that print the named trait ---------------------
     # Paired off `racial_trait.race`, one line per term, with the trait
     # ref in the comment so the pairing is checkable without a name.
