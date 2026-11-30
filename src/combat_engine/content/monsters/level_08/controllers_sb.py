@@ -1823,12 +1823,18 @@ def m5972a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.draw_card()",),
+    todo=("compendium.deck_cards_absent",),
 )
 def m5972a4(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
     this engine has no model for and no refs for the powers it would hold.
-    Nothing here is sayable yet."""
+    Nothing here is sayable yet.
+
+    Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
+    a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
+    and these stat blocks list no card powers, so a verb would have
+    nothing to draw. `m5971a5` has the measurement. #1666.
+    """
 
 
 # ==========================================================================

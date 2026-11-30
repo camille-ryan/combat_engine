@@ -4174,11 +4174,34 @@ def m5971a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.draw_card()",),
+    todo=("compendium.deck_cards_absent",),
 )
 def m5971a5(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
-    this engine has no model for and no refs for the powers it would hold."""
+    this engine has no model for and no refs for the powers it would hold.
+
+    **The marker was `c.draw_card()` and that named the wrong owner.** The
+    binding constraint is not a verb: there is **nothing to draw**.
+    Measured against `compendium.sqlite` -- the source, not `game.db`,
+    which is the distinction the root `CLAUDE.md` is explicit about:
+
+        Monster rows carrying this clause                 5
+        Power rows naming "the power associated
+          with that card"                                 0
+        card powers listed in these five stat blocks      0
+
+    The trait is printed on the block; the deck it binds to is a separate
+    product and its cards are in no table of the import. So a
+    `c.draw_card()` written today would be correct and would have nothing
+    to choose from -- it could only pick among the creature's **own**
+    abilities, which is not what the card says and would green the row on
+    the wrong clause.
+
+    `#1590`'s taxonomy puts this on `compendium.*`: a missing page, which
+    is Camille's to supply and then ours. `#1618` is the precedent for
+    that being a one-line resolution rather than a dead end. The four
+    sibling rows carry the same marker and point here. #1666.
+    """
 
 
 # ==========================================================================
@@ -4247,11 +4270,17 @@ def m5973a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.draw_card()",),
+    todo=("compendium.deck_cards_absent",),
 )
 def m5973a3(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
-    this engine has no model for and no refs for the powers it would hold."""
+    this engine has no model for and no refs for the powers it would hold.
+
+    Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
+    a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
+    and these stat blocks list no card powers, so a verb would have
+    nothing to draw. `m5971a5` has the measurement. #1666.
+    """
 
 
 def _adjacent_creature_shifts(world: World, me: int, ev: MoveStart) -> bool:
@@ -4481,11 +4510,17 @@ def m5986a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.draw_card()",),
+    todo=("compendium.deck_cards_absent",),
 )
 def m5986a4(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
-    this engine has no model for and no refs for the powers it would hold."""
+    this engine has no model for and no refs for the powers it would hold.
+
+    Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
+    a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
+    and these stat blocks list no card powers, so a verb would have
+    nothing to draw. `m5971a5` has the measurement. #1666.
+    """
 
 
 # ==========================================================================

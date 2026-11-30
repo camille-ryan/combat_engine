@@ -2676,12 +2676,18 @@ _M5982_DRAW = "m5982 rolls initiative or is first bloodied"
     target=NO_TARGET,
     trigger=_M5982_DRAW,
     on=Trigger(Bloodied, about_me, _M5982_DRAW),
-    todo=("c.draw_card()",),
+    todo=("compendium.deck_cards_absent",),
 )
 def m5982a3(c: Cast) -> None:
     """Nothing plays: there is no deck of action-card powers to draw from,
     and which power each card names is beyond the mechanics this row is
-    shown anyway."""
+    shown anyway.
+
+    Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
+    a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
+    and these stat blocks list no card powers, so a verb would have
+    nothing to draw. `m5971a5` has the measurement. #1666.
+    """
 
 
 _M5982_DOWN = "m5982 drops to 0 hit points"
