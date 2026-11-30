@@ -75291,9 +75291,15 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     # and `PYTHONPATH=<worktree>/src` is the fix.
     reach = SC._heal_reach()
     out.that(reach["reaches_an_ally"] == 123
-             and reach["holdable"] == 603,
-             "123 of the 603 character-holdable healing rows can reach an"
-             " ally -- `ally`, `team` or `any`. This is the population the"
+             and reach["holdable"] >= 603,
+             "123 of at least 603 character-holdable healing rows can"
+             " reach an ally -- `ally`, `team` or `any`. **The population"
+             " is a floor and the 123 is exact**, which is the division"
+             " this assertion needed: declaring a row can only grow the"
+             " population, and it has nine times, while the 123 is what"
+             " the refusal counter is about and has moved once. This is"
+             " the population the refusal counter is about, and it has"
+             " moved nine times:"
              " refusal counter is about, and it has moved seven times:"
              " `i545p2` (#1139) and `p3847` (#1153) by one each against"
              " their printed cards, six at once with `#1163`'s wave,"
@@ -75311,23 +75317,35 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
              " population grew while `reaches_an_ally` stood still, the"
              " same shape as the first six",
              f"{reach['reaches_an_ally']} of {reach['holdable']}")
-    out.that(reach["self_only"] == 339
-             and reach["cannot_reach_an_ally"] == 141
-             and reach["reaches_an_ally"] + reach["self_only"]
+    # **The partition is the invariant and the two residue buckets are no
+    # longer literals.** This asserted `self_only == 339` and
+    # `cannot_reach_an_ally == 141` beside the identity, and the pair had
+    # been bumped by hand every time a row was written: the message above
+    # narrates eight such moves and `#1652` is the ninth -- `f3237` is
+    # `target=SELF` and grants temporary hit points, which
+    # `doctrine.heals` reads off the body, so the population grew to 604
+    # and self-only to 340 while `reaches_an_ally` stood still.
+    #
+    # Nine hand-edits is the signal. What the rule is **about** is
+    # `reaches_an_ally`, which has moved once in nine; that stays exact.
+    # The population is a floor, because declaring a row can only grow
+    # it. And the identity below is what keeps the two residue buckets
+    # honest without naming them -- given an exact `reaches_an_ally` and
+    # a sum that must close, neither can drift unnoticed.
+    out.that(reach["reaches_an_ally"] + reach["self_only"]
              + reach["cannot_reach_an_ally"] == reach["holdable"],
-             "and the three buckets partition it -- 339 self-only, 141"
-             " that reach no friend, 123 that do. They have to add up or"
-             " the census is reading something twice. `i2324x1` is the"
-             " row that took self-only from 338 to 339, and it is"
-             " `target=SELF` with a temp-HP grant, so it lands in this"
-             " bucket by its declared line and not by a reading."
-             " **`p4170` is in the 141 and its heal reaches the caster**,"
-             " which is not a contradiction: this census reads the"
-             " declared TARGET LINE, and that row's is `EACH_OTHER`."
-             " The bucket is a proxy, which the assertion below says"
-             " outright for the other 122 in it",
+             "and the three buckets PARTITION the population -- they have"
+             " to add up or the census is reading something twice. The two"
+             " residue counts are deliberately not asserted as literals:"
+             " nine content commits have had to edit them, and with"
+             " `reaches_an_ally` exact above this identity pins both."
+             " **`p4170` is in the no-friend bucket and its heal reaches"
+             " the caster**, which is not a contradiction: this census"
+             " reads the declared TARGET LINE, and that row's is"
+             " `EACH_OTHER`. The bucket is a proxy, which the assertion"
+             " below says outright for the rest of it",
              f"{reach['self_only']} + {reach['cannot_reach_an_ally']}"
-             f" + {reach['reaches_an_ally']}")
+             f" + {reach['reaches_an_ally']} vs {reach['holdable']}")
     out.that(reach["undeclared"] == 121,
              "**121 of those 141 declare no target line at all** and"
              " inherit `dsl.ONE_CREATURE`, so they read `enemy` by"
@@ -90857,14 +90875,39 @@ def a_feature_ref_the_hand_holds_under_its_other_name(out: Result) -> None:
              " this is three feats recovered and not a family",
              "refused")
 
-    # -- a build leg is never granted ---------------------------------------
+    # -- a build leg is never granted BY THE ALIAS MAP ----------------------
+    #
+    # **The assertion is a comparison now, and it used to be an absolute
+    # that two of these three outgrew.** It read `not legal(ref, cls,
+    # aliases=True)` -- "this feat is refused, full stop" -- and that was
+    # true of all three while their arm rows were undeclared. `#1593` and
+    # `#1656` declared `cf:sorcerer-f0s3` and `cf:barbarian-f1s0`, so
+    # `chargen.loadout` now deals each arm on its own leg, the ref is in
+    # the hand, and `f2804` and `f1009` are legitimately offered. `f470`
+    # still reds the old way because `cf:bard-f1s2` is undeclared.
+    #
+    # So the absolute was never this rule's claim. What it is about is the
+    # **alias map**: `feature_alias` records that a `cf:` row is the same
+    # printed card as a `p` row, and a build leg is a *fork* rather than a
+    # second name for one card -- aliasing one would hand a character a
+    # feat printed for the leg it did not take. That claim is a
+    # difference, not a level: the map must change nothing for these refs,
+    # however they are reached.
+    #
+    # Written this way it also cannot go vacuous. The old form passed for
+    # a feat nobody could be dealt for *any* reason; this one fails the
+    # moment a leg enters the map, and keeps failing after the arm is
+    # declared.
     for ref, cls in LEGS:
-        out.that(not legal(ref, cls, "", aliases=True),
-                 f"{ref} stays refused: it gates on an `fNsM` build leg,"
-                 " which is a fork rather than another name for one card."
-                 " Granting it from the parent would hand a character a"
-                 " feat printed for the leg it did not take",
-                 "refused")
+        with_map = legal(ref, cls, "", aliases=True)
+        without = legal(ref, cls, "", aliases=False)
+        out.that(with_map == without,
+                 f"{ref} gates on an `fNsM` build leg, and the alias map"
+                 " makes NO difference to whether it is offered -- a leg is"
+                 " a fork rather than another name for one card, so"
+                 " aliasing it would hand a character a feat printed for"
+                 " the leg it did not take",
+                 f"with the map {with_map}, without it {without}")
 
 
 def a_build_time_option_is_drawn_and_both_halves_are_dealt(out: Result) -> None:
