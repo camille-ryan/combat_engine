@@ -67,8 +67,10 @@ from combat_engine.engine import (
     Dropped,
     Hit,
     Keyword,
+    Miss,
     PowerUsed,
     Ranged,
+    Relation,
     SavingThrow,
     SkillCheck,
     Trigger,
@@ -769,7 +771,56 @@ def _granted_augment(c: Cast, victim: int, active: str) -> None:
     They are tracked on #1348 rather than marked on this function,
     because a marker belongs to a row and this is a dispatcher.
     """
-    if active == "p6857":
+    if active == "p11303":
+        # *"whenever your p6855 target misses you or an ally with an
+        # attack, the character it misses can shift 1 square as a free
+        # action"* -- the shift is **granted to whoever was missed**, not
+        # taken by the caster, so `on=` names `ev.target` and not `c.me`.
+        # `c.grant_action` follows `c.target`, which the sibling row in
+        # `powers/warlock/level_1.py` records costing it a whole clause:
+        # a bare call hands the grant to the wrong creature and the
+        # intended one's menu stays empty.
+        #
+        # `shift` is in `actions.GRANTABLE`, so the word has a reader --
+        # the `#583` trap this verb now raises on.
+        #
+        # No `once=`: the card says *"whenever"*, and each miss is its own
+        # offer.
+        mine = {c.me, *c.allies()}
+
+        def missed(ev: Miss) -> None:
+            if ev.attacker != victim or ev.target not in mine:
+                return
+            c.grant_action("shift", FREE, squares_=1, on=ev.target,
+                           until=When.EONT)
+
+        c.watch(Miss, missed, until=When.EONT, on=c.me, label=c.ref)
+    elif active == "p11304":
+        # *"you can slide your p6855 target 1 square as a free action
+        # whenever an ally hits it"* -- the caster's action this time, so
+        # `on=c.me`, and the thing slid comes off a relation rather than
+        # being passed: `actions._movement` builds one `slide_subject`
+        # entry per destination for whatever the caster is `SUBJECT_OF`.
+        #
+        # **The relation is laid on a hold rather than set by hand**, for
+        # the reason `p2094`'s version gives: a relation set directly
+        # outlives the effect, and the grant would go on offering a slide
+        # of a creature whose augment has expired.
+        mates = set(c.allies())
+        hold = c.world.effects.apply(
+            victim, c.me, When.EONT, label=c.ref, by=c.ref,
+            relations=[(Relation.SUBJECT_OF, c.me, victim)],
+        )
+        if hold is None:
+            return
+
+        def ally_hit(ev: Hit) -> None:
+            if ev.target != victim or ev.attacker not in mates:
+                return
+            c.grant_action("slide_subject", FREE, on=c.me, until=When.EONT)
+
+        hold.subs.append(c.world.bus.on(Hit, ally_hit, owner=c.me))
+    elif active == "p6857":
         c.damage("1d6", dtype=DamageType.THUNDER, on=victim)
     elif active == "p11305":
         c.damage("1d10", dtype=DamageType.POISON, on=victim)

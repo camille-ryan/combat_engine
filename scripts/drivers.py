@@ -102151,6 +102151,104 @@ def mark_knows_its_row(out: Result) -> None:
              f"{bare.marked(on=foe, via='p3323')}")
 
 
+def two_granted_augments_hand_a_free_action_to_the_right_creature(
+        out: Result) -> None:
+    """`p11303` grants the shift to whoever was **missed**; `p11304`
+    grants the slide to the **caster**.
+
+    `#1348`'s two free-action augments, and the pair is worth one rule
+    because they are the same verb pointed at opposite creatures -- which
+    is exactly the mistake `c.grant_action` is documented as inviting.
+    Its docstring: it follows `c.target`, *"because the printed lines of
+    that shape grant an action to somebody else"*, and `p2094`'s version
+    records a bare call handing the grant **to the victim** while the
+    caster's menu stayed empty.
+
+    So:
+
+        p11303   "the character it misses can shift 1 square as a free
+                 action"              -> on=ev.target, the missed one
+        p11304   "you can slide your target 1 square as a free action
+                 whenever an ally hits it"   -> on=c.me, the caster
+
+    **`slide_subject` needs a relation, not an argument.**
+    `actions._movement` builds one entry per destination for whatever the
+    caster is `SUBJECT_OF`, so the augment lays that relation **on a
+    hold** -- set by hand it would outlive the augment and go on offering
+    a slide of a creature whose clock ran out.
+
+    Both words are in `actions.GRANTABLE`, which is the `#583` gate: a
+    granted word no reader looks for costs nothing and does nothing while
+    the row audits green.
+    """
+    from combat_engine.content.features.warlock import _granted_augment
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.events import Hit, Miss
+    from combat_engine.engine.query import allies, enemies
+    from combat_engine.engine.types import Relation
+
+    def granted(who: int, world: object, word: str) -> int:
+        held = world.get(who, Mods)
+        return int(held.total(f"{word} as free", {})) if held else 0
+
+    # -- p11303: the missed creature gets the shift ------------------------
+    world, me, _ = _board("cf:warlock-f1c11")
+    c = Cast(world=world, me=me, ref="cf:warlock-f1c11")
+    victim = sorted(enemies(world, me))[0]
+    mate = next((a for a in allies(world, me) if a != me), me)
+    out.that(mate != me,
+             "the board stands an ally beside the caster -- the premise,"
+             " since the clause is about who the target misses",
+             f"ally {mate}")
+    _granted_augment(c, victim, "p11303")
+    out.that(granted(mate, world, "shift") == 0,
+             "nothing is granted before a miss -- the augment is an offer"
+             " on somebody else's blow, not a standing permission",
+             f"{granted(mate, world, 'shift')}")
+    world.bus.emit(Miss(attacker=victim, target=mate, power="drivers:probe"))
+    out.that(granted(mate, world, "shift") == 1,
+             "**the ally the target missed may shift as a free action** --"
+             " granted to the missed creature, which is the half"
+             " `c.grant_action`'s default gets wrong",
+             f"{granted(mate, world, 'shift')}")
+    out.that(granted(me, world, "shift") == 0,
+             "and the CASTER is granted nothing, which is the control that"
+             " separates the two rows below from each other",
+             f"{granted(me, world, 'shift')}")
+
+    # -- p11304: the caster gets the slide ---------------------------------
+    world2, me2, _ = _board("cf:warlock-f1c11")
+    c2 = Cast(world=world2, me=me2, ref="cf:warlock-f1c11")
+    foe2 = sorted(enemies(world2, me2))[0]
+    mate2 = next((a for a in allies(world2, me2) if a != me2), me2)
+    _granted_augment(c2, foe2, "p11304")
+    out.that(world2.relations.holds(Relation.SUBJECT_OF, me2, foe2),
+             "the augment lays `SUBJECT_OF` on the target, which is what"
+             " `actions._movement` reads to build a `slide_subject` entry"
+             " -- without it the grant is a word nothing can spend",
+             "laid")
+    world2.bus.emit(Hit(attacker=mate2, target=foe2,
+                        power="drivers:probe", critical=False))
+    out.that(granted(me2, world2, "slide_subject") == 1,
+             "**an ally hitting the target lets the CASTER slide it as a"
+             " free action**",
+             f"{granted(me2, world2, 'slide_subject')}")
+
+    # -- the control: the target hitting is not an ally hitting ------------
+    world3, me3, _ = _board("cf:warlock-f1c11")
+    c3 = Cast(world=world3, me=me3, ref="cf:warlock-f1c11")
+    foe3 = sorted(enemies(world3, me3))[0]
+    _granted_augment(c3, foe3, "p11304")
+    world3.bus.emit(Hit(attacker=foe3, target=foe3,
+                        power="drivers:probe", critical=False))
+    out.that(granted(me3, world3, "slide_subject") == 0,
+             "and a blow that is not an ally's grants nothing -- without"
+             " this the arm above would pass for a handler that fired on"
+             " every hit on the board",
+             f"{granted(me3, world3, 'slide_subject')}")
+
+
 def an_arcane_daily_can_be_rerolled_at_the_allies_expense(
         out: Result) -> None:
     """The arcane feature written from a page the compendium does not have.
@@ -158625,6 +158723,10 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "granted_augments": (
+        two_granted_augments_hand_a_free_action_to_the_right_creature,
+        "p11303 grants the shift to whoever was missed and p11304 grants"
+        " the slide to the caster (#1348)"),
     "arcane_defiling": (
         an_arcane_daily_can_be_rerolled_at_the_allies_expense,
         "an arcane daily's roll can be rerolled at the allies' expense,"
