@@ -881,7 +881,33 @@ def f3015b(c: Cast) -> None:
     a third row placing scenery on somebody else's behalf would make the
     coincidence visible -- so reading the armour branch off it would green
     the row on the wrong clause. What is left is one thing rather than two:
-    the identity link. #1563, #1597."""
+    the identity link. #1563, #1597.
+
+    **And the identity link landed on 2026-11-29, three days after the
+    paragraph above was written.** `Scenery.item_ref` is it -- `#1615`,
+    `62dc7fa9`: `terrain.put(item_ref=)` records which item the thing on
+    the floor is and spawns that item's own `Magic` beside it, the same
+    component `Gear.worn` holds. So *"no identity link"* is no longer the
+    state of the tree and this marker should not be read as it.
+
+    What each branch would now need, measured rather than guessed, so
+    whoever picks this up does not start from the sentence above:
+
+    * **the armour branch** is a search and nothing more.
+      `Gear.worn` is a `dict[str, Magic]`, so the wearer of item X is the
+      creature any of whose `worn` values has `ref == X`. That is
+      `query.wearer_of()` and it is writable today.
+    * **the weapon branch does not line up yet**, and this is the part
+      worth knowing: the damage context's `weapon` key carries the
+      **weapon's** ref or its group -- its own comment says *"a card
+      names one weapon as often as a family"* -- where `item_ref` is the
+      **magic item's**. `Weapon.item` is the bridge between them, so the
+      gate is a resolve step rather than a comparison, and that step is
+      what is actually missing.
+
+    Not re-pointed here, because the two branches now want different
+    things and one marker cannot say both -- which is this tree's own
+    rule about a symbol serving two needs."""
     c.vulnerable(c.level // 2 + c.int_mod, until=When.EONT)
 
 
