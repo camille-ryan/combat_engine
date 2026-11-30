@@ -553,10 +553,15 @@ DEFERRED_ROWS = (
     (
         "heroic rows refused for want of a page",
         _count_defect_in_band,
-        89,
+        86,
         "`defect=` rows in the heroic band: the compendium is missing or"
-        " garbled what they would be written from, and 71 of the 89 need"
+        " garbled what they would be written from, and 71 of them need"
         " one word each -- which defence the printed attack line names."
+        " **Was 89 and is 86**, which is this record doing its job rather"
+        " than drifting: `#1652` un-defected `f3190`, `f3237` and `f3244`"
+        " after `#1618` supplied the page the three ride on, and this"
+        " line went red the same run. The 71 is unchanged -- those three"
+        " were the page-absent kind, not the missing-defence kind."
         " Camille's call on `#1653` -- *\"Can you find some way of marking"
         " this as lowest priority? I\'d like to leave them off but we can"
         " come back to it after a lot of other work is finished.\"* The"

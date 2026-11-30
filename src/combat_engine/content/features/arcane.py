@@ -58,19 +58,142 @@ from __future__ import annotations
 
 from combat_engine.engine import (
     AT_WILL,
+    DEFENCES,
     FREE,
     NO_TARGET,
     PERSONAL,
     Cast,
     DamageType,
     Keyword,
+    Mod,
     Trigger,
     Usage,
+    When,
     World,
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.events import AttackRolled, DamageRolled
+from combat_engine.engine.events import (
+    AttackRolled,
+    DamageRolled,
+    PowerResolved,
+)
+from combat_engine.engine.query import feats_of
+
+#: The feature's own ref. Named because `f3237` has to recognise it in an
+#: event stream from another file, and a bare string there is a second
+#: place for the number to be wrong.
+DEFILING = "p16699"
+
+
+def arcane_daily(ref: str) -> bool:
+    """*"An arcane daily attack power"*, as a test on a declared row.
+
+    Public because `f3237` asks the same question from
+    `feats/general_q.py` -- its clause pays out when one of these is used
+    **without** the feature, so the two rows have to agree on what counts.
+    A second copy of the three tests there is how they stop agreeing.
+    """
+    return _arcane_daily(ref)
+
+
+#: The two usages `f3190` opens the feature up to, which the printed card
+#: names and the base clause excludes.
+_OPENED_USAGES = (Usage.AT_WILL, Usage.ENCOUNTER)
+
+
+def _opened_by_f3190(world: World, me: int, ev: object) -> bool:
+    """*"When you spend an action point to use an at-will or an encounter
+    arcane attack power, you can use your arcane defiling with that
+    power."* -- `f3190`.
+
+    A widening of the trigger rather than a row of its own, which is
+    `#550`'s arrangement and `#1652`'s settled shape: the gate has to be
+    asked where the trigger runs, and only this predicate runs there.
+
+    **`AttackRolled` carries `action_point` and `DamageRolled` does
+    not**, so the widening reaches the attack arm alone. That is not a
+    gap to mark: the damage arm is already `dropped=` for want of a verb
+    that rerolls one damage roll, so there is nothing for it to open.
+
+    `query.feats_of` rather than `c.feat`, because a `Trigger` predicate
+    is handed `(world, me, ev)` and has no `Cast`.
+    """
+    if "f3190" not in feats_of(world, me):
+        return False
+    if not getattr(ev, "action_point", False):
+        return False
+    p = get(getattr(ev, "power", "") or "")
+    return bool(
+        p is not None
+        and Keyword.ARCANE in (p.keywords or ())
+        and p.usage in _OPENED_USAGES
+        and p.attack is not None
+    )
+
+
+def _f3244_rider(c: Cast, power: str) -> None:
+    """*"When you use an arcane daily attack power with your arcane
+    defiling, each enemy you hit with the attack takes a -2 penalty to all
+    defenses (save ends)."* -- `f3244`.
+
+    Written here and not in the feat, which is `#550`'s rule for a feat
+    naming one power: this body is the only place that knows the feature
+    is firing and **which** attack it is firing inside. `#1652`'s comment
+    settled that the nesting is the printed *"with that power"* and needs
+    no new mechanism.
+
+    **`PowerResolved` and not `Hit`, which is measured rather than
+    chosen.** This row's trigger is `AttackRolled`, and it is tempting to
+    read that as "before the swing lands" and hang a `Hit` watch here.
+    The log says otherwise -- the trigger is answered in a later window:
+
+        PowerUsed      m1105a6   depth 0
+        AttackRolled   m1105a6   depth 1
+        Hit            m1105a6   depth 1      <- already gone
+        PowerUsed      p16699    depth 1      <- this row runs here
+        PowerResolved  m1105a6   depth 0
+
+    So a `Hit` watch armed from this body catches nothing, and the first
+    draft of this clause did exactly that and reported clean on an audit
+    while laying nothing. `PowerResolved` is still ahead, and it is the
+    better reader anyway: *"each enemy you hit with the attack"* wants
+    **every** result of the use, and `ev.rolls` is the only place that
+    carries them together -- the same reason `_unfettered` in
+    `powers/sorcerer/souls.py` reads them there.
+
+    That also settles a counting problem. The Special limits this row to
+    once per power, so on an area daily it fires on one target's roll --
+    and a per-`AttackRolled` reading would penalise that one enemy where
+    the card names all of them.
+
+    The four penalties are **one** effect, which is `p10404`'s reasoning
+    and not tidiness: *"save ends"* on a line naming all defences is one
+    saving throw, where four `c.penalty` calls would be four.
+    """
+    me = c.me
+
+    def done(ev: PowerResolved) -> None:
+        if ev.actor != me or ev.power != power:
+            return
+        for res in ev.rolls:
+            if not getattr(res, "hit", False) or not res.target:
+                continue
+            with c.credit("f3244"):
+                c.world.effects.apply(
+                    res.target,
+                    me,
+                    When.SAVE_ENDS,
+                    label="f3244 defences-2",
+                    mods=[
+                        (res.target,
+                         Mod(what=d.value, value=-2, kind="untyped",
+                             label="f3244"))
+                        for d in DEFENCES
+                    ],
+                )
+
+    c.watch(PowerResolved, done, until=When.EOT, on=me, label="f3244")
 
 
 # *"as part of an arcane daily attack power"* is three tests and not one:
@@ -103,7 +226,12 @@ def _defiling_moment(world: World, me: int, ev: object) -> bool:
     `'mba'`.
     """
     if isinstance(ev, AttackRolled):
-        return ev.attacker == me and _arcane_daily(ev.power)
+        if ev.attacker != me:
+            return False
+        # `f3190` is the second arm, and it opens the gate rather than
+        # replacing it -- a holder still defiles its dailies.
+        return (_arcane_daily(ev.power)
+                or _opened_by_f3190(world, me, ev))
     return (getattr(ev, "source", None) == me
             and _arcane_daily(getattr(ev, "detail", "") or ""))
 
@@ -160,6 +288,17 @@ def p16699(c: Cast) -> None:
         return
     if not c.may("reroll it and keep the second result"):
         return
+    # **`f3244` is laid on either arm of the trigger, and that is the
+    # card rather than a convenience.** Its condition is *"when you use
+    # an arcane daily attack power with your arcane defiling"* -- the
+    # feature having fired with that power -- and says nothing about
+    # which roll it answered. Gating it on the attack arm was the first
+    # draft and it paid out almost never: measured on a board for
+    # `m1105a6`, `c.trigger` is the **`DamageRolled`**, because the
+    # damage roll is what reaches this row first on a hit. So the attack
+    # arm is the rarer of the two, not the normal case.
+    if c.feat("f3244"):
+        _f3244_rider(c, ref)
     if isinstance(ev, AttackRolled):
         # **`i694x1`'s clause, written here rather than there.** *"When
         # you use the <arcane feature> power, you gain a +2 item bonus to

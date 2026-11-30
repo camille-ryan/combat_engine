@@ -57,6 +57,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.features.arcane import DEFILING, arcane_daily
 from combat_engine.content.features.builds import (
     ARDENT_F0_OPTIONS,
     BATTLEMIND_F2_OPTIONS,
@@ -830,20 +831,35 @@ def f3189(c: Cast) -> None:
 
 
 @power("f3190", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, defect=DEFECT)
+       reach=PERSONAL, target=SELF)
 def f3190(c: Cast) -> None:
-    """Lets a named ability ride an action point.
+    """*"When you spend an action point to use an at-will or an encounter
+    arcane attack power, you can use your arcane defiling with that
+    power."*
 
-    **Re-aimed off `c.class_feature()`.** It is not a class feature: the
-    prerequisite parser files the same ability under `kind = 'power'`
-    (six feats share the term), and the compendium holds no row of any
-    kind by that name -- no Power, no Feat, no Theme, no Class. So there
-    is no ref to import and none to borrow.
+    **The `defect=` is gone and its premise was true when written.** It
+    read *"the compendium holds no row of any kind by that name"*, and it
+    did not: `#1618` ends with Camille supplying the printed page, and
+    `p16699` is declared in `features/arcane.py`. The hook the marker
+    asked for -- `c.on_defiling()` -- is not needed either, because the
+    clause is a **widening of that row's trigger** rather than a rider on
+    it. `#1652`.
 
-    **But a ref is not what this row needs.** The clause rides on the *act* of
-    defiling, not on naming the ability, so the gap is the hook --
-    `c.on_defiling()`, which two item blocks already wait on -- and the marker
-    says that now rather than asking for a ref that cannot exist."""
+    **Written in `features/arcane.py:_opened_by_f3190`, and this row
+    carries no `implemented_in=`.** That pointer requires the named row's
+    source to ask `c.feat("f3190")`, which is `#553`'s guard against a
+    pointer with no reader -- and the reader here is a `Trigger`
+    predicate, which is handed `(world, me, ev)` and has no `Cast` to ask
+    with. It reads `query.feats_of` instead. So the row stays plainly
+    declared and takes a `KNOWN_SILENT` entry naming where the work
+    lives, which is the pair `cf:wizard-bladesinger-f20` already uses for
+    the same reason.
+
+    What the widening reaches: the **attack** arm of the trigger alone.
+    `AttackRolled` carries `action_point` and `DamageRolled` does not --
+    and that costs nothing, because the damage arm is `dropped=` on
+    `p16699` for want of a verb that rerolls one damage roll, so there is
+    nothing there to open."""
 
 
 @power("f3191", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -1938,21 +1954,72 @@ def f3235(c: Cast) -> None:
 
 
 @power("f3237", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF,
-       defect=DEFECT)
+       reach=PERSONAL, target=SELF)
 def f3237(c: Cast) -> None:
-    """Pays out when a daily is used *without* a named ability, and the
-    beneficiary is picked by standing next to a familiar.
+    """*"When you use an arcane daily attack power without using arcane
+    defiling, you or one ally adjacent to your familiar gains 5 temporary
+    hit points."*
 
-    **Re-aimed off `c.class_feature()`**, the same ability as `f3190`
-    and `f3244` and the same finding: nothing in the compendium is that
-    row, so there is nothing to give it a ref.
+    **The `defect=` is gone**, for `f3190`'s reason -- `p16699` is
+    declared since `#1618` -- and the familiar half this row's own note
+    already said was answerable is answered by `c.familiar`.
 
-    **One marker now, not two.** "The familiar's position is the second
-    absence" was true when written and is not: `c.familiar` answers, and a
-    familiar in active mode holds a square -- `c.familiar_mode` places it
-    and only the passive one is off the grid. So adjacency to it is an
-    ordinary read, and what is left is the defiling half alone. #620."""
+    **The "without" is the whole difficulty and the event order settles
+    it.** `p16699` fires *inside* the daily's use, between its
+    `PowerUsed` and its `PowerResolved`, so the bracket is enough and
+    nothing has to record anything: the daily's own `PowerUsed` opens a
+    fresh question, the feature's `PowerUsed` answers it, and the daily's
+    `PowerResolved` reads the answer. `_resolving` in this file is the
+    same idiom for the same reason, and `#1652`'s comment has the log.
+
+    Read at **resolution** and not at use, which is not a detail: asked
+    at `PowerUsed` the answer is not known yet, since the feature has not
+    had its chance to fire.
+
+    *"You or one ally adjacent to your familiar"* -- the adjacency
+    qualifies the **ally**. A character is not required to stand beside
+    its own familiar to benefit, which is the ordinary reading of the
+    comma and the only one that leaves the first option reachable.
+
+    With no familiar on the board there is nobody to measure adjacency
+    from, so the clause pays nothing -- the printed condition rather than
+    a shortcut, and `c.familiar` answers `None` in exactly that case.
+
+    *"These temporary hit points increase to 10 at 11th level and 15 at
+    21st"* is out of tier and not written, per the convention that a
+    `Level 11:`/`21:` line is out of scope and takes no marker."""
+    me = c.me
+    defiled = [False]
+
+    def began(ev: Any) -> None:
+        if ev.actor != me:
+            return
+        if ev.power == DEFILING:
+            defiled[0] = True
+        elif arcane_daily(ev.power):
+            # A fresh daily is a fresh question, and this is what makes
+            # the flag safe to keep across a whole encounter.
+            defiled[0] = False
+
+    def ended(ev: Any) -> None:
+        if ev.actor != me or not arcane_daily(ev.power):
+            return
+        if defiled[0]:
+            defiled[0] = False
+            return
+        pet = c.familiar()
+        if pet is None:
+            return
+        beside = [a for a in c.allies()
+                  if a != me and distance_between(c.world, a, pet) <= 1]
+        who = c.choose([me, *beside], f"{c.ref}: who gains the hit points")
+        if who is not None:
+            c.temp_hp(5, on=who)
+
+    c.watch(PowerUsed, began, on=me, until=When.ENCOUNTER,
+            label=f"{c.ref} open")
+    c.watch(PowerResolved, ended, on=me, until=When.ENCOUNTER,
+            label=f"{c.ref} shut")
 
 
 @power("f3239", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
@@ -2008,12 +2075,26 @@ def f3243(c: Cast) -> None:
 
 
 @power("f3244", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF, defect=DEFECT)
+       reach=PERSONAL, target=SELF, implemented_in=("p16699",))
 def f3244(c: Cast) -> None:
-    """A defence penalty that rides on a named ability used with a daily.
+    """*"When you use an arcane daily attack power with your arcane
+    defiling, each enemy you hit with the attack takes a -2 penalty to all
+    defenses (save ends)."*
 
-    **Re-aimed off `c.class_feature()`** -- see `f3190`. Same ability,
-    same prerequisite term, and it is not a class feature."""
+    **The `defect=` is gone**, for `f3190`'s reason: it said the
+    compendium holds no row for the ability this rides on, and `p16699`
+    is declared since `#1618`.
+
+    Written into that row's body under `#550` -- a feat naming one power
+    puts its clause there, gated on `c.feat("f3244")` -- which is also
+    the only place that knows the feature is firing and **which** attack
+    it is firing inside. The printed *"with that power"* is that nesting
+    and needed no new mechanism; `#1652`'s comment has the event log that
+    settled it.
+
+    The four defence penalties are one effect, so *"save ends"* is one
+    saving throw. `_f3244_rider` carries that reasoning and `p10404`'s
+    precedent for it."""
 
 
 #: **`p2099` is absent on purpose** -- its share of this clause moved

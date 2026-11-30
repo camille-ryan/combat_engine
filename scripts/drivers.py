@@ -102512,7 +102512,7 @@ def an_arcane_daily_can_be_rerolled_at_the_allies_expense(
       why `#1618` was filed at all.
     """
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health
+    from combat_engine.engine.components import Health, Powers
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.types import Keyword, Usage
 
@@ -102567,6 +102567,130 @@ def an_arcane_daily_can_be_rerolled_at_the_allies_expense(
     out.that(not any(lost_no.values()),
              "and no ally loses anything",
              f"{lost_no}")
+
+    # ---- the three heroic feats `#1652` un-defected --------------------
+    #
+    # All three carried `defect=` saying the compendium has no row for the
+    # ability they ride on. `#1618` ended that, so the markers came off and
+    # the clauses are written -- two of them inside `p16699`'s own body
+    # under `#550`, and one as a watcher. None of the three can be proved
+    # by an audit verdict, for the same reason the arms above cannot: the
+    # feature is never granted in the heroic band, so no board poses it.
+
+    def feat_play(*feats: str, grant: bool = True, point: bool = False,
+                  which: str = ref, pet: bool = False) -> Any:
+        """Play `which` with some feats held, and report what landed."""
+        world, me, _ = _board(which)
+        c = Cast(world=world, me=me, ref="drivers:defiling")
+        known = world.need(me, Powers)
+        for f in feats:
+            if f not in known.known:
+                known.known.append(f)
+            # The feats are traits, so their own bodies have to run for a
+            # watcher-shaped one (`f3237`) to be armed at all.
+            use(world, me, f, spend=False)
+        if grant:
+            c.grant_row("p16699", on=me)
+        if pet:
+            c.call_companion(kind="familiar")
+        mates = [a for a in c.allies() if a != me]
+        was = {a: world.need(a, Health).hp for a in mates}
+        temp_was = {a: world.need(a, Health).temp for a in mates}
+        temp_was[me] = world.need(me, Health).temp
+        foe = sorted(c.enemies())[0]
+        world.rng.loaded = 3
+        if point:
+            c.action_point(who=me)
+        start = len(world.bus.log)
+        use(world, me, which, targets=[foe], spend=False)
+        used = [getattr(e, "power", "") for e in world.bus.log[start:]
+                if type(e).__name__ == "PowerUsed"]
+        marks = [e.label for e in world.effects.of(foe)]
+        gained = {w: world.need(w, Health).temp - temp_was.get(w, 0)
+                  for w in [me, *mates]}
+        return used, marks, {w: n for w, n in gained.items() if n}, was
+
+    # -- f3244: a -2 to all defences on each enemy hit, save ends --------
+    used_r, marks_r, _t, _w = feat_play("f3244")
+    out.that(
+        "p16699" in used_r and any("f3244" in m for m in marks_r),
+        "`f3244`: held, an arcane daily used with the feature leaves the"
+        " enemy it hit a penalty credited to the FEAT -- the clause lives"
+        " in `p16699`'s body under `#550`, so a label naming the power"
+        " would mean the feat got no credit",
+        f"used {used_r}; marks on the target {marks_r}",
+    )
+    _u, marks_plain, _t2, _w2 = feat_play()
+    out.that(
+        not any("f3244" in m for m in marks_plain),
+        "**and nothing is laid without the feat** -- the control, and the"
+        " only arm that can tell the clause from something the board does"
+        " to every target anyway",
+        f"marks on the target {marks_plain}",
+    )
+
+    # -- f3190: an action point opens the feature to a non-daily ---------
+    #
+    # The widening is in `p16699`'s trigger predicate, so what is measured
+    # is whether the feature FIRES at all on a power its base clause
+    # excludes. Three arms, because two things have to be true at once and
+    # either alone would pass a broken gate.
+    opened = sorted(
+        r for r, p in REGISTRY.items()
+        if p.usage in (Usage.AT_WILL, Usage.ENCOUNTER) and p.attack is not None
+        and Keyword.ARCANE in (p.keywords or ())
+    )
+    out.that(
+        bool(opened),
+        "an arcane at-will or encounter ATTACK power is declared, which is"
+        " the kind `f3190` opens the feature to -- the premise, and an"
+        " empty list would make all three arms below vacuous",
+        f"{len(opened)} declared",
+    )
+    if opened:
+        non_daily = opened[0]
+        used_p, _m, _t, _w = feat_play("f3190", point=True, which=non_daily)
+        out.that(
+            "p16699" in used_p,
+            "`f3190`: held, and with an action point spent, the feature"
+            " answers an arcane ENCOUNTER-or-at-will attack -- a power its"
+            " own printed trigger excludes",
+            f"on {non_daily}: used {used_p}",
+        )
+        used_np, _m2, _t2, _w2 = feat_play("f3190", point=False,
+                                           which=non_daily)
+        out.that(
+            "p16699" not in used_np,
+            "**and not without the action point** -- the card buys the"
+            " widening with one, so this is the arm a bare usage check"
+            " would pass",
+            f"used {used_np}",
+        )
+        used_nf, _m3, _t3, _w3 = feat_play(point=True, which=non_daily)
+        out.that(
+            "p16699" not in used_nf,
+            "**nor without the feat**, which is the other half: an action"
+            " point alone opens nothing",
+            f"used {used_nf}",
+        )
+
+    # -- f3237: temporary hit points when the feature was NOT used -------
+    _u4, _m4, gained_no, _w4 = feat_play("f3237", grant=False, pet=True)
+    out.that(
+        bool(gained_no) and all(n == 5 for n in gained_no.values()),
+        "`f3237`: an arcane daily used WITHOUT the feature pays 5"
+        " temporary hit points -- the printed heroic number, and the"
+        " negative case the feat is about",
+        f"{gained_no}",
+    )
+    _u5, _m5, gained_yes, _w5 = feat_play("f3237", grant=True, pet=True)
+    out.that(
+        not gained_yes,
+        "**and nothing when the feature DID fire** -- the control, and the"
+        " whole difficulty of this card: read at `PowerUsed` the answer is"
+        " not known yet, so it is read at `PowerResolved`",
+        f"{gained_yes}",
+    )
 
 
 def a_rider_occupies_its_mounts_space_but_its_burst_does_not(

@@ -1318,6 +1318,21 @@ KNOWN_SILENT = {
                                  " miss; a trigger is header data, so the"
                                  " work is in their headers and this row is"
                                  " the pointer",
+    # **`f3190` is the same shape and the reader is one layer out from a
+    # header**: it widens `p16699`'s trigger to an at-will or encounter
+    # arcane attack bought with an action point, and the widening lives in
+    # that row's `Trigger` **predicate**
+    # (`features/arcane._opened_by_f3190`). A predicate is handed
+    # `(world, me, ev)` and has no `Cast`, so it asks `query.feats_of` --
+    # and `lint._dangling_implementations` wants the literal
+    # `c.feat("f3190")` in the named row's source before it will accept an
+    # `implemented_in=`. So this is the honest pair rather than a pointer
+    # with no reader. `drivers.arcane_defiling` plants it: forcing the
+    # predicate's `f3190` arm False stops the feature firing on an
+    # action-point encounter attack. #1652.
+    "f3190": "widens p16699's trigger to an action-point at-will or"
+             " encounter; the reader is that row's trigger predicate, which"
+             " has no Cast to ask c.feat with",
     # **`f3083` is the bladesinger shape one layer down, and `implemented_in=`
     # genuinely cannot express it.** Its clause is written into
     # `marks._slide_on_the_mark`, the single helper every divine sanction goes
