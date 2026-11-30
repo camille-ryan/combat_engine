@@ -118,11 +118,15 @@ def must[T](value: T | None, what: str) -> T:
 class Result:
     """What one driver saw. Pass/fail with the numbers attached."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, scored: bool | None = None) -> None:
         self.name = name
         self.failed: list[str] = []
         self.skipped: list[str] = []
         self.passed = 0
+        #: Which chargen draw `main` set for this rule, or `None` when the
+        #: rule was built outside it. Printed on the **first** failure --
+        #: see `that`.
+        self.scored = scored
 
     def that(self, ok: object, what: str, detail: str = "") -> None:
         """Record one assertion. `ok` is read for **truthiness**, not as a
@@ -138,8 +142,37 @@ class Result:
             self.passed += 1
             print(f"    ok    {what}")
         else:
+            first = not self.failed
             self.failed.append(what)
             print(f"    FAIL  {what}" + (f"\n            {detail}" if detail else ""))
+            # **Which draw this ran under, on the FIRST failure only.**
+            #
+            # `#1243` is the case and its own proposed fix could not have
+            # worked. Writing one racial trait moved the chargen draw and
+            # two rules went red; both reds were *premise* assertions doing
+            # their job, and **neither named anything about the draw**.
+            # That issue then proposed asserting each draw-sensitive rule
+            # *has* a premise assertion -- but both of these had one, so a
+            # presence check finds them compliant and catches nothing. The
+            # gap was never presence; it was **attribution**.
+            #
+            # So this prints the one fact the two reds could not: which of
+            # the two draws the rule was given, and that `UNSCORED_DRAW` is
+            # where that is chosen. It is a fact rather than a guess -- the
+            # suite sets `chargen.SCORED_CHOICES` per rule and knows the
+            # answer -- and it is one line on a run somebody is already
+            # debugging.
+            #
+            # First failure only: a rule with eight red arms wants this
+            # once, and a hint repeated eight times is the noise this file
+            # warns about elsewhere.
+            if first and self.scored is not None:
+                which = "SCORED" if self.scored else "UNSCORED"
+                other = "UNSCORED_DRAW" if self.scored else "out of UNSCORED_DRAW"
+                print(f"            (ran under the {which} chargen draw; if a"
+                      f" premise above reads wrong for the character rather"
+                      f" than the mechanism, this rule may want {other}"
+                      f" -- #1243)")
 
     def skip(self, why: str) -> None:
         """A question this board cannot pose. **Not a pass.**
@@ -160303,7 +160336,7 @@ def main() -> int:
         fn, what = DRIVERS[name]
         if not args.quiet:
             print(f"  {name} -- {what}")
-        out = Result(name)
+        out = Result(name, scored=name not in UNSCORED_DRAW)
         _chargen.SCORED_CHOICES = name not in UNSCORED_DRAW
         began = time.perf_counter()
         try:
