@@ -907,7 +907,32 @@ def f3015b(c: Cast) -> None:
 
     Not re-pointed here, because the two branches now want different
     things and one marker cannot say both -- which is this tree's own
-    rule about a symbol serving two needs."""
+    rule about a symbol serving two needs.
+
+    **And "the armour branch is a search and nothing more" is wrong,
+    measured.** The search is writable; what it would search is empty.
+    `Scenery.kind` is a free string and across the whole package exactly
+    **two** values are ever passed to `terrain.put`:
+
+        "object"    components.py, controllers_sa.py, lurkers_sa.py
+        "plant"     terrain.py
+
+    Nothing stands a **weapon** or a piece of **armour** up as scenery on
+    any board this engine builds, and `Target("object")`'s pool is
+    `query.scenery` -- *"what is standing on the map that is not a
+    creature"*. Worn armour is in a creature's `Gear.worn` and is not on
+    the map at all, so the printed *"if the target is armor, a creature
+    wearing it"* has no reachable premise: the thing it narrows to cannot
+    be in the pool the row aims into.
+
+    So `#1615`'s identity link, real as it is, does not unblock this. What
+    both branches now wait on is one thing and it is upstream of either
+    search: **a board that stands a carried item up as scenery**, which
+    is a writer nobody has needed yet rather than a reader. A
+    `query.wearer_of()` written today would be correct, reachable by no
+    row, and would pass its own plant for the reason
+    `scripts/CLAUDE.md` names -- a plant that passes may be unreachable
+    rather than the assertion being weak. #1589, #1664."""
     c.vulnerable(c.level // 2 + c.int_mod, until=When.EONT)
 
 
