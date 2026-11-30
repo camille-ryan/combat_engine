@@ -20460,9 +20460,22 @@ class Cast:
                     if ev.target == who:
                         self.world.effects.end(effect, "used")
 
-                for kind in (Hit, Miss):
+                # **`event` and not `kind`.** This loop target was
+                # `kind`, which is **this method's own parameter** -- the
+                # 4e bonus type that decides stacking, read at four
+                # places above. A `for` target rebinds in the same scope,
+                # so the loop left `kind` holding the `Miss` **class**.
+                #
+                # Latent rather than live: nothing reads `kind` after this
+                # point today, which is why it has never shown. Anything
+                # added below would have got a class where a string was
+                # declared, and `ty` reported exactly that --
+                # `<class 'Hit'> | <class 'Miss'>` is not assignable to
+                # `str`, then `Bus.on` expecting `type[Event]` and finding
+                # `str`. #1277.
+                for event in (Hit, Miss):
                     effect.subs.append(
-                        self.world.bus.on(kind, spend_defence, owner=who)
+                        self.world.bus.on(event, spend_defence, owner=who)
                     )
             elif key == "damage":
 
