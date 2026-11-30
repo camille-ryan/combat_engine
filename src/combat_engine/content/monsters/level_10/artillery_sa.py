@@ -2949,7 +2949,7 @@ def m958a3(c: Cast) -> None:
     derived -- read off the page that prints it.
 
     **The sword makes the attack, not the caster** -- *"sword attacks
-    again"* -- so `from_=` it, which is the idiom `p1552` and three other
+    again"* -- so `from_=` it, which is the idiom `p1195` and three other
     conjuring rows already use. `on_sustain` reaches it through
     `Conjuration.effect`, the same way.
 

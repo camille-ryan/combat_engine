@@ -1751,6 +1751,12 @@ READERS: dict[str, list[str]] = {
         "shield_bonus", "takes_half",
     ],
     "what a creature may do": [
+        # `action_barred` sits beside `can_act` because it is the half of
+        # it that `Powers.acts_despite` is only meaningful under -- "is
+        # something imposing `cannot_act` right now". Lifted out of
+        # `can_act` so that it, `actions.legal` and `dsl.usable` cannot
+        # come to hold three opinions about when an allowance caps. #1686.
+        "action_barred",
         "can_act", "can_charge", "can_move", "can_react", "can_shift", "can_run",
         "can_walk",
         "can_wield",

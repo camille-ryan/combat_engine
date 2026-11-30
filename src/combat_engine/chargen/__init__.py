@@ -8369,6 +8369,32 @@ def band(level: int) -> int:
     return max(1, min(6, (level + 4) // 5))
 
 
+def _has_trait(who: Character, wanted: str | None) -> bool:
+    """Does this character have the racial trait an item's Requirement names?
+
+    Fifteen items print *"You must have the <trait> racial trait to use
+    this item"*, and `item.requires_trait` has held the ref since
+    `7e4216da`. `chargen.treasure`'s pool read it by **nothing**, so
+    `#1575` measured the gated items dealt identically to a character of
+    the right race and one of the wrong one -- the same three refs both
+    times.
+
+    **The empty case answers True first**, so the ordinary item reads
+    nothing: this sits inside a pool filter that runs per candidate, and
+    every item but fifteen has no Requirement.
+
+    **The trait ref carries the race** -- `rt:<race>-t<n>` -- so no second
+    table is needed and no join is added to the query above.
+
+    **A second race counts**, because a hybrid carries both lines' traits
+    and the printed Requirement names a *trait*, not a race. #1575, #1678.
+    """
+    if not wanted:
+        return True
+    mine = {r for r in (who.race, getattr(who, "race2", "")) if r}
+    return any(wanted.startswith(f"rt:{r}-") for r in mine)
+
+
 def treasure(who: Character, rng: Random) -> list:
     """The three items the maths assumes, as `Magic` records.
 
@@ -8421,13 +8447,15 @@ def treasure(who: Character, rng: Random) -> list:
         pool = [
             row
             for row in game().execute(
-                "SELECT i.ref, i.slot, i.base, i.crit, s.plus FROM item i "
+                "SELECT i.ref, i.slot, i.base, i.crit, s.plus, "
+                "i.requires_trait FROM item i "
                 "JOIN item_step s ON s.ref = i.ref "
                 "WHERE i.enh_to = ? AND s.plus = ? AND s.level <= ? "
                 "ORDER BY i.ref",
                 (enh_to, plus, who.level + 1),
             )
             if _fits_base(row["base"], arm, who.line.armour)
+            and _has_trait(who, row["requires_trait"])
         ]
         if not pool:
             continue

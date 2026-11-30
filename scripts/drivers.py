@@ -90754,14 +90754,72 @@ def the_spiked_chain_feats_four_clauses(out: Result) -> None:
             hurt = world4.get(foe, _Health)
             if hurt is not None:
                 hurt.max_hp = hurt.hp = 400
+        from combat_engine.engine.events import SwingOffered as _Offered
+
         got: list[int] = []
+        offered: list[int] = []
         world4.bus.on(DamageApplied, lambda e: got.append(e.amount)
                       if e.dtype == DamageType.NECROTIC else None)
+        world4.bus.on(_Offered,
+                      lambda e: offered.append(getattr(e, "actor", -1)))
         world4.rng.loaded = 20
-        use(world4, me4, "p4541")
-        return got
+        # **Consent is FORCED, and that is the whole repair.** The row ends
+        # `if foe is None or not c.may("swing at the warlord", who=foe):
+        # return` -- so whether the target swings is the AI's choice, and
+        # that choice moved when `#1575`'s kit gate changed which magic
+        # weapon the warlord was dealt. The blow went 15 -> 13 and the
+        # swing was **offered and never taken**: the log ended
+        # `SwingOffered` and then nothing, with no `Hit` and no necrotic.
+        #
+        # Exactly `#1243`'s subject -- an arm asserting an outcome the draw
+        # decides -- and its prescription is to stage the premise. So
+        # `Cast.may` consents for the duration, the way this file's own
+        # consent helper already does it, and "a swing WAS offered" is its
+        # own arm below. A future draw change then reds the premise rather
+        # than the conclusion.
+        #
+        # Restored in a `finally`: a patched `Cast.may` left behind would
+        # silently consent for every rule after this one.
+        # **And the warlord's own magic item is declined**, which is the
+        # cause the consent patch could not reach. With the kit gate the
+        # warlord is dealt `i2657p1`, whose trigger fires on its hit and
+        # **slides the target** -- two slides, measured -- so the victim
+        # is no longer adjacent and cannot make the melee basic attack
+        # this clause is about. The log read `SwingOffered` and then
+        # nothing for exactly that reason, with no `Hit` and no necrotic.
+        #
+        # So the decider takes the empty option for a `trigger` ask,
+        # which is "do not fire it", and the board's own first option
+        # otherwise. That stages the geometry this row needs without
+        # pinning a square, and keeps the arm about `p4541` rather than
+        # about whichever item the draw happened to hand over.
+        def decline_items(actor: int, kind: str, options: list,
+                          prompt: str) -> object:
+            if kind == "trigger" and "" in options:
+                return ""
+            return options[0] if options else ""
 
-    paid, unpaid, no_chain = bitten(), bitten(feat=False), bitten(chain=False)
+        world4.decider = decline_items
+        import combat_engine.engine.cast as _cast_mod
+
+        was_may = _cast_mod.Cast.may
+        _cast_mod.Cast.may = lambda self, what, **kw: True
+        try:
+            use(world4, me4, "p4541")
+        finally:
+            _cast_mod.Cast.may = was_may
+        return got, offered
+
+    paid, paid_offer = bitten()
+    unpaid, _ = bitten(feat=False)
+    no_chain, _ = bitten(chain=False)
+    out.that(paid_offer,
+             "**premise: the target is offered the swing** -- staged"
+             " rather than drawn. This arm exists because the conclusion"
+             " below was asserted on an outcome the AI chose: the swing"
+             " was offered and declined once a kit change moved the"
+             " warlord's weapon by two points of damage. `#1243`, `#1678`",
+             f"offered to {paid_offer}")
     out.that(paid,
              "`p4541` bites back when the target hits the warlord with the"
              " swing it was handed -- `c.grant_attack` reports that a"
@@ -103424,6 +103482,80 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  " hazardous terrain', whose second half was marked while"
                  " the verb for it existed",
                  f"{sorted(before3)} -> {sorted(after3)}")
+
+
+def a_racial_trait_requirement_gates_the_kit(out: Result) -> None:
+    """`chargen.treasure`: an item printing *"you must have the <trait>
+    racial trait"* is dealt only to a character who has it.
+
+    Fifteen items carry one and `item.requires_trait` has held the ref
+    since `7e4216da`. The pool filter read it by **nothing**, so `#1575`
+    measured a character of the right race and one of the wrong race
+    being dealt the gated items **identically, down to the refs**.
+
+    **The trait ref carries the race** -- `rt:<race>-t<n>` -- so the gate
+    is a prefix test and needs no second table and no extra join.
+
+    The arms are the two races, because that is the comparison `#1575`
+    found collapsed. A gate that read the column and always answered True
+    would pass an "is it dealt" arm and fail the negative one.
+    """
+    from random import Random as _R
+
+    from combat_engine import chargen as _cg
+    from combat_engine.db import game as _game
+
+    gated = [r["ref"] for r in _game().execute(
+        "SELECT ref FROM item WHERE requires_trait IS NOT NULL "
+        "AND requires_trait != '' ORDER BY ref")]
+    out.that(len(gated) == 15,
+             "fifteen items print a racial-trait Requirement -- the"
+             " premise, and the population `#1575` measured. A moved"
+             " count means the importer changed and this rule's two arms"
+             " are about a different set",
+             f"{len(gated)}")
+    traits = [r["requires_trait"] for r in _game().execute(
+        "SELECT requires_trait FROM item WHERE requires_trait IS NOT NULL "
+        "AND requires_trait != ''")]
+    out.that(all(t.startswith("rt:") for t in traits),
+             "and every value is a racial-trait ref, which is what makes"
+             " the prefix test sound -- a race name in that column would"
+             " make `_has_trait` answer False for everybody",
+             f"{sorted(set(t.split('-')[0] for t in traits))}")
+
+    def kits(race: str) -> set[str]:
+        got: set[str] = set()
+        leg = _cg.BUILDS["fighter"][0]
+        for seed in range(420):
+            who = _cg.Character(cls="fighter", level=10, race=race,
+                                build=leg.name)
+            for magic in _cg.treasure(who, _R(f"{race}:{seed}")):
+                got.add(getattr(magic, "ref", str(magic)))
+        return got
+
+    wrong, right = kits("r1"), kits("r28")
+    out.that(wrong and right,
+             "both races are dealt a kit at all -- the premise, since two"
+             " empty sets would make the arms below agree for the wrong"
+             " reason",
+             f"{len(wrong)} and {len(right)} distinct items")
+    hit_wrong = sorted(set(gated) & wrong)
+    hit_right = sorted(set(gated) & right)
+    out.that(not hit_wrong,
+             "**a character WITHOUT the trait is dealt none of the gated"
+             " items** -- over 420 kits. This is the arm `#1575` found"
+             " collapsed: the two races were dealt the same three refs",
+             f"{hit_wrong}")
+    out.that(hit_right,
+             "**and a character WITH it is dealt them** -- so the gate"
+             " narrows rather than refusing everybody, which a filter"
+             " that always answered False would also pass the arm above",
+             f"{hit_right}")
+    out.that(set(hit_right) <= set(gated),
+             "and every gated item it is dealt is one of the fifteen, so"
+             " the arm above is not reading an unrelated item that"
+             " happens to share a ref prefix",
+             f"{len(hit_right)} of {len(gated)}")
 
 
 def a_crammed_immune_token_still_grants_its_damage_immunity(
@@ -161232,6 +161364,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "racial_kit_gate": (
+        a_racial_trait_requirement_gates_the_kit,
+        "an item printing a racial-trait Requirement is dealt only to a"
+        " character who has that trait",
     ),
     "crammed_immune": (
         a_crammed_immune_token_still_grants_its_damage_immunity,

@@ -245,6 +245,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
 
 ## what a creature may do
 
+- `query.action_barred(world: 'World', eid: 'int') -> 'bool'`
+  - Is something imposing `cannot_act` on this creature right now?
 - `query.can_act(world: 'World', eid: 'int', *, ignoring: 'Condition | None' = None) -> 'bool'`
   - Can this creature take an action at all.
 - `query.can_charge(world: 'World', eid: 'int') -> 'bool'`
