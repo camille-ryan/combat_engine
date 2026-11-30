@@ -2565,9 +2565,28 @@ def m784a3(c: Cast) -> None:
     five a turn. Laid once and left, the row would stay gone after a heal that
     the printed "while" gives it back.
 
-    What it must do with its turns is the gap. That is a policy instruction --
-    attack the nearest, charge where possible -- and nothing constrains what
-    the AI chooses, only what the rules allow."""
+    What it must do with its turns is the gap.
+
+    **This said "that is a policy instruction" and the tree already
+    settles it the other way.** `Cast.must_take_openings` carries
+    Camille's ruling on the same question, asked whether *"you must make
+    every opportunity attack you can"* makes the opening non-refusable or
+    merely tells the computer player to always swing:
+
+    > *"it's a rules change. declining is forbiden."*
+
+    A printed **must** narrows what the rules allow; which of the allowed
+    options to prefer is `policy/`, and the root file draws that line in
+    those words. So the owner is the engine -- a narrowing of
+    `dsl.candidates`, where `Target.nearest` already has a reader and
+    `c.counts_as_nearest` is the permission half.
+
+    `#1390` holds the design for all five rows on this symbol and names
+    the one premise it rests on: the ruling above is about compelled
+    **action** and this is compelled **target**, so it is an analogy
+    until Camille says the two read alike. Tagged `question` there rather
+    than guessed at here, because the reader lands in the targeting
+    filter that runs on every menu draw."""
     me = c.me
     hold: list[Any] = []
     c.bonus(
