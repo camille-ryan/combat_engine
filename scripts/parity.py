@@ -58,6 +58,7 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "scripts" / "fixtures" / "parity.json"
@@ -376,7 +377,13 @@ def _cited(src: sqlite3.Connection, game: sqlite3.Connection,
     seen = 0
     tokens: dict[str, dict] = {}
     for table in _spec_tables(game):
-        rows = src and game.execute(
+        # **`if not src: continue`, not `src and ...`.** The `and` form
+        # made `rows` a `Connection | list`, which the loop below cannot
+        # iterate -- a shape `ty` is right about even though `src` is
+        # always truthy when the walk runs. #1277.
+        if not src:
+            continue
+        rows = game.execute(
             f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL").fetchall()
         for ref, spec in rows:
             for token in set(CITED.findall(spec or "")):
@@ -578,8 +585,13 @@ def main() -> int:
     print(f"\n  {len(exact)} table(s) at EXACT parity: {', '.join(exact)}")
 
     # ---- the citation axis -------------------------------------------
-    cited = got.get("cited") or {"seen": 0, "dead": {}}
-    dead = cited["dead"]
+    # **`Any`, because this really is dynamic.** `got` is parsed JSON,
+    # so the checker can only say `Unknown | int | dict` for anything
+    # read out of it -- and the four diagnostics below (`.items`,
+    # `.values`, `len`, a subscript) are all that one fact. Annotating
+    # the shape honestly is better than four suppressions. #1277.
+    cited: dict[str, Any] = got.get("cited") or {"seen": 0, "dead": {}}
+    dead: dict[str, dict[str, Any]] = cited["dead"]
     bare = sorted(k for k, v in dead.items() if not v["reason"])
     if not args.quiet:
         why: dict[str, int] = {}

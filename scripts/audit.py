@@ -4465,7 +4465,11 @@ def _board(ref: str, seed: int, pose: bool = False,
                     # not the bond read "never usable here". The same
                     # one-liner `chargen` does at the deal, and for the
                     # same reason: this board is a rested character.
-                    gear.bonded.add(magic.ref)
+                    # Guarded here as well as at `weapons` above: that
+                    # ternary narrowed its own expression and nothing
+                    # after it, so this read as a possible None. #1277.
+                    if gear is not None:
+                        gear.bonded.add(magic.ref)
             # **And the same for an implement-slot item, which is the
             # larger half and was not staged at all.** `implement` is the
             # biggest slot in the table -- 412 items against `weapon`'s
@@ -8035,9 +8039,11 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # A row that names a weapon or a group has `_grip_for` for that; this
     # pose is only for the rows whose printed trigger names no weapon at
     # all.
-    if "one-handed melee" in (
-        (get(ref).trigger or "") if get(ref) is not None else ""
-    ).lower():
+    # **One lookup, not two.** The guard was real and the checker could
+    # not tie the two `get(ref)` calls together -- and a second lookup is
+    # a second dict hit per row across the corpus for nothing. #1277.
+    _row = get(ref)
+    if "one-handed melee" in ((_row.trigger or "") if _row else "").lower():
         _bare_sword_hand(world, caster, ref)
 
     # **A trap on the floor, found, beside the caster.** A pose, so it goes
@@ -8872,7 +8878,8 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # `AttackDeclared`, which thousands of rows declare, so an event gate
     # would pay for the pass across the corpus to serve 29 rows. The same
     # reasoning `_typed_wanted` already records for damage keywords. #1339.
-    if "charg" in ((get(ref).trigger or "") if get(ref) is not None else "").lower():
+    _charge_row = get(ref)
+    if "charg" in ((_charge_row.trigger or "") if _charge_row else "").lower():
         _mates_c = [a for a in _allies_of(world, caster) if a != caster]
         _runs = [(caster, foes[0])]
         if _mates_c:
@@ -10953,7 +10960,9 @@ def _an_ally_attacks(world, caster: int, ref: str, cursor: int) -> bool:  # noqa
                         # strike. So "an ally makes a close or an area
                         # attack" could not happen however many of the
                         # ally's own powers were thrown.
-                        shape = getattr(get(swung).reach, "kind", "")
+                        _swung = get(swung)
+                        shape = getattr(
+                            getattr(_swung, "reach", None), "kind", "")
                         if shape in ("close_blast", "area_burst"):
                             for aim in (_aims_at(world, mate, swung)
                                         or [None])[:2]:
