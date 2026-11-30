@@ -2683,6 +2683,46 @@ def can_act(world: World, eid: int, *, ignoring: Condition | None = None) -> boo
     return bool(known is not None and known.acts_despite)
 
 
+def action_barred(world: World, eid: int) -> bool:
+    """Is something imposing `cannot_act` on this creature right now?
+
+    **The question `Powers.acts_despite` is only meaningful under.** That
+    field is an allow-list -- *"a minor action while surprised"* -- and so
+    it is a **cap**: `actions.legal` keeps only the costs it names and
+    `dsl.usable` refuses a row whose action type is not among them. Both
+    of those are correct **while the creature is blocked** and are a cage
+    the rest of the time, because every content caller lays the allowance
+    unconditionally and for the whole encounter:
+
+    * one head item, on arming -- and its own note says gating it *"would
+      mean re-arming the trait at the moment the condition landed, which
+      nothing does"*;
+    * two brute stat blocks, measured at six of seven rows refused,
+      including both printed attacks, while `can_act` answered True.
+
+    So the condition belongs here, once, rather than in each reader --
+    and this is the same test `can_act` already makes inline two
+    functions up, lifted so the three cannot come to disagree. `#1686`.
+
+    `ignoring` is deliberately not a parameter: `can_act` takes it for one
+    printed shape (a reaction whose trigger is being affected by the
+    condition it shrugs off), and a cap waived for a condition that is
+    still standing would hand the creature its whole turn.
+
+    **An unconscious creature answers False here**, where `can_act`
+    answers False for it on a different ground -- it checks `conscious`
+    before it looks at any condition. So this does not cap a creature at
+    0 hit points, and that is harmless rather than an oversight:
+    `dsl.usable` refuses such a row with *"cannot act"* through its own
+    `can_act` test, measured on a board with the allowance laid. Said
+    here because the asymmetry is the first thing a reader comparing the
+    two functions will notice.
+    """
+    if is_trap(world, eid) or is_conjuration(world, eid):
+        return False
+    return any(rules(c).cannot_act for c in active(world, eid))
+
+
 def can_react(world: World, eid: int, *, ignoring: Condition | None = None) -> bool:
     """Can this creature spend an immediate action?
 

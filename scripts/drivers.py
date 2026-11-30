@@ -103225,110 +103225,112 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
-def two_brutes_keep_every_printed_row_and_the_clause_stays_marked(
+def an_action_allowance_widens_a_blocked_creature_and_does_not_cage_a_free_one(
         out: Result) -> None:
-    """`m115806` and `m115807`: every printed row usable, and the
-    *"while stunned or dominated it can take free actions"* clause stays
-    **unwritten**.
+    """`Powers.acts_despite` is a **cap**, so it must apply only while
+    something is imposing `cannot_act`. `#1686`.
 
-    This rule used to assert the opposite. `88ae3265` wrote that clause as
-    `c.act_despite(FREE, on=c.me, until=When.ENCOUNTER)` and gated three
-    arms on the result -- and `Powers.acts_despite` is a **cap**, not a
-    grant. Applied unconditionally it took six of `m115806`'s seven rows
-    off the board, both printed attacks among them, while
-    `query.can_act` still answered True. A wide audit reported 5 rows
-    newly unusable and a bisect landed on that commit.
+    The three states, which is the whole of the mechanism:
 
-    So the arms below are the ones that would have caught it: **can this
-    creature still use the attacks its card prints.** The old rule could
-    not see that, because it only ever asked about free actions.
+        not blocked, with the allowance    the full menu
+        blocked, without it                `end` only
+        blocked, with it                   the named cost and nothing more
 
-    **Two plants, and the first one is inert -- which is worth knowing
-    about this rule's reach.** Re-adding `c.act_despite(...)` to the body
-    while the row keeps its `todo=` changes **nothing**: `todo=` refuses
-    the row in play, so the trait never executes and the allowance is
-    never laid. The rule cannot see that plant and should not be read as
-    if it could.
+    The middle and last lines were always right. **The first was not**:
+    both readers applied the cap whenever the set was non-empty, and
+    every content caller lays the allowance unconditionally for the
+    encounter -- so `m115806` lost six of its seven rows, both printed
+    attacks among them, while `query.can_act` answered True, and a
+    character wearing one head item was capped to minor actions.
 
-    The plant that matters is the regression path: **remove the marker
-    AND write the clause**, which is what `88ae3265` did. That reds five
-    arms including the standard-action one.
-
-    **Deliberately does NOT assert the engine's current behaviour.**
-    `#1686` is the root -- the cap is applied whether or not anything is
-    blocking the creature, which also stops a character wearing one head
-    item from taking standard actions. Pinning that here would make this
-    rule the thing that has to be edited before the bug can be fixed,
-    which is the trap of asserting a defect. It asserts the content state
-    instead: no allowance laid, every row reachable.
+    One head item's own note recorded that first line as what it
+    expected and never got, with its own measurement beside it. This
+    rule is that table, asserted.
     """
+    from combat_engine.engine import When, actions
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY as _REG
     from combat_engine.engine.dsl import usable as _usable
+    from combat_engine.engine.query import action_barred, can_act
+    from combat_engine.engine.types import ActionType, Condition
 
+    def one(allowance: bool, block: bool) -> tuple[int, bool, bool, bool]:
+        world, me, _ = _board("m145a0", 1)
+        cast = Cast(world=world, me=me, ref="drivers:allowance")
+        std = next((r for r, d in _REG.items()
+                    if r.startswith("p")
+                    and getattr(d, "action", None) == ActionType.STANDARD
+                    and _usable(world, me, d, board=True)[0]), None)
+        if allowance:
+            cast.act_despite(ActionType.MINOR, on=me, until=When.ENCOUNTER)
+        if block:
+            cast.condition(Condition.STUNNED, on=me, until=When.ENCOUNTER)
+        return (len(actions.legal(world, world.encounter, me)),
+                _usable(world, me, _REG[std], board=True)[0],
+                action_barred(world, me), can_act(world, me))
+
+    free_menu, free_std, free_barred, _ = one(True, False)
+    out.that(not free_barred,
+             "an unblocked creature is not barred -- the premise, and the"
+             " condition the whole fix turns on",
+             f"barred={free_barred}")
+    out.that(free_menu > 100,
+             "**an allowance on an UNBLOCKED creature takes nothing"
+             " away** -- the line that was wrong. The menu was cut to the"
+             " named cost plus free, which is a cage rather than a"
+             " widening",
+             f"{free_menu} options")
+    out.that(free_std,
+             "**and its standard-action rows stay usable**, which is what"
+             " a creature losing six of seven rows looks like from the"
+             " row side",
+             "usable")
+    bare_menu, bare_std, bare_barred, bare_act = one(False, True)
+    out.that(bare_barred and not bare_act,
+             "a blocked creature with NO allowance cannot act -- the"
+             " control that says the condition is really landing",
+             f"barred={bare_barred} can_act={bare_act}")
+    out.that(bare_menu <= 2 and not bare_std,
+             "**and is offered essentially nothing** -- `end` so the turn"
+             " can finish, and no row. Unchanged by this fix",
+             f"{bare_menu} option(s), standard usable={bare_std}")
+    held_menu, held_std, held_barred, held_act = one(True, True)
+    out.that(held_barred and held_act,
+             "**a blocked creature WITH the allowance can act** -- which"
+             " is the only reason the field exists, and is `can_act`"
+             " reading it",
+             f"barred={held_barred} can_act={held_act}")
+    out.that(held_menu > bare_menu,
+             "**and is offered more than one with none** -- the widening"
+             " the card prints",
+             f"{held_menu} against {bare_menu}")
+    out.that(not held_std,
+             "**and STILL cannot take a standard action** -- the cap"
+             " doing its job. This is the arm that stops the fix becoming"
+             " 'ignore the allowance', which would hand a stunned"
+             " creature its whole turn",
+             "refused")
+    out.that(held_menu < free_menu,
+             "and is offered far less than an unblocked one, so the three"
+             " states are genuinely three and not two",
+             f"{held_menu} < {free_menu}")
     for block, printed in (("m115806", 7), ("m115807", 8)):
         world, me, _ = _board(f"{block}a4", 1)
         rows = sorted(r for r in _REG if r.startswith(block + "a"))
-        out.that(len(rows) == printed,
-                 f"{block} declares all {printed} of its printed rows --"
-                 " the premise, since a shrinking block would make the"
-                 " count below pass for the wrong reason",
-                 f"{len(rows)} declared")
-        held = world.get(me, Powers)
-        out.that(held is not None and not held.acts_despite,
-                 f"**{block} carries no action allowance** -- the clause"
-                 " is marked rather than written, because"
-                 " `Powers.acts_despite` caps rather than grants and"
-                 " laying it unconditionally caged the creature. #1686",
-                 f"{sorted(a.value for a in (held.acts_despite if held else ()))}")
-        # **Every row but the marked one.** `todo=` refuses a row in
-        # play, which is what it is for -- so the target is
-        # `len(rows) - 1`, and writing `len(rows)` here failed for the
-        # right reason the moment the slot was corrected from `dropped=`.
+        got = world.get(me, Powers)
+        out.that(got is not None and ActionType.FREE in got.acts_despite,
+                 f"**{block} lays the printed allowance** -- *\"while"
+                 " stunned or dominated, it can take free actions\"*,"
+                 " written now that the cap is gated",
+                 f"{sorted(a.value for a in (got.acts_despite if got else ()))}")
         good = [r for r in rows if _usable(world, me, _REG[r], board=True)[0]]
-        held_back = [r for r in rows if getattr(_REG[r], "todo", None)]
-        out.that(len(held_back) == 1,
-                 f"exactly one of {block}'s rows is marked -- the premise"
-                 " for the count below, which would pass for the wrong"
-                 " reason if a second row were refused",
-                 f"{held_back}")
-        out.that(len(good) == len(rows) - 1,
-                 f"**and every one of {block}'s UNMARKED rows is usable**"
-                 " -- including both printed attacks. Six of seven were"
-                 " refused with *\"may take only free actions right"
-                 " now\"* before this, all encounter, the marked one"
-                 " among them",
-                 f"{len(good)} of {len(rows) - 1} unmarked")
-        std = [r for r in rows
-               if str(getattr(_REG[r], "action", "")).endswith("STANDARD")
-               or getattr(getattr(_REG[r], "action", None), "value", "") == "standard"]
-        out.that(bool(std),
-                 f"{block} prints at least one standard-action row -- the"
-                 " premise for the arm below, and the thing an"
-                 " allowance-shaped bug takes away first",
-                 f"{std}")
-        out.that(all(_usable(world, me, _REG[r], board=True)[0] for r in std),
-                 f"**and {block}'s standard-action rows are usable** --"
-                 " stated apart from the count above because a creature"
-                 " reduced to free actions still reports most of its"
-                 " traits as present; it is the attacks that vanish",
-                 f"{len(std)} standard row(s), all usable")
-    # **`todo=`, not `dropped=`.** `dropped=` means the row plays with
-    # one clause missing; these bodies are a docstring, so there is
-    # nothing else to play -- and the audit said so, reporting both rows
-    # *newly silent* while they carried `dropped=`. Asserting the slot
-    # and not merely the symbol, because the wrong slot is what made a
-    # row that does nothing read as a row that mostly works.
-    marked = [r for r in ("m115806a1", "m115807a1")
-              if "actions.legal(cost_while_condition=)"
-              in (getattr(_REG.get(r), "todo", None) or ())]
-    out.that(len(marked) == 2,
-             "**and both rows still carry the marker naming what is"
-             " actually missing** -- `actions.legal(cost_while_condition=)`,"
-             " an allowance keyed on WHICH condition stopped the creature."
-             " Asserted rather than trusted, because an unmarked row here"
-             " would read as finished when the clause does nothing. #1676",
-             f"{marked}")
+        out.that(len(good) == len(rows) == printed,
+                 f"**and all {printed} of {block}'s rows are usable with"
+                 " it laid** -- six of seven were refused before the"
+                 " engine was fixed, which is what a cap applied to an"
+                 " unblocked creature costs",
+                 f"{len(good)} of {len(rows)}")
 
 def a_hazard_exemption_stops_the_damage(out: Result) -> None:
     """Three rows print *"takes no damage from hazardous terrain"*, and the verb was there.
@@ -161118,7 +161120,7 @@ DRIVERS = {
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
     "free_while_stunned": (
-        two_brutes_keep_every_printed_row_and_the_clause_stays_marked,
+        an_action_allowance_widens_a_blocked_creature_and_does_not_cage_a_free_one,
         "two rows let a stunned creature take free actions, by cost, and"
         " the allowance is wider than the printed condition",
     ),

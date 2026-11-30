@@ -29,7 +29,7 @@ from .dsl import affordable, aim_points, candidates, get, pick_targets, usable
 from .dsl import target_of as _target_of
 from .durations import When
 from .grid import Square, distance, spread
-from .query import alive, can_act, distance_between, enemies, is_
+from .query import action_barred, alive, can_act, distance_between, enemies, is_
 from .resolve import _mods
 from .types import ActionType, Condition, Relation, Usage
 
@@ -186,8 +186,16 @@ def legal(
     # take a <cost> action", which does not take away what costs nothing;
     # `end` is kept for the same reason and because a turn must be able
     # to finish. `#1473`.
+    # **Only while something is imposing `cannot_act`.** The allowance is
+    # a cap, and every content caller lays it unconditionally for the
+    # encounter -- so applying it whenever the set is non-empty caged two
+    # brute stat blocks (six of seven rows refused, both printed attacks
+    # among them) and capped a character wearing one head item to minor
+    # actions. `query.action_barred` is the condition, lifted out of
+    # `can_act` so the three readers cannot disagree. `#1686`.
     allowed = world.get(actor, Powers)
-    if allowed is not None and allowed.acts_despite:
+    if (allowed is not None and allowed.acts_despite
+            and action_barred(world, actor)):
         keep = set(allowed.acts_despite) | {ActionType.NONE, ActionType.FREE}
         out = [a for a in out if a.cost in keep]
     # **A whitelist by identity**, where the line above is one by cost.

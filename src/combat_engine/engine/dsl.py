@@ -5518,7 +5518,18 @@ def usable(
         # allowance from handing over a whole turn. Read beside the
         # deny-list above so the menu follows without learning anything.
         # `#1473`.
-        if powers.acts_despite and p.action not in powers.acts_despite:
+        # **Only while something is imposing `cannot_act`**, which is
+        # `query.action_barred`. The allowance is a cap and every content
+        # caller lays it unconditionally for the encounter, so refusing
+        # on its mere presence made two brute stat blocks unable to use
+        # their own printed attacks and capped a character wearing one
+        # head item to minor actions. The condition is lifted out of
+        # `can_act` so this, `actions.legal` and `can_act` cannot come to
+        # hold three opinions. `#1686`.
+        from .query import action_barred as _barred
+
+        if (powers.acts_despite and p.action not in powers.acts_despite
+                and _barred(world, actor)):
             return False, (
                 f"may take only "
                 f"{', '.join(sorted(a.value for a in powers.acts_despite))}"
