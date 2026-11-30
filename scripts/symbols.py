@@ -1757,6 +1757,11 @@ READERS: dict[str, list[str]] = {
         # `can_act` so that it, `actions.legal` and `dsl.usable` cannot
         # come to hold three opinions about when an allowance caps. #1686.
         "action_barred",
+        # `barred_by` is the same question with the answer instead of a
+        # boolean -- WHICH conditions are imposing `cannot_act`. A keyed
+        # allowance has to compare against the set, where `action_barred`
+        # only needs the bool. #1676.
+        "barred_by",
         "can_act", "can_charge", "can_move", "can_react", "can_shift", "can_run",
         "can_walk",
         "can_wield",
