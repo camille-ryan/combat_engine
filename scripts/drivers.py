@@ -103377,6 +103377,57 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def a_racial_trait_label_swaps_and_a_monster_ability_still_does_not(
+        out: Result) -> None:
+    """`_label_refs`: a racial trait's own label becomes its ref, and a
+    monster ability's name in the same position still does not.
+
+    The guard excluded any ref not beginning `p`, `c` or `x_`, on the
+    sound reasoning that a feat's clause must not be pointed at a
+    monster's claw. A racial trait's ref begins `r`, so a race's trait
+    label was refused by this pass -- and it did not leak only because
+    the general prose scrub caught it through `identifies`, a one-word
+    name that happened to look invented. That was an accident, and
+    de-inflecting the lone-word branch removed it. #1681.
+
+    **Both arms, because an allow-list is the kind of fix that over-
+    reaches.** Adding `rt:` must not also admit the stat-block refs the
+    guard was written to keep out, so the second arm is the one that
+    matters.
+    """
+    from combat_engine.etl import build as _build
+
+    swapped = _build._label_refs(
+        "Oversized : You can use weapons of your size or one size larger.",
+        {"oversized": "rt:r10-t0"}, "", True)
+    out.that(swapped.startswith("rt:r10-t0"),
+             "**a racial trait's label becomes its ref** -- the position"
+             " is proof here exactly as it is for a feat's associated"
+             " powers list, which is the reasoning this function already"
+             " rests on",
+             swapped[:34])
+    out.that("Oversized" not in swapped,
+             "and the printed word is gone rather than sitting beside the"
+             " ref -- a swap that appended would read as working and"
+             " still show an author the name",
+             "absent")
+    kept = _build._label_refs(
+        "Claw : The beast attacks with its claw.",
+        {"claw": "m1234a0"}, "", True)
+    out.that(kept.startswith("Claw"),
+             "**and a bare stat-block ref is still refused** -- the arm"
+             " that stops the allow-list over-reaching. A feat modifies"
+             " the powers a character has, never a monster's claw, which"
+             " is why the guard exists at all",
+             kept[:30])
+    feat_side = _build._label_refs(
+        "Whatever : text.", {"whatever": "p9999"}, "", True)
+    out.that(feat_side.startswith("p9999"),
+             "and a power ref still swaps, so the clause that was always"
+             " working is asserted rather than assumed",
+             feat_side[:22])
+
+
 def an_inflected_rules_word_is_not_a_printed_name(out: Result) -> None:
     """`sanitise.identifies`: a past participle of a word the corpus knows
     is not an invented name, so the scrubber must not swap it for a ref.
@@ -160910,6 +160961,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "trait_label": (
+        a_racial_trait_label_swaps_and_a_monster_ability_still_does_not,
+        "a racial trait's label becomes its ref and a stat-block ref in"
+        " the same position still does not",
     ),
     "inflected_word": (
         an_inflected_rules_word_is_not_a_printed_name,

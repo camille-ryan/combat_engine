@@ -8397,7 +8397,28 @@ def _label_refs(
         # may not be pointed at and has handed over the opaque token
         # instead, exactly as the monster arm of `_cross_reference_rest`
         # does. Refusing it here would put the printed name back.
-        if ref and ref[:1] not in ("p", "c") and not ref.startswith("x_"):
+        # **`rt:` belongs here and was missing, which nothing noticed
+        # because a different test was covering for it.** The guard's
+        # reasoning is about pointing a *feat's* clause at a monster's
+        # claw, and it reads as having been written for powers and
+        # features and never revisited: a racial trait's ref begins `r`,
+        # so a race's own trait label was refused by this pass and left
+        # as the printed name.
+        #
+        # It did not leak, because the general prose scrub caught it
+        # through `identifies` -- a one-word trait name that happened to
+        # look invented. That was an accident rather than protection, and
+        # `b7066e34` removed it: with de-inflection the name is correctly
+        # recognised as an inflection of a rules word, so neither pass
+        # held it any more.
+        #
+        # The positional argument applies unchanged. A capitalised phrase
+        # before a colon, in a list of a race's traits, is a trait's name
+        # by construction -- exactly the reasoning this function's own
+        # docstring gives for a feat's Associated Powers list. #1681.
+        if (ref and ref[:1] not in ("p", "c")
+                and not ref.startswith("x_")
+                and not ref.startswith("rt:")):
             return m.group(0)
         return f"{ref} : " if ref else m.group(0)
 
