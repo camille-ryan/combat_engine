@@ -545,6 +545,35 @@ uv run scripts/show.py <ref>       printed text beside emitted events
 
 Not `--monsters`, not `--class`, not `check.py`.
 
+**Import your own file first, and write the row only once you have
+decided.** `#1223`. Agents partition by **file** and share an **import
+graph**: `content.load()` walks every package, so a row that is
+syntactically valid and semantically invalid -- a prose marker is the
+measured case -- raises at *import* and takes down every other agent's
+probes along with your own.
+
+```
+uv run python -c "import combat_engine.content.items.implement_b"
+```
+
+One second, and it localises the blame to the author rather than the
+reader. Observed in a five-agent wave: one transiently-written prose
+marker --
+
+```
+i3525x1: todo='p13853:dice_for' is prose
+```
+
+-- and four agents' probes died for several minutes, each reading a tree
+it had not touched and could not fix.
+
+**The discipline that would have avoided it entirely** is to make the
+write the *last* step after the decision is made, rather than an
+edit-then-think loop. A half-written row is not private: it is the
+shared state every other agent imports. That gate is **supposed** to
+raise -- a symbol nobody waits for is a marker nobody honours -- and the
+cost is the blast radius rather than the check.
+
 **Who you are changes two rules.** A parallel content agent lints **only its
 own file** — a tree-wide `ruff --fix` has destroyed another agent's work —
 and never touches git. The main session lints the tree and commits.
