@@ -78,7 +78,9 @@ from combat_engine.engine import (
     MeleeOrRanged,
     Mod,
     Movement,
+    Position,
     Ranged,
+    Size,
     Square,
     Target,
     UpTo,
@@ -88,6 +90,7 @@ from combat_engine.engine import (
     get,
     power,
 )
+from combat_engine.engine.components import Conjuration
 from combat_engine.engine.dsl import Range
 from combat_engine.engine.events import (
     AttackDeclared,
@@ -2920,38 +2923,66 @@ def m958a2(c: Cast) -> None:
     keywords=[Keyword.CONJURATION, Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=14),
     damage=Damage("1d10", 9, dtype=DamageType.FORCE, kind=LIMITED),
-    dropped=("c.conjure(sustained=)",),
+    dropped=("c.move_zone(conjuration=)",),
 )
 def m958a3(c: Cast) -> None:
-    """The attack lands and sustains, re-rolling against the same target.
-    "Move action: move the sword to a new target" has no mover -- a
-    sustained attack has no conjured anchor on the board for `c.move_zone`
-    to relocate.
+    """*"Ranged 10; +14 vs Reflex; 1d10+9 force damage. Sustain minor:
+    sword attacks again. Move action: move the sword to a new target
+    within range."*
 
-    **Re-pointed off `c.move_zone(conjuration=)`, which is a different
-    gap and `#1396`'s last comment said so**: that symbol is about moving
-    a conjuration the board *has*, and three rows want it. This body
-    conjures **nothing** -- it lays `c.effect(..., until=When.SUSTAIN)` on
-    the caster and hangs the re-attack on `on_sustain`, so there is no
-    entity to relocate rather than the wrong kind of entity.
+    **The sword is on the board now, and the facility the marker asked
+    for already existed.** This carried `dropped=("c.conjure(sustained=)",)`
+    -- a conjuration whose life is the sustain rather than a duration --
+    and that is `c.conjure`'s **default**: `until=When.SUSTAIN,
+    sustain=ActionType.MINOR` are its signature defaults, so the row
+    needed no new engine surface, only to stop laying an effect on the
+    caster. Fifth marker this session naming something already in `Cast`;
+    see the memory on checking a marker against the live code rather than
+    the census.
 
-    So a granted move here has **no subject**, not a subject of the wrong
-    kind, and this row's printed move action wants the row to conjure
-    first: `c.conjure(sustained=)` -- a conjuration whose life is the
-    sustain rather than a duration. Grouping it with the move-side rows
-    would have made `#1396` read as five rows for one facility when it is
-    three, which is this tree's rule about one symbol serving two needs.
-    #1396, #1673."""
+    **Where it appears is printed, in the character version of the same
+    power** -- the stat block gives no placement, and its wizard entry
+    does: *"You conjure a sword of force in an **unoccupied square within
+    range**, and it lasts until the end of your next turn. You then make
+    the following attack."* So `_free_square_near` the victim, which is
+    an unoccupied square and is within range whenever the target is. Not
+    derived -- read off the page that prints it.
+
+    **The sword makes the attack, not the caster** -- *"sword attacks
+    again"* -- so `from_=` it, which is the idiom `p1552` and three other
+    conjuring rows already use. `on_sustain` reaches it through
+    `Conjuration.effect`, the same way.
+
+    **Still marked, and for the move action only.** *"Move action: move
+    the sword to a new target"* needs a granted action that can reach a
+    conjuration, which is `#1396` -- and that issue's gap is now the
+    *right* one for this row: there is a subject on the board for it to
+    move, where before there was none. `#1673` recorded the two as
+    sequential and this is the first half landing.
+    """
     victim = c.target
-    if victim is None or not c.strike():
+    if victim is None:
         return
-    c.hit()
-    eff = c.effect(f"{c.ref} sword", until=When.SUSTAIN, sustain=MINOR, on=c.me)
+    # **`size=` is required and has no default** -- `#1288`, a Large
+    # summon offered a corner it overlapped its own summoner in. A
+    # conjured sword is Medium: `c.conjure` sets no size and the printed
+    # line says *"an unoccupied square"*, singular.
+    spot = c._free_square_near(
+        c.world.need(victim, Position).square, size=Size.MEDIUM)
+    if spot is None:
+        return
+    sword = c.conjure(at=spot, label=f"{c.ref} sword")
+    if not sword:
+        return
+    if c.strike(from_=sword):
+        c.hit()
 
     def again() -> None:
         c.use_power("m958a3", on=victim, again=True)
 
-    c.on_sustain(eff, again)
+    conj = c.world.get(sword, Conjuration)
+    c.on_sustain(
+        c.world.effects.live.get(conj.effect) if conj else None, again)
 
 
 @power(

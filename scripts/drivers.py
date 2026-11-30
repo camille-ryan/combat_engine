@@ -23759,7 +23759,7 @@ def a_build_may_print_its_own_range(out: Result) -> None:
 
     def pact(leg: str) -> tuple[Any, int, int, list[int]]:
         world, me, _ = _board("p3404", 1)
-        build = world.get(me, Build)
+        build = world.need(me, Build)
         build.choices.discard("dark")
         if leg == "dark":
             build.choices.add("dark")
@@ -27163,7 +27163,7 @@ def a_flier_hops_over_the_ground_it_crosses(out: Result) -> None:
         named square instead.
         """
         w, me, _ = _board()
-        mv = w.get(me, Movement)
+        mv = w.need(me, Movement)
         mv.speed = 20
         if fly:
             mv.modes["fly"] = 20
@@ -34926,9 +34926,13 @@ def a_size_comparison_reads_the_order(out: Result) -> None:
     # code.
     arm = Cast(world=world, me=me, ref="drivers:f3609")
     arm.as_weapon(damage="1d6", group="pick", proficiency=2)
-    gear = world.get(me, Gear)
+    # `need` rather than `get`, and the `gear is None` clause below went
+    # with it: the next line already reads `gear.weapons`, so a missing
+    # component raised there and the guard could never have been reached.
+    # That dead ordering is what `ty` was reporting. #1398.
+    gear = world.need(me, Gear)
     pick = next((w for w in gear.weapons if w.ref == "drivers:f3609"), None)
-    if gear is None or pick is None:
+    if pick is None:
         out.skip("no pick could be put in hand")
         return
     gear.wield(pick)
@@ -42220,7 +42224,7 @@ def armour_is_conjured_onto_a_creature(out: Result) -> None:
     # rung is always allowed, so the difference is tested that way and the
     # expected figure is negative.
     world, me, _ = _board("p16411", 1)
-    gear = world.get(me, Gear)
+    gear = world.need(me, Gear)
     heavy = gear.armour or "cloth"
     if heavy == "cloth":
         out.skip("the caster stands in cloth, so no lighter rung exists")
@@ -43206,7 +43210,7 @@ def power_points_can_be_given_back(out: Result) -> None:
 
     # ---- the clamp, which is the printed rule --------------------------
     world, me, _ = _board("p2638", 1)
-    pool = world.get(me, PowerPoints)
+    pool = world.need(me, PowerPoints)
     pool.points = pool.maximum
     foe = sorted(enemies(world, me))[0]
     world.rng.loaded = 20
@@ -43256,7 +43260,7 @@ def power_points_can_be_given_back(out: Result) -> None:
 
     # The negative control: the CASTER missing is not the printed trigger.
     world, me, _ = _board("p11118", 1)
-    pool = world.get(me, PowerPoints)
+    pool = world.need(me, PowerPoints)
     victim = sorted(enemies(world, me))[0]
     world.rng.loaded = 20
     use(world, me, "p11118", targets=[victim], spend=False)
@@ -43864,7 +43868,7 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
 
     # -- the lend lands on the class, not on a row ------------------------
     world, me, _ = _board("p11158", 1)
-    known = world.get(me, Powers)
+    known = world.need(me, Powers)
     foes = enemies(world, me)
     out.that(not known.lent_class_augments,
              "no class lend stands before the aspect is used")
@@ -55122,6 +55126,26 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             # which is what the printed sentence means.
             return Character(cls="fighter", level=10, race="r2"), [
                 str(leaf["ref"])]
+        if "deity" in leaf:
+            # **A character who worships that god**, which is the whole of
+            # what `meets`' `deity` atom asks -- `bool(who.worships) and
+            # who.worships == node["deity"]`.
+            #
+            # Added with `#1537`'s `q149`, the **first** `deity` entry the
+            # table has ever held, so this arm had never been needed. The
+            # red that asked for it is this builder doing its job: the
+            # entry was measured satisfiable through `meets` before it
+            # landed, and the rule still reported *never satisfiable*,
+            # because the rule poses characters and had no way to pose one
+            # who worships anybody.
+            #
+            # `cls="cleric"` is a filler and not load-bearing -- the atom
+            # reads `worships` and nothing else -- but a cleric is the
+            # class whose cards print these prerequisites, so a reader
+            # looking at a failure here is looking at a plausible
+            # character.
+            return Character(cls="cleric", level=10, race="r2",
+                              worships=str(leaf["deity"])), []
         if "shield_prof" in leaf:
             cls = next((c for c in sorted(chargen.CLASSES)
                         if int(getattr(chargen.CLASSES[c], "shield", 0) or 0)
@@ -59712,7 +59736,7 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
 
     row = get("p15845")
     world, me, _ = _board("p15845")
-    held = world.get(me, Gear)
+    held = world.need(me, Gear)
     out.that(
         held is not None
         and any(ref in held.carried for ref in INSTRUMENTS)
@@ -85751,7 +85775,7 @@ def a_zone_offers_one_attack_a_round(out: Result) -> None:
     out.that(dsl.use(world, me, PARENT, spend=False),
              "premise: the parent's own use is accepted",
              "used")
-    known = world.get(me, Powers)
+    known = world.need(me, Powers)
     out.that(known is not None and GRANTED in (known.all or ()),
              "and it grants the inline attack for the encounter",
              f"{[k for k in (known.all or ()) if k.startswith(PARENT + ':')]}")
@@ -87081,7 +87105,7 @@ def a_surge_buys_two_expiring_points(out: Result) -> None:
              "premise: the board deals the feat, so an absent offer below"
              " would be the offer's fault and not the hand's",
              f"{Cast(world=world, me=me, ref='drv').feat(ROW)}")
-    health = world.get(me, Health)
+    health = world.need(me, Health)
     out.that(health is not None and health.surges > 0,
              "premise: the character has a surge to lose",
              f"{health.surges if health else None}")
@@ -87116,7 +87140,7 @@ def a_surge_buys_two_expiring_points(out: Result) -> None:
     before_surges = health.surges
     before_hp = health.hp
     did = actions.perform(world, world.encounter, me, offered[0])
-    health = world.get(me, Health)
+    health = world.need(me, Health)
     pool = world.get(me, PowerPoints)
     out.that(did and health.surges == before_surges - 1,
              "ONE surge goes",
@@ -87392,7 +87416,7 @@ def a_set_clause_counts_what_the_creature_wears(out: Result) -> None:
 
     # -- the wearer's own count, i2176x1 ----------------------------------
     world, me, _ = _board("i2176x1", 1)
-    gear = world.get(me, Gear)
+    gear = world.need(me, Gear)
     out.that(gear is not None and any(m.ref == "i2176" for m in gear.worn.values()),
              "premise: the board has the boots on the wearer, so a count of"
              " 1 below is the set working and not an empty `Gear`",
@@ -103377,6 +103401,100 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def a_sustained_conjuration_stands_on_the_board_beside_its_target(
+        out: Result) -> None:
+    """`m958a3`: *"Ranged 10; 1d10+9 force damage. Sustain minor: sword
+    attacks again. Move action: move the sword to a new target."*
+
+    The row used to lay `c.effect(until=When.SUSTAIN)` on the **caster**,
+    so the attack sustained correctly and there was no sword. It carried
+    `dropped=("c.conjure(sustained=)",)` asking for a conjuration whose
+    life is the sustain -- which is `c.conjure`'s signature **default**
+    (`until=When.SUSTAIN, sustain=ActionType.MINOR`). No new engine
+    surface; the row simply had to conjure.
+
+    Where it appears is printed in the **character** version of the same
+    power, since the stat block gives no placement: *"You conjure a sword
+    of force in an unoccupied square within range."*
+
+    The arms pin the thing that was missing -- an entity on the board --
+    and the two properties that make it the printed conjuration rather
+    than any old summon: it is sustained by a minor action, and it
+    carries the re-attack.
+    """
+    from combat_engine.content import loader as _loader
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Conjuration, Position, Side
+    from combat_engine.engine.dsl import REGISTRY as _REG
+    from combat_engine.engine.query import creatures as _creatures
+
+    world, _, _ = _board("m958a3")
+    before = set(world._stores.get(Conjuration, {}))
+    caster = _loader.spawn(world, "m958", (10, 10))
+    mine = world.get(caster, Side)
+    victim = next((e for e in _creatures(world)
+                   if e != caster and (sd := world.get(e, Side))
+                   and mine is not None and sd.team != mine.team), None)
+    out.that(victim is not None,
+             "the board stands an enemy up to aim at -- the premise, since"
+             " the body returns early with no target and every arm below"
+             " would then pass on an empty set",
+             f"victim {victim}")
+    if victim is None:
+        return
+    _REG["m958a3"].body(
+        Cast(world=world, me=caster, ref="m958a3", target=victim))
+    fresh = set(world._stores.get(Conjuration, {})) - before
+    out.that(len(fresh) == 1,
+             "**exactly one conjuration is now on the board** -- which is"
+             " the whole of what this row was missing. An effect laid on"
+             " the caster sustains and re-attacks perfectly and leaves the"
+             " printed move action with no subject",
+             f"{len(fresh)} new")
+    if len(fresh) != 1:
+        return
+    sword = next(iter(fresh))
+    here = world.get(sword, Position)
+    there = world.get(victim, Position)
+    gap = (max(abs(here.square[0] - there.square[0]),
+               abs(here.square[1] - there.square[1]))
+           if here and there else None)
+    out.that(gap == 1,
+             "**and it stands in an unoccupied square beside its target**"
+             " -- the placement the character version of this power"
+             " prints, the stat block giving none",
+             f"{here.square if here else None} vs"
+             f" {there.square if there else None}, {gap} apart")
+    conj = world.get(sword, Conjuration)
+    eff = (world.effects.live.get(conj.effect)
+           if conj and conj.effect else None)
+    out.that(eff is not None,
+             "and its duration is reachable through `Conjuration.effect`,"
+             " which is how a row hangs anything on a conjuration it just"
+             " made -- `c.conjure` returns an entity, not an effect",
+             f"effect {conj.effect if conj else None}")
+    if eff is None:
+        return
+    out.that(str(getattr(eff.when, "value", eff.when)).lower() == "sustain",
+             "**and it lasts until the sustain lapses** rather than until a"
+             " fixed `When` -- the thing the marker asked for and the"
+             " default `c.conjure` already had",
+             f"when={eff.when}")
+    out.that(eff.sustain_cost is not None
+             and "minor" in str(getattr(eff.sustain_cost, "value",
+                                        eff.sustain_cost)).lower(),
+             "**sustained by a MINOR action**, which is printed -- a"
+             " conjuration sustained by the wrong action is a different"
+             " card, and this is the half a default could silently get"
+             " wrong",
+             f"{eff.sustain_cost}")
+    out.that(len(eff.on_sustain) == 1,
+             "**and it carries exactly one sustain payout** -- *\"sword"
+             " attacks again\"*. Zero means the sustain only refreshes a"
+             " clock, which is the fault `c.on_sustain` was built for",
+             f"{len(eff.on_sustain)} handler(s)")
+
+
 def an_inflected_rules_word_is_not_a_printed_name(out: Result) -> None:
     """`sanitise.identifies`: a past participle of a word the corpus knows
     is not an invented name, so the scrubber must not swap it for a ref.
@@ -103559,7 +103677,7 @@ def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
 
     world, _, _ = _board("m145a0")
     mon = _loader.spawn(world, "m1981", (12, 12))
-    hurt = world.get(mon, Health)
+    hurt = world.need(mon, Health)
     hurt.hp = 80
     # **The original has to JOIN rather than be inserted into `order`.**
     # `loader.spawn` leaves a creature out of the initiative order, and
@@ -103703,8 +103821,8 @@ def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
              " which prints resist 5 fire",
              f"{dict(world.get(stranger, Defences).resist or {})}")
     _use(world, me, "m5749a0", spend=False)
-    kin_def = world.get(kin, Defences)
-    odd_def = world.get(stranger, Defences)
+    kin_def = world.need(kin, Defences)
+    odd_def = world.need(stranger, Defences)
     out.that((kin_def.resist or {}).get(_T.FIRE) == 5,
              "**the kin ally inside the aura has the printed resist 5**"
              " -- `c.resist_in`'s `when` takes the eid, which is the"
@@ -104222,13 +104340,13 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
     # reroll cannot happen and the arm fails for a reason that is about
     # the probe.
     world, mon, _ = _board("m6420a1")
-    held = world.get(mon, Gear)
+    held = world.need(mon, Gear)
     out.that([w.slug for w in held.held] == ["short-sword"],
              "m6420 holds its printed short sword -- the premise, since"
              " the row was usable before the gear and not after",
              f"{[w.slug for w in held.held]}")
     foes = sorted(enemies(world, mon))
-    known = world.get(foes[0], Powers)
+    known = world.need(foes[0], Powers)
     rerolled = False
     for other in _audit._range_lenders():
         lent = other not in known.all
@@ -113355,7 +113473,7 @@ def raised_grant_allowance(out: Result) -> None:
         (False, False, 1),
     ):
         world, me, taken = posed(feat=feat, martial=martial)
-        known = world.get(me, Powers)
+        known = world.need(me, Powers)
         cap = known.granted_uses.get(taken, 0)
         is_martial = bool(taken) and Keyword.MARTIAL in dsl.REGISTRY[taken].keywords
         out.that(bool(taken) and is_martial is martial,
@@ -113372,7 +113490,7 @@ def raised_grant_allowance(out: Result) -> None:
     # -- and a raised cap means a second use is allowed, not just counted --
     for feat, want_second in ((True, True), (False, False)):
         world, me, taken = posed(feat=feat, martial=True)
-        known = world.get(me, Powers)
+        known = world.need(me, Powers)
         world.bus.emit(PowerUsed(actor=me, power=taken, targets=[]))
         after_one = dsl.usable(world, me, dsl.REGISTRY[taken])[0]
         out.that(after_one is want_second,
@@ -113398,7 +113516,7 @@ def raised_grant_allowance(out: Result) -> None:
     # site, so the number goes up and the refusal stands.
     for verb, want_usable in (("more_uses", False), ("raise_grant", True)):
         world, me, taken = posed(feat=False, martial=True)
-        known = world.get(me, Powers)
+        known = world.need(me, Powers)
         c = Cast(world=world, me=me, ref="drivers", target=me)
         got = getattr(c, verb)(taken, 1)
         world.bus.emit(PowerUsed(actor=me, power=taken, targets=[]))
@@ -150397,7 +150515,7 @@ def a_species_exclusion_is_gated_by_ref(out: Result) -> None:
     w2, me2, _e2 = _board("i3560x1", 1)
     foes2 = query.enemies(w2, me2)
     seer, hidden = foes2[0], me2
-    anchor = w2.get(hidden, Position)
+    anchor = w2.need(hidden, Position)
     spot = w2.get(seer, Position)
     REACH = 4
     placed = False
@@ -160910,6 +161028,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "sustained_sword": (
+        a_sustained_conjuration_stands_on_the_board_beside_its_target,
+        "m958a3 conjures a sword beside its target, sustained by a minor"
+        " action and carrying the re-attack",
     ),
     "inflected_word": (
         an_inflected_rules_word_is_not_a_printed_name,
