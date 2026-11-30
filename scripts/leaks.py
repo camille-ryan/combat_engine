@@ -1334,6 +1334,31 @@ _SPEC_TABLES = (
 _SPEC_EXCLUDED: dict[str, str] = {}
 
 
+#: Columns `scripts/spec.py` prints into an authoring brief that are **not**
+#: called `spec`. `#1228`.
+#:
+#: The gate's question is *"no printed name reached what an author is
+#: shown"*, and it was answering a narrower one -- *"no printed name is in
+#: a column called `spec`"*. `spec.py` does not confine itself to those:
+#: it reads `monster.immune` and prints it verbatim, and that column is
+#: not covered by the glossary either, so a name arriving this way gets no
+#: ref beside it and no `<-- THIS ROW` marker. An author has no way to tell
+#: it is a name.
+#:
+#: Measured when the issue was filed: 1,456 `immune` entries, **257**
+#: longer than this pass's own 40-character prose threshold across 241
+#: monsters, 5 carrying a possessive and 3 of those name-shaped.
+#:
+#: Written out rather than derived from `spec.py`'s source, because a
+#: static read of which columns a renderer touches is exactly the kind of
+#: inference this file has watched go stale -- and a named list with a
+#: reason is the shape `_BUILD_PASSES` below already uses for the same
+#: problem.
+_SHOWN_NOT_SPEC: tuple[tuple[str, str], ...] = (
+    ("monster", "immune"),
+)
+
+
 def _spec_columns() -> frozenset[str]:
     """Every table in the built database that actually has a `spec` column."""
     db = game()
@@ -3087,14 +3112,24 @@ def ingest() -> int:
     found: dict[str, list[str]] = {}
     shown: dict[str, str] = {}
     specs = 0
-    for table in sorted(_spec_columns()):
+    reads: list[tuple[str, str]] = [
+        (table, "spec") for table in sorted(_spec_columns())
+    ]
+    # **And every other column an author is shown**, which is `#1228`:
+    # reading only columns called `spec` answers a narrower question than
+    # the one this pass is for.
+    reads += [pair for pair in _SHOWN_NOT_SPEC
+              if any(col[1] == pair[1]
+                     for col in db.execute(f"PRAGMA table_info({pair[0]})"))]
+    for table, column in reads:
         for (spec,) in db.execute(
-                f"SELECT spec FROM {table} WHERE spec IS NOT NULL"):
+                f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL"):
             specs += 1
             for phrase in _spec_phrases(spec, trusted):
                 digest = hashlib.sha256(
                     phrase.lower().encode("utf-8")).hexdigest()[:12]
-                found.setdefault(digest, []).append(table)
+                where = table if column == "spec" else f"{table}.{column}"
+                found.setdefault(digest, []).append(where)
                 shown[digest] = phrase
 
     print(f"  {specs} spec(s) scanned, {len(found)} distinct phrase(s) that"
