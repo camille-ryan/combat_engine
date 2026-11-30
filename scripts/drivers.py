@@ -55721,7 +55721,20 @@ def unfettered_on_the_face(out: Result) -> None:
         prone = [f for f in foes if is_(world, f, Condition.PRONE)]
         return wild, shoves, prone, used.count("f2805"), foes[0]
 
-    SOUL = "cf:sorcerer-f0"
+    # **The source row, not the parent feature, and the move is `#1593`.**
+    # This read `cf:sorcerer-f0` and was right until the wild source got a
+    # row of its own: the clause is armed from `cf:sorcerer-f0s3` now, so
+    # the `ForcedMove` it emits carries that ref. The shoves were still
+    # there and still correct -- `('slide', 3, 'cf:sorcerer-f0s3')` with the
+    # target prone -- and the only thing that had moved was who gets the
+    # credit, which is the ordinary way a rule here goes red: a correct
+    # later commit invalidating an older assertion.
+    #
+    # The assertion below says "credited to the feature and not to the
+    # power", and the arm's ref is the sharper version of that: it names
+    # which of the four printed sources paid, where the parent names only
+    # that one of them did.
+    SOUL = "cf:sorcerer-f0s3"
     wild, crit, prone, crit_f2805, aimed = play(20)
     out.that(
         wild,
@@ -55785,6 +55798,95 @@ def unfettered_on_the_face(out: Result) -> None:
         " names the FACE, so a widened critical range must not pay it",
         f"feature shoves {[s for s in forced if s[2] == SOUL]};"
         f" prone {forced_prone}",
+    )
+
+
+def a_source_feat_is_offered_on_its_own_leg_and_no_other(out: Result) -> None:
+    """A feat printed for one of the four sources is dealable on that leg.
+
+    **Written because the thing it checks was broken for the whole life of
+    the tree and nothing could see it.** `cf:sorcerer-f0s1` and
+    `cf:sorcerer-f0s3` were not declared -- the parent implemented both
+    sources in its own body and played correctly -- and `chargen.meets`
+    answers a `{"ref": "cf:sorcerer-f0sN"}` prerequisite out of the
+    character's hand, refusing on purpose to grant a leg from its parent.
+    So the 16 feats those two pages print were a hard False for every
+    sorcerer alive:
+
+        cosmic  5 printed, 1 legal        dragon   3 printed, 0 legal
+        storm   4 printed, 1 legal        wild    13 printed, 0 legal
+
+    11 of the 16 are declared and unmarked, so they were finished rows no
+    draw could ever offer. Every instrument was green: the clauses fire
+    from the parent, so `audit` sees them work; the feats are written, so
+    `written` counts them; and a feat nobody is dealt is **silent**, not
+    wrong. Only a rule asking the dealer could tell. `#1593`.
+
+    **The negative arm is the one that makes it a rule and not a count.**
+    A source's feats must be refused on the other three legs -- an arm row
+    dealt ungated would satisfy every sorcerer's prerequisite and read as
+    a fix, which is `#851`'s fault arriving through the feat draw instead
+    of the feature list.
+    """
+    import combat_engine.db as db
+    from combat_engine import chargen
+    from combat_engine.chargen.choices import legal_feats
+
+    con = db.game()
+    legs = {"cosmic": 0, "dragon": 1, "storm": 2, "wild": 3}
+    printed = {
+        leg: {r for (r,) in con.execute(
+            "select ref from feat where prereq like ?",
+            (f"%cf:sorcerer-f0s{n}%",))}
+        for leg, n in legs.items()
+    }
+    # **Asserted rather than assumed**, because the negative arm below
+    # reads "printed for another source" as a disqualification -- and a
+    # feat naming two of them would be legal on both legs and read as a
+    # leak. None does today; if one is printed later this says so instead
+    # of failing the wrong assertion.
+    shared = {r for leg in legs for other in legs if other != leg
+              for r in printed[leg] & printed[other]}
+    out.that(
+        not shared,
+        "no feat is printed for two of the four sources, which is what"
+        " lets the cross-leg arm below treat another source's feats as a"
+        " disqualification rather than a choice",
+        f"named by two sources: {sorted(shared)}",
+    )
+
+    legal = {}
+    for leg in legs:
+        build = chargen.build_of("sorcerer", leg)
+        load = chargen.loadout("sorcerer", level=11, build=build,
+                               who_chassis=chargen.ORIGINAL)
+        legal[leg] = set(legal_feats("sorcerer", 11, build, "",
+                                     taken=list(load)))
+
+    own = {leg: sorted(printed[leg] & legal[leg]) for leg in legs}
+    out.that(
+        all(own[leg] for leg in legs),
+        "every one of the four sources has at least one of its printed"
+        " feats legal on its own leg -- the claim that was false on two"
+        " legs of four while every other instrument read green",
+        f"{own}",
+    )
+
+    # Level 11 deliberately: three of the 25 print a level prerequisite of
+    # their own, and a level-1 sorcerer would fail those for a reason that
+    # has nothing to do with the source.
+    cross = {
+        leg: sorted(legal[leg] & {r for other in legs if other != leg
+                                  for r in printed[other]})
+        for leg in legs
+    }
+    out.that(
+        not any(cross.values()),
+        "**and no leg is offered a feat printed for one of the other"
+        " three** -- the control, and the arm an ungated source row"
+        " defeats: it would satisfy every sorcerer's prerequisite and"
+        " look like this rule passing harder",
+        f"{cross}",
     )
 
 
@@ -98262,12 +98364,22 @@ def a_character_has_one_feature_chassis_and_not_two(out: Result) -> None:
         souls[leg] = [r for r in chargen.loadout(
             "sorcerer", level=1, build=chargen.build_of("sorcerer", leg),
             who_chassis=chargen.ORIGINAL) if r.startswith("cf:")]
+    # **All four legs now, where two of them used to get the parent
+    # alone.** `cf:sorcerer-f0` implemented the dragon and the wild
+    # sources in its own body, branching, and the two sub-option refs were
+    # not declared at all. That played correctly and cost the
+    # *prerequisite*: `chargen.meets` answers `{"ref": ...}` out of the
+    # hand and will not grant a leg from its parent, so the 16 feats those
+    # two pages print were a hard False for every sorcerer -- 0 legal on
+    # each, against 1 apiece on the two legs that had a row. `#1593`.
+    #
+    # So this assertion is now symmetric, which is the stronger claim: one
+    # parent and exactly one source on every leg, rather than two legs
+    # where the count happens to be one because nothing was declared.
     out.that(souls == {"cosmic": ["cf:sorcerer-f0", "cf:sorcerer-f0s0"],
                        "storm": ["cf:sorcerer-f0", "cf:sorcerer-f0s2"],
-                       # `cf:sorcerer-f0` is one row implementing both of
-                       # these, branching in its body -- see LEG_CHASSIS.
-                       "wild": ["cf:sorcerer-f0"],
-                       "dragon": ["cf:sorcerer-f0"]},
+                       "wild": ["cf:sorcerer-f0", "cf:sorcerer-f0s3"],
+                       "dragon": ["cf:sorcerer-f0", "cf:sorcerer-f0s1"]},
              "and dealt, each of its four legs gets its own ladder and "
              "AT MOST ONE of the four printed sources -- two sub-options "
              "at once is `#851`'s fault inside one chassis",
@@ -156981,6 +157093,11 @@ DRIVERS = {
         unfettered_on_the_face,
         "the wild soul's natural 20 and natural 1 riders, and f2805's"
         " second source",
+    ),
+    "source_feats": (
+        a_source_feat_is_offered_on_its_own_leg_and_no_other,
+        "a feat printed for one of the sorcerer's four sources is dealable"
+        " on that leg and refused on the other three",
     ),
     "called_initiative": (
         the_called_initiative,

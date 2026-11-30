@@ -39,6 +39,7 @@ is one call rather than a search.
 
 from __future__ import annotations
 
+from combat_engine.content.features.builds import on_leg
 from combat_engine.engine import (
     AC,
     DAILY,
@@ -68,6 +69,32 @@ _HEAVY = ("chain", "scale", "plate")
 
 #: The feature's ref, and the stem of both holds it lays.
 SOUL = "cf:sorcerer-f0"
+
+#: The source row each leg of the fork is, keyed by the leg `c.build`
+#: answers. Two live here and two in `features/sorcerer.py`; the mapping is
+#: by ref rather than by import, because the direction only ever needs the
+#: string.
+#:
+#: **These refs are what makes a feat printed for one source dealable.**
+#: `chargen.meets` answers a `{"ref": "cf:sorcerer-f0sN"}` prerequisite out
+#: of the hand, and its own comment is explicit that it will not grant a
+#: leg from its parent -- so an undeclared source is a hard False for every
+#: feat the page prints for it, whatever the character's leg says. Measured
+#: on `#1593`, before the two below were written:
+#:
+#:     cosmic  3 printed feats, 1 legal     dragon  3 printed, 0 legal
+#:     storm   4 printed feats, 1 legal     wild   13 printed, 0 legal
+#:
+#: 11 of those 16 are declared and unmarked, so they were finished rows no
+#: sorcerer could be offered. The two legs with a row had a legal feat each
+#: and the two without had none, which is the asymmetry rather than a
+#: coincidence.
+_SOURCE_ROWS = {
+    "cosmic": "cf:sorcerer-f0s0",
+    "dragon": "cf:sorcerer-f0s1",
+    "storm": "cf:sorcerer-f0s2",
+    "wild": "cf:sorcerer-f0s3",
+}
 
 #: The six the leg that *chooses* may swear to. Untyped and force are not
 #: on the printed list, and neither are necrotic, psychic or radiant.
@@ -354,19 +381,27 @@ def sorcerer_soul(c: Cast) -> None:
     everything that reads it.
 
     The damage is the same ladder on both legs and differs only in the
-    ability. The two remaining clauses are one apiece and are not shared,
-    so each leg calls its own.
+    ability, so it is laid here and each source row below carries only the
+    two clauses its own page adds. That is `cf:sorcerer-elementalist-f2`'s
+    arrangement and the reason is the same one its docstring gives: written
+    into both arms it would be two rows that mostly repeated each other.
+
+    **The handing-over is a no-op for a dealt sorcerer** -- `c.grant_row`
+    returns `None` for a row the character already knows, and
+    `chargen.loadout` deals every level-0 row of the class, leaving each
+    arm to refuse itself on the three legs it is not for. It is written for
+    the creature assembled by hand, which would otherwise hold the leg and
+    none of what it buys.
     """
+    for leg, ref in _SOURCE_ROWS.items():
+        if c.build(leg):
+            c.grant_row(ref)
     if c.build("dragon"):
         ability = c.str_mod
         kind = c.choose(list(SOUL_TYPES), f"{SOUL}: which damage type")
-        _resilience(c)
-        _scales(c)
     elif c.build("wild"):
         ability = c.dex_mod
         kind = ROLLED_TYPES[(_rolled_soul(c) - 1) % len(ROLLED_TYPES)]
-        _chaos_burst(c)
-        _unfettered(c)
     else:
         return
     c.bonus(
@@ -379,6 +414,71 @@ def sorcerer_soul(c: Cast) -> None:
     )
     if kind is not None:
         wear_soul(c, kind)
+
+
+@power(
+    "cf:sorcerer-f0s1",
+    level=0,
+    cls="sorcerer",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=ARCANE,
+    requires=on_leg("dragon"),
+    requires_text="needs the dragon source",
+)
+def sorcerer_f0s1(c: Cast) -> None:
+    """The source sworn to a type it keeps, and the two clauses only it has.
+
+    Its other two -- the damage over Strength and the resistance itself --
+    are printed identically by the wild source and are laid by the parent,
+    which is why this body is two calls rather than four.
+
+    **It was not declared at all until `#1593`, and the reason it had to be
+    is not that the clauses were missing.** They were written, in the
+    parent, and play. What an undeclared ref costs is the *prerequisite*:
+    `chargen.meets` answers `{"ref": ...}` out of the hand and refuses to
+    grant a leg from its parent, so the three feats this page prints were a
+    hard False for every sorcerer, dragon leg included -- where the two
+    sources that did have a row each had a legal feat.
+
+    `f1008` and `f1163` are the two of those three that are declared and
+    unmarked, so they were finished rows nobody could ever be dealt.
+    """
+    _resilience(c)
+    _scales(c)
+
+
+@power(
+    "cf:sorcerer-f0s3",
+    level=0,
+    cls="sorcerer",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=ARCANE,
+    requires=on_leg("wild"),
+    requires_text="needs the wild source",
+)
+def sorcerer_f0s3(c: Cast) -> None:
+    """The source that rolls its type, and the two clauses only it has.
+
+    The roll stays in the parent rather than moving here, and that is not
+    arbitrary: `f2806`'s clause is written into `_rolled_soul` and that
+    feat carries `implemented_in=("cf:sorcerer-f0",)`, so moving the roll
+    would move where its clause lives and leave the pointer naming a row
+    that no longer holds it -- `#553`'s gate, which is the one `lint.py`
+    reads. The type and the ladder are the parent's half either way.
+
+    **Nine of the thirteen feats this page prints are declared and
+    unmarked**, and every one of them was unreachable until this row
+    existed -- `f2806` among them, so the feat whose clause the tree had
+    already written could not be dealt to the only sorcerer it is for.
+    """
+    _chaos_burst(c)
+    _unfettered(c)
 
 
 @power(
