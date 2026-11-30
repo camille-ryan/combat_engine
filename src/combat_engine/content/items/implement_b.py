@@ -153,6 +153,7 @@ from combat_engine.engine import (
     Relation,
     SavingThrow,
     SecondWind,
+    Size,
     Summoned,
     Trigger,
     TurnEnd,
@@ -179,7 +180,7 @@ from combat_engine.engine import (
 from combat_engine.engine.components import Powers
 from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.grid import distance
-from combat_engine.engine.query import charging
+from combat_engine.engine.query import charging, creatures, squares
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -924,7 +925,6 @@ def i3465p1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     keywords=[Keyword.TELEPORTATION],
-    dropped=("terrain.dress(scenery=)",),
 )
 def i3504p1(c: Cast) -> None:
     """The destination restriction is dropped, and **for a different reason
@@ -957,8 +957,40 @@ def i3504p1(c: Cast) -> None:
 
     Not written as "land next to one if the board has one, anywhere
     otherwise": the card prints no fallback, and inventing one is the thing
-    this tree refuses even when it is kinder than print."""
-    c.teleport(5)
+    this tree refuses even when it is kinder than print.
+
+    **Written now, and the board is what changed.** `content.terrain.dress`
+    sows one to three non-solid plants per floor (`#1613`), so
+    `c.scenery("plant")` has something to find and the printed restriction
+    narrows the destination instead of emptying it. The marker named the
+    dresser and the dresser is what moved; the clause is the four lines it
+    said it would be.
+
+    `into=` takes a predicate on the **destination square**, and the card
+    reads *"to a square adjacent to a plant, a plant creature, or a fey
+    creature that is Small or larger"* -- so the anchors are gathered once
+    and the filter asks adjacency to any of them. An empty anchor list
+    makes the predicate always False and `c.teleport` returns False, which
+    is the printed *"the teleport does not happen"* rather than a
+    fallback.
+
+    **The size clause attaches to the fey and nothing else**, which is the
+    sentence's own grammar: a plant and a plant creature qualify at any
+    size. `Size.order` is the comparison -- *not* `Size.squares`, whose own
+    note says it is the same number for Tiny, Small and Medium and so
+    "cannot tell a torch from a campfire"."""
+    anchors: list[Any] = []
+    for thing in c.scenery("plant"):
+        where = c.world.get(thing, Position)
+        if where is not None:
+            anchors.append(where.square)
+    for who in creatures(c.world):
+        fey_enough = (c.is_kind("fey", who)
+                      and c.size_of(who).order >= Size.SMALL.order)
+        if c.is_kind("plant", who) or fey_enough:
+            anchors.extend(squares(c.world, who))
+    c.teleport(5, into=lambda sq: any(distance(sq, near) <= 1
+                                      for near in anchors))
 
 
 @power(

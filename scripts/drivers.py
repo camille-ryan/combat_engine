@@ -55971,6 +55971,78 @@ def unfettered_on_the_face(out: Result) -> None:
     )
 
 
+def a_teleport_lands_beside_the_greenery_its_card_names(out: Result) -> None:
+    """*"You teleport up to 5 squares to a square adjacent to a plant, a
+    plant creature, or a fey creature that is Small or larger."*
+
+    `i3504p1`, and it needs a rule rather than an audit verdict for the
+    reason `#1613` is about: the restriction is answered by the **board**,
+    and `audit.board` does not dress a floor -- `terrain.dress` is named
+    in one comment there and called nowhere. So the audit board carries no
+    plants, and the only way to show the clause narrows rather than
+    empties is to dress a board here and measure where the character
+    lands.
+
+    Two arms and the second is the one that makes the first mean
+    something:
+
+    * dressed, the destination is **adjacent to a plant**;
+    * undressed -- no plant and no plant or fey creature -- the teleport
+      **does not happen**, which is the printed outcome and not a
+      fallback. The card prints none, and "land next to one if the board
+      has one, anywhere otherwise" is the invention this tree refuses.
+
+    `#1613`.
+    """
+    from combat_engine.content import terrain
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import RoundStart
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.query import scenery
+
+    ref = "i3504p1"
+    out.that(not REGISTRY[ref].unfinished,
+             "i3504p1 carries no marker -- it did, naming the dresser, and"
+             " the dresser is what `#1613` changed",
+             f"{REGISTRY[ref].unfinished}")
+
+    # -- dressed: it lands beside greenery -------------------------------
+    world, me, _ = _board(ref, 1)
+    terrain.dress(world, 1)
+    world.bus.emit(RoundStart(round=1))
+    spots = [world.get(t, Position).square
+             for t in scenery(world, "plant", of=me)]
+    out.that(bool(spots),
+             "the premise: a dressed floor carries at least one plant,"
+             " without which the arm below would measure a refusal",
+             f"{len(spots)} plant(s)")
+    if not spots:
+        return
+    REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+    landed = world.get(me, Position).square
+    out.that(any(distance(landed, sq) <= 1 for sq in spots),
+             "**and the teleport lands adjacent to one of them** -- the"
+             " printed destination, narrowed rather than emptied",
+             f"landed {landed}, plants {spots}")
+
+    # -- undressed: the printed refusal ----------------------------------
+    bare, me2, _ = _board(ref, 1)
+    out.that(not scenery(bare, "plant", of=me2),
+             "the premise for the control: an undressed board has no"
+             " plants, which is what `audit.board` hands every row",
+             f"{scenery(bare, 'plant', of=me2)}")
+    was = bare.get(me2, Position).square
+    REGISTRY[ref].body(Cast(world=bare, me=me2, ref=ref))
+    now = bare.get(me2, Position).square
+    out.that(now == was,
+             "**and with nothing to land beside, the teleport does not"
+             " happen** -- `c.teleport` returns False on an empty filter,"
+             " which is the card's own sentence rather than a fallback",
+             f"{was} -> {now}")
+
+
 def a_covenant_manifests_once_and_only_its_own(out: Result) -> None:
     """Each invoker covenant pays its own manifestation, exactly once.
 
@@ -157496,6 +157568,11 @@ DRIVERS = {
         unfettered_on_the_face,
         "the wild soul's natural 20 and natural 1 riders, and f2805's"
         " second source",
+    ),
+    "greenery_teleport": (
+        a_teleport_lands_beside_the_greenery_its_card_names,
+        "i3504p1 lands beside a plant, and does not teleport at all when"
+        " the board has none",
     ),
     "covenant_once": (
         a_covenant_manifests_once_and_only_its_own,

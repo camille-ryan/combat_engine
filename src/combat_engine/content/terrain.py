@@ -251,6 +251,51 @@ def dress(
     # change, and those fixtures are dressed boards.
     world.grid.ground = Random(seed ^ 0x51DE_0C7A).choice(_GROUND)
 
+    # **Greenery, and the whole point of it is that a printed destination
+    # filter has something to find.** `#1613`: `i3504p1` teleports *"to
+    # any square containing a plant"* and `c.teleport(into=)` is exactly
+    # that filter -- but `dress` constructed **no `Scenery` at all**, so
+    # the restriction as printed would empty every destination on every
+    # board and the row would stop teleporting. The clause was dropped
+    # rather than narrowed, and this is the half that had to change.
+    #
+    # **`solid=False`, which is what keeps this free.** A non-solid thing
+    # gets its `Position.square` set and is **not** indexed into
+    # `grid.occupants` -- `put`'s own note, *"a crate blocks its square, a
+    # campfire is stood in"* -- so nothing is blocked, no footprint joins a
+    # burst, and `squares_of` stays empty for it. `query.scenery` reads
+    # `Position` directly rather than the grid index, so the filter finds
+    # it anyway. That is the one asymmetry this depends on and it is
+    # `query.scenery`'s own construction.
+    #
+    # **Its own keyed stream, like `ground` above and for the same
+    # reason**: a draw out of `pick` here would re-roll the rough ground,
+    # the pillars and the trap on every board in the game.
+    # **And placed on the first round, not here, which is the trap's own
+    # arrangement and for the trap's own reason.** `World.spawn` hands out
+    # the next entity id, so a plant placed during dressing takes id 1 and
+    # pushes every creature's id up by one -- *"an id that shuffles the
+    # whole roster is a diff nobody can read"*, which is why the trap
+    # defers. Measured before deferring: all eight replay fixtures
+    # diverged at `thing=1`.
+    #
+    # Registered **after** the trap's own `RoundStart` handler so the ids
+    # stay in that order: creatures, then traps, then greenery.
+    greens = Random(seed ^ 0x9A1E_7B03)
+    how_many_plants = greens.choice((1, 2, 2, 3))
+    where = [(greens.randrange(width), greens.randrange(height))
+             for _ in range(how_many_plants)]
+
+    def sow(_: RoundStart) -> None:
+        for sq in where:
+            if sq in spare or world.grid.occupant(sq) is not None:
+                continue
+            # `kind` is the printed word `c.scenery(kind)` matches on, so
+            # it is the one field that has to be right.
+            put(world, sq, kind="plant", solid=False)
+
+    world.bus.on(RoundStart, sow, once=True)
+
 
 def printed_region(level: int = 1, pick: Random | None = None) -> dict | None:
     """A printed hindering region worth this board's tier, or None. `#1039`.
