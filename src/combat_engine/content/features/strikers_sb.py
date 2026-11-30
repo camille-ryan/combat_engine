@@ -168,6 +168,46 @@ def barbarian_might(c: Cast) -> None:
         c.forbid(_RAGEBLOOD_ROW, until=When.ENCOUNTER, on=me)
         return
     c.grant_row(_RAGEBLOOD_ROW)
+
+
+@power(
+    "cf:barbarian-f1s0",
+    level=0,
+    cls="barbarian",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PRIMAL],
+    requires=on_leg("rageblood"),
+    requires_text="needs the option this belongs to",
+)
+def barbarian_might_rageblood(c: Cast) -> None:
+    """Vitality off every kill: the one printed option's own rider.
+
+    **The clause is unchanged and only its home moved.** It was written
+    into `cf:barbarian-f1`'s `rageblood` branch and played correctly from
+    there; what this row adds is that the printed option is a row, like
+    the fork's other three, so the parent is left saying only which
+    option the character has.
+
+    **It buys nothing for the feats, and `#1656` said it would.** That
+    issue held that an undeclared arm made its feats undealable;
+    `chargen.spawn`'s pre-feat option pass supplies the arm ref with or
+    without a declared row, which is what `drivers.leg_feat_dealable`
+    asserts -- `f1009`, one of this option's own five, is in its `FIVE`
+    and was passing before this change.
+
+    The split follows the invoker's covenants: the parent says **which**
+    option the character has -- granting the free-action row on this leg
+    and forbidding it on the others, which is the exclusivity only a
+    parent can express -- and the option says what it *does*.
+
+    `ev.source` is who dealt the killing blow and `ev.actor` is who
+    dropped, so both tests are the printed *"when you drop an enemy"*:
+    mine, and not mine.
+    """
+    me = c.me
     amount = c.con_mod + 5 * _tier(c.level)
 
     def on_drop(ev: Dropped) -> None:

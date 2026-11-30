@@ -55912,28 +55912,38 @@ def a_covenant_manifests_once_and_only_its_own(out: Result) -> None:
 
 
 def a_source_feat_is_offered_on_its_own_leg_and_no_other(out: Result) -> None:
-    """A feat printed for one of the four sources is dealable on that leg.
+    """A feat printed for one of the four sources is legal on that leg.
 
-    **Written because the thing it checks was broken for the whole life of
-    the tree and nothing could see it.** `cf:sorcerer-f0s1` and
-    `cf:sorcerer-f0s3` were not declared -- the parent implemented both
-    sources in its own body and played correctly -- and `chargen.meets`
-    answers a `{"ref": "cf:sorcerer-f0sN"}` prerequisite out of the
-    character's hand, refusing on purpose to grant a leg from its parent.
-    So the 16 feats those two pages print were a hard False for every
-    sorcerer alive:
+    Each source's declared arm row is dealt on its own leg by
+    `chargen.loadout`, so it is in the hand when `chargen.meets` answers
+    the `{"ref": "cf:sorcerer-f0sN"}` prerequisite those feats print --
+    and the other three legs are refused.
 
-        cosmic  5 printed, 1 legal        dragon   3 printed, 0 legal
-        storm   4 printed, 1 legal        wild    13 printed, 0 legal
+    **This docstring claimed something false and the claim is worth
+    recording, because it was the premise of `#1593` and `#1656`.** It
+    said the 16 feats those pages print "were a hard False for every
+    sorcerer alive" while `cf:sorcerer-f0s1` and `cf:sorcerer-f0s3` went
+    undeclared. They were not. `chargen.spawn` runs a **pre-feat option
+    pass** that puts `BUILD_OPTIONS`/`OPTION_PACT`'s chosen arm ref into
+    the hand whether or not any row declares it -- which is what `#1427`
+    built, and what `leg_feat_dealable` beside this rule already asserts,
+    including for `f469` on `cf:bard-f1s0`, an arm that is undeclared to
+    this day.
 
-    11 of the 16 are declared and unmarked, so they were finished rows no
-    draw could ever offer. Every instrument was green: the clauses fire
-    from the parent, so `audit` sees them work; the feats are written, so
-    `written` counts them; and a feat nobody is dealt is **silent**, not
-    wrong. Only a rule asking the dealer could tell. `#1593`.
+    The error was in how it was measured, not in the engine:
+    `legal_feats(..., taken=loadout(...))` re-derives the hand, and
+    `loadout` carries the declared rows and **not** the dealt options.
+    Asked of the dealer instead, 15 of the 17 written feats behind the
+    then-undeclared arms were already being offered.
 
-    **The negative arm is the one that makes it a rule and not a count.**
-    A source's feats must be refused on the other three legs -- an arm row
+    So what this rule asserts is the narrower true thing -- a declared
+    arm is dealt on its leg and carries its feats' prerequisite there --
+    and `leg_feat_dealable` is the rule that reaches the wiring, because
+    it spies on the pools `spawn` really asks for rather than assembling
+    a hand of its own. Prefer that one when the question is *dealability*.
+
+    **The negative arm is what makes this a rule and not a count.** A
+    source's feats must be refused on the other three legs -- an arm row
     dealt ungated would satisfy every sorcerer's prerequisite and read as
     a fix, which is `#851`'s fault arriving through the feat draw instead
     of the feature list.

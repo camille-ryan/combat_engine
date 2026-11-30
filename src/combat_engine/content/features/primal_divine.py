@@ -20,7 +20,21 @@ stubbed, so that the count still says they are absent:
 * `cf:druid-f3c0` -- `p5032`
 * `cf:fighter-weaponmaster-f0c0` -- `p10469`
 * `cf:fighter-weaponmaster-f3s3`, `-f3s5` -- `cf:fighter-weaponmaster-f3`
-* `cf:invoker-f1s1` -- `cf:invoker-f1`
+
+**`cf:invoker-f1s1` was on that list and is now declared below, and the
+difference is what the list's own reasoning turns on.** The reason to skip
+these is that declaring a *restatement* stacks a second copy. That row is
+not a restatement any more: the parent's two manifestation branches were
+**moved out** rather than copied, so there is exactly one of each and the
+parent lays none.
+
+The risk the list names is real and had already happened on the other
+branch: `cf:invoker-f1s0` was declared while `cf:invoker-f1` went on laying
+the same push, and both watches arm on the malediction leg -- two
+`ForcedMove` per manifestation, measured, where the card prints one.
+`drivers.covenant_once` is the gate for it now. So the entries left above
+are a warning about **copying** a branch, not about declaring an arm.
+`#1656`.
 
 **`cf:fighter-weaponmaster-f3s1` was on that list and has come off it.** It
 is not a restatement: it has three clauses and the parent lays the first
@@ -1120,11 +1134,15 @@ def invoker_covenant_preservation(c: Cast) -> None:
       there was no clause to pre-empt. It is written through
       `instead_of_now` here, as `cf:invoker-f1s0`'s push is.
 
-    And the prerequisite, which is what `#1656` is about:
-    `chargen.meets` answers `{"ref": "cf:invoker-f1s1"}` out of the hand
-    and will not grant a leg from its parent, so the 13 feats this
-    covenant's page names were a hard False for every invoker alive --
-    8 of them declared and unmarked.
+    **`#1656` also claimed this row unblocked the 13 feats this
+    covenant's page names, and that was wrong.** `chargen.spawn` runs a
+    pre-feat option pass that puts the chosen `BUILD_OPTIONS` arm into
+    the hand whether a row declares it or not, so those feats were
+    already being offered -- `drivers.leg_feat_dealable` asserts exactly
+    that, for an arm still undeclared today. The two faults above were
+    measured directly and stand; the prerequisite one was an artefact of
+    measuring with `legal_feats(taken=loadout(...))`, which carries
+    declared rows and not dealt options.
 
     **`PowerResolved`, not `PowerUsed`**, for `cf:invoker-f1s0`'s reason:
     the printed line is *"after the power's effect is resolved"*. Unlike

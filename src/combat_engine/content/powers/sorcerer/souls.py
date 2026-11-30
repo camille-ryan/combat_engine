@@ -75,20 +75,27 @@ SOUL = "cf:sorcerer-f0"
 #: by ref rather than by import, because the direction only ever needs the
 #: string.
 #:
-#: **These refs are what makes a feat printed for one source dealable.**
-#: `chargen.meets` answers a `{"ref": "cf:sorcerer-f0sN"}` prerequisite out
-#: of the hand, and its own comment is explicit that it will not grant a
-#: leg from its parent -- so an undeclared source is a hard False for every
-#: feat the page prints for it, whatever the character's leg says. Measured
-#: on `#1593`, before the two below were written:
+#: Each is dealt on its own leg by `chargen.loadout` and gates itself off
+#: the other three, so a sorcerer holds exactly one source.
 #:
-#:     cosmic  3 printed feats, 1 legal     dragon  3 printed, 0 legal
-#:     storm   4 printed feats, 1 legal     wild   13 printed, 0 legal
+#: **These refs were landed on a false premise and the premise is worth
+#: recording here, because it is the kind that reads as obvious.** `#1593`
+#: held that an undeclared source made the feats its page prints
+#: undealable, since `chargen.meets` answers a `{"ref": ...}` prerequisite
+#: out of the hand and will not grant a leg from a parent. The second half
+#: is true and the conclusion was not: `chargen.spawn` runs a **pre-feat
+#: option pass** that puts the chosen `BUILD_OPTIONS` arm into the hand
+#: whether or not a row declares it -- `#1427`'s wiring, which
+#: `drivers.leg_feat_dealable` asserts for an arm that is undeclared to
+#: this day. The measurement behind the claim called
+#: `legal_feats(taken=loadout(...))`, and `loadout` carries declared rows
+#: and not dealt options.
 #:
-#: 11 of those 16 are declared and unmarked, so they were finished rows no
-#: sorcerer could be offered. The two legs with a row had a legal feat each
-#: and the two without had none, which is the asymmetry rather than a
-#: coincidence.
+#: The split below is still the right shape -- it is
+#: `cf:sorcerer-elementalist-f2`'s, and `drivers.chassis` now reads one
+#: parent and exactly one source on each of the four legs rather than two
+#: legs whose count was one because nothing was declared -- but it bought
+#: symmetry, not dealability.
 _SOURCE_ROWS = {
     "cosmic": "cf:sorcerer-f0s0",
     "dragon": "cf:sorcerer-f0s1",
@@ -435,16 +442,14 @@ def sorcerer_f0s1(c: Cast) -> None:
     are printed identically by the wild source and are laid by the parent,
     which is why this body is two calls rather than four.
 
-    **It was not declared at all until `#1593`, and the reason it had to be
-    is not that the clauses were missing.** They were written, in the
-    parent, and play. What an undeclared ref costs is the *prerequisite*:
-    `chargen.meets` answers `{"ref": ...}` out of the hand and refuses to
-    grant a leg from its parent, so the three feats this page prints were a
-    hard False for every sorcerer, dragon leg included -- where the two
-    sources that did have a row each had a legal feat.
+    **It was not declared at all until `#1593`.** The clauses were
+    written, in the parent, and played; what this row adds is that the
+    source is a row of its own, like the other three, so nothing has to
+    read a branch to find out what the dragon soul does.
 
-    `f1008` and `f1163` are the two of those three that are declared and
-    unmarked, so they were finished rows nobody could ever be dealt.
+    `#1593` also claimed it unblocked the three feats this page prints.
+    That was wrong -- see `_SOURCE_ROWS` above for why, and
+    `drivers.leg_feat_dealable` for the wiring that was already doing it.
     """
     _resilience(c)
     _scales(c)
@@ -472,10 +477,9 @@ def sorcerer_f0s3(c: Cast) -> None:
     that no longer holds it -- `#553`'s gate, which is the one `lint.py`
     reads. The type and the ladder are the parent's half either way.
 
-    **Nine of the thirteen feats this page prints are declared and
-    unmarked**, and every one of them was unreachable until this row
-    existed -- `f2806` among them, so the feat whose clause the tree had
-    already written could not be dealt to the only sorcerer it is for.
+    `#1593` claimed this row unblocked the thirteen feats this page
+    prints. It did not: `spawn`'s pre-feat option pass was already
+    supplying the ref. See `_SOURCE_ROWS` above.
     """
     _chaos_burst(c)
     _unfettered(c)

@@ -99,9 +99,13 @@ SWORDMAGE_F1_OPTIONS = {
 #:
 #: **This was a pair until `#1656`**, with the note *"the page prints three
 #: covenants and `s1` is not declared, so this is the pair that is"*. It is
-#: declared now, so a feat choosing one of this feature's options can
-#: reach the preserving covenant -- which it could not, and nothing said
-#: so beyond this comment.
+#: declared now, so `another_legs_option` -- a feat standing its taker on
+#: one of this feature's legs -- can reach the preserving covenant, which
+#: it could not while the table held two.
+#:
+#: That is about **this table** and not about feat prerequisites: a feat
+#: *gated* on one of these arms was always dealable, because `spawn`'s
+#: pre-feat option pass supplies the ref. `#1656` conflated the two.
 INVOKER_F1_OPTIONS = {
     "cf:invoker-f1s0": "malediction",
     "cf:invoker-f1s1": "preservation",
