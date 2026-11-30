@@ -154,8 +154,10 @@ def _item_blocks(seeds: int) -> set[str]:
     out: set[str] = set()
     for cls in sorted(chargen.CLASSES):
         for level in HEROIC:
+            # `skills` is declared `tuple[str, ...]`; a `frozenset()` was
+            # iterable and therefore worked, which is how it survived.
             who = chargen.Character(cls=cls, level=level, build="", race="",
-                                    skills=frozenset(), worships="")
+                                    skills=(), worships="")
             for seed in range(seeds):
                 try:
                     parcels = chargen.treasure(who, Random(seed))

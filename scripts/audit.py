@@ -7194,8 +7194,8 @@ def _pose_conditions(world, caster: int, declared, src: str) -> None:  # noqa: A
     # The `|=` below then reads as unsupported between `set[Never]`
     # and `set[Condition]` -- which is the checker being right about
     # the inference rather than about the code. #1277.
-    wanted: set[_Cond] = set(
-        getattr(aim, "conditions", ()) or ()) - {_Cond.DEAD}
+    printed = getattr(aim, "conditions", ()) or ()
+    wanted: set[_Cond] = {c for c in printed if c is not _Cond.DEAD}
     if _READS_FLOORED.search(src) and not _NEGATED.search(
         getattr(declared, "requires_text", "") or ""
     ):
@@ -14397,7 +14397,7 @@ def audit(ref: str) -> Result:
     # row's real code again. Verified against the unwrapped run: the
     # offered counts match.
     @wraps(real)
-    def counted(c: object, _real: object = real,
+    def counted(c: object, _real: Callable[[object], object] = real,
                 _runs: list[int] = runs) -> object:
         _runs.append(1)
         return _real(c)
@@ -14411,7 +14411,8 @@ def audit(ref: str) -> Result:
     alt = getattr(row, "body_alt", None)
     if alt is not None:
         @wraps(alt)
-        def counted_alt(c: object, _real: object = alt,
+        def counted_alt(c: object,
+                        _real: Callable[[object], object] = alt,
                         _runs: list[int] = runs) -> object:
             _runs.append(1)
             return _real(c)

@@ -21074,7 +21074,17 @@ class Cast:
             # `arm_traits` runs in an order no card states.
             # `cf:vampire-f3` passes `lambda: c.amount_for(...)` for
             # exactly that reason, and `i3523x1` raises it. #1509.
-            self.heal(amount() if callable(amount) else amount, on=who)
+            # **`ty: ignore`, because `callable()` is not a narrowing
+            # the checker follows.** `amount` is `int | str |
+            # Callable[[], int]` and the branch is correct; `ty`
+            # reports the call as `found object` because it cannot
+            # tie the test to the use. Suppressed rather than
+            # restructured: an `isinstance` chain here would spell
+            # out three types where the printed distinction is one
+            # question -- is this number settled yet. #1277, #1509.
+            self.heal(
+                amount() if callable(amount)  # ty: ignore[invalid-argument-type]
+                else amount, on=who)
 
         from .events import TurnStart
 
