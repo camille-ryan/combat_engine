@@ -1281,6 +1281,38 @@ def _unknown_context_keys() -> list[tuple[str, str, str]]:
             tree = ast.parse(path.read_text())
         except SyntaxError:
             continue
+        # **Every `def` in the file, by name, so a gate written as a
+        # NAMED helper can be followed.** `#1245`'s remaining half: this
+        # pass walks the `ctx` reads *inside* the call, so
+        # `when=lambda ctx: ...` is covered and `when=_my_gate` has
+        # nothing inside the call to find. That is the shape that hid
+        # `p11750` for as long as it looked finished.
+        #
+        # Collected at **any** depth, not module level, because the
+        # commonest spelling is a `def` inside the row's own body closing
+        # over `c` -- which is outside the call node and inside the
+        # function containing it.
+        #
+        # **Only a name defined ONCE in the file is followed**, and the
+        # first draft followed every `def` of that name on the reasoning
+        # that "every one is a gate, so walking all of them is safe". It
+        # is the opposite of safe: `gate` is the commonest local name
+        # here, so one row's helper was attached to every *other* call in
+        # the file that named a gate `gate` -- and those calls have their
+        # own, narrower key sets. Measured: 21 reports, 12 distinct
+        # sites, and the one checked by hand was a `bonus("attack")`
+        # whose gate reads `ctx["attacker"]`, which the attack context
+        # carries. A false positive, from a helper body borrowed across
+        # rows.
+        #
+        # Resolving a name to its enclosing row would be the complete
+        # answer; a name that is unique in the file needs no scope
+        # analysis to be unambiguous, and that is what this does.
+        by_name: dict[str, list[ast.AST]] = {}
+        for found in ast.walk(tree):
+            if isinstance(found, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                by_name.setdefault(found.name, []).append(found)
+
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -1296,7 +1328,16 @@ def _unknown_context_keys() -> list[tuple[str, str, str]]:
                 known = _context_keys(_GATE_CONTEXT[called])
             else:
                 known = narrow.get(what) or wide
-            for inner in ast.walk(node):
+            # The call itself, plus the body of any gate it names.
+            reach: list[ast.AST] = [node]
+            for kw in node.keywords:
+                if (kw.arg
+                        and kw.arg.endswith("when")
+                        and isinstance(kw.value, ast.Name)):
+                    named = by_name.get(kw.value.id, ())
+                    if len(named) == 1:
+                        reach.extend(named)
+            for inner in [n for part in reach for n in ast.walk(part)]:
                 key = None
                 if (isinstance(inner, ast.Call)
                         and getattr(inner.func, "attr", None) == "get"
