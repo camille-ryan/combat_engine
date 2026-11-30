@@ -644,38 +644,62 @@ def m115807a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("actions.legal(cost_while_condition=)",),
+    todo=("actions.legal(cost_while_condition=)",),
 )
 def m115807a1(c: Cast) -> None:
     """*"While stunned or dominated, it can take free actions."*
 
-    **It plays now, and it is a WIDENING rather than the printed clause.**
-    The note here said *"nothing in `actions.legal` carves out an
-    exception for one word of condition"*, which is exactly right and was
-    the wrong conclusion: `c.act_despite` carves out by **cost**.
-    `Powers.acts_despite` is read in `actions.legal` after every offer is
-    made, and its comment says a free action stays available for such a
-    creature because *"every printed allowance is 'you may take a <cost>
-    action', which does not take away what costs nothing"*.
+    **Unwritten, and the attempt to write it took the creature off the
+    board.** `c.act_despite(FREE, on=c.me, until=When.ENCOUNTER)` looked
+    like the door and is the opposite one: `Powers.acts_despite` is a
+    **cap**, not a grant. `dsl.usable`'s own comment says so --
+    *"`Powers.acts_despite` names the only costs a surprised or swallowed
+    creature may spend; everything else is refused here"* -- and
+    `actions.legal` agrees: *"an allowance keeps only the costs it
+    names"*.
 
-    So `c.act_despite(FREE)` grants free actions whenever this creature
-    cannot act -- for **any** reason, where the card names two. That is
-    wider than print, and it is the trade `i2305p1`'s note calls *"a
-    widening until the door lands"*: unwritten, the clause was wrong in
-    100% of the cases the card is about; written this way it is right for
-    stunned and dominated and over-generous for the rarer ways a monster
-    stops acting.
+    It exists so `query.can_act` can answer True for a creature that
+    otherwise could not act at all. Laying it **unconditionally** for the
+    encounter therefore does not widen anything; it restricts this
+    creature to free actions for the whole fight, whether or not it is
+    ever stunned.
 
-    The marker is therefore re-pointed to the narrowing rather than
-    cleared: `actions.legal(cost_while_condition=)` -- an allowance keyed
-    on *which* condition stopped the creature, which no field carries.
-    `c.waive(Condition.STUNNED, "cannot_act")` is **not** it and
-    `c.act_despite`'s own docstring says why: `waive`'s words are `Rules`
-    field names and the set is all-or-nothing per rule, so admitting
-    `cannot_act` hands over the whole turn rather than the one cost the
-    card names. #1676.
+    Measured on the audit board, every row of this stat block:
+
+        a0  none      refused -- "may take only free actions right now"
+        a1  none      refused
+        a2  none      refused
+        a3  none      refused
+        a4  standard  refused
+        a5  standard  refused
+        a6  free      USABLE
+
+    Six of seven, including both printed attacks, while `query.can_act`
+    still answered **True** -- so the creature stood on the board looking
+    able to act and could do one free action. Found by a wide audit
+    reporting 5 rows newly unusable and bisected to the commit that wrote
+    this clause.
+
+    So the marker stands and the gap is the one that commit's own
+    re-pointing named: `actions.legal(cost_while_condition=)`, an
+    allowance keyed on **which** condition stopped the creature. No field
+    carries that, and `acts_despite` cannot stand in for it, because a
+    cap applied when the creature *can* act is a cage.
+
+    **`todo=` and not `dropped=`**, which is the slot this row carried
+    before the attempt: `dropped=` means the row plays with one clause
+    missing, and this body is a docstring -- there is nothing else on the
+    card for it to play. The audit says so directly, reporting the row
+    **newly silent** under `dropped=`; `todo=` refuses it in play
+    instead, which is what a row that does nothing should do.
+
+    `c.waive(Condition.STUNNED, "cannot_act")` is still not it, for the
+    reason that commit gave and which remains true: `waive`'s words are
+    `Rules` field names and the set is all-or-nothing per rule, so
+    admitting `cannot_act` hands over the whole turn rather than the one
+    cost the card names. #1676, #1686.
     """
-    c.act_despite(FREE, on=c.me, until=When.ENCOUNTER)
+
 
 
 @power(
