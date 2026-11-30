@@ -90711,6 +90711,25 @@ def the_spiked_chain_feats_four_clauses(out: Result) -> None:
     # -- p4541: necrotic when the target hits back -------------------------
     def bitten(**kw: bool) -> list[int]:
         world4, me4 = armed("p4541", **kw)
+        # **The target is given hit points it cannot be killed through**,
+        # which is the same staging the `i2061p2` helper in this file
+        # already carries and for the same reason: a loaded 20 killed the
+        # victim and took its holds with it.
+        #
+        # Here it dropped the *swing*. The clause needs the target to hit
+        # the warlord with the swing it was handed, and the warlord's own
+        # blow had bloodied it first -- the log ended `SwingOffered` and
+        # then nothing. That went red when `#1575`'s kit gate moved which
+        # magic item the warlord was dealt (16 damage became 14), which is
+        # exactly the draw-dependence `#1243` describes: the arm asserted
+        # an outcome and the outcome was drawn rather than staged.
+        from combat_engine.engine.components import Health as _Health
+
+        cast4 = Cast(world=world4, me=me4, ref="drv")
+        for foe in cast4.enemies():
+            hurt = world4.get(foe, _Health)
+            if hurt is not None:
+                hurt.max_hp = hurt.hp = 400
         got: list[int] = []
         world4.bus.on(DamageApplied, lambda e: got.append(e.amount)
                       if e.dtype == DamageType.NECROTIC else None)
@@ -128839,10 +128858,38 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
              " NOTHING before this -- `sheet.powers` had zero item rows and"
              " `carried` and `rewards` were both empty",
              f"{len(sheet.kit)} item(s)")
-    out.that(all(m.get("powers") for m in sheet.kit),
-             "and every item carries its power rows, which is what puts an"
-             " item's card into `Powers.known` at all",
+    # **"every item" was too strong and was passing by luck of the draw.**
+    # Measured: **22 of 1,140** items at level 6 or below carry no
+    # `item_block` at all -- 1%, rare and entirely normal, since a plain
+    # enhancement bonus is a property rather than a power. `#1575`'s kit
+    # gate moved the pick onto one of the 22 and this arm went red for a
+    # reason that was about the item, not about the plumbing.
+    #
+    # What the assertion is *for* is the plumbing -- *"which is what puts
+    # an item's card into `Powers.known` at all"* -- so it asks that: a
+    # kit carries power rows, and every item that **has** blocks in the
+    # database has them on the sheet. An item with none is not a failure
+    # of the wiring.
+    import re as _re
+
+    from combat_engine.db import game as _game
+    _blocks: dict[str, int] = {}
+    for (_b,) in _game().execute("SELECT ref FROM item_block"):
+        _m = _re.match(r"^(i\d+)", _b)
+        if _m:
+            _blocks[_m.group(1)] = _blocks.get(_m.group(1), 0) + 1
+    out.that(any(m.get("powers") for m in sheet.kit),
+             "the kit carries power rows, which is what puts an item's"
+             " card into `Powers.known` at all",
              f"powers={[m.get('powers') for m in sheet.kit]}")
+    missing = [m["ref"] for m in sheet.kit
+               if _blocks.get(m["ref"]) and not m.get("powers")]
+    out.that(not missing,
+             "**and every item that HAS blocks carries them** -- the"
+             " plumbing, asked of the items it can be asked of rather"
+             " than of all three. 22 of 1,140 items at this tier have no"
+             " block at all and a kit may legitimately hold one",
+             f"{missing or 'none missing'}")
 
     # -- the record round-trips, tuples and all ---------------------------
     rebuilt = sheet.character.gear
