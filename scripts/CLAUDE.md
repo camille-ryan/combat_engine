@@ -347,6 +347,20 @@ strength of one draw.
   -- and does **not** take the caller's shell, which an earlier `killpg` version
   of the same fix did.
 
+  **Verify that by listing, never by counting**, and this is worth a line
+  because the count invented orphans three times in one session and once
+  became an issue. `ps -Ao pid,command | grep -c '[a]udit.py'` counts the
+  `/bin/zsh -c ...` wrapper running the grep -- the pattern is in its own
+  argv, and the `[a]` bracket trick defeats a *literal* self-match and not
+  that one. It said **2 survivors** where the answer was **0**, which reads
+  exactly like a leak.
+
+  The tell is a count and a listing disagreeing: `grep -c` said 2 and
+  printing the lines showed only my own shell. Re-measured by snapshotting
+  `ps` to a file first, which cannot contain the grep: **11 processes
+  before the `SIGTERM`, 0 eight seconds after.** `#1665` is the issue that
+  claim produced and it is closed as wrong.
+
 * **A hanging `drivers` is a socket, and every recipe above answers "no".**
   Different instrument, same look, and the three diagnostics that work for
   `audit` all mislead here: `check.py` runs `drivers.py --quiet` so the log
