@@ -2907,13 +2907,28 @@ def m958a2(c: Cast) -> None:
     keywords=[Keyword.CONJURATION, Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=14),
     damage=Damage("1d10", 9, dtype=DamageType.FORCE, kind=LIMITED),
-    dropped=("c.move_zone(conjuration=)",),
+    dropped=("c.conjure(sustained=)",),
 )
 def m958a3(c: Cast) -> None:
     """The attack lands and sustains, re-rolling against the same target.
     "Move action: move the sword to a new target" has no mover -- a
     sustained attack has no conjured anchor on the board for `c.move_zone`
-    to relocate."""
+    to relocate.
+
+    **Re-pointed off `c.move_zone(conjuration=)`, which is a different
+    gap and `#1396`'s last comment said so**: that symbol is about moving
+    a conjuration the board *has*, and three rows want it. This body
+    conjures **nothing** -- it lays `c.effect(..., until=When.SUSTAIN)` on
+    the caster and hangs the re-attack on `on_sustain`, so there is no
+    entity to relocate rather than the wrong kind of entity.
+
+    So a granted move here has **no subject**, not a subject of the wrong
+    kind, and this row's printed move action wants the row to conjure
+    first: `c.conjure(sustained=)` -- a conjuration whose life is the
+    sustain rather than a duration. Grouping it with the move-side rows
+    would have made `#1396` read as five rows for one facility when it is
+    three, which is this tree's rule about one symbol serving two needs.
+    #1396, #1673."""
     victim = c.target
     if victim is None or not c.strike():
         return
