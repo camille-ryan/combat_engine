@@ -702,9 +702,13 @@ def _numbers(m: Monster, blob: str) -> None:
             m.modes[mode.lower()] = int(value) if value else m.speed
 
     for label, into in (("Resist", m.resist), ("Vulnerable", m.vulnerable)):
-        hit = re.search(rf"\b{label}\b\s*(.+)", flat, re.I)
-        if hit:
-            for amount, kind in re.findall(r"(\d+)\s+([a-z]+)", hit.group(1).split("\n")[0], re.I):
+        # **Bounded at the next stat label.** `#1684`: a bare `(.+)` gave
+        # `Resist` the Vulnerable clause's amount too, so 243 monsters
+        # carried a phantom resistance equal to their printed
+        # vulnerability -- 210 of them radiant, cancelling it exactly.
+        clause = _until_next_label(flat, label)
+        if clause:
+            for amount, kind in re.findall(r"(\d+)\s+([a-z]+)", clause, re.I):
                 # **A real damage type, or nothing.** A swarm prints
                 # "Vulnerable 10 to close and area attacks" -- a
                 # resistance conditioned on the *shape* of the attack
@@ -716,16 +720,107 @@ def _numbers(m: Monster, blob: str) -> None:
                 # spec then prints "Resist 10 to" to whoever reads it.
                 if kind.lower() in _DAMAGE_TYPES():
                     into[kind.lower()] = int(amount)
-    immune = re.search(r"\bImmune\b\s*(.+)", flat, re.I)
-    if immune:
+    # **Bounded the same way.** `#1659`: the Immune capture ran past
+    # `Resist` into `Saving Throws` and `Action Points`, and the split was
+    # on commas only -- so the semicolons survived and one printed line
+    # arrived as a single token. `content/loader.py` splits on `;`
+    # defensively (`#1683`) and keeps doing so; this is the cause.
+    immune_clause = _until_next_label(flat, "Immune")
+    if immune_clause:
         m.immune = tuple(
-            w.strip().lower() for w in immune.group(1).split("\n")[0].split(",") if w.strip()
+            _IMMUNE_SPELLINGS.get(low, low)
+            for part in immune_clause.split(";")
+            for w in part.split(",")
+            if (low := w.strip().lower())
         )
     senses = re.search(r"\bSenses\b\s*(.+)", flat, re.I)
     if senses:
         m.senses = senses.group(1).split("\n")[0].strip()
 
 
+
+
+#: Every label a stat block line can carry, for bounding one clause's
+#: capture at the start of the next.
+#:
+#: **One list, because three captures needed the same bound and each had
+#: its own `(.+)` to the end of the line.** `Resist`, `Vulnerable` and
+#: `Immune` all read "the rest of the line", so a printed
+#:
+#:     Immune disease, poison; Resist 10 necrotic; Vulnerable 5 radiant
+#:
+#: gave `resist` both `(10, necrotic)` **and** `(5, radiant)` -- 243
+#: monsters carried a phantom resistance equal to their printed
+#: vulnerability, 210 of them radiant, cancelling it exactly -- and gave
+#: `immune` the single token
+#: `"poison; resist 10 necrotic; vulnerable 5 radiant"`.
+#:
+#: Measured over 600 blocks, the labels that actually share a line with
+#: `Immune`: `Resist` 437, `Vulnerable` 225, `Will` 21, `Fortitude` 10,
+#: `Reflex` 3, `AC` 1. `Saving Throws` and `Action Points` do not share
+#: the printed line and **do** arrive inside the column, because the
+#: flattened text has collapsed a newline by the time this reads it --
+#: `m217` imported
+#: `"gaze effects; resist 5 acid saving throws +2; action points 1"`.
+#: So the bound cannot be "Resist and Vulnerable"; it is every label.
+#:
+#: Derived from here rather than written per capture, so the next stat
+#: line this parser learns to read cannot become the next thing a
+#: neighbouring capture swallows. #1659, #1684.
+_STAT_LABELS = (
+    "AC", "Fortitude", "Reflex", "Will", "Initiative", "Speed",
+    "Perception", "Senses", "Regeneration", "Resist", "Vulnerable",
+    "Immune", "Saving Throws", "Action Point", "Bloodied", "HP",
+    "Alignment", "Languages", "Skills", "Equipment", "XP",
+)
+
+
+def _until_next_label(text: str, label: str) -> str:
+    """`label`'s clause, stopping at the next stat label or the line end.
+
+    The capture every caller wants and none of them had: a bare `(.+)`
+    runs to the newline, and the flattened text this reads has already
+    joined some of the lines.
+    """
+    import re as _re
+
+    hit = _re.search(rf"\b{label}\b\s*(.+)", text, _re.I)
+    if not hit:
+        return ""
+    rest = hit.group(1).split("\n")[0]
+    others = [w for w in _STAT_LABELS if w.lower() != label.lower()]
+    stop = _re.search(
+        r"\b(?:" + "|".join(_re.escape(w) for w in others) + r")\b", rest, _re.I)
+    return rest[: stop.start()] if stop else rest
+
+
+#: Printed spellings that mean a token the engine already names.
+#:
+#: Written here rather than tolerated in the reader, because this column's
+#: destination is a **closed vocabulary** (`#1659`) -- a reader that
+#: forgives four spellings is four readers. Two of these are source typos
+#: and are kept as typos: correcting the page is not this importer's job,
+#: recognising it is.
+#:
+#: Measured off the rebuilt column, with counts:
+#:
+#:     gaze effects   15    the keyword plus a noun
+#:     knocked prone   2    the condition plus a verb
+#:     slow            1    the condition's stem
+#:     stun            1    the condition's stem
+#:     ilusion         1    a source typo
+#:     pertrification  1    a source typo
+#:
+#: ~20 rows, and they are the cheapest half of what the capture bound
+#: left behind. #1659.
+_IMMUNE_SPELLINGS = {
+    "gaze effects": "gaze",
+    "knocked prone": "prone",
+    "slow": "slowed",
+    "stun": "stunned",
+    "ilusion": "illusion",
+    "pertrification": "petrification",
+}
 
 
 def _DAMAGE_TYPES() -> frozenset[str]:

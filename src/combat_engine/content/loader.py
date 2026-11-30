@@ -864,7 +864,16 @@ def entry_defect_column(ref: str) -> str:
 #: insubstantial, which is a defensive property, and the comma and
 #: semicolon split dragged the token into the immune list.
 #:
-#: **A stopgap, and it is tied to its cause.** The real fault is `#1659`:
+#: **It is INERT as of the capture bound, measured.** The rebuild that
+#: landed `#1659`/`#1684` took the rows yielding a bare `insubstantial`
+#: token from **22 to 0**, because the Resist clause no longer arrives
+#: inside the Immune one. Kept rather than deleted, for the reason the
+#: `;` split above it is kept: it costs nothing and it is the thing that
+#: would catch the next import that crams something. Its arm in
+#: `drivers.crammed_immune` now passes for the right reason instead of
+#: the stopgap one.
+#:
+#: **The history, and why the set existed.** The real fault was `#1659`:
 #: the importer captures the Immune clause to the end of the line, so the
 #: Resist and Vulnerable clauses arrive inside it. Once that bound lands
 #: there will be no resist tokens here and this set becomes inert -- which

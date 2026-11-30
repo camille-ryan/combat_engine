@@ -103546,6 +103546,43 @@ def a_crammed_immune_token_still_grants_its_damage_immunity(
              "and a creature printing no such immunity takes both -- the"
              " control that says the board really is applying them",
              f"{held_plain}")
+    # -- the keyword the enums did not hold --------------------------------
+    from combat_engine.engine.types import Keyword as _K
+
+    # **Reached through `getattr`, so removing the member FAILS an arm
+    # rather than killing the rule.** Written as `_K.PETRIFICATION` first
+    # and planted by deleting the member: the rule died with an
+    # `AttributeError` and printed no `FAIL` line at all, so a plant
+    # counted by grepping for failures read as *passing*. That is the
+    # trap this tree records as "an assertion that subscripts state
+    # crashes instead of failing".
+    petri = getattr(_K, "PETRIFICATION", None)
+    out.that(petri is not None,
+             "`Keyword.PETRIFICATION` exists -- the premise, and the arm"
+             " that turns deleting it into a red rather than a traceback",
+             f"{petri}")
+    stone = _loader.spawn(world2, "m215", (24, 24))   # "Immune petrification"
+    stone_def = world2.get(stone, Defences)
+    out.that(petri is not None and stone_def is not None
+             and petri in stone_def.immune_keywords,
+             "**`petrification` reaches `immune_keywords`** -- 34 stat"
+             " blocks print it and it was in neither enum, so it was read"
+             " out of the database and dropped exactly as `gaze` was"
+             " before `#560`",
+             f"{sorted(k.value for k in (stone_def.immune_keywords if stone_def else ()))}")
+    out.that(petri is not None and _immune_to(world2, stone, petri),
+             "and `query.immune_to` answers off it",
+             "immune")
+    out.that(petri is None or not _immune_to(world2, plain, petri),
+             "**and a creature not printing it is not immune** -- the arm"
+             " that says adding an enum member did not make everything"
+             " immune to everything",
+             "not immune")
+    out.that(not _immune_to(world2, stone, _K.FEAR),
+             "and the petrified-proof creature is not immune to a"
+             " DIFFERENT keyword either, so the set is read per member"
+             " rather than as a flag",
+             "fear not refused")
     # -- and the one token that is never an immunity ------------------------
     from combat_engine.content.loader import _NOT_AN_IMMUNITY
 

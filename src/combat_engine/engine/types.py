@@ -184,6 +184,18 @@ class Keyword(StrEnum):
     CHANNEL_DIVINITY = "channel divinity"
     SLEEP = "sleep"
     GAZE = "gaze"
+    #: Printed beside `GAZE` and `POISON` on the very lines that carry
+    #: them -- *"Petrifying Gaze (standard, at-will) Gaze, Petrification"*,
+    #: *"Petrifying Breath (standard, recharge) Petrification, Poison"* --
+    #: and named by **89** stat blocks as an immunity. It was in neither
+    #: enum, so `Immune petrification` was read out of the database and
+    #: dropped, the same way `gaze` itself was before `#560`.
+    #:
+    #: Checked that it is reachable before adding it, which is the
+    #: question an immunity enum member has to answer: a creature immune
+    #: to a keyword nothing carries is a reader with nothing to refuse.
+    #: Two monster power lines above are that proof. #1659.
+    PETRIFICATION = "petrification"
     DISEASE = "disease"
     ILLUSION = "illusion"
     TELEPORTATION = "teleportation"
