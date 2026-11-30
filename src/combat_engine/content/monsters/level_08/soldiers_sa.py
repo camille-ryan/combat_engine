@@ -1781,7 +1781,6 @@ def m4382a2(c: Cast) -> None:
 
 @power(
     "m4382a3", level=8, usage=ENCOUNTER, action=MOVE, reach=PERSONAL, target=SELF,
-    dropped=("c.ignore_hazards()",),
 )
 def m4382a3(c: Cast) -> None:
     """Shift 6, through enemies and over liquid, ignoring rough ground.
@@ -1804,18 +1803,23 @@ def m4382a3(c: Cast) -> None:
     Not `c.suppress` or `c.ignore_condition` -- the creature is still
     wedged into the space, which is what makes the move legal at all.
 
-    **The hazardous half is a real gap and the marker is re-pointed to the
-    symbol that already names it.** `c.ignore_hazards()` is what `m6073a0`
-    carries for this same sentence, so the two rows group rather than
-    waiting on a synonym. `Grid` holds no hazardous category to be exempt
-    from, and `c.ignores_difficult` is a movement-**cost** waiver -- it is
-    driven entirely through `world.reachable_squares` -- so it cannot stop
-    damage however it is called. `m2960a5` is this card at level 8, is
-    finished with no marker, and its docstring claims hazardous terrain is
-    "the other half of `c.ignores_difficult`"; that is wrong and the row
-    over-claims.
+    **The hazardous half is written now, and the gap was a letter.** This
+    note argued it was real: `Grid` holds no hazardous category, and
+    `c.ignores_difficult` is a movement-**cost** waiver driven through
+    `world.reachable_squares`, so it cannot stop damage. Both true, and
+    `Cast.ignores_hazards` is the verb that can -- *"the twin of
+    `c.ignores_difficult` and a different question ... this waives the
+    **damage** a hazard laid over it deals"*, written for the four monster
+    rows that print both halves in one sentence, of which this is one.
+
+    The marker read `c.ignore_hazards()` and the verb is
+    `ignores_hazards`, so `todo.py`'s census never matched the two.
+
+    And `m2960a5` -- this card at level 8, finished with no marker, whose
+    docstring this note accused of over-claiming -- is **right**. #1675.
     """
     c.ignores_difficult(on=c.me, until=When.EOT)
+    c.ignores_hazards(on=c.me, until=When.EOT)
     c.waive(
         Condition.SQUEEZING, "attack", "halve_speed", "grants_ca",
         on=c.me, until=When.EOT,

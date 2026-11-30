@@ -1361,7 +1361,6 @@ def m4381a3(c: Cast) -> None:
     action=MOVE,
     reach=PERSONAL,
     target=SELF,
-    dropped=("c.ignore_hazards()",),
 )
 def m4381a4(c: Cast) -> None:
     """Shift 6, through enemies and over liquid, ignoring rough ground and
@@ -1381,17 +1380,31 @@ def m4381a4(c: Cast) -> None:
     `attack`, `halve_speed` and `grants_ca` together. Twelve rows in the
     tree already say it that way.
 
-    **The marker is re-pointed, not cleared.** What is still missing is the
-    hazardous-terrain half, and it is `c.ignore_hazards()` -- the symbol
-    `m6073a0` already carries for the same sentence -- rather than a
-    synonym of its own. `Grid` has no hazardous category to be exempt from
-    (`difficult` holds a terrain *word* out of `DIFFICULT_LABELS`, and
-    `ignores_difficult("hazardous")` would be a label nothing writes), and
-    `c.ignores_difficult` is a movement-**cost** waiver, which cannot stop
-    damage. `m2960a5` is the same printed card at level 8 and claims the
-    opposite in a docstring with no marker; that reading is wrong and the
-    row over-claims."""
+    **And the hazardous half is written now: the verb exists and the
+    marker named it with one letter missing.** This note argued at length
+    that `Grid` has no hazardous category and that `c.ignores_difficult`
+    is a cost waiver which cannot stop damage. Both true, and the
+    conclusion was wrong: `Cast.ignores_hazards` is exactly this and its
+    own docstring says so --
+
+    > *"The twin of `c.ignores_difficult` and a different question: that
+    > one waives the **cost** of rough ground, this waives the **damage** a
+    > hazard laid over it deals. Four monster rows print both halves in one
+    > sentence ... and only the first was sayable."*
+
+    This is one of those four. The marker read `c.ignore_hazards()` and the
+    verb is `ignores_hazards`, so `todo.py`'s census never matched it --
+    the shape the memory on that instrument records. Bare, because the
+    card says *"hazardous terrain"* with no kind named and the bare call
+    is every sort.
+
+    `m2960a5` is the same printed card at level 8 and claims this in a
+    docstring with no marker. That row is now **right** rather than
+    over-claiming, which is worth a line here because this note accused
+    it. #1675.
+    """
     c.ignores_difficult(on=c.me, until=When.EOT)
+    c.ignores_hazards(on=c.me, until=When.EOT)
     c.waive(
         Condition.SQUEEZING, "attack", "halve_speed", "grants_ca",
         on=c.me, until=When.EOT,

@@ -2858,13 +2858,33 @@ def m6059a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("c.ignore_hazards()",),
 )
 def m6073a0(c: Cast) -> None:
-    """"Ignores all damage and effects from hazardous terrain." Nothing in
-    the vocabulary grants immunity to a hazard or a zone's burn; `c.resist`
-    and `c.immune` both ask about a creature's reaction to an attack or a
-    condition, not about terrain."""
+    """*"Ignores all damage and effects from hazardous terrain."*
+
+    **Written, and the note said nothing in the vocabulary granted it.**
+    `Cast.ignores_hazards` does, and its own docstring was written for
+    exactly this sentence -- *"the twin of `c.ignores_difficult` and a
+    different question ... this waives the **damage** a hazard laid over
+    it deals"*, with `Movement.unharmed` behind it and `Cast.burns` the
+    one reader.
+
+    The note was right that `c.resist` and `c.immune` are the wrong
+    verbs: those ask about a creature's reaction to an attack or a
+    condition, and this is about terrain. It was wrong that nothing
+    asked about terrain.
+
+    The marker read `c.ignore_hazards()` and the verb is
+    `ignores_hazards` -- one letter -- so `todo.py`'s census never
+    matched them and the verb sat unused by the three rows it was built
+    for. #1675.
+
+    Bare, because the card says *"all damage and effects from hazardous
+    terrain"* with no kind named, and the bare call is every sort.
+    `When.ENCOUNTER` because this is a trait rather than a move: it is
+    true of the creature, not of one shift.
+    """
+    c.ignores_hazards(on=c.me, until=When.ENCOUNTER)
 
 
 @power(

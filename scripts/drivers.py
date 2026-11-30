@@ -103182,6 +103182,100 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def a_hazard_exemption_stops_the_damage(out: Result) -> None:
+    """Three rows print *"takes no damage from hazardous terrain"*, and the verb was there.
+
+    `Cast.ignores_hazards` has existed with a docstring naming *"four
+    monster rows [that] print both halves in one sentence ... and only the
+    first was sayable"*. Three of those four were still marked, and the
+    marker read `c.ignore_hazards()` against a verb called
+    `ignores_hazards` -- one letter, so `todo.py`'s census never matched
+    them and the verb sat unused by the rows it was built for.
+
+    **Driven through the damage, not through the component.** `Movement.
+    unharmed` is a set of tokens and asserting it holds `"*"` would prove
+    only that the setter ran -- `Cast.burns`' `bite` is the single reader,
+    so the question is whether a creature standing in a burning zone takes
+    its damage.
+
+    **And the control is a SECOND creature, not the same one before its
+    trait runs.** `_board` arms a trait on setup, so `m6073a0`'s holder is
+    already exempt when the board is handed over -- the exemption read
+    `['*']` before the row was used, and a before/after probe measured
+    nothing. The memory on `audit.board` granting the row under test is
+    exactly this. So the zone covers the holder *and* a foe, and the two
+    are compared in one world: one burns, the other does not.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Movement
+    from combat_engine.engine.components import Position as _Position
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType as T
+
+    world, me, _ = _board("m6073a0")
+    foe = sorted(enemies(world, me))[0]
+    mine = world.get(me, _Position).square
+    theirs = world.get(foe, _Position).square
+    out.that(mine != theirs,
+             "the holder and the control stand in different squares --"
+             " the premise for covering both with one zone",
+             f"{mine} vs {theirs}")
+
+    moves = world.get(me, Movement)
+    out.that("*" in (moves.unharmed if moves else set()),
+             "the holder is exempt once the board arms its trait, which"
+             " `_board` does on setup -- so a before/after probe on this"
+             " creature measures nothing and the control has to be"
+             " somebody else",
+             f"{sorted(moves.unharmed) if moves else None}")
+    theirs_moves = world.get(foe, Movement)
+    out.that(not (theirs_moves.unharmed if theirs_moves else set()),
+             "and the control is NOT exempt -- without this the arms"
+             " below cannot tell the trait from the board",
+             f"{sorted(theirs_moves.unharmed) if theirs_moves else None}")
+
+    hurt = Cast(world=world, me=me, ref="drivers:probe")
+    zone = hurt.zone([mine, theirs], until=When.ENCOUNTER,
+                     difficult="rubble")
+    out.that(zone is not None, "the probe lays a zone over both",
+             f"{zone}")
+    # **Dice, not a label.** `c.burns` takes a damage expression and
+    # `rng.roll` refuses a bare number -- `#1363` records three sites
+    # that passed `True` here and read as working.
+    hurt.burns(zone, "1d6+4", dtype=T.FIRE)
+
+    was_me = world.get(me, Health).hp
+    was_foe = world.get(foe, Health).hp
+    world.bus.emit(TurnStart(actor=foe, round=world.round))
+    out.that(world.get(foe, Health).hp < was_foe,
+             "**the hazard bites the creature with no exemption** -- so"
+             " the probe really does deal damage, which is what the next"
+             " arm is measured against",
+             f"{was_foe} -> {world.get(foe, Health).hp}")
+    world.bus.emit(TurnStart(actor=me, round=world.round))
+    out.that(world.get(me, Health).hp == was_me,
+             "**and the same hazard takes nothing off the holder** -- the"
+             " whole printed trait, measured through the blow rather than"
+             " off the component the setter writes",
+             f"{was_me} -> {world.get(me, Health).hp}")
+
+    # -- the two move powers lay it for their shift ------------------------
+    for ref in ("m4381a4", "m4382a3"):
+        world3, me3, _ = _board(ref)
+        before3 = set(world3.get(me3, Movement).unharmed or ())
+        _use(world3, me3, ref, spend=False)
+        after3 = set(world3.get(me3, Movement).unharmed or ())
+        out.that("*" not in before3 and "*" in after3,
+                 f"**{ref} lays the hazard exemption for its own move**"
+                 " -- the printed 'ignoring difficult terrain and"
+                 " hazardous terrain', whose second half was marked while"
+                 " the verb for it existed",
+                 f"{sorted(before3)} -> {sorted(after3)}")
+
+
 def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
     """`m1593a3`/`a4`: *"each <kin> ally"* and *"adjacent to a <kin>"*.
 
@@ -160303,6 +160397,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "hazard_exemption": (
+        a_hazard_exemption_stops_the_damage,
+        "three rows print 'no damage from hazardous terrain' and the"
+        " exemption now stops the damage, measured through the blow",
+    ),
     "kin_by_ref": (
         a_rider_narrows_to_its_kin_by_ref,
         "m1593a3's rider reaches an ally of its own kin by ref and not"
