@@ -3046,6 +3046,26 @@ class Ammo:
     kind: str = ""
     plus: int = 0
     count: int = 1
+    #: **An identity for a stack that has no item ref.** `#1437`:
+    #: `i469p1` treats *"one group of ammunition (30 arrows, 10 crossbow
+    #: bolts, 20 sling bullets, or 5 shuriken)"*, and a shot identifies
+    #: its piece by `ref` -- which `chargen._stock_quiver` leaves empty
+    #: for every mundane piece. So a property laid on the group had
+    #: nothing to be read back against: `ammunition.fired_with` opens
+    #: with `bool(item)` and `ev.ammo` is `""` for all fifty arrows.
+    #:
+    #: Minted by `ammunition.split`, which is the only writer, and
+    #: carried onto `ev.ammo` by `nock` when the piece has no `ref`. A
+    #: tag rather than reusing `ref` because `ref` means *which magic
+    #: item this is* and these pieces are not one -- `loaded`'s magic
+    #: preference sorts on `bool(ref)` and would read a tagged mundane
+    #: stack as magic.
+    tag: str = ""
+    #: What the group has been **treated with**, which is not the same as
+    #: what it is. A `Weapon` carries `properties` for exactly this
+    #: question and `Ammo` had none, so *"attacks as a silvered weapon"*
+    #: had nowhere to live. `frozenset` like `Weapon.properties`.
+    properties: frozenset[str] = frozenset()
 
 
 @dataclass

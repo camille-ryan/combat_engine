@@ -28203,6 +28203,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         held: bool = False,
         mine: bool = False,
         off_hand: bool = False,
+        ammunition: str = "",
         against: Callable[[int], bool] | None = None,
         on: int | None = None,
     ) -> int:
@@ -28310,6 +28311,33 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear = self.world.get(who, Gear)
         if gear is None:
             return 0
+        if ammunition:
+            # **The sixth selector, and it is readable now.** `#1437`:
+            # *"your weapon **or one group of ammunition** ... attacks as
+            # a silvered weapon"*. The marker on `i469p1` asked for this
+            # and the first reading of it was that a selector was all it
+            # needed -- which was wrong, because a shot reports its piece
+            # by item ref and a mundane stack has none, so the property
+            # would have been laid where nothing could match it.
+            # `Ammo.tag` and `ammunition.split` are what made it
+            # readable; this is the writer.
+            #
+            # Named by **tag**, not by kind: the card treats one *group*,
+            # and `split` is what carves a group out of the fifty arrows
+            # `MUNDANE` deals. Passing a kind would silver the whole
+            # quiver.
+            if every or group or ref or held or mine or against is not None:
+                raise ValueError(
+                    "gains_property: ammunition= names one stack in the "
+                    "quiver and lays the property on no weapon, so it "
+                    "does not combine with a weapon selector")
+            from .ammunition import tagged
+
+            stack = tagged(self.world, who, ammunition)
+            if stack is None:
+                return 0
+            stack.properties = stack.properties | {prop}
+            return 1
         if against is not None:
             if every or group or ref or held or mine:
                 raise ValueError(
@@ -28881,12 +28909,31 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         on the character's weapons, so an unarmed blow does not carry that
         one either.
         """
+        ev = ev if ev is not None else self.trigger
+        # **The AMMUNITION first, which is `#1437`.** *"Your weapon or one
+        # group of ammunition ... attacks as a silvered weapon"*, and the
+        # ammunition half has nowhere on the launcher to live: a treated
+        # group is a stack in the quiver, not a property of the bow. The
+        # shot reports which stack it drew on `ev.ammo` -- its item ref,
+        # or its tag when the pieces are mundane -- so the question is
+        # asked of the stack that fired.
+        #
+        # Asked **before** the weapon, because the weapon is the thing
+        # that will not have it: a plain longbow shooting a silvered
+        # arrow is exactly the case, and asking the bow first answers
+        # False and returns.
+        fired = getattr(ev, "ammo", "") if ev is not None else ""
+        if fired:
+            shooter = getattr(ev, "attacker", None)
+            quiver = self.world.get(shooter, Gear) if shooter is not None else None
+            for stack in (quiver.quiver if quiver is not None else ()):
+                if (stack.ref or stack.tag) == fired and prop in stack.properties:
+                    return True
         weapon = self.weapon_of(ev, implement=True)
         if weapon is None:
             return False
         if prop in weapon.properties:
             return True
-        ev = ev if ev is not None else self.trigger
         attacker = getattr(ev, "attacker", None) if ev is not None else None
         victim = getattr(ev, "target", None) if ev is not None else None
         gear = self.world.get(attacker, Gear) if attacker is not None else None

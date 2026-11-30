@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .components import Gear
+from .components import Ammo, Gear
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -128,6 +128,52 @@ def fits(kind: str, group: str) -> bool:
     return not kind or kind == FIRES.get(group, "")
 
 
+def split(world: World, eid: int, group: str, how_many: int) -> str:
+    """Move up to `how_many` mundane pieces into a stack of their own.
+
+    Returns the new stack's **tag**, or `""` if there was nothing plain
+    to take. `#1437`: `i469p1` treats *"one group of ammunition (30
+    arrows, 10 crossbow bolts, 20 sling bullets, or 5 shuriken)"*, and a
+    group is a **part** of the quiver -- `ammunition.MUNDANE` is 50, so a
+    dealt character really has a remainder, which is the whole reason
+    this is a split rather than a blanket.
+
+    **Mundane pieces only.** A magic piece is its own item with its own
+    ref and its own properties; splitting one would make two stacks
+    claiming to be the same item, and `loaded`'s magic preference would
+    then pick between them arbitrarily.
+
+    **The tag is minted here and nowhere else**, so there is one writer.
+    It is derived from the group and a counter over the quiver rather
+    than from a clock or a random: a board must replay identically, and
+    `id()` is the thing this project has already been bitten by.
+    """
+    gear = world.get(eid, Gear)
+    if gear is None or how_many <= 0:
+        return ""
+    plain = next((a for a in gear.quiver
+                  if a.count > 0 and not a.ref and not a.tag
+                  and fits(a.kind, group)), None)
+    if plain is None:
+        return ""
+    taken = min(how_many, plain.count)
+    tag = f"group:{group}:{sum(1 for a in gear.quiver if a.tag) + 1}"
+    plain.count -= taken
+    gear.quiver.append(Ammo(ref="", kind=plain.kind, count=taken, tag=tag))
+    if plain.count <= 0:
+        gear.quiver = [a for a in gear.quiver if a is not plain]
+    return tag
+
+
+def tagged(world: World, eid: int, tag: str) -> Any:
+    """The stack carrying that tag, if the creature still has it."""
+    gear = world.get(eid, Gear)
+    if gear is None or not tag:
+        return None
+    return next((a for a in gear.quiver if a.tag == tag and a.count > 0),
+                None)
+
+
 def loaded(world: World, eid: int, group: str) -> Any:
     """The piece this creature would draw for a shot from that group.
 
@@ -141,6 +187,15 @@ def loaded(world: World, eid: int, group: str) -> Any:
 
     A mundane piece carries no `ref`, so sorting on `bool(ref)` is the whole
     of the preference and needs no new field.
+
+    **Then a TREATED group, before a plain one.** `#1437`: a stack split
+    off and treated -- *"attacks as a silvered weapon"* -- is spent
+    before the untreated remainder, because the treatment is on a clock
+    and the plain arrows are not. Shooting the plain ones first would let
+    the encounter end with the oil unused, which is the opposite of what
+    somebody who applied it wants.
+
+    Three tiers, so the key is a tuple rather than a bool.
     """
     gear = world.get(eid, Gear)
     if gear is None:
@@ -148,7 +203,7 @@ def loaded(world: World, eid: int, group: str) -> Any:
     fitting = [a for a in gear.quiver if a.count > 0 and fits(a.kind, group)]
     if not fitting:
         return None
-    return min(fitting, key=lambda a: not a.ref)
+    return min(fitting, key=lambda a: (not a.ref, not a.properties))
 
 
 def nock(world: World, eid: int, power: str, branch: int = 0) -> str:
@@ -178,9 +233,25 @@ def nock(world: World, eid: int, power: str, branch: int = 0) -> str:
         piece = loaded(world, eid, arm.group)
         if piece is not None:
             piece.count -= 1
-            if piece.count <= 0:
+            if piece.count <= 0 and not piece.properties:
                 gear.quiver = [a for a in gear.quiver if a is not piece]
-            return piece.ref
+            # **A TREATED stack is kept when it empties**, which the
+            # `#1437` design did not cover and a reading of the order
+            # found. `Cast.struck_by_property` asks the quiver about the
+            # stack named on `ev.ammo` *after* the shot, so dropping the
+            # stack on its last piece makes that last shot the one blow
+            # the treatment cannot be read for -- and on a split group
+            # the last piece is reached routinely.
+            #
+            # An empty record rather than a longer life: `count > 0` is
+            # what `loaded` and `tagged` filter on, so an exhausted stack
+            # is never drawn again, and `split` counts tags rather than
+            # stacks so the names stay unique.
+            # **The tag when there is no ref**, which is `#1437`. A
+            # mundane piece has no item ref, so every shot from the stack
+            # `i469p1` treats reported `""` and `fired_with` -- which
+            # opens with `bool(item)` -- could never match it.
+            return piece.ref or piece.tag
     return ""
 
 

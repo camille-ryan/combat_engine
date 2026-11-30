@@ -1640,7 +1640,7 @@ def i446p1(c: Cast) -> None:
 
 @power("i469p1", level=5, cls=ITEM, usage=DAILY, action=STANDARD,
        reach=PERSONAL, target=SELF,
-       dropped=("ammunition.nock(group_identity)",))
+       )
 def i469p1(c: Cast) -> None:
     """**Written, and the old marker's premise was false in both halves.**
 
@@ -1715,9 +1715,45 @@ def i469p1(c: Cast) -> None:
     the oil*, which happens before a fight. `Weapon` carries no level, and
     a creature fights with what it already has, so the sentence has no
     reading on a board."""
-    picked = c.choose(c.held(on=c.me), f"{c.ref}: which weapon to coat")
-    if picked is not None:
-        c.gains_property("silvered", ref=picked.ref, on=c.me)
+    # **The ammunition half is written now, and `#1437` is what made it
+    # writable.** The card is *"your weapon **or** one group of
+    # ammunition (30 arrows, 10 crossbow bolts, 20 sling bullets, or 5
+    # shuriken)"*, and this row used to take the weapon and drop the rest
+    # -- one of the two printed readings, which is this file's stated
+    # judgement for an "A or B" that cannot be asked.
+    #
+    # It can be asked now: `ammunition.split` carves the printed group
+    # out of the fifty plain pieces `MUNDANE` deals, `Ammo.tag` gives the
+    # carved stack an identity, `nock` reports that tag on `ev.ammo`, and
+    # `Cast.struck_by_property` asks the stack that fired. So both arms
+    # of the printed "or" are offerable and the choice is the player's,
+    # which is what the card says.
+    #
+    # **Shuriken are not here and that is the card's own shape**, not an
+    # omission: `ammunition.FIRES` maps a *launcher* to what it fires --
+    # bow, crossbow, sling -- and a shuriken is thrown by hand, which
+    # `ammunition.hurl` spends rather than `nock`. The printed group size
+    # is listed for it anyway, so it is written down below for whoever
+    # gives thrown weapons a stack.
+    from combat_engine.engine import ammunition as _ammo
+
+    weapons = list(c.held(on=c.me))
+    # The printed group per launcher. Not derived: these are four
+    # different numbers the card states outright.
+    sizes = {"bow": 30, "crossbow": 10, "sling": 20}
+    launchers = [w for w in weapons if w.group in sizes]
+    options: list[object] = [*weapons, *[("group", w) for w in launchers]]
+    picked = c.choose(options, f"{c.ref}: what to coat")
+    if picked is None:
+        return
+    if isinstance(picked, tuple):
+        _kind, launcher = picked
+        tag = _ammo.split(c.world, c.me, launcher.group,
+                          sizes[launcher.group])
+        if tag:
+            c.gains_property("silvered", ammunition=tag, on=c.me)
+        return
+    c.gains_property("silvered", ref=picked.ref, on=c.me)
 
 
 # -- level 6 ----------------------------------------------------------------

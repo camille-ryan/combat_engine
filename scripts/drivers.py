@@ -55971,6 +55971,99 @@ def unfettered_on_the_face(out: Result) -> None:
     )
 
 
+def one_treated_group_of_ammunition_shoots_silvered(out: Result) -> None:
+    """*"Your weapon or one group of ammunition (30 arrows, 10 crossbow
+    bolts, 20 sling bullets, or 5 shuriken) attacks as a silvered
+    weapon."* -- `i469p1`, and `#1437` is the whole chain behind it.
+
+    The ammunition arm could not be written, and the reason was not the
+    one the marker named. A sixth selector on `c.gains_property` looked
+    like the fix; the field would have been **unreadable**, because a
+    shot identifies its piece by item ref and `chargen._stock_quiver`
+    builds mundane pieces as `Ammo(ref="", ...)` -- so `ev.ammo` is `""`
+    for every shot from the very stack the oil is applied to, and
+    `ammunition.fired_with` opens with `bool(item)`.
+
+    Seven parts closed it: `Ammo.tag` and `Ammo.properties`,
+    `ammunition.split`, `ammunition.tagged`, the three-tier preference in
+    `loaded`, the tag on `ev.ammo` in `nock`,
+    `c.gains_property(ammunition=)` and the ammunition branch in
+    `c.struck_by_property`.
+
+    **The arm that makes this mean anything is the last one: the bow
+    carries nothing.** A `silvered` read off the launcher would pass
+    every positive arm here, and the whole point is that the property is
+    on the *pieces*.
+    """
+    from combat_engine.engine import ammunition as ammo
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Ammo, Gear, Weapon
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import Hit
+    from combat_engine.engine.query import enemies
+
+    ref = "i469p1"
+    out.that(not REGISTRY[ref].unfinished,
+             "i469p1 carries no marker -- its ammunition arm was dropped",
+             f"{REGISTRY[ref].unfinished}")
+
+    world, me, _ = _board(ref, 1)
+    gear = world.need(me, Gear)
+    gear.weapons[:] = [Weapon(ref="w3610", group="bow")]
+    gear.stowed.clear()
+    gear.quiver[:] = [Ammo(ref="", kind="arrow", count=ammo.MUNDANE)]
+    out.that(ammo.MUNDANE == 50,
+             "the premise: a dealt character carries 50 plain arrows, so a"
+             " printed group of 30 is a SPLIT and not the whole quiver --"
+             " which is why `split` exists rather than a blanket",
+             f"MUNDANE {ammo.MUNDANE}")
+
+    tag = ammo.split(world, me, "bow", 30)
+    out.that(bool(tag), "a group splits off and is named", f"{tag!r}")
+    stacks = sorted((a.count, a.tag) for a in gear.quiver)
+    out.that(stacks == [(20, ""), (30, tag)],
+             "and the arithmetic is the card's: 30 taken, 20 left plain",
+             f"{stacks}")
+
+    rig = Cast(world=world, me=me, ref=ref)
+    out.that(rig.gains_property("silvered", ammunition=tag, on=me) == 1,
+             "the property lays on that stack and on one stack",
+             f"{[(a.tag, sorted(a.properties)) for a in gear.quiver]}")
+
+    drawn = ammo.loaded(world, me, "bow")
+    out.that(drawn is not None and drawn.tag == tag,
+             "**and the treated group is drawn first** -- the treatment is"
+             " on a clock and the plain arrows are not, so shooting the"
+             " plain ones first would let the fight end with the oil"
+             " unused",
+             f"{None if drawn is None else drawn.tag!r}")
+
+    foe = sorted(enemies(world, me))[0]
+    probe = Cast(world=world, me=me, ref="drivers:silver")
+
+    def shot(ammunition: str) -> bool:
+        ev = Hit(attacker=me, target=foe, power="rba", critical=False)
+        ev.ammo = ammunition
+        return probe.struck_by_property("silvered", ev)
+
+    out.that(shot(tag),
+             "a shot from the treated group counts as silvered, which is"
+             " what `c.regeneration(unless_struck_by=)` asks and fifteen"
+             " monster traits read")
+    out.that(not shot(""),
+             "**a shot from the plain group does not** -- the control, and"
+             " the one a blanket on the quiver would fail",
+             f"{shot('')}")
+    out.that(not shot("group:bow:9"),
+             "nor one naming a stack this creature does not have",
+             f"{shot('group:bow:9')}")
+    out.that(not gear.held[0].properties,
+             "**and the bow itself carries nothing** -- so every True"
+             " above came from the pieces. A `silvered` read off the"
+             " launcher would pass all three positive arms",
+             f"{sorted(gear.held[0].properties)}")
+
+
 def a_stone_walker_teleports_only_between_stony_squares(out: Result) -> None:
     """*"Its origin and destination squares must both be adjacent to stone,
     or must have a floor of stone."* -- `m4464a7`.
@@ -157762,6 +157855,11 @@ DRIVERS = {
         unfettered_on_the_face,
         "the wild soul's natural 20 and natural 1 riders, and f2805's"
         " second source",
+    ),
+    "silvered_group": (
+        one_treated_group_of_ammunition_shoots_silvered,
+        "one printed group of ammunition can be treated and shoots as a"
+        " silvered weapon, where the plain remainder does not",
     ),
     "stone_walker": (
         a_stone_walker_teleports_only_between_stony_squares,
