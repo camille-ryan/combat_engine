@@ -5,9 +5,7 @@
     "_known_after_arming": 28,
     "background": "x6_320",
     "cls": "cleric",
-    "feats": [
-     "f1363"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -89,9 +87,7 @@
     "_known_after_arming": 39,
     "background": "x6_300",
     "cls": "fighter",
-    "feats": [
-     "f959"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -175,9 +171,7 @@
     "_known_after_arming": 30,
     "background": "x6_461",
     "cls": "cleric",
-    "feats": [
-     "f140"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [
@@ -268,9 +262,7 @@
     "_known_after_arming": 37,
     "background": "x6_362",
     "cls": "fighter",
-    "feats": [
-     "f1390"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -356,9 +348,7 @@
     "_known_after_arming": 30,
     "background": "x6_194",
     "cls": "cleric",
-    "feats": [
-     "f3517"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -445,9 +435,7 @@
     "_known_after_arming": 39,
     "background": "x6_151",
     "cls": "fighter",
-    "feats": [
-     "f2622"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -531,10 +519,7 @@
     "_known_after_arming": 33,
     "background": "x6_311",
     "cls": "cleric",
-    "feats": [
-     "f1393",
-     "f3176"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [
@@ -626,9 +611,7 @@
     "_known_after_arming": 36,
     "background": "x6_89",
     "cls": "fighter",
-    "feats": [
-     "f1391"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -711,9 +694,7 @@
     "_known_after_arming": 30,
     "background": "x6_493",
     "cls": "cleric",
-    "feats": [
-     "f519"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [
@@ -803,9 +784,7 @@
     "_known_after_arming": 38,
     "background": "x6_87",
     "cls": "fighter",
-    "feats": [
-     "f1303"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -890,10 +869,7 @@
     "_known_after_arming": 31,
     "background": "x6_143",
     "cls": "cleric",
-    "feats": [
-     "f3107",
-     "f943"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [
@@ -982,9 +958,7 @@
     "_known_after_arming": 37,
     "background": "x6_93",
     "cls": "fighter",
-    "feats": [
-     "f1275"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -1065,9 +1039,7 @@
     "_known_after_arming": 29,
     "background": "x6_91",
     "cls": "cleric",
-    "feats": [
-     "f3629"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -1150,9 +1122,7 @@
     "_known_after_arming": 38,
     "background": "x6_99",
     "cls": "fighter",
-    "feats": [
-     "f994"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [
@@ -1242,9 +1212,7 @@
     "_known_after_arming": 31,
     "background": "x6_420",
     "cls": "cleric",
-    "feats": [
-     "f2628"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
@@ -1330,9 +1298,7 @@
     "_known_after_arming": 40,
     "background": "x6_80",
     "cls": "fighter",
-    "feats": [
-     "f3559"
-    ],
+    "feats": [],
     "gear": [
      {
       "base": [],
