@@ -103377,6 +103377,84 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def an_inflected_rules_word_is_not_a_printed_name(out: Result) -> None:
+    """`sanitise.identifies`: a past participle of a word the corpus knows
+    is not an invented name, so the scrubber must not swap it for a ref.
+
+    **The system word list is lemma-only** -- 234,456 entries holding
+    `create` and not `created` -- and `identifies`' lone-word branch asked
+    only `name not in rules`. `_stem` could not help: it strips plurals
+    and possessives and nothing else. So an ordinary English participle
+    read as invented, and **77 specs across 13 tables** had a word
+    replaced by a background ref: *"difficult terrain <ref> by flora"*,
+    *"Ammunition <ref> by the quiver"*. An authoring brief stating a rule
+    the page does not. #1234.
+
+    **Gated here because nothing else can see it.** `leaks.py` asks the
+    opposite question -- is a *name* present -- and a substituted word is
+    a name successfully removed, so every leak gate reports clean. The
+    fault is only visible as prose that stopped making sense, which no
+    instrument reads. A rebuild diff would show it once and then never
+    again.
+
+    The arms below pin both directions, because a guard like this fails
+    by being too eager just as easily: a real proper noun whose spelling
+    is not in any dictionary must still identify.
+    """
+    from combat_engine.etl import build as _build
+    from combat_engine.etl import sanitise as _san
+
+    rules = _san.indexing_vocabulary()
+    out.that(len(rules) > 100_000,
+             "the indexing vocabulary loaded -- the premise, since every"
+             " arm below is a membership test against it and an empty set"
+             " would make them all pass",
+             f"{len(rules)} entries")
+    out.that("create" in rules and "created" not in rules,
+             "**the corpus holds the lemma and not the participle** --"
+             " which is the whole cause, and is a property of the word"
+             " list rather than of this code",
+             "lemma present, participle absent")
+    for word in ("Created", "Awakened", "Protected", "Rending",
+                 "Gibbering"):
+        out.that(not _san.identifies(word, ["x6_679"], rules),
+                 f"**`{word}` is not treated as a name** -- an inflection"
+                 " of a word the corpus knows, and every landing of it in"
+                 " a spec meant the word",
+                 "refused")
+    out.that(not _build._uniquely_owned("created", {"created": 1}),
+             "**and the second index door refuses it too** -- the swap"
+             " index has two, and closing only `identifies` would have"
+             " left `_uniquely_owned` readmitting it. It wants more than"
+             " two words, so a lone participle cannot get in that way"
+             " either",
+             "refused")
+    # **Read from localisation, never spelled here.** Both of these are
+    # printed names, and the arm needs the real spelling -- so the ref is
+    # what the file holds and `db.localisation()` supplies the word at
+    # run time. Writing either one as a literal is the tier-2 leak this
+    # whole subsystem exists to prevent, and `ruff` catching the curly
+    # apostrophe in the first draft is the only reason it was noticed.
+    from combat_engine import db as _db
+
+    loc = _db.localisation()
+    for ref, what in (("x6_256", "a real one-word PROPER NOUN"),
+                      ("rt:r33-s0", "an invented one-word name with no"
+                                    " participle ending at all")):
+        name = (loc.get(ref) or {}).get("name") or ""
+        out.that(bool(name),
+                 f"{ref} has a localisation entry -- the premise for the"
+                 " arm below, which would pass vacuously on an empty"
+                 " string",
+                 f"{len(name)} chars")
+        out.that(bool(name) and _san.identifies(name, [ref], rules),
+                 f"**and {what} still identifies** -- the arm that stops"
+                 " this guard being a blanket one. Its spelling is in no"
+                 " dictionary, so it is a name by exactly the test the"
+                 " lone-word branch is for, and swapping it is correct",
+                 "identifies")
+
+
 def a_worship_term_gates_one_feat_and_the_other_god_does_not(
         out: Result) -> None:
     """`TERM_MEANS["q149"]`: a printed *"must worship <god>"* term paired
@@ -160832,6 +160910,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "inflected_word": (
+        an_inflected_rules_word_is_not_a_printed_name,
+        "a participle of a known rules word is not a name, and a proper"
+        " noun still is",
     ),
     "worship_term": (
         a_worship_term_gates_one_feat_and_the_other_god_does_not,

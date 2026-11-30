@@ -1629,6 +1629,36 @@ def names_a_race(name: str, context: str) -> bool:
     return any(text.lower() == low for _, _, text in named_races(context))
 
 
+def _deinflected(word: str) -> tuple[str, ...]:
+    """Candidate lemmas for a past participle or a gerund.
+
+    Exists because the system word list is **lemma-only** -- it holds
+    `create` and not `created` -- so an inflected form of a word the
+    corpus knows looks invented to anything that only asks `word in
+    rules`. `_stem` does not help: it strips plurals and possessives and
+    nothing else, by design and correctly for what it is for.
+
+    Crude on purpose and in the safe direction. It over-generates --
+    `rend` and `rende` are both offered for `rending` -- because a
+    spurious candidate can only ever make a name look *more* ordinary,
+    and the cost of that is a printed name left as prose, which the
+    scrubber's other passes and `leaks.py` both still see. Under-
+    generating is the expensive direction: that is a rule stated with an
+    id in place of a word, which nothing catches at all.
+
+    Doubled consonants are not undone (`stunned` -> `stunne`/`stunn`,
+    never `stun`), which is a known hole and is left alone until a name
+    needs it: guessing at English morphology here would start inventing
+    lemmas that collide with real one-word names.
+    """
+    low = word.lower()
+    if low.endswith("ed"):
+        return (low[:-1], low[:-2], low[:-2] + "e")
+    if low.endswith("ing"):
+        return (low[:-3], low[:-3] + "e")
+    return ()
+
+
 def identifies(
     name: str, refs: list[str], rules: set[str], context: str = ""
 ) -> bool:
@@ -1696,8 +1726,66 @@ def identifies(
         return len(words) >= 3 or any(
             w not in rules and _stem(w) not in rules for w in words
         )
+    # **A lone word is de-inflected first, and this branch is the one place
+    # that was not.** The phrase branch above asks `w not in rules and
+    # _stem(w) not in rules`; this one asked only `name not in rules`, and
+    # `_stem` strips plurals and possessives only -- `'s`, `s'`, `es`, `s`.
+    # So a **past participle or gerund of a word the corpus knows** read as
+    # invented, because the system word list is lemma-only:
+    #
+    #     /usr/share/dict/words      234,456 entries
+    #       `create`                 present
+    #       `created`                ABSENT
+    #
+    # `identifies("Created", ...)` therefore answered True, the scrubber
+    # believed a one-word background name was a citation, and **77 specs
+    # across 13 tables** had an ordinary English word replaced by a ref:
+    # *"the time the armor is x6_679"*, *"difficult terrain x6_679 by
+    # flora"*, *"Ammunition x6_679 by the quiver"*. An authoring brief
+    # stating a rule the page does not. #1234.
+    #
+    # Measured over every one-word printed name this would newly refuse:
+    #
+    #     candidates                                        41
+    #       currently substituted anywhere                   7
+    #         ordinary word in running prose                 5   88 landings
+    #         a row citing ITSELF                            2    2 landings
+    #
+    # The five are `Created` (73), `Protected` (7), `Awakened` (4),
+    # `Rending` (2) and `Gibbering` (2) -- read in context, every landing
+    # means the word: *"you are <protected> by the item"*, *"ripping
+    # through flesh and <rending> the bone"*. `Gibbering` is wrong a
+    # second way: both its landings are the first word of a **two-word**
+    # name, so the swap mangled a name rather than protecting one.
+    #
+    # **What this costs is two rows, and they are named.** Both correct
+    # substitutions are a row naming **itself**, which is a position rather
+    # than a coincidence, and both are one word whose base verb is real:
+    # `comp:31` (an invented creature name) and `rt:r10-t0`.
+    #
+    # The first draft of this note claimed `rt:r10-t0` was untouched
+    # because it arrives through the label-colon path. **Measured, and it
+    # does not.** `_label_refs` emits only a ref beginning `p`, `c` or
+    # `x_` -- a feat modifies a character's powers, never a monster's
+    # claw -- and a racial trait's ref begins `r`, so that path refuses it
+    # and the general scrub is the only thing that was protecting it.
+    # `comp:31` does begin `c`, so its label-colon occurrence survives
+    # `_label_refs` and only its running-prose one is lost.
+    #
+    # So: one racial-trait self-label and one companion self-citation go
+    # back to being the printed word. Both belong to `#1640`, which is open
+    # and is exactly about a row citing itself, so they are covered there
+    # rather than dropped -- and the asymmetry above is worth its own look,
+    # because it means a racial trait's self-label has no positional
+    # protection at all.
+    #
+    # The 34 candidates that are not currently substituted are unaffected
+    # either way: they were not being swapped before this and are not now.
     return (
-        name not in rules and len(name) >= SHORTEST and len(refs) <= COMMON_ENOUGH
+        name not in rules
+        and not any(base in rules for base in _deinflected(name))
+        and len(name) >= SHORTEST
+        and len(refs) <= COMMON_ENOUGH
     )
 
 
