@@ -10062,6 +10062,28 @@ def _its_own_slice(world, ref: str, cursor: int) -> list | None:  # noqa: ANN001
     crediting nothing.
     """
     log = world.bus.log[cursor:]
+    # **Every one of the row's uses, not only its first**, which is
+    # `#1645`'s second cause and the same confusion as its first one level
+    # deeper. A provocation sequence offers a triggered row repeatedly --
+    # `_provoke_passes` runs a dozen passes and each may fire it -- and
+    # this loop used to `return` on the first `PowerUsed` it found. So a
+    # row that was offered early, correctly declined, and then paid out on
+    # a later pass was judged on the **empty** window of the decline.
+    #
+    # Measured on `f1971`, whose clause is *"when you hit with an
+    # opportunity attack, push the target and shift into its square"*. In
+    # the opportunity pass the hit lands with `opportunity=True` and the
+    # row emits its own `ForcedMove` crediting itself -- and `_payout`
+    # answered `own` of length **0**, because an earlier pass had offered
+    # the row on an ordinary hit where it declined. Run with a cursor
+    # taken just before the swing, the same call answers 28 events.
+    #
+    # The first **non-empty** slice wins, and the first slice is the
+    # fallback so the "offered and did nothing" case still reads as
+    # nothing. A union across uses would be the other option and is not
+    # taken: `own` bounds the window `_claimed`, `_used_inside` and
+    # `_dealt_by` all read, and those want one contiguous window.
+    windows: list[list] = []
     for i, e in enumerate(log):
         if e.kind == "PowerUsed" and getattr(e, "power", None) == ref:
             mine = getattr(e, "depth", 0)
@@ -10093,20 +10115,24 @@ def _its_own_slice(world, ref: str, cursor: int) -> list | None:  # noqa: ANN001
                 None,
             )
             if closed is not None:
-                return _after_the_announcement(rest[:closed], mine)
-            # No resolution announced -- a path that raised, or a row used
-            # by something that does not go through `dsl.use`. The depth
-            # rules are the fallback, exactly as before.
-            out: list = []
-            for x in rest:
-                at = getattr(x, "depth", 0)
-                if at < mine:
-                    break
-                if x.kind == "PowerUsed" and at <= mine:
-                    break
-                out.append(x)
-            return _after_the_announcement(out, mine)
-    return None
+                window = _after_the_announcement(rest[:closed], mine)
+            else:
+                # No resolution announced -- a path that raised, or a row
+                # used by something that does not go through `dsl.use`.
+                # The depth rules are the fallback, exactly as before.
+                out: list = []
+                for x in rest:
+                    at = getattr(x, "depth", 0)
+                    if at < mine:
+                        break
+                    if x.kind == "PowerUsed" and at <= mine:
+                        break
+                    out.append(x)
+                window = _after_the_announcement(out, mine)
+            if window:
+                return window
+            windows.append(window)
+    return windows[0] if windows else None
 
 
 def _after_the_announcement(body: list, mine: int) -> list:
