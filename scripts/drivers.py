@@ -935,7 +935,7 @@ def suspension(out: Result) -> None:
     world, caster, _ = _board()
     first = Cast(world=world, me=caster, ref="drivers:suspension:a")
     second = Cast(world=world, me=caster, ref="drivers:suspension:b")
-    vital = world.get(caster, Health)
+    vital = world.need(caster, Health)
     excepting = first.insubstantial(
         on=caster, until=When.ENCOUNTER, except_=(DamageType.FORCE,)
     )
@@ -14166,7 +14166,7 @@ def the_invigorating_keyword_pays(out: Result) -> None:
         """Temporary hit points after a use that rolled like that."""
         world, me, _ = _board(LEG, 1)
         REGISTRY[LEG].body(Cast(world=world, me=me, ref=LEG))
-        body = world.get(me, _H)
+        body = world.need(me, _H)
         body.temp = 0
         world.bus.emit(PowerResolved(
             actor=me, power=power, targets=[],
@@ -23623,7 +23623,7 @@ def a_pact_clause_can_be_a_granted_row(out: Result) -> None:
         victim, neighbour = foes[0], foes[1]
         # Stand the second enemy beside the first, which is the geometry
         # the printed clause is about and which the board does not arrange.
-        seat, near = world.get(victim, Position), world.get(neighbour, Position)
+        seat, near = world.need(victim, Position), world.need(neighbour, Position)
         square = next(iter(seat.squares))
         beside = (square[0] + 1, square[1])
         world.grid.place(neighbour, frozenset({beside}))
@@ -26800,7 +26800,7 @@ def a_declared_check_may_name_an_ability_or_a_choice(out: Result) -> None:
     # --- the choice form, and the choice is asserted against the modifiers
     # rather than against a remembered answer: the board's caster can move.
     world, caster, _ = audit_board("x2_120", 1)
-    offered = dsl.REGISTRY["x2_120"].check.skills
+    offered = must(dsl.REGISTRY["x2_120"].check, "x2_120 declares a check").skills
     out.that(
         len(offered) == 3,
         f"x2_120 declares all three printed skills ({offered})",
@@ -41318,8 +41318,9 @@ def a_summons_commands_are_rows(out: Result) -> None:
              " -- the loop passes it over and `Cast.command` stays its"
              " door, which is the regression this change could cause",
              f"offered {sorted(commands_for(world, me, beast))}")
+    bare = must(get(plain), plain).summon
     out.that(Cast(world=world, me=me, ref=plain).command(beast) is not None
-             or must(get(plain), plain).summon.attack is None,
+             or bare is None or bare.attack is None,
              "and `Cast.command` still rolls its shared line")
 
 
@@ -43097,7 +43098,7 @@ def a_conjuration_flanks_and_a_penalty_is_clipped(out: Result) -> None:
         laid = [
             thing for thing in world.having(_Conjuration)
             if (world.get(thing, _Conjuration) or None) is not None
-            and world.get(thing, _Conjuration).by == me
+            and world.need(thing, _Conjuration).by == me
         ]
         out.that(len(laid) == 1,
                  "p13442 conjures one thing when its trigger fires",
@@ -44925,11 +44926,11 @@ def multiclassed_into(out: Result) -> None:
     from combat_engine.engine.types import Usage
 
     users = [r for r, row in REGISTRY.items()
-             if getattr(row, "swap", None) and row.swap.pool == "class"]
+             if (sw := getattr(row, "swap", None)) and sw.pool == "class"]
     out.that(len(users) >= 10,
              f"the premise: {len(users)} rows draw from `pool='class'`")
-    declarers = {r: row.swap for r, row in REGISTRY.items()
-                 if getattr(row, "swap", None) and row.swap.pool == "multiclass"}
+    declarers = {r: sw for r, row in REGISTRY.items()
+                 if (sw := getattr(row, "swap", None)) and sw.pool == "multiclass"}
     # **Each card's two halves, read off its printed sentence.** A single
     # `augmentable` flag read as "both" and was wrong on two of the three
     # in opposite directions; a single `usage` drew the wrong kind of
@@ -56163,11 +56164,11 @@ def a_stone_walker_teleports_only_between_stony_squares(out: Result) -> None:
         world, me, _ = _board(ref, 1)
         world.grid.material.clear()
         world.grid.ground = ground
-        here = world.get(me, Position).square
+        here = world.need(me, Position).square
         if beside:
             world.grid.material[(here[0] + 1, here[1])] = "stone"
         REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
-        return here, world.get(me, Position).square
+        return here, world.need(me, Position).square
 
     was, now = played("stone")
     out.that(was != now,
@@ -56199,7 +56200,7 @@ def a_stone_walker_teleports_only_between_stony_squares(out: Result) -> None:
     world, me, _ = _board(ref, 1)
     world.grid.material.clear()
     world.grid.ground = "wood"
-    start = world.get(me, Position).square
+    start = world.need(me, Position).square
     patch = {(start[0] + 3, start[1] + dy) for dy in (-1, 0, 1)}
     for sq in patch:
         world.grid.material[sq] = "stone"
@@ -56210,11 +56211,11 @@ def a_stone_walker_teleports_only_between_stony_squares(out: Result) -> None:
              " tell the origin test from the destination filter",
              f"start {start}, patch {sorted(patch)}")
     REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
-    out.that(world.get(me, Position).square == start,
+    out.that(world.need(me, Position).square == start,
              "**and it does not teleport, even though the destination"
              " qualifies** -- the printed sentence binds the ORIGIN too,"
              " which a destination filter alone cannot say",
-             f"{start} -> {world.get(me, Position).square}")
+             f"{start} -> {world.need(me, Position).square}")
 
 
 def a_teleport_lands_beside_the_greenery_its_card_names(out: Result) -> None:
@@ -56258,7 +56259,7 @@ def a_teleport_lands_beside_the_greenery_its_card_names(out: Result) -> None:
     world, me, _ = _board(ref, 1)
     terrain.dress(world, 1)
     world.bus.emit(RoundStart(round=1))
-    spots = [world.get(t, Position).square
+    spots = [world.need(t, Position).square
              for t in scenery(world, "plant", of=me)]
     out.that(bool(spots),
              "the premise: a dressed floor carries at least one plant,"
@@ -56267,7 +56268,7 @@ def a_teleport_lands_beside_the_greenery_its_card_names(out: Result) -> None:
     if not spots:
         return
     REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
-    landed = world.get(me, Position).square
+    landed = world.need(me, Position).square
     out.that(any(distance(landed, sq) <= 1 for sq in spots),
              "**and the teleport lands adjacent to one of them** -- the"
              " printed destination, narrowed rather than emptied",
@@ -56279,9 +56280,9 @@ def a_teleport_lands_beside_the_greenery_its_card_names(out: Result) -> None:
              "the premise for the control: an undressed board has no"
              " plants, which is what `audit.board` hands every row",
              f"{scenery(bare, 'plant', of=me2)}")
-    was = bare.get(me2, Position).square
+    was = bare.need(me2, Position).square
     REGISTRY[ref].body(Cast(world=bare, me=me2, ref=ref))
-    now = bare.get(me2, Position).square
+    now = bare.need(me2, Position).square
     out.that(now == was,
              "**and with nothing to land beside, the teleport does not"
              " happen** -- `c.teleport` returns False on an empty filter,"
@@ -59141,14 +59142,14 @@ def a_build_option_narrows_its_class_line(out: Result) -> None:
             world, Character(cls="warlord", level=1, feats=list(feats)),
             (2, 2),
         )
-        gear, build = world.get(eid, Gear), world.get(eid, Build)
+        gear, build = world.need(eid, Gear), world.get(eid, Build)
         took = sorted(
             c for c in (build.choices if build else ())
             if "marshal-f0" in c
         )
         return gear.armour, gear.shield, took
 
-    line = class_line("warlord")
+    line = must(class_line("warlord"), "the warlord printed line")
     out.that(
         line.armour == "chain" and line.shield == 1,
         "the warlord's printed line grants chainmail and a light shield,"
@@ -76169,12 +76170,12 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
 
     big = drop("w:probe-large", Size.LARGE)
     fits = drop("w:probe-medium", Size.MEDIUM)
-    out.that(bool(can_wield(world, me, world.get(big, Item).weapon)),
+    out.that(bool(can_wield(world, me, world.need(big, Item).weapon)),
              "`can_wield` refuses a Large weapon to a Small creature --"
              " the printed *'creatures can't use weapons designed for"
              " creatures larger than themselves'*",
-             f"{can_wield(world, me, world.get(big, Item).weapon)!r}")
-    out.that(not can_wield(world, me, world.get(fits, Item).weapon),
+             f"{can_wield(world, me, world.need(big, Item).weapon)!r}")
+    out.that(not can_wield(world, me, world.need(fits, Item).weapon),
              "and allows one of its own size, so the reader is not simply"
              " refusing everything",
              "allowed")
@@ -76198,7 +76199,7 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
     # ---- the printed waiver, which is what `rt:r10-t0` grants ---------
     again = drop("w:probe-large2", Size.LARGE)
     hand.oversized(1, on=me)
-    out.that(not can_wield(world, me, world.get(again, Item).weapon),
+    out.that(not can_wield(world, me, world.need(again, Item).weapon),
              "`c.oversized(1)` waives it -- the allowance `rt:r10-t0`"
              " grants, which was unreachable while nothing read the"
              " refusals",
@@ -103200,7 +103201,7 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              "the board stands an ally beside the caster -- the premise,"
              " since the clause is about a blow landing on an ally",
              f"ally {mate}")
-    theirs, ours = world.get(mate, Health), world.get(me, Health)
+    theirs, ours = world.need(mate, Health), world.need(me, Health)
     theirs.hp, ours.hp = 5, 30
     _granted_augment(c, victim, "p6856")
     blow = DamageRolled(source=victim, target=mate, amount=10,
@@ -103248,7 +103249,7 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
     other4 = sorted(enemies(world4, me4))[-1]
     mate4 = next((a for a in allies(world4, me4) if a != me4), me4)
     world4.get(mate4, Health).hp = 5
-    was4 = world4.get(me4, Health).hp
+    was4 = world4.need(me4, Health).hp
     _granted_augment(c4, foe4, "p6856")
     stray = DamageRolled(source=other4, target=mate4, amount=10,
                          dtype=T.FIRE, detail="drivers:probe")
@@ -103257,11 +103258,11 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              "the board holds a second enemy -- the premise for the"
              " control below",
              f"{foe4} vs {other4}")
-    out.that(stray.amount == 10 and world4.get(me4, Health).hp == was4,
+    out.that(stray.amount == 10 and world4.need(me4, Health).hp == was4,
              "**another creature's blow is not the target's blow** -- the"
              " clause is scoped to 'your p6855 target', and without this"
              " a handler keyed on nothing would pass every arm above",
-             f"{stray.amount}, hp {world4.get(me4, Health).hp}")
+             f"{stray.amount}, hp {world4.need(me4, Health).hp}")
 
     # And the judgement declines when the ally is in no danger, which is
     # the difference between a chosen amount and a fixed one.
@@ -103270,17 +103271,17 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
     foe5 = sorted(enemies(world5, me5))[0]
     mate5 = next((a for a in allies(world5, me5) if a != me5), me5)
     world5.get(mate5, Health).hp = 40
-    was5 = world5.get(me5, Health).hp
+    was5 = world5.need(me5, Health).hp
     _granted_augment(c5, foe5, "p6856")
     safe = DamageRolled(source=foe5, target=mate5, amount=10,
                         dtype=T.FIRE, detail="drivers:probe")
     world5.bus.emit(safe)
-    out.that(safe.amount == 10 and world5.get(me5, Health).hp == was5,
+    out.that(safe.amount == 10 and world5.need(me5, Health).hp == was5,
              "**an ally in no danger is not soaked for** -- `prefer`"
              " judges rather than defaults, so the warlock does not bleed"
              " for a blow the ally can take. A fixed default at either"
              " end of the range fails this arm or the first one",
-             f"{safe.amount}, hp {world5.get(me5, Health).hp}")
+             f"{safe.amount}, hp {world5.need(me5, Health).hp}")
 
 
 def the_caster_fingerprint_narrows_and_fails_open(out: Result) -> None:
@@ -103551,12 +103552,12 @@ def an_action_allowance_widens_a_blocked_creature_and_does_not_cage_a_free_one(
     for block, printed in (("m115806", 7), ("m115807", 8)):
         world, me, _ = _board(f"{block}a4", 1)
         rows = sorted(r for r in _REG if r.startswith(block + "a"))
-        got = world.get(me, Powers)
-        out.that(got is not None and ActionType.FREE in got.acts_despite,
+        got = world.need(me, Powers)
+        out.that(ActionType.FREE in got.acts_despite,
                  f"**{block} lays the printed allowance** -- *\"while"
                  " stunned or dominated, it can take free actions\"*,"
                  " written now that the cap is gated",
-                 f"{sorted(a.value for a in (got.acts_despite if got else ()))}")
+                 f"{sorted(a.value for a in got.acts_despite)}")
         good = [r for r in rows if _usable(world, me, _REG[r], board=True)[0]]
         out.that(len(good) == len(rows) == printed,
                  f"**and all {printed} of {block}'s rows are usable with"
@@ -103664,8 +103665,8 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
 
     world, me, _ = _board("m6073a0")
     foe = sorted(enemies(world, me))[0]
-    mine = world.get(me, _Position).square
-    theirs = world.get(foe, _Position).square
+    mine = world.need(me, _Position).square
+    theirs = world.need(foe, _Position).square
     out.that(mine != theirs,
              "the holder and the control stand in different squares --"
              " the premise for covering both with one zone",
@@ -103694,27 +103695,27 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
     # that passed `True` here and read as working.
     hurt.burns(zone, "1d6+4", dtype=T.FIRE)
 
-    was_me = world.get(me, Health).hp
-    was_foe = world.get(foe, Health).hp
+    was_me = world.need(me, Health).hp
+    was_foe = world.need(foe, Health).hp
     world.bus.emit(TurnStart(actor=foe, round=world.round))
-    out.that(world.get(foe, Health).hp < was_foe,
+    out.that(world.need(foe, Health).hp < was_foe,
              "**the hazard bites the creature with no exemption** -- so"
              " the probe really does deal damage, which is what the next"
              " arm is measured against",
-             f"{was_foe} -> {world.get(foe, Health).hp}")
+             f"{was_foe} -> {world.need(foe, Health).hp}")
     world.bus.emit(TurnStart(actor=me, round=world.round))
-    out.that(world.get(me, Health).hp == was_me,
+    out.that(world.need(me, Health).hp == was_me,
              "**and the same hazard takes nothing off the holder** -- the"
              " whole printed trait, measured through the blow rather than"
              " off the component the setter writes",
-             f"{was_me} -> {world.get(me, Health).hp}")
+             f"{was_me} -> {world.need(me, Health).hp}")
 
     # -- the two move powers lay it for their shift ------------------------
     for ref in ("m4381a4", "m4382a3"):
         world3, me3, _ = _board(ref)
-        before3 = set(world3.get(me3, Movement).unharmed or ())
+        before3 = set(world3.need(me3, Movement).unharmed or ())
         _use(world3, me3, ref, spend=False)
-        after3 = set(world3.get(me3, Movement).unharmed or ())
+        after3 = set(world3.need(me3, Movement).unharmed or ())
         out.that("*" not in before3 and "*" in after3,
                  f"**{ref} lays the hazard exemption for its own move**"
                  " -- the printed 'ignoring difficult terrain and"
@@ -104288,8 +104289,8 @@ def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
              " full hit points would read as working and hand the board"
              " a creature the card does not print",
              f"{theirs.hp if theirs else None}")
-    mine_sq = world.get(mon, Position).square
-    theirs_sq = world.get(twin, Position).square
+    mine_sq = world.need(mon, Position).square
+    theirs_sq = world.need(twin, Position).square
     gap = max(abs(mine_sq[0] - theirs_sq[0]), abs(mine_sq[1] - theirs_sq[1]))
     out.that(gap == 1,
              "**and it occupies a space adjacent to the original**, which"
@@ -104312,19 +104313,21 @@ def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
              " creature\'s initiative'*, which is `after=c.me`",
              f"{order.index(twin) - order.index(mon)} slots apart"
              if twin in order and mon in order else "absent")
-    counts = (world.get(mon, Initiative), world.get(twin, Initiative))
-    out.that(all(counts) and counts[0].rolled == counts[1].rolled,
+    count_mon, count_twin = (world.get(mon, Initiative),
+                             world.get(twin, Initiative))
+    out.that(count_mon is not None and count_twin is not None
+             and count_mon.rolled == count_twin.rolled,
              "**on the same count rather than a rolled one of its own** --"
              " which is the half that makes the clause stable, since a"
              " creature rolling its own acts in a different part of the"
              " round every fight",
-             f"{counts[0].rolled if counts[0] else None} and"
-             f" {counts[1].rolled if counts[1] else None}")
-    out.that(counts[1] is not None and counts[1].natural == 0,
+             f"{count_mon.rolled if count_mon else None} and"
+             f" {count_twin.rolled if count_twin else None}")
+    out.that(count_twin is not None and count_twin.natural == 0,
              "and its `natural` stays 0, because no d20 was rolled for"
              " it -- `join`'s own note, so a card gating on the face"
              " reads no match rather than borrowing the original's",
-             f"natural {counts[1].natural if counts[1] else None}")
+             f"natural {count_twin.natural if count_twin else None}")
 
 
 def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
@@ -104379,8 +104382,8 @@ def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
     # `resist 5 fire` -- so the first draft of the control asserted the
     # stranger had none and was measuring the stat block, not the row.
     # The memory on asserting the premise is exactly this.
-    here = world.get(me, _Position).square
-    team = world.get(me, _Side).team
+    here = world.need(me, _Position).square
+    team = world.need(me, _Side).team
     free = [sq for sq in ((here[0], here[1] - 1), (here[0] - 1, here[1]),
                           (here[0], here[1] + 1), (here[0] + 1, here[1]))
             if not world.grid.occupant(sq)]
@@ -104390,11 +104393,11 @@ def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
         return
     kin = _loader.spawn(world, sorted(_M5749_KIN)[0], free[0], team=team)
     stranger = _loader.spawn(world, "m145", free[1], team=team)
-    out.that(not (world.get(stranger, Defences).resist or {}),
+    out.that(not (world.need(stranger, Defences).resist or {}),
              "the stranger prints NO resistance of its own -- the premise,"
              " and the board's own ally is a second copy of the caster"
              " which prints resist 5 fire",
-             f"{dict(world.get(stranger, Defences).resist or {})}")
+             f"{dict(world.need(stranger, Defences).resist or {})}")
     _use(world, me, "m5749a0", spend=False)
     kin_def = world.need(kin, Defences)
     odd_def = world.need(stranger, Defences)
@@ -104413,8 +104416,8 @@ def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
     world2, me2, _ = _board("m5878a5")
     # Spawned for the same reason as above: this board stands one ally,
     # and the narrowing is the only thing the set buys.
-    here2 = world2.get(me2, _Position).square
-    team2 = world2.get(me2, _Side).team
+    here2 = world2.need(me2, _Position).square
+    team2 = world2.need(me2, _Side).team
     free2 = [sq for sq in ((here2[0], here2[1] - 1), (here2[0] - 1, here2[1]),
                            (here2[0], here2[1] + 1), (here2[0] + 1, here2[1]))
              if not world2.grid.occupant(sq)]
@@ -104426,19 +104429,19 @@ def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
     stranger2 = _loader.spawn(world2, "m145", free2[1], team=team2)
     for who in (kin2, stranger2):
         world2.get(who, Health).temp = 0
-    out.that(world2.get(stranger2, Ident).ref not in _M5878_KIN,
+    out.that(world2.need(stranger2, Ident).ref not in _M5878_KIN,
              "the stranger is genuinely not of the species -- the premise,"
              " asserted because the board's own ally is a copy of the"
              " caster",
-             f"{world2.get(stranger2, Ident).ref}")
+             f"{world2.need(stranger2, Ident).ref}")
     _use(world2, me2, "m5878a5", spend=False)
-    out.that(world2.get(kin2, Health).temp == 5,
+    out.that(world2.need(kin2, Health).temp == 5,
              "**the kin ally takes the printed 5 temporary hit points**",
-             f"{world2.get(kin2, Health).temp}")
-    out.that(world2.get(stranger2, Health).temp == 0,
+             f"{world2.need(kin2, Health).temp}")
+    out.that(world2.need(stranger2, Health).temp == 0,
              "**and the stranger takes none** -- with `everyone=True`"
              " there is no menu, so gating the body IS gating the pool",
-             f"{world2.get(stranger2, Health).temp}")
+             f"{world2.need(stranger2, Health).temp}")
     held = world2.get(kin2, Mods)
     out.that(held is not None and int(held.total("shift as free", {})) == 1,
              "and the kin ally is offered the printed free shift",
@@ -104504,7 +104507,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
     # separates "narrowed to its kin" from "grants to the whole side" --
     # which is the only thing the ref set buys. `scripts/CLAUDE.md`: a
     # skip is not a pass, and an instrument must not skip itself quietly.
-    stranger = loader.spawn(world, "m1593", (6, 6), team=world.get(
+    stranger = loader.spawn(world, "m1593", (6, 6), team=world.need(
         kin, Side).team)
     world.get(stranger, Ident).ref = "m1593"
 
@@ -104567,13 +104570,13 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
     if kin2 is None:
         return
     world2.get(kin2, Ident).ref = sorted(_M1593_KIN)[0]
-    before2 = world2.get(me2, Position).square
+    before2 = world2.need(me2, Position).square
     _use(world2, me2, "m1593a4", spend=False)
-    out.that(world2.get(me2, Position).square != before2,
+    out.that(world2.need(me2, Position).square != before2,
              "**and the caster shifts when a kin stands beside it** --"
              " the half of that row which plays, gated on the same ref"
              " set",
-             f"{before2} -> {world2.get(me2, Position).square}")
+             f"{before2} -> {world2.need(me2, Position).square}")
 
     # **The control, and it exists because its absence let a plant
     # through.** Removing `m1593a4`'s kin gate altogether changed none of
@@ -104586,13 +104589,13 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
                  if a != me3 and _adjacent(world3, me3, a)), None)
     if kin3 is not None:
         world3.get(kin3, Ident).ref = "m1593"      # adjacent, not kin
-    before3 = world3.get(me3, Position).square
+    before3 = world3.need(me3, Position).square
     _use(world3, me3, "m1593a4", spend=False)
-    out.that(world3.get(me3, Position).square == before3,
+    out.that(world3.need(me3, Position).square == before3,
              "**and it does NOT shift with no kin beside it** -- the"
              " printed Requirement, and the only arm that can tell this"
              " row's gate from a bare `c.shift(4)`",
-             f"{before3} -> {world3.get(me3, Position).square}")
+             f"{before3} -> {world3.need(me3, Position).square}")
 
     # -- and the kin shifts into the footprint it vacates ----------------
     #
@@ -104624,7 +104627,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
              " footprint moving into a vacated 2x2 travels two squares",
              f"{cast4.size_of(on=caster4)} and"
              f" {_Cst(world=world4, me=mate4, ref='d').size_of(on=mate4)}")
-    vacated = world4.get(caster4, Position).square
+    vacated = world4.need(caster4, Position).square
     held = sorted(sq for sq, who in world4.grid.occupants.items()
                   if who == caster4)
     out.that(len(held) == 4,
@@ -104644,10 +104647,10 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
              " them moves no arm. What defeated `#1670`'s three stagings"
              " was overlapping footprints, not a distance",
              f"{moved}")
-    out.that(world4.get(mate4, Position).square == vacated,
+    out.that(world4.need(mate4, Position).square == vacated,
              "and it lands exactly there rather than straddling -- the"
              " failure mode a measured shift of 1 produces",
-             f"{world4.get(mate4, Position).square} vs {vacated}")
+             f"{world4.need(mate4, Position).square} vs {vacated}")
 
 
 def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
@@ -104931,21 +104934,21 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
     # `_swing_from_reach` uses `dsl.use`, which wants a declared row:
     # passing `"mba"` emitted nothing at all and the arm read as a broken
     # row rather than a probe that never swung.
-    _basic4 = (world4.get(foe4, _Powers).basic
-               or next(iter(world4.get(foe4, _Powers).known), ""))
+    _basic4 = (world4.need(foe4, _Powers).basic
+               or next(iter(world4.need(foe4, _Powers).known), ""))
     out.that(bool(_basic4),
              "the foe has a declared basic attack to swing -- without one"
              " this probe measures nothing",
              f"{_basic4!r}")
     moved4 = False
     for _ in range(40):
-        where4 = world4.get(me4, _Position).square
+        where4 = world4.need(me4, _Position).square
         mark4 = len(world4.bus.log)
         _audit._swing_from_reach(world4, foe4, me4, _basic4)
         fresh4 = world4.bus.log[mark4:]
         if (any(e.kind == "Miss" and getattr(e, "target", None) == me4
                 for e in fresh4)
-                and world4.get(me4, _Position).square != where4):
+                and world4.need(me4, _Position).square != where4):
             moved4 = True
             break
     out.that(moved4,
@@ -105545,6 +105548,7 @@ def a_weapon_standing_in_for_an_implement(out: Result) -> None:
 
     # -- the withholding, which holds by construction ---------------------
     row = get(spell)
+    ability = must(must(row, spell).attack, f"{spell} declares an attack").ability
     out.that(row is not None and Keyword.WEAPON not in row.keywords,
              "the implement row carries no weapon keyword -- which is"
              " what withholds the proficiency, so the card's third"
@@ -105558,13 +105562,13 @@ def a_weapon_standing_in_for_an_implement(out: Result) -> None:
     # **Changed, not inspected.** Reading the bonus once says nothing
     # about what is in it; moving the sword's proficiency and finding the
     # implement power's bonus unmoved is the withholding itself.
-    held = c.attack_with(row.attack.ability)
+    held = c.attack_with(ability)
     gear.weapons = [
         dataclasses.replace(w, proficiency=w.proficiency + 5)
         if w is sword else w
         for w in gear.weapons
     ]
-    again = c.attack_with(row.attack.ability)
+    again = c.attack_with(ability)
     out.that(again == held,
              "moving the sword's proficiency by 5 does not move the"
              " implement power's attack bonus -- which IS the printed"
@@ -105726,13 +105730,14 @@ def a_flank_from_a_square_nobody_stands_in(out: Result) -> None:
              " square -- the control the row's own board could not give,"
              " since the harness arms every trait on it",
              f"{None if mods is None else mods.total('flank_from_reach', {})}")
-    out.that(_chargen.POLEARM.group != "polearm"
-             and "polearm" in _chargen.POLEARM.properties,
+    polearm = must(_chargen.POLEARM, "the polearm the gate is about")
+    out.that(polearm.group != "polearm"
+             and "polearm" in polearm.properties,
              "the weapon the gate is about is a polearm in its PROPERTIES"
              " and not in its group column, which is why the gate reads"
              " `c.wielding` -- a `group ==` test would pay out for nobody",
-             f"group {_chargen.POLEARM.group},"
-             f" properties {sorted(_chargen.POLEARM.properties)}")
+             f"group {polearm.group},"
+             f" properties {sorted(polearm.properties)}")
 
     # -- the negative control --------------------------------------------
     out.that(not flanked_by(world, foe, me),
@@ -108228,17 +108233,19 @@ def a_basic_swung_with_the_off_hand(out: Result) -> None:
              " is what the card's Requirement describes",
              f"main {gear.main and gear.main.ref},"
              f" off {gear.off and gear.off.ref}")
+    main_hand = must(gear.main, "a main-hand weapon")
+    off_hand = must(gear.off, "an off-hand weapon")
 
     # -- the printed clause -------------------------------------------------
     out.that(len(swung) == 1,
              "it makes one basic attack",
              f"{swung}")
-    out.that(swung and swung[0][1] == gear.off.ref,
+    out.that(swung and swung[0][1] == off_hand.ref,
              "and the swing comes through the OFF-HAND weapon -- not the"
              " main one, which is what a bare `c.basic()` would have"
              " used and what the row did before",
-             f"{swung}, main {gear.main.ref}, off {gear.off.ref}")
-    out.that(swung and swung[0][1] != gear.main.ref,
+             f"{swung}, main {main_hand.ref}, off {off_hand.ref}")
+    out.that(swung and swung[0][1] != main_hand.ref,
              "stated the other way round too, because the two are"
              " different weapons on this board and an arm that only"
              " checked the off-hand would pass if they were the same",
@@ -108839,15 +108846,14 @@ def a_multiclass_swap_pays_power_points(out: Result) -> None:
     GAIN, LOSE = "f2698", "f2732"
 
     # -- the descriptors ----------------------------------------------------
-    out.that(REGISTRY[GAIN].swap is not None
-             and REGISTRY[GAIN].swap.points == 1,
+    gain_swap, lose_swap = REGISTRY[GAIN].swap, REGISTRY[LOSE].swap
+    out.that(gain_swap is not None and gain_swap.points == 1,
              f"{GAIN} declares a GAIN as a sign",
-             f"{REGISTRY[GAIN].swap}")
-    out.that(REGISTRY[LOSE].swap is not None
-             and REGISTRY[LOSE].swap.points == -1,
+             f"{gain_swap}")
+    out.that(lose_swap is not None and lose_swap.points == -1,
              f"{LOSE} declares a LOSS as a sign, which is the same"
              " printed table pointed the other way",
-             f"{REGISTRY[LOSE].swap}")
+             f"{lose_swap}")
 
     # -- the band, off the AT-WILL's level ----------------------------------
     def traded(feat: str, hand: list[str], cls: str, other: str) -> dict:
@@ -111987,6 +111993,7 @@ def an_ender_named_by_a_test(out: Result) -> None:
         return
 
     here = world.need(me, Position).square
+    hold_id = held.id
 
     def put(who: int, dx: int) -> None:
         pos = world.need(who, Position)
@@ -112003,7 +112010,7 @@ def an_ender_named_by_a_test(out: Result) -> None:
         if budget is not None:
             budget.refresh()
         return len([a for a in actions.legal(world, world.encounter, who)
-                    if a.kind == "drop" and a.subject == held.id])
+                    if a.kind == "drop" and a.subject == hold_id])
 
     put(mate, 1)
     put(foe, 1)
@@ -113202,11 +113209,12 @@ def a_multiclass_swap_limits_both_halves(out: Result) -> None:
                  f"{trade}")
         if trade is None:
             continue
-        want_usage = trade.incoming_usage or trade.usage
-        giving = pool(mine, trade.usage, trade.augmentable)
+        out_usage = must(trade.usage, f"{feat} declares an outgoing usage")
+        want_usage = trade.incoming_usage or out_usage
+        giving = pool(mine, out_usage, trade.augmentable)
         taking = pool(other, want_usage, trade.incoming_augmentable)
         out.that(bool(giving) and bool(taking),
-                 f"{feat}: {mine} really has a {trade.usage.value} card to"
+                 f"{feat}: {mine} really has a {out_usage.value} card to"
                  f" give and {other} a {want_usage.value} one to take --"
                  " the premise, and the half that was silently empty when"
                  " one class pair was used for all three",
@@ -113244,7 +113252,7 @@ def a_multiclass_swap_limits_both_halves(out: Result) -> None:
         out.that(row is not None and row.usage is want_usage,
                  f"{feat}: at the INCOMING usage"
                  f" ({want_usage.value}), which differs from the outgoing"
-                 f" one ({trade.usage.value}) on two of these three --"
+                 f" one ({out_usage.value}) on two of these three --"
                  " one `trade.usage` could not say both",
                  f"{incoming} is {row.usage.value if row else None}")
         # **This one is NOT load-bearing today and the docstring says so
@@ -114172,9 +114180,9 @@ def raised_grant_allowance(out: Result) -> None:
              " counted grant of, rather than minting an allowance for a"
              " row it was never given",
              f"{c.raise_grant('p99999', 1)}")
-    out.that("p99999" not in world.get(me, Powers).granted_uses,
+    out.that("p99999" not in world.need(me, Powers).granted_uses,
              "and it writes nothing for it",
-             f"{sorted(world.get(me, Powers).granted_uses)}")
+             f"{sorted(world.need(me, Powers).granted_uses)}")
 
 
 def mark_counts_as_the_aegis(out: Result) -> None:
@@ -116303,7 +116311,7 @@ def an_object_bound_to_its_creature_takes_the_blow_for_it(out: Result) -> None:
     attacker = next(e for e in world.entities
                     if world.get(e, Health) is not None
                     and world.get(e, Conjuration) is None and e != me)
-    hp, gh = world.get(me, Health), world.get(gem, Health)
+    hp, gh = world.need(me, Health), world.need(gem, Health)
     before, gem_before = hp.hp, gh.hp
     deal_damage(world, attacker, gem, 12, DamageType.UNTYPED, "drivers:m1659a5")
     out.that(gh.hp == gem_before,
@@ -148703,7 +148711,7 @@ def a_cloud_that_moves_blinds_its_new_footprint(out: Result) -> None:
     moved = c.move_zone(zid, 9, to=far)
     out.that(moved, "the cloud can be moved at all -- `c.move_zone`"
              " translates a zone keeping its shape", f"{moved}")
-    now = set(world.get(zid, Zone).squares)
+    now = set(world.need(zid, Zone).squares)
     out.that(now != was,
              "and its squares really changed, which is what the old read"
              " could not see",
