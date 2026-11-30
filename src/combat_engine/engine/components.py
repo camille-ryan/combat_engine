@@ -826,6 +826,28 @@ class Defences:
     #: something false about how it is used -- and the writers were
     #: already handing it a `frozenset`, which `ty` reported.
     immune_keywords: frozenset[Keyword] = frozenset()
+    #: Conditions the creature cannot be put into at all -- the **third**
+    #: vocabulary a printed Immune line names, beside damage types and
+    #: keywords.
+    #:
+    #: *"Immune blinded, gaze"* names one of each: `gaze` is a `Keyword`
+    #: and was already honoured through `immune_keywords`; `blinded` is a
+    #: `Condition` and had nowhere to go, so it was read out of the
+    #: database and dropped exactly as the keywords once were. Measured:
+    #: **33 stat blocks print `blinded`**, 10 `dazed`, 3 `slowed`, and 2
+    #: each of `restrained`, `immobilized`, `dominated` and `stunned`.
+    #:
+    #: Read by `query.immune_to`, which is the one door every route to a
+    #: condition already comes through -- `c.condition`, an escalating
+    #: save-ends rider and a monster trait all reach it via
+    #: `Effects.apply`. So this needed no new refusal path, only somewhere
+    #: for the standing half to live: the row-laid half (*"you cannot be
+    #: slowed until the end of your next turn"*) was already answered off
+    #: `Mods`.
+    #:
+    #: `frozenset` for `immune_keywords`' reason -- the loader replaces it
+    #: wholesale and nothing mutates it in place. #1685.
+    immune_conditions: frozenset[Condition] = frozenset()
     #: Types the creature's insubstantial trait does **not** halve -- "takes
     #: half damage from any damage source, except those that deal force
     #: damage". Counted rather than a set, for the same reason `Conditions`

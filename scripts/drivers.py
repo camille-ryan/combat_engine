@@ -103499,6 +103499,73 @@ def a_crammed_immune_token_still_grants_its_damage_immunity(
              " separately because the amount above would also read 10 if"
              " something else had halved it",
              f"{sorted(x.value for x in guard.immune)}")
+    # -- the THIRD vocabulary out of the same column -----------------------
+    #
+    # *"Immune gaze, blinded"* names a `Keyword` and a `Condition`. The
+    # keyword half has been honoured since `#560`; the condition half had
+    # no field and was dropped, 48 creatures' worth. `#1685`.
+    from combat_engine.engine import When as _When
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.query import active as _active
+    from combat_engine.engine.query import immune_to as _immune_to
+    from combat_engine.engine.types import Condition as _C
+
+    world2, _, _ = _board("m145a0")
+    warded = _loader.spawn(world2, "m141", (12, 12))   # "Immune gaze, blinded"
+    plain = _loader.spawn(world2, "m145", (16, 16))
+    shield = world2.get(warded, Defences)
+    out.that(shield is not None and _C.BLINDED in shield.immune_conditions,
+             "**a printed CONDITION immunity reaches"
+             " `Defences.immune_conditions`** -- the third vocabulary the"
+             " Immune line names, beside damage types and keywords, and"
+             " the one that had nowhere to be stored",
+             f"{sorted(c.value for c in (shield.immune_conditions if shield else ()))}")
+    out.that(_immune_to(world2, warded, _C.BLINDED),
+             "and `query.immune_to` answers off it -- the one door every"
+             " route to a condition already comes through, so this needed"
+             " no new refusal path",
+             "immune")
+    out.that(not _immune_to(world2, warded, _C.DAZED),
+             "**and it is NOT immune to a condition its card does not"
+             " name** -- the arm that stops this being a blanket refusal,"
+             " which would be worse than the gap it closes",
+             "dazed not refused")
+    for who in (warded, plain):
+        for cond in (_C.BLINDED, _C.DAZED):
+            _Cast(world=world2, me=who, ref="drivers:immune").condition(
+                cond, on=who, until=_When.ENCOUNTER)
+    held = sorted(c.value for c in _active(world2, warded))
+    out.that(held == ["dazed"],
+             "**so applying both leaves it holding only the one it is not"
+             " immune to** -- measured in play rather than off the"
+             " component, because a refusal that does not reach"
+             " `Effects.apply` is a field nobody reads",
+             f"{held}")
+    held_plain = sorted(c.value for c in _active(world2, plain))
+    out.that("blinded" in held_plain and "dazed" in held_plain,
+             "and a creature printing no such immunity takes both -- the"
+             " control that says the board really is applying them",
+             f"{held_plain}")
+    # -- and the one token that is never an immunity ------------------------
+    from combat_engine.content.loader import _NOT_AN_IMMUNITY
+
+    out.that("insubstantial" in _NOT_AN_IMMUNITY,
+             "`insubstantial` is excluded by name -- it is in the"
+             " `Condition` enum, so it matches the vocabulary, and it is"
+             " printed AFTER the word `Resist` in 22 of 22 rows that"
+             " yield it. The creature IS insubstantial; it is not immune"
+             " to becoming so",
+             "excluded")
+    ghost = _loader.spawn(world2, "m322", (20, 20))   # resist ... insubstantial
+    ghost_def = world2.get(ghost, Defences)
+    out.that(ghost_def is not None
+             and _C.INSUBSTANTIAL not in ghost_def.immune_conditions,
+             "**and a creature whose line reads `Resist 10 necrotic,"
+             " insubstantial` is NOT given that immunity** -- a stopgap"
+             " for `#1659`'s cramming, asserted so that removing it after"
+             " the ETL bound lands cannot quietly hand 22 creatures an"
+             " immunity no page prints",
+             f"{sorted(c.value for c in (ghost_def.immune_conditions if ghost_def else ()))}")
 
 
 def a_sustained_conjuration_stands_on_the_board_beside_its_target(

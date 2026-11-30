@@ -3804,10 +3804,26 @@ def immune_to(
     would be asking the wrong reader, so the loader excludes those tokens
     rather than letting both sets hold them.
     """
+    shields = world.get(eid, Defences)
     if isinstance(cond, Keyword):
-        shields = world.get(eid, Defences)
         if shields is not None and cond in shields.immune_keywords:
             return True
+    # **The standing CONDITION immunity, which is the third vocabulary a
+    # printed Immune line names.** *"Immune blinded, gaze"* holds one of
+    # each: the keyword half was honoured above since `#560` and the
+    # condition half had nowhere to be stored, so it was read out of the
+    # database and dropped exactly as the keywords once were -- 33 stat
+    # blocks print `blinded`, 10 `dazed`, and a handful each of `slowed`,
+    # `restrained`, `immobilized`, `dominated` and `stunned`.
+    #
+    # Asked before the `Mods` walk below rather than after, because the
+    # two are different sentences and only one of them is a window: this
+    # is a standing property of the creature, where a `Mods` entry is
+    # *"you cannot be slowed until the end of your next turn"*. Order
+    # makes no difference to the answer and this way the cheap test is
+    # first. #1685.
+    elif shields is not None and cond in shields.immune_conditions:
+        return True
     mods = world.get(eid, Mods)
     if mods is None or not mods.items:
         return False

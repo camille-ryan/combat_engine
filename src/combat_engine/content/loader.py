@@ -42,7 +42,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import REGISTRY, entry_defect
 from combat_engine.engine.movement import place
-from combat_engine.engine.types import ActionType, DamageType, Keyword
+from combat_engine.engine.types import ActionType, Condition, DamageType, Keyword
 
 SIZES = {
     "tiny": Size.TINY, "small": Size.SMALL, "medium": Size.MEDIUM,
@@ -151,6 +151,27 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
         and part not in DamageType._value2member_map_
     }
 
+    # **The third vocabulary out of the same column.** Damage types are
+    # read above and keywords beside them; a `Condition` named on a
+    # printed Immune line had nowhere to go and was dropped, exactly as
+    # the keywords were before `#560`. Same `;` split and the same
+    # "ignored, never invented" rule: a token this does not recognise
+    # falls through all three sets.
+    #
+    # Excludes anything already taken as a damage type or a keyword, so
+    # the three sets partition the column rather than overlapping -- the
+    # reasoning `Defences.immune`'s own note gives for keeping them
+    # apart. #1685.
+    immune_conditions = frozenset(
+        Condition(part)
+        for token in json.loads(row["immune"] or "[]")
+        for raw in str(token).split(";")
+        if (part := raw.strip().lower()) in Condition._value2member_map_
+        and part not in DamageType._value2member_map_
+        and part not in Keyword._value2member_map_
+        and part not in _NOT_AN_IMMUNITY
+    )
+
     known = stock.declared
     printed = world.scaling.printed_monster(row["level"])
     eid = world.spawn(
@@ -193,7 +214,8 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
             else []
         ),
         Defences(resist=resist, vulnerable=vulnerable, immune=immune,
-                 immune_keywords=immune_keywords),
+                 immune_keywords=immune_keywords,
+                 immune_conditions=immune_conditions),
         Initiative(bonus=row["initiative"] - printed, scale="monster"),
         Conditions(),
         Mods(),
@@ -824,6 +846,32 @@ def entry_defect_column(ref: str) -> str:
         "SELECT defect FROM monster WHERE ref = ?", (ref,)
     ).fetchone()
     return (row["defect"] or "") if row else ""
+
+
+#: Tokens that reach `monster.immune` and are **never** an immunity.
+#:
+#: `insubstantial` is in the `Condition` enum -- the engine models being
+#: insubstantial as a condition -- so it matches the vocabulary and would
+#: be read as *"immune to being made insubstantial"*. It is nothing of the
+#: kind. Measured over every row whose column yields a bare
+#: `insubstantial` segment:
+#:
+#:     printed AFTER the word `Resist`   22 of 22
+#:     printed before it                  0
+#:
+#: The lines read *"Immune disease, poison; Resist 10 necrotic,
+#: insubstantial; Vulnerable 5 radiant"* -- the creature **is**
+#: insubstantial, which is a defensive property, and the comma and
+#: semicolon split dragged the token into the immune list.
+#:
+#: **A stopgap, and it is tied to its cause.** The real fault is `#1659`:
+#: the importer captures the Immune clause to the end of the line, so the
+#: Resist and Vulnerable clauses arrive inside it. Once that bound lands
+#: there will be no resist tokens here and this set becomes inert -- which
+#: is why `drivers.crammed_immune` asserts the exclusion rather than
+#: leaving it to be noticed. Removing it before the bound lands would hand
+#: 22 creatures an immunity no page prints. #1685.
+_NOT_AN_IMMUNITY = frozenset({"insubstantial"})
 
 
 def usable(ref: str) -> bool:
