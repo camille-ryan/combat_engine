@@ -1128,7 +1128,8 @@ CATEGORIES: dict[str, dict] = {
                 "pre_empt", "prepare", "rider", "substitutions", "swap",
                 "variant",
             ]),
-            ("asking", ["choose", "declare", "may", "note"]),
+            ("asking", ["choose", "choose_amount", "declare", "may",
+                        "note"]),
         ],
     },
     "gates": {

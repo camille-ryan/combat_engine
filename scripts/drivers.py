@@ -102933,8 +102933,8 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
     """
     from combat_engine.content.features.warlock import _granted_augment
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Mods
-    from combat_engine.engine.events import Hit, Miss
+    from combat_engine.engine.components import Health, Mods
+    from combat_engine.engine.events import DamageRolled, Hit, Miss
     from combat_engine.engine.query import allies, enemies
     from combat_engine.engine.types import (
         DamageType as T,
@@ -103045,6 +103045,108 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              " `c.no_conceal` and which this row's own note called"
              " unsayable",
              f"{[e.label for e in world.effects.of(victim)]}")
+
+    # -- p6856: an amount the player picks --------------------------------
+    #
+    # The eighth and last augment, and the only one of `#1348`'s four that
+    # really did want a new facility. Camille's ruling: *"B. Do it
+    # right."*
+    #
+    # **Staged so the judgement has something to judge.** `c.choose_amount`
+    # puts `prefer`'s answer first and `World.decide` takes `options[0]`
+    # headless, so the amount soaked here IS `worth()` -- which makes the
+    # staging load-bearing rather than scenery. Ally on 5 of its hit
+    # points, a 10-point blow: keeping it standing needs 6 off (it can
+    # take 4), and the warlock can afford 6, so 6 is what moves.
+    world, me, _ = _board("cf:warlock-f1c11")
+    c = Cast(world=world, me=me, ref="cf:warlock-f1c11")
+    victim = sorted(enemies(world, me))[0]
+    mate = next((a for a in allies(world, me) if a != me), me)
+    out.that(mate != me,
+             "the board stands an ally beside the caster -- the premise,"
+             " since the clause is about a blow landing on an ally",
+             f"ally {mate}")
+    theirs, ours = world.get(mate, Health), world.get(me, Health)
+    theirs.hp, ours.hp = 5, 30
+    _granted_augment(c, victim, "p6856")
+    blow = DamageRolled(source=victim, target=mate, amount=10,
+                        dtype=T.FIRE, detail="drivers:probe")
+    world.bus.emit(blow)
+    out.that(blow.amount == 4,
+             "**the blow lands for 4 of 10** -- the printed 'reduce that"
+             " damage by any amount', with the amount chosen rather than"
+             " fixed: 6 is what keeps the ally standing and no more,"
+             " which is the judgement `prefer` puts first",
+             f"{blow.amount}")
+    out.that(ours.hp == 24,
+             "**and the warlock takes exactly the reduction** -- 6, the"
+             " printed 'damage equal to the amount of the reduction',"
+             " not the whole blow. All-or-nothing would read 20 here,"
+             " which is the narrowing the ruling refused",
+             f"{ours.hp}")
+    out.that(theirs.hp == 5,
+             "the ally's own hit points are untouched by this rule --"
+             " the arm above asserts the blow was SHAVED, and nothing"
+             " here applies it, so a probe that read the ally's health"
+             " would be measuring the harness",
+             f"{theirs.hp}")
+
+    # The control that separates "soaked the blow it was offered" from
+    # "soaks every blow on the board", and the one that proves *"the
+    # first time"* is spent.
+    second = DamageRolled(source=victim, target=mate, amount=10,
+                          dtype=T.FIRE, detail="drivers:probe")
+    world.bus.emit(second)
+    out.that(second.amount == 10,
+             "**a second blow is not soaked** -- the printed 'the first"
+             " time', and `once=True` measured by the handler having"
+             " DONE something rather than merely having been reached",
+             f"{second.amount}")
+    out.that(ours.hp == 24,
+             "and the warlock takes nothing for it, which is the half a"
+             " check on the blow alone would miss",
+             f"{ours.hp}")
+
+    # Not the target's blow, so not this clause's offer.
+    world4, me4, _ = _board("cf:warlock-f1c11")
+    c4 = Cast(world=world4, me=me4, ref="cf:warlock-f1c11")
+    foe4 = sorted(enemies(world4, me4))[0]
+    other4 = sorted(enemies(world4, me4))[-1]
+    mate4 = next((a for a in allies(world4, me4) if a != me4), me4)
+    world4.get(mate4, Health).hp = 5
+    was4 = world4.get(me4, Health).hp
+    _granted_augment(c4, foe4, "p6856")
+    stray = DamageRolled(source=other4, target=mate4, amount=10,
+                         dtype=T.FIRE, detail="drivers:probe")
+    world4.bus.emit(stray)
+    out.that(other4 != foe4,
+             "the board holds a second enemy -- the premise for the"
+             " control below",
+             f"{foe4} vs {other4}")
+    out.that(stray.amount == 10 and world4.get(me4, Health).hp == was4,
+             "**another creature's blow is not the target's blow** -- the"
+             " clause is scoped to 'your p6855 target', and without this"
+             " a handler keyed on nothing would pass every arm above",
+             f"{stray.amount}, hp {world4.get(me4, Health).hp}")
+
+    # And the judgement declines when the ally is in no danger, which is
+    # the difference between a chosen amount and a fixed one.
+    world5, me5, _ = _board("cf:warlock-f1c11")
+    c5 = Cast(world=world5, me=me5, ref="cf:warlock-f1c11")
+    foe5 = sorted(enemies(world5, me5))[0]
+    mate5 = next((a for a in allies(world5, me5) if a != me5), me5)
+    world5.get(mate5, Health).hp = 40
+    was5 = world5.get(me5, Health).hp
+    _granted_augment(c5, foe5, "p6856")
+    safe = DamageRolled(source=foe5, target=mate5, amount=10,
+                        dtype=T.FIRE, detail="drivers:probe")
+    world5.bus.emit(safe)
+    out.that(safe.amount == 10 and world5.get(me5, Health).hp == was5,
+             "**an ally in no danger is not soaked for** -- `prefer`"
+             " judges rather than defaults, so the warlock does not bleed"
+             " for a blow the ally can take. A fixed default at either"
+             " end of the range fails this arm or the first one",
+             f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
 def an_arcane_daily_can_be_rerolled_at_the_allies_expense(

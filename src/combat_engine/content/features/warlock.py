@@ -63,8 +63,10 @@ from combat_engine.engine import (
     AttackRolled,
     Cast,
     Condition,
+    DamageRolled,
     DamageType,
     Dropped,
+    Health,
     Hit,
     Keyword,
     Miss,
@@ -754,22 +756,24 @@ def _granted_augment(c: Cast, victim: int, active: str) -> None:
     as an augment, associated with your active vestige when you make a
     successful attack with this power"*.
 
-    **Four of the eight are written. Four are not**, and they are named
-    here rather than left to be rediscovered:
+    **All eight are written now**, and the order they fell is worth
+    keeping, because each of the last four was called unsayable by a
+    comment here and three of those four were wrong about why:
 
-    * `p11303` -- a free-action **shift** granted to whoever the target
-      misses, which is an offer on somebody else's blow;
-    * `p11304` -- a free-action **slide** of the target whenever an ally
-      hits it, the same shape;
-    * `p6856` -- an offered **damage transfer** of an amount the player
-      chooses, so a choice with a number in it rather than a yes or no;
-    * `p6858` -- fire instead of psychic **and** "loses concealment and
-      cannot regain it", whose second half `p6858`'s own docstring
-      already records as unsayable: *"concealment is not denied --
-      nothing suppresses it"*.
+    * `p11303` and `p11304` -- the same verb pointed at opposite
+      creatures, landed together in `ef92402a`;
+    * `p6858` -- *"fire instead of psychic"* plus a concealment deny,
+      landed in `ce3a3380`. Both halves were sayable; this docstring had
+      said neither was, quoting a note that was already stale;
+    * `p6856` -- an offered **damage transfer of an amount the player
+      chooses**, and the only one of the four that really did want a new
+      facility. `c.may` is yes or no and `c.choose` picks among things,
+      so `c.choose_amount` was built for it on Camille's ruling (#1348:
+      *"B. Do it right"*) rather than narrowing the card to
+      all-or-nothing.
 
-    They are tracked on #1348 rather than marked on this function,
-    because a marker belongs to a row and this is a dispatcher.
+    So the pattern across the four: three were a bare call read as the
+    verb's limit, and one was a genuine gap. #1348.
     """
     if active == "p11303":
         # *"whenever your p6855 target misses you or an ally with an
@@ -850,6 +854,69 @@ def _granted_augment(c: Cast, victim: int, active: str) -> None:
         # it"*, and `c.no_conceal` is the deny verb the root
         # `CLAUDE.md` records as such.
         c.no_conceal(on=victim, until=When.EONT)
+    elif active == "p6856":
+        # *"The first time your p6855 target deals damage to an ally
+        # before the end of your next turn, you can reduce that damage by
+        # any amount and take damage equal to the amount of the
+        # reduction. The damage has no type."*
+        #
+        # **The amount is `c.choose_amount`**, built for this row on
+        # `#1348` -- Camille's ruling was *"B. Do it right"* over the
+        # all-or-nothing reading this row was going to be written as.
+        # `low=0` is the printed *"you can"*, so there is no `c.may`
+        # above it: picking 0 reduces nothing and takes nothing.
+        #
+        # `prefer` is a judgement rather than a default for the reason
+        # the verb's docstring argues -- this is a **paid** amount, so
+        # the top of the range bleeds the warlock for an ally who may not
+        # need it and the bottom makes the clause decoration. Soak what
+        # would drop the ally and no more, and never more than would drop
+        # the warlock: `c.missing` is how far down each one is, so
+        # `hp - 1` is what each can take and stay up.
+        #
+        # `DamageRolled` and not `Hit`, because the number is what the
+        # clause is about and `Hit` carries none -- `c.reduce` mutates
+        # the rolled amount before it lands, which is the same event
+        # `c.absorb` and the other 35 reducers answer.
+        mine = set(c.allies())
+
+        def soak(ev: Any) -> None:
+            if ev.source != victim or ev.target not in mine:
+                return
+            if ev.amount <= 0:
+                return
+
+            def worth() -> int:
+                # What it takes to keep the ally standing, capped at what
+                # the warlock can take and stay standing himself.
+                #
+                # `Health` read directly, which is what the content rows
+                # wanting an exact number already do: `c.missing` is the
+                # distance **from maximum**, not what is left, and there
+                # is no `c.hp`. Either creature missing its component is
+                # a spawned thing with no hit points, so the clause has
+                # nothing to judge and declines to the bottom.
+                theirs = c.world.get(ev.target, Health)
+                ours = c.world.get(c.me, Health)
+                if theirs is None or ours is None:
+                    return 0
+                spare = max(0, ev.amount - max(0, theirs.hp - 1))
+                return min(spare, max(0, ours.hp - 1))
+
+            take = c.choose_amount(ev.amount, prefer=worth,
+                                   prompt="how much of the blow to soak")
+            spared = c.reduce(take, ev)
+            if spared > 0:
+                # *"The damage has no type"* -- untyped, and not from an
+                # attack: it is the transfer, not a second blow.
+                c.flat(spared, dtype=DamageType.UNTYPED,
+                       from_attack=False, on=c.me)
+
+        # `once=True` is the printed *"the first time"*, and it is spent
+        # by the handler **doing** something -- a blow this clause
+        # declined to soak has not used the one offer up.
+        c.watch(DamageRolled, soak, until=When.EONT, on=c.me, once=True,
+                label=c.ref)
     elif active == "p6857":
         c.damage("1d6", dtype=DamageType.THUNDER, on=victim)
     elif active == "p11305":

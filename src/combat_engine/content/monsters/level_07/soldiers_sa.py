@@ -841,11 +841,24 @@ def m1981a2(c: Cast) -> None:
     "m1981a3", level=7, usage=ENCOUNTER, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
     trigger="it is first bloodied",
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
-    todo=("c.split()",),
+    todo=("c.split_creature()",),
 )
 def m1981a3(c: Cast) -> None:
     """Splitting into two independent creatures that share one initiative
-    count has no verb; nothing here plays."""
+    count has no verb; nothing here plays.
+
+    **Was `c.split()`, and that spelling made `todo.py` report ARRIVED
+    falsely.** `c.split_weapon` landed in `8fd4f299` and the census
+    matches the **stem**, so a verb about halving a weapon satisfied a
+    marker about halving a creature and the gate went red claiming this
+    row was finishable. Renamed rather than the census loosened: the two
+    are different verbs and the marker was the ambiguous half.
+
+    Whether `c.summon` already covers this is a real question and not
+    this rename -- it puts a creature on the board and gives it a turn,
+    which is most of the clause, and what it does not say is the shared
+    initiative or how the hit points divide. #1662.
+    """
 
 
 # ==========================================================================

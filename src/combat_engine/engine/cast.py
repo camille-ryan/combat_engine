@@ -23022,6 +23022,63 @@ class Cast:
         )
         return None if isinstance(picked, _Decline) else picked
 
+    def choose_amount(
+        self, high: int, *, low: int = 0, who: int | None = None,
+        prompt: str = "", prefer: Callable[[], int] | None = None,
+    ) -> int:
+        """Pick a number between `low` and `high`. *"Reduce it by any amount."*
+
+        The third shape of offer, and the one the engine could not make.
+        `c.may` is yes or no and `c.choose` picks among things; neither is
+        a number, so a card handing the player an **amount** had the one
+        thing it offers be the one thing there was no way to ask for.
+        `p6856` is the printed case -- *"you can reduce that damage by any
+        amount and take damage equal to the amount of the reduction"* --
+        and `#1348` is Camille's ruling to build this rather than narrow
+        the card to all-or-nothing:
+
+        > *"B. Do it right."*
+
+        **`low` is the decline and there is no separate `c.may`.** A range
+        starting at 0 already carries *"you can"*: picking 0 reduces
+        nothing and takes nothing, which is exactly declining. Asking
+        consent first would be two gates on one printed word, and
+        `c.choose(optional=)`'s decline is the same reasoning one shape
+        along.
+
+        **Descending by default, because the headless answer is the first
+        option.** `World.decide` takes `options[0]` with nobody playing, so
+        the order *is* the answer for every fight run without a player --
+        `c.may`'s `default` exists for that reason and says so. Ascending
+        would make `low` the answer, so a clause whose whole effect is the
+        amount would do nothing and audit as inert while reading as
+        written.
+
+        **`prefer` is that order judged rather than fixed**, and it is what
+        a *paid* amount needs, exactly as `c.may`'s `worth_it` is. Soaking
+        a whole blow and taking all of it is a real cost, so neither end of
+        the range is a safe answer: at `high` the character bleeds for an
+        ally who may not need it, at `low` the clause is decoration. A row
+        that can read the board says so here. Like `worth_it` it sets the
+        **order** and does not answer -- a real player is still offered the
+        whole range -- so it changes the headless answer and nothing else.
+
+        Returns the number picked, clamped into the range, and 0 when the
+        range is empty.
+        """
+        low, high = max(0, low), max(0, high)
+        if high < low:
+            return 0
+        pool = list(range(high, low - 1, -1))
+        if prefer is not None:
+            best = min(high, max(low, int(prefer())))
+            pool = [best, *(n for n in pool if n != best)]
+        picked = self.world.decide(
+            self.me if who is None else who, "amount", pool,
+            prompt or self.ref,
+        )
+        return int(picked)
+
     def may(
         self,
         what: str,
