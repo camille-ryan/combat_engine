@@ -8273,6 +8273,7 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     if _an_opportunity_attack_lands(world, caster, ref, cursor):
         return True
 
+
     _free_the_immediate(world, caster)
     if _the_caster_takes_a_move_action(world, caster, ref, cursor):
         return True
@@ -9234,6 +9235,21 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
                 traps.fire(world, laid, caster, by=caster, why="stepped")
                 if probe():
                     return True
+
+    # **Dead last, and the placement is the whole of what keeps it free.**
+    # `#1657`: assuming beast form ends whatever shape the creature was in
+    # and imposes the printed restriction on weapon and implement powers,
+    # so it is the most perturbing thing in this function. Run earlier --
+    # between the opportunity pass and the ordinary provocations, which is
+    # where the first draft put it -- it moved two rows from *silent* to
+    # *never*, because the restriction refused them before anything else
+    # had tried. Here nothing reaches it that has not already failed every
+    # cheaper arrangement, and it is gated on the row's own source reading
+    # `in_beast_form` on top of that.
+    _free_the_immediate(world, caster)
+    if _the_caster_assumes_a_form(world, caster, ref, cursor):
+        return True
+
 
     return _fired(world, ref, cursor)
 
@@ -11678,6 +11694,83 @@ def _a_marked_foe_acts(world, caster: int, ref: str, cursor: int) -> bool:  # no
                 world.rng.loaded = None
         else:
             world.rng.loaded = was
+    return False
+
+
+def _the_caster_assumes_a_form(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: ANN001
+    """Put the caster in beast form, for a row whose body asks about it.
+
+    **The board never assumed a shape and nothing said so.** `#1657`:
+    `f1872` prints *"an enemy damages you with a melee attack"* and its
+    body returns unless `in_beast_form`, so the trigger was provoked
+    correctly, the body ran, and the row declined on its first line --
+    reported SILENT while being right. Measured: 70 declared rows read
+    `in_beast_form` and **59 fire**, which is why this looked like a row
+    problem rather than a harness one. The 59 fire for other reasons --
+    a modifier laid behind a `when=` is laid whether or not the gate is
+    ever true -- so the count said nothing about the gate.
+
+    `audit.py` has `_WANTS_BEAST`, and that is a different question: it
+    matches `comp:N`, a beast **companion**, not the druid's shape.
+    Nothing here applied `forms.BEAST` at all.
+
+    **Late and gated on the word, which is what keeps it free.** The same
+    arrangement `_an_opportunity_attack_lands` below carries and for the
+    same reason: assuming a form ends the shape the creature was in and
+    imposes the printed weapon restriction, so it is exactly the
+    perturbation that cost `i3015p1` and `p4875` their verdicts when the
+    charge pass did its work early. Only a row whose own source reads
+    `in_beast_form` reaches it, and only when nothing above has already
+    fired the row.
+
+    The engine's own helper does the work, not a hand-laid effect:
+    `forms.take_beast_form` is how all 13 of its callers get a druid into
+    the shape, and it carries the printed restriction that a hand-laid
+    label would skip.
+    """
+    import contextlib as _ctx
+
+    declared = get(ref)
+    if declared is None:
+        return False
+    try:
+        body = inspect.getsource(declared.body)
+    except Exception:
+        return False
+    if "in_beast_form" not in body:
+        return False
+
+    from combat_engine.content.powers.druid.forms import (
+        in_beast_form,
+        take_beast_form,
+    )
+    from combat_engine.engine.cast import Cast
+
+    if in_beast_form(world, caster):
+        return False
+    with _ctx.suppress(Exception):
+        take_beast_form(Cast(world=world, me=caster, ref=ref))
+    if not in_beast_form(world, caster):
+        return False
+    # Everything the ordinary passes do, now that the shape is on. The
+    # cheap ones only: this runs for 70 rows of 23,902 and the point is
+    # the gate, not a second full sweep of provocations.
+    _free_the_immediate(world, caster)
+    if _does_the_ordinary_things(world, caster, ref, cursor):
+        return True
+    foes = [f for f in _foes(world, caster) if alive(world, f)]
+    mates = [a for a in _allies_of(world, caster) if a != caster]
+    for hitter, victim in ((foes[0], caster) if foes else (),) + (
+            ((caster, foes[0]),) if foes else ()) + (
+            ((foes[0], mates[0]),) if foes and mates else ()):
+        _revive_everyone(world, caster)
+        _free_the_immediate(world, caster)
+        with _ctx.suppress(Exception):
+            known = world.get(hitter, Powers)
+            _swing_from_reach(world, hitter, victim,
+                              known.basic if known else "mba")
+        if _did_something(world, ref, cursor):
+            return True
     return False
 
 
