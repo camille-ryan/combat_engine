@@ -97,6 +97,7 @@ from combat_engine.engine import (
     Powers,
     Ranged,
     Relation,
+    Side,
     Size,
     Stats,
     Target,
@@ -841,24 +842,63 @@ def m1981a2(c: Cast) -> None:
     "m1981a3", level=7, usage=ENCOUNTER, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET,
     trigger="it is first bloodied",
     on=Trigger(Bloodied, about_me, "it is first bloodied"),
-    todo=("c.split_creature()",),
 )
 def m1981a3(c: Cast) -> None:
-    """Splitting into two independent creatures that share one initiative
-    count has no verb; nothing here plays.
+    """*"It splits into two Medium individuals, the second occupying a space
+    adjacent to the original. Each has hit points equal to one-half the
+    original's current hit points. Both act on the original's initiative."*
 
-    **Was `c.split()`, and that spelling made `todo.py` report ARRIVED
-    falsely.** `c.split_weapon` landed in `8fd4f299` and the census
-    matches the **stem**, so a verb about halving a weapon satisfied a
-    marker about halving a creature and the gate went red claiming this
-    row was finishable. Renamed rather than the census loosened: the two
-    are different verbs and the marker was the ambiguous half.
+    **Written, and the marker named a verb that already existed.**
+    `c.summon`'s own docstring says so outright -- *"`loader.spawn` alone
+    makes an entity that is not in the initiative order, so it stands
+    there and never acts. **'Splits into two'** and every summoner print
+    this"* -- and `after=` is the printed *"both act on the original's
+    initiative"*: *"the creature takes its turn on that creature's count
+    rather than rolling one of its own ... without it the servant rolls,
+    and a servant that acts in a different part of the round each fight is
+    a different creature from the one the card describes."*
 
-    Whether `c.summon` already covers this is a real question and not
-    this rename -- it puts a creature on the board and gives it a turn,
-    which is most of the clause, and what it does not say is the shared
-    initiative or how the hit points divide. #1662.
+    So the clause is `c.summon(ref, spot, team=..., after=c.me)` plus the
+    halving. Fourth row this session whose marker named something already
+    in `Cast` -- see the memory on checking a marker against the live code
+    rather than the census.
+
+    **No resize**, and that is the page rather than a shortcut: this block
+    is already `size='medium'`, so *"two Medium individuals"* describes
+    what both of them already are.
+
+    **Half of the CURRENT hit points, both of them**, which is the half a
+    reading could get wrong: the card does not halve the maximum and does
+    not leave the original whole. `max(1, ...)` because a creature split
+    at 1 hit point must not arrive dead -- the clause fires on being
+    bloodied, so the original is at most half already.
+
+    `_free_square_near` rather than a hand-picked offset: `#1288` records
+    a Large summon placed overlapping its own summoner because the test
+    looked at one square instead of the footprint. #1662.
+    **And the marker had already been renamed once for a related
+    reason.** It read `c.split()` until `todo.py` reported ARRIVED
+    falsely: `c.split_weapon` landed in `8fd4f299` and the census matches
+    the **stem**, so a verb about halving a weapon satisfied a marker
+    about halving a creature. Renamed to `c.split_creature()` then --
+    and the verb it actually wanted was `c.summon` all along, which no
+    spelling of `split` could have matched.
     """
+    me = c.me
+    mine = c.world.get(me, Health)
+    if mine is None:
+        return
+    spot = c._free_square_near(
+        c.world.need(me, Position).square, size=c.size_of(on=me))
+    if spot is None:
+        return
+    half = max(1, mine.hp // 2)
+    twin = c.summon(c.ref.split("a")[0], spot,
+                    team=c.world.need(me, Side).team, after=me)
+    mine.hp = half
+    theirs = c.world.get(twin, Health)
+    if theirs is not None:
+        theirs.hp = min(half, theirs.max_hp)
 
 
 # ==========================================================================

@@ -103377,6 +103377,113 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
+        out: Result) -> None:
+    """`m1981a3`: *"splits into two Medium individuals ... each with hit points
+    equal to one-half the original's current ... both act on the original's
+    initiative."*
+
+    The marker claimed no verb existed. `c.summon` is it, and its own
+    docstring names this very clause: *"`loader.spawn` alone makes an
+    entity that is not in the initiative order, so it stands there and
+    never acts. **'Splits into two'** and every summoner print this"* --
+    with `after=` for the printed shared initiative.
+
+    **Driven through the body, not through `use`, and the reason is the
+    block rather than the row.** `m1981a1`'s printed attack line names no
+    defence, so the *whole stat block* is entry-defective -- `usable`
+    answers *"the compendium is missing what this row needs"* and `pick`
+    never fields the creature. So `audit` reports `DEFECT` rather than a
+    verdict and no board can exercise this clause.
+
+    That makes this rule the only gate the row has, and it is worth
+    having: the code is right and will run the moment the defect clears,
+    and nothing else would notice it rotting. What it does **not** claim
+    is that the clause reaches play today -- it does not.
+    """
+    from combat_engine.content import loader as _loader
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Initiative, Position
+    from combat_engine.engine.dsl import REGISTRY as _REG
+    from combat_engine.engine.query import creatures as _creatures
+
+    world, _, _ = _board("m145a0")
+    mon = _loader.spawn(world, "m1981", (12, 12))
+    hurt = world.get(mon, Health)
+    hurt.hp = 80
+    # **The original has to JOIN rather than be inserted into `order`.**
+    # `loader.spawn` leaves a creature out of the initiative order, and
+    # `Encounter.join(beside=)` needs the conjurer to hold an `Initiative`
+    # *and* be in the order -- it falls back to rolling otherwise. Writing
+    # `order.insert(...)` by hand satisfies the second and not the first,
+    # so the twin rolled its own count and landed 7 slots away: a pose
+    # fault that reads exactly like `after=` not working.
+    world.encounter.join(mon)
+    out.that(hurt.hp == 80 and hurt.max_hp >= 80,
+             "the creature stands on 80 of its own hit points -- the"
+             " premise, since the clause halves the CURRENT total and"
+             " not the maximum",
+             f"{hurt.hp}/{hurt.max_hp}")
+    before = set(_creatures(world))
+    _REG["m1981a3"].body(Cast(world=world, me=mon, ref="m1981a3"))
+    fresh = set(_creatures(world)) - before
+    out.that(len(fresh) == 1,
+             "**it splits into exactly one more creature** -- two"
+             " individuals in total, which is the printed count",
+             f"{len(fresh)} new")
+    if len(fresh) != 1:
+        return
+    twin = next(iter(fresh))
+    out.that(hurt.hp == 40,
+             "**and the original keeps half its CURRENT hit points** --"
+             " 40 of 80, not its maximum and not the whole total",
+             f"{hurt.hp}")
+    theirs = world.get(twin, Health)
+    out.that(theirs is not None and theirs.hp == 40,
+             "**and the twin has the same half**, which is the clause"
+             " rather than a fresh copy at full health -- a summon at"
+             " full hit points would read as working and hand the board"
+             " a creature the card does not print",
+             f"{theirs.hp if theirs else None}")
+    mine_sq = world.get(mon, Position).square
+    theirs_sq = world.get(twin, Position).square
+    gap = max(abs(mine_sq[0] - theirs_sq[0]), abs(mine_sq[1] - theirs_sq[1]))
+    out.that(gap == 1,
+             "**and it occupies a space adjacent to the original**, which"
+             " is printed -- `_free_square_near` rather than an offset,"
+             " because `#1288` records a summon placed overlapping its"
+             " own summoner when one square was tested instead of the"
+             " footprint",
+             f"{mine_sq} and {theirs_sq}, {gap} apart")
+    order = list(world.encounter.order)
+    out.that(twin in order,
+             "**and the twin is in the initiative order at all** -- a bare"
+             " `loader.spawn` leaves a creature out of it, and"
+             " `c.summon`'s docstring names that as the failure: it"
+             " *\"stands there and never acts\"*",
+             f"{len(order)} in the order")
+    out.that(twin in order and mon in order
+             and order.index(twin) - order.index(mon) == 1,
+             "**and it takes its turn immediately after the original** --"
+             " the printed *'both creatures act on the original"
+             " creature\'s initiative'*, which is `after=c.me`",
+             f"{order.index(twin) - order.index(mon)} slots apart"
+             if twin in order and mon in order else "absent")
+    counts = (world.get(mon, Initiative), world.get(twin, Initiative))
+    out.that(all(counts) and counts[0].rolled == counts[1].rolled,
+             "**on the same count rather than a rolled one of its own** --"
+             " which is the half that makes the clause stable, since a"
+             " creature rolling its own acts in a different part of the"
+             " round every fight",
+             f"{counts[0].rolled if counts[0] else None} and"
+             f" {counts[1].rolled if counts[1] else None}")
+    out.that(counts[1] is not None and counts[1].natural == 0,
+             "and its `natural` stays 0, because no d20 was rolled for"
+             " it -- `join`'s own note, so a card gating on the face"
+             " reads no match rather than borrowing the original's",
+             f"natural {counts[1].natural if counts[1] else None}")
+
+
 def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
     """`m5749a0` and `m5878a5`: *"<species> allies"*, by a hand-written ref set.
 
@@ -160653,6 +160760,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "split_creature": (
+        a_split_creature_halves_its_hit_points_and_shares_an_initiative,
+        "m1981a3 splits into one more creature, both on half the"
+        " original's current hit points, adjacent and on its initiative",
     ),
     "species_auras": (
         two_auras_narrow_to_a_species_by_ref,
