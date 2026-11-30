@@ -2514,13 +2514,50 @@ def m4464a6(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
-    dropped=("Scenery.stone",),
 )
 def m4464a7(c: Cast) -> None:
-    """Three squares. What the two ends are made of is the dropped half: the
-    map records passability and a handful of scenery kinds, and stone is not
-    one of them, so the restriction cannot be asked at either end."""
-    c.teleport(3)
+    """*"Its origin and destination squares must both be adjacent to stone,
+    or must have a floor of stone."*
+
+    **Written, and the marker it carried was looking in the wrong place.**
+    `Scenery.stone` said *"the map records passability and a handful of
+    scenery kinds, and stone is not one of them"* -- true of `Scenery`
+    and beside the point, because the reader is the **grid**:
+    `Grid.material` is a `dict[Square, str]` of *"stone", "earth",
+    "wood", "metal"* whose own note says **absent means the board's
+    `ground`**, and `Grid.ground` is a whole-board word that
+    `terrain.dress` draws from a list two-sixths of which is `"stone"`.
+
+    So both halves of the printed sentence are ordinary reads:
+
+    * *"a floor of stone"* -- `material.get(sq, ground) == "stone"`;
+    * *"adjacent to stone"* -- the same test on the eight neighbours, and
+      a blocking square counts. `Grid.material`'s note is explicit that
+      it is independent of passability: *"a stone wall and a stone floor
+      are the same stuff."*
+
+    `c.teleport(into=)` is the filter and an empty result returns False,
+    which is the printed restriction refusing the move rather than a
+    fallback. **The origin is checked too**, which is the half a
+    destination filter cannot say: the card names both ends, so a
+    creature standing on wood may not teleport at all, however stony the
+    square it was aiming at.
+    """
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import neighbours
+
+    grid = c.world.grid
+    here = c.world.get(c.me, Position)
+
+    def stone(sq: Any) -> bool:
+        return grid.material.get(sq, grid.ground) == "stone"
+
+    def stony(sq: Any) -> bool:
+        return stone(sq) or any(stone(n) for n in neighbours(sq))
+
+    if here is None or not stony(here.square):
+        return
+    c.teleport(3, into=stony)
 
 
 # ==========================================================================

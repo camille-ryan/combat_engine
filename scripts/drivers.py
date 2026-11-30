@@ -55971,6 +55971,102 @@ def unfettered_on_the_face(out: Result) -> None:
     )
 
 
+def a_stone_walker_teleports_only_between_stony_squares(out: Result) -> None:
+    """*"Its origin and destination squares must both be adjacent to stone,
+    or must have a floor of stone."* -- `m4464a7`.
+
+    **The marker this replaces was looking at the wrong map.**
+    `Scenery.stone` said *"the map records passability and a handful of
+    scenery kinds, and stone is not one of them"* -- true of `Scenery`,
+    and beside the point: the reader is `Grid.material`, a
+    `dict[Square, str]` whose own note says *absent means the board's
+    `ground`*, and `Grid.ground` is a whole-board word that
+    `terrain.dress` draws from a list two-sixths `"stone"`.
+
+    Three arms, one per printed case, and the middle one is the control:
+
+    ```
+    a stone floor                  teleports
+    a wooden floor                 does NOT teleport at all
+    wood + one stone neighbour     teleports -- "adjacent to stone"
+    ```
+
+    The second is what makes the other two mean something. A row that
+    ignored the restriction would pass the first and third.
+
+    **The board's own ground is overwritten rather than read**, because a
+    dressed floor draws `stone` two times in six and an arm resting on
+    that measures the draw rather than the rule.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.grid import neighbours
+
+    ref = "m4464a7"
+    out.that(not REGISTRY[ref].unfinished,
+             "m4464a7 carries no marker -- it had `Scenery.stone`, which"
+             " named a field that was never going to answer this",
+             f"{REGISTRY[ref].unfinished}")
+
+    def played(ground: str, beside: bool = False) -> tuple:
+        world, me, _ = _board(ref, 1)
+        world.grid.material.clear()
+        world.grid.ground = ground
+        here = world.get(me, Position).square
+        if beside:
+            world.grid.material[(here[0] + 1, here[1])] = "stone"
+        REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+        return here, world.get(me, Position).square
+
+    was, now = played("stone")
+    out.that(was != now,
+             "on a stone floor it teleports", f"{was} -> {now}")
+
+    was, now = played("wood")
+    out.that(was == now,
+             "**on a wooden floor it does not teleport at all** -- the"
+             " printed restriction refusing the move, which is the arm a"
+             " row ignoring the clause would fail",
+             f"{was} -> {now}")
+
+    was, now = played("wood", beside=True)
+    out.that(was != now,
+             "and a wooden floor with ONE stone square beside it is"
+             " enough -- the printed *adjacent to stone*, read off the"
+             " same `Grid.material` map",
+             f"{was} -> {now}")
+
+    # -- the ORIGIN half, which needs a board the arms above cannot make --
+    #
+    # **Added because a plant passed.** Removing the row's origin check
+    # left all three arms green: on a wooden board the *destination*
+    # filter is False everywhere too, so the move refuses either way and
+    # the origin test is redundant to those arms. The card names **both**
+    # ends, so the case that tells them apart is a stony destination the
+    # caster cannot legally leave for -- stone three squares off, and
+    # nothing within one of where it stands.
+    world, me, _ = _board(ref, 1)
+    world.grid.material.clear()
+    world.grid.ground = "wood"
+    start = world.get(me, Position).square
+    patch = {(start[0] + 3, start[1] + dy) for dy in (-1, 0, 1)}
+    for sq in patch:
+        world.grid.material[sq] = "stone"
+    out.that(all(world.grid.material.get(n, "wood") != "stone"
+                 for n in neighbours(start)),
+             "the premise: a stony patch three squares off and NOTHING"
+             " stony beside the caster, which is the only board that can"
+             " tell the origin test from the destination filter",
+             f"start {start}, patch {sorted(patch)}")
+    REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+    out.that(world.get(me, Position).square == start,
+             "**and it does not teleport, even though the destination"
+             " qualifies** -- the printed sentence binds the ORIGIN too,"
+             " which a destination filter alone cannot say",
+             f"{start} -> {world.get(me, Position).square}")
+
+
 def a_teleport_lands_beside_the_greenery_its_card_names(out: Result) -> None:
     """*"You teleport up to 5 squares to a square adjacent to a plant, a
     plant creature, or a fey creature that is Small or larger."*
@@ -157666,6 +157762,11 @@ DRIVERS = {
         unfettered_on_the_face,
         "the wild soul's natural 20 and natural 1 riders, and f2805's"
         " second source",
+    ),
+    "stone_walker": (
+        a_stone_walker_teleports_only_between_stony_squares,
+        "m4464a7 teleports only between squares that are stone or next to"
+        " it, and not at all on a wooden floor",
     ),
     "greenery_teleport": (
         a_teleport_lands_beside_the_greenery_its_card_names,

@@ -183,7 +183,7 @@ def x2_116(c: Cast) -> None:
        target=EACH_OTHER,
        attack=Attack(printed=13, vs=Defense.FORT),
        damage=Damage("1d10", 3),
-       dropped=("Scenery.defences", "c.area_origin()"))
+       dropped=("terrain.lay(object=)", "c.area_origin()"))
 def x2_117(c: Cast) -> None:
     """Break it and the fragments fly: a blast or a burst, the user's pick,
     and the ground it covers stays rough for the rest of the fight.
@@ -197,16 +197,32 @@ def x2_117(c: Cast) -> None:
 
     **Two clauses dropped, and they are two different gaps.**
 
-    `Scenery.defences` is the printed `Check:`, which is not a skill
-    check at all: it is a melee basic attack against the feature itself, at
-    a stated **AC of 5** -- a number the card gives, so nothing has to be
-    derived; what is missing is anywhere to put it. `p465`'s note has the
-    measured reason that cannot be
-    written -- a scenery object carries no `Defences` and no `Health`, so
-    there is nothing for an attack roll to beat. Dropping it makes the row
-    **stronger than print**, which is worth saying plainly; it is a very
-    small amount stronger, because a creature that qualifies for this row
-    swings at a 5 and essentially never misses.
+    `terrain.lay(object=)` is the printed `Check:`, which is not a skill
+    check at all: it is a melee basic attack against the feature itself,
+    at a stated **AC of 5**.
+
+    **This marker used to read `Scenery.defences`, and that premise is
+    now false twice over.** It said *"a scenery object carries no
+    `Defences` and no `Health`, so there is nothing for an attack roll to
+    beat"*, citing `p465`. Both halves landed: `terrain.object_defences`
+    is the DMG page 65 table, `terrain.put` lays it, and `put(hp=)` gives
+    an object `Health`. Measured --
+
+        object_defences(Size.MEDIUM) -> AC 5, REF 5, FORT 10
+
+    -- so the facility not only exists, it already answers **the card's
+    own number**: a Medium object's AC is 5, which is what this page
+    prints. Nothing has to be derived and nothing has to be stored.
+
+    What is actually missing is one step earlier: the feature is on the
+    floor as a **zone** and not as a thing. `terrain.lay` puts a printed
+    region down as a hindering zone -- its own docstring says so -- and a
+    zone has no square anybody can swing at. So the symbol names the
+    placement, which is the gap, rather than the defence, which is not.
+
+    Dropping the clause still makes the row **stronger than print**, and
+    by a very small amount: a creature that qualifies swings at a 5 and
+    essentially never misses.
 
     `c.area_origin()` is the other half: the page centres the area on the
     feature's square, and nothing moves a declared area's origin --
