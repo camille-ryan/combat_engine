@@ -2533,6 +2533,11 @@ def i2467p1(c: Cast) -> None:
     held = c.reshape_area(
         lambda r: replace(r, size=0),
         kinds=("area_burst",),
+        # **"through this wand", which this row could not say until
+        # `#1650`.** Without it the reshape caught any area burst,
+        # which is print's case for a character holding one implement
+        # and wider for one holding two.
+        implement="i2467",
         on=c.me,
         until=When.ENCOUNTER,
     )
@@ -3546,6 +3551,11 @@ def i683p1(c: Cast) -> None:
         lambda r: CloseBurst(max(r.size - 2, 1), from_=r.from_),
         kinds=("close_blast",),
         keyword=Keyword.ARCANE,
+        # **"through this staff" -- `#1650`.** It composes with the
+        # keyword above rather than replacing it: the card prints *"an
+        # arcane close blast attack power through this staff"*, so all
+        # three narrowings have to hold.
+        implement="i683",
         on=c.me,
         until=When.ENCOUNTER,
     )

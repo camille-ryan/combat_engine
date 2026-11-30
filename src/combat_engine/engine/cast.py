@@ -12337,6 +12337,7 @@ class Cast:
         kinds: Sequence[str] = (),
         keyword: Keyword | None = None,
         cls: str = "",
+        implement: str = "",
         attack_only: bool = False,
         optional: bool = False,
         retarget: Any = None,
@@ -12432,6 +12433,31 @@ class Cast:
             if attack_only:
                 row = REGISTRY.get(str(ctx.get("power") or ""))
                 if row is None or row.attack is None:
+                    return False
+            if implement:
+                # **"through this <implement>", asked where the other
+                # narrowings already are.** `#1650`: two cards print it
+                # and neither could say it, because their `PowerUsed`
+                # watch only *spends* the hold -- the reshape itself is
+                # read by `dsl._reshaped`, which a query calls and no
+                # event accompanies.
+                #
+                # `_implement_for` is the one reader, the same one
+                # `resolve.dmg_ctx` puts on the damage context, so a row
+                # comparing `ctx["implement"]` and a reshape gating on
+                # `implement=` are asking the same question of the same
+                # function. It answers the **magic item's** ref where
+                # there is one and the implement's own ref otherwise.
+                #
+                # It **composes** with the narrowings above rather than
+                # replacing them, which is `i683p1`'s card: *"an arcane
+                # close blast attack power through this staff"* prints a
+                # keyword and an implement, and both have to hold.
+                from .resolve import _implement_for
+
+                through = _implement_for(
+                    self.world, who, str(ctx.get("power") or ""))
+                if through != implement:
                     return False
             return True
 

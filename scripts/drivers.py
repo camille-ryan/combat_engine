@@ -11295,6 +11295,32 @@ def an_area_can_be_reshaped_and_not_only_stretched(out: Result) -> None:
     out.that(len(area_of(world, me, close)) == 9,
              "and so does a close burst 1")
 
+    # **The wand has to be in hand, and that is `#1650`'s narrowing
+    # rather than board housekeeping.** The card reads *"the next area
+    # burst attack power you use **through this wand**"*, and until
+    # `#1650` the reshape applied to any area burst whether or not the
+    # item was involved -- print's case for a character holding one
+    # implement and wider for one holding two. `reshape_area(implement=)`
+    # asks `resolve._implement_for`, which reads `Gear.implement`, so a
+    # board with nothing in hand now correctly gets no reshape and this
+    # rule went red for exactly that.
+    #
+    # `group="implement"` is what `Gear.implement` selects on, and
+    # `item=` is what `_implement_for` answers with -- the magic item's
+    # ref where there is one.
+    from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.types import Keyword
+
+    gear = world.need(me, Gear)
+    gear.weapons[:] = [Weapon(ref="w3610", group="implement", item="i2467")]
+    gear.stowed.clear()
+    out.that(gear.implement is not None
+             and gear.implement.item == "i2467",
+             "the premise: the wand is in hand, which the card requires and"
+             " the gate reads -- without it every arm below would measure"
+             " an unreshaped burst and pass for the wrong reason",
+             f"{gear.implement}")
+
     c = Cast(world=world, me=me, ref=ref)
     REGISTRY[ref].body(c)
 
@@ -11324,6 +11350,9 @@ def an_area_can_be_reshaped_and_not_only_stretched(out: Result) -> None:
     # itself on one roll. Asserted here only to show the two halves end
     # together, which is why they are one row.
     world2, me2, _ = _posed(ref, 1)
+    gear2 = world2.need(me2, Gear)
+    gear2.weapons[:] = [Weapon(ref="w3610", group="implement", item="i2467")]
+    gear2.stowed.clear()
     c2 = Cast(world=world2, me=me2, ref=ref)
     REGISTRY[ref].body(c2)
     bonus = [e for e in world2.effects.of(me2) if e.reshape is not None]
@@ -11336,6 +11365,70 @@ def an_area_can_be_reshaped_and_not_only_stretched(out: Result) -> None:
              "a melee swing is not reshaped")
     out.that(gate({"power": "p4201", "range_kind": "area_burst"}),
              "an area burst is")
+    # **And the implement narrowing, which is `#1650`.** Swapping the
+    # wand for another implement must close the gate: the card says
+    # *"through this wand"*, and before `#1650` the reshape reached any
+    # area burst the character threw -- so a wizard holding this wand and
+    # a staff got the reshape off the staff too.
+    #
+    # The same board and the same gate, with one field changed, so a
+    # difference here cannot be anything else.
+    gear2.weapons[:] = [Weapon(ref="w3610", group="implement", item="i999")]
+    out.that(gear2.implement is not None and gear2.implement.item == "i999",
+             "the premise for the arm below: a DIFFERENT implement is in"
+             " hand", f"{gear2.implement}")
+    out.that(not gate({"power": "p4201", "range_kind": "area_burst"}),
+             "**and an area burst thrown through another implement is NOT"
+             " reshaped** -- the printed 'through this wand', which this"
+             " row could not say until `#1650`")
+    gear2.weapons[:] = [Weapon(ref="w3610", group="implement", item="i2467")]
+    out.that(gate({"power": "p4201", "range_kind": "area_burst"}),
+             "and putting the wand back opens it again, so the arm above"
+             " measures the implement and not some state the swap broke")
+
+    # -- and `i683p1`, whose card prints a keyword AND an implement ------
+    #
+    # `#1650` asked outright whether the two should compose or be
+    # exclusive. They compose: the card is *"an arcane close blast attack
+    # power through this staff"*, which is three conditions, and the gate
+    # tests them in sequence so all three have to hold. Asserted because
+    # "compose" was a choice and the other reading is a one-word change.
+    staff = "i683p1"
+    out.that(not REGISTRY[staff].unfinished, "i683p1 carries no marker",
+             f"{REGISTRY[staff].unfinished}")
+    world3, me3, _ = _posed(staff, 1)
+    gear3 = world3.need(me3, Gear)
+    gear3.weapons[:] = [Weapon(ref="w3611", group="implement", item="i683")]
+    gear3.stowed.clear()
+    REGISTRY[staff].body(Cast(world=world3, me=me3, ref=staff))
+    held3 = [e for e in world3.effects.of(me3) if e.reshape is not None]
+    out.that(len(held3) == 1, "the body lays one reshape", f"{len(held3)}")
+    if held3 and held3[0].reshape_when is not None:
+        g3 = held3[0].reshape_when
+        # **A real arcane close blast, asserted as such first.** The
+        # first wording of this used an invented ref and tested
+        # `g3(...) is not None` -- which is True for `False`, so the arm
+        # passed while the gate was refusing. `p10381` is a declared
+        # `close_blast` attack carrying `Keyword.ARCANE`.
+        blast = "p10381"
+        row3 = REGISTRY[blast]
+        out.that(row3.reach.kind == "close_blast"
+                 and row3.attack is not None
+                 and Keyword.ARCANE in (row3.keywords or ()),
+                 "the premise: p10381 is a printed arcane close blast"
+                 " ATTACK power, which is all three things the card names",
+                 f"{row3.reach.kind}, attack={row3.attack is not None}")
+        arcane_blast = {"power": blast, "range_kind": "close_blast"}
+        out.that(g3(arcane_blast),
+                 "the gate opens for an arcane close blast through the"
+                 " staff", f"{g3(arcane_blast)}")
+        gear3.weapons[:] = [Weapon(ref="w3611", group="implement",
+                                   item="i999")]
+        out.that(not g3(arcane_blast),
+                 "**and the same arcane close blast through another"
+                 " implement is refused** -- so the implement narrowing is"
+                 " read even though the keyword one already passed, which"
+                 " is what 'compose' means here")
 
 def each_banked_reroll_names_its_own_roll(out: Result) -> None:
     """Four rows bank a reroll and each narrows it differently.

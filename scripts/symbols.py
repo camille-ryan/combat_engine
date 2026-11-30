@@ -1673,7 +1673,16 @@ READERS: dict[str, list[str]] = {
         # `f2364` and `f2365`.
         "power_conditions",
         "prefers_range", "ran_this_action", "range_profile",
-        "sealed", "speed", "squares", "telepathy_of", "terrain",
+        "sealed", "speed", "squares",
+        # **The footprint a creature earns by its OWN size**, which
+        # `squares` deliberately is not: a rider answers its mount's
+        # squares there, because every question about its reach is
+        # answered from the mount's footprint (`#1639`). A close
+        # burst is the exception and reads this one, so a rider's
+        # burst comes off the corner it occupies rather than off the
+        # whole mount.
+        "own_squares",
+        "telepathy_of", "terrain",
         # **Beside `speed`, which is the question it is NOT.** `speed`
         # answers "how far does this creature move" -- the land budget,
         # and a flier's own speed when it has no land one, which is what

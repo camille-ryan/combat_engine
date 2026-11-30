@@ -126,6 +126,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is this creature moving that way right now?
 - `query.on_the_ground(world: 'World', eid: 'int') -> 'bool'`
   - Is this creature in contact with the floor?
+- `query.own_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
+  - The footprint this creature's own size earns, ignoring any mount.
 - `query.power_conditions(ref: 'str') -> 'frozenset[Condition]'`
   - Which conditions this row's body **applies**. `#1093`'s technique.
 - `query.power_moves(ref: 'str') -> 'bool'`
@@ -143,7 +145,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
 - `query.speed(world: 'World', eid: 'int', ctx: 'dict[str, Any] | None' = None) -> 'int'`
   - How far this creature moves, for the kind of move it is making.
 - `query.squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
-  - (no docstring)
+  - The space this creature occupies -- **its mount's, if it is riding
 - `query.telepathy_of(world: 'World', eid: 'int') -> 'int'`
   - How far this creature's telepathy reaches, in squares. 0 for none.
 - `query.terrain(world: 'World', word: 'str') -> 'bool'`
@@ -234,7 +236,7 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - True when the creature grants combat advantage to everyone.
 - `query.grants_ca_beside(world: 'World', eid: 'int') -> 'bool'`
   - Does standing next to this conjuration make a creature grant combat
-- `query.has_combat_advantage(world: 'World', attacker: 'int', target: 'int', power: 'str' = '', hand: 'str' = '', mode: 'str' = '') -> 'bool'`
+- `query.has_combat_advantage(world: 'World', attacker: 'int', target: 'int', power: 'str' = '', hand: 'str' = '', mode: 'str' = '', weapon: 'str' = '') -> 'bool'`
   - Does `attacker` have combat advantage against `target`.
 - `query.shield_bonus(world: 'World', eid: 'int') -> 'int'`
   - What this creature's shield adds to AC and Reflex. 0 for none.
