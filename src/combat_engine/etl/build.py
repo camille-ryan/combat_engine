@@ -1621,6 +1621,28 @@ def connect() -> sqlite3.Connection:
 
 
 def build() -> Report:
+    # **Before anything is opened or deleted.** `#1654`: the sanitiser
+    # decides what counts as a printed name against the system word
+    # lists, and it used to skip a missing one silently -- so on a
+    # machine without them that decision is made against an **empty
+    # set**, the build succeeds, and 15 spec tables are written
+    # differently. `#1611` measured it across two clones at the same sha
+    # with a byte-identical compendium: 16 of 37 tables differing, row
+    # counts matching on 15, so a count comparison called it clean.
+    #
+    # The refusal is here and not in `sanitise.english()` because a plant
+    # showed that to be the wrong place: `scripts/leaks.py` reads the
+    # same lists, and an instrument that crashes is worse than one that
+    # degrades -- `scripts/CLAUDE.md`'s rule is that a check which cannot
+    # see its subject says so. The build is where an empty set has a
+    # consequence, so the build is where it stops.
+    #
+    # First line of the function, before `GAME.unlink`, so a refused
+    # build leaves the previous database intact.
+    from .sanitise import require_word_lists
+
+    require_word_lists()
+
     source = connect()
     GAME.parent.mkdir(parents=True, exist_ok=True)
     NAMES.parent.mkdir(parents=True, exist_ok=True)

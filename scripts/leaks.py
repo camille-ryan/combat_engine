@@ -610,13 +610,22 @@ def _dictionary() -> frozenset[str]:
     """
     global _DICT
     if _DICT is None:
-        from combat_engine.etl.sanitise import DICTIONARY
+        # **`word_list_or_none` and not the build's `_word_list`**, which
+        # raises. `#1654` made the sanitiser refuse a missing word list,
+        # because a database written against an empty set is the fault
+        # that issue is about -- but an instrument wants the other answer,
+        # and this function's own note two paragraphs up says why: without
+        # a dictionary the report gets noisier rather than wrong. Both
+        # readers go through the same `_DICT_DIRS`, so neither can look
+        # somewhere the other does not.
+        from combat_engine.etl.sanitise import word_list_or_none
 
         words: set[str] = set()
-        if DICTIONARY.exists():
+        found = word_list_or_none("words")
+        if found is not None:
             words = {
                 line.strip().lower()
-                for line in DICTIONARY.read_text(errors="ignore").splitlines()
+                for line in found.read_text(errors="ignore").splitlines()
                 if line.strip()
             }
         _DICT = frozenset(words)

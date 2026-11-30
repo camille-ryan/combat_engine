@@ -942,29 +942,117 @@ STOPWORDS = {
 ALLOWED: set[str] = {"shortcut", "lockdown", "spellbook", "campsite"}
 
 
-#: The system word list, where there is one. `builder`, `dispatch` and
-#: `stable` are all published ability names and all ordinary English, and no
-#: amount of counting tells those apart from an invented name -- a
-#: dictionary does it in one lookup. Absent on some machines, hence the fallbacks.
-DICTIONARY = Path("/usr/share/dict/words")
+#: Where the word lists may live, **repo-relative first**. `#1654`.
+#:
+#: `resources/dict/` is git-ignored, like `resources/` itself, so a machine
+#: can be given the lists without a root shell -- which is what `#1611` was
+#: parked on. `/usr/share/dict` is the fallback and is where both machines
+#: have them today.
+_DICT_DIRS = (
+    Path(__file__).resolve().parents[3] / "resources" / "dict",
+    Path("/usr/share/dict"),
+)
 
-#: Webster's hyphenated and multi-word entries, beside the single words above.
-#: `low-light` is in here and in no stat block's vocabulary, so without it a
-#: perfectly ordinary compound reads as invented. 76,205 entries.
-DICTIONARY_PHRASES = Path("/usr/share/dict/web2a")
+#: The two lists, by the name each is looked up under.
+#:
+#: `builder`, `dispatch` and `stable` are all published ability names and
+#: all ordinary English, and no amount of counting tells those apart from an
+#: invented name -- a dictionary does it in one lookup. `web2a` is
+#: Webster's hyphenated and multi-word entries: `low-light` is in there and
+#: in no stat block's vocabulary, so without it a perfectly ordinary
+#: compound reads as invented.
+_DICT_NAMES = ("words", "web2a")
+
+
+def word_list_or_none(name: str = "words") -> Path | None:
+    """Where `name` is, or `None` -- for a reader that must not raise.
+
+    `_word_list` refuses, which is right for the **build**: a database
+    written against an empty word set is `#1654`. An *instrument* is a
+    different case and `scripts/leaks.py` is the one caller -- its own
+    note says that without a dictionary *"every word looks invented and
+    the report gets noisier rather than wrong"*, and `scripts/CLAUDE.md`
+    has the general rule that a check which cannot see its subject says
+    so rather than failing.
+
+    So the two readers want opposite answers to the same question, and
+    this is the honest pair: one refusal, one `None`, both going through
+    `_DICT_DIRS` so neither can look somewhere the other does not.
+    """
+    for where in _DICT_DIRS:
+        path = where / name
+        if path.exists():
+            return path
+    return None
+
+def require_word_lists() -> tuple[Path, ...]:
+    """Every word list, or **refuse the build**. `#1654`.
+
+    **This used to skip a missing file silently and that is `#1654`.**
+    `english()` read `for path in (...): if path.exists()`, so on a
+    machine without them the sanitiser answered every *"is this an
+    ordinary English word"* question against an **empty set**, the build
+    succeeded, and 15 spec tables were written differently. `#1611`
+    measured exactly that across two clones at the same sha with a
+    byte-identical compendium: 16 of 37 tables differing, and row counts
+    matching on 15 of them, so a count comparison called it clean.
+
+    `CLAUDE.md` calls name-stripping *"the legal basis of the project"*,
+    and this is the `parse, or store nothing` rule applied to the
+    sanitiser's own input: a decision that load-bearing must not be made
+    against a set that is empty because a file was missing.
+
+    Raising is safe to add rather than a new hazard, measured 2026-11-29
+    before it landed: both machines answer `english()` with the **same
+    310,631 words and the same digest**
+    (`754d61f09143f5abbb60...`), so the refusal is satisfiable on each
+    and this change moves no byte of any build.
+    """
+    found = []
+    for name in _DICT_NAMES:
+        path = word_list_or_none(name)
+        if path is None:
+            raise RuntimeError(
+                f"the word list {name!r} is in none of "
+                f"{[str(d) for d in _DICT_DIRS]}. The sanitiser decides"
+                " what counts as a printed name against it, and without it"
+                " that decision is made against an empty set and the build"
+                " still succeeds -- which is #1654. Put the file in"
+                " resources/dict/ (no root needed) or in /usr/share/dict."
+            )
+        found.append(path)
+    return tuple(found)
+
+
 
 
 @lru_cache(maxsize=1)
 def english() -> frozenset[str]:
-    """Every word the system lists, both files, lowered."""
+    """Every word the lists name, both files, lowered. 310,631 of them.
+
+    **Tolerant of a missing file, and the refusal lives in the BUILD
+    instead.** `#1654` is that a missing list silently changes what counts
+    as a printed name; the first fix put the raise here, and the plant
+    showed why that is the wrong place -- `scripts/leaks.py` reaches this
+    function too, and an instrument that **crashes** is worse than one
+    that degrades. `scripts/CLAUDE.md` has the rule: a check which cannot
+    see its subject says so.
+
+    So `require_word_lists()` is called once at the top of a build and
+    refuses there, where the consequence is a database written against an
+    empty set. Both readers go through `_DICT_DIRS`, so neither can look
+    somewhere the other does not.
+    """
     out: set[str] = set()
-    for path in (DICTIONARY, DICTIONARY_PHRASES):
-        if path.exists():
-            out.update(
-                w.strip().lower()
-                for w in path.read_text(errors="ignore").splitlines()
-                if w.strip()
-            )
+    for name in _DICT_NAMES:
+        path = word_list_or_none(name)
+        if path is None:
+            continue
+        out.update(
+            w.strip().lower()
+            for w in path.read_text(errors="ignore").splitlines()
+            if w.strip()
+        )
     return frozenset(out)
 
 
@@ -1173,10 +1261,15 @@ def vocabulary(*, census: bool = True) -> set[str]:
     from combat_engine.engine import types
 
     out = set(RULES_TERMS)
-    if DICTIONARY.exists():
+    # **Through the same lookup, which is half of `#1654`'s point.** This
+    # read `/usr/share/dict/words` directly and skipped it if absent, so
+    # a second reader could degrade independently of `english()` above --
+    # two silent failure modes for one missing file.
+    plain = word_list_or_none(_DICT_NAMES[0])
+    if plain is not None:
         out.update(
             w.strip().lower()
-            for w in DICTIONARY.read_text(errors="ignore").splitlines()
+            for w in plain.read_text(errors="ignore").splitlines()
             if w.strip()
         )
     # An older game.db has no such table.
