@@ -46,7 +46,7 @@ from combat_engine.engine import (
     get,
     power,
 )
-from combat_engine.engine.events import PowerResolved, SurgeSpent
+from combat_engine.engine.events import SurgeSpent
 from combat_engine.engine.query import Position, alive, spread, team
 from combat_engine.engine.zones import Zone
 
@@ -518,30 +518,31 @@ _MANIFESTING = (Usage.ENCOUNTER, Usage.DAILY)
     keywords=[Keyword.DIVINE],
 )
 def invoker_covenant(c: Cast) -> None:
-    """The covenant manifestation: a small thing that happens every time one
-    of this invoker's bigger invocations finishes.
+    """Which channelled invocation this invoker's covenant hands over.
 
-    Three covenants are printed and this writes two of them, one per named
-    leg of `chargen.BUILDS["invoker"]`. Which manifestation belongs to which
-    leg is not a guess: each covenant's spec names the channelled card it
-    hands over, and `cf:invoker-f1c0` says outright which covenant it is a
-    power of. So the slide is the preserving leg and the push is the
-    maledicting one. The third leg's manifestation -- a damage bonus per
-    enemy the invocation caught -- is `cf:invoker-f1s2`, and this row laid
-    the push on that leg as well, which gave a wrath invoker two arms of a
-    fork that prints "choose one".
+    **The manifestations are gone from this row and each covenant now
+    carries its own**, which is `#1656`'s fix for this fork. This body
+    held two of the three -- the preserving leg's slide and the
+    maledicting leg's push -- and that was not merely a duplicate of
+    `cf:invoker-f1s0`: both watches arm on the malediction leg, so a
+    malediction invoker **pushed twice** where the card prints *"you can
+    push one target"*. Measured before the change, on a board for
+    `cf:invoker-f1s0`: two `ForcedMove` events per manifestation, one
+    credited to each row, with the wrath leg at none as the control.
 
-    **`PowerResolved`, not `PowerUsed`.** The printed line is "after the
-    power's effect is resolved", and `PowerUsed` is announced before the
-    body runs -- a push hung there would land before the damage that the
-    push is supposed to follow. `PowerResolved.rolls` is also the only place
-    that says which targets were *hit*, which the push half needs and no
-    other event carries for a whole use at once.
+    The slide moved to `cf:invoker-f1s1`, which did not exist. Writing it
+    there rather than leaving it here also gives it an
+    `instead_of_now("manifest", ...)` clause, which this body never had --
+    so `f1548`, `f2285` and `f2751`, all three printing *"instead of the
+    normal benefit"*, had nothing to pre-empt on the preserving leg.
 
-    "On your turn" is asked of `c.turn_of`: an invocation used in somebody
-    else's turn off an immediate action does not manifest.
+    Which manifestation belongs to which leg is not a guess: each
+    covenant's spec names the channelled card it hands over, and
+    `cf:invoker-f1c0` says outright which covenant it is a power of. So
+    the slide is the preserving leg and the push is the maledicting one.
 
-    **The preserving leg's channelled invocation is handed over here.**
+    **What stays here is the channelled card**, which is the one half the
+    covenants do not each own.
     `cf:invoker-f1c0` is declared as that covenant's power and nothing was
     granting it, so it sat on the board belonging to nobody;
     `cf:invoker-f1s2` grants the wrath leg's card itself. The maledicting
@@ -573,42 +574,6 @@ def invoker_covenant(c: Cast) -> None:
     if not preserving:
         c.forbid("cf:invoker-f1c0", until=When.ENCOUNTER, on=me)
     c.forbid("cf:invoker-f1c1", until=When.ENCOUNTER, on=me)
-
-    def manifests(ref: str) -> bool:
-        p = get(ref)
-        return (
-            p is not None
-            and Keyword.DIVINE in p.keywords
-            and p.usage in _MANIFESTING
-            and p.is_attack
-        )
-
-    def after(ev: PowerResolved) -> None:
-        if ev.actor != me or c.turn_of() != me or not manifests(ev.power):
-            return
-        if preserving:
-            # "You can slide an ally within 10 squares of you 1 square."
-            friends = [a for a in c.within(10, side="ally") if a != me]
-            who = c.choose(friends, f"{c.ref}: which ally is moved", optional=True)
-            if who is not None:
-                c.slide(1, on=who)
-            return
-        # "You can push one target hit by the power 1 square."
-        struck = [
-            r.target
-            for r in ev.rolls
-            if getattr(r, "hit", False) and alive(c.world, r.target)
-        ]
-        who = c.choose(
-            sorted(dict.fromkeys(struck)), f"{c.ref}: which target is pushed",
-            optional=True,
-        )
-        if who is not None:
-            c.push(1, on=who)
-
-    c.watch(
-        PowerResolved, after, until=When.ENCOUNTER, on=me, label="cf:invoker-f1"
-    )
 
 
 @power(

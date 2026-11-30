@@ -334,12 +334,20 @@ def f1548(c: Cast) -> None:
     `c.instead_of_now` -- it fires inside a watcher the covenant installed,
     so there is no menu entry for the `#479` variant to ride on.
 
-    Registered against **both** covenants an invoker may hold. Only the one
-    the character actually took ever fires, so naming both costs nothing and
-    saves asking which leg this is. `cf:invoker-f1s1` is not declared --
-    two of the three covenants are imported.
+    Registered against **every** covenant an invoker may hold. Only the one
+    the character actually took ever fires, so naming them all costs
+    nothing and saves asking which leg this is.
+
+    **Read off `INVOKER_F1_OPTIONS` rather than listed, and that is
+    `#1656`'s fix.** This and three sibling rows named the pair
+    `("cf:invoker-f1s0", "cf:invoker-f1s2")` as a literal -- correct when
+    written, because the note here said *"`cf:invoker-f1s1` is not
+    declared; two of the three covenants are imported"* -- sitting
+    directly beneath an import of the table that holds them. The third
+    covenant is declared now, and a literal pair would have gone on
+    silently excluding the preserving leg from all four substitutions.
     """
-    for covenant in ("cf:invoker-f1s0", "cf:invoker-f1s2"):
+    for covenant in INVOKER_F1_OPTIONS:
         c.pre_empt(covenant, "manifest", _f1548_pull)
 @power("f2285", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,)
@@ -359,7 +367,7 @@ def f2285(c: Cast) -> None:
     With nobody of mine in reach there is no attack and therefore no
     backlash -- the printed conditional rather than a shortcut.
     """
-    for covenant in ("cf:invoker-f1s0", "cf:invoker-f1s2"):
+    for covenant in INVOKER_F1_OPTIONS:
         c.pre_empt(covenant, "manifest", _f2285_goad)
 @power("f2751", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,)
@@ -371,7 +379,7 @@ def f2751(c: Cast) -> None:
     decline one payout of the manifestation. `c.save` follows the target,
     so the ally is named rather than assumed.
     """
-    for covenant in ("cf:invoker-f1s0", "cf:invoker-f1s2"):
+    for covenant in INVOKER_F1_OPTIONS:
         c.pre_empt(covenant, "manifest", _f2751_save)
 @power("f2981", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,
@@ -1000,7 +1008,7 @@ def f2993(c: Cast) -> None:
     def stride(using: Cast) -> None:
         using.shift(step, who=me)
 
-    for covenant in ("cf:invoker-f1s0", "cf:invoker-f1s2"):
+    for covenant in INVOKER_F1_OPTIONS:
         c.pre_empt(covenant, "manifest", stride, until=When.ENCOUNTER)
 @power("f2994", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
        reach=PERSONAL, target=SELF,

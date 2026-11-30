@@ -95,10 +95,16 @@ SWORDMAGE_F1_OPTIONS = {
     "cf:swordmage-f1s2": "shielding",
 }
 
-#: `cf:invoker-f1`'s two, also header-gated on named legs. The page prints
-#: three covenants and `s1` is not declared, so this is the pair that is.
+#: `cf:invoker-f1`'s three, also header-gated on named legs.
+#:
+#: **This was a pair until `#1656`**, with the note *"the page prints three
+#: covenants and `s1` is not declared, so this is the pair that is"*. It is
+#: declared now, so a feat choosing one of this feature's options can
+#: reach the preserving covenant -- which it could not, and nothing said
+#: so beyond this comment.
 INVOKER_F1_OPTIONS = {
     "cf:invoker-f1s0": "malediction",
+    "cf:invoker-f1s1": "preservation",
     "cf:invoker-f1s2": "wrath",
 }
 

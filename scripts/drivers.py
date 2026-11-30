@@ -40131,10 +40131,21 @@ def another_legs_option(out: Result) -> None:
 
     # -- every option exists, and its pair unlocks its own gate -----------
     pairs = [(n, o, leg) for n, t in TABLES.items() for o, leg in t.items()]
-    out.that(len(pairs) == 14,
-             "fourteen options across five features, which is the corpus"
-             " this family is about -- the floor, so the loop below cannot"
-             " pass on an empty table",
+    # **A floor, which is what this assertion's own message already said
+    # while the code pinned an exact 14.** It went red for the right
+    # reason the moment `cf:invoker-f1s1` was declared and
+    # `INVOKER_F1_OPTIONS` grew its third entry (`#1656`) -- a correct
+    # content change editing a rule that had no business counting. The
+    # claim worth making is that there IS a corpus, so the loop below
+    # cannot pass on empty tables; `missing` below is what makes it
+    # strict, and it checks every pair rather than how many there are.
+    #
+    # Same reasoning `chassis` records for its own forked-class set: "a
+    # rule edited by whoever adds content is a rule edited carelessly".
+    out.that(len(pairs) >= 14,
+             "at least fourteen options across five features, which is the"
+             " corpus this family is about -- a floor, so the loop below"
+             " cannot pass on an empty table",
              f"{len(pairs)}")
     missing = [o for _n, o, _l in pairs if o not in REGISTRY]
     out.that(not missing, "and every one is a declared row", f"{missing}")
@@ -55799,6 +55810,105 @@ def unfettered_on_the_face(out: Result) -> None:
         f"feature shoves {[s for s in forced if s[2] == SOUL]};"
         f" prone {forced_prone}",
     )
+
+
+def a_covenant_manifests_once_and_only_its_own(out: Result) -> None:
+    """Each invoker covenant pays its own manifestation, exactly once.
+
+    **Written because the fault it checks ran for the life of the feature
+    and no instrument counted.** `cf:invoker-f1` implemented two of the
+    three covenants in its own body while `cf:invoker-f1s0` implemented
+    one of those same two in its own row -- and both watches arm on the
+    malediction leg, so that invoker **pushed twice** where the card
+    prints *"you can push one target hit by the power 1 square"*.
+
+    Everything was green. Both rows fire and do something, so `audit`
+    was satisfied; both are written, so nothing was owed; and a doubled
+    effect is not a silent row. The only tell was in
+    `invoker_covenant_curse`'s own docstring -- *"it does lay this push
+    on the leg named for the other covenant ... reported, not fixed
+    here"* -- which is prose, and prose is not a gate. `#1656`.
+
+    Measured before the fix: 2 `ForcedMove` events per manifestation on
+    the malediction leg, one credited to each row.
+
+    **The wrath leg is the control and its expected count is zero**,
+    which is the arm that makes the other two mean something: that
+    covenant's manifestation is a damage bonus and not a shove, so a leg
+    reading `0` proves the two shoving covenants are not arming for
+    everybody. A rule asserting only "at least one shove per leg" would
+    have passed the original doubled state and this control as well.
+
+    The manifestation is driven by a synthesised `PowerResolved` rather
+    than by playing an invocation, because what the clause reads is the
+    event: a real use has to hit to produce a roll, and a miss would
+    make every arm here pass for a reason that is not the rule.
+    """
+    from combat_engine.engine import Keyword, Usage
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import ForcedMove, PowerResolved
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.resolve import AttackResult
+
+    # Any declared divine encounter-or-daily attack power: the
+    # manifestation reads the resolved row's **header**, so it need not be
+    # one this invoker knows.
+    invocation = next(
+        (r for r, p in sorted(REGISTRY.items())
+         if p.is_attack and Keyword.DIVINE in (p.keywords or ())
+         and p.usage in (Usage.ENCOUNTER, Usage.DAILY)), "")
+    out.that(
+        bool(invocation),
+        "a divine encounter-or-daily attack power exists to manifest off"
+        " -- the premise, and an empty string below would make every arm"
+        " pass on a manifestation that never fired",
+        f"{invocation!r}",
+    )
+
+    want = {
+        "cf:invoker-f1s0": ("push", 1),
+        "cf:invoker-f1s1": ("slide", 1),
+        "cf:invoker-f1s2": ("", 0),
+    }
+    for covenant, (how, count) in want.items():
+        world, me, _armed = _board(covenant, 1)
+        armed = [e.label for e in world.effects.of(me)
+                 if e.label.startswith(covenant)]
+        out.that(
+            bool(armed),
+            f"{covenant} is armed on the leg its header names -- the"
+            " premise, without which a 0 below says nothing about the"
+            " manifestation",
+            f"{armed}",
+        )
+        shoves: list[tuple[str, int, str]] = []
+        # Bound through a default argument: each pass builds its own
+        # listener and `B023` is right that a bare closure over the loop
+        # variable would have every board's listener appending to the
+        # last board's list.
+        world.bus.on(ForcedMove, lambda ev, seen=shoves: seen.append(
+            (str(ev.how), ev.target, ev.power)))
+        foe = sorted(enemies(world, me))[0]
+        world.bus.emit(PowerResolved(
+            actor=me, power=invocation, targets=[foe],
+            rolls=[AttackResult(hit=True, target=foe)]))
+        mine = [s for s in shoves if s[2].startswith("cf:invoker-f1")]
+        out.that(
+            len(mine) == count and all(h == how for h, _t, _p in mine),
+            f"{covenant}'s manifestation fires {count} time(s)"
+            + (f" as a {how}" if how else
+               " -- the control: this covenant's manifestation is a damage"
+               " bonus, so a shove here is another covenant arming on a"
+               " leg that did not take it"),
+            f"{mine}",
+        )
+        out.that(
+            all(p == covenant for _h, _t, p in mine),
+            f"{covenant}: and it is credited to the covenant rather than"
+            " to the parent feature, which is what tells one row paying"
+            " from two rows each paying once",
+            f"{[p for _h, _t, p in mine]}",
+        )
 
 
 def a_source_feat_is_offered_on_its_own_leg_and_no_other(out: Result) -> None:
@@ -157093,6 +157203,11 @@ DRIVERS = {
         unfettered_on_the_face,
         "the wild soul's natural 20 and natural 1 riders, and f2805's"
         " second source",
+    ),
+    "covenant_once": (
+        a_covenant_manifests_once_and_only_its_own,
+        "each invoker covenant pays its own manifestation exactly once,"
+        " and the parent feature pays none",
     ),
     "source_feats": (
         a_source_feat_is_offered_on_its_own_leg_and_no_other,

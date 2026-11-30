@@ -1084,6 +1084,76 @@ def invoker_covenant_curse(c: Cast) -> None:
 
 
 @power(
+    "cf:invoker-f1s1",
+    level=0,
+    cls="invoker",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.DIVINE],
+    requires=on_leg("preservation"),
+    requires_text=_NOT_MY_OPTION,
+)
+def invoker_covenant_preservation(c: Cast) -> None:
+    """The covenant whose manifestation moves an ally out of the way.
+
+    *"You can slide an ally within 10 squares of you 1 square."*
+
+    **The third of the three, and declaring it fixes two faults rather
+    than filling a hole.** `cf:invoker-f1` read two legs and laid this
+    slide on one of them, so the clause did play -- which is why nothing
+    reported a gap. What it also did:
+
+    * **a malediction invoker pushed twice.** The parent laid that
+      covenant's push on its `else` branch while `cf:invoker-f1s0` laid
+      the same push from its own row, and both watches arm on that leg.
+      Measured on a board for `cf:invoker-f1s0`: two `ForcedMove` events
+      per manifestation, one credited to each row, where the card prints
+      *"you can push one target"*. The wrath leg was the control and had
+      none.
+    * **three feats could not substitute on this leg.** `f1548`, `f2285`
+      and `f2751` each print *"instead of the normal benefit"* and arm
+      themselves with `c.pre_empt(covenant, "manifest", ...)` over the
+      two declared covenants. The parent's slide reached no
+      `instead_of_now`, so even naming this ref would not have helped:
+      there was no clause to pre-empt. It is written through
+      `instead_of_now` here, as `cf:invoker-f1s0`'s push is.
+
+    And the prerequisite, which is what `#1656` is about:
+    `chargen.meets` answers `{"ref": "cf:invoker-f1s1"}` out of the hand
+    and will not grant a leg from its parent, so the 13 feats this
+    covenant's page names were a hard False for every invoker alive --
+    8 of them declared and unmarked.
+
+    **`PowerResolved`, not `PowerUsed`**, for `cf:invoker-f1s0`'s reason:
+    the printed line is *"after the power's effect is resolved"*. Unlike
+    the wrath covenant this manifestation is not a bonus to the
+    invocation's own damage, so there is nothing to lay before the roll.
+
+    *"An ally"* excludes the invoker, and `optional=True` is the printed
+    *"can"*. The channelled card for this leg stays with
+    `cf:invoker-f1`, which grants `cf:invoker-f1c0` and forbids the
+    other -- the one half of that row the covenants do not each own.
+    """
+    me = c.me
+
+    def after(ev: PowerResolved) -> None:
+        if ev.actor != me or c.turn_of() != me or not _manifests(c, ev.power):
+            return
+        friends = [a for a in c.within(10, side="ally") if a != me]
+        who = c.choose(friends, f"{c.ref}: which ally is moved", optional=True)
+        if who is not None:
+            # The manifestation itself, so a feat may stand something else
+            # here -- `cf:invoker-f1s0` carries the same line and the same
+            # reason, and the three feats that print "instead of the normal
+            # benefit" reach both covenants through it.
+            c.instead_of_now("manifest", lambda: c.slide(1, on=who), on=who)
+
+    c.watch(PowerResolved, after, until=When.ENCOUNTER, on=me, label=c.ref)
+
+
+@power(
     "cf:invoker-f1s2",
     level=0,
     cls="invoker",
