@@ -51226,7 +51226,7 @@ def _contraction_census() -> tuple[dict[str, list], list[str]]:
 
     def reach(path: pathlib.Path, fn: ast.FunctionDef,
               seen: set[tuple[pathlib.Path, str]] | None = None,
-              ) -> tuple[dict[str, int], dict[str, int]]:
+              ) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
         """What this function and its same-tree helpers contract and expose,
         each ref mapped to the **stage** the call asks for.
 

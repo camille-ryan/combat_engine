@@ -13981,7 +13981,26 @@ def _run_all(refs: list[str], jobs: int = 0) -> list[Result]:
     pool = ProcessPoolExecutor(max_workers=jobs or None)
 
     def _stop(signum: int, _frame: object) -> None:
-        children = list(getattr(pool, "_processes", {}).values())
+        # **`or {}` and not `getattr(..., {})`**, which is the idiom this
+        # was written with and which cannot work here.
+        # `ProcessPoolExecutor._processes` **exists** and is `None` before
+        # the first task spawns a worker and again once `shutdown` has run
+        # its internals, so the default is never reached and `.values()`
+        # raises `AttributeError: 'NoneType' object has no attribute
+        # 'values'`.
+        #
+        # **And when it raises, the loop below never runs**, which is
+        # precisely the orphaning the comment block above exists to
+        # prevent: the pool's children survive, re-parented to init, with
+        # a command line that `pkill -f "scripts/audit.py"` does not
+        # match. Caught for real on 2026-11-30 -- a desktop sweep stopped
+        # at 1,006s recorded `FAIL audit` with this traceback and its
+        # workers had to be taken down by hand with two more commands.
+        #
+        # So a handler that cannot find the children must still shut the
+        # pool down and re-raise, rather than dying inside the one path
+        # that is supposed to clean up.
+        children = list((getattr(pool, "_processes", None) or {}).values())
         pool.shutdown(wait=False, cancel_futures=True)
         for child in children:
             with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
