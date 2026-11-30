@@ -2085,7 +2085,7 @@
         ]
       }
     },
-    "seen": 15067
+    "seen": 14990
   },
   "tables": {
     "Associate": {
@@ -2964,19 +2964,15 @@
     },
     "Item": {
       "above_band": 1273,
-      "built": 2473,
+      "built": 2477,
       "excused": "",
       "missing": [
         2971,
-        3331,
-        3624,
-        3625,
-        3626,
-        3634
+        3331
       ],
       "no_table": false,
       "rows": 3752,
-      "unexplained": 6
+      "unexplained": 2
     },
     "Monster": {
       "above_band": 2192,
