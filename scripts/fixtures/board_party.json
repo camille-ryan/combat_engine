@@ -84,7 +84,7 @@
     "worships": "x1_21"
    },
    "second": {
-    "_known_after_arming": 39,
+    "_known_after_arming": 37,
     "background": "x6_300",
     "cls": "fighter",
     "feats": [],
@@ -151,8 +151,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p2099",
      "p997"
     ],
@@ -259,7 +257,7 @@
     "worships": "x1_18"
    },
    "second": {
-    "_known_after_arming": 37,
+    "_known_after_arming": 35,
     "background": "x6_362",
     "cls": "fighter",
     "feats": [],
@@ -326,8 +324,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p1758",
      "p2620",
      "p4312",
@@ -432,7 +428,7 @@
     "worships": "x1_86"
    },
    "second": {
-    "_known_after_arming": 39,
+    "_known_after_arming": 37,
     "background": "x6_151",
     "cls": "fighter",
     "feats": [],
@@ -499,8 +495,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p2104",
      "p4315"
     ],
@@ -608,7 +602,7 @@
     "worships": "x1_48"
    },
    "second": {
-    "_known_after_arming": 36,
+    "_known_after_arming": 34,
     "background": "x6_89",
     "cls": "fighter",
     "feats": [],
@@ -673,8 +667,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p2620",
      "p4312",
      "p4315"
@@ -781,7 +773,7 @@
     "worships": "x1_99"
    },
    "second": {
-    "_known_after_arming": 38,
+    "_known_after_arming": 36,
     "background": "x6_87",
     "cls": "fighter",
     "feats": [],
@@ -849,8 +841,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p1429",
      "p2102"
     ],
@@ -955,7 +945,7 @@
     "worships": "x1_139"
    },
    "second": {
-    "_known_after_arming": 37,
+    "_known_after_arming": 35,
     "background": "x6_93",
     "cls": "fighter",
     "feats": [],
@@ -1018,8 +1008,6 @@
      "p12690",
      "p12692",
      "p12845",
-     "p13773",
-     "p13774",
      "p1758",
      "p997",
      "p9992"
@@ -1119,7 +1107,7 @@
     "worships": "x1_56"
    },
    "second": {
-    "_known_after_arming": 38,
+    "_known_after_arming": 36,
     "background": "x6_99",
     "cls": "fighter",
     "feats": [],
@@ -1193,8 +1181,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p2104"
     ],
     "race": "r43",
@@ -1295,7 +1281,7 @@
     "worships": "x1_13"
    },
    "second": {
-    "_known_after_arming": 40,
+    "_known_after_arming": 38,
     "background": "x6_80",
     "cls": "fighter",
     "feats": [],
@@ -1365,8 +1351,6 @@
      "p12689",
      "p12690",
      "p12692",
-     "p13773",
-     "p13774",
      "p1427",
      "p2620",
      "p9993"
