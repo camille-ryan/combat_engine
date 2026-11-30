@@ -102936,7 +102936,13 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
     from combat_engine.engine.components import Mods
     from combat_engine.engine.events import Hit, Miss
     from combat_engine.engine.query import allies, enemies
-    from combat_engine.engine.types import Relation
+    from combat_engine.engine.types import (
+        DamageType as T,
+    )
+    from combat_engine.engine.types import (
+        Keyword,
+        Relation,
+    )
 
     def granted(who: int, world: object, word: str) -> int:
         held = world.get(who, Mods)
@@ -102997,6 +103003,48 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              " this the arm above would pass for a handler that fired on"
              " every hit on the board",
              f"{granted(me3, world3, 'slide_subject')}")
+
+    # -- p6858: the retype and the concealment deny -----------------------
+    #
+    # `#1348` recorded both halves as unsayable and both were. Its words
+    # on the first: *"nothing retypes one attack's damage; `c.deals` is
+    # standing and class-wide, which is strictly wider than the card"* --
+    # true of a bare call, and `c.deals` already takes `ref=` for the one
+    # row the card names and `once=` for *"your p6855 attack"*, one blow.
+    # On the second it quoted `p6858`'s own note, *"concealment is not
+    # denied -- nothing suppresses it"*, which `c.no_conceal` had already
+    # answered.
+    #
+    # Read through `_retyped`, not by calling the gate: that is what
+    # `resolve` consults, so a hold whose narrowing is never read would
+    # pass a direct call and fail here.
+    world, me, _ = _board("cf:warlock-f1c11")
+    c = Cast(world=world, me=me, ref="cf:warlock-f1c11")
+    victim = sorted(enemies(world, me))[0]
+    rolling = Cast(world=world, me=me, ref="p6855")
+    out.that(rolling._retyped((Keyword.IMPLEMENT,), T.PSYCHIC) is None,
+             "nothing retypes p6855 before the augment -- the premise",
+             f"{rolling._retyped((Keyword.IMPLEMENT,), T.PSYCHIC)}")
+    _granted_augment(c, victim, "p6858")
+    out.that(rolling._retyped((Keyword.IMPLEMENT,), T.PSYCHIC) == (T.FIRE,),
+             "**p6855's psychic becomes fire** -- the printed 'instead of'"
+             " read as `from_=PSYCHIC`, so it is a replacement and not an"
+             " addition",
+             f"{rolling._retyped((Keyword.IMPLEMENT,), T.PSYCHIC)}")
+    other = Cast(world=world, me=me, ref="p6857")
+    out.that(other._retyped((Keyword.IMPLEMENT,), T.PSYCHIC) is None,
+             "**and another row's psychic is untouched** -- `ref='p6855'`"
+             " is the card naming one power, and a class-wide retype"
+             " would pass the arm above and fail this one",
+             f"{other._retyped((Keyword.IMPLEMENT,), T.PSYCHIC)}")
+    denied = [e for e in world.effects.of(victim)
+              if "conceal" in (e.label or "").lower()]
+    out.that(bool(denied),
+             "and the target carries a concealment denial -- the printed"
+             " 'loses concealment and cannot regain it', which is"
+             " `c.no_conceal` and which this row's own note called"
+             " unsayable",
+             f"{[e.label for e in world.effects.of(victim)]}")
 
 
 def an_arcane_daily_can_be_rerolled_at_the_allies_expense(

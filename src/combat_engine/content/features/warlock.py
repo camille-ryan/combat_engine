@@ -820,6 +820,36 @@ def _granted_augment(c: Cast, victim: int, active: str) -> None:
             c.grant_action("slide_subject", FREE, on=c.me, until=When.EONT)
 
         hold.subs.append(c.world.bus.on(Hit, ally_hit, owner=c.me))
+    elif active == "p6858":
+        # *"Your p6855 attack deals fire damage instead of psychic damage.
+        # The target loses concealment and cannot regain it until the end
+        # of your next turn."*
+        #
+        # **Both halves, and `#1348` said neither was sayable.** It wrote
+        # that *"nothing retypes one attack's damage; `c.deals` is
+        # standing and class-wide, which is strictly wider than the
+        # card"* -- true of a bare `c.deals` and false of the two
+        # narrowings it already takes:
+        #
+        # * `ref="p6855"` is the one row the card names, which is the
+        #   same selector `i2452p1` and `i1440p1` use for an arcane
+        #   power and `#1460` added `from_=` beside;
+        # * `once=True` is *"your p6855 attack"* -- one blow, spent by
+        #   the one it recolours, which is `i2400p1`'s shape and what
+        #   `todo.py` reddened on the moment `once=` landed.
+        #
+        # `from_=PSYCHIC` is the printed *"instead of psychic"*: a
+        # p6855 attack that is somehow dealing something else is not
+        # recoloured, which a blanket override would not have said.
+        c.deals(
+            DamageType.FIRE, from_=DamageType.PSYCHIC, ref="p6855",
+            once=True, on=c.me, until=When.EONT,
+        )
+        # And the second half, whose own note in `p6858` was stale:
+        # it said *"concealment is not denied -- nothing suppresses
+        # it"*, and `c.no_conceal` is the deny verb the root
+        # `CLAUDE.md` records as such.
+        c.no_conceal(on=victim, until=When.EONT)
     elif active == "p6857":
         c.damage("1d6", dtype=DamageType.THUNDER, on=victim)
     elif active == "p11305":
