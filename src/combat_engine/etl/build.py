@@ -2673,7 +2673,26 @@ def _weapons(
         arm = _ARM.search(text)
         damage = _DAMAGE.search(text)
         proficient = _PROFICIENT.search(text)
-        if not (arm and damage and proficient):
+        # **The Proficient line is how a weapon is told from any other
+        # piece of equipment, and the four improvised profiles print
+        # none.** `#1621`. The page gives them an arm line, a damage die
+        # and no proficiency at all -- which is the printed `n/a`, not an
+        # omission -- so requiring the line dropped exactly the four rows
+        # whose numbers then had to be typed into `weapons.IMPROVISED` by
+        # hand.
+        #
+        # Scoped to the word `Improvised` in the arm line rather than to
+        # "no Proficient line", because that word is what the page prints
+        # and `_ARM` already names it as one of its four categories.
+        # Measured over the whole `Weapon`/`Equipment` set: 121 rows carry
+        # an arm line and a damage die, **4** of them have no Proficient
+        # line, and all 4 are the improvised ones. So this cannot widen.
+        #
+        # `#1621`'s own diagnosis was that the level-0 clause dropped them.
+        # It does not: that clause is in the **item** importer and this
+        # loop has no level test at all. The gate was always this line.
+        improvised = bool(arm) and arm.group(1).lower() == "improvised"
+        if not (arm and damage and (proficient or improvised)):
             continue
         sections = {kind.lower(): body for kind, body in _SECTION.findall(text)}
         groups = [g.strip().lower() for g in _TERM.findall(sections.get("group", ""))]
@@ -2703,7 +2722,9 @@ def _weapons(
                 arm.group(2).lower(),
                 int((arm.group(3) or "melee").lower() == "melee"),
                 damage.group(1),
-                int(proficient.group(1)),
+                # The printed `n/a` on an improvised profile, written as 0
+                # rather than left to `Weapon`'s own default of 2.
+                int(proficient.group(1)) if proficient else 0,
                 groups[0] if groups else "",
                 2 if "reach" in properties else 1,
                 int(ranged.group(1)) if ranged else None,
@@ -2721,8 +2742,30 @@ def _weapons(
                 None,
             ),
         )
-        # The printed name, where every other printed name lives.
-        names[f"w{row['ID']}"] = {"name": (row["Name"] or "").strip()}
+        # **The printed name, where every other printed name lives --
+        # except an improvised profile, which has no name to record.**
+        # `#1621`.
+        #
+        # The four improvised rows' `Name` cells are the **column labels
+        # of a rules table**, not names of things: two of them are a
+        # two-word generic phrase and one is the mechanic this engine
+        # already implements under that word (`Weapon.unarmed`). Writing
+        # them to the localisation put those phrases in it for the first
+        # time, and `leaks.py` immediately found **6 specs** printing one,
+        # plus a comment in `etl/item.py` that exists to *explain these
+        # rows* -- which is `scripts/CLAUDE.md`'s own warning that the
+        # places explaining a rule are the places that instance names.
+        #
+        # Minting them as mechanics instead was tried and was worse: it
+        # left the 6 specs and added a whole-name finding.
+        #
+        # So they carry no entry, which costs nothing anybody can see.
+        # These four are deliberately outside `weapons.printed()`, so no
+        # character is ever dealt one and no page ever renders one; the
+        # engine asks about them by `category`, `slug` and `grp`, and
+        # `weapons.improvised()` is the reader.
+        if not improvised:
+            names[f"w{row['ID']}"] = {"name": (row["Name"] or "").strip()}
         if priced:
             minted.add(_slug(row["Name"]).replace("-", " "))
         written += 1
@@ -4607,6 +4650,47 @@ def _backgrounds(source: sqlite3.Connection, out: sqlite3.Connection,
     return written
 
 
+#: The rank words the `Type` column glues onto a kind, lowercased. Closed
+#: by the book -- there is no fifth rank -- so this is a vocabulary and not
+#: a pattern.
+_TRAP_RANKS = ("elite", "minion", "solo")
+
+
+def _trap_rank_kind(role: object, kind: object) -> tuple[str, str]:
+    """`(rank, kind)` for one trap block, with the rank taken out of `kind`.
+
+    Two compendium columns, three facts. `Role` is the **rank**
+    (`Standard`, `Elite`, `Solo`, `Minion`) and `Type` is the **kind**
+    (`Trap`, `Hazard`) -- except that 33 of the 631 blocks print the rank
+    inside `Type` and leave `Role` reading `None`, so one extraction path
+    puts the rank in the wrong column and blanks the right one. `#1368`,
+    and `#957` was the mirror of it in `role`.
+
+    `Role` wins whenever it says anything, so this fills a blank rather
+    than overriding a reading: the 417 rows whose rank extracts correctly
+    are byte-identical across the change.
+
+    **What it does NOT fix, and the measurement that says not to try.**
+    7 blocks print a *role* word in `Type` (`Lurker`, `Blaster`, `Elite
+    Obstacle`) and 3 print nothing, so 10 of 631 still cannot answer
+    trap-or-hazard. The tempting repair is to read the kind off the lead
+    line, which does print one -- and over all 631 blocks that word
+    **disagrees with `Type` 176 times**, because it is the finer
+    stat-block category (`Object` and `Terrain` as well as `Trap` and
+    `Hazard`) rather than this column's two-way split. So it is a
+    different fact and reading it in here would be inventing one. The 10
+    stay empty and `kind` stays honest about it.
+    """
+    rank = str(role or "").strip().lower()
+    word = str(kind or "").strip().lower()
+    head = word.split(" ", 1)
+    if len(head) == 2 and head[0] in _TRAP_RANKS:
+        if rank in ("", "none"):
+            rank = head[0]
+        word = head[1]
+    return rank, word
+
+
 def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
            names: dict[str, dict[str, str]]) -> int:
     """Every trap and hazard block, which nothing had ever read.
@@ -4697,12 +4781,26 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 ref,
                 tid,
                 int(m.group()) if (m := re.search(r'\d+', str(level or ''))) else None,
-                # The compendium's `Role` column, which is the **rank**.
-                (role or "").strip().lower(),
+                # The compendium's `Role` column, which is the **rank** --
+                # or the rank the `Type` column is carrying for it.
+                #
+                # **33 of 631 print the rank in `Type` and leave `Role`
+                # saying `none`.** `#1368`, re-measured: `Type` reads
+                # `Elite Trap`, `Minion Hazard`, `Solo Trap` on exactly
+                # those 33 and `Role` is `None` on all 33 of them, so the
+                # rank was in the wrong column and the right one was
+                # blank. `_trap_rank_kind` splits it, and the remainder
+                # (`trap`/`hazard`) is what `kind` wanted all along.
+                #
+                # `Role` wins when it says something, so the 300
+                # `standard`, 103 `elite`, 11 `solo` and 3 `minion` rows
+                # that extract correctly are untouched -- this fills a
+                # blank rather than overriding a reading.
+                _trap_rank_kind(role, kind)[0],
                 # And the role the book actually defines, off the lead line.
                 (found.group(1).lower()
                  if (found := _TRAP_ROLE.search(spec[:90])) else None),
-                (kind or "").strip().lower(),
+                _trap_rank_kind(role, kind)[1],
                 int(dc.group(1)) if dc else None,
                 int(hit.group(1).replace(" ", "")) if hit else None,
                 hit.group(2).strip().lower() if hit else None,

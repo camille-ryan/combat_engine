@@ -723,11 +723,17 @@ def f1841(c: Cast) -> None:
 
 
 #: The two printed improvised **melee** profiles, which is the whole of
-#: what `f1843` means. `weapons.IMPROVISED` holds four: the ranged one is
-#: not a melee weapon, and the unarmed one is exactly what this card's
-#: parenthesis excludes -- so naming the two refs says the card, where a
-#: band selector would have to carry an exclusion to say the same thing.
-_IMPROVISED_MELEE = ("w:improvised-one-handed", "w:improvised-two-handed")
+#: what `f1843` means. The category holds four: the ranged one
+#: (`w3634`) is not a melee weapon, and the unarmed one (`w3625`) is
+#: exactly what this card's parenthesis excludes -- so naming the two
+#: refs says the card, where a band selector would have to carry an
+#: exclusion to say the same thing.
+#:
+#: **Compendium ids, since `#1621` imported the four.** They were
+#: `w:improvised-one-handed` and `w:improvised-two-handed` -- refs minted
+#: by slugifying a printed name, which is the thing `#339` took out of
+#: this tree everywhere else. `weapons.improvised()` is the reader.
+_IMPROVISED_MELEE = ("w3624", "w3626")
 
 
 def _thrown_improvised(ctx: dict[str, Any]) -> bool:
@@ -770,19 +776,27 @@ def f1843(c: Cast) -> None:
     live one.
 
     **The symbol named the wrong component.** `chargen.IMPROVISED` asked
-    `chargen` for the profiles. They are a printed table that the
-    compendium has no rows for -- the page prints them against `Any*`, "a
-    rock, a chair" -- so they belong **below** every component beside the
-    other printed tables, which is `combat_engine.weapons.IMPROVISED`.
-    `chargen` would have been one component's copy of a table the kernel
-    also wants, which is the `#852` mistake.
+    `chargen` for the profiles, which would have been one component's copy
+    of a table the kernel also wants -- the `#852` mistake. They live
+    below every component beside the other printed tables, in
+    `combat_engine.weapons`.
 
     **And the table it pointed at was two printings, not one.** The note
     quoted the compendium glossary's three rows and called that "the full
     printed table". The PHB prints **four**, splitting the unarmed line
     out as its own row, and the two printings disagree on weight and on
     that split while agreeing on every column a `Weapon` carries.
-    `weapons.IMPROVISED` records both and says so.
+
+    **The compendium does hold rows for all four, which this note denied
+    twice.** It said *"a printed table the compendium has no rows for"*,
+    and `#1621` imported them: `w3624`, `w3625`, `w3626` and `w3634`, read
+    by `weapons.improvised()`, so the hand-written constant is gone and
+    the profiles are no longer in this tree twice.
+
+    Their compendium ids are `Item` ids, deliberately not cited here as
+    `iNNNN`: those rows route to the **`weapon`** table the way all 121
+    base weapons and 99 base armours do, so an `i` ref for one resolves to
+    nothing and `refs` says so. It did, on the first draft of this note.
 
     ## What the body does
 
@@ -802,7 +816,7 @@ def f1843(c: Cast) -> None:
     ## What the audit board can and cannot see
 
     Nothing in this tree puts an improvised weapon in a hand. A row can
-    now grant one -- `c.as_weapon(base="w:improvised-two-handed")` reaches
+    now grant one -- `c.as_weapon(base="w3626")` reaches
     the profiles through `components.weapon_from_printed` -- but no card
     does, and this card grants a **permission** over what you are already
     holding rather than the object. So the two selectors find nothing on

@@ -79,136 +79,27 @@ class Printed:
     thrown: tuple[int, int] | None
 
 
-#: The fourth weapon category, which the compendium has no rows for.
+#: What the four printed **improvised** profiles used to be, and why the
+#: constant is gone.
 #:
-#: **Hand-written, and the reason first given here was wrong.** This said
-#: *"they are not items and the compendium holds no row for them"*. The
-#: compendium has **four**, and `parity.py` names them: `i3624`, `i3625`,
-#: `i3626` and `i3634`, `Category='Weapon'`, `LevelSort=0`, carrying
-#: exactly these profiles. They are four of the six `Item` rows
-#: `parity.py` reports absent from `game.db` with no recorded reason.
+#: They lived here as a hand-written `IMPROVISED` table, on a note that
+#: twice got the reason wrong -- first *"the compendium holds no row for
+#: them"*, which is false (`i3624`, `i3625`, `i3626`, `i3634`), then
+#: *"ETL drops all four on the level-0 clause"*, which is also false: the
+#: weapon importer has no level test. The gate was `_PROFICIENT`, because
+#: the page prints no proficiency for a chair, and that is the printed
+#: `n/a` rather than an omission.
 #:
-#: So this is the mistake `CLAUDE.md` names -- *"an absence in `game.db`
-#: is a claim about ETL, never about the source"* -- made while writing a
-#: table to work around it, and `f1843`'s own note had already got it
-#: right before I overrode it: *"Four `Item` rows carry these same
-#: profiles and ETL drops all four on the level-0 clause."*
+#: `etl.build._weapons` admits them now, so the numbers have one home and
+#: the interim table that held them is deleted. `#1621`.
 #:
-#: **The numbers below are unaffected**: they were transcribed from the
-#: PDF and the glossary, not inferred from an absence, and the two
-#: printings agree on every column a `Weapon` carries.
-#:
-#: What the correction changes is the *status*: this is an interim table,
-#: not a permanent home. The level-0 exclusion that drops those four rows
-#: is `#1581`'s remainder, and if they are imported into `weapon` this
-#: constant should go rather than become a second source for the same
-#: numbers. Until then `chargen` is still the wrong home -- it is a
-#: component and the kernel wants these too -- so the `armour.py`/`dc.py`
-#: argument for living below every component stands. #1240, #1582, #1581.
-#:
-#: **Read from both printings, which disagree, and the mechanics agree.**
-#: Verified against `resources/` and the compendium rather than quoted
-#: from an issue:
-#:
-#: | | PHB Deluxe p220 | Rules Compendium p272 |
-#: |---|---|---|
-#: | one-handed | `1d4`, 1-5 lb., group `None` | `1d4`, 5 lb. or less, group `None or unarmed` |
-#: | unarmed attack | its own row, `1d4`, group `Unarmed` | folded into the row above |
-#: | two-handed | `1d8`, 6-12 lb., group `None` | `1d8`, 6 lb. or more, group `--` |
-#: | ranged | `1d4`, 5/10, 1 lb. | `1d4`, 5/10, weight `Varies` |
-#:
-#: Every column a `Weapon` carries is identical across the two: `n/a`
-#: proficiency, `1d4`/`1d8`/`1d4`, no melee range, 5/10 thrown, no group.
-#: What the printings differ on is **weight**, which nothing here models,
-#: and whether the unarmed line is its own row. So no precedence rule is
-#: needed and none is applied -- had one been, the root `CLAUDE.md` rule
-#: is that a printed row wins and the place for an override is a named
-#: house-rule flag.
-#:
-#: `proficiency=0` is the printed `n/a`, not a default. `Weapon`'s own
-#: default is `2`, so these must say it.
-#:
-#: **Deliberately NOT in `printed()`**, and that is the load-bearing line
-#: here rather than a tidiness choice: `chargen` iterates `printed()` to
-#: build everything a character can be dealt, and `melee()` answers *"a
-#: different weapon from any melee category"* off it. Folding a chair in
-#: would put one in a dealt hand and in that card's list, which no card
-#: says. `row()` is the door that sees both.
-IMPROVISED: dict[str, Printed] = {
-    "w:improvised-one-handed": Printed(
-        ref="w:improvised-one-handed",
-        slug="improvised-one-handed",
-        category="improvised",
-        hands="one-handed",
-        damage="1d4",
-        proficiency=0,
-        reach=1,
-        group="",
-        properties=frozenset({"one-handed"}),
-        melee=True,
-        ranged=None,
-        thrown=None,
-    ),
-    "w:improvised-two-handed": Printed(
-        ref="w:improvised-two-handed",
-        slug="improvised-two-handed",
-        category="improvised",
-        hands="two-handed",
-        damage="1d8",
-        proficiency=0,
-        reach=1,
-        group="",
-        properties=frozenset({"two-handed"}),
-        melee=True,
-        ranged=None,
-        thrown=None,
-    ),
-    # The improvised *ranged* profile, on the same page as the melee pair
-    # in both printings. Worth saying it is here, because `#1240` quoted
-    # the melee table off PHB p220 and concluded "the two `Any*` rows are
-    # not [in game.db]" -- there are three, and the third is on the same
-    # page it read. A table quoted in an issue is evidence a table exists.
-    "w:improvised-ranged": Printed(
-        ref="w:improvised-ranged",
-        slug="improvised-ranged",
-        category="improvised",
-        hands="one-handed",
-        damage="1d4",
-        proficiency=0,
-        reach=1,
-        group="",
-        properties=frozenset({"one-handed"}),
-        melee=False,
-        ranged=(5, 10),
-        thrown=None,
-    ),
-    # Printed as its own row in the PHB and folded into the one-handed row
-    # by the Rules Compendium. Kept separate, because the engine needs the
-    # distinction the PHB draws: this is the only improvised profile in the
-    # `unarmed` group, and `f1843` prints *"not including unarmed
-    # attacks"*, so a row that excludes it has to be able to name it.
-    #
-    # **Not the same thing as the three `grp='unarmed'` rows in
-    # `game.db`.** `#1240` said the unarmed improvised row "**is** in
-    # `game.db` -- one row"; there are three (`w3635`, `w3678`, `w3724`),
-    # they are `+2`/`+3` proficiency weapons a character **buys**, and
-    # `Weapon.unarmed`'s own docstring already draws that line. None of
-    # them is this `n/a` profile.
-    "w:improvised-unarmed": Printed(
-        ref="w:improvised-unarmed",
-        slug="improvised-unarmed",
-        category="improvised",
-        hands="one-handed",
-        damage="1d4",
-        proficiency=0,
-        reach=1,
-        group="unarmed",
-        properties=frozenset({"one-handed"}),
-        melee=True,
-        ranged=None,
-        thrown=None,
-    ),
-}
+#: **What survives from that note is the arrangement**, and it is load
+#: bearing: `printed()` sees only the dealt categories and `row()` sees
+#: every category, so `c.as_weapon(base="w3626")` can put a chair in a
+#: hand without a chair entering any draw. The exclusion simply moved
+#: from "a separate dict" to "a `WHERE` clause", and `melee()` keeps its
+#: three categories for the same reason.
+IMPROVISED_CATEGORY = "improvised"
 
 
 def row(ref: str) -> Printed | None:
@@ -221,11 +112,11 @@ def row(ref: str) -> Printed | None:
 
     `components.weapon_from_printed` is the caller that matters: it is the
     one mapper from a column set to a `Weapon`, so routing it through here
-    is what lets `c.as_weapon(base="w:improvised-two-handed")` put a chair
-    in a hand without a chair entering any draw.
+    is what lets `c.as_weapon(base="w3626")` put a chair in a hand without
+    a chair entering any draw.
     """
     got = printed().get(ref)
-    return got if got is not None else IMPROVISED.get(ref)
+    return got if got is not None else improvised().get(ref)
 
 
 @cache
@@ -242,12 +133,37 @@ def printed() -> dict[str, Printed]:
     hand-written constants still work without one, and a `chargen` that
     raised at import would take every instrument with it.
     """
+    return _by_ref(f"category != '{IMPROVISED_CATEGORY}'")
+
+
+@cache
+def improvised() -> dict[str, Printed]:
+    """The four printed improvised profiles, by ref.
+
+    Kept apart from `printed()` rather than filtered by its callers, which
+    is the arrangement the deleted `IMPROVISED` constant had and the half
+    worth keeping: `chargen` iterates `printed()` to build everything a
+    character can be **dealt**, and `melee()` answers *"a different weapon
+    from any melee category"* off it. A chair in either of those is a
+    thing no card says. `row()` is the door that sees both. `#1621`.
+    """
+    return _by_ref(f"category = '{IMPROVISED_CATEGORY}'")
+
+
+def _by_ref(where: str) -> dict[str, Printed]:
+    """`weapon` rows matching `where`, as `Printed`, keyed by ref.
+
+    One mapper for both readers above. It was inlined in `printed()` while
+    the improvised profiles were a hand-written dict; with both coming off
+    the same table a second copy of this would be a second place for a
+    column to be read wrongly.
+    """
     from combat_engine.db import game
 
     out: dict[str, Printed] = {}
     try:
-        rows = list(game().execute("SELECT * FROM weapon"))
-    except Exception:            # no database yet; the constants still work
+        rows = list(game().execute(f"SELECT * FROM weapon WHERE {where}"))
+    except Exception:            # no database yet; the readers still answer
         return out
     for row in rows:
         span = (

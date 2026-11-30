@@ -20377,10 +20377,22 @@ def a_printed_hazard_is_softened_like_a_trap(out: Result) -> None:
 
     kinds = {r["ref"]: (r["kind"] or "") for r in
              game().execute("SELECT ref, kind FROM trap")}
-    out.that(sum("hazard" in k for k in kinds.values()) > 100,
-             "print tells a hazard from a trap in the `kind` column -- the"
-             " premise the retired marker got wrong",
-             f"{sum('hazard' in k for k in kinds.values())} hazard rows")
+    # **`== "hazard"`, not `"hazard" in k`, and the change of operator is
+    # the point.** `kind` used to carry the rank glued onto the word --
+    # `elite hazard`, `minion hazard` on 33 of 631 rows -- so every reader
+    # had to substring-match, including this rule and its own plant.
+    # `#1368` split the rank out, so the column answers trap-or-hazard
+    # exactly for 618 of 631 and this asks it exactly. The 13 that still
+    # cannot answer print a role word or nothing at all, and `kind` is
+    # honest about them rather than guessing.
+    out.that(sum(k == "hazard" for k in kinds.values()) > 100
+             and not any(w in k for k in kinds.values()
+                         for w in ("elite ", "minion ", "solo ")),
+             "print tells a hazard from a trap in the `kind` column, and"
+             " the column holds the kind ALONE -- the premise the retired"
+             " marker got wrong, and the glued rank `#1368` took out",
+             f"{sum(k == 'hazard' for k in kinds.values())} hazard rows,"
+             f" {sorted({k for k in kinds.values() if not k.isalpha()})}")
 
     def drive(which: str) -> tuple[str, int]:
         """Hand the row 25 points from that source; answer what survives."""
@@ -20411,7 +20423,7 @@ def a_printed_hazard_is_softened_like_a_trap(out: Result) -> None:
     trap = drive("trap")
     creature = drive("creature")
 
-    out.that("hazard" in hazard[0],
+    out.that(hazard[0] == "hazard",
              "seed 0 at level 10 arms a printed HAZARD -- the premise, since"
              " `printed_trap` filters on level alone and the draw decides"
              " which kind turns up",
@@ -48395,13 +48407,14 @@ def a_weapons_range_is_a_field_a_row_can_write(out: Result) -> None:
              "f1843 is written too, and by a different route from the two"
              " above -- it never waited on the ranged-basic gate",
              f"{REGISTRY['f1843'].unfinished}")
-    its_own = ("w:improvised-one-handed", "w:improvised-two-handed")
-    out.that(all(r in _weapons.IMPROVISED for r in its_own),
-             "the route being a hand-written printed table: both profiles"
-             " f1843 names are in `weapons.IMPROVISED`",
-             f"{[r for r in its_own if r not in _weapons.IMPROVISED]}")
+    its_own = ("w3624", "w3626")
+    out.that(all(r in _weapons.improvised() for r in its_own),
+             "the route being the improvised category, which `#1621`"
+             " imported: both profiles f1843 names are in"
+             " `weapons.improvised()`",
+             f"{[r for r in its_own if r not in _weapons.improvised()]}")
     out.that(all(r not in _weapons.printed() for r in its_own),
-             "and NEITHER is in the `weapon` table, which is what made it a"
+             "and NEITHER is in `printed()`, which is what made it a"
              " different gap -- the page prints these against `Any*`, so"
              " the compendium has no row to import and the other two rows'"
              " weapons were there all along",
@@ -86587,9 +86600,10 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
     #    has no row in `game.db` ---------------------------------------------
     #
     # **Staged by hand, because nothing can pick a chair up.** The
-    # profiles are a printed table the compendium has no rows for
-    # (`weapons.IMPROVISED`), so `dealt` can never produce one and the
-    # audit board cannot pose this row at all -- which is why `f1843` is
+    # profiles are in the `weapon` table since `#1621` and deliberately
+    # out of `printed()` (`weapons.improvised()`), so `dealt` can never
+    # produce one and the audit board cannot pose this row at all --
+    # which is why `f1843` is
     # a `KNOWN_SILENT` entry and why this rule is the only thing that
     # proves it.
     from combat_engine import weapons as _weapons
@@ -86598,28 +86612,38 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
     out.that(not REGISTRY["f1843"].unfinished,
              "f1843 carries no marker any more",
              f"{REGISTRY['f1843'].unfinished}")
-    out.that(sorted(_weapons.IMPROVISED) == [
-                 "w:improvised-one-handed", "w:improvised-ranged",
-                 "w:improvised-two-handed", "w:improvised-unarmed"],
-             "premise: the printed table holds all four improvised"
+    out.that(sorted(_weapons.improvised()) == [
+                 "w3624", "w3625", "w3626", "w3634"],
+             "premise: the improvised category holds all four printed"
              " profiles -- both printings' rows, the unarmed line"
-             " included",
-             f"{sorted(_weapons.IMPROVISED)}")
-    out.that(all(r not in _weapons.printed() for r in _weapons.IMPROVISED),
+             " included, and by compendium id since `#1621` rather than"
+             " by a slugified name",
+             f"{sorted(_weapons.improvised())}")
+    out.that(all(r not in _weapons.printed() for r in _weapons.improvised()),
              "and NONE of them is in `printed()`, which is what keeps a"
-             " chair out of every dealt hand and out of `melee()`",
-             f"{[r for r in _weapons.IMPROVISED if r in _weapons.printed()]}")
+             " chair out of every dealt hand and out of `melee()` -- the"
+             " exclusion moved from a separate dict to a `WHERE` clause"
+             " and had to survive the move",
+             f"{[r for r in _weapons.improvised() if r in _weapons.printed()]}")
+    profs = sorted((r, w.proficiency)
+                   for r, w in _weapons.improvised().items())
+    out.that(all(n == 0 for _, n in profs),
+             "and every one carries the printed `n/a` as 0 rather than"
+             " `Weapon`'s default of 2 -- the column the import had to"
+             " write itself, since the page prints no Proficient line at"
+             " all",
+             f"{profs}")
 
     w3, e3, g3 = dealt("barbarian", seed=2, hold=("f1843",))
     # The two-handed profile the card means, and the unarmed one it
     # excludes, so the exclusion is measured rather than assumed.
-    for ref in ("w:improvised-two-handed", "w:improvised-unarmed"):
+    for ref in ("w3626", "w3625"):
         if g3 is not None and not any(w.ref == ref for w in g3.weapons):
             made = weapon_from_printed(ref)
             if made is not None:
                 g3.weapons.append(made)
     chair = next((w for w in (g3.weapons if g3 else [])
-                  if w.ref == "w:improvised-two-handed"), None)
+                  if w.ref == "w3626"), None)
     out.that(chair is not None and chair.damage == "1d8"
              and chair.proficiency == 0,
              "premise: the character holds the printed two-handed"
@@ -86638,14 +86662,14 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
                  f"{fired3}")
         g3b = w3.get(e3, Gear)
         held = {w.ref: w for w in (g3b.weapons if g3b else [])}
-        fresh3 = held.get("w:improvised-two-handed")
+        fresh3 = held.get("w3626")
         now3 = (("heavy thrown" in fresh3.properties, fresh3.thrown)
                 if fresh3 is not None else (False, None))
         out.that(now3 == (True, (5, 10)) and was3 != now3,
                  "f1843 makes the improvised weapon heavy thrown at 5/10 --"
                  " f1841's band, and the printed one",
                  f"{was3} -> {now3}")
-        bare = held.get("w:improvised-unarmed")
+        bare = held.get("w3625")
         out.that(bare is not None
                  and "heavy thrown" not in bare.properties
                  and bare.thrown is None,
@@ -86669,9 +86693,9 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
             ctx.update(over)
             return _resolve._mods(w3, e3, what, ctx)
 
-        chair_ref = "w:improvised-two-handed"
+        chair_ref = "w3626"
         real = next((w.ref for w in (g3b.weapons if g3b else [])
-                     if w.ref not in _weapons.IMPROVISED), "")
+                     if w.ref not in _weapons.improvised()), "")
         for what in ("attack", "damage"):
             out.that(_mod(what, weapon=chair_ref, ranged=True) == 2,
                      f"thrown, the chair carries the printed +2 feat bonus"
