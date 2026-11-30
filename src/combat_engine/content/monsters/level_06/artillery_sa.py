@@ -2205,7 +2205,7 @@ def m5878a4(c: Cast) -> None:
     action=MINOR,
     reach=CloseBurst(10),
     target=Target(side="ally", everyone=True, label="allies in the burst"),
-    dropped=("etl.monster.species",),
+    dropped=("content.species_by_ref",),
 )
 def m5878a5(c: Cast) -> None:
     """The species restriction cannot be read **off this block**, so it is
@@ -2228,8 +2228,40 @@ def m5878a5(c: Cast) -> None:
     in both `keywords` and `kind`, so `m5445a3` asks the identical question with
     `c.is_kind` and fires. This block carries only its size, origin, type and the
     parenthetical, and not the species word, so the same call is false for its
-    own kin. Two blocks of one species extracted differently, which is an ETL
-    inconsistency rather than a missing capability."""
+    own kin.
+
+    **The last sentence here used to read "an ETL inconsistency rather
+    than a missing capability", and that was the wrong owner.** `#1590`
+    checked the importer instead of assuming it: `etl/monster.py:_header`
+    keeps **every** word of the printed type line -- commas become
+    spaces, no whitelist, no filtering -- and `kind` is only its last
+    word. So the two blocks are extracted *identically* and their
+    **pages** differ: one book appends the species after a comma and the
+    other does not. Nothing an importer does can add a word the page
+    omits, which is why that marker could never have cleared.
+
+    **What it needs is a hand-written ref set**, the way
+    `items/neck.py:_SENSES_THE_CLOAK` does it: gate on identity by ref,
+    which eight blocks under `items/` already do. Measured off the
+    localisation with a word boundary, and the two sources disagree in
+    both directions:
+
+        by printed name           30
+        by a column               11
+        in a column, NOT named    10
+        the union                 40
+
+    **So neither source alone is the set.** A name-only set misses the
+    ten whose block carries the word but whose name does not; a
+    column-only read -- which is what `c.is_kind` is -- misses 29 of the
+    30 named ones, and that is exactly why this row is dropped while
+    `m5445a3` fires. The union is the answer and it is 40 refs.
+
+    The scrub has already done half the work: this card's spec reads
+    `r23 allies`, so the species arrives as a **ref** rather than a word,
+    and the set is "which monsters are of `r23`".
+
+    Content work, not an importer gap. #1590, #1663."""
     c.temp_hp(5)
     c.grant_action("shift", ActionType.FREE, on=c.target)
 

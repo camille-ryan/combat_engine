@@ -3140,7 +3140,7 @@ def m5534a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("etl.monster.species",),
+    dropped=("content.species_by_ref",),
 )
 def m5749a0(c: Cast) -> None:
     """The aura's grants go to the whole of its side: `c.grants_in` filters on
@@ -3158,6 +3158,31 @@ def m5749a0(c: Cast) -> None:
     measured across all three columns. A filter built today would therefore
     match nobody and the aura would grant to nobody, which is worse than the
     present too-wide grant rather than merely narrower.
+
+    **And the marker was `etl.monster.species`, an owner that was provably
+    impossible.** It blamed an importer for a word the page does not
+    carry: `etl/monster.py:_header` keeps **every** word of the type line
+    -- commas to spaces, no whitelist, no filter -- so an absence in
+    `keywords` is an absence on the page. `#1590` measured that symbol 3
+    for 3 wrong and `i3560x1` was the first of the three.
+
+    **What it needs is a hand-written ref set**, the way
+    `items/neck.py:_SENSES_THE_CLOAK` does it for exactly this problem:
+    gate on identity by ref, which eight blocks under `items/` already
+    do, and which needs no verb and no importer. Measured for this
+    species, off the localisation with a word boundary:
+
+        by printed name      22
+        by any column         0
+        the set              22
+
+    **22 and not 30, and the eight are the reason to use a boundary.** A
+    bare substring match returns 30; `\bword\b` returns 22, so eight of
+    the thirty are a longer word that happens to contain it. Building the
+    set with `in` would arm the aura for eight creatures the card does
+    not name.
+
+    So this is content work and not an importer gap. #1590, #1663.
 
     So it is the same gap `m5878a5` already carries: for these blocks the
     species word is in the creature's **name**, and a name cannot enter a
