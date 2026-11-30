@@ -50,7 +50,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -115,6 +115,35 @@ def must[T](value: T | None, what: str) -> T:
     return value
 
 
+def one_trigger(on: object, what: str) -> Any:
+    """The single declared trigger behind `Row.on`, or a loud failure.
+
+    `Row.on` is `Trigger | Sequence[Trigger] | None`, and 24 sites in this
+    file read `.classes`, `.event` or `.when` straight off it. Each was
+    correct only because the row it names declares exactly one trigger
+    **today**: a second one turns the read into an attribute lookup on a
+    list.
+
+    That is not hypothetical. Measured over all 23,902 declared rows:
+    3,901 declare a trigger and **208 of them declare a sequence**, so the
+    multi-trigger form is ordinary content rather than an edge case
+    somebody might add later.
+
+    It raises instead of returning a default for `must`'s reason, and it
+    is an assertion as well as a narrowing: a row that gains a second
+    trigger says so here, naming the row, rather than failing an unrelated
+    arm four lines down -- which is what the `row.on is not None and
+    row.on.event is X` shape it replaces would have done, the `and`
+    swallowing the mismatch. #1688.
+    """
+    got = must(on, what)
+    if isinstance(got, Sequence) and not isinstance(got, str):
+        raise AssertionError(
+            f"{what}: expected one declared trigger, found {len(got)}"
+        )
+    return got
+
+
 class Result:
     """What one driver saw. Pass/fail with the numbers attached."""
 
@@ -127,6 +156,11 @@ class Result:
         #: rule was built outside it. Printed on the **first** failure --
         #: see `that`.
         self.scored = scored
+        #: The exception that stopped this rule, if one did. Set by `main`
+        #: and counted apart from `failed`, because "an assertion did not
+        #: hold" and "the rule could not finish" have different causes and
+        #: one word for both hides which.
+        self.raised: str | None = None
 
     def that(self, ok: object, what: str, detail: str = "") -> None:
         """Record one assertion. `ok` is read for **truthiness**, not as a
@@ -6202,15 +6236,15 @@ def another_rows_trigger_can_be_widened_for_one_creature(out: Result) -> None:
     world, me, _ = _board(REF, 1)
     c = Cast(world=world, me=me, ref="drv")
 
-    declared = REGISTRY["p1452"].on
-    out.that(declared is not None
-             and [cls.__name__ for cls in declared.classes] == ["Hit"]
+    declared = one_trigger(REGISTRY["p1452"].on,
+                           "p1452 declares one trigger")
+    out.that([cls.__name__ for cls in declared.classes] == ["Hit"]
              and declared.when is not None,
              "the premise: `p1452` declares one trigger, on `Hit`, with a"
              " predicate of its own -- *you are hit by an attack* -- so"
              " the widening below is a difference and the class needs no"
              " changing",
-             f"{[c.__name__ for c in declared.classes] if declared else None}")
+             f"{[c.__name__ for c in declared.classes]}")
 
     friends = [a for a in sorted(allies(world, me)) if a != me]
     out.that(friends and distance_between(world, me, friends[0]) <= 10,
@@ -6236,7 +6270,7 @@ def another_rows_trigger_can_be_widened_for_one_creature(out: Result) -> None:
             _dsl.use(world2, me2, REF, spend=False)
         wider = world2.need(me2, Powers).retriggers.get("p1452") or []
         ev = Hit(attacker=foe, target=struck, power="drv", critical=False)
-        own = declared.when(world2, me2, ev) if declared else False
+        own = declared.when(world2, me2, ev) if declared.when else False
         return bool(own or any(w(world2, me2, ev) for w in wider))
 
     out.that(reached(armed=False, struck=me),
@@ -7702,15 +7736,14 @@ def a_declared_trigger_can_name_two_event_classes(out: Result) -> None:
     world, me, _ = _board(REF, 1)
     c = Cast(world=world, me=me, ref="drv")
     foe = sorted(c.enemies())[0]
-    declared = REGISTRY[REF].on
-    out.that(declared is not None
-             and [cls.__name__ for cls in declared.classes]
+    declared = one_trigger(REGISTRY[REF].on, f"{REF} declares one trigger")
+    out.that([cls.__name__ for cls in declared.classes]
              == ["Hit", "SkillCheck"],
              "THE arm: the row's declared trigger names BOTH event"
              " classes, `event` first -- which is what `Trigger` could"
              " not carry and why the Intimidate half of the printed line"
              " was dropped",
-             f"{[c.__name__ for c in declared.classes] if declared else None}")
+             f"{[c.__name__ for c in declared.classes]}")
     out.that(Trigger(Hit).classes == (Hit,),
              "CONTROL: a trigger naming one class answers one, so every"
              " other declared row in the tree is unchanged -- which is"
@@ -7743,7 +7776,7 @@ def a_declared_trigger_can_name_two_event_classes(out: Result) -> None:
              f"{len(fired)} use(s) of the row off a SkillCheck")
 
     # -- the predicate tells them apart -----------------------------------
-    pred = declared.when if declared is not None else None
+    pred = declared.when
 
     cowed = SkillCheck(actor=me, skill="skill:intimidate", dc=10,
                        natural=18, bonus=5, total=23, success=True,
@@ -19557,17 +19590,19 @@ def a_trap_can_be_set_off(out: Result) -> None:
              " prose and no predicate, which is a row that never fires",
              f"{declared.on}")
     world3, me3, _ = _board("p11600", 1)
+    sprung = must(one_trigger(declared.on, "p11600 declares one trigger").when,
+                  "p11600's trigger predicate")
     for why, by, want, label in (
         ("disable", me3, True, "my own fumbled check"),
         ("stepped", me3, False, "a plate I stepped on"),
         ("disable", 9999, False, "an ally's fumble"),
     ):
         ev = TrapSprung(trap=1, victim=me3, by=by, why=why)
-        out.that(bool(declared.on.when(world3, me3, ev)) is want,
+        out.that(bool(sprung(world3, me3, ev)) is want,
                  f"p11600 {'fires on' if want else 'ignores'} {label} --"
                  ' the printed Trigger is "your Thievery check", so both'
                  " halves narrow",
-                 f"{declared.on.when(world3, me3, ev)}")
+                 f"{sprung(world3, me3, ev)}")
 
     start = must(world3.get(me3, Position), "the thief stands").square
     probe = Cast(world=world3, me=me3, ref="p11600")
@@ -19909,6 +19944,8 @@ def a_monster_knowledge_check(out: Result) -> None:
     declared = REGISTRY["p14137"]
     out.that(declared.on is not None, "p14137 declares a trigger",
              f"{declared.on}")
+    knows = must(one_trigger(declared.on, "p14137 declares one trigger").when,
+                 "p14137's trigger predicate")
     w0, m0, _ = _board("p14137", 1)
     hard = dc(Cast(world=w0, me=m0, ref="probe").level_of(
         sorted(enemies(w0, m0))[0]), "hard")
@@ -19919,7 +19956,7 @@ def a_monster_knowledge_check(out: Result) -> None:
         ev = SkillCheck(actor=me, skill="nature", dc=15, natural=10,
                         bonus=total - 10, total=total, success=True,
                         target=foe)
-        fires = bool(declared.on.when(world, me, ev))
+        fires = bool(knows(world, me, ev))
         base = world.get(me, Mods)
         was = base.total(Defense.AC, {"attacker": foe}) if base else 0
         dsl.use(world, me, "p14137", trigger=ev)
@@ -56651,7 +56688,7 @@ def the_wild_magic_clause(out: Result) -> None:
     triggers = row.on if isinstance(row.on, (list, tuple)) else [row.on]
     for trig in triggers:
         if trig is not None and getattr(trig, "event", None) is PowerUsed:
-            predicate = trig.when
+            predicate = getattr(trig, "when", None)
     if predicate is None:
         out.skip("p5845 declares no PowerUsed trigger to ask")
     else:
@@ -58260,7 +58297,8 @@ def where_a_move_is_going(out: Result) -> None:
 
     # ---- the trigger: fires on a move out, not on a shuffle inside
     row = must(get("p14393"), "p14393")
-    pred = row.on.when
+    pred = must(one_trigger(row.on, "p14393 declares one trigger").when,
+                "p14393's trigger predicate")
     out.that(
         pred(world, me, MoveStart(actor=foe, kind_="walk", to=(fx, fy + 3))),
         "so the trigger fires when the flanked enemy's move leaves the"
@@ -83167,6 +83205,16 @@ _F1_POWER = {
 }
 
 
+#: The three warlock build options whose printed name carries the pact's
+#: **variant** and not the pact word, so the name test below cannot ask them
+#: for it. Refs rather than the phrase -- see the note at the skip.
+_PACT_NAMED_BY_VARIANT = frozenset({
+    "cf:warlock-hexblade-f3s2",
+    "cf:warlock-hexblade-f7s8",
+    "cf:warlock-hexblade-f10s8",
+})
+
+
 def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
         out: Result) -> None:
     """`#730`: the pact weapon is dealt, and the Requirement it satisfies.
@@ -83415,14 +83463,29 @@ def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
             pacts += 1
             name = (loc.get(opt) or {}).get("name", "")
             # **The fey pact's variant is named by the variant alone on
-            # three of its five options.** `cf:warlock-hexblade-f3s2` is
-            # names the pact as well as the variant, but the two summon
-            # forks' options name only the variant -- so a check asking
-            # for the pact word alone fails on
-            # exactly the options the table's own docstring warns about.
-            # Accepted here rather than dropped from the table, because
-            # dropping them is how a binder gets a hexblade's creature.
-            if pact == "fey" and "White Well" in name:
+            # three of its options**, so a check asking for the pact word
+            # alone fails on exactly the options the table's own docstring
+            # warns about. Accepted here rather than dropped from the
+            # table, because dropping them is how a binder gets a
+            # hexblade's creature.
+            #
+            # **Named by ref, and it used to be named by the words.** The
+            # exemption read `"<two words>" in name`, and that phrase is an
+            # invented proper noun -- a fragment of the printed name of
+            # **7** refs, `w3743` among them. A fragment is what both leak
+            # gates are blind to: the tree-wide walk waives a two-word
+            # phrase in running prose, and `--cited` compares against a
+            # *whole* printed name, so neither could see it. Three refs is
+            # also a list that goes red if it grows, which a substring test
+            # cannot do.
+            if opt in _PACT_NAMED_BY_VARIANT:
+                continue
+            # A tuple-valued entry is a finding rather than a crash: 54 of
+            # the 68 pairings in this table are leg slugs and `OPTION_PACT`
+            # is typed `str | tuple[str, ...]`, so the string branch is an
+            # assumption about the warlock subset and not about the table.
+            if not isinstance(pact, str):
+                off.append((opt, pact, name))
                 continue
             if not re.search(pact.replace("-", "[- ]?"), name, re.I):
                 off.append((opt, pact, name))
@@ -86657,22 +86720,24 @@ def a_lapsing_arcane_hold_is_sustained_free(out: Result) -> None:
 
     ROW, SIBLING = "i3553p2", "i2740p1"
     row = REGISTRY[ROW]
-    out.that(row.on is not None and row.on.event is SustainDue,
+    mine = one_trigger(row.on, f"{ROW} declares one trigger")
+    out.that(mine.event is SustainDue,
              "the row declares its trigger on `SustainDue`, the moment"
              " `Effects._on_turn_end` announces before ending an"
              " unsustained hold",
-             f"{row.on.event.__name__ if row.on else None}")
+             f"{mine.event.__name__}")
     out.that(not row.unfinished,
              "and it carries no marker any more",
              f"{row.unfinished}")
-    out.that(REGISTRY[SIBLING].on is not None
-             and REGISTRY[SIBLING].on.event is SustainDue,
+    theirs = one_trigger(REGISTRY[SIBLING].on,
+                         f"{SIBLING} declares one trigger")
+    out.that(theirs.event is SustainDue,
              f"premise: {SIBLING} is the written sibling on the same"
              " event, so the machinery is not new here",
-             f"{REGISTRY[SIBLING].on.event.__name__}")
+             f"{theirs.event.__name__}")
 
     # -- the predicate, asked of the DECLARED trigger ---------------------
-    gate = row.on.when if row.on else None
+    gate = mine.when
     world, me, _ = _board(ROW, 1)
     c = Cast(world=world, me=me, ref="drv")
 
@@ -86966,10 +87031,11 @@ def a_heal_can_report_its_ceiling(out: Result) -> None:
 
     ROW = "i1525p1"
     row = REGISTRY[ROW]
-    out.that(row.on is not None and row.on.event is Healed,
+    mine = one_trigger(row.on, f"{ROW} declares one trigger")
+    out.that(mine.event is Healed,
              "premise: the row declares its trigger on `Healed`, so the"
              " predicate asked below is the one the dispatcher consults",
-             f"{row.on.event.__name__ if row.on else None}")
+             f"{mine.event.__name__}")
     out.that(not row.unfinished,
              "and it carries no marker any more",
              f"{row.unfinished}")
@@ -87020,7 +87086,7 @@ def a_heal_can_report_its_ceiling(out: Result) -> None:
              f"18 with most=12 -> {odd}")
 
     # -- the trigger's own side gate, asked of the declared predicate ----
-    gate = row.on.when if row.on else None
+    gate = mine.when
     if gate is not None:
         friend = mates[0] if mates else me
         foes = [e for e in sorted(c.enemies()) if e != me]
@@ -87288,17 +87354,18 @@ def a_keyword_pair_opens_one_cold_window(out: Result) -> None:
     # a re-implemented predicate here would pass whatever this rule
     # believed.
     row = REGISTRY[ROW]
-    out.that(row.on is not None and row.on.event is Hit,
+    mine = one_trigger(row.on, f"{ROW} declares one trigger")
+    out.that(mine.event is Hit,
              "premise: the row declares a trigger on `Hit`, so the"
              " predicate below is the one the dispatcher would consult",
-             f"{row.on.event.__name__ if row.on else None}")
+             f"{mine.event.__name__}")
     world, me, _ = _board(ROW, 1)
     foes = sorted(c_enemies(world, me))
     out.that(bool(foes), "premise: the board fields a foe to be hit",
              f"{foes[:1]}")
-    if not foes or row.on is None:
+    if not foes:
         return
-    gate = row.on.when
+    gate = mine.when
     for name, ref, want in (("BOTH keywords", BOTH, True),
                             ("arcane but not fire", ARCANE_ONLY, False),
                             ("neither keyword", NEITHER, False)):
@@ -138853,7 +138920,9 @@ def a_rage_power_trades_a_die_for_a_burn(out: Result) -> None:
              " `arm_traits`, so ENCOUNTER would spend on the first offer"
              " and the card prints no limit",
              f"{row.usage}")
-    trigger = row.on if not isinstance(row.on, (list, tuple)) else row.on[0]
+    trigger = one_trigger(
+        row.on[0] if isinstance(row.on, (list, tuple)) else row.on,
+        "f1858 declares one trigger")
 
     world, me, _ = _board("f1858", 3)
     mine = world.need(me, Side).team
@@ -138875,7 +138944,7 @@ def a_rage_power_trades_a_die_for_a_burn(out: Result) -> None:
         return
 
     def asked(ref: str) -> bool:
-        return bool(trigger.when(world, me, DamageRolled(
+        return bool(must(trigger.when, "f1858's predicate")(world, me, DamageRolled(
             source=me, target=foe, amount=20,
             dtype=DamageType.UNTYPED, detail=ref)))
 
@@ -152189,7 +152258,9 @@ def the_board_is_a_master_as_well_as_a_servant(out: Result) -> None:
         target = me
         amount = 5
 
-    when = must(get(REF), REF).on.when
+    when = must(one_trigger(must(get(REF), REF).on,
+                            f"{REF} declares one trigger").when,
+                f"{REF}'s trigger predicate")
     out.that(when(world, me, _Hurt()),
              "so the row's own predicate answers True on a damage event"
              " aimed at the caster -- asked of the row rather than of the"
@@ -162123,8 +162194,31 @@ def main() -> int:
         out = Result(name, scored=name not in UNSCORED_DRAW)
         _chargen.SCORED_CHOICES = name not in UNSCORED_DRAW
         began = time.perf_counter()
+        # **A raising rule is a finding, not the end of the run.** This was
+        # a bare `try/finally`, so an exception anywhere in a rule body
+        # aborted the loop: the remaining rules never ran and the suite
+        # printed **no verdict at all**, only a traceback. On a 1,142-rule
+        # suite that is ~20 minutes bought for one line of output, and a
+        # reader counting `FAIL` lines sees zero -- which reads exactly
+        # like a pass.
+        #
+        # Caught here and recorded as a failure instead, which is
+        # `audit.py`'s treatment of a raise and is strictly more
+        # informative: the run still exits non-zero, the rule is named,
+        # and the other 1,141 still report. Counted separately below so a
+        # raise is never read as an assertion that merely did not hold --
+        # they have different causes and the same word would hide that.
+        #
+        # `Exception` and not `BaseException`, so a Ctrl-C still stops the
+        # suite. The `finally` already puts the draw flag back, which is
+        # the one piece of global state a half-run rule can leave dirty.
         try:
             fn(out)
+        except Exception as why:
+            out.raised = f"{type(why).__name__}: {why}"
+            out.failed.append(f"the rule RAISED and proved nothing -- {out.raised}")
+            if not args.quiet:
+                print(f"    RAISE {out.raised}")
         finally:
             _chargen.SCORED_CHOICES = production
             spent[name] = time.perf_counter() - began
@@ -162140,6 +162234,16 @@ def main() -> int:
     print(f"\n{total} printed rules hold, {sum(len(r.failed) for r in bad)} do not"
           + (f" ({', '.join(r.name for r in bad)})" if bad else "")
           + f", {skipped} could not be posed on the board used")
+    # **Raises on their own line, for the reason the skipped count is
+    # printed when it is zero**: a rule that could not finish is a
+    # different fault from one whose assertion did not hold, and folding
+    # it into the "do not" count makes the two indistinguishable in the
+    # one line a reader looks at.
+    raisers = [r for r in results if r.raised]
+    if raisers:
+        print(f"  {len(raisers)} rule(s) RAISED and proved nothing:")
+        for r in raisers:
+            print(f"    {r.name}: {r.raised}")
     if skipped:
         print("  what was skipped, and by which driver:")
         for r in results:
