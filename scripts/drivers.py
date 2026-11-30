@@ -103182,6 +103182,88 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def a_stunned_creature_keeps_its_free_actions(out: Result) -> None:
+    """Two rows print *"while stunned or dominated, it can take free actions"*.
+
+    Both read *"nothing in `actions.legal` carves out an exception for one
+    word of condition"*, which is right and was the wrong conclusion:
+    `c.act_despite` carves out by **cost**. `Powers.acts_despite` is read
+    after every offer is made, and a free action stays available because
+    *"every printed allowance is 'you may take a <cost> action', which does
+    not take away what costs nothing"*.
+
+    **The widening is asserted, not glossed.** `c.act_despite(FREE)`
+    grants free actions whenever the creature cannot act, where the card
+    names two conditions -- so the last arm measures the over-reach rather
+    than leaving it in a docstring. That is the shape `i2305p1` calls *"a
+    widening until the door lands"*, and a rule that only checked the
+    printed cases would make the row read finished.
+
+    Measured through `actions.legal`, which is where the allowance is
+    consulted -- a probe reading `Powers.acts_despite` would prove the
+    setter ran and nothing else.
+    """
+    from combat_engine.engine import actions as _actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Powers
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import ActionType
+    from combat_engine.engine.types import Condition as _C
+
+    for ref, mon in (("m115806a1", "m115806"), ("m115807a1", "m115807")):
+        world, me, _ = _board(ref)
+        budget = world.get(me, Budget)
+        budget.standard = budget.move = budget.minor = 1
+
+        # **`_board` arms the trait, so there is no "before".** The
+        # allowance already reads `[FREE]` when the board is handed over
+        # -- `audit.board` grants the row under test, and a before/after
+        # probe on the same creature measures nothing. The plants are
+        # what attribute it to the row.
+        _use(world, me, ref, spend=False)
+        out.that(ActionType.FREE in (world.get(me, Powers).acts_despite
+                                     or ()),
+                 f"**{mon} is allowed free actions** -- the printed"
+                 " clause, by cost because every printed allowance is",
+                 f"{sorted(str(c) for c in world.get(me, Powers).acts_despite)}")
+
+        # Stunned: the menu must still offer something that costs nothing.
+        cast = Cast(world=world, me=me, ref="drivers:probe")
+        cast.condition(_C.STUNNED, on=me, until=When.EONT)
+        offered = {a.cost for a in
+                   _actions.legal(world, world.encounter, me)}
+        out.that(ActionType.FREE in offered or ActionType.NONE in offered,
+                 "**and stunned it is still offered an action that costs"
+                 " nothing**, which is the whole of what the card buys --"
+                 " measured through `actions.legal`, where the allowance"
+                 " is consulted, rather than off the field the setter"
+                 " writes",
+                 f"{sorted(str(c) for c in offered)}")
+        out.that(ActionType.STANDARD not in offered,
+                 "and NOT its standard action -- the allowance keeps only"
+                 " the costs it names, so this is not a stun that stopped"
+                 " working",
+                 f"{sorted(str(c) for c in offered)}")
+
+    # -- the widening, stated as an assertion ------------------------------
+    #
+    # The card says "stunned or dominated" and `c.act_despite` names no
+    # condition, so the allowance also holds while the creature cannot act
+    # for some other reason. Asserted so the row cannot read finished.
+    world2, me2, _ = _board("m115806a1")
+    _use(world2, me2, "m115806a1", spend=False)
+    cast2 = Cast(world=world2, me=me2, ref="drivers:probe")
+    cast2.condition(_C.UNCONSCIOUS, on=me2, until=When.EONT)
+    out.that(ActionType.FREE in (world2.get(me2, Powers).acts_despite
+                                 or ()),
+             "**the allowance also stands under a condition the card does"
+             " NOT name** -- the widening `actions.legal"
+             "(cost_while_condition=)` is marked for, measured rather"
+             " than asserted in prose",
+             "unconscious, and still allowed")
+
+
 def a_hazard_exemption_stops_the_damage(out: Result) -> None:
     """Three rows print *"takes no damage from hazardous terrain"*, and the verb was there.
 
@@ -160397,6 +160479,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "free_while_stunned": (
+        a_stunned_creature_keeps_its_free_actions,
+        "two rows let a stunned creature take free actions, by cost, and"
+        " the allowance is wider than the printed condition",
+    ),
     "hazard_exemption": (
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"

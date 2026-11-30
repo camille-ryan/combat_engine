@@ -644,13 +644,38 @@ def m115807a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("actions.legal(free_despite_stun=)",),
+    dropped=("actions.legal(cost_while_condition=)",),
 )
 def m115807a1(c: Cast) -> None:
-    """"While stunned or dominated, it can take free actions" has no hook --
-    those conditions block every action through the same gate a free action
-    also has to pass, and nothing in `actions.legal` carves out an exception
-    for one word of condition."""
+    """*"While stunned or dominated, it can take free actions."*
+
+    **It plays now, and it is a WIDENING rather than the printed clause.**
+    The note here said *"nothing in `actions.legal` carves out an
+    exception for one word of condition"*, which is exactly right and was
+    the wrong conclusion: `c.act_despite` carves out by **cost**.
+    `Powers.acts_despite` is read in `actions.legal` after every offer is
+    made, and its comment says a free action stays available for such a
+    creature because *"every printed allowance is 'you may take a <cost>
+    action', which does not take away what costs nothing"*.
+
+    So `c.act_despite(FREE)` grants free actions whenever this creature
+    cannot act -- for **any** reason, where the card names two. That is
+    wider than print, and it is the trade `i2305p1`'s note calls *"a
+    widening until the door lands"*: unwritten, the clause was wrong in
+    100% of the cases the card is about; written this way it is right for
+    stunned and dominated and over-generous for the rarer ways a monster
+    stops acting.
+
+    The marker is therefore re-pointed to the narrowing rather than
+    cleared: `actions.legal(cost_while_condition=)` -- an allowance keyed
+    on *which* condition stopped the creature, which no field carries.
+    `c.waive(Condition.STUNNED, "cannot_act")` is **not** it and
+    `c.act_despite`'s own docstring says why: `waive`'s words are `Rules`
+    field names and the set is all-or-nothing per rule, so admitting
+    `cannot_act` hands over the whole turn rather than the one cost the
+    card names. #1676.
+    """
+    c.act_despite(FREE, on=c.me, until=When.ENCOUNTER)
 
 
 @power(
