@@ -103377,6 +103377,78 @@ def a_hazard_exemption_stops_the_damage(out: Result) -> None:
                  f"{sorted(before3)} -> {sorted(after3)}")
 
 
+def a_worship_term_gates_one_feat_and_the_other_god_does_not(
+        out: Result) -> None:
+    """`TERM_MEANS["q149"]`: a printed *"must worship <god>"* term paired
+    to a `deity` ref, so `f597` reaches a character for the first time.
+
+    **The rule exists for the pairing, not the reader.** `meets`' `deity`
+    atom was already written and already correct; what is new is one
+    table entry, and the way a table entry goes wrong is by naming the
+    wrong ref. So the arms below pin the ref from both sides: the right
+    god qualifies and a *different* god does not.
+
+    `f597`'s gate is `{"all": [{"any": [four class-feature refs]},
+    {"term": "q149"}]}`, so the hand has to carry one of the four or
+    every arm is False for the wrong reason -- which is how I first
+    measured this and read it as the term not working.
+
+    **Why `q150` is not here.** The sibling term names a god that is in
+    **no** row of the 134-row `deity` table, so no entry could reach it.
+    Asserted below, because "we chose not to map it" and "we mapped it
+    wrongly" look identical in this dict otherwise. #1537.
+    """
+    import json as _json
+
+    from combat_engine import db as _db
+    from combat_engine.chargen import TERM_MEANS, Character, meets
+
+    node = _json.loads(_db.game().execute(
+        "SELECT prereq FROM feat WHERE ref='f597'").fetchone()["prereq"])
+    feature = ("cf:cleric-templar-f0",)
+    out.that(TERM_MEANS.get("q149") == {"deity": "x1_32"},
+             "the term is paired to a deity ref -- the premise, since"
+             " every arm below is about which ref it names",
+             f"{TERM_MEANS.get('q149')}")
+    right = Character(cls="cleric", level=1, race="r1", worships="x1_32")
+    out.that(meets(node, right, feature),
+             "**the character who worships the printed god qualifies for"
+             " `f597`** -- which nobody did before this entry, because an"
+             " unlisted term answers False",
+             "qualifies")
+    other = Character(cls="cleric", level=1, race="r1", worships="x1_33")
+    out.that(not meets(node, other, feature),
+             "**and one who worships a DIFFERENT god does not** -- the arm"
+             " that pins the ref. A `{\"deity\": \"*\"}`-style entry, or"
+             " one naming the wrong row, would pass the arm above and fail"
+             " here",
+             "refused")
+    godless = Character(cls="cleric", level=1, race="r1")
+    out.that(not meets(node, godless, feature),
+             "and one who worships nobody does not -- `meets` reads"
+             " `bool(who.worships) and ...`, so an empty field must not"
+             " match the way an empty string can",
+             "refused")
+    out.that(not meets(node, right, ()),
+             "and the right god with an EMPTY hand does not, because the"
+             " gate also wants one of four class-feature refs -- stated"
+             " because measuring this with no hand reads as the term"
+             " being broken",
+             "refused")
+    rows = _db.game().execute(
+        "SELECT count(*) c FROM deity WHERE ref='x1_32'").fetchone()
+    out.that(rows["c"] == 1,
+             "and the ref it names is a real `deity` row rather than a"
+             " plausible-looking id",
+             f"{rows['c']} row(s)")
+    out.that("q150" not in TERM_MEANS,
+             "**and the sibling worship term stays unmapped on purpose**"
+             " -- its god is in no `deity` row at all, so an entry here"
+             " could not reach it. Pinned so a later session does not"
+             " 'complete the pair' by guessing a ref",
+             "absent")
+
+
 def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
         out: Result) -> None:
     """`m1981a3`: *"splits into two Medium individuals ... each with hit points
@@ -160760,6 +160832,11 @@ DRIVERS = {
         a_hazard_exemption_stops_the_damage,
         "three rows print 'no damage from hazardous terrain' and the"
         " exemption now stops the damage, measured through the blow",
+    ),
+    "worship_term": (
+        a_worship_term_gates_one_feat_and_the_other_god_does_not,
+        "q149 pairs a worship term to a deity ref, so f597 reaches the"
+        " right worshipper and refuses another god",
     ),
     "split_creature": (
         a_split_creature_halves_its_hit_points_and_shares_an_initiative,

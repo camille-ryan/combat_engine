@@ -5113,6 +5113,53 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     "q192": {"race": "r69"},                     # rt:r69-t1
     "q198": {"race": "r18"},                     # rt:r18-t3
     "q211": {"race": "r49"},                     # rt:r49-t4
+    # -- deity: the god the character worships, by ref -------------------
+    #
+    # **One term, and it is the only one of five candidate slices that
+    # survived a dealer check.** `#1537` lists several kinds as cheap
+    # table work. Four of them resolve perfectly and then answer False
+    # for ever, each for a different reason:
+    #
+    #   background   11 of 11 resolve; 0 of 11 are in `_background_pool`,
+    #                which filters `general = 1`, and all 11 are
+    #                setting-specific
+    #   class option  9 `rt:r33-sN` resolve to one power each; the racial
+    #                power never enters the hand -- 0 of 20 `dealt_hand`
+    #                calls carried one, which this dict's own `racial`
+    #                note already warned of
+    #   theme        10 resolve by name; chargen deals no theme at all
+    #                (#1282), so a theme term cannot be True
+    #   power         5 resolve to a single ref; 2 are racial powers and
+    #                so dead the same way, and `p463`/`p13506` are in 0
+    #                of 960 and 0 of 480 hands at every heroic level
+    #
+    # So: **ask the dealer before writing the entry.** A referent
+    # resolving says what a term means, never that anything can hold it.
+    #
+    # `q149` passes that check. `deal_deity` reaches 119 distinct refs
+    # over 300 draws x 3 classes and `x1_32` is among them, and
+    # `who.worships` is a real field the `deity` atom already reads.
+    #
+    # It unblocks `f597`, whose gate also wants one of four class-feature
+    # refs -- so the hand has to carry one. Measured through `meets`:
+    #
+    #   right god + the feature    False -> True
+    #   other god + the feature    False        control
+    #   no god    + the feature    False        control
+    #   right god, no feature      False        control
+    #
+    # **Paired on a name prefix, which is the weak link and is said
+    # out loud.** The printed term is one word and the `deity` row's name
+    # is two; there was exactly one candidate in 134 rows. Every other
+    # entry in this dict is paired structurally, so this is the one to
+    # re-check if `f597` ever looks wrong.
+    "q149": {"deity": "x1_32"},
+    #
+    # **`q150` is deliberately absent and is not a mapping gap.** Its god
+    # appears in exactly one other place in the whole localisation -- an
+    # item's flavour text -- and in **no** row of the 134-row `deity`
+    # table. So the referent was never imported and no entry here could
+    # reach it. That is `defect=` territory, not a pairing.
 }
 
 
