@@ -1519,11 +1519,34 @@ def i2330p1(c: Cast) -> None:
     is wider than the card rather than narrower, and so the kind of gap no
     audit verdict can see.
 
-    Three narrowings, all parameters now: `implement=True` for the rod,
-    `from_` taking the pair, and `once=True` for "the next"."""
+    **Four narrowings, and the fourth is "through THIS rod".**
+    `implement=True` is the wrong shape for that on its own and its own
+    note in `c.deals` says so -- it chooses between `Keyword.IMPLEMENT`
+    and `Keyword.WEAPON` for which blows the recolour reaches, so it
+    means *an* implement power and catches every implement the character
+    is holding. Print's case for a character wielding one rod, and wider
+    for one wielding two. `#1600` counted this row among its residue as
+    an *"ungated modifier"* for exactly that.
+
+    `_through_this` is the helper the other thirty cards in that family
+    use, and it composes here through `when=` rather than needing a fifth
+    parameter: the ctx key is `implement`, filled by
+    `resolve._implement_for`, and it names the **magic item**, which is
+    why the test is the item's own ref.
+
+    `implement=True` stays beside it and is not redundant -- it is what
+    makes the recolour reach implement powers at all, where the default
+    is weapon attacks. The two do different jobs: one picks the family of
+    blows, the other picks which implement.
+
+    So: `implement=True` for the kind, `when=_through_this` for the rod,
+    `from_` taking the printed pair, and `once=True` for "the next"."""
+    from combat_engine.content.items.implement_b import _through_this
+
     c.deals(
         DamageType.RADIANT, on=c.me, until=When.ENCOUNTER, implement=True,
         from_=(DamageType.NECROTIC, DamageType.POISON), once=True,
+        when=_through_this("i2330"),
     )
 
 

@@ -68611,17 +68611,50 @@ def a_retype_names_its_keyword_its_sources_and_one_use(out: Result) -> None:
     # override it used to be left this block green, since a blanket override
     # answers RADIANT for a necrotic blow too. Only a type the card does not
     # name can tell the two apart.
-    for ref, covers, printed, want, misses, other in (
+    # **`through` is the implement the card names, and `i2330p1` is the
+    # only one of the three that names one.** `#1600` counted that row as
+    # an *"ungated modifier"*: its card reads *"the next necrotic or
+    # poison power you use **through this rod**"*, and `implement=True`
+    # cannot say it -- that flag picks `Keyword.IMPLEMENT` over
+    # `Keyword.WEAPON` for which blows the recolour reaches, so it means
+    # *an* implement and catches every one the character holds.
+    #
+    # Proving the narrowing needs the probe to look like the real call,
+    # which it did not: `_retyped` builds its gate ctx from `self`, and a
+    # `Cast(ref="drivers:rolling")` names no declared row -- so
+    # `resolve._implement_for` answers `""` for it however the gear is
+    # staged. The rolling Cast therefore carries a **real implement
+    # attack power's** ref, and the premise is asserted rather than
+    # assumed.
+    from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.resolve import _implement_for
+
+    ARCANE_IMPLEMENT = "p10381"
+
+    for ref, covers, printed, want, misses, other, through in (
         ("i2452p1", (Keyword.ARCANE, Keyword.IMPLEMENT), T.FIRE, T.NECROTIC,
-         (Keyword.DIVINE, Keyword.IMPLEMENT), T.FIRE),
+         (Keyword.DIVINE, Keyword.IMPLEMENT), T.FIRE, ""),
         ("i1440p1", (Keyword.ARCANE, Keyword.IMPLEMENT), T.FIRE, T.POISON,
-         (Keyword.DIVINE, Keyword.IMPLEMENT), T.FIRE),
+         (Keyword.DIVINE, Keyword.IMPLEMENT), T.FIRE, ""),
         ("i2330p1", (Keyword.IMPLEMENT,), T.NECROTIC, T.RADIANT,
-         (Keyword.IMPLEMENT,), T.COLD),
+         (Keyword.IMPLEMENT,), T.COLD, "i2330"),
     ):
         world, me, _foe = board(ref)
+        rolling_ref = "drivers:rolling"
+        if through:
+            gear = world.need(me, Gear)
+            gear.weapons[:] = [Weapon(ref="w3610", group="implement",
+                                      item=through)]
+            gear.stowed.clear()
+            rolling_ref = ARCANE_IMPLEMENT
+            out.that(_implement_for(world, me, rolling_ref) == through,
+                     f"the premise for {ref}: the rod is in hand and a real"
+                     " implement power is rolling, so the ctx key the gate"
+                     " reads is filled -- a synthetic rolling ref answers"
+                     " `''` however the gear is staged",
+                     f"{_implement_for(world, me, rolling_ref)!r}")
         REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
-        rolling = Cast(world=world, me=me, ref="drivers:rolling")
+        rolling = Cast(world=world, me=me, ref=rolling_ref)
         got = rolling._retyped(covers, printed)
         out.that(got == (want,),
                  f"{ref}'s own body retypes to {want.value}",
@@ -68634,6 +68667,28 @@ def a_retype_names_its_keyword_its_sources_and_one_use(out: Result) -> None:
         out.that(not REGISTRY[ref].unfinished,
                  f"{ref} carries no marker now",
                  f"{REGISTRY[ref].unfinished}")
+        if through:
+            # **The narrowing itself**, and the row's own hold is spent by
+            # now -- `once=True` ends it on the blow it recoloured -- so
+            # the body is run again on a board holding a DIFFERENT
+            # implement. Same row, same printed type, one field changed.
+            world2, me2, _f2 = board(ref)
+            gear2 = world2.need(me2, Gear)
+            gear2.weapons[:] = [Weapon(ref="w3610", group="implement",
+                                       item="i999")]
+            gear2.stowed.clear()
+            out.that(_implement_for(world2, me2, ARCANE_IMPLEMENT) == "i999",
+                     f"the premise for {ref}'s control: a different"
+                     " implement is in hand",
+                     f"{_implement_for(world2, me2, ARCANE_IMPLEMENT)!r}")
+            REGISTRY[ref].body(Cast(world=world2, me=me2, ref=ref))
+            elsewhere = Cast(world=world2, me=me2, ref=ARCANE_IMPLEMENT)
+            out.that(elsewhere._retyped(covers, printed) is None,
+                     f"**and {ref} does NOT retype a blow made through"
+                     " another implement** -- the printed 'through this"
+                     " rod', which `implement=True` alone cannot say"
+                     " because it means *an* implement",
+                     f"{elsewhere._retyped(covers, printed)}")
 
     # -- add=: the printed type kept, one more added --------------------
     world, me, _foe = board("i2550p1")

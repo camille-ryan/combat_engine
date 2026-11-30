@@ -29491,6 +29491,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             # is what the cards on this axis ask about. A predicate wanting
             # more than that is a predicate this cannot serve, and it will
             # read a missing key rather than be silently true.
+            from .resolve import _implement_for
+
             gate = getattr(eff, "deals_when", None)
             if gate is not None and not gate({
                 "attacker": self.me,
@@ -29508,6 +29510,24 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
                 # one weapon had no key to read and its gate was
                 # silently False.
                 "weapon": self._swung_weapon(),
+                # **And which IMPLEMENT**, which is the sixth thing and
+                # the same argument the weapon key above makes, one
+                # context over. `#1600` counted `i2330p1` among its
+                # residue as an *"ungated modifier"*: its card reads *"the
+                # next necrotic or poison power you use **through this
+                # rod**"*, and `implement=True` cannot say that -- it
+                # chooses between `Keyword.IMPLEMENT` and
+                # `Keyword.WEAPON` for which blows the recolour reaches,
+                # so it means *an* implement and catches every one the
+                # character holds.
+                #
+                # `_through_this` is the helper thirty other cards in that
+                # family use and it reads `ctx["implement"]`. This context
+                # had no such key, so the gate was silently False -- the
+                # weapon key's own note records the identical fault.
+                # `resolve.dmg_ctx` fills it with the same reader.
+                "implement": _implement_for(
+                    self.world, self.me, self.ref),
             }):
                 continue
             # **A set, comma-joined, and any of them matches.** One card
