@@ -339,6 +339,27 @@ def m4624a4(c: Cast) -> None:
 
     `Budget.paid_by` is the symbol, shared with the other row that wants
     the same link, so one gap carries one name. #1227.
+        **The billing verb exists and this note said nothing did.** It read
+    *"nothing charges one creature for another's action, which is
+    `c.spend_action(who, cost)`"*. That landed:
+    `c.spend_action(cost, on=)` bills any creature, and its own docstring
+    names **this row** among the four it was written for -- *"for it to
+    take any action, its master must spend the relevant action"* and *"a
+    pack sharing one complement of actions"*.
+
+    **What is still missing is narrower and the marker is right about
+    it.** Billing happens *after* the decision: `PowerUsed` is announced
+    before a body runs, and an action already taken cannot be unwound if
+    the payer turns out to have nothing to give. So a faithful reading
+    needs the link read at **decision** time, where `actions.legal` builds
+    the menu -- which is what `Budget.paid_by` names and what
+    `c.spend_action` cannot be made to do from a row.
+
+    That is the shape the memory on a refusal at decision time records:
+    a check that fires once the action is resolving cannot refuse it.
+
+    So the symbol stays and the reason is corrected -- the next reader
+    should not build `c.spend_action` again. #1677.
     """
     me = c.me
     board = id(c.world)
