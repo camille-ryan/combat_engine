@@ -5526,8 +5526,42 @@ def usable(
         # head item to minor actions. The condition is lifted out of
         # `can_act` so this, `actions.legal` and `can_act` cannot come to
         # hold three opinions. `#1686`.
+        # **`only_actions` IS read here, and the escape was measured.**
+        # `actions.legal` filters the menu by this set and `dsl.usable`
+        # did not read it at all -- so a creature restricted to one
+        # action kind could still fire a standard-action power through
+        # any path that does not come through the menu. Demonstrated:
+        # with `only_actions={"drop"}` laid, `m145a0` (a standard action)
+        # stayed `usable=True` and `use()` **fired it**.
+        #
+        # Matched on the ref OR the kind, exactly as `actions.legal`
+        # matches, so a whitelist naming one power's ref admits that
+        # power and no other. `NONE` and `FREE` are exempt for the
+        # reason both other allowance tests give: a free action is not
+        # "taking an action" in the sense these cards mean.
+        #
+        # And it is read here **as well as** in the menu rather than
+        # instead of it: `legal` offers plenty of actions that are not
+        # declared rows -- drop, charge, delay, aid, `end` -- which this
+        # function is never asked about. Two sites, deliberately. `#1687`.
+        if (powers.only_actions
+                and p.action not in (ActionType.NONE, ActionType.FREE)
+                and p.ref not in powers.only_actions
+                and "power" not in powers.only_actions):
+            return False, (
+                "may take only "
+                f"{', '.join(sorted(powers.only_actions))}"
+            )
         from .query import action_barred as _barred
 
+        # **The condition KEY is not read here, deliberately.** `#1676`
+        # adds `acts_despite_under`, and the obvious move is to test it
+        # at all three readers. Measured: a non-matching key makes
+        # `query.can_act` refuse, and this function refuses on `can_act`
+        # several checks earlier -- so a copy here is **unreachable**, and
+        # planting it red nothing. One reader owns the key, which is the
+        # same argument `_burn_wins` makes about a second copy of a
+        # supersession rule.
         if (powers.acts_despite and p.action not in powers.acts_despite
                 and _barred(world, actor)):
             return False, (

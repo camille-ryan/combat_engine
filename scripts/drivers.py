@@ -103283,6 +103283,83 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
              f"{safe.amount}, hp {world5.get(me5, Health).hp}")
 
 
+def an_action_whitelist_is_honoured_outside_the_menu_too(out: Result) -> None:
+    """`Powers.only_actions` must refuse a power reached outside the menu.
+
+    `actions.legal` filtered the menu by this set and `dsl.usable` did
+    not read it at all. `usable`'s own comment states the principle it
+    was breaking, about the field beside it: *"Here rather than in
+    `actions.legal`: that path offers what this allows, so **one test
+    covers the menu and every other caller**."*
+
+    **The escape is measured, not argued.** With `only_actions={"drop"}`
+    laid, `m145a0` -- a standard action -- stayed `usable=True` and
+    `use()` **fired it**. So any path that does not come through the menu
+    ignored the restriction: a granted action, a triggered reaction,
+    `c.use_power`, the policy asking `usable` directly.
+
+    **Read in BOTH readers rather than moved**, which is the correction
+    to my first reading of `#1687`. `legal` offers actions that are not
+    declared rows -- drop, charge, delay, aid, `end` -- and `usable` is
+    only ever asked about a row, so neither site can cover the other.
+
+    The third arm is the one that stops this being a blanket refusal: a
+    whitelist naming the row's own ref must **admit** it, which is what
+    `only_actions` is for (`i3560p1` allows exactly two things).
+    """
+    from combat_engine.engine import When as _When
+    from combat_engine.engine import actions as _actions
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.dsl import REGISTRY as _R
+    from combat_engine.engine.dsl import usable as _u
+    from combat_engine.engine.dsl import use as _use
+
+    REF = "m145a0"
+    row = _R[REF]
+    out.that(getattr(row.action, "value", "") == "standard",
+             f"{REF} is a standard action -- the premise, since a FREE or"
+             " NONE row is exempt from this whitelist by design and would"
+             " pass every arm below for the wrong reason",
+             f"{row.action}")
+
+    def staged(words: tuple) -> tuple:
+        world, me, _ = _board(REF, 1)
+        if words:
+            _Cast(world=world, me=me, ref="drivers:only").only_action(
+                *words, on=me, until=_When.ENCOUNTER)
+        ok, why = _u(world, me, row, board=True)
+        menu = len(_actions.legal(world, world.encounter, me))
+        return ok, why, menu, _use(world, me, REF, spend=False)
+
+    free_ok, _, free_menu, free_fired = staged(())
+    out.that(free_ok and free_fired,
+             "with no whitelist the row is usable and fires -- the"
+             " control, so the arms below are about the whitelist and not"
+             " about the board",
+             f"usable={free_ok} fired={free_fired}")
+    barred_ok, barred_why, barred_menu, barred_fired = staged(("drop",))
+    out.that(barred_menu < free_menu,
+             "a whitelist narrows the MENU, which it always did -- the"
+             " half that was never broken",
+             f"{barred_menu} against {free_menu}")
+    out.that(not barred_ok,
+             "**and `dsl.usable` now refuses the row too** -- it read"
+             " this set by nothing, so every caller outside the menu"
+             " ignored the restriction",
+             f"usable={barred_ok} {barred_why}")
+    out.that(not barred_fired,
+             "**so `use()` no longer fires it** -- which it did,"
+             " measured, while the creature was restricted to one"
+             " unrelated action kind",
+             f"fired={barred_fired}")
+    named_ok, _, _, named_fired = staged((REF,))
+    out.that(named_ok and named_fired,
+             "**and a whitelist naming the row's OWN ref admits it** --"
+             " the arm that stops this being a blanket refusal. A"
+             " whitelist exists to allow exactly the things it names",
+             f"usable={named_ok} fired={named_fired}")
+
+
 def an_action_allowance_widens_a_blocked_creature_and_does_not_cage_a_free_one(
         out: Result) -> None:
     """`Powers.acts_despite` is a **cap**, so it must apply only while
@@ -103389,6 +103466,70 @@ def an_action_allowance_widens_a_blocked_creature_and_does_not_cage_a_free_one(
                  " engine was fixed, which is what a cap applied to an"
                  " unblocked creature costs",
                  f"{len(good)} of {len(rows)}")
+        under = sorted(c.value for c in (got.acts_despite_under or ()))
+        out.that(under == ["dominated", "stunned"],
+                 "**and it keys that allowance to the two conditions its"
+                 " card names** -- so the clause is exactly print rather"
+                 " than a widening, and its marker is cleared. `#1676`",
+                 f"{under}")
+        out.that(not [r for r in rows
+                      if getattr(_REG[r], "unfinished", None)],
+                 f"and no {block} row carries a marker any more",
+                 "unmarked")
+    # -- a keyed allowance against an unkeyed one, four states -----------
+    #
+    # The second is the one that found a hole: a creature **surprised**
+    # while carrying a STUNNED-keyed allowance read as able to act in
+    # `query.can_act` while both caps correctly declined to apply -- so
+    # it was offered the **whole** menu, 432 options against `end` alone.
+    # Three readers, one test.
+    from combat_engine.engine.query import barred_by as _barred_by
+
+    def keyed(under, block):  # noqa: ANN001, ANN202
+        world, me, _ = _board("m145a0", 1)
+        cast = Cast(world=world, me=me, ref="drivers:keyed")
+        std = next((r for r, d in _REG.items()
+                    if r.startswith("p")
+                    and getattr(d, "action", None) == ActionType.STANDARD
+                    and _usable(world, me, d, board=True)[0]), None)
+        if under is not None:
+            cast.act_despite(ActionType.MINOR, on=me,
+                             until=When.ENCOUNTER, under=under)
+        cast.condition(block, on=me, until=When.ENCOUNTER)
+        return (can_act(world, me),
+                len(actions.legal(world, world.encounter, me)),
+                _usable(world, me, _REG[std], board=True)[0],
+                sorted(c.value for c in _barred_by(world, me)))
+
+    same = keyed((Condition.STUNNED,), Condition.STUNNED)
+    other = keyed((Condition.STUNNED,), Condition.SURPRISED)
+    unkeyed = keyed((), Condition.SURPRISED)
+    bare = keyed(None, Condition.SURPRISED)
+    out.that(same[3] == ["stunned"] and other[3] == ["surprised"],
+             "`query.barred_by` names WHICH condition is blocking -- the"
+             " premise, and the reader a keyed allowance compares"
+             " against. `action_barred` only answers whether anything is",
+             f"{same[3]} and {other[3]}")
+    out.that(same[0] and same[1] < 20 and not same[2],
+             "**keyed to the condition that IS holding: the creature acts,"
+             " capped** -- a short menu and no standard action, which is"
+             " the printed allowance",
+             f"can_act={same[0]} menu={same[1]} standard={same[2]}")
+    out.that(not other[0] and other[1] <= 2,
+             "**keyed to a DIFFERENT condition than the one holding: it"
+             " cannot act at all** -- identical to carrying no allowance,"
+             " which is the arm that caught `can_act` not reading the key",
+             f"can_act={other[0]} menu={other[1]}")
+    out.that(unkeyed[0] and unkeyed[1] < 20 and not unkeyed[2],
+             "**an UNKEYED allowance still applies to anything** -- empty"
+             " means any, which is what the three cards that printed this"
+             " first say and what every caller predating `#1676` gets",
+             f"can_act={unkeyed[0]} menu={unkeyed[1]}")
+    out.that(not bare[0] and bare[1] <= 2,
+             "and no allowance at all is `end` and nothing -- the control"
+             " the second arm is measured against",
+             f"can_act={bare[0]} menu={bare[1]}")
+
 
 def a_hazard_exemption_stops_the_damage(out: Result) -> None:
     """Three rows print *"takes no damage from hazardous terrain"*, and the verb was there.
@@ -161355,6 +161496,11 @@ DRIVERS = {
     "a_weapon_standing_in_for_an_implement": (
         a_weapon_standing_in_for_an_implement,
         "a weapon standing in for an implement"),
+    "only_actions_outside_menu": (
+        an_action_whitelist_is_honoured_outside_the_menu_too,
+        "an action whitelist refuses a power reached outside the menu and"
+        " still admits the one it names",
+    ),
     "free_while_stunned": (
         an_action_allowance_widens_a_blocked_creature_and_does_not_cage_a_free_one,
         "two rows let a stunned creature take free actions, by cost, and"

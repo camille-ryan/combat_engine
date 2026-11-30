@@ -255,7 +255,6 @@ def m115806a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("actions.legal(cost_while_condition=)",),
 )
 def m115806a1(c: Cast) -> None:
     """*"While stunned or dominated, it can take free actions."*
@@ -279,7 +278,20 @@ def m115806a1(c: Cast) -> None:
     Which is the table one head item's note recorded as what it expected
     and never got.
 
-    **Still a WIDENING, and the marker says which.** `acts_despite` keys
+    **Keyed to the two conditions the card names**, which is `#1676`
+    landing: `under=(Condition.STUNNED, Condition.DOMINATED)`. Before
+    that, `acts_despite` carried only a **cost**, so this allowance held
+    whenever the creature could not act -- while unconscious, surprised,
+    petrified, dying or removed -- where the card names two.
+
+    **And `dominated` does not impose `cannot_act`**, measured: the seven
+    conditions that do are `dying`, `petrified`, `removed`,
+    `surrendered`, `stunned`, `surprised` and `unconscious`. So naming it
+    is inert today and is written anyway, because the card prints it and
+    a reader comparing row to page should find both words. If domination
+    ever bars acting, this row is already right.
+
+    **No longer a widening.** `acts_despite` keys
     on cost, not on condition, so this grants free actions whenever the
     creature cannot act -- for **any** reason, where the card names two.
     Unwritten the clause was wrong in 100% of the cases the card is
@@ -293,7 +305,8 @@ def m115806a1(c: Cast) -> None:
     all-or-nothing per rule, so admitting `cannot_act` hands over the
     whole turn rather than the one cost the card names. #1676.
     """
-    c.act_despite(FREE, on=c.me, until=When.ENCOUNTER)
+    c.act_despite(FREE, on=c.me, until=When.ENCOUNTER,
+                  under=(Condition.STUNNED, Condition.DOMINATED))
 
 
 

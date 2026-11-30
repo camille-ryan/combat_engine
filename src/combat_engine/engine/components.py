@@ -2087,6 +2087,21 @@ class Powers:
     #: therefore an **allow**-list where the set above is a deny-list, and
     #: the two are read in the same place. `#1473`.
     acts_despite: set[ActionType] = field(default_factory=set)
+    #: Which conditions `acts_despite` applies **under**, or empty for any.
+    #:
+    #: *"While stunned or dominated, it can take free actions"* names two
+    #: conditions; `acts_despite` carries only a **cost**, so two rows
+    #: played wider than print -- the allowance held while unconscious,
+    #: surprised or petrified too, for any reason that sets `cannot_act`.
+    #:
+    #: Empty means *any*, which is what the three cards that printed this
+    #: first actually say (*"while you are surprised"* is the only thing
+    #: stopping them) and what every existing caller gets unchanged.
+    #:
+    #: Read beside `acts_despite` in both cap sites, against
+    #: `query.barred_by` -- the conditions actually blocking the creature
+    #: right now. `#1676`.
+    acts_despite_under: frozenset[Condition] = frozenset()
     #: **Named rows this creature is proof against**, mapped to the
     #: temporary hit points the power grants it instead (0 for none).
     #:

@@ -2680,7 +2680,23 @@ def can_act(world: World, eid: int, *, ignoring: Condition | None = None) -> boo
     from .components import Powers
 
     known = world.get(eid, Powers)
-    return bool(known is not None and known.acts_despite)
+    if known is None or not known.acts_despite:
+        return False
+    # **The allowance must be keyed to a condition that is actually
+    # holding**, or it hands a turn back for the wrong reason. Found by
+    # probing `#1676`: a creature **surprised** while carrying a
+    # STUNNED-keyed allowance read as able to act here, and the caps in
+    # `actions.legal` and `dsl.usable` then correctly declined to apply
+    # (the key does not match) -- so it was offered the **whole** menu,
+    # 432 options, where without any allowance it gets `end` alone.
+    #
+    # Three readers, one test, which is the same argument `action_barred`
+    # itself was lifted out for. Empty `acts_despite_under` means any,
+    # so every caller that predates `#1676` is unchanged.
+    if not known.acts_despite_under:
+        return True
+    return bool(known.acts_despite_under
+                & frozenset(c for c in held if rules(c).cannot_act))
 
 
 def action_barred(world: World, eid: int) -> bool:
@@ -2718,9 +2734,26 @@ def action_barred(world: World, eid: int) -> bool:
     here because the asymmetry is the first thing a reader comparing the
     two functions will notice.
     """
+    return bool(barred_by(world, eid))
+
+
+def barred_by(world: World, eid: int) -> frozenset[Condition]:
+    """Which conditions are imposing `cannot_act` on this creature now.
+
+    `action_barred` answers *whether* anything is; this answers *what*,
+    which is what an allowance keyed on a condition has to compare
+    against. *"While stunned or dominated, it can take free actions"*
+    names two, and `Powers.acts_despite` carries only a cost -- so
+    without this the allowance held for every other way a creature stops
+    acting. `#1676`.
+
+    A trap and a conjuration answer the empty set, matching
+    `action_barred`: nothing bars them, so no allowance is keyed on
+    anything.
+    """
     if is_trap(world, eid) or is_conjuration(world, eid):
-        return False
-    return any(rules(c).cannot_act for c in active(world, eid))
+        return frozenset()
+    return frozenset(c for c in active(world, eid) if rules(c).cannot_act)
 
 
 def can_react(world: World, eid: int, *, ignoring: Condition | None = None) -> bool:

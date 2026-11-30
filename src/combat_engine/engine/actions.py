@@ -29,7 +29,14 @@ from .dsl import affordable, aim_points, candidates, get, pick_targets, usable
 from .dsl import target_of as _target_of
 from .durations import When
 from .grid import Square, distance, spread
-from .query import action_barred, alive, can_act, distance_between, enemies, is_
+from .query import (
+    action_barred,
+    alive,
+    can_act,
+    distance_between,
+    enemies,
+    is_,
+)
 from .resolve import _mods
 from .types import ActionType, Condition, Relation, Usage
 
@@ -193,6 +200,10 @@ def legal(
     # among them) and capped a character wearing one head item to minor
     # actions. `query.action_barred` is the condition, lifted out of
     # `can_act` so the three readers cannot disagree. `#1686`.
+    # **The condition key is not read here either**, for `dsl.usable`'s
+    # reason: a non-matching key makes `query.can_act` refuse, and this
+    # function returns a bare `end` before it offers anything in that
+    # case. So the test would be unreachable. `#1676`.
     allowed = world.get(actor, Powers)
     if (allowed is not None and allowed.acts_despite
             and action_barred(world, actor)):

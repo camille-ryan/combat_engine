@@ -18038,6 +18038,7 @@ class Cast:
         *costs: ActionType,
         on: int | None = None,
         until: When = When.ENCOUNTER,
+        under: Sequence[Condition] = (),
     ) -> Effect | None:
         """"You can take a minor action during a round when you are
         surprised."
@@ -18075,10 +18076,21 @@ class Cast:
             return None
         known = self.world.get(who, Powers) or self.world.add(who, Powers())
         was = set(known.acts_despite)
+        was_under = known.acts_despite_under
         known.acts_despite |= set(costs)
+        # **`under` NARROWS and does not replace.** Two allowances on one
+        # creature keyed on different conditions must hold for both, and
+        # an unkeyed one means *any* -- so an empty set anywhere keeps the
+        # pair open, which is the direction that cannot take a printed
+        # allowance away. `#1676`.
+        if under and was_under:
+            known.acts_despite_under = was_under | frozenset(under)
+        elif under and not was:
+            known.acts_despite_under = frozenset(under)
 
         def lapse() -> None:
             known.acts_despite = was
+            known.acts_despite_under = was_under
 
         return self.world.effects.apply(
             who, self.me, until,
