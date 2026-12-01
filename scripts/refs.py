@@ -45,9 +45,22 @@ sys.path.insert(0, str(ROOT / "scripts"))
 #: A ref as the tree spells them. Deliberately anchored on the prefixes in
 #: use rather than "a letter and digits": `d20`, `1d6`, `a1` and `w3610` are
 #: all letter-then-digits and only some of them are refs.
+#: **`comp:` and `t:` were missing and are two whole families.** A
+#: companion, a companion ability and a trap are all cited in prose here --
+#: 29 distinct refs across 14 tracked files when this was added, in
+#: `leaks.py`, `drivers.py`, `etl/build.py`, three content modules and a
+#: plan -- and none of them was adjudicated, because the alternation had no
+#: branch that could match the shape. All 29 resolved, so this closes a
+#: coverage gap rather than fixing a live fault: a renumbered trap or
+#: companion ability would have re-pointed live prose in silence.
+#:
+#: `comp:\d+a\d+` precedes `comp:\d+` for the usual reason -- the shorter
+#: branch would match the stem and leave the ability ordinal outside the
+#: group.
 _REF = re.compile(
     r"`(?:[a-z_]+(?:\.[a-z_]+)*\.)?(?P<ref>(?:m\d+(?:c\d+)?a\d+|m\d+c\d+|m\d+"
     r"|p\d+(?::augment\d+)?|i\d+[px]\d+|i\d+"
+    r"|comp:\d+a\d+|comp:\d+|t:\d+"
     r"|f\d+[b]?|x\d+_\d+|cf:[a-z0-9-]+|rt:[a-z0-9-]+|r\d+|w\d+)"
     r")(?:\(\))?`"
 )
@@ -60,7 +73,8 @@ _REF = re.compile(
 _TABLES = (
     "monster", "monster_power", "power", "class_feature", "build_option",
     "build_power", "item", "item_block", "item_step", "feat", "race",
-    "racial_trait", "companion", "weapon", "armour", "associate", "terrain",
+    "racial_trait", "companion", "companion_power", "weapon", "armour",
+    "associate", "terrain",
     "trap", "disease",
 )
 
