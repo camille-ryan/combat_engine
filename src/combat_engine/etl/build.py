@@ -307,6 +307,22 @@ CREATE TABLE companion (
   ref TEXT PRIMARY KEY, kind TEXT, spec TEXT
 );
 
+-- One named ability off a companion's page. **The unit a clause can cite**,
+-- which `companion` alone could not be: 64 of the 105 rows print 66 named
+-- abilities inside their spec, and with no ref for them the printed name
+-- stayed in the spec as prose -- a name `spec.py` hands an author
+-- verbatim, which is tier 2 by `#447`'s ordering. `#1682`.
+--
+-- The same arrangement `monster_power` has for a stat block, and for the
+-- same reason: without a ref each, a clause naming one has nothing to
+-- point at and `_self_named_clauses` cannot help, because here the label
+-- **is** the name.
+CREATE TABLE companion_power (
+  ref TEXT PRIMARY KEY, companion_ref TEXT, idx INTEGER,
+  section TEXT, spec TEXT
+);
+CREATE INDEX companion_power_owner ON companion_power(companion_ref);
+
 -- Which powers a build's own page lists. The Essentials builds print
 -- their whole set on the class page and mark almost none of it as a
 -- feature -- only 2 of 24 pages use a "Feature" card at all -- so this
@@ -4951,6 +4967,55 @@ def _diseases(source: sqlite3.Connection, out: sqlite3.Connection,
     return written
 
 
+#: A companion's named ability, as its page sets it: a benefits heading,
+#: the ability's printed name, then a colon. `#1682`.
+#:
+#: Anchored on the heading because the name alone cannot be found -- these
+#: are two or three ordinary words and `identifies` rightly calls that
+#: chance. Measured: **66 labels across 64 of the 105 rows**, and only 6
+#: of the 66 resolve to any ref at all today, every one of those to a
+#: *monster's* ability of the same printed name. So a name-based pass
+#: would have written six wrong pointers and missed sixty.
+_COMPANION_ABILITY = re.compile(
+    r"\b(Active|Constant|Passive)\s+Benefits\s+"
+    r"([A-Z][A-Za-z' -]{2,44}?)\s*:\s*"
+)
+
+
+def _companion_abilities(
+    spec: str, owner: str, out: sqlite3.Connection,
+    names: dict[str, dict[str, str]],
+) -> str:
+    """Mint a ref per named ability on one companion's page.
+
+    Returns the spec with each printed label replaced by its new ref, and
+    writes a `companion_power` row carrying the clause.
+
+    **The clause runs to the next heading or to the end**, which is the
+    same bound `_until_next_label` gives a stat block's line, and for the
+    same reason: a bare "rest of the text" capture hands the next
+    ability's words to this one.
+    """
+    found = list(_COMPANION_ABILITY.finditer(spec))
+    if not found:
+        return spec
+    for idx, hit in enumerate(found):
+        ref = f"{owner}a{idx}"
+        stop = found[idx + 1].start() if idx + 1 < len(found) else len(spec)
+        out.execute(
+            "INSERT OR REPLACE INTO companion_power VALUES (?,?,?,?,?)",
+            (ref, owner, idx, hit.group(1).lower(),
+             spec[hit.end():stop].strip()),
+        )
+        names[ref] = {"name": hit.group(2).strip()}
+    # Rebuilt back to front so the earlier spans keep their offsets.
+    for idx, hit in reversed(list(enumerate(found))):
+        spec = (spec[:hit.start()]
+                + f"{hit.group(1)} Benefits {owner}a{idx}: "
+                + spec[hit.end():])
+    return spec
+
+
 def _companions(source: sqlite3.Connection, out: sqlite3.Connection,
                 names: dict[str, dict[str, str]]) -> int:
     """Every familiar and beast companion's printed block.
@@ -5007,6 +5072,17 @@ def _companions(source: sqlite3.Connection, out: sqlite3.Connection,
         if len(spec) < 20:
             continue
         ref = f"comp:{cid}"
+        # **Each named ability gets a ref, and the label in the spec
+        # becomes it.** `#1682`: 64 of the 105 rows print 66 abilities as
+        # `<Benefits> <Label>:`, and with no ref for them the printed name
+        # stayed in the spec -- which `spec.py` hands an author verbatim.
+        # `_self_named_clauses` cannot reach it, because for these the
+        # label **is** the name rather than a clause about one.
+        #
+        # Minted here rather than by a cross-reference pass, for
+        # `monster_power`'s reason: the owner is known and the index is
+        # the page itself, so there is nothing to resolve by name.
+        spec = _companion_abilities(spec, ref, out, names)
         out.execute(
             "INSERT OR REPLACE INTO companion VALUES (?,?,?)",
             (ref, (kind or "").strip().lower(), sanitise.scrub(spec, {name: ref})),
