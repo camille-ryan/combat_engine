@@ -1052,34 +1052,47 @@ def m1822a3(c: Cast) -> None:
     once_per_round=True,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("etl.monster.subject_ref()",),
 )
 def m1822a4(c: Cast) -> None:
-    """The subject of the printed sentence did not survive extraction: the
-    spec has a localisation token where a creature belongs, so there is
-    nothing on the board for "makes one attack" to be about and no attack
-    line of its own to roll.
-    **Re-pointed off `etl.monster.ability_text()`, which named the wrong
-    fault.** The text is **not** missing: `game.db` carries the whole
-    sentence. What is wrong is that the scrub put a ref where the
-    sentence's subject belongs, and the ref cannot be it. Three rows share
-    this and in three different ways:
+    """**Written, and the marker was wrong about `t:80`.** #1667.
 
-        m1822a4   "The t:80 makes one attack."     a TRAP's ref where a
-                                                   creature belongs
-        m2105a3   "in the space of a m2105"        the creature's OWN ref,
-                                                   and nothing is inside
-                                                   itself
-        m6452a3   "is in its x12_6a12ffbe"         a nameless cross-
-                                                   reference id, which
-                                                   names nothing readable
+    It read *"the spec has a localisation token where a creature belongs"*
+    and tabled this row as *"a TRAP's ref where a creature belongs"*. The
+    page says
 
-    So the symbol is `etl.monster.subject_ref()` -- the substitution --
-    rather than the text, which is present. Grouping them under
-    "ability_text" put them beside three rows whose **page** prints no body
-    at all, and those two faults have different owners: this one is ours
-    to fix in the scrub, and that one is `compendium.*`. #1667.
+        Favor of Yeenoghu (minor 1/round; at-will)
+        The Claw of Yeenoghu makes one attack.
+
+    and `t:80`'s printed name **is** `Claw of Yeenoghu` -- a level 8
+    hazard. So the substitution is right, a hazard making an attack is
+    ordinary, and `c.spring_trap` has been the verb all along: *"set a
+    trap off at somebody. The attack is the trap's, not the caster's."*
+
+    Two readings were stacked on one wrong premise -- first that the text
+    was missing (`etl.monster.ability_text()`), then that the ref was of
+    the wrong kind -- and neither was checked against `t:80`'s own name.
+
+    **The target is the first enemy by id, which is `p9313`'s precedent
+    and deliberately not a scored pick:** the printed line names no
+    victim, and `c.choose` would ask a player to aim somebody else's
+    hazard. The sibling at `level_06` iterates `world.each(Trap)` the
+    same way.
+
+    **It will read SILENT until a board arms one**, which is honest and
+    is the state the card describes: a shaman standing beside its
+    demon-weapon hazard. Nothing here creates the hazard -- the card does
+    not say it does -- so a board without one is a board where this
+    clause has nothing to set off.
     """
+    from combat_engine.engine.components import Trap
+
+    for eid, trap in sorted(c.world.each(Trap)):
+        if trap.ref != "t:80":
+            continue
+        foes = sorted(c.enemies())
+        if foes:
+            c.spring_trap(eid, on=foes[0])
+        return
 
 
 _M1822_CLOSED = "an enemy moves adjacent to it"

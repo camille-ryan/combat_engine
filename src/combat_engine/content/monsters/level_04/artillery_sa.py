@@ -3059,24 +3059,25 @@ def m6452a3(c: Cast) -> None:
     it can see; the narrowing is the dropped half.
     **Re-pointed off `etl.monster.ability_text()`, which named the wrong
     fault.** The text is **not** missing: `game.db` carries the whole
-    sentence. What is wrong is that the scrub put a ref where the
-    sentence's subject belongs, and the ref cannot be it. Three rows share
-    this and in three different ways:
+    sentence. What is wrong is that the scrub put an opaque
+    shared-ability token where the row means **its own** area.
 
-        m1822a4   "The t:80 makes one attack."     a TRAP's ref where a
-                                                   creature belongs
-        m2105a3   "in the space of a m2105"        the creature's OWN ref,
-                                                   and nothing is inside
-                                                   itself
-        m6452a3   "is in its x12_6a12ffbe"         a nameless cross-
-                                                   reference id, which
-                                                   names nothing readable
+    The page reads *"Guard Area: At the start of the arbalester's turn, if
+    an enemy is in its **guarded area**, the arbalester recharges its
+    double shot power."* -- so the ability is named `Guard Area` and its
+    own text says `guarded area`, two words apart.
+    `_self_named_clauses` scrubs a clause of its own label's name exactly,
+    so a variant phrasing of the row's own name slips past it and the
+    general index wins with `x12_6a12ffbe`, the opaque token minted
+    because three refs print `Guarded Area`.
 
-    So the symbol is `etl.monster.subject_ref()` -- the substitution --
-    rather than the text, which is present. Grouping them under
-    "ability_text" put them beside three rows whose **page** prints no body
-    at all, and those two faults have different owners: this one is ours
-    to fix in the scrub, and that one is `compendium.*`. #1667.
+    **The table this note used to carry was wrong about one of its three
+    rows.** `m1822a4`'s `t:80` is the RIGHT ref -- a level 8 hazard whose
+    printed name is the creature the page names -- and that row is written
+    now, with `drivers.shaman_hazard` proving it. `m2105a3`'s subject
+    exists too, as `t:50`. So of the three, this is the one whose
+    referent is genuinely not a row: an area the card describes and
+    nothing records. #1667.
     """
     me = c.me
 

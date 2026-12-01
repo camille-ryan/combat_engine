@@ -55052,6 +55052,91 @@ def poison_belt_excludes_a_family(out: Result) -> None:
     )
 
 
+def a_shaman_sets_off_its_own_hazard(out: Result) -> None:
+    """`m1822a4`: *"The <t:80> makes one attack."* `#1667`.
+
+    The row carried `todo=("etl.monster.subject_ref()",)` on the reading
+    that the scrub had put *"a TRAP's ref where a creature belongs"*.
+    `t:80`'s printed name **is** that creature's name -- it is a level 8
+    hazard -- so the substitution was right and `c.spring_trap` was
+    always the verb.
+
+    **The board arms no `t:80`**, so the row reads SILENT in a sweep and
+    this rule is what proves it instead -- which is
+    `scripts/CLAUDE.md`'s own instruction for a row whose silence is a
+    statement about the board rather than about the row.
+
+    Four arms: the ref really is that creature's name, the row springs a
+    hazard of that ref, the attack is the **hazard's** and not the
+    shaman's, and a board with some other hazard on it gets nothing.
+    """
+    from combat_engine import db as _db
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Ident, Position, Trap
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import TrapSprung
+    from combat_engine.engine.query import enemies
+
+    printed = (_db.localisation().get("t:80") or {}).get("name", "")
+    spec = ((_db.game().execute(
+        "SELECT spec FROM monster_power WHERE ref = 'm1822a4'"
+    ).fetchone() or [""])[0] or "")
+    out.that(
+        bool(printed) and "t:80" in spec and printed.lower() not in spec.lower(),
+        "the premise: `t:80` carries a printed name, the spec holds its"
+        " REF, and the name itself is not in the spec -- which is the"
+        " substitution the old marker called a wrong-kind ref",
+        f"t:80 named {bool(printed)}, ref in spec {'t:80' in spec},"
+        f" name in spec {bool(printed) and printed.lower() in spec.lower()}",
+    )
+
+    def board(ref: str) -> tuple[object, int, list[TrapSprung]]:
+        world, me, _ = _board("m1822a4", 1)
+        at = must(world.get(me, Position), "the shaman stands").square
+        world.spawn(
+            Position(square=(at[0] + 1, at[1])),
+            Trap(ref=ref),
+            Ident(ref=ref),
+        )
+        seen: list[TrapSprung] = []
+        world.bus.on(TrapSprung, seen.append)
+        return world, me, seen
+
+    world, me, seen = board("t:80")
+    out.that(
+        bool(sorted(enemies(world, me))),
+        "the board deals an enemy for the hazard to attack",
+        f"{sorted(enemies(world, me))[:3]}",
+    )
+    REGISTRY["m1822a4"].body(Cast(world=world, me=me, ref="m1822a4"))
+    out.that(
+        bool(seen),
+        "**THE arm: the row sets the hazard off.** The card's whole"
+        " sentence, and the verb was there all along -- two markers were"
+        " stacked on the premise that it was not",
+        f"{[(e.victim, e.why) for e in seen]}",
+    )
+    out.that(
+        all(e.why == "row" for e in seen),
+        "and it fires as a ROW rather than by somebody stepping on it --"
+        " `c.spring_trap`'s own distinction, which is what keeps the"
+        " attack the hazard's instead of the shaman's",
+        f"{[e.why for e in seen]}",
+    )
+
+    # **The negative control: another hazard is not this one.** Without it
+    # the arm above would pass on a row that sprang whatever it found.
+    other, me2, seen2 = board("t:79")
+    REGISTRY["m1822a4"].body(Cast(world=other, me=me2, ref="m1822a4"))
+    out.that(
+        not seen2,
+        "CONTROL: a board carrying some OTHER hazard gets nothing -- the"
+        " card names one and the row reads `trap.ref`, so a shaman does"
+        " not set off the room",
+        f"{[(e.victim, e.why) for e in seen2]}",
+    )
+
+
 def a_summon_clause_names_the_summoned_block(out: Result) -> None:
     """*"You can use <power> to summon a <creature>"* resolves to the
     summoned-creature block and never to a stat block. `#1635`, `#1669`.
@@ -160406,6 +160491,10 @@ DRIVERS = {
         a_printed_flight_speed_reaches_the_sheet,
         "a race's printed flight speed and its altitude limit reach the"
         " sheet, and f3788 raises the ceiling",
+    ),
+    "shaman_hazard": (
+        a_shaman_sets_off_its_own_hazard,
+        "m1822a4 sets off the hazard its card names, and not another one",
     ),
     "summon_clause": (
         a_summon_clause_names_the_summoned_block,
