@@ -102,6 +102,7 @@ from combat_engine.engine import (
     SavingThrow,
     Size,
     SkillCheck,
+    Summon,
     SustainDue,
     Trigger,
     TurnEnd,
@@ -3432,45 +3433,75 @@ def i509x1(c: Cast) -> None:
     keywords=[Keyword.SUMMONING],
     trigger="you drop a Small or Medium enemy with an implement attack",
     on=Trigger(Dropped, _my_small_kill, "you drop a small or medium enemy"),
-    defect="the summoned block's defences are zeroes and the entry prints "
-           "no derivation for them anywhere",
+    summon=Summon(speed=4, defences=0),
+    dropped=("Summon.hp(bloodied)", "Summon.immune", "content.m509c0a0"),
 )
 def i509p1(c: Cast) -> None:
-    """The trigger is declarable -- `Dropped` carries the killer and
-    `Position` carries the victim's footprint -- but the creature is not,
-    and it never will be from this source.
+    """**The third marker was wrong too, and this one is mine as well: the
+    derivation IS printed, in the rules glossary.**
 
-    **Two markers were wrong before this one, and the second was mine.**
-    `etl.item.inline_block()` was right until that gap closed (#601): the
-    block *is* imported now, as `m509c0`. I then re-pointed it at
-    `etl.monster.derived_block()` on the reasoning that this block states
-    its numbers as expressions in the conjurer's, so it belongs in the
-    associate table -- the 89th member of the family `spawn_associate`
-    exists for. #603.
+    The `defect=` this carried read *"the summoned block's defences are
+    zeroes and the entry prints no derivation for them anywhere"*, and the
+    searches behind it were careful and all ran over the **item's own
+    entry**:
 
-    **That was a guess about the text and the text disagrees.** The
-    associate table's shape does fit, and its readers find nothing to put
-    in it: run over this entry, `_AS_HP` yields `0`, `_AS_ABS` yields
-    `(0, 0, 0, 0)`, and `_AS_REL` -- the one that reads "Defenses your
-    defenses + 2" -- finds **nothing**. Searched both `Txt` and
-    `PlainTxt` for the phrase outright:
+        'your bloodied value'  PRESENT      in this entry
+        'as conjurer'          PRESENT      in this entry
+        'your defenses'        absent       in this entry
+        'your defences'        absent       in this entry
+        'equal to yours'       absent       in this entry
 
-        'your bloodied value'  PRESENT
-        'as conjurer'          PRESENT
-        'your defenses'        absent
-        'your defences'        absent
-        'equal to yours'       absent
+    `compendium.Glossary` entry 85, *Summoning*, prints it:
 
-    So the hit points *are* recoverable and the defences are not printed at
-    all. That is `defect=` in its exact sense -- the compendium is missing
-    what the row would be written from -- and no table can hold a
-    derivation the source does not state.
+        Summoner's Defenses: The summoned creature's defenses equal the
+        summoner's, not including any temporary bonuses or penalties.
+        Hit Points: The summoned creature's maximum hit points equal the
+        summoner's bloodied value.
 
-    **This drops the whole item**, which is Camille's rule of 2026-10-15
-    and worth saying out loud: a level-10 rare tome leaves the game over a
-    summoned creature's defences. `i509x1`, its other block, was already
-    unfinished on two verbs of its own.
+    So "anywhere" was the wrong word for "in this entry", which is the
+    glossary mistake `CLAUDE.md` already records about rules tables,
+    arriving through a stat line instead.
+
+    **And the engine has implemented that rule all along.**
+    `dsl.Summon`'s own docstring says so -- *"the numbers default to the
+    summoner's ... and `defences` is an offset from them rather than an
+    absolute"* -- and `Cast.summon_inline` spawns with
+    `Defenses(values={k: v + offset for k, v in mine.values.items()})`.
+    So the printed `AC 0, Fortitude 0, Reflex 0, Will 0` is an offset of
+    **zero**, which is exactly "equal to the summoner's". The zeroes were
+    never missing numbers; `_AS_ABS` yielding `(0, 0, 0, 0)` was the right
+    answer read as an empty one.
+
+    `summon_inline` is also the right shape for the rest of the printed
+    sentence without anything being added: it spawns a `Companion`, which
+    takes no turn, and this card prints *"the zombie lacks actions of its
+    own. Instead, you spend your own actions"*. And it copies the
+    summoner's `Stats`, which is the card's *"you make the roll using
+    your modifiers and scores"*.
+
+    ## What is dropped, and why each is a facility rather than a clause
+
+    * `Summon.hp(bloodied)` -- the printed HP is the summoner's
+      **bloodied** value and `Summon.hp = 0` means its **surge** value,
+      which is half as much. The field is an `int`, so the expression
+      cannot be said;
+    * `Summon.immune` -- the block prints *Immune disease, poison* and
+      `Summon` carries no field for it;
+    * `content.m509c0a0` -- its four printed commands (two attacks, a
+      move, a triggered follow) are imported as `monster_power` rows and
+      declared by nobody, so `Summon.commands` has nothing to name. The
+      facility exists; the rows do not.
+
+    The item is back in play with its main clause working, where
+    `defect=` was dropping a level-10 rare tome over a reading of its
+    stat line.
     """
+    victim = getattr(c.trigger, "actor", None)
+    if victim is None:
+        return
+    stood = c.world.get(victim, Position)
+    c.summon_inline(get(c.ref).summon,
+                    at=stood.square if stood is not None else None)
 
 
 @power(

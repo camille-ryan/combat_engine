@@ -782,21 +782,28 @@ UNUSABLE: dict[str, str] = {
     # does not print these, so something read the wrong block.
     "m3640": "defences are twelve above its level and the page does not say so",
     # A conjured block (#601) whose card states every number as an
-    # expression in its conjurer's -- "HP your bloodied value", "your
-    # defenses", "+Intelligence +2 vs AC". So the zeroes are truthful and
-    # the block is a *rule for deriving* a stat line, which is what
-    # `spawn_associate` is for and what `spawn` cannot do. #603.
+    # expression in its conjurer's -- "HP your bloodied value",
+    # "Initiative as conjurer", "+Intelligence +2 vs AC". So the zeroes
+    # are truthful and the block is a *rule for deriving* a stat line.
     #
     # **This entry is documentation, not a gate**: `usable` is read by
-    # `pick` and `loader.spawn` does not check it, so what actually keeps
-    # this creature off a board is `i509p1` declining to summon it.
-    #: **Resolved as a source defect, not a table choice.** #603 proposed
-    #: moving this to the associate table; its readers find nothing to put
-    #: there -- the entry prints "your bloodied value" and "as conjurer"
-    #: and the phrase for the defences **nowhere**. So `i509p1` carries
-    #: `defect=`, which drops the whole item, and this entry stays only to
-    #: keep the creature out of `pick` if anything ever draws it directly.
-    "m509c0": "its defences are zeroes and the entry prints no derivation; #603",
+    # `pick` and `loader.spawn` does not check it, so what keeps this
+    # creature off a board of its own is that nothing draws it directly --
+    # `i509p1` summons it through `Cast.summon_inline`, which derives the
+    # numbers rather than reading them.
+    #
+    # **The note here used to say the defences were printed nowhere, and
+    # that was wrong twice.** `#603` concluded "no derivation anywhere" on
+    # searches run over the **item's entry**; `compendium.Glossary` entry
+    # 85, *Summoning*, prints *"the summoned creature's defenses equal the
+    # summoner's"* and *"maximum hit points equal the summoner's bloodied
+    # value"*. And `dsl.Summon` has implemented exactly that all along --
+    # `defences` is an **offset** from the summoner's, so a printed
+    # `AC 0, Fortitude 0, Reflex 0, Will 0` is an offset of zero and not a
+    # missing number. `i509p1`'s `defect=` is gone and the item is back in
+    # play.
+    "m509c0": "its stat line is a derivation from its conjurer, not numbers of "
+              "its own -- so it is not a creature to field alone; #603",
 }
 
 
