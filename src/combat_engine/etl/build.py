@@ -6997,6 +6997,36 @@ def _cross_reference_rest(
         if not held or (len(ref), ref) < (len(held), held):
             by_other[name] = ref
 
+    #: Every **summoned creature's** printed name, from the two tables that
+    #: hold one: `associate` (the `x\d+_` blocks) and `companion`. `#1635`,
+    #: `#1669`.
+    #:
+    #: Its own index rather than a reading of `by_name`, and that is the
+    #: load-bearing choice. A summoned creature's name very often collides
+    #: with a stat block's -- `x10_82` and `m6162` print the same four
+    #: words -- and the two tie in `_rank`, so whichever imported first
+    #: wins the key and monsters import first. A pass resolving through
+    #: `by_name` would therefore write a **monster** ref into a class
+    #: feature, which is `#1468`'s ruling pointed the wrong way. Scoped to
+    #: these two tables, the pass cannot name anything else.
+    #:
+    #: **A name two summon refs share is refused**, not guessed: three do
+    #: (one-word companion names held by a pair each), and none of them is
+    #: reached by the frame today -- measured, 32 sites and 0 ambiguous.
+    by_summon: dict[str, str] = {}
+    _summon_dupes: set[str] = set()
+    for _table in ("associate", "companion"):
+        for (_ref,) in out.execute(f"SELECT ref FROM {_table}"):
+            _name = _low(((names.get(_ref) or {}).get("name") or "").strip())
+            if len(_name) < 3:
+                continue
+            if _name in by_summon and by_summon[_name] != _ref:
+                _summon_dupes.add(_name)
+                continue
+            by_summon[_name] = _ref
+    for _name in _summon_dupes:
+        by_summon.pop(_name, None)
+
     # **Which class is speaking.** The disambiguator was there all
     # along: a class feature's ref names its class, a power's row
     # stores it, and a feat's gate usually states it. A feat's sub-rows
@@ -7242,6 +7272,12 @@ def _cross_reference_rest(
             # whole of its spec -- "You gain the <name> power." -- so the
             # guard was skipping the only sentence it has. #340.
             fixed = _granted(fixed, by_name, by_other, ref, rules)
+            # **"You can use <power> to summon a <creature>."** Outside the
+            # `others` guard for the sixth time and the same reason: that
+            # guard skips a row whose spec names nothing `identifies`
+            # believes, and a summoned creature's name is very often two
+            # ordinary content words. `#1635`, `#1669`.
+            fixed = _summoned(fixed, by_summon, ref)
             if others:
                 fixed = scrub(fixed, others)
                 fixed = _named_powers(fixed, by_name, ref, by_feature, rules, cls)
@@ -7737,6 +7773,68 @@ _CITING_LATE: tuple[tuple[re.Pattern[str], str], ...] = (
         r"\bp\d+\s+or\s+(?:your|the|a|an)?\s*(.{0,92}?)" + _CITE_STOP,
         re.I | re.S), _AT_START),
 )
+
+
+#: `summon(s) a|an|the|one|two|four <name>`, with the article captured so
+#: the substitution keeps it. `#1635`, `#1669`.
+#:
+#: **The frame is the proof and it has to be, because neither general test
+#: can see these names.** Measured on `x10_82`, whose printed name is four
+#: words:
+#:
+#:     identifies(name, [ref], indexing_vocabulary())   False
+#:     _uniquely_owned(name, holders)                   False
+#:
+#: `identifies` refuses it because every content word is in the indexing
+#: vocabulary and there are only two of them -- *"two ordinary words in a
+#: row is chance"*, which is its own note and correct in general.
+#: `_uniquely_owned` refuses it because a stat block prints the same name.
+#: So the name never reaches `by_word` and the printed phrase survives in
+#: the spec, which `spec.py` hands an author verbatim -- tier 2 by
+#: `#447`'s ordering.
+#:
+#: The stop set is the words a clause continues with after the creature,
+#: so the capture ends at the creature rather than running into the rest
+#: of the sentence.
+#:
+#: **`instead` is in it because the gate found the next two rows**, which
+#: is the measured-before-shipping discipline paying twice over. `f3542`
+#: and `f3543` read *"you can choose to summon a <creature> instead of a
+#: <ref>"* -- the second creature already swapped and the first did not,
+#: because the capture ran past it looking for a stop and never found one.
+#: One word in this set, two leaks closed.
+_SUMMONS = re.compile(
+    r"\b(summons?\s+(?:a|an|the|one|two|four)\s+)"
+    r"([A-Za-z][A-Za-z' -]{2,40}?)"
+    r"(?=[.,;)]|\s+(?:in|to|that|which|with|within|adjacent|as|and|or|up"
+    r"|from|at|instead)\b|$)",
+    re.I,
+)
+
+
+def _summoned(spec: str, by_summon: dict[str, str], own: str) -> str:
+    """Swap a summoned creature's printed name for its ref, by position.
+
+    Thirty-two sites across `class_feature` (22), `power` (7) and
+    `item_block` (1), every one resolving **uniquely** to an `associate`
+    or `companion` ref -- measured before this was turned on, which is
+    what the `_CITING` table's own note asks for.
+
+    `by_summon` is scoped to those two tables for the reason its own note
+    gives: the commonest collision here is with a stat block of the same
+    printed name, and the two tie in `_rank`.
+
+    A row does not summon itself: the guard matters because a
+    `companion` row's own spec describes the creature, and
+    `_self_named_clauses` handles that case positionally elsewhere.
+    """
+    def swap(m: re.Match[str]) -> str:
+        found = by_summon.get(_low(m.group(2).strip()))
+        if not found or found == own:
+            return m.group(0)
+        return m.group(1) + found
+
+    return _SUMMONS.sub(swap, spec)
 
 
 def _granted(

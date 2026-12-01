@@ -1893,9 +1893,19 @@ UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {
 #: printed their names. Verified in the rebuild's per-table spec diff
 #: before being removed here, not inferred from the gate going quiet: the
 #: three specs are read and each carries the ref now.
+#:
+#: **And the two class features are gone too, which was the real debt.**
+#: `#1635`. `build._summoned` swaps a summoned creature's name by its
+#: printed frame -- *"summon a <creature>"* -- because neither general
+#: test can see these names: measured on `x10_82`, `identifies` answers
+#: False (two ordinary content words, which its own note calls chance)
+#: and `_uniquely_owned` answers False (a stat block prints the same
+#: name). 32 sites across three tables, every one resolving uniquely to
+#: an `associate` or `companion` ref.
+#:
+#: Read out of the rebuild's diff rather than inferred from the gate
+#: going quiet: both specs now read `to summon a x10_82.`
 UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
-    ("class_feature", "cf:warlock-binder-f12s0", "x10_82"),
-    ("class_feature", "cf:warlock-hexblade-f7s0", "x10_82"),
     ("feat", "f1355", "cf:cleric-warpriest-f0"),
     ("feat", "f1432b", "cf:cleric-warpriest-f0"),
     ("feat", "f1557", "cf:cleric-warpriest-f0"),

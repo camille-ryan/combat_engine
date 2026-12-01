@@ -55052,6 +55052,77 @@ def poison_belt_excludes_a_family(out: Result) -> None:
     )
 
 
+def a_summon_clause_names_the_summoned_block(out: Result) -> None:
+    """*"You can use <power> to summon a <creature>"* resolves to the
+    summoned-creature block and never to a stat block. `#1635`, `#1669`.
+
+    **The leak gate cannot tell those two apart, which is why this rule
+    exists.** `leaks.py --specs` asks whether a spec prints a *name*; both
+    answers swap the name, so it reports `0 real misses owed` either way.
+    Planted: resolving the frame through `by_name` instead of `by_summon`
+    writes `m6162` -- a monster -- into `cf:warlock-binder-f12s0`, and
+    the gate stays quiet. The spec text is the evidence and this is what
+    reads it.
+
+    Neither general test can see these names, which is why the pass is
+    positional: measured on `x10_82`, `identifies` answers False (two
+    ordinary content words, chance by its own note) and `_uniquely_owned`
+    answers False (a stat block prints the same four words).
+    """
+    import re as _re
+
+    from combat_engine.db import game
+
+    FRAME = _re.compile(
+        r"\bsummons?\s+(?:a|an|the|one|two|four)\s+([A-Za-z:_0-9'][^\s.,;)]*)",
+        _re.I)
+    db = game()
+    kinds: dict[str, list[str]] = {}
+    for table in ("class_feature", "power", "item_block", "feat"):
+        for ref, spec in db.execute(f"SELECT ref, spec FROM {table}"):
+            for found in FRAME.findall(spec or ""):
+                kinds.setdefault(found, []).append(f"{table}.{ref}")
+
+    summons = {r for (r,) in db.execute("SELECT ref FROM associate")}
+    summons |= {r for (r,) in db.execute("SELECT ref FROM companion")}
+    refs = {k: v for k, v in kinds.items()
+            if _re.fullmatch(r"(?:x\d+_\d+|comp:\d+|m\d+[a-z]?\d*|p\d+)", k)}
+    out.that(
+        len(refs) > 20,
+        "the premise: the corpus holds summon clauses that name a ref at"
+        " all -- without this every arm below passes on an empty read",
+        f"{len(refs)} distinct ref(s) in a summon frame,"
+        f" {sum(len(v) for v in refs.values())} site(s)",
+    )
+    monsters = sorted(k for k in refs if k[:1] == "m")
+    out.that(
+        not monsters,
+        "**THE arm: no summon clause names a MONSTER ref.** Resolving the"
+        " frame through the general `by_name` index writes one --"
+        " `m6162` and `x10_82` print the same four words and tie in"
+        " `_rank`, so the stat block wins by importing first -- which is"
+        " `#1468`'s ruling pointed the wrong way",
+        f"{[(k, refs[k][:2]) for k in monsters]}",
+    )
+    off = sorted(k for k in refs
+                 if k[:1] != "m" and not k.startswith("p") and k not in summons)
+    out.that(
+        not off,
+        "and every non-power ref in one is an `associate` or `companion`"
+        " row -- the two tables that hold a summoned creature's printed"
+        " name, which is what `build.by_summon` is scoped to",
+        f"{[(k, refs[k][:2]) for k in off]}",
+    )
+    named = sorted(k for k in refs if k in summons)
+    out.that(
+        len(named) >= 15,
+        "and the pass really reaches them rather than the frames having"
+        " always carried a ref: 32 sites were measured as swapped by it,"
+        " across `class_feature`, `power` and `item_block`",
+        f"{len(named)} summoned-creature ref(s) named in a frame",
+    )
+
+
 def an_item_blocks_per_day_pool_is_a_column(out: Result) -> None:
     """`item_block.usage` flattened `At-Will, 5 Charges/Day`. `#1401`.
 
@@ -160335,6 +160406,11 @@ DRIVERS = {
         a_printed_flight_speed_reaches_the_sheet,
         "a race's printed flight speed and its altitude limit reach the"
         " sheet, and f3788 raises the ceiling",
+    ),
+    "summon_clause": (
+        a_summon_clause_names_the_summoned_block,
+        "a summon clause resolves to the summoned-creature block and"
+        " never to a stat block of the same printed name",
     ),
     "item_charges": (
         an_item_blocks_per_day_pool_is_a_column,
