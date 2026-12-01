@@ -1313,14 +1313,30 @@ def m2105a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.TELEPORTATION],
-    todo=("etl.monster.subject_ref()",),
 )
 def m2105a3(c: Cast) -> None:
-    """The brief reads "if it is in the space of a m2105 it teleports to any
-    other square in the space of a m2105", which is this creature's own ref
-    standing in for whatever the sentence is really about -- a creature
-    cannot be inside itself and the row says nothing in that reading. There
-    is no second ref in the brief to recover it from.
+    """**Written: the subject exists and the brief named the wrong ref.**
+
+    The brief reads *"if it is in the space of a `m2105` it teleports to
+    any other square in the space of a `m2105`"*, and a creature cannot
+    be inside itself. The page's word there is a **terrain feature**, and
+    it has a row: `t:50`, a trap whose printed name is that word. So the
+    fault is the creature's own-word rule claiming a word that in this
+    sentence means the terrain -- which `etl/monster.py`'s own note
+    already records as the inverted case, on `m5584a1`: *"the creature's
+    own ref landed on the terrain and the stranger's on the creature."*
+
+    `c.teleport(into=)` is the verb and its docstring names this shape --
+    *"three rows print 'you teleport 10 squares to any square containing
+    dim light or darkness', and if no such square is in range the
+    teleport does not happen"*.
+
+    **The bound is the board, because the printed limit is not a
+    distance.** The card says *"within its line of sight"*, which has no
+    square count, so `c.teleport` is given the grid's own extent and the
+    real limit is the filter: `query.line_of_sight` asked of each web
+    **entity**, which is what the sentence bounds. Passing a number here
+    would be deriving one the page does not print.
     **Re-pointed off `etl.monster.ability_text()`, which named the wrong
     fault.** The text is **not** missing: `game.db` carries the whole
     sentence. What is wrong is that the scrub put a ref where the
@@ -1355,6 +1371,32 @@ def m2105a3(c: Cast) -> None:
     different owners: this one is ours to fix in the scrub, and that one
     is `compendium.*`. #1667.
     """
+    from combat_engine.engine.components import Position as _P
+    from combat_engine.engine.components import Trap as _T
+    from combat_engine.engine.query import line_of_sight as _sight
+
+    standing = c.world.get(c.me, _P)
+    if standing is None:
+        return
+    here = standing.square
+    webs = {
+        seat.square
+        for eid, trap in sorted(c.world.each(_T))
+        if trap.ref == "t:50"
+        and (seat := c.world.get(eid, _P)) is not None
+        and _sight(c.world, c.me, eid)
+    }
+    if here not in webs:
+        return
+    grid = c.world.grid
+    # **`sq != here` is belt-and-braces, and the plant says so.** The card
+    # reads *"any OTHER square"*, and dropping this half moves nothing:
+    # `Cast.teleport`'s own `fits` refuses a square the mover already
+    # occupies, so the origin is never an option. Kept because the clause
+    # is printed, with the measurement rather than an implication that it
+    # is load-bearing.
+    c.teleport(grid.width + grid.height,
+               into=lambda sq: sq in webs and sq != here)
 
 
 # ==========================================================================

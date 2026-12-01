@@ -55052,6 +55052,116 @@ def poison_belt_excludes_a_family(out: Result) -> None:
     )
 
 
+def a_spider_steps_between_its_webs(out: Result) -> None:
+    """`m2105a3`: *"in the space of a `t:50`, it teleports to any other
+    square in the space of a `t:50` within its line of sight."* `#1667`.
+
+    The row carried `etl.monster.subject_ref()` on the reading that its
+    own ref stood where *"whatever the sentence is really about"* belongs
+    and that there was *"no second ref in the brief to recover it from"*.
+    There is: the page's word is a terrain feature and `t:50` is its row.
+
+    **The board arms no `t:50`**, so the row reads SILENT in a sweep and
+    this is what proves it -- `scripts/CLAUDE.md`'s instruction for a
+    silence that is a statement about the board.
+
+    **The second web has to be laid where a LARGE footprint fits**, and
+    getting that wrong is what made the first draft of this rule read as
+    a broken row. The creature is 2x2; a web two squares to its right put
+    its footprint across an impassable square, `Cast.teleport`'s `fits`
+    refused the destination, and the arm failed on a row that works. So
+    the square is **found** rather than offset -- which is the staging
+    fault `CLAUDE.md` records as *"a probe that stages the board wrong
+    reads as a broken row"*.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Ident, Position, Trap
+    from combat_engine.engine.dsl import REGISTRY
+
+    def roomy(world, who: int, seat: tuple[int, int]) -> tuple[int, int] | None:  # noqa: ANN001
+        """A square this creature's whole footprint fits in, nearest first."""
+        held = must(world.get(who, Position), "the spider stands")
+        span = sorted({(x - held.square[0], y - held.square[1])
+                       for x, y in held.squares})
+        best = None
+        for x in range(world.grid.width):
+            for y in range(world.grid.height):
+                if (x, y) == seat:
+                    continue
+                cells = [(x + dx, y + dy) for dx, dy in span]
+                if not all(world.grid.passable(c)
+                           and world.grid.occupant(c) in (None, who)
+                           for c in cells):
+                    continue
+                far = abs(x - seat[0]) + abs(y - seat[1])
+                if best is None or far < best[0]:
+                    best = (far, (x, y))
+        return None if best is None else best[1]
+
+    def board(webs: str) -> tuple[object, int, tuple, tuple | None]:
+        """A board with `t:50` laid under the spider, elsewhere, or both."""
+        world, me, _ = _board("m2105a3", 1)
+        seat = must(world.get(me, Position), "the spider stands").square
+        far = roomy(world, me, seat)
+        if "here" in webs:
+            world.spawn(Position(square=seat), Trap(ref="t:50"),
+                        Ident(ref="t:50"))
+        if "far" in webs and far is not None:
+            world.spawn(Position(square=far), Trap(ref="t:50"),
+                        Ident(ref="t:50"))
+        return world, me, seat, far
+
+    world, me, seat, far = board("here far")
+    out.that(
+        far is not None and far != seat,
+        "the premise: a second square the spider's own footprint fits in,"
+        " found rather than offset -- a 2x2 body two squares across put"
+        " itself on an impassable square and read as a broken row",
+        f"seat {seat}, second web {far}",
+    )
+    REGISTRY["m2105a3"].body(Cast(world=world, me=me, ref="m2105a3"))
+    landed = must(world.get(me, Position), "the spider stands").square
+    out.that(
+        landed == far,
+        "**THE arm: it steps to the other web.** The destination is"
+        " filtered rather than chosen -- `c.teleport(into=)` -- so the"
+        " only square it can arrive in is one the card names",
+        f"{seat} -> {landed}, other web at {far}",
+    )
+
+    # **CONTROL: not standing on one.** The clause's own condition, and
+    # without it the arm above would pass for a row that teleported from
+    # anywhere onto a web.
+    off, me2, seat2, _ = board("far")
+    REGISTRY["m2105a3"].body(Cast(world=off, me=me2, ref="m2105a3"))
+    out.that(
+        must(off.get(me2, Position), "the spider stands").square == seat2,
+        "CONTROL: off a web it does not move -- *\"if it is in the space"
+        " of a <web>\"* is a condition and not a flourish",
+        f"{seat2} -> {must(off.get(me2, Position), 'stands').square}",
+    )
+
+    # **CONTROL: one web only** -- there is no second square to land in,
+    # so the filter yields nothing and `c.teleport` returns False.
+    #
+    # It does **not** test the *"any OTHER square"* half, which is what I
+    # first claimed: planted by dropping `sq != here` from the row, this
+    # arm stays green, because `Cast.teleport`'s `fits` already refuses a
+    # square the mover occupies. The clause is printed and kept; it is
+    # belt-and-braces rather than load-bearing, and the row's own note
+    # carries the measurement.
+    lone, me3, seat3, _ = board("here")
+    REGISTRY["m2105a3"].body(Cast(world=lone, me=me3, ref="m2105a3"))
+    out.that(
+        must(lone.get(me3, Position), "the spider stands").square == seat3,
+        "CONTROL: with only the web it stands in, nothing happens --"
+        " the filter yields no destination at all, which is a different"
+        " thing from the printed *\"any other square\"* and is what this"
+        " arm can actually see",
+        f"{seat3} -> {must(lone.get(me3, Position), 'stands').square}",
+    )
+
+
 def a_shaman_sets_off_its_own_hazard(out: Result) -> None:
     """`m1822a4`: *"The <t:80> makes one attack."* `#1667`.
 
@@ -160491,6 +160601,10 @@ DRIVERS = {
         a_printed_flight_speed_reaches_the_sheet,
         "a race's printed flight speed and its altitude limit reach the"
         " sheet, and f3788 raises the ceiling",
+    ),
+    "web_teleport": (
+        a_spider_steps_between_its_webs,
+        "m2105a3 steps between the webs its card names, and only from one",
     ),
     "shaman_hazard": (
         a_shaman_sets_off_its_own_hazard,
