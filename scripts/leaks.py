@@ -1318,7 +1318,8 @@ def cited() -> int:
 #: copies happened to agree when this was factored out; one list is what stops
 #: them disagreeing again.
 _SPEC_TABLES = (
-    "power", "monster_power", "class_feature", "companion", "item",
+    "power", "monster_power", "class_feature", "companion",
+    "companion_power", "item",
     "item_block", "feat", "race", "racial_trait", "trap", "disease",
     "associate", "terrain", "build_option", "poison",
 )
@@ -1798,6 +1799,25 @@ UNSWAPPED_KNOWN: dict[tuple[str, str, str], str] = {
         "the phrase is this associate's own stat block header, sitting"
         " between its Speed line and the aura it introduces, and only"
         " coincidentally the name of an item -- #1604",
+    # **A coincidence, read, and the other half of `#1697`.** `#1682`
+    # minted 70 companion-ability refs, which handed the general swap
+    # seventy new three-word names each printed by exactly one row. One
+    # of them is three ordinary words that also appear in this terrain
+    # entry's descriptive sentence, where they are the subject of a
+    # clause about what the region does to anything warm -- not a
+    # reference to a familiar's ability.
+    #
+    # `#1697` scoped the companion swap to the `companion` and
+    # `associate` tables so the substitution stops happening. This is
+    # the consequence: with the swap refused, the phrase correctly stays
+    # as prose, and the unswapped-name walk then sees a name it cannot
+    # account for. Both halves are needed -- the guard alone traded a
+    # false swap for a red gate.
+    ("terrain", "x2_6", "comp:45a0"):
+        "three ordinary words in this region's descriptive sentence,"
+        " which only coincidentally spell a companion ability minted by"
+        " #1682; swapping it would put a familiar's ref inside a"
+        " sentence about terrain -- #1697",
 }
 
 #: **60 spec rows when this walk was written; 10 now.** A per-row baseline

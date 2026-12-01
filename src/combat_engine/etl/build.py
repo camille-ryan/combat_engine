@@ -5531,8 +5531,16 @@ def _links_resolve(source: sqlite3.Connection, out: sqlite3.Connection) -> tuple
 #: somebody happens to name `spec`, which is a gate changing scope with
 #: nobody deciding to -- how `item.slot`'s 15 reward titles were missed.
 #: The gate names a difference instead; it cannot invent one.
+#: **`companion_power` was absent until 2026-12-01 and is the case this
+#: list's own warning is about.** `#1682` minted it as the 16th spec
+#: table and did not add it here, so its 70 specs were never scrubbed:
+#: **54 of the 70 printed their parent companion's name verbatim**, and
+#: `scripts/spec.py` hands a spec to an author as the body they copy
+#: from. Caught by `leaks.py --specs`, which counts live tables against
+#: this tuple for exactly this reason -- not by anything in the ETL.
 SPEC_TABLES = (
-    "power", "monster_power", "class_feature", "companion", "item",
+    "power", "monster_power", "class_feature", "companion",
+    "companion_power", "item",
     "item_block", "feat", "race", "racial_trait", "trap", "disease",
     "associate", "terrain", "build_option", "poison",
 )
