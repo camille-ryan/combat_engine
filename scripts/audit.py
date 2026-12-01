@@ -59,7 +59,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache, lru_cache, wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from combat_engine import chargen
 from combat_engine.content import dummy, loader
@@ -4007,6 +4007,186 @@ def board(ref: str, seed: int, pose: bool = False,
         chargen.SCORED_CHOICES = was_scored
 
 
+#: What `_board` needs to know about the caster a row should be fielded on.
+#:
+#: **Extracted from `_board` so the fingerprint and the board cannot
+#: disagree**, which is `#1192`'s remaining half. `_caster_prints` derived
+#: its key from the row's own `cls`, and that cannot reach the 7,070 rows
+#: whose `cls` is a theme, a race, a skill, an item, a disease or a poison
+#: -- every one of which still gets a dealt caster, from the fallback at
+#: the bottom of this function. Deriving the key here means one answer in
+#: one place, the same reason `query.action_barred` was lifted.
+#:
+#: Nine fields because `_board` reads nine of these locals after the
+#: decision. `gate` is the gate OBJECT and not a flag, because
+#: `_atoms(gate, "race")` reads it further down.
+class CasterFacts(NamedTuple):
+    cls: str
+    carried: bool
+    racial: bool
+    skilled: bool
+    diseased: bool
+    skill_word: str
+    worn_race: str
+    gate: object
+    leg_ref: str
+
+
+def caster_facts(ref: str, declared: Any) -> CasterFacts:
+    """Which class `_board` fields a row on, and the flags it reads with it.
+
+    Pure in `(ref, declared)`, which is what makes `#1192`'s fingerprint
+    possible: the key can be computed for all 23,904 rows without building
+    a single board.
+
+    The body is `_board`'s own, moved verbatim -- every comment with it,
+    because each one records a row that was fielded wrongly once.
+    """
+    # A classless row -- the engine's own basic attacks -- is fielded on
+    # whoever can hold it. `rba` is a ranged basic attack and no fighter
+    # build owns a bow, so fielding one refused the row for a reason
+    # that says nothing about the row.
+    # **`cls="item"` is not a class.** A magic item is a base item with
+    # properties laid on top, so its rows belong to whoever is holding
+    # it -- and boarding one as a character class put `"item"` straight
+    # into `chargen.CLASSES` and raised, which is every row of the
+    # weapon slot.
+    carried = declared.cls == "item"
+    # **A race is not a class either.** A racial power carries its race
+    # in `cls` -- `r33` -- and `chargen.CLASSES[...]` raised on every
+    # one of the 155 of them. The race is a `race=` on the character
+    # and the class underneath it is free, so it takes the same
+    # fighter-or-ranger fallback a classless row does.
+    #
+    # A racial *trait* says its race in its ref instead, `rt:r33-...`,
+    # and carries no `cls` at all -- so it was being fielded on a
+    # character of no race, which is the one thing a racial trait
+    # needs.
+    # By the shape of the ref, not by membership in `chargen.RACES`:
+    # that holds the 46 a character may be, and `r67` is a race with
+    # rows written for it that nobody can play. Fielded as a class it
+    # raised; fielded as a race that does not exist it is a raceless
+    # character, which is the honest answer.
+    racial = bool(RACE_REF.match(declared.cls))
+    # **Nor is a theme.** A theme power carries the theme's alias ref
+    # in `cls` -- `x7_642` -- for exactly the reason a racial power
+    # carries its race's: a printed name in that column would be a
+    # leak. `chargen.CLASSES[...]` raised on every one of the 509 of
+    # them, so the whole theme wave audited as broken rows rather
+    # than as rows nobody could board. `wild talent` is the same
+    # thing with no owner entity to alias, and is spelled in lower
+    # case so it can never read as one of the 25 classes.
+    #
+    # Nothing selects a theme, so unlike a race there is nothing to
+    # put on the character: it takes the classless fallback, which
+    # is the honest answer for a row a character reaches by a route
+    # that does not exist yet.
+    themed = bool(THEME_REF.match(declared.cls)) or declared.cls == "wild talent"
+    # **Nor is a skill.** A skill power carries the skill in `cls` --
+    # `acrobatics` -- which is `#999`'s import decision and the only
+    # thing that makes one identifiable, since the compendium gives them
+    # no category and no empty class. `chargen.CLASSES[...]` would raise
+    # on every one of the 134, exactly as it did for the races, themes
+    # and item rows above, so all 134 would have reported as broken rows
+    # rather than as rows needing a trained character.
+    #
+    # Unlike a theme, there **is** something to put on the character:
+    # the row is held only by somebody trained in the skill, so the
+    # training goes on as `skills=` below and the class underneath is
+    # free. Off `engine.skills.SKILLS`, which is the vocabulary the ETL
+    # already validates these against, rather than a second list here.
+    # `getattr`, not `declared.cls`, for the reason the `gate_leg` read
+    # below gives: `get(ref)` is typed `Power | None` and this branch has
+    # no guard, so the neighbouring `declared.cls` reads are carried in
+    # the `types` baseline and a new one is not. Two more blessed
+    # diagnostics for a convenience is the wrong trade.
+    skill_word = (getattr(declared, "cls", "") or "").lower()
+    skilled = skill_word in _skill_words()
+    # **Nor is a disease, which is the fifth thing in this column that
+    # is not a class.** A disease row carries the literal word
+    # `disease` in `cls` -- `#948`'s package design, lower case so it
+    # can never read as one of the 25 -- and `chargen.CLASSES[...]`
+    # raised on every one of them, exactly as it did for the items,
+    # races, themes and skills above. Found by three authoring agents
+    # independently, each reporting all five of its rows as RAISED.
+    #
+    # Unlike a theme there is something to put on the character: the
+    # row is only ever run against a stage, so the stage goes on below
+    # and the class underneath takes the classless fallback.
+    diseased = skill_word == "disease"
+    # **`cls="poison"` is a third word that is not a class**, beside
+    # `"disease"` above and the skills before it. Without this the
+    # fallback below fed `poison` to `chargen.spawn`, which looks a
+    # class line up by word and died on `KeyError: 'poison'` -- all
+    # seven rows in `content/poisons` reported RAISED for the
+    # harness's reason rather than their own, which is exactly what
+    # the disease note beside it records happening three times. #1452.
+    dosed = skill_word == "poison"
+    wears = ref[3:].split("-")[0] if ref.startswith("rt:") else declared.cls
+    worn_race = wears if wears in chargen.RACES else ""
+    gate = _gates().get(ref)
+    # A feat carries no class of its own -- `Power.cls` is "" on all
+    # 2,536 of them -- so this fell through to fighter or ranger every
+    # time, and a feat printed "Prerequisite: cleric" was fielded on a
+    # fighter that could never satisfy it. `feat.prereq` names the
+    # class for 1,022 of them and every name it uses is a real one.
+    gated = next((c for c in _atoms(gate, "class") if c in chargen.CLASSES), "")
+    # **And the class a `requires=on_leg(...)` implies**, which is the
+    # only thing that names it for an item row. A rod printing "one of
+    # your primary vestiges" carries `cls="item"`, so it took the
+    # fighter-or-ranger fallback and was posed on a striker who has no
+    # such pact: the row fired, declined correctly, and reported SILENT
+    # for the board's reason rather than its own. #1042.
+    #
+    # **Only where the leg name belongs to exactly one class.** Measured:
+    # 63 of 75 leg names are owned by one class and 12 are shared --
+    # `elemental` is shaman's and warlock's, and the `fNsM` positional
+    # ones are up to four classes at once, which is #235's finding.
+    # A shared name answers nothing, so it falls through to the existing
+    # fallback rather than picking one, which is the fail-open direction.
+    # `getattr` down the whole chain, because `get(ref)` is typed
+    # `Power | None` and this branch has no guard -- the neighbouring
+    # `declared.cls` reads are in the `types` baseline and a new one is
+    # not, so the honest spelling is the defensive one.
+    gate_leg = getattr(getattr(declared, "requires", None), "leg", "")
+    # **And the leg named by the row this one's trigger waits on**, when
+    # it declares none of its own. `#1042` taught this to read a leg off
+    # a row's *own* `requires=`; one indirection put it back out of
+    # reach. `f292` is a feat with no gate whose trigger is the star
+    # pact's boon card -- only a star-leg warlock can use that card, so
+    # only a star-leg warlock can make the feat fire, and the board had
+    # nothing to read. It posed a warlock on whatever leg came first and
+    # reported UNUSED on a correct row.
+    #
+    # **Two rows in the corpus**, measured: `f292` and `i3410p1`. Small,
+    # and the shape is not -- a feat or an item riding a card that a
+    # build leg gates is how every pact, oath, tradition and tactic is
+    # written. `i3410p1` is the one that shows why this is worth the
+    # lines: it is `cls="item"`, so with no leg to read it took the
+    # fighter-or-ranger fallback and was posed on a class that cannot
+    # hold the swordmage at-will its trigger names.
+    #
+    # Off the declared **trigger text**, not the predicate: the
+    # predicate is a closure and the text is data. #1053.
+    leg_ref = ref
+    if not gate_leg:
+        for named in _REF_IN_TEXT.findall(getattr(declared, "trigger", "")
+                                          or ""):
+            other = getattr(get(named), "requires", None)
+            if (found := getattr(other, "leg", "")):
+                gate_leg, leg_ref = found, named
+                break
+    legged = _class_of_leg(gate_leg)
+    cls = (not carried and not racial and not themed and not skilled
+           and not diseased and not dosed and declared.cls) or (
+        gated or legged
+    ) or (
+        "ranger" if declared.reach.kind in ("ranged", "area_burst") else "fighter"
+    )
+    return CasterFacts(cls, carried, racial, skilled, diseased, skill_word,
+                       worn_race, gate, leg_ref)
+
+
 def _board(ref: str, seed: int, pose: bool = False,
            arm: str = "", element: bool = False,
            terrain: str = "", chassis: str = "") -> tuple[World, int, set[str]]:
@@ -4168,147 +4348,16 @@ def _board(ref: str, seed: int, pose: bool = False,
                                       until=When.ENCOUNTER, on=body)
         foe_team = Team.PC
     else:
-        # A classless row -- the engine's own basic attacks -- is fielded on
-        # whoever can hold it. `rba` is a ranged basic attack and no fighter
-        # build owns a bow, so fielding one refused the row for a reason
-        # that says nothing about the row.
-        # **`cls="item"` is not a class.** A magic item is a base item with
-        # properties laid on top, so its rows belong to whoever is holding
-        # it -- and boarding one as a character class put `"item"` straight
-        # into `chargen.CLASSES` and raised, which is every row of the
-        # weapon slot.
-        carried = declared.cls == "item"
-        # **A race is not a class either.** A racial power carries its race
-        # in `cls` -- `r33` -- and `chargen.CLASSES[...]` raised on every
-        # one of the 155 of them. The race is a `race=` on the character
-        # and the class underneath it is free, so it takes the same
-        # fighter-or-ranger fallback a classless row does.
-        #
-        # A racial *trait* says its race in its ref instead, `rt:r33-...`,
-        # and carries no `cls` at all -- so it was being fielded on a
-        # character of no race, which is the one thing a racial trait
-        # needs.
-        # By the shape of the ref, not by membership in `chargen.RACES`:
-        # that holds the 46 a character may be, and `r67` is a race with
-        # rows written for it that nobody can play. Fielded as a class it
-        # raised; fielded as a race that does not exist it is a raceless
-        # character, which is the honest answer.
-        racial = bool(RACE_REF.match(declared.cls))
-        # **Nor is a theme.** A theme power carries the theme's alias ref
-        # in `cls` -- `x7_642` -- for exactly the reason a racial power
-        # carries its race's: a printed name in that column would be a
-        # leak. `chargen.CLASSES[...]` raised on every one of the 509 of
-        # them, so the whole theme wave audited as broken rows rather
-        # than as rows nobody could board. `wild talent` is the same
-        # thing with no owner entity to alias, and is spelled in lower
-        # case so it can never read as one of the 25 classes.
-        #
-        # Nothing selects a theme, so unlike a race there is nothing to
-        # put on the character: it takes the classless fallback, which
-        # is the honest answer for a row a character reaches by a route
-        # that does not exist yet.
-        themed = bool(THEME_REF.match(declared.cls)) or declared.cls == "wild talent"
-        # **Nor is a skill.** A skill power carries the skill in `cls` --
-        # `acrobatics` -- which is `#999`'s import decision and the only
-        # thing that makes one identifiable, since the compendium gives them
-        # no category and no empty class. `chargen.CLASSES[...]` would raise
-        # on every one of the 134, exactly as it did for the races, themes
-        # and item rows above, so all 134 would have reported as broken rows
-        # rather than as rows needing a trained character.
-        #
-        # Unlike a theme, there **is** something to put on the character:
-        # the row is held only by somebody trained in the skill, so the
-        # training goes on as `skills=` below and the class underneath is
-        # free. Off `engine.skills.SKILLS`, which is the vocabulary the ETL
-        # already validates these against, rather than a second list here.
-        # `getattr`, not `declared.cls`, for the reason the `gate_leg` read
-        # below gives: `get(ref)` is typed `Power | None` and this branch has
-        # no guard, so the neighbouring `declared.cls` reads are carried in
-        # the `types` baseline and a new one is not. Two more blessed
-        # diagnostics for a convenience is the wrong trade.
-        skill_word = (getattr(declared, "cls", "") or "").lower()
-        skilled = skill_word in _skill_words()
-        # **Nor is a disease, which is the fifth thing in this column that
-        # is not a class.** A disease row carries the literal word
-        # `disease` in `cls` -- `#948`'s package design, lower case so it
-        # can never read as one of the 25 -- and `chargen.CLASSES[...]`
-        # raised on every one of them, exactly as it did for the items,
-        # races, themes and skills above. Found by three authoring agents
-        # independently, each reporting all five of its rows as RAISED.
-        #
-        # Unlike a theme there is something to put on the character: the
-        # row is only ever run against a stage, so the stage goes on below
-        # and the class underneath takes the classless fallback.
-        diseased = skill_word == "disease"
-        # **`cls="poison"` is a third word that is not a class**, beside
-        # `"disease"` above and the skills before it. Without this the
-        # fallback below fed `poison` to `chargen.spawn`, which looks a
-        # class line up by word and died on `KeyError: 'poison'` -- all
-        # seven rows in `content/poisons` reported RAISED for the
-        # harness's reason rather than their own, which is exactly what
-        # the disease note beside it records happening three times. #1452.
-        dosed = skill_word == "poison"
-        wears = ref[3:].split("-")[0] if ref.startswith("rt:") else declared.cls
-        worn_race = wears if wears in chargen.RACES else ""
-        gate = _gates().get(ref)
-        # A feat carries no class of its own -- `Power.cls` is "" on all
-        # 2,536 of them -- so this fell through to fighter or ranger every
-        # time, and a feat printed "Prerequisite: cleric" was fielded on a
-        # fighter that could never satisfy it. `feat.prereq` names the
-        # class for 1,022 of them and every name it uses is a real one.
-        gated = next((c for c in _atoms(gate, "class") if c in chargen.CLASSES), "")
-        # **And the class a `requires=on_leg(...)` implies**, which is the
-        # only thing that names it for an item row. A rod printing "one of
-        # your primary vestiges" carries `cls="item"`, so it took the
-        # fighter-or-ranger fallback and was posed on a striker who has no
-        # such pact: the row fired, declined correctly, and reported SILENT
-        # for the board's reason rather than its own. #1042.
-        #
-        # **Only where the leg name belongs to exactly one class.** Measured:
-        # 63 of 75 leg names are owned by one class and 12 are shared --
-        # `elemental` is shaman's and warlock's, and the `fNsM` positional
-        # ones are up to four classes at once, which is #235's finding.
-        # A shared name answers nothing, so it falls through to the existing
-        # fallback rather than picking one, which is the fail-open direction.
-        # `getattr` down the whole chain, because `get(ref)` is typed
-        # `Power | None` and this branch has no guard -- the neighbouring
-        # `declared.cls` reads are in the `types` baseline and a new one is
-        # not, so the honest spelling is the defensive one.
-        gate_leg = getattr(getattr(declared, "requires", None), "leg", "")
-        # **And the leg named by the row this one's trigger waits on**, when
-        # it declares none of its own. `#1042` taught this to read a leg off
-        # a row's *own* `requires=`; one indirection put it back out of
-        # reach. `f292` is a feat with no gate whose trigger is the star
-        # pact's boon card -- only a star-leg warlock can use that card, so
-        # only a star-leg warlock can make the feat fire, and the board had
-        # nothing to read. It posed a warlock on whatever leg came first and
-        # reported UNUSED on a correct row.
-        #
-        # **Two rows in the corpus**, measured: `f292` and `i3410p1`. Small,
-        # and the shape is not -- a feat or an item riding a card that a
-        # build leg gates is how every pact, oath, tradition and tactic is
-        # written. `i3410p1` is the one that shows why this is worth the
-        # lines: it is `cls="item"`, so with no leg to read it took the
-        # fighter-or-ranger fallback and was posed on a class that cannot
-        # hold the swordmage at-will its trigger names.
-        #
-        # Off the declared **trigger text**, not the predicate: the
-        # predicate is a closure and the text is data. #1053.
-        leg_ref = ref
-        if not gate_leg:
-            for named in _REF_IN_TEXT.findall(getattr(declared, "trigger", "")
-                                              or ""):
-                other = getattr(get(named), "requires", None)
-                if (found := getattr(other, "leg", "")):
-                    gate_leg, leg_ref = found, named
-                    break
-        legged = _class_of_leg(gate_leg)
-        cls = (not carried and not racial and not themed and not skilled
-               and not diseased and not dosed and declared.cls) or (
-            gated or legged
-        ) or (
-            "ranger" if declared.reach.kind in ("ranged", "area_burst") else "fighter"
-        )
+        facts = caster_facts(ref, declared)
+        cls = facts.cls
+        carried = facts.carried
+        racial = facts.racial
+        skilled = facts.skilled
+        diseased = facts.diseased
+        skill_word = facts.skill_word
+        worn_race = facts.worn_race
+        gate = facts.gate
+        leg_ref = facts.leg_ref
         # Its class features come too. A row that triggers on a *cursed*
         # enemy dropping needs the thing that curses, and a caster holding
         # only the row under test can never satisfy its own precondition.
@@ -13679,18 +13728,56 @@ CHARGEN = "src/combat_engine/chargen/"
 CASTERS = ROOT / "scripts" / "fixtures" / "casters.json"
 
 
-@cache
-def _caster_keys() -> list[tuple[str, int]]:
-    """Every `(playable class, heroic level)` a non-monster row asks for."""
+def caster_key(ref: str, declared: Any) -> tuple[str, int] | None:
+    """The `(class, level)` whose fingerprint speaks for this row, or `None`.
+
+    **`None` means the fingerprint says nothing about this row**, so it
+    keeps its place in any selection. Two reasons for that, and the second
+    is the one `#1192`'s proposed fix would have got wrong:
+
+    * not a heroic non-monster row at all;
+    * **its caster is pinned beyond `(cls, level)`.** `_board` deals
+      `chargen.Character(cls, at_level, hand, build=, feats=, race=,
+      skills=)`, so a row that pins a feat, a race or a skill gets a
+      *different* character from the one a bare `(cls, level)` recording
+      describes. Measured: **2,940 of 10,450** non-monster rows pin one --
+      2,536 feat rows, 270 a race, 134 a skill, 28% of them. Treating
+      those as covered would drop them from the selection on a
+      "nothing moved" verdict while their own caster could have moved,
+      which is the fail-closed trap this issue warns about arriving inside
+      its own fix.
+
+    **The class comes from `caster_facts`, not from `declared.cls`**, which
+    is the half `#1192` left open: the row's own `cls` is a theme, a race,
+    a skill, an item, a disease or a poison for thousands of rows, and
+    every one of them still gets a dealt caster from the fighter-or-ranger
+    fallback. One derivation, one place, so the fingerprint and the board
+    cannot disagree about which caster a row gets.
+
+    Measured gain: coverage goes from **3,406 rows over 213 keys** to
+    **6,365 over 216** -- 2,959 more rows for three more deals.
+    """
     from combat_engine import chargen as _cg
 
-    out = set()
-    for ref, declared in REGISTRY.items():
-        cls = getattr(declared, "cls", "") or ""
-        lvl = getattr(declared, "level", 0) or 0
-        if (cls in _cg.BUILDS and not MONSTER_ABILITY.match(ref)
-                and 1 <= lvl <= 10):
-            out.add((cls, lvl))
+    if MONSTER_ABILITY.match(ref):
+        return None
+    lvl = getattr(declared, "level", 0) or 0
+    if not 1 <= lvl <= 10:
+        return None
+    facts = caster_facts(ref, declared)
+    # A pinned caster is not the one the fingerprint recorded.
+    if ref.startswith("f") or facts.worn_race or facts.skilled:
+        return None
+    if facts.cls not in _cg.BUILDS:
+        return None
+    return (facts.cls, lvl)
+
+
+@cache
+def _caster_keys() -> list[tuple[str, int]]:
+    """Every `(class, level)` a fingerprintable non-monster row asks for."""
+    out = {k for ref, d in REGISTRY.items()
+           if (k := caster_key(ref, d)) is not None}
     return sorted(out)
 
 
@@ -13896,10 +13983,15 @@ def _caster_rows() -> list[str]:
         if declared is None:
             keep.append(ref)
             continue
-        key = (f"{getattr(declared, 'cls', '') or ''}:"
-               f"{getattr(declared, 'level', 0) or 0}")
-        # A row whose key is not a recorded caster keeps its place: the
-        # fingerprint says nothing about it either way.
+        # **The same `caster_key` the record was built from**, so the two
+        # cannot disagree about which caster a row gets. `None` is a row
+        # the fingerprint does not speak for -- a pinned caster, or not a
+        # heroic non-monster row -- and it keeps its place.
+        pair = caster_key(ref, declared)
+        if pair is None:
+            keep.append(ref)
+            continue
+        key = f"{pair[0]}:{pair[1]}"
         if key in moved or key not in known_keys:
             keep.append(ref)
     return keep
