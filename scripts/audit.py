@@ -259,6 +259,15 @@ KNOWN_SILENT = {
     "p16040": "sends a save-ended daze back to whoever laid it, and the"
               " board's only save-ends effect carries no conditions and is"
               " sourced from the caster -- see `drivers.reflected_hold`",
+    # **NOT in SOMETIMES, and the reason is the board rather than the
+    # draw.** `board()` fields the caster plus copies of it, and the
+    # caster is deliberately absent from its own 40-ref species set --
+    # checked against the page: its printed type line names no species
+    # and its printed name carries none. So no draw can put a qualifying
+    # ally there and the row is silent here always.
+    "m5878a5": "pays only allies of the species its card names, and the"
+               " board fields copies of the caster, which is not one --"
+               " see `drivers.species_buff`",
     "m2105a3": "steps between the squares of a trap and `board()` stages"
                " no trap entity -- see `drivers.web_teleport`",
     # **`#1556`'s two unexplained rows.** Both were firing at one sha and

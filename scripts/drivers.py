@@ -55443,6 +55443,109 @@ def a_reflected_hold_lands_on_whoever_laid_it(out: Result) -> None:
         f"added to itself: {sorted(added)}",
     )
 
+def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
+    """`m5878a5`: *"Close burst 10 (<species> allies in the burst). Each
+    target gains 5 temporary hit points and can take a free action to
+    shift 1 square."* `#1692`.
+
+    **Written because the audit board fields nobody this row can pay, and
+    the caster is not its own kind.** `board()` gives the caster one ally
+    and that ally is a *copy of the caster*, whose `Ident.ref` is the
+    caster's own -- and the caster is deliberately absent from
+    `_M5878_KIN`.
+
+    Checked against the page rather than assumed, because "a creature is
+    not in its own kin set" reads like an omission: the caster's printed
+    type line names no species and its printed name carries none, while
+    the 40 members each carry the word in their **type line** or in their
+    **printed name**. So the set is right and the gate is right.
+
+    **The row is complete.** Its `dropped=("content.species_by_ref",)`
+    names an engine gap -- `Target.ident` holds one ref or the literal
+    `"own"`, and this species is 40 refs, so the narrowing has to happen
+    in the body -- and not a clause nobody wrote.
+
+    Both halves of the payout are asserted, because they fail
+    independently: the temporary hit points are a number on `Health` and
+    the shift is a granted action, so a row that laid one and not the
+    other would still look like it fired.
+    """
+    from combat_engine.content.monsters.level_06.artillery_sa import (
+        _M5878_KIN as kin,
+    )
+    from combat_engine.engine import query
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Ident
+    from combat_engine.engine.dsl import REGISTRY
+
+    # -- the premise: the board's own ally cannot qualify ---------------
+    world, me, _ = _board("m5878a5", 1)
+    mates = query.allies(world, me)
+    out.that(
+        mates,
+        "the board does give the caster an ally, so the premise is about"
+        " WHICH ally rather than about there being none",
+        f"allies={list(mates)}",
+    )
+    mate = mates[0] if mates else None
+    own = world.get(me, Ident)
+    out.that(
+        own is not None and own.ref not in kin,
+        "**and the caster is not of the species its own card names**,"
+        " which is why no board built from copies of it can pose this"
+        " row. Checked against the page: its printed type line names no"
+        " species and its printed name carries none, while every one of"
+        f" the {len(kin)} members carries it in one or the other",
+        f"caster Ident.ref={getattr(own, 'ref', None)}",
+    )
+    out.that(
+        mate is not None
+        and getattr(world.get(mate, Ident), "ref", None) not in kin,
+        "and the ally it does field is a copy of the caster, so it fails"
+        " the same gate -- the row is silent here always, not sometimes",
+        f"ally Ident.ref={getattr(world.get(mate, Ident), 'ref', None)}",
+    )
+
+    # -- the payout, with an ally of the species staged -----------------
+    world.get(mate, Ident).ref = sorted(kin)[0]
+    health = world.get(mate, Health)
+    was = health.temp
+    before = {str(e) for e in world.effects.of(mate)}
+    REGISTRY["m5878a5"].body(
+        Cast(world=world, me=me, ref="m5878a5", target=mate),
+    )
+    fresh = {str(e) for e in world.effects.of(mate)} - before
+    out.that(
+        health.temp == was + 5,
+        "an ally OF the species gains the 5 temporary hit points the card"
+        " prints",
+        f"temp {was} -> {health.temp}",
+    )
+    out.that(
+        any("shift" in e for e in fresh),
+        "and is granted the free shift, which is the clause's other half"
+        " -- asserted separately because a row laying one and not the"
+        " other would still read as firing",
+        f"new effects: {sorted(fresh)}",
+    )
+
+    # -- CONTROL: an ally outside the set gets nothing ------------------
+    other, me2, _ = _board("m5878a5", 1)
+    mate2 = query.allies(other, me2)[0]
+    h2 = other.get(mate2, Health)
+    was2 = h2.temp
+    had = {str(e) for e in other.effects.of(mate2)}
+    REGISTRY["m5878a5"].body(
+        Cast(world=other, me=me2, ref="m5878a5", target=mate2),
+    )
+    added = {str(e) for e in other.effects.of(mate2)} - had
+    out.that(
+        h2.temp == was2 and not added,
+        "CONTROL: an ally NOT of the species gains nothing at all -- the"
+        " card names one kind, and the 40-ref set is what narrows it",
+        f"temp {was2} -> {h2.temp}, added {sorted(added)}",
+    )
+
 def a_summon_clause_names_the_summoned_block(out: Result) -> None:
     """*"You can use <power> to summon a <creature>"* resolves to the
     summoned-creature block and never to a stat block. `#1635`, `#1669`.
@@ -160828,6 +160931,11 @@ DRIVERS = {
         a_reflected_hold_lands_on_whoever_laid_it,
         "p16040 sends a daze or a stun back to whoever laid it, and the"
         " audit board cannot pose it -- #1692",
+    ),
+    "species_buff": (
+        a_species_buff_reaches_only_its_own_kind,
+        "m5878a5 pays only allies of the species its card names, and the"
+        " caster is not one of them -- #1692",
     ),
     "summon_clause": (
         a_summon_clause_names_the_summoned_block,
