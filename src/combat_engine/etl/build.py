@@ -4813,7 +4813,7 @@ def _traps(source: sqlite3.Connection, out: sqlite3.Connection,
                 int(hit.group(1).replace(" ", "")) if hit else None,
                 hit.group(2).strip().lower() if hit else None,
                 dmg.group(1).replace(" ", "") if dmg else None,
-                sanitise.scrub(spec, _own_forms(name, ref)),
+                sanitise.scrub(_trap_layout(spec), _own_forms(name, ref)),
                 int(init.group(1).replace(" ", "")) if init else None,
                 off[0],
                 off[1],
@@ -6468,6 +6468,48 @@ def _equipment_of(txt: str, slugs: dict[str, str]) -> list[dict[str, str]]:
         if hit is not None and hit not in out:
             out.append(hit)
     return out
+
+
+#: The printed headings a trap card sets on their own line or in their own
+#: type, and which arrive in one flattened run. `#1643`.
+#:
+#: Ordered longest-first so `Standard Actions` wins before `Attack`, and
+#: closed by the page -- there is no seventh action category and no second
+#: spelling of `Countermeasures`. A heading not in this list is left alone
+#: rather than guessed at.
+_TRAP_HEADINGS = (
+    "Standard Actions", "Move Actions", "Minor Actions", "Free Actions",
+    "Triggered Actions", "Opportunity Actions",
+    "Countermeasures",
+)
+
+
+def _trap_layout(spec: str) -> str:
+    """One trap's flattened card, with its printed headings back on their
+    own lines.
+
+    **18 specs fused four printed elements into one run** -- the Immune
+    list, an action-category heading, the power's name slot and its usage
+    -- so the boundary between a trap's defences and its first power was
+    invisible to the only reader that matters: an authoring agent reads
+    the spec and nothing else. `#1643`.
+
+    **Applied where the spec is STORED and not where it is parsed**, which
+    is the whole of the care this needs. `_traps` parses its four numbers
+    and its countermeasure pairs out of the same flattened string, and
+    `_until_next_label` bounds a clause with `rest.split("\n")[0]` -- so
+    inserting a newline before parsing would truncate the `Immune`,
+    `Resist` and `Vulnerable` captures at the first heading after them.
+    The numbers come out first; this only touches what is written.
+
+    A heading already at the start of a line is left alone, so this is
+    idempotent and a page that already separates them is unchanged.
+    """
+    out = spec
+    for heading in _TRAP_HEADINGS:
+        out = re.sub(rf"(?<!\n)\s*\b{re.escape(heading)}\b", f"\n{heading}",
+                     out)
+    return out.strip()
 
 
 def _trap_riders(out: sqlite3.Connection) -> int:
