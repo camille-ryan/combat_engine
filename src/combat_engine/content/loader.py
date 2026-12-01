@@ -362,9 +362,26 @@ def _in_hand(stock: Stock, row) -> Gear:  # noqa: ANN001
     # This is the ruling's own fallback -- *"falling back to the third for
     # creatures where nothing carried matches how they attack"* -- read
     # across all of how the creature attacks rather than one shape of it.
-    if want_melee and want_ranged:
+    # **Both shapes, and now it depends on what the line carries.**
+    # `#1696` gave `Gear` a slung state: a shooter costs no hand, so a
+    # blade can be wielded beside it and BOTH printed lines work. That was
+    # impossible before -- one grip meant whichever hand you filled
+    # refused the other shape, which is why this emptied the hands.
+    #
+    # **Only when the line actually carries both**, which is what the
+    # `#1655` measurement above is really about. Its "9 newly unusable"
+    # were 8 of one thing: a creature whose line carries only a melee
+    # weapon and whose printed shot then refuses, because you cannot fire
+    # an axe. Slinging cannot help those -- there is no shooter to sling
+    # -- so an incomplete line keeps its empty hands and the generic
+    # ranged basic it falls back to.
+    #
+    # Measured: of the 717 two-shape blocks this used to empty, **184**
+    # carry both kinds (161 heroic) and 533 carry one.
+    if want_melee and want_ranged and not (melee and shot):
         return Gear()
-    hands: list[Weapon] = melee if want_melee else shot if want_ranged else []
+    hands: list = ([*melee, *shot] if want_melee and want_ranged
+                   else melee if want_melee else shot if want_ranged else [])
     if not hands:
         # Nothing carried matches how this creature attacks, so there is
         # no honest grip to put it in -- and empty hands is the state the

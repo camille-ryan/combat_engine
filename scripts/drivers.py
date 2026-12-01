@@ -105737,22 +105737,50 @@ def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
              " before",
              f"usable={ok2} {why2!r}")
 
-    # -- and the sibling that has no basic melee-only shape gets nothing --
+    # -- the two-shape siblings, and they now split in two ---------------
     #
-    # The three rows printing the same kind of Requirement on creatures
-    # that ALSO shoot still cannot use this: `_in_hand` gives a two-shape
-    # creature empty hands rather than strand one of its shapes. Asserted
-    # so the distinction is a measured fact rather than a claim in a
-    # docstring. `#1220`, `#1668`.
-    for mon in ("m2508", "m4680", "m954"):
+    # **This arm used to assert that all three held NOTHING, and `#1696`
+    # made one of them false.** It was right when written -- `_in_hand`
+    # emptied every two-shape creature's hands rather than strand one of
+    # its shapes -- and that is exactly the shape of assertion that pins a
+    # limitation in place: the suite went red on the commit that removed
+    # it, which is the rule working rather than failing.
+    #
+    # What decides it is whether the printed line carries a SHOOTER, not
+    # whether the creature shoots:
+    #
+    #   m954    crossbow + halberd   both kinds   -> holds both
+    #   m2508   dagger + scimitar    melee only   -> still empty
+    #   m4680   handaxe              melee only   -> still empty
+    #
+    # The empty pair are the 533 of 717 whose line is **incomplete**, and
+    # they are why `#1655` measured "9 newly unusable" for arming one
+    # shape: you cannot fire a scimitar, so handing it over refuses the
+    # printed shot. Empty hands and the generic ranged basic is right for
+    # them. `#1220`, `#1668`, `#1696`.
+    armed = loader.load("m954")
+    grip = loader._in_hand(armed, armed.row)
+    out.that(
+        len(grip.weapons) == 2 and grip.melee and grip.ranged is not None,
+        "m954 holds BOTH -- its line carries a shooter and a polearm and"
+        " it prints an at-will for each, so a hands question about either"
+        " can now be answered. Whether its row ASKS one is #1668's"
+        " content work",
+        f"{[w.slug for w in grip.weapons]}, melee"
+        f" {[w.slug for w in grip.melee]}, ranged"
+        f" {grip.ranged and grip.ranged.slug}",
+    )
+    for mon in ("m2508", "m4680"):
         stock = loader.load(mon)
-        grip = loader._in_hand(stock, stock.row)
-        out.that(not grip.weapons,
-                 f"{mon} holds nothing, because it prints a ranged attack"
-                 " as well as a melee one -- so its own printed"
-                 " Requirement is still unaskable, and the gap is the"
-                 " grip rather than the importer",
-                 f"{[w.slug for w in grip.weapons]}")
+        bare = loader._in_hand(stock, stock.row)
+        out.that(
+            not bare.weapons,
+            f"CONTROL: {mon} still holds nothing -- it prints a ranged"
+            " attack and its line carries no ranged weapon, so arming the"
+            " melee one would refuse the printed shot. An incomplete line"
+            " keeps its empty hands",
+            f"{[w.slug for w in bare.weapons]}",
+        )
 
 
 def a_crossbow_shot_may_be_followed_by_the_club(out: Result) -> None:
