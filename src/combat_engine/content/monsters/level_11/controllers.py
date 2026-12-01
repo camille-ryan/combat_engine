@@ -822,7 +822,28 @@ def _shocked(world: World, me: int, ev: DamageApplied) -> bool:
 )
 def m442a5(c: Cast) -> None:
     """Filed as a free action and printed as an immediate reaction; the
-    engine's `FREE` is the one the card's action line names."""
+    engine's `FREE` is the one the card's action line names.
+
+    **This clause can never fire, and that is the printed card's own
+    contradiction rather than anything here.** The stat block's defence
+    line reads `Immune lightning` and this trigger reads *"a lightning
+    effect deals damage to the m442"*. A creature immune to a type cannot
+    be dealt damage of it, so `_shocked`'s `ev.amount > 0` is False on
+    every lightning packet that will ever reach this creature -- measured
+    on the board: a lender row lands a `Hit` and the `DamageApplied`
+    beside it carries `dtype=LIGHTNING, amount=0`.
+
+    Both halves are faithful. `monster.immune` holds `["lightning"]`
+    straight off the page, and the predicate is the printed sentence. So
+    the row stays written as printed and `audited.json` records it in
+    `never_refs` with this as the reason; there is nothing to mark,
+    because nothing is unfinished.
+
+    What it is **not**: a harness gap. The pass that would provoke it
+    reaches the right shape -- it poses a foe swinging a lightning
+    at-will at this creature -- and the damage is correctly nil. `#1691`
+    opened on the harness and the harness was innocent here.
+    """
     c.heal(10, on=c.me)
 
 

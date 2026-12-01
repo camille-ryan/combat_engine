@@ -8641,12 +8641,31 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
     # `_revive_everyone` will not touch the caster, by construction, so the
     # caster's own hit points are put back the way that pass puts them back.
     # #1411.
-    if _typed_wanted(ref):
-        _revive_everyone(world, caster)
-        if caster_health is not None and caster_health.hp <= 0:
-            caster_health.hp = was
     for kw in _typed_wanted(ref):
         for who, at in ((caster, foes[0]), (foes[0], caster)):
+            # **Revived before EACH direction, not once before the loop,
+            # because this loop's own first direction kills the attacker
+            # its second one needs.** `#1691`.
+            #
+            # The revive used to sit above `for kw`, which is the repair
+            # `#1411` made for the *class-swing* pass further up -- and it
+            # is not enough here. The outward direction swings the
+            # caster's own typed rows at `foes[0]`; a level-11 controller
+            # hitting a minion takes it from 33 hit points to **-35**, and
+            # the inward direction -- the only one that can aim damage at
+            # the caster -- is then skipped as unposable. Measured on
+            # `m442a5`, whose printed trigger is *"a lightning effect
+            # deals damage to the m442"*: the swing that would provoke it
+            # (`p2848` from `foes[0]`) **hits** when posed, and the pass
+            # never gets to pose it.
+            #
+            # Which is the same fault `#1411` names one pass up, recurring
+            # *inside* the loop it fixed. The guard reads both creatures
+            # and still cannot help: by the time it runs, one of them is a
+            # corpse this loop made.
+            _revive_everyone(world, caster)
+            if caster_health is not None and caster_health.hp <= 0:
+                caster_health.hp = was
             if not alive(world, at) or not alive(world, who):
                 continue
             for other in _typed_rows(world, who, ref, kw):
