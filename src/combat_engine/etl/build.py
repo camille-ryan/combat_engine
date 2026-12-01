@@ -5948,6 +5948,12 @@ def _other_names(
 #: their refs carry the card ordinal -- `...-f1c12s0` -- and the old
 #: pattern needed `s<N>` straight after `f<N>`, so it matched neither
 #: and `_swap_sub_options` left both printed names in the spec. #897.
+#: A companion's own named ability, minted by `_companion_abilities`.
+#: Scoped out of the general swap for every table but the two that can
+#: mean one -- see the guard in `_cross_reference_rest`. `#1682`.
+_COMPANION_POWER = re.compile(r"comp:\d+a\d+")
+
+
 _SUB_OPTION = re.compile(r"rt:r\d+-s\d+|cf:[a-z0-9-]+-f\d+(?:c\d+)?s\d+")
 
 
@@ -7305,6 +7311,25 @@ def _cross_reference_rest(
                 for name, other in by_word[word]:
                     if _inside(other, ref):
                         continue
+                    # **A companion's ability is only named by a companion
+                    # or an associate**, and this guard is what `#1682`'s
+                    # mint cost without it. Minting 70 `comp:NNaM` refs
+                    # gave `_uniquely_owned` seventy new three-word names
+                    # printed by exactly one row each, and it swapped
+                    # ordinary prose for one of them: `x2_6` is a terrain
+                    # spec reading *"a strange <three ordinary words>
+                    # crawls toward any kind of heat"*, and an ice
+                    # mephit's ability is called that.
+                    #
+                    # Scoped rather than refused, because the mint also
+                    # closed three real leaks in `associate` specs that
+                    # were printing a companion ability's name as prose
+                    # -- `x10_66`, `x10_67` and `x10_69`. Measured: 3
+                    # genuine against 1 false, and the citing table tells
+                    # them apart exactly.
+                    if (_COMPANION_POWER.fullmatch(other)
+                            and table not in ("companion", "associate")):
+                        continue
                     # **A monster's ability never belongs to another
                     # monster.** #175, and the same argument the power
                     # cross-reference already makes about classes: "a
@@ -7500,6 +7525,15 @@ def _cross_reference_rest(
             # no work to do. Its note has the measurement.
             fixed = _granted(fixed, by_name, by_other, ref, rules,
                              _CITING_LATE)
+            # **A colon tail printed in a spec that already cites its
+            # owner, and it has to run HERE.** The citation is the proof,
+            # so the owner's ref must already be in the text -- and for a
+            # `class_feature` the power refs arrive in the `others` scrub
+            # above. Placed with the other citing passes it reached
+            # `f3023`, whose feats pass had already substituted them, and
+            # silently did nothing for `cf:artificer-f2`, which is the
+            # row `#1141` is mostly about. Measured both ways.
+            fixed = _cited_tails(fixed, names)
             # **Last, and for every table.** A labelled clause is a ref by
             # now whichever pass resolved it, and this is the only pass that
             # looks *inside* one. See `_self_named_clauses`.
@@ -7999,6 +8033,51 @@ _SUMMONS = re.compile(
     r"|from|at|instead)\b|$)",
     re.I,
 )
+
+
+def _cited_tails(spec: str, names: dict[str, dict[str, str]]) -> str:
+    """Swap a printed colon tail for the ref the spec already cites.
+
+    A card named `<Parent>: <Tail>` is printed in running prose by its
+    **tail** alone -- *"if you choose the shielding elixir infusion"* --
+    and every index here is keyed on the whole name, so the tail survives
+    as prose. `#1141`, and `#1033` indexed the tails into `by_name` for
+    the *positional* passes, which none of these three sentences is in.
+
+    **The spec's own citation is the evidence, so this makes no
+    judgement about the words.** Both doors into the general swap refuse
+    these for the reason `#1635` measured -- two ordinary content words,
+    so `identifies` calls it chance, and `holders` counts whole names, so
+    `_uniquely_owned` has never heard of the tail. What is different here
+    is that the sentence **names the referent in the same spec**: `f3023`
+    cites `p10187` and prints `p10187`'s tail, so there is nothing to
+    disambiguate and no coincidence to guard against.
+
+    That is `leaks.py --cited`'s own argument, which needs no waiver for
+    exactly this reason, applied to the scrub rather than to the gate.
+
+    Three sites today -- `cf:artificer-f2` twice and `f3023` once -- and
+    the rule cannot reach a fourth wrongly: a tail is only swapped for a
+    ref the spec was already pointing at.
+    """
+    from .sanitise import scrub
+
+    found: dict[str, str] = {}
+    for ref, entry in names.items():
+        name = (entry.get("name") or "")
+        if ":" not in name:
+            continue
+        tail = name.split(":", 1)[1].strip()
+        if len(tail) <= 5 or tail.lower() not in spec.lower():
+            continue
+        if not re.search(rf"\b{re.escape(ref)}\b", spec):
+            continue
+        # A power beats its class-feature twin, which is `_rank`'s order
+        # and the same reasoning: the two are one printed card and the
+        # `p` ref is the one a row can use.
+        if _rank(ref) > _rank(found.get(tail, "")):
+            found[tail] = ref
+    return scrub(spec, found) if found else spec
 
 
 def _summoned(spec: str, by_summon: dict[str, str], own: str) -> str:

@@ -127789,16 +127789,30 @@ def a_power_named_by_its_colon_tail_resolves(out: Result) -> None:
     #
     # A choice frame and an effect frame are not citing positions, so
     # putting them in `_CITING` to clear the count would be the drift
-    # `#1080` warns about. They stay.
-    RESIDUE = {"feat/f3023", "class_feature/cf:artificer-f2"}
+    # `#1080` warns about.
+    #
+    # **And the residue is 0 now, by a frame that is neither.** `#1141`.
+    # The pin went red a second time, for the reason it exists: a shrink
+    # means the mechanism changed and the note beside it is stale.
+    #
+    # `build._cited_tails` swaps a tail in a spec that **already cites its
+    # owner**, so the sentence names the referent itself and the pass
+    # makes no judgement about the words -- which is why it is not a
+    # citing position and not the drift above. Both remaining rows
+    # qualified: `f3023` cites `p10187` and printed its tail, and
+    # `cf:artificer-f2` cites `p10187` and `p7635` and printed both.
+    #
+    # Kept as a pin at the empty set rather than deleted, so a tail
+    # reappearing reds this rather than passing unnoticed.
+    RESIDUE: set[str] = set()
     out.that(
         set(stale) == RESIDUE,
-        "**what still prints a tail is 4 occurrences in 2 rows**, down from "
-        "10 in 8 -- and neither of the two is a citing position: `f3023` "
-        "says *\"end the `<tail>` effect\"* and `cf:artificer-f2` says "
-        "*\"the `<tail>` infusion\"*, a choice. Pinned as a list so this "
-        "reddens if the residue grows AND if it shrinks without anybody "
-        "noticing -- it did exactly that when `_CITING_LATE` landed",
+        "**no spec prints a tail any more**, down from 10 occurrences in 8 "
+        "rows to 4 in 2 to none. The last two went to `_cited_tails`, "
+        "which needs no vocabulary judgement because the spec cites the "
+        "owner in the same sentence -- so neither was put in `_CITING`, "
+        "which is the drift `#1080` warns about. Pinned at the EMPTY set "
+        "so a tail reappearing reds this",
         f"left {sorted(set(stale))}\nexpected {sorted(RESIDUE)}",
     )
     # **The conjunct pass, asserted where it fired rather than only by the
