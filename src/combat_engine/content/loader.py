@@ -40,7 +40,7 @@ from combat_engine.engine import (
     Weapon,
     World,
 )
-from combat_engine.engine.dsl import REGISTRY, entry_defect
+from combat_engine.engine.dsl import REGISTRY, entry_defect, entry_of
 from combat_engine.engine.movement import place
 from combat_engine.engine.types import ActionType, Condition, DamageType, Keyword
 
@@ -823,9 +823,15 @@ def defective(ref: str) -> str:
     the row's own reason, prefixed with the ref, or `""`.
 
     A `todo=` or `dropped=` row does **not** reach here, deliberately: those say
-    somebody can finish the row, so the monster is unfinished rather than wrong,
-    and `pick` already declines to offer a stat block whose abilities are not all
-    written. #360.
+    somebody can finish the row, so the monster is unfinished rather than wrong.
+    #360.
+
+    **This used to add "and `pick` already declines to offer a stat block
+    whose abilities are not all written", which was false for `todo=`.**
+    `pick` tested `usable()` and `load().missing`, and a marked row passes
+    both -- so 40 of 2,601 offered creatures carried an ability refused in
+    play. `unfinished` is that test, added in `#1694`; the division of
+    labour this docstring argues for is right, it just had no second half.
 
     **Now one line over `dsl.entry_defect`**, which generalised this rule to
     every kind of entry on Camille's call (#600). The prefix walk this used
@@ -834,6 +840,69 @@ def defective(ref: str) -> str:
     defective conjured ability would not have defected its block.
     """
     return entry_defect(ref)
+
+
+_UNFINISHED: dict[str, str] | None = None
+
+
+def _index_unfinished() -> None:
+    """One pass over `REGISTRY`, keyed by entry. See `unfinished`."""
+    global _UNFINISHED
+    found: dict[str, str] = {}
+    for row, p in sorted(REGISTRY.items()):
+        if p.todo:
+            found.setdefault(entry_of(row), f"{row}: {', '.join(p.todo)}")
+    _UNFINISHED = found
+
+
+def forget_unfinished() -> None:
+    """Drop the index, for a plant that adds or clears a `todo=` row."""
+    global _UNFINISHED
+    _UNFINISHED = None
+
+
+def unfinished(ref: str) -> str:
+    """Why this entry is not finished enough to field, or `""`.
+
+    **Unfinished, not wrong, which is why this is not in `usable`.** That
+    function composes three judgements that all mean *this is wrong* --
+    `UNUSABLE`, `defective`, `entry_defect_column`. A `todo=` row says the
+    opposite: somebody can finish it. So the two belong apart, and
+    `defective`'s own docstring is where the division is argued.
+
+    What it is for is the half that docstring **claimed `pick` already
+    did**: *"`pick` already declines to offer a stat block whose abilities
+    are not all written."* It did not. `todo=` is refused at play time and
+    the row still has a function, so `usable()` and `load().missing` both
+    pass it, and the creature walked onto boards with the ability its card
+    is about contributing nothing and nothing saying so. Measured before
+    this existed: **40 of the 2,601 creatures `pick` offers** carried one.
+    `#1694`.
+
+    **`dropped=` is deliberately NOT here**, and that is the whole scope of
+    the fix. A dropped row plays with one clause missing, so the creature
+    is approximately the printed thing; a `todo=` row is refused outright,
+    so it is not. 119 offered creatures carry a `dropped=` ability and all
+    119 stay.
+
+    **The cost was measured per level and per rank before landing**, because
+    a band with one solo in it could have emptied. It does not: the worst
+    cell is level-8 solo at 8 offered and 1 lost, and no cell drops below 7.
+    40 of 2,601 overall, 1.5%.
+
+    Keyed by entry via `entry_of`, so a conjuration's rows answer for the
+    conjuration rather than for a parent that is not a monster row --
+    `m1663c0a0` keys on `m1663c0`, which is the row `monster` actually
+    holds. Indexed once on first ask for `entry_defect`'s reason: `pick`
+    walks every creature in a level band, so a scan of 23,000 rows per
+    candidate is not something to put there.
+
+    Returns the offending row's reason prefixed with its ref, or `""`.
+    """
+    if _UNFINISHED is None:
+        _index_unfinished()
+    assert _UNFINISHED is not None
+    return _UNFINISHED.get(entry_of(ref), "")
 
 
 def entry_defect_column(ref: str) -> str:
@@ -922,6 +991,14 @@ def pick(
     monster interesting -- and never if it is in `UNUSABLE`, which is the
     stronger statement: those are not unfinished, they are wrong.
 
+    **"Has a function" was never the right test and this sentence was false
+    for 40 creatures until `#1694`.** A `todo=` row *has* a function -- the
+    marker hangs off it -- so `usable()` and `load().missing` both passed
+    the creature while the row itself was refused at play time. `unfinished`
+    is the third test and asks the question this paragraph was promising.
+    `dropped=` still passes, deliberately: that row plays with one clause
+    missing, which is approximately the printed creature.
+
     Conjurations are left out too, and for a third reason again: they are
     perfectly good rows and simply are not encounters.
     """
@@ -961,7 +1038,8 @@ def pick(
         params.append(rank)
     out = []
     for row in db.execute(sql + " ORDER BY ref", params):
-        if usable(row["ref"]) and not load(row["ref"]).missing:
+        if (usable(row["ref"]) and not load(row["ref"]).missing
+                and not unfinished(row["ref"])):
             out.append(row["ref"])
         if limit > 0 and len(out) >= limit:
             break
