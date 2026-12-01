@@ -2,9 +2,20 @@
 
 **Changed files only, and that is the whole design.** Pointed at `engine/`
 alone this reports **113** diagnostics, nearly all of them standing debt from
-before it existed; pointed at `scripts/drivers.py` it reports 40. Fixing that
-backlog is a project and suppressing it is noise, so neither is what this is
-for. What it is for is the file you just edited, where the count is normally
+before it existed; pointed at `scripts/drivers.py` it reports **441**. Fixing
+that backlog is a project and suppressing it is noise, so neither is what this
+is for.
+
+**The drivers figure said 40 until 2026-12-01, which is 11x out and was the
+most misleading number in this file** -- a reader pricing `#1398` off it would
+have taken a project for an afternoon. It is not drift in the checker: the
+file has grown past 48,000 lines since the figure was taken, and its baseline
+entry still holds **0**. Measured with `typecheck.py scripts/drivers.py`,
+which is one command and the only honest way to quote it. The `113` above is
+left as it was found: pointing this at `src/combat_engine/engine` checks one
+unit and reports *"14 carried, at or below baseline"*, so that number could
+not be reproduced to confirm or correct it -- do not quote it either without
+re-measuring. What it is for is the file you just edited, where the count is normally
 zero and anything it says is yours.
 
 **It paid for itself in its first minute**, which is the measurement that
