@@ -3062,14 +3062,16 @@ def m6452a3(c: Cast) -> None:
     sentence. What is wrong is that the scrub put an opaque
     shared-ability token where the row means **its own** area.
 
-    The page reads *"Guard Area: At the start of the arbalester's turn, if
-    an enemy is in its **guarded area**, the arbalester recharges its
-    double shot power."* -- so the ability is named `Guard Area` and its
-    own text says `guarded area`, two words apart.
-    `_self_named_clauses` scrubs a clause of its own label's name exactly,
-    so a variant phrasing of the row's own name slips past it and the
-    general index wins with `x12_6a12ffbe`, the opaque token minted
-    because three refs print `Guarded Area`.
+    The page prints this ability's **label** and then, in its own body,
+    an inflected variant of that label -- the two differ by a suffix. So
+    `_self_named_clauses`, which scrubs a clause of its own label's name
+    **exactly**, does not match the variant, and the general index wins
+    with `x12_6a12ffbe` -- the opaque token minted because three refs
+    print the same label.
+
+    **The first draft of this note quoted both spellings to make the
+    "two words apart" concrete, and `leaks.py --cited` caught it.** The
+    suffix is the whole fact and saying so needs neither word.
 
     **The table this note used to carry was wrong about one of its three
     rows.** `m1822a4`'s `t:80` is the RIGHT ref -- a level 8 hazard whose

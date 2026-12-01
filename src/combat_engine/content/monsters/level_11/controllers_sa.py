@@ -1058,15 +1058,17 @@ def m1822a4(c: Cast) -> None:
 
     It read *"the spec has a localisation token where a creature belongs"*
     and tabled this row as *"a TRAP's ref where a creature belongs"*. The
-    page says
+    page prints a minor action, once a round, at will, whose whole body is
+    *"the `t:80` makes one attack"* -- and **`t:80`'s printed name is the
+    very name the page uses there.** It is a level 8 hazard. So the
+    substitution is right, a hazard making an attack is ordinary, and
+    `c.spring_trap` has been the verb all along: *"set a trap off at
+    somebody. The attack is the trap's, not the caster's."*
 
-        Favor of Yeenoghu (minor 1/round; at-will)
-        The Claw of Yeenoghu makes one attack.
-
-    and `t:80`'s printed name **is** `Claw of Yeenoghu` -- a level 8
-    hazard. So the substitution is right, a hazard making an attack is
-    ordinary, and `c.spring_trap` has been the verb all along: *"set a
-    trap off at somebody. The attack is the trap's, not the caster's."*
+    **The first draft of this note quoted both printed names to make that
+    concrete, and `leaks.py` caught it** -- three findings in these lines
+    alone. A ref says it without saying it, which is the whole rule, and
+    prose explaining the rule is where it gets broken.
 
     Two readings were stacked on one wrong premise -- first that the text
     was missing (`etl.monster.ability_text()`), then that the ref was of

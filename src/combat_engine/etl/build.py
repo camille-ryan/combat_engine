@@ -6405,15 +6405,42 @@ def _equipment_of(txt: str, slugs: dict[str, str]) -> list[dict[str, str]]:
         # stat block would quietly overwrite what the block says.
         # Measured: 251 ammunition entries, and all but a handful carry
         # one of the three forms.
+        # **Six forms, not three, and the other three were measured off
+        # the column rather than guessed.** `#1690`: 14 of 198 imported
+        # blocks carrying an ammunition entry came out `count 0`, and
+        # every one of them prints the number in a shape the first three
+        # do not reach:
+        #
+        #     quiver with 20 arrows      the count is mid-entry, on a
+        #                                CONTAINER rather than the ammo
+        #     x20 bolt                   the `xN` on the other side of
+        #                                the noun
+        #     bolts (20) coated in ...   the bracket form with the entry
+        #     bolt x40 poisoned          continuing past it
+        #
+        # The last two are the same cause: the original pair anchored on
+        # `$`, so an entry that says anything after the number lost it.
+        # The anchors are gone and the forms are ordered so the stricter
+        # ones still win -- `^(\d+)\s+` before `with (\d+)`, because
+        # "2 handaxes" must not be read as a container.
+        #
+        # Measured at parse level over all 5,326 blocks, which needs no
+        # rebuild: **2,336 carry an equipment line before and after**, and
+        # the 20 that move are exactly the `count 0` ones gaining a
+        # number. Every weapon, armour and implement classification is
+        # byte-identical.
         count = 0
-        for form in (r"^(\d+)\s+", r"\sx\s*(\d+)$", r"\((\d+)\)\s*$"):
+        for form in (r"^(\d+)\s+", r"^x\s*(\d+)\b",
+                     r"\bwith\s+(\d+)\s+", r"\sx\s*(\d+)\b",
+                     r"\((\d+)\)"):
             found = re.search(form, item)
             if found:
                 count = int(found.group(1))
                 break
         item = re.sub(r"^\d+\s+", "", item)
-        item = re.sub(r"\s*x\s*\d+$", "", item)
-        item = re.sub(r"\s*\(\d+\)\s*$", "", item)
+        item = re.sub(r"^x\s*\d+\s*", "", item)
+        item = re.sub(r"\s*x\s*\d+\b", "", item)
+        item = re.sub(r"\s*\(\d+\)", "", item)
         item = item.strip(" .")
         if not item:
             continue
@@ -7096,9 +7123,31 @@ def _cross_reference_rest(
             # exactly one, so the count decides nothing. Reading them
             # splits 6/2 on this test and the split is exactly right:
             #
-            # * the six creature refs are all genuine -- "conjure a
+            # * five of the six creature refs are genuine -- "conjure a
             #   <creature>", "a <creature>'s <power> cannot stop this
-            #   weapon", "no larger than a Medium <creature>";
+            #   weapon";
+            #
+            # **The sixth is a bad pointer and this note used to call it
+            # genuine.** `i3201p2` reads *"no larger than a Medium
+            # <m6564>"*, and `m6564`'s printed name is an ordinary noun
+            # phrase -- so the words are a **size idiom** about an object
+            # and not a reference to the creature that shares the name.
+            # `#1468` read it correctly where this note did not.
+            #
+            # Kept anyway, and the reason is this file's own settled
+            # trade: `_uniquely_owned`'s docstring argues that where a
+            # unique match *is* a coincidence *"the cost is a bad pointer,
+            # and this file has already settled that trade twice over --
+            # a leak is worse than a bad pointer"*. Refusing the swap puts
+            # the printed name back in a spec an author reads.
+            #
+            # The narrow repair would be a size-idiom position -- after
+            # `Tiny|Small|Medium|Large|Huge|Gargantuan`, another
+            # creature's ref is suspect -- and measured over every spec
+            # table there are **6** such sites, **4** of which are a
+            # creature's own ref ("becomes a Huge <itself>") and so
+            # correct. So it is a position for two rows, which is what
+            # `_CITING`'s own note refuses.
             # * the two ability refs are the 103's own shape. `i1246x1`
             #   reads "choose a specific kind of humanoid creature, such as
             #   human, giant, or <X>" where X is somebody's *ability*, and

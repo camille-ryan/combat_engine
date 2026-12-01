@@ -1355,10 +1355,11 @@ def m2105a3(c: Cast) -> None:
                                                  `drivers.shaman_hazard`
                                                  proves it
         m2105a3   "in the space of a m2105"      the creature's own ref
-                                                 where `t:50` -- a trap
-                                                 printed `Phaseweb` --
-                                                 belongs. The subject
-                                                 EXISTS
+                                                 where `t:50` belongs --
+                                                 a trap whose printed
+                                                 name is the word this
+                                                 sentence uses. The
+                                                 subject EXISTS
         m6452a3   "is in its x12_6a12ffbe"       an opaque shared-ability
                                                  token where the row means
                                                  its OWN area, by a

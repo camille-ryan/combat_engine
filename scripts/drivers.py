@@ -55052,6 +55052,67 @@ def poison_belt_excludes_a_family(out: Result) -> None:
     )
 
 
+def a_monsters_ammunition_carries_its_printed_count(out: Result) -> None:
+    """`monster.equipment`'s ammunition entries carry a number. `#1690`.
+
+    14 of 198 came out `count 0` -- a creature stocked with none of what
+    its page gives it -- because the parser read three printed forms and
+    the pages use six. The two anchored on `$` lost the number whenever
+    the entry said anything after it.
+
+    Four arms, and the third is the one that matters: a parser filling
+    the field from the wrong place would pass a count-is-nonzero test.
+    """
+    import json as _json
+
+    from combat_engine.db import game
+
+    entries = []
+    for ref, blob in game().execute(
+        "SELECT ref, equipment FROM monster"
+        " WHERE equipment IS NOT NULL AND equipment != ''"
+    ):
+        for item in _json.loads(blob):
+            if isinstance(item, dict) and item.get("kind") == "ammo":
+                entries.append((ref, item.get("slug"), str(item.get("count"))))
+
+    out.that(
+        len(entries) > 150,
+        "the premise: the column carries ammunition entries at all",
+        f"{len(entries)} entry(s) across"
+        f" {len({r for r, _, _ in entries})} block(s)",
+    )
+    zero = sorted(r for r, _, n in entries if n in ("0", "None"))
+    out.that(
+        not zero,
+        "**THE arm: none of them says zero.** A block stocked with none"
+        " of what its page gives it is a creature that cannot throw or"
+        " fire what it carries, and nothing noticed because"
+        " `query.ready_to_throw` answers True for anything untracked",
+        f"{zero[:8]}",
+    )
+    # **The counts are printed numbers, so they must look like the page's
+    # own.** A parser reading the wrong number -- a damage die, a range --
+    # would pass the arm above. Ammunition is sold in handfuls and the
+    # corpus bears that out: 20, 30, 10, 40, 15 and a few singles.
+    odd = sorted({n for _, _, n in entries if not n.isdigit() or int(n) > 60})
+    out.that(
+        not odd,
+        "and every count is a plausible printed quantity -- a number"
+        " above 60 or a non-number would be the parser reading a die or"
+        " a range instead, which is how it would pass the arm above and"
+        " still be wrong",
+        f"{odd}",
+    )
+    kinds = sorted({s for _, s, _ in entries})
+    out.that(
+        len(kinds) >= 3,
+        "and the entries name more than one kind of ammunition, so the"
+        " arms above are not measuring one printed line",
+        f"{kinds}",
+    )
+
+
 def a_spider_steps_between_its_webs(out: Result) -> None:
     """`m2105a3`: *"in the space of a `t:50`, it teleports to any other
     square in the space of a `t:50` within its line of sight."* `#1667`.
@@ -160601,6 +160662,10 @@ DRIVERS = {
         a_printed_flight_speed_reaches_the_sheet,
         "a race's printed flight speed and its altitude limit reach the"
         " sheet, and f3788 raises the ceiling",
+    ),
+    "ammo_count": (
+        a_monsters_ammunition_carries_its_printed_count,
+        "a monster's ammunition entry carries the number its page prints",
     ),
     "web_teleport": (
         a_spider_steps_between_its_webs,
