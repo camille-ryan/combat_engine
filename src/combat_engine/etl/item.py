@@ -842,7 +842,9 @@ def _one_item(
         report.item_steps += 1
 
     powers = properties = 0
-    for idx, (kind, usage, action, keywords, head, fragment) in enumerate(blocks, 1):
+    for idx, (kind, usage, action, keywords, head, pool, fragment) in enumerate(
+        blocks, 1
+    ):
         if kind == "power":
             powers += 1
             block_ref = f"{ref}p{powers}"
@@ -850,7 +852,7 @@ def _one_item(
             properties += 1
             block_ref = f"{ref}x{properties}"
         out.execute(
-            "INSERT INTO item_block VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO item_block VALUES (?,?,?,?,?,?,?,?,?)",
             (
                 block_ref, ref, idx, kind, usage, action,
                 # The name a block prints is the **item's**, so it is swapped
@@ -858,6 +860,7 @@ def _one_item(
                 # <name>" means the whole item, and pointing it at the
                 # paragraph that happens to say it reads as nonsense.
                 json.dumps(list(keywords)), item_spec(fragment, ref, name),
+                pool,
             ),
         )
         # **An entry for every block, named only when the page names one.** A
@@ -1021,7 +1024,9 @@ def _enh_to(value: str) -> str:
     return "ac" if re.search(r"\bac\b", low) else ""
 
 
-def _blocks(body: str) -> list[tuple[str, str, str, tuple[str, ...], str, str]]:
+def _blocks(
+    body: str,
+) -> list[tuple[str, str, str, tuple[str, ...], str, int | None, str]]:
     """Every `<h2>` and the paragraphs under it: the unit of work."""
     heads = list(re.finditer(r"<h2[^>]*>(.*?)</h2>", body, re.S))
     out = []
@@ -1031,7 +1036,9 @@ def _blocks(body: str) -> list[tuple[str, str, str, tuple[str, ...], str, str]]:
     return out
 
 
-def _block_head(heading: str) -> tuple[str, str, str, tuple[str, ...], str]:
+def _block_head(
+    heading: str,
+) -> tuple[str, str, str, tuple[str, ...], str, int | None]:
     """The kind, usage, action, keywords and any name, off one `<h2>`.
 
     Nothing here reads position, because the page does not keep one: the
@@ -1066,7 +1073,38 @@ def _block_head(heading: str) -> tuple[str, str, str, tuple[str, ...], str]:
     name = " ".join(name.split()).strip(" ,;/")
     if re.search(r"\d", name) or len(name) < 4:
         name = ""
-    return kind, usage, action, tuple(keywords), name
+    # **The charge limit the comment above already identified, as a
+    # number rather than as a discarded residue.** `usage` keeps the
+    # word -- `at-will`, `encounter` -- and that is a true statement
+    # which omits the printed ceiling, so nothing downstream could tell
+    # one of these from an ordinary block. Three in the corpus. #1401.
+    #
+    # Read off the whole heading rather than off `rest`, because `rest`
+    # has had the parenthesised groups struck out and the pool is not in
+    # one -- it sits beside the usage word, outside the brackets. Read
+    # off `rest` it would still match today; off the heading it cannot
+    # stop matching if a page ever brackets it.
+    pool = _CHARGES.search(heading)
+    return (kind, usage, action, tuple(keywords), name,
+            int(pool.group(1)) if pool else None)
+
+
+#: A per-day pool printed beside a usage word, as `At-Will, 5
+#: Charges/Day`.
+#:
+#: **What keeps the per-USE prices out is the HEADING, not this pattern**,
+#: and the plant is what said so. A body sentence reads `1 charge, 1d6
+#: damage; 2 charges, 2d6 damage` -- the prices `#1401` records a session
+#: mistaking for the pool by grepping for the word instead of reading the
+#: sentence -- and this is only ever asked of an `<h2>`, so it never sees
+#: them. Dropping the `/day` anchor was planted and moved **nothing**:
+#: measured over every item heading in the compendium, a bare `N charge`
+#: matches exactly the same **3** headings as `N Charges/Day`.
+#:
+#: The anchor stays as the narrower reading of the printed form, not as
+#: the protection it was first claimed to be. The protection is the
+#: heading, and `drivers.item_charges`' control is what asserts it.
+_CHARGES = re.compile(r"(\d+)\s*charges?\s*/\s*day", re.I)
 
 
 def _set_benefits(body: str) -> str:

@@ -409,7 +409,15 @@ CREATE INDEX item_step_level ON item_step(level);
 -- `written.py` cannot see a half-written item.
 CREATE TABLE item_block (
   ref TEXT PRIMARY KEY, item_ref TEXT, idx INTEGER, kind TEXT,
-  usage TEXT, action TEXT, keywords TEXT, spec TEXT
+  usage TEXT, action TEXT, keywords TEXT, spec TEXT,
+  -- **The per-day pool a usage header prints beside the usage word**, as
+  -- `At-Will, 5 Charges/Day`. `usage` alone flattens that to `at-will`,
+  -- which is a true statement about the block that omits a printed
+  -- ceiling -- so nothing could tell such a card from an ordinary
+  -- at-will one. Three blocks in the corpus print it (`i1276p1` 5,
+  -- `i1431p1` 5, `i1719p1` 3) and `NULL` is "the header prints no
+  -- pool", which is every other block. #1401.
+  charges_per_day INTEGER
 );
 CREATE INDEX item_block_owner ON item_block(item_ref);
 

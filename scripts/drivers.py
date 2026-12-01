@@ -55052,6 +55052,83 @@ def poison_belt_excludes_a_family(out: Result) -> None:
     )
 
 
+def an_item_blocks_per_day_pool_is_a_column(out: Result) -> None:
+    """`item_block.usage` flattened `At-Will, 5 Charges/Day`. `#1401`.
+
+    Three item pages print a per-day pool beside the usage word. The
+    importer kept the word and dropped the number, so `usage` read
+    `at-will` or `encounter` -- a **true** statement about the block that
+    omits a printed ceiling, which is why nothing could tell such a card
+    from an ordinary one.
+
+    **Two of the three are out of band**, which this issue did not say:
+    `i1276` is level 12 and `i1719` is level 23, so only `i1431` is
+    imported at all. The census is therefore 1 of 1 importable rather
+    than 3 of 3, and the other two land with the tier ceiling (`#484`).
+
+    Four arms, and the negative one is the load-bearing half: a parser
+    that filled the column unconditionally would pass a one-row positive
+    test, which is this issue's own stated plant.
+    """
+    from combat_engine.db import game
+
+    rows = {r["ref"]: r for r in game().execute(
+        "SELECT ref, usage, action, charges_per_day FROM item_block")}
+    out.that(
+        len(rows) > 2000,
+        "the premise: the table is populated -- without this every arm"
+        " below passes on an empty read",
+        f"{len(rows)} block(s)",
+    )
+    mine = rows.get("i1431p1")
+    out.that(
+        mine is not None and mine["charges_per_day"] == 5,
+        "**THE arm: `i1431p1` carries its printed pool of 5 as a number.**"
+        " Its header reads `Encounter, 5 Charges/Day`, and before this the"
+        " 5 existed nowhere a row or an author could read -- not in"
+        " `item_block`, not in `item`, only in the compendium's own header",
+        f"{mine['charges_per_day'] if mine else None}",
+    )
+    out.that(
+        mine is not None and mine["usage"] == "encounter",
+        "and the usage word is unchanged, so the column is an addition"
+        " rather than a reinterpretation -- `usage` was never wrong, only"
+        " incomplete",
+        f"{mine['usage'] if mine else None}",
+    )
+    # **The negative control, over every other block rather than one**, and
+    # what it does and does not reach was settled by planting it three
+    # ways rather than reasoned about:
+    #
+    # * filling the column **unconditionally** -- `#1401`'s own stated
+    #   plant -- reds this arm. That is the regression it guards;
+    # * dropping the `/day` anchor moves **nothing**: a bare `N charge`
+    #   matches exactly the same 3 item headings, measured over the whole
+    #   compendium;
+    # * reading the pool out of the block **body** instead of its heading
+    #   also moves nothing, and the reason is the honest one -- of 2,491
+    #   imported blocks, **exactly one** mentions a charge count at all.
+    #   So the body/heading distinction cannot be asserted here today: it
+    #   is right, and this corpus cannot tell it apart from wrong.
+    #
+    # Said at this length because the first draft of this comment claimed
+    # the anchor was the protection and the second claimed the control saw
+    # the body read. Neither is true; the control sees an unconditional
+    # fill, and that is worth having on its own.
+    stray = sorted(ref for ref, r in rows.items()
+                   if ref != "i1431p1" and r["charges_per_day"] is not None)
+    out.that(
+        not stray,
+        "CONTROL: and NO other block carries one, over all 2,491 -- so a"
+        " parser that filled the column unconditionally is caught, which"
+        " is the plant `#1401` asked for. It does NOT catch a pool read"
+        " out of a block body: only one imported block mentions a charge"
+        " count at all, so this corpus cannot tell that reading apart"
+        " from the right one",
+        f"{stray[:8]}",
+    )
+
+
 def a_powers_printed_prerequisite_gates_the_draw(out: Result) -> None:
     """`power.prereq` was imported and read by nothing. `#1680`.
 
@@ -160258,6 +160335,11 @@ DRIVERS = {
         a_printed_flight_speed_reaches_the_sheet,
         "a race's printed flight speed and its altitude limit reach the"
         " sheet, and f3788 raises the ceiling",
+    ),
+    "item_charges": (
+        an_item_blocks_per_day_pool_is_a_column,
+        "an item block's printed per-day pool is a column rather than a"
+        " number only its header had",
     ),
     "power_prereq_gate": (
         a_powers_printed_prerequisite_gates_the_draw,
