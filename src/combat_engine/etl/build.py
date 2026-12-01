@@ -6290,7 +6290,29 @@ def _swap_sub_options(
     English -- each is used on 14 pages, over `COMMON_IN` -- so an
     identifies-gated swap would leave exactly those two in place while swapping
     their eleven siblings, which is the inconsistency #311 was about one level up.
-    The map is exact and needs no judgement.
+
+    **"The map is exact and needs no judgement" was the over-claim, and
+    `#1397` is right about it**: the map is a `dict` keyed on the printed
+    **name**, so a label two refs claim keeps one and drops the other
+    silently. It is exact about the *spelling* and makes a judgement about
+    the *referent*.
+
+    What that costs today is **nothing**, measured rather than assumed:
+
+        sub-option labels                                   362
+          claimed by more than one ref                       23
+          claimed ACROSS KINDS                                0
+        specs citing either member of one of the 23 pairs      0
+
+    All 23 are the documented benign shape -- the hunter/scout and
+    binder/hexblade two-build reprints, which are the same printed
+    sub-options under two builds -- and the 15 cross-kind collisions
+    `#1397` measured are gone. With no spec citing either member, the
+    drop has no live instance.
+
+    So this stays a `dict`, with the claim corrected rather than the code:
+    the narrowing `_pick(ref, cls)` would give it is already written and
+    is one call away if a spec ever cites one.
     """
     from .sanitise import scrub
 
