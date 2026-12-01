@@ -55308,6 +55308,141 @@ def a_shaman_sets_off_its_own_hazard(out: Result) -> None:
     )
 
 
+def a_reflected_hold_lands_on_whoever_laid_it(out: Result) -> None:
+    """`p16040`: *"you save against a dazing or stunning effect"* and the
+    hold goes back onto the creature that laid it. `#1692`.
+
+    **Written because the audit board cannot pose this row and never
+    could.** `audit.py`'s only save-ends effect is
+    `setup.effect("audit:setup hold", until=When.SAVE_ENDS, on=caster)`,
+    which is double-locked against it:
+
+        conditions: ()        `_the_hold` wants DAZED or STUNNED
+        source: the caster    the body's guard is `foe == c.me -> return`
+
+    So the row fires only when a provocation happens to land a hold from
+    a foe, which is dice-dependent -- and `#1692` reported it firing at
+    one sha and silent at the next on exactly that. `git show
+    b78312f56:scripts/audit.py` holds the identical line, so the board
+    never changed and there was no regression to find.
+
+    This is the rule `SOMETIMES` requires: it stages the hold by hand, so
+    no draw can move what it asserts.
+
+    **The two guards are asserted separately as negative controls**,
+    because each alone would make the row look right for the wrong
+    reason: a hold that is not a daze or a stun must not pay, and a hold
+    the creature laid on *itself* must not pay either. The second is the
+    one a reader would skip -- a creature reflecting its own daze back at
+    itself is a no-op that would still report as firing.
+    """
+    from combat_engine.content.races import powers_a as pa
+    from combat_engine.engine import query
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition
+
+    class Saved:
+        """A `SavingThrow` as the row reads it: who, that it passed, and
+        the `str(eff)` the engine puts in `against`."""
+
+        def __init__(self, actor: int, against: str) -> None:
+            self.actor = actor
+            self.saved = True
+            self.against = against
+
+    # -- the premise: the board itself cannot pose this row -------------
+    world, me, _ = _board("p16040", 1)
+    setup = [e for e in world.effects.of(me) if "setup hold" in str(e)]
+    out.that(
+        setup,
+        "the board does lay a save-ends effect, so the premise is about"
+        " what that effect CARRIES rather than about there being none",
+        f"effects on the caster: {[str(e) for e in world.effects.of(me)][:4]}",
+    )
+    hold = setup[0] if setup else None
+    out.that(
+        hold is not None and not (
+            {Condition.DAZED, Condition.STUNNED}
+            & set(getattr(hold, "conditions", ()) or ())
+        ),
+        "**and it carries no daze and no stun**, which is why this row is"
+        " silent on every board the audit builds -- not a regression."
+        " If this goes red the board has grown a hold and the"
+        " `KNOWN_SILENT` entry for `p16040` should go",
+        f"{hold!s} conditions={getattr(hold, 'conditions', None)}",
+    )
+    out.that(
+        hold is not None and getattr(hold, "source", None) == me,
+        "**and the board sources it from the caster**, so the row's own"
+        " `foe == c.me` guard would refuse it even if it were a daze --"
+        " two independent locks, which is why no provocation-free board"
+        " can reach this row",
+        f"source={getattr(hold, 'source', None)} me={me}",
+    )
+
+    # -- the row itself, with the hold staged from a foe ----------------
+    foe = query.enemies(world, me)[0]
+    laid = Cast(world=world, me=foe, ref="probe").condition(
+        Condition.DAZED, until=When.SAVE_ENDS, on=me,
+    )
+    out.that(
+        pa._the_hold(world, me, str(laid)) is not None,
+        "`_the_hold` finds a foe's daze by its `str(eff)` rendering, which"
+        " is the only thing `SavingThrow.against` carries",
+        f"against={str(laid)!r}",
+    )
+    out.that(
+        pa._saved_a_hold(world, me, Saved(me, str(laid))),
+        "and the declared trigger fires on it, so the daily is not spent"
+        " on a save against anything else",
+    )
+    before = {str(e) for e in world.effects.of(foe)}
+    REGISTRY["p16040"].body(
+        Cast(world=world, me=me, ref="p16040", trigger=Saved(me, str(laid))),
+    )
+    fresh = {str(e) for e in world.effects.of(foe)} - before
+    out.that(
+        any("p16040" in e for e in fresh),
+        "the hold lands on the creature that laid it, credited to this"
+        " row -- the printed *'the effect is instead imposed on the"
+        " creature that imposed it'*",
+        f"new effects on the foe: {sorted(fresh)}",
+    )
+
+    # -- CONTROL: a hold that is neither a daze nor a stun -------------
+    other, me2, _ = _board("p16040", 1)
+    foe2 = query.enemies(other, me2)[0]
+    slow = Cast(world=other, me=foe2, ref="probe").condition(
+        Condition.SLOWED, until=When.SAVE_ENDS, on=me2,
+    )
+    out.that(
+        pa._the_hold(other, me2, str(slow)) is None
+        and not pa._saved_a_hold(other, me2, Saved(me2, str(slow))),
+        "CONTROL: a save against a SLOW pays nothing -- the card names a"
+        " daze or a stun, and `_A_HOLD` is what narrows it",
+        f"against={str(slow)!r}",
+    )
+
+    # -- CONTROL: a daze the creature laid on itself -------------------
+    own, me3, _ = _board("p16040", 1)
+    mine = Cast(world=own, me=me3, ref="probe").condition(
+        Condition.DAZED, until=When.SAVE_ENDS, on=me3,
+    )
+    was = {str(e) for e in own.effects.of(me3)}
+    REGISTRY["p16040"].body(
+        Cast(world=own, me=me3, ref="p16040", trigger=Saved(me3, str(mine))),
+    )
+    added = {str(e) for e in own.effects.of(me3)} - was
+    out.that(
+        not any("p16040" in e for e in added),
+        "CONTROL: a daze the creature laid on ITSELF pays nothing -- there"
+        " is nobody to reflect it onto, and the body's `foe == c.me`"
+        " guard is what says so",
+        f"added to itself: {sorted(added)}",
+    )
+
 def a_summon_clause_names_the_summoned_block(out: Result) -> None:
     """*"You can use <power> to summon a <creature>"* resolves to the
     summoned-creature block and never to a stat block. `#1635`, `#1669`.
@@ -160688,6 +160823,11 @@ DRIVERS = {
     "shaman_hazard": (
         a_shaman_sets_off_its_own_hazard,
         "m1822a4 sets off the hazard its card names, and not another one",
+    ),
+    "reflected_hold": (
+        a_reflected_hold_lands_on_whoever_laid_it,
+        "p16040 sends a daze or a stun back to whoever laid it, and the"
+        " audit board cannot pose it -- #1692",
     ),
     "summon_clause": (
         a_summon_clause_names_the_summoned_block,

@@ -211,6 +211,15 @@ SOMETIMES: dict[str, tuple[str, str]] = {
         "stows only a weapon coating, 6 of 193 in the pool, and a dealt"
         " hand is two items -- 0 of 78 hands held one",
     ),
+    "p16040": (
+        "reflected_hold",
+        "fires only when a provocation lands a daze or a stun from a FOE,"
+        " which is dice-dependent. The board's own save-ends effect"
+        " carries no conditions AND is sourced from the caster, so it is"
+        " double-locked against this row -- and `git show"
+        " b78312f56:scripts/audit.py` holds the identical line, so the"
+        " board never changed and #1692's sha-to-sha move was the draw",
+    ),
     "cf:fighter-knight-f22": (
         "extra_picks",
         "grants level-0 stances, so it is silent on a hand that already"
@@ -247,6 +256,9 @@ KNOWN_SILENT = {
     # no hand that poses these. They are silent here always.
     "m1822a4": "commands a trap to attack and `board()` stages no trap"
                " entity -- see `drivers.shaman_hazard`",
+    "p16040": "sends a save-ended daze back to whoever laid it, and the"
+              " board's only save-ends effect carries no conditions and is"
+              " sourced from the caster -- see `drivers.reflected_hold`",
     "m2105a3": "steps between the squares of a trap and `board()` stages"
                " no trap entity -- see `drivers.web_teleport`",
     # **`#1556`'s two unexplained rows.** Both were firing at one sha and
