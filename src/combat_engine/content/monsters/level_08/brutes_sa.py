@@ -2676,7 +2676,10 @@ _M5982_DRAW = "m5982 rolls initiative or is first bloodied"
     target=NO_TARGET,
     trigger=_M5982_DRAW,
     on=Trigger(Bloodied, about_me, _M5982_DRAW),
-    todo=("compendium.deck_cards_absent",),
+    defect=(
+        "the deck this clause draws from is in no table of the import, so"
+        " there is no pool of card powers to choose among"
+    ),
 )
 def m5982a3(c: Cast) -> None:
     """Nothing plays: there is no deck of action-card powers to draw from,
@@ -2686,7 +2689,12 @@ def m5982a3(c: Cast) -> None:
     Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
     a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
     and these stat blocks list no card powers, so a verb would have
-    nothing to draw. `m5971a5` has the measurement. #1666.
+    nothing to draw.
+
+    **`defect=` on Camille's ruling**, asked directly 2026-12-01 and
+    recorded as a quote on `m5971a5`, which also carries the measurement
+    and the near miss worth knowing. So this stat block leaves `pick`
+    rather than being fielded with its signature trait inert. #1666.
     """
 
 

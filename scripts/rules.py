@@ -553,7 +553,7 @@ DEFERRED_ROWS = (
     (
         "heroic rows refused for want of a page",
         _count_defect_in_band,
-        85,
+        90,
         "`defect=` rows in the heroic band: the compendium is missing or"
         " garbled what they would be written from, and 71 of them need"
         " one word each -- which defence the printed attack line names."
@@ -572,7 +572,21 @@ DEFERRED_ROWS = (
         " Camille's call on `#1653` -- *\"Can you find some way of marking"
         " this as lowest priority? I\'d like to leave them off but we can"
         " come back to it after a lot of other work is finished.\"* The"
-        " `lowest priority` label is the other half of that marking.",
+        " `lowest priority` label is the other half of that marking."
+        " **Now 90, and the +5 is a ruling rather than a discovery.**"
+        " `#1666`'s five monster rows draw from a deck of cards that is in"
+        " no table of the import, and they carried `todo=` -- which let all"
+        " five stat blocks onto boards with their signature trait refused,"
+        " since `pick` tests `usable()` and `load().missing` and a marked"
+        " row passes both. Camille, asked directly 2026-12-01 and shown"
+        " the printed clause, the three options and their costs:"
+        " *\"defect.\"* So `loader.defective` now derives from them and"
+        " `pick` offers none: 63 to 61 elites at level 10, 60 to 58 at"
+        " level 8, and 12 to 11 solos. These five are the page-absent kind"
+        " too, so the 71 is still unchanged. The near miss is recorded on"
+        " `m5971a5`: the deck IS in the compendium with all 22 cards"
+        " enumerated, and they are a player's draw outcomes with zero"
+        " attack lines, so nothing there is a power a creature could use.",
     ),
     (
         "fantastic terrain",

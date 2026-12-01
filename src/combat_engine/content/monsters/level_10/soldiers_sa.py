@@ -4174,7 +4174,10 @@ def m5971a4(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("compendium.deck_cards_absent",),
+    defect=(
+        "the deck this clause draws from is in no table of the import, so"
+        " there is no pool of card powers to choose among"
+    ),
 )
 def m5971a5(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
@@ -4197,10 +4200,27 @@ def m5971a5(c: Cast) -> None:
     abilities, which is not what the card says and would green the row on
     the wrong clause.
 
-    `#1590`'s taxonomy puts this on `compendium.*`: a missing page, which
-    is Camille's to supply and then ours. `#1618` is the precedent for
-    that being a one-line resolution rather than a dead end. The four
-    sibling rows carry the same marker and point here. #1666.
+    **`defect=`, not `todo=`, on Camille's ruling.** Asked directly,
+    2026-12-01, having been shown the printed clause for all five rows and
+    the three options with their costs:
+
+        "defect."
+
+    So this is not a page waiting to be supplied -- `#1618`'s precedent was
+    offered and declined -- and the marker that says nobody is waiting for a
+    symbol is the right one. `loader.defective` derives from the row, so all
+    five stat blocks leave `pick` rather than walking onto boards with their
+    signature trait inert, which is what `todo=` was letting happen: these
+    five were offered at their own level and rank with this row refused.
+
+    **The near miss, so nobody re-finds it and thinks it is the pool.** The
+    deck *is* in the compendium as a heroic-tier artifact and all 22 of its
+    cards are enumerated in its text. They are a **player's** draw outcomes
+    -- a quest, a boon, gold, residuum -- and across the whole 16,198-char
+    entry there are **zero** attack lines, so nothing there is a power a
+    creature could use.
+
+    The four sibling rows carry the same marker and point here. #1666.
     """
 
 
@@ -4270,7 +4290,10 @@ def m5973a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("compendium.deck_cards_absent",),
+    defect=(
+        "the deck this clause draws from is in no table of the import, so"
+        " there is no pool of card powers to choose among"
+    ),
 )
 def m5973a3(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
@@ -4279,7 +4302,12 @@ def m5973a3(c: Cast) -> None:
     Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
     a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
     and these stat blocks list no card powers, so a verb would have
-    nothing to draw. `m5971a5` has the measurement. #1666.
+    nothing to draw.
+
+    **`defect=` on Camille's ruling**, asked directly 2026-12-01 and
+    recorded as a quote on `m5971a5`, which also carries the measurement
+    and the near miss worth knowing. So this stat block leaves `pick`
+    rather than being fielded with its signature trait inert. #1666.
     """
 
 
@@ -4510,7 +4538,10 @@ def m5986a3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    todo=("compendium.deck_cards_absent",),
+    defect=(
+        "the deck this clause draws from is in no table of the import, so"
+        " there is no pool of card powers to choose among"
+    ),
 )
 def m5986a4(c: Cast) -> None:
     """Drawing a card and using "the power associated with it" names a deck
@@ -4519,7 +4550,12 @@ def m5986a4(c: Cast) -> None:
     Marker re-pointed off `c.draw_card()`: the gap is the **source**, not
     a verb -- 0 `Power` rows in `compendium.sqlite` carry the card clause
     and these stat blocks list no card powers, so a verb would have
-    nothing to draw. `m5971a5` has the measurement. #1666.
+    nothing to draw.
+
+    **`defect=` on Camille's ruling**, asked directly 2026-12-01 and
+    recorded as a quote on `m5971a5`, which also carries the measurement
+    and the near miss worth knowing. So this stat block leaves `pick`
+    rather than being fielded with its signature trait inert. #1666.
     """
 
 
