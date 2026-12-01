@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from random import Random
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from combat_engine.armour import ARMOUR, ARMOUR_SPEED
 from combat_engine.engine import (
@@ -8213,6 +8213,68 @@ def power_swap(powers: list[str], feats: list[str], *,
                             // 10 + 1)
                 record.add(f"points:{ref}:{trade.points * band}")
     return out
+
+
+class SwapOnRest(NamedTuple):
+    """One re-tunable swap on a sheet, and which card is live right now."""
+
+    #: The feat whose printed line offers the substitution.
+    feat: str
+    #: The power the build gave up -- *"the original"*.
+    original: str
+    #: The card the feat handed over in exchange.
+    drawn: str
+    #: True while the **drawn** card is the one in play, so the next
+    #: extended rest would put the original back; False the other way.
+    holding_drawn: bool
+
+
+def swaps_on_rest(
+    who: Character, *, choices: Iterable[str],
+) -> list[SwapOnRest]:
+    """Every swap this sheet could re-tune at an extended rest.
+
+    **The surface half of `#1441`'s ruling**, which `retrain_on_rest`
+    could already act on and nothing could offer: *"I would still like,
+    however, to have it available for human players and for them to have
+    the ability to make that swap."* A caller cannot offer a choice it
+    cannot enumerate, and until this there was no way to ask a sheet which
+    swaps it carries.
+
+    **Read entirely off `choices`, which is where both cards live.**
+    `power_swap` writes two records and they say different things:
+
+        swapped:<feat>:<gone>+<drawn>   the pair, kept for good
+        option:<feat>:<took>            the live grant, present only
+                                        while the drawn card is held
+
+    So the pair names both powers and the presence of `option:` says which
+    way round the trade currently sits. Nothing has to be re-derived from
+    the class list, and in particular **this does not look at
+    `who.powers`** -- `retrain_on_rest` does, to decide which direction to
+    flip, but for *reporting* the `option:` record is the authority and is
+    the one that survives a sheet being reloaded.
+
+    Deliberately returns an empty list rather than raising when a sheet has
+    no swaps, which is almost every sheet: four rows in the corpus carry
+    one (`f2441`, `f2443`, `f2445`, `f2446`), so a caller asks this of
+    every character and acts on the few that answer.
+
+    Ordered by feat ref so a page's list does not reshuffle between
+    requests for no reason.
+    """
+    said = list(choices)
+    live = {c.split(":", 2)[1] for c in said if c.startswith("option:")}
+    out: list[SwapOnRest] = []
+    for record in said:
+        if not record.startswith("swapped:"):
+            continue
+        _, feat, pair = record.split(":", 2)
+        gone, _, drawn = pair.partition("+")
+        if not gone or not drawn:
+            continue
+        out.append(SwapOnRest(feat, gone, drawn, feat in live))
+    return sorted(out, key=lambda s: s.feat)
 
 
 def retrain_on_rest(

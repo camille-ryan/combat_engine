@@ -55546,6 +55546,127 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
         f"temp {was2} -> {h2.temp}, added {sorted(added)}",
     )
 
+def a_sheet_can_be_asked_which_swaps_it_carries(out: Result) -> None:
+    """`chargen.swaps_on_rest`: the surface half of `#1441`'s ruling.
+
+    Camille, `#1441`: *"I would still like, however, to have it available
+    for human players and for them to have the ability to make that
+    swap."* `retrain_on_rest` could already act on it and **nothing could
+    offer it** -- a caller cannot present a choice it cannot enumerate.
+    `#1445`.
+
+    **Read off `choices` and never off `powers`**, which is the half that
+    makes it correct after a reload. `power_swap` writes two records that
+    say different things -- `swapped:` names both cards for good,
+    `option:` is the live grant -- and the drawn card is **not in the
+    hand** at all: the feat's body hands it over with `c.grant_row` at
+    board time, which is `#758`'s convention. So a reader that looked at
+    `powers` would find neither card and report nothing.
+
+    Round-tripped against `retrain_on_rest` rather than asserted alone:
+    the reader must change its answer in exactly the way the mutator
+    changes the sheet, or one of them is wrong about the records.
+    """
+    from combat_engine import chargen
+
+    FEAT = "f2441"
+    hand = chargen.dealt_hand(7, "fighter", 10, chargen.build_of("fighter", ""))
+    record: set[str] = set()
+    left = chargen.power_swap(list(hand), [FEAT], cls="fighter", level=10,
+                              record=record)
+    out.that(
+        any(c.startswith(f"swapped:{FEAT}:") for c in record)
+        and any(c.startswith(f"option:{FEAT}:") for c in record),
+        "premise: the swap really was dealt, and it wrote BOTH records --"
+        " the pair and the live grant",
+        f"{sorted(record)}",
+    )
+    sheet = chargen.Character(cls="fighter", level=10, powers=list(left),
+                              feats=[FEAT])
+    got = chargen.swaps_on_rest(sheet, choices=record)
+    out.that(
+        len(got) == 1 and got[0].feat == FEAT,
+        "the sheet can be asked which swaps it carries, and answers with"
+        " the one feat that has one",
+        f"{got}",
+    )
+    swap = got[0] if got else None
+    out.that(
+        swap is not None and swap.original and swap.drawn
+        and swap.original != swap.drawn,
+        "and names BOTH cards -- the original it gave up and the card it"
+        " took, which is what a page has to show before anybody can"
+        " choose between them",
+        f"{swap}",
+    )
+    out.that(
+        swap is not None and swap.original not in left
+        and swap.drawn not in left,
+        "**and neither card is in the dealt hand**, which is why this"
+        " cannot be read off `powers`: the original was removed and the"
+        " drawn one arrives by grant at board time",
+        f"original in hand {swap and swap.original in left},"
+        f" drawn in hand {swap and swap.drawn in left}",
+    )
+    out.that(
+        swap is not None and swap.holding_drawn,
+        "and it reports the DRAWN card as live, because the `option:`"
+        " grant is present -- so the next rest would put the original"
+        " back",
+    )
+
+    # -- the round trip: the reader must follow the mutator -------------
+    back, kept = chargen.retrain_on_rest(sheet, FEAT, choices=record)
+    after = chargen.swaps_on_rest(back, choices=kept)
+    out.that(
+        len(after) == 1 and not after[0].holding_drawn,
+        "after `retrain_on_rest` the same swap is still reported and now"
+        " reads the OTHER way round -- the reader follows the mutator, or"
+        " one of them is wrong about the records",
+        f"{after}",
+    )
+    out.that(
+        after and after[0].original == swap.original
+        and after[0].drawn == swap.drawn,
+        "and both cards are unchanged by the re-tune: a swap re-tunes"
+        " which one is live and never which pair it is about",
+        f"{after}",
+    )
+    # **Which card is which, and this arm exists because its absence was
+    # found by a plant that PASSED.** Exchanging `original` and `drawn` in
+    # the reader satisfied every other assertion here: both are non-empty,
+    # both differ, neither is in the dealt hand, and the round trip still
+    # flips. Nothing said which one the re-tune hands back, so the labels
+    # could have been the wrong way round and the rule would have been
+    # green. `retrain_on_rest` is the authority -- it puts the ORIGINAL
+    # into the hand -- so that is the discriminating question.
+    out.that(
+        back is not None and swap is not None
+        and swap.original in back.powers
+        and swap.drawn not in back.powers,
+        "**and `original` is the card the re-tune puts back into the"
+        " hand**, which is what pins the two labels to the right cards --"
+        " without this the reader could report them exchanged and every"
+        " other arm here would still hold",
+        f"original in hand {back and swap and swap.original in back.powers},"
+        f" drawn in hand {back and swap and swap.drawn in back.powers}",
+    )
+
+    # -- CONTROL: a sheet with no swap answers with nothing -------------
+    plain = chargen.Character(cls="fighter", level=10, powers=list(hand))
+    out.that(
+        chargen.swaps_on_rest(plain, choices=["points:x:4"]) == [],
+        "CONTROL: a sheet carrying no swap answers with an empty list"
+        " rather than raising -- which is almost every sheet, since four"
+        " rows in the corpus carry one",
+    )
+    out.that(
+        chargen.swaps_on_rest(plain, choices=[f"option:{FEAT}:p1"]) == [],
+        "CONTROL: and a live grant with NO pair recorded answers nothing"
+        " too -- the pair is what names the cards, so a grant alone"
+        " cannot describe a swap",
+    )
+
 def a_summon_clause_names_the_summoned_block(out: Result) -> None:
     """*"You can use <power> to summon a <creature>"* resolves to the
     summoned-creature block and never to a stat block. `#1635`, `#1669`.
@@ -160936,6 +161057,11 @@ DRIVERS = {
         a_species_buff_reaches_only_its_own_kind,
         "m5878a5 pays only allies of the species its card names, and the"
         " caster is not one of them -- #1692",
+    ),
+    "swaps_offered": (
+        a_sheet_can_be_asked_which_swaps_it_carries,
+        "a sheet can be asked which swaps it could re-tune at a rest,"
+        " which is what a page needs to offer the choice -- #1445",
     ),
     "summon_clause": (
         a_summon_clause_names_the_summoned_block,
