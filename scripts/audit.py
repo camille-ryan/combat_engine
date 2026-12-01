@@ -211,6 +211,16 @@ SOMETIMES: dict[str, tuple[str, str]] = {
         "stows only a weapon coating, 6 of 193 in the pool, and a dealt"
         " hand is two items -- 0 of 78 hands held one",
     ),
+    "cf:fighter-knight-f22": (
+        "extra_picks",
+        "grants level-0 stances, so it is silent on a hand that already"
+        " holds them and fires on one that does not. The wide sweep at"
+        " dcb907a4c had it quiet and the sweep 14 commits later reported"
+        " OUTGROWN; two narrow runs in separate processes both fire. Its"
+        " nine siblings in KNOWN_SILENT stay there -- only this one's"
+        " board moved, and `scripts/CLAUDE.md` forbids clearing an excuse"
+        " on the strength of one draw",
+    ),
 }
 
 
