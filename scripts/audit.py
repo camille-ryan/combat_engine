@@ -225,6 +225,30 @@ SOMETIMES: dict[str, tuple[str, str]] = {
 
 
 KNOWN_SILENT = {
+    # **Two rows whose clause needs a TRAP ENTITY on the board, which
+    # `board()` cannot stage.** It dresses terrain -- `_wants_terrain`
+    # reads the spec and sets `world.terrain` -- and has no equivalent for
+    # a trap, so a row whose whole sentence is *"while standing in <this
+    # trap>"* has nothing to stand in and correctly does nothing.
+    #
+    # **Not a `_wants_trap` job, measured.** Exactly **one** declared row
+    # in the corpus names a `t:` ref in its spec, so teaching the board to
+    # place traps would serve one row. The other is `#1698`'s victim: its
+    # spec cites the creature where the page names the trap, so it does
+    # not name a `t:` ref at all and a spec-reading board could not have
+    # found it either.
+    #
+    # Proved where the board DOES pose them, which is what makes these
+    # statements about the board rather than about the rows:
+    # `drivers.web_teleport` 4 of 4 and `drivers.shaman_hazard` 5 of 5,
+    # both staging the scenery by hand and running the body.
+    #
+    # NOT in `SOMETIMES`: no draw can put a trap on a board, so there is
+    # no hand that poses these. They are silent here always.
+    "m1822a4": "commands a trap to attack and `board()` stages no trap"
+               " entity -- see `drivers.shaman_hazard`",
+    "m2105a3": "steps between the squares of a trap and `board()` stages"
+               " no trap entity -- see `drivers.web_teleport`",
     # **`#1556`'s two unexplained rows.** Both were firing at one sha and
     # silent at the next, and that issue ruled out the leading suspect
     # (`movement._into_hindering`, probed by forcing it False -- both
