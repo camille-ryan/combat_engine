@@ -698,7 +698,8 @@ def main() -> None:
     ap.add_argument("rest", nargs=argparse.REMAINDER,
                     help="arguments for it; a leading `--` is optional now")
     ap.add_argument("--sync", action="store_true",
-                    help="bring the desktop to this commit and stop")
+                    help="bring the desktop to this commit first; with no "
+                         "instrument named, stop there")
     ap.add_argument("--rebuild", action="store_true",
                     help="rebuild the desktop's game.db during --sync")
     ap.add_argument("--venv", action="store_true",
@@ -713,6 +714,21 @@ def main() -> None:
         collect(args.collect)
     elif args.baseline:
         baseline(args.baseline)
+    elif args.sync and args.instrument:
+        # **Sync THEN launch, which this used to drop on the floor.** The
+        # dispatch was a chain of `elif`, so `--sync` won and the named
+        # instrument was discarded in silence -- and the run reported
+        # **exit 0** after printing a plausible two-line preflight
+        # (`venv: 41 package(s) match`, `desktop at <sha>, all 39 tables
+        # match`), which reads exactly like a launch. Two drivers suites
+        # were "offloaded" that way and neither existed: the newest
+        # `drivers-*.log` on the desktop was three days old.
+        #
+        # `--sync drivers` cannot sensibly mean "sync and ignore the word
+        # drivers", so doing both is the only reading, and it is the
+        # spelling anybody reaching for an offload writes first.
+        sync(rebuild=args.rebuild, venv=args.venv)
+        launch(args.instrument, args.rest)
     elif args.sync:
         sync(rebuild=args.rebuild, venv=args.venv)
     elif args.instrument:
