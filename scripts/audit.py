@@ -3825,8 +3825,20 @@ def _deal_party_unscored(choices: Any, seed: int) -> dict:
     for who, cls in (("ally", "cleric"), ("second", "fighter")):
             seen: dict[str, list[Any]] = {}
             originals: list[tuple[Any, str, Any]] = []
+            # **`feats_for` is on this list and not read off `Powers`**, and
+            # the distinction is this function's own documented design
+            # rather than a preference: the components hold the *result*
+            # after arming, and feeding a result back as an input drifts --
+            # a second recording would pin what the first one's arming
+            # produced. `feats_for` is the dealer, parallel to `dealt_hand`,
+            # and *"the feats this character has taken, drawn like its
+            # powers are"* is its own description of itself.
+            #
+            # The first draft of this change read `known.all` and filtered
+            # for `f\d+b?`. It produced the right answer on all 8 seeds and
+            # was still wrong, for the reason three lines up.
             for name in ("dealt_hand", "deal_race", "deal_deity",
-                         "deal_background", "treasure"):
+                         "deal_background", "treasure", "feats_for"):
                 for mod in (chargen, choices):
                     fn = getattr(mod, name, None)
                     if not callable(fn):
@@ -3859,9 +3871,31 @@ def _deal_party_unscored(choices: Any, seed: int) -> dict:
                 "level": 1,
                 "leg": "",
                 "powers": sorted((seen.get("dealt_hand") or [[]])[0]),
-                # Feats come out of the hand the dealer built, which is
-                # where `spawn` puts them -- there is no separate deal.
-                "feats": [],
+                # **Read off the spawned character, because `[]` was a
+                # recorded value that meant "not recorded".** The comment
+                # here used to say feats *"come out of the hand the dealer
+                # built, which is where `spawn` puts them -- there is no
+                # separate deal"*, and every clause of that is true: a feat
+                # is an ordinary row in `Powers.known`, which is what lets
+                # one arm itself and answer a trigger with no machinery of
+                # its own. What did not follow is the `[]`. The dealt hand
+                # this records as `powers` is `dealt_hand`'s return, and
+                # `spawn` adds the feats *after* it -- so they were on the
+                # character and in neither field. Measured over all 8
+                # seeds: every one of the 16 characters carries one or two.
+                #
+                # Recorded and **not acted on**, which is Camille's ruling
+                # on `#1674` -- *"If filling it in is necessary to achieve
+                # that goal, then do it. Otherwise, take option 2."* Seven
+                # rows are reached today *because* the board carries no
+                # applied feat, so dealing one would trade an honest field
+                # for seven rows that stop being audited. The condition is
+                # not met; the field is a record.
+                #
+                # `[0]` for `dealt_hand`'s reason: measured, `feats_for` is
+                # called **once** per character and returns the whole list,
+                # so there is no per-feat call to concatenate here.
+                "feats": sorted((seen.get("feats_for") or [[]])[0]),
                 "race": races[0] if races else "",
                 "race2": races[1] if len(races) > 1 else "",
                 "gear": [{"ref": m.ref, "slot": m.slot, "plus": m.plus,
