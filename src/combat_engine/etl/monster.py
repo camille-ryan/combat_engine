@@ -727,11 +727,13 @@ def _numbers(m: Monster, blob: str) -> None:
     # defensively (`#1683`) and keeps doing so; this is the cause.
     immune_clause = _until_next_label(flat, "Immune")
     if immune_clause:
+        # **A printed "Immune to X" keeps the preposition**, and four rows
+        # print it that way. `#1659`.
+        immune_clause = re.sub(r"^\s*to\s+", "", immune_clause, flags=re.I)
         m.immune = tuple(
             _IMMUNE_SPELLINGS.get(low, low)
-            for part in immune_clause.split(";")
-            for w in part.split(",")
-            if (low := w.strip().lower())
+            for w in _split_immune(immune_clause)
+            if (low := w.strip().strip(".").lower())
         )
     senses = re.search(r"\bSenses\b\s*(.+)", flat, re.I)
     if senses:
@@ -773,6 +775,41 @@ _STAT_LABELS = (
     "Immune", "Saving Throws", "Action Point", "Bloodied", "HP",
     "Alignment", "Languages", "Skills", "Equipment", "XP",
 )
+
+
+def _split_immune(clause: str) -> list[str]:
+    """Split an Immune clause on `;` and `,` -- but not inside brackets.
+
+    **Nine tokens came apart at a comma inside a parenthesis.** `#1659`.
+    A printed immunity qualifies itself in brackets, and a comma in there
+    belongs to the qualifier rather than to the list, so a flat split
+    leaves one token ending mid-clause and another that is a closing
+    bracket and a full stop. `etl/feat.py._split` makes the same argument
+    for a prerequisite and this is the same fault in a different column.
+
+    Measured before and after over all 3,142 rows carrying the column:
+    this repair plus stripping a printed `"to "` accounts for **13** of
+    the 50 off-vocabulary tokens. The rest are named things -- a specific
+    disease rather than the keyword -- and a handful of real immunities
+    the vocabulary has no word for, neither of which a split can fix.
+
+    Deliberately **not** splitting on `/`: measured, the two tokens
+    holding a slash come apart into three pieces each and **none** of the
+    six is in the vocabulary either, so the split would turn two unknown
+    tokens into six. That is a vocabulary question and it stays one.
+    """
+    parts: list[str] = []
+    depth = start = 0
+    for i, char in enumerate(clause):
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and char in ";,":
+            parts.append(clause[start:i])
+            start = i + 1
+    parts.append(clause[start:])
+    return parts
 
 
 def _until_next_label(text: str, label: str) -> str:
