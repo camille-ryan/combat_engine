@@ -223,6 +223,19 @@ class Session:
 
         _threat_cache.clear()
 
+        # **A one-off encounter draws its party now, which is the arcade
+        # half of `#1249`.** Camille's ruling: *"CERTAINLY in both arcade and
+        # story mode, they should be randomly chosen."* Story mode got it
+        # from `api.day` handing a `Party` through; this path passed none, so
+        # `field_encounter` built each character with no `build=` and no
+        # `chassis=` and the resolver returned `options[0]` every time -- the
+        # page served the same four builds whatever the seed.
+        #
+        # Drawn only when the caller named **neither** a party nor `pcs`. A
+        # `pcs` list is a request for particular classes and must still win,
+        # which is what `api.day` and every pinned test rely on.
+        if party is None and not pcs:
+            party = story.Party.of(level=level, seed=seed)
         on_board = story.field_encounter(
             seed, level, scaling=scaling, pcs=pcs, enemies=enemies,
             party=party, scale=scale,

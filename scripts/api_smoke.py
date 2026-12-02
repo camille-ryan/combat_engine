@@ -266,7 +266,23 @@ def play(
     seen_labels: set[tuple[str, str]] | None = None,
 ) -> tuple[str, dict]:
     seen_labels = seen_labels if seen_labels is not None else set()
-    state = server.post("/api/encounter", {"level": 1, "seed": 3})
+    # **The party is PINNED, because this instrument must not measure a
+    # random line-up.** `#1249` made `/api/encounter` draw its classes when
+    # none are named -- the arcade half of Camille's ruling -- so an unpinned
+    # post fields a different four every seed, and the roster checks below
+    # were calibrated against one party. The first drawn one carried three
+    # consumables whose cards print no `Hit:` or `Effect:` label, and
+    # `17 of 20 powers say what they do` failed with nothing about the wire
+    # changed.
+    #
+    # `scripts/CLAUDE.md`: *"An instrument must not skip itself quietly. Pin
+    # the seed"* -- the same argument applies to the party, which is as much
+    # a part of this run's subject as the seed. `#1715` holds the gap the
+    # drawn party exposed.
+    state = server.post(
+        "/api/encounter",
+        {"level": 1, "seed": 3, "pcs": ["fighter", "cleric", "rogue", "wizard"]},
+    )
     eid = state["id"]
     check_roster(check, state)  # while somebody is still acting; it empties at the end
 
@@ -991,7 +1007,23 @@ def check_hosted(check: Checks) -> None:
     """The same game with names off. Nothing printed may come through."""
     with Server(names=False) as server:
         check_party_swaps(server, check, names=False)
-        state = server.post("/api/encounter", {"level": 1, "seed": 3})
+        # **The party is PINNED, because this instrument must not measure a
+        # random line-up.** `#1249` made `/api/encounter` draw its classes when
+        # none are named -- the arcade half of Camille's ruling -- so an unpinned
+        # post fields a different four every seed, and the roster checks below
+        # were calibrated against one party. The first drawn one carried three
+        # consumables whose cards print no `Hit:` or `Effect:` label, and
+        # `17 of 20 powers say what they do` failed with nothing about the wire
+        # changed.
+        #
+        # `scripts/CLAUDE.md`: *"An instrument must not skip itself quietly. Pin
+        # the seed"* -- the same argument applies to the party, which is as much
+        # a part of this run's subject as the seed. `#1715` holds the gap the
+        # drawn party exposed.
+        state = server.post(
+            "/api/encounter",
+            {"level": 1, "seed": 3, "pcs": ["fighter", "cleric", "rogue", "wizard"]},
+        )
         labels = [a["label"] for a in state["actors"]]
         check.that(
             all(lb.startswith(("m", "c:")) or lb[0].islower() for lb in labels),
