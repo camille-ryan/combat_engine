@@ -3264,6 +3264,57 @@ def _spec_phrases(spec: str, trusted: frozenset[str]) -> set[str]:
     }
 
 
+#: **Every printed name of two or more words, lowercased.** Built for the
+#: one question `_spec_phrases` cannot ask: it recognises a name by its
+#: **capitalisation**, so a column stored in lower case is scanned and
+#: nothing can ever be found in it.
+#:
+#: `monster.immune` is that column and `#1228` put it in this pass's read
+#: list deliberately. Measured on 2026-12-02:
+#:
+#:     monster.immune    3142 values, 0 with an uppercase letter
+#:     every spec column               95-100% with one
+#:
+#: Proof it was silent rather than clean: `_spec_phrases(value)` returns 0
+#: phrases and `_spec_phrases(value.title())` returns 3, same text and
+#: same vocabulary. It hid **12 printed names over 26 rows** -- ten
+#: printed disease names, plus a creature naming itself (`m1497`) and one
+#: naming another creature (`m4323` printing `m4322`'s name). `#1712`.
+#:
+#: **Two or more words**, matching `_PHRASE`'s own scope, because a
+#: one-word name is very often an ordinary mechanical word and this pass
+#: has never claimed those -- that is the tree-wide walk's job and the
+#: `#494` blind spot it carries.
+def _lowercase_names() -> dict[str, str]:
+    """`{the lowercased name: its ref}` for every multi-word printed name."""
+    out: dict[str, str] = {}
+    for ref, fields in localisation().items():
+        name = (fields.get("name") or "").strip()
+        if name and len(name.split()) > 1:
+            out.setdefault(name.lower(), ref)
+    return out
+
+
+#: A name has to sit on word boundaries, so `fire` inside `firebrand` is
+#: not a hit. Built per name rather than as one alternation because the
+#: longest match must win -- see the tree's own note that longest-first is
+#: not enough when the separator is a word boundary.
+def _names_in(text: str, names: dict[str, str]) -> set[str]:
+    """Which multi-word printed names appear in this lowercased text."""
+    low = text.lower()
+    hit = set()
+    for name in names:
+        at = low.find(name)
+        while at != -1:
+            before = low[at - 1] if at else " "
+            after = low[at + len(name)] if at + len(name) < len(low) else " "
+            if not before.isalnum() and not after.isalnum():
+                hit.add(name)
+                break
+            at = low.find(name, at + 1)
+    return hit
+
+
 def ingest() -> int:
     """Ask whether a spec is reference-complete, instead of searching it.
 
@@ -3298,16 +3349,39 @@ def ingest() -> int:
     reads += [pair for pair in _SHOWN_NOT_SPEC
               if any(col[1] == pair[1]
                      for col in db.execute(f"PRAGMA table_info({pair[0]})"))]
+    # **A lowercase-only column is routed to a different matcher**, and the
+    # routing is computed rather than listed. `_spec_phrases` keys on
+    # capitalisation, so a column with no uppercase letter anywhere is
+    # scanned and cannot yield anything -- which is what `monster.immune`
+    # did from the day `#1228` added it. Deciding this per column at
+    # runtime means the next column added to `reads` cannot inherit the
+    # silence by nobody remembering to list it. `#1712`.
+    by_name = _lowercase_names()
+    routed: list[str] = []
     for table, column in reads:
-        for (spec,) in db.execute(
-                f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL"):
+        values = [v for (v,) in db.execute(
+            f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")]
+        where = table if column == "spec" else f"{table}.{column}"
+        cased = any(any(c.isupper() for c in str(v)) for v in values)
+        if values and not cased:
+            routed.append(f"{where} ({len(values)})")
+        for spec in values:
             specs += 1
-            for phrase in _spec_phrases(spec, trusted):
+            if values and not cased:
+                # The narrow question, which needs no name-shape heuristic
+                # and so no waiver: is a known printed name *in* this text.
+                phrases = _names_in(str(spec), by_name)
+            else:
+                phrases = _spec_phrases(spec, trusted)
+            for phrase in phrases:
                 digest = hashlib.sha256(
                     phrase.lower().encode("utf-8")).hexdigest()[:12]
-                where = table if column == "spec" else f"{table}.{column}"
                 found.setdefault(digest, []).append(where)
                 shown[digest] = phrase
+    if routed:
+        print(f"  {len(routed)} column(s) hold no uppercase letter at all, so"
+              f" the capitalisation matcher cannot see into them and they were"
+              f" asked the narrow question instead: {', '.join(routed)}")
 
     print(f"  {specs} spec(s) scanned, {len(found)} distinct phrase(s) that"
           f" look like a name and are not vocabulary")
