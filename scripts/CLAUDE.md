@@ -371,6 +371,25 @@ strength of one draw.
     `pgrep -f scripts/audit.py` finds one process and `pgrep -f
     multiprocessing.spawn` finds the sweep.
 
+    **That second half is macOS-only and inverts on the desktop.** Python
+    starts a pool with `spawn` on macOS and `fork` on Linux, and a forked
+    child **inherits argv** -- so over there `pgrep -f
+    multiprocessing.spawn` finds *nothing* and `pgrep -f scripts/audit.py`
+    finds the parent **and** every worker. Running the recipe above against
+    a healthy remote sweep therefore reports no workers at all, which reads
+    exactly like a stall; it was nearly called one at 1h26m.
+
+    The portable check is **`pgrep -fa "<repo path>"`** -- it finds the pool
+    under either start method. The two facts that do hold everywhere are the
+    ones above it: the parent sits at **0.0% CPU** for the whole of a healthy
+    sweep, and `ps -o stat` shows it `Sl`.
+
+    **And a remote sweep's log standing still is not a stall.** `check.py`
+    buffers each instrument's output and prints it when that instrument
+    finishes, so `sweep-<sha>.log` can sit unchanged for the whole ~50
+    minutes of a wide `audit` even though `audit.py` prints progress every
+    200 rows. A local run's log is empty the same way.
+
   A `SIGTERM` to the parent now takes the workers with it -- measured, 10 to 0
   -- and does **not** take the caller's shell, which an earlier `killpg` version
   of the same fix did.
