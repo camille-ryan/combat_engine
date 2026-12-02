@@ -5447,20 +5447,45 @@ class Cast:
             if not was:
                 known.granted_keywords.pop(ref, None)
 
-        # The effect first, as `forbid` and `rolls_with` do.
+        # **The grant first and the teardown as an ARGUMENT, which is
+        # `#1689`.** This used to apply the effect, then set the keyword,
+        # then append `lift` to it -- and `Effects.apply` ends an
+        # `INSTANT` effect *inside itself* (`if when is When.INSTANT:
+        # self.end(eff, "instant")`). So for that one duration the
+        # keyword was set after the only moment that would have removed
+        # it and `lift` was registered after the only moment that would
+        # have called it: a permanent grant, for the rest of the process,
+        # with nothing anywhere reporting it.
+        #
+        # `apply` has taken `on_suspend=` and `on_resume=` all along and
+        # passes them to the `Effect` constructor **before** the INSTANT
+        # branch runs, so handing them over rather than appending is the
+        # whole fix. `#1689`'s own suggestion was to *give* `apply` such
+        # an argument; it already had one.
+        #
+        # `INSTANT` is the duration this verb exists for -- a card reading
+        # *"this attack gains the primal keyword"* is talking about one
+        # attack -- so the broken case was the obvious one to reach for.
+        # 0 of the 30 call sites passed it, which is why nothing caught it.
+        known.granted_keywords[ref] = was | {keyword}
         effect = self.world.effects.apply(
             who, self.me, until,
             label=f"{self.ref}: {ref} counts as {keyword.value}",
             by=self.ref,
+            # `on_suspend` only -- `Effects._lift` runs it on expiry too.
+            on_suspend=[lift],
+            on_resume=[
+                lambda: known.granted_keywords.__setitem__(
+                    ref, was | {keyword},
+                ),
+            ],
         )
         if effect is None:
+            # Nothing is standing to carry the grant, so give it back
+            # rather than leaving the keyword on a creature with no
+            # effect to lift it -- the same leak by another route.
+            lift()
             return None
-        known.granted_keywords[ref] = was | {keyword}
-        # `on_suspend` only -- `Effects._lift` runs it on expiry too.
-        effect.on_suspend.append(lift)
-        effect.on_resume.append(
-            lambda: known.granted_keywords.__setitem__(ref, was | {keyword})
-        )
         return effect
 
     def wearing(self, prop: str, *, on: int | None = None) -> bool:

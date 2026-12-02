@@ -55667,6 +55667,89 @@ def a_sheet_can_be_asked_which_swaps_it_carries(out: Result) -> None:
         " cannot describe a swap",
     )
 
+def an_instant_keyword_grant_is_lifted_again(out: Result) -> None:
+    """`c.counts_as_keyword(until=When.INSTANT)` gives the keyword back.
+
+    `#1689`. The verb used to apply the effect, *then* set the keyword,
+    *then* append the teardown -- and `Effects.apply` ends an `INSTANT`
+    effect **inside itself**. So for that one duration the keyword was set
+    after the only moment that would have removed it and `lift` was
+    registered after the only moment that would have called it: a grant
+    that outlived its effect for the rest of the process.
+
+    **Nothing could have caught it.** `audit.py` sees the row fire, the
+    suite was green, and the leak is a dict entry on a component. So the
+    assertion has to be that `Powers.granted_keywords` is **empty again**,
+    which nothing asked.
+
+    **And `INSTANT` is the duration the verb exists for**, which is why
+    the broken case was the obvious one to reach for: a card reading
+    *"this attack gains the primal keyword"* is talking about one attack.
+    0 of the 30 content call sites passed it, so the bug was latent in
+    exactly the shape that bites a future author.
+
+    The other durations are asserted beside it because the fix moved the
+    statement order for **all** of them, so "INSTANT works now" is worth
+    nothing without "and the rest still do".
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Keyword
+
+    REF = "p14408"
+
+    def grant(when: When) -> tuple[object, dict, bool]:
+        world, me, _ = _board(REF, 1)
+        cast = Cast(world=world, me=me, ref="probe")
+        eff = cast.counts_as_keyword(REF, Keyword.PRIMAL, until=when)
+        known = world.get(me, Powers)
+        standing = eff is not None and eff in world.effects.of(me)
+        return eff, dict(known.granted_keywords), standing
+
+    eff, held, standing = grant(When.INSTANT)
+    out.that(
+        eff is not None,
+        "premise: an INSTANT grant still returns an effect -- the verb has"
+        " not simply stopped doing anything, which would pass the arm"
+        " below for the wrong reason",
+    )
+    out.that(
+        not standing,
+        "and that effect is NOT standing afterwards, because `apply` ends"
+        " an INSTANT one inside itself -- which is the whole cause",
+    )
+    out.that(
+        not held,
+        "**and `granted_keywords` is empty again**, which is the bug:"
+        " before `#1689` the keyword was set after the only moment that"
+        " would have removed it and stayed for the rest of the process",
+        f"granted_keywords={held}",
+    )
+
+    # -- the other durations must be untouched by the reordering --------
+    for when, name in ((When.EOT, "EOT"), (When.ENCOUNTER, "ENCOUNTER")):
+        _eff2, held2, standing2 = grant(when)
+        out.that(
+            standing2 and held2.get(REF) == frozenset({Keyword.PRIMAL}),
+            f"CONTROL: a {name} grant still stands and still holds the"
+            " keyword -- the fix moved the statement order for every"
+            " duration, so the ones that worked have to be re-asserted",
+            f"standing={standing2} granted={held2}",
+        )
+
+    # -- and a second grant of the same keyword is still a no-op -------
+    world, me, _ = _board(REF, 1)
+    cast = Cast(world=world, me=me, ref="probe")
+    first = cast.counts_as_keyword(REF, Keyword.PRIMAL, until=When.ENCOUNTER)
+    again = cast.counts_as_keyword(REF, Keyword.PRIMAL, until=When.ENCOUNTER)
+    out.that(
+        first is not None and again is None,
+        "CONTROL: granting a keyword the row already counts as returns"
+        " None rather than laying a second effect -- the early `if keyword"
+        " in was` guard, which the reorder must not have moved past",
+    )
+
 def a_summon_clause_names_the_summoned_block(out: Result) -> None:
     """*"You can use <power> to summon a <creature>"* resolves to the
     summoned-creature block and never to a stat block. `#1635`, `#1669`.
@@ -161090,6 +161173,11 @@ DRIVERS = {
         a_sheet_can_be_asked_which_swaps_it_carries,
         "a sheet can be asked which swaps it could re-tune at a rest,"
         " which is what a page needs to offer the choice -- #1445",
+    ),
+    "instant_keyword": (
+        an_instant_keyword_grant_is_lifted_again,
+        "an INSTANT keyword grant is given back, and the other durations"
+        " are unmoved by the reorder -- #1689",
     ),
     "summon_clause": (
         a_summon_clause_names_the_summoned_block,
