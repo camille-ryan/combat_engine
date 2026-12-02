@@ -427,6 +427,20 @@ def _skills(out: list[str]) -> int:
 #: `targets.json` use: it may lose refs and may never gain one.
 TRAP_RIDERS = Path(__file__).resolve().parent / "fixtures" / "trap_riders.json"
 
+#: **Which traps actually LAY their printed rider, as a floor.** The pass
+#: below reported this as a number and nothing gated it, so a regression
+#: taking it from 132 back to 91 would have printed a smaller figure and
+#: exited 0 -- the "check that cannot fail" shape `scripts/CLAUDE.md`
+#: forbids, pointed at the half of the measurement that moves. Found while
+#: landing `#1710`: the plant for a change that RAISED the count had
+#: nothing to go red.
+#:
+#: Same contract as `keywords.py` and `targets.py`: a listed ref that
+#: stops laying its rider is red and named, a new one is folded in by
+#: `--record-traps`. A set rather than a count, because a count cannot
+#: tell ten healing from ten breaking.
+TRAP_LAYS = Path(__file__).resolve().parent / "fixtures" / "trap_lays.json"
+
 #: What a rider looks like in a printed trap. Deliberately the loose form
 #: -- `save ends` without requiring the parentheses -- because both appear
 #: and the strict one undercounts by 39: 264 against 303.
@@ -515,6 +529,19 @@ def _trap_riders(out: list[str]) -> int:
     from combat_engine.content.terrain import TRAP_CONDITION
 
     conditioned = set(TRAP_CONDITION) & live
+    # **The floor, which this pass had no version of.** It reported the
+    # applied figure and nothing compared it to anything, so a regression
+    # was a smaller number and a green run. See `TRAP_LAYS`.
+    if TRAP_LAYS.exists():
+        promised = set(json.loads(TRAP_LAYS.read_text()))
+        stopped = sorted(promised - (applied | conditioned))
+        if stopped:
+            out.append(
+                f"  {len(stopped)} trap(s) laid a printed save-ends rider"
+                f" and no longer do: {', '.join(stopped[:8])}"
+                + (" ..." if len(stopped) > 8 else "")
+            )
+            return 1
     out.append(
         f"  {len(live)} of {len(printed)} printed traps carry a save-ends"
         f" rider; {len((applied | conditioned) & live)} of them lay it --"
@@ -686,7 +713,27 @@ def _record_traps() -> int:
     )
     TRAP_RIDERS.write_text(json.dumps(live, indent=2) + "\n")
     print(f"wrote {len(live)} ref(s) to {TRAP_RIDERS.name}")
+    lays = sorted(_lays() & set(live))
+    TRAP_LAYS.write_text(json.dumps(lays, indent=2) + "\n")
+    print(f"wrote {len(lays)} ref(s) to {TRAP_LAYS.name}")
     return 0
+
+
+def _lays() -> set[str]:
+    """Every trap that actually lays its printed save-ends rider.
+
+    Two sources, and asking only one of them is the mistake `#1367`
+    corrected in the reporting line below: the ongoing-damage half comes
+    off the `trap.rider` column and the condition half off a hand-read
+    table in content. A trap laying either is laying its rider.
+    """
+    from combat_engine.content.terrain import TRAP_CONDITION
+
+    burns = {
+        ref for (ref,) in game().execute(
+            "SELECT ref FROM trap WHERE rider IS NOT NULL")
+    } if _has_column("trap", "rider") else set()
+    return burns | set(TRAP_CONDITION)
 
 
 def main() -> int:

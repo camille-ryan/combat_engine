@@ -996,6 +996,18 @@ CREATE TABLE trap (
   --         carrying two or more                         14
   --       a CONDITION word in the 110 chars before      ~287
   --
+  -- **The 91 is now 132 and the 125/105 above are the TIGHT pattern's
+  -- population, not the column's.** `#1710` found 33 traps printing
+  -- exactly one clause that the 12-character gap missed by as little as
+  -- one character, and `_trap_riders` tries three patterns in order --
+  -- see its docstring. One trap (`t:907`) is deliberately NULL: it
+  -- prints a *choice* of damage type and this column holds one.
+  --
+  -- The condition half is no longer dropped either, but it is NOT here:
+  -- `content.terrain.TRAP_CONDITION` holds 102 hand-read entries,
+  -- because which clause a single `(save ends)` governs is a reading and
+  -- this file is extraction. `#1367`.
+  --
   -- The conditions are deliberately out. A window cannot tell which of
   -- them the parenthesis governs: `t:5` prints *"ongoing 5 poison damage
   -- (save ends), and falls prone"*, where the prone is **after** the
@@ -6646,21 +6658,89 @@ def _trap_riders(out: sqlite3.Connection) -> int:
     `[amount, "<type>"]` as JSON, the type lowercased and `""` when the
     page prints none -- which 23 of the 125 occurrences do, and which
     `DamageType.UNTYPED` is the right reading of.
+
+    **Five riders are a knowing partial and are named here rather than
+    counted.** The column holds one type and these print several on one
+    clause, so the first is taken and the rest are lost:
+
+        t:128   ongoing 10 radiant and fi re damage   <- `fi` ligature
+        t:340   ongoing 5 cold, fire, and lightning damage
+        t:344   ongoing 10 cold, fire, and lightning damage
+        t:938   ongoing 5 necrotic and psychic damage
+        t:1064  ongoing 10 poison and necrotic damage
+
+    Taken rather than refused because the alternative is NULL, which
+    loses the whole burn where this loses one type of it -- and unlike
+    `t:907`'s *"fire **or** acid"*, nothing here is a printed choice, so
+    the first type is a real part of the printed effect and not a guess
+    between two. Listed because a partial nobody counts is
+    indistinguishable from a complete one.
+
+    `t:128` is worth reading twice: the page sets `fire` with an `fi`
+    ligature and it extracts as `fi re`, two words. Any ETL pattern
+    matching a damage-type word can be defeated that way.
     """
     import json as _json
     import re as _re
 
-    # **The burn has to be the thing the parenthesis is attached to**, so
-    # only printed filler is allowed between them. A looser gap matched a
-    # burn two clauses away and would have hung it on the wrong save.
+    # **Three patterns tried in order, widest last, and the order is what
+    # makes it safe.** The first version was `tight` alone and took 91 of
+    # the 303. `#1710` measured the other 212: 61 printed an ongoing
+    # clause beside a save-ends parenthesis and came back NULL, of which
+    # 15 were the deliberate two-rider case and **33 printed exactly one
+    # clause the pattern should have taken**.
+    #
+    # The cause was the 12-character gap. A compound rider prints the
+    # condition between the burn and the parenthesis -- *"ongoing 5
+    # radiant damage and stunned (save ends both)"* -- and `" and stunned
+    # "` is **13** characters. So the clause this column most wants was
+    # one character outside it.
+    #
+    # Simply widening the gap is wrong, measured: at 90 characters three
+    # traps that resolved cleanly at 12 pick up a *second* match and fall
+    # into the ambiguous branch, losing a rider that worked. Tried in
+    # order, a wider pattern can only ever be reached when the tighter one
+    # found nothing, so the change is **additive by construction** --
+    # 91 -> 132, 0 lost.
+    #
+    #     tight   gap 12   the original; the burn abuts the parenthesis
+    #     wide    gap 90   a condition or a penalty sits between them
+    #     bare             no `damage` word at all -- "ongoing 10 fire
+    #                      (save ends)", and one source typo, `damge`
+    #
+    # **All 42 new matches were read by hand**, because a wider gap is
+    # exactly the "hung it on the wrong save" risk the original note
+    # warned about. The two with the longest gaps are the proof it did not
+    # happen: `t:480` and `t:521` both print **"(save ends all)"**, so the
+    # burn really is governed by that save. Nothing between the burn and
+    # the parenthesis may be a `.`, `;`, `(` or `)` in any of the three,
+    # which is what keeps a match inside one printed clause.
     tight = _re.compile(
         r"ongoing\s+(\d+)\s*([a-z]+)?\s*damage[^.;()]{0,12}\(save ends",
         _re.I)
+    wide = _re.compile(
+        r"ongoing\s+(\d+)\s*([a-z]+)?\s*damage[^.;()]{0,90}\(save ends",
+        _re.I)
+    bare = _re.compile(
+        r"ongoing\s+(\d+)\s+([a-z]+)\s*[^.;()]{0,90}?\(save ends", _re.I)
+    # **A printed CHOICE of damage type is refused, not guessed.** `t:907`
+    # prints *"ongoing 5 fire or acid damage"*, and this column holds one
+    # type -- so taking the first would invent a printed rule, which is
+    # the thing the root `CLAUDE.md` forbids ("never derive a number the
+    # page prints", and a type is the same kind of claim). NULL is the
+    # honest answer and the clause stays visible on `#1710`.
+    choice = _re.compile(r"ongoing\s+\d+\s+[a-z]+\s+or\s+[a-z]+", _re.I)
     wrote = 0
     for ref, spec in out.execute(
             "SELECT ref, spec FROM trap WHERE spec IS NOT NULL").fetchall():
-        hits = tight.findall(spec or "")
-        if len(hits) != 1:
+        text = spec or ""
+        hits: list[tuple[str, str]] = []
+        for pattern in (tight, wide, bare):
+            found = pattern.findall(text)
+            if found:
+                hits = found
+                break
+        if len(hits) != 1 or choice.search(text):
             continue
         amount, kind = hits[0]
         done = out.execute(
