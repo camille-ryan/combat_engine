@@ -5037,6 +5037,14 @@ def _board(ref: str, seed: int, pose: bool = False,
         if companion:
             pet.effect("audit:setup pet hold", until=When.SAVE_ENDS, on=companion)
 
+    # **And the beast the row names, replacing that spirit.** Must come
+    # AFTER the staging above, not with the other poses: `call_companion`
+    # moves the companion you already have, so a beast posed earlier was
+    # turned back into a `kind='spirit'` by this very call. The pose ran,
+    # succeeded, and left no trace -- `call_beast` returned an entity id
+    # and the board still ended up with a spirit. `#1357`.
+    _call_the_beast_it_names(world, caster, declared)
+
     # Its class features, up front. They only ever fired inside `_provoke`,
     # so a *triggered* row saw them and a standard-action row did not --
     # and a bard's aura, a warlock's curse and an avenger's oath are all
@@ -6093,6 +6101,93 @@ def _stand_a_wooden_thing(world, caster: int, declared) -> None:  # noqa: ANN001
                          size=_Size.MEDIUM, hp=10, solid=True,
                          ref="audit:wood")
             return
+
+
+def _call_the_beast_it_names(world, caster: int, declared) -> None:  # noqa: ANN001
+    """The ranger's beast companion, of the category the row names. `#1357`.
+
+    **19 declared rows are gated on a beast companion and the board gave
+    none of them one.** Every board in the family carries a companion of
+    `kind='spirit'` with an empty `ref`, and no ranger the board deals
+    has a `beast:<ref>` choice on its `Build` -- so `c.call_beast` reads
+    no category and returns 0. `p13697` is the row that found this.
+
+    Nine of the 19 were *passing anyway*, which is the part worth
+    knowing: `_has_beast` asks only whether the caster owns **a**
+    companion, so a spirit satisfied *"you must have a beast
+    companion"*. Those nine are deliberately left alone here -- see the
+    refusal gate below -- because re-staging a board that already
+    reaches its row can only move verdicts. The laxness itself is a
+    content question and is filed as one.
+
+    **The category comes off the row's own `requires_text`, never a
+    blanket beast**, and that is this pose's whole design. `level_2_b`
+    records the measurement: the ref-specific rows were once all gated
+    on `_has_beast`, so *"fielding any beast made all nine usable and
+    eight of them were wrong -- measured with a bear: 9 usable before,
+    1 after"*. A pose that fields one beast for every row in the family
+    would walk straight back into that. So `comp:91` is posed for the
+    row that names `comp:91`, and `comp:1` -- the bear, the category
+    `#235` implements -- only for a row that names none.
+
+    All seven refs the family names were checked against the
+    `companion` table before this was written: every one is present with
+    a spec, so `call_beast` builds a printed block rather than a
+    synthesised creature.
+
+    Probed before being written, on each row's own board: `p13697`,
+    `p13699` and `p13703` all read `usable -> (True, "")` afterwards,
+    each with the beast it names, and the staged spirit is replaced
+    rather than joined -- `call_companion` moves the one you have.
+    """
+    import contextlib as _ctx
+    import re as _re
+
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.components import Build as _Build
+    from combat_engine.engine.components import Position as _Pos
+    from combat_engine.engine.dsl import usable as _usable
+
+    if declared is None:
+        return
+    said = getattr(declared, "requires_text", "") or ""
+    if not _re.search(r"beast companion", said, _re.I):
+        return
+    # Only when the row is actually refused. Nine rows in this family
+    # already reach themselves on the staged spirit, and restaging them
+    # would swap a companion's whole block under a green verdict.
+    if _usable(world, caster, declared, board=True)[0]:
+        return
+    held = world.get(caster, _Build)
+    here = world.get(caster, _Pos)
+    if held is None or here is None:
+        return
+    # The row's own category, or the bear when it names none.
+    named = _re.search(r"\b(comp:\d+)\b", said)
+    ref = named.group(1) if named else "comp:1"
+    x, y = here.square
+    at = next(
+        (
+            (x + dx, y + dy)
+            for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1))
+            # `occupant` and `passable`, not a guessed `at` -- `Grid` has
+            # no such method, and the one time that was assumed the
+            # AttributeError escaped a suppression by being raised in the
+            # condition rather than inside it.
+            if world.grid.inside((x + dx, y + dy))
+            and not world.grid.occupant((x + dx, y + dy))
+            and world.grid.passable((x + dx, y + dy))
+        ),
+        None,
+    )
+    if at is None:
+        return
+    with _ctx.suppress(Exception):
+        held.choices = (
+            *(c for c in held.choices if not c.startswith("beast:")),
+            f"beast:{ref}",
+        )
+        _Cast(world=world, me=caster, ref=declared.ref).call_beast(at=at)
 
 
 def _pose_a_spent_form(world, caster: int, declared) -> None:  # noqa: ANN001
