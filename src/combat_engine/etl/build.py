@@ -8083,6 +8083,38 @@ _CITING_LATE: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(
         r"\bp\d+\s+or\s+(?:your|the|a|an)?\s*(.{0,92}?)" + _CITE_STOP,
         re.I | re.S), _AT_START),
+    # **The same conjunct with the operands the other way round.** `#1660`.
+    # The pattern above anchors on a resolved ref and captures the tail
+    # *after* it, so `"either <name> or p1831"` -- the name FIRST -- was
+    # never reachable by it. Four specs print exactly that and had been
+    # read as a vocabulary problem for three sessions: the name is two
+    # ordinary English words, so `identifies` waives it by design and
+    # `leaks.py`'s tree-wide walk calls them clean.
+    #
+    # The anchor is the word `either`, not a bare `or`. That is what keeps
+    # it a position rather than a guess -- a coordination introduced by
+    # `either` and closed by an already-resolved `p<N>` is a citation by
+    # construction, which is the same argument `_label_refs` makes about a
+    # label before a colon. A bare `\bor\s+p\d+` would capture the tail
+    # of any sentence that happens to end beside a ref.
+    #
+    # Measured over all **16** spec-bearing tables before landing: the
+    # pattern matches **5** places in the whole corpus, 4 of which are the
+    # four `#1660` predicted and 1 of which captures a phrase that
+    # resolves to nothing and is therefore left alone. So the blast radius
+    # is the finding, not a hope.
+    #
+    # `_AT_END` rather than `_AT_START`: the article is consumed by the
+    # pattern, so anything extra inside the run is a **prefix** to the name
+    # -- and that anchor is also the one carrying the `_OWN_THING` guard,
+    # which is wanted here for the same reason the positions above want it.
+    #
+    # The other two specs in `#1660`'s group are zone frames -- the area
+    # *of* the thing, inside *your own* thing -- and are deliberately NOT
+    # matched here. They are a different position and stay recorded.
+    (re.compile(
+        r"\beither\s+(?:the|your|a|an)?\s*(.{0,92}?)\s+or\s+p\d+\b",
+        re.I | re.S), _AT_END),
 )
 
 

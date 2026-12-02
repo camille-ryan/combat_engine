@@ -905,14 +905,24 @@ push is still affordable — but do not quote 25 minutes.
   separately     baseline writes, their own commit, per-field diff read
   ```
 
-  **"EVERY", because the count was wrong.** This said *"ALL ELEVEN spec
-  tables"* and there are **15** — `associate`, `build_option`,
-  `class_feature`, `companion`, `disease`, `feat`, `item`, `item_block`,
-  `monster_power`, `poison`, `power`, `race`, `racial_trait`, `terrain`,
-  `trap`. A reader diffing eleven of them would have missed four, which is
-  exactly the failure the instruction exists to prevent. Ask the schema —
-  every table with both a `ref` and a `spec` column — rather than carrying
-  a number that grows whenever an importer lands. #1048.
+  **"EVERY", and do not trust any count written here — including this
+  one.** This said *"ALL ELEVEN spec tables"*, was corrected to **15**,
+  and the schema answers **16**: `companion_power` (70 rows) landed and
+  the list was not updated. So the paragraph telling you a number grows
+  stale has now gone stale twice, which is the argument rather than an
+  embarrassment — a reader diffing 15 would miss one exactly as a reader
+  diffing 11 missed four.
+
+  Ask the schema, which is one query and cannot decay:
+
+  ```
+  uv run python -c "from combat_engine.db import game; c=game(); \
+    print(sorted(t for (t,) in c.execute(\
+      \"SELECT name FROM sqlite_master WHERE type='table'\") \
+      if {'ref','spec'} <= {r[1] for r in c.execute(f'PRAGMA table_info({t})')}))"
+  ```
+
+  The names are deliberately not listed any more. #1048.
 
   **A committed batch empties `--changed`, so a plain `check.py` audits
   nothing and says so.** Found immediately, on the first batch run this way:
