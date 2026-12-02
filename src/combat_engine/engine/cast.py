@@ -22459,8 +22459,30 @@ class Cast:
         which no printed line says. That is the reading `p11275`'s marker
         was written to avoid, and it was right to.
 
-        The once-per-round cap is shared, so a creature both inside and
-        adjacent -- a Large one straddling the edge -- bites once.
+        **The cap is once per TURN and this read `world.round`**, which
+        is the distinction Camille asked for an audit of on `#1713`:
+
+        > *"Once per turn is not once per round [...] if a character has
+        > an ability that can be used 'once per turn' and can trigger it
+        > somehow on another characters turn, it can use it more than
+        > once per round."*
+
+        Every card this serves prints *"can take it only once per
+        turn"* -- 23 declared rows -- and `hazard`'s docstring quotes it
+        correctly while this one said "once per round" two paragraphs
+        below claiming "once per turn" in its first line. So a creature
+        that started its turn in the zone and was then pushed back into
+        it on somebody else's turn took the damage once where the page
+        gives it twice.
+
+        Keyed on `payment_window(per_turn=True)` now -- `(round,
+        encounter.index)`, the initiative slot -- which is the key that
+        verb already existed to supply, and whose own docstring makes
+        the same argument about a rogue paying again on another turn.
+
+        The cap is still **shared** within a slot, so a creature both
+        inside and adjacent -- a Large one straddling the edge -- bites
+        once, which is what that sentence was really about.
 
         Split out of `hazard` so a zone somebody else made can have them --
         a conjuration's aura is created with the conjuration, and the thing
@@ -22469,11 +22491,15 @@ class Cast:
         """
         from .events import TurnStart, ZoneEntered
 
-        struck: dict[int, int] = {}
+        # Keyed by the turn SLOT rather than the round -- see the
+        # docstring. `payment_window` returns a tuple for a per-turn
+        # window, so the value is no longer an `int`.
+        struck: dict[int, object] = {}
         source = self.me
 
         def bite(who: int) -> None:
-            if struck.get(who) == self.world.round:
+            window = self.payment_window(per_turn=True)
+            if struck.get(who) == window:
                 return
             # **The one reader of `Movement.unharmed`**, so `c.hazard` and a
             # bare `c.burns` over somebody else's aura both honour it. A
@@ -22490,7 +22516,7 @@ class Cast:
                 going = getattr(standing, "difficult", False)
                 if isinstance(going, str) and going.lower() in safe.unharmed:
                     return
-            struck[who] = self.world.round
+            struck[who] = window
             # Rolled per bite when it is dice, not once when the zone is
             # made. A flat number stays flat. Several auras print "takes
             # 1d8 fire damage" and had to hand-roll the whole watcher pair

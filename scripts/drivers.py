@@ -117925,6 +117925,99 @@ def every_pact_keyed_fork_is_reachable(out: Result) -> None:
              f"{len(orphan)} orphan(s): {orphan[:5]}")
 
 
+def a_zone_bites_once_a_TURN_and_not_once_a_round(out: Result) -> None:
+    """`c.burns` capped its bite per ROUND where every card says per turn.
+
+    Camille asked for this phrase to be audited, on `#1713`:
+
+    > *"Once per turn is not once per round, and I'd like you to audit
+    > that phrase to ensure that it was built correctly. A round is a
+    > full cycle of initiative where every creature gets a turn. The
+    > distinction matters, because if a character has an ability that can
+    > be used 'once per turn' and can trigger it somehow on another
+    > characters turn, it can use it more than once per round."*
+
+    The audit found it in `c.burns`, which `c.hazard` delegates to. Both
+    docstrings quote the card correctly -- *"can take it only once per
+    turn"*, 23 declared rows print it -- and the implementation keyed its
+    latch on `self.world.round`, with a sentence two paragraphs below the
+    word "turn" calling it *"the once-per-round cap"*.
+
+    So a creature that took the damage on its own turn and was then put
+    back in the zone on somebody **else's** turn took it once where the
+    page gives it twice.
+
+    `payment_window(per_turn=True)` is the key it should always have
+    used -- `(round, encounter.index)`, the initiative slot -- and that
+    verb's own docstring makes this exact argument about a rogue paying
+    again on another creature's turn.
+
+    Three arms, because the cap has to hold *and* release:
+
+        the first turn start in the zone      bites
+        again in the SAME slot                does not
+        after the slot advances               bites again
+
+    The middle one is what stops the fix becoming "no cap at all", which
+    would be worse than the per-round cap it replaces.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, TurnStart
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType
+
+    world, me, _ = _board("p11036", 1)
+    foes = enemies(world, me)
+    out.that(bool(foes),
+             "premise: the board fields an enemy to stand in the zone --"
+             " without one every arm below passes on nothing",
+             f"{len(foes)} enemy(ies)")
+    if not foes:
+        return
+    victim = foes[0]
+    spot = world.get(victim, Position)
+    if spot is None:
+        return
+    Cast(world=world, me=me, ref="drivers:burn").hazard(
+        [spot.square], 5, DamageType.FIRE, until=When.ENCOUNTER, sustain=None)
+    # **Attributed to this zone and this victim.** The board burns for its
+    # own reasons, so a bare `DamageApplied` count measures the board --
+    # which is `#1243`'s whole subject.
+    bites: list[int] = []
+    world.bus.on(
+        DamageApplied,
+        lambda ev: bites.append(1)
+        if ev.target == victim
+        and "drivers:burn" in str(getattr(ev, "detail", ""))
+        else None,
+    )
+    enc = world.encounter
+    world.bus.emit(TurnStart(actor=victim, round=world.round))
+    first = len(bites)
+    out.that(first == 1,
+             "a creature starting its turn in the zone is bitten once",
+             f"{first} bite(s)")
+    world.bus.emit(TurnStart(actor=victim, round=world.round))
+    same = len(bites) - first
+    out.that(same == 0,
+             "THE CONTROL: and not again in the SAME turn slot -- without"
+             " this arm the fix could be 'no cap at all', which is worse"
+             " than the per-round cap it replaces",
+             f"{same} extra bite(s) in the same slot")
+    order = list(enc.order)
+    enc.index = (enc.index + 1) % max(1, len(order))
+    world.bus.emit(TurnStart(actor=victim, round=world.round))
+    later = len(bites) - first - same
+    out.that(later == 1,
+             "THE arm: once the initiative slot advances it bites again --"
+             " 'once per turn' and not once per round. Keyed on"
+             " `world.round` this read 0, which is the bug #1713 asked"
+             " for an audit of",
+             f"{later} bite(s) after the slot advanced")
+
+
 def a_granted_move_reaches_a_conjuration(out: Result) -> None:
     """A conjuration can be granted a move. `#1396`.
 
@@ -164197,6 +164290,11 @@ DRIVERS = {
         every_pact_keyed_fork_is_reachable,
         "an undeclared pact-keyed fork falls back to a parent that gates"
         " its leg, and names a leg its class lists (#1428)",
+    ),
+    "burn_per_turn": (
+        a_zone_bites_once_a_TURN_and_not_once_a_round,
+        "a zone bites once per TURN and not once per round, which 23"
+        " printed rows say and `c.burns` keyed on the round (#1713)",
     ),
     "granted_conjuration_move": (
         a_granted_move_reaches_a_conjuration,
