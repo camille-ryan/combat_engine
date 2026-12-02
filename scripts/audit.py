@@ -6151,7 +6151,25 @@ def _call_the_beast_it_names(world, caster: int, declared) -> None:  # noqa: ANN
     if declared is None:
         return
     said = getattr(declared, "requires_text", "") or ""
-    if not _re.search(r"beast companion", said, _re.I):
+    # **The predicate by name as well as the printed text**, because one
+    # row in the family prints neither: `p12503` is gated on
+    # `_bloodied_beast`, which wraps `_has_beast`, and its
+    # `requires_text` says only "you must be bloodied".
+    #
+    # **A named set and not a `"beast" in` substring**, which is the
+    # version this was written as first and it was wrong. Seventeen
+    # druid rows are gated on `in_beast_form` or `out_of_beast_form` --
+    # wild shape, a different mechanism that has nothing to do with a
+    # companion -- and a substring test staged a beast companion for
+    # every one of them. Over-application in a pose is the failure mode
+    # this family has already paid for once (`_has_beast`, nine rows
+    # usable where eight should not have been), so the names are listed.
+    _COMPANION_GATES = frozenset(
+        {"_has_beast", "_bloodied_beast", "has_beast_companion"}
+    )
+    gate = getattr(getattr(declared, "requires", None), "__name__", "") or ""
+    if (not _re.search(r"beast companion", said, _re.I)
+            and gate not in _COMPANION_GATES):
         return
     # Only when the row is actually refused. Nine rows in this family
     # already reach themselves on the staged spirit, and restaging them

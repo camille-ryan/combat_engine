@@ -80,9 +80,25 @@ def _climbing_athletics(world: World, me: int, ev: object) -> bool:
 
 
 def _has_beast(world: World, eid: int) -> bool:
-    """"You must have a beast companion", with no species named."""
+    """"You must have a beast companion", with no species named.
+
+    **`kind` as well as owner**, which this asked about for its whole life
+    and should not have. It read ownership alone, so *any* companion
+    satisfied it -- and on the audit board, whose generic staging calls
+    `call_companion` with no `kind=` and therefore gets the `"spirit"`
+    default, all nine rows gated here reported their Requirement met on a
+    spirit with an empty ref. Nine green verdicts earned on a board state
+    the printed Requirement forbids. #1722.
+
+    No species, deliberately: these are the rows whose Requirement names
+    no category, and `_beast_is(ref)` is the gate for the ones that do.
+    That distinction is the earlier fix recorded under `_BEAR` below and
+    this does not touch it -- the gap was narrower, one word of the
+    vocabulary `c.call_beast` already sets.
+    """
     return any(
-        world.get(who, Companion).owner == eid for who in world.having(Companion)
+        (mine := world.get(who, Companion)).owner == eid and mine.kind == "beast"
+        for who in world.having(Companion)
     )
 
 

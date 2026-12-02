@@ -85,9 +85,17 @@ def _has_beast(world: World, eid: int) -> bool:
     attack is rolled `by="companion"` falls back to the ranger's own numbers
     when there is no companion, and rolling the ranger is precisely what
     these rows are here to stop.
+
+    **`kind` as well as owner.** This read ownership alone, so any
+    companion satisfied it -- and the thing it is guarding against is the
+    swing falling back to the ranger, which a *spirit* does not prevent
+    either: it cannot make a "Melee beast 1" attack any more than an
+    absent companion can. Same one-word gap as the copy in `level_2_b`,
+    for the same reason, found the same way. #1722.
     """
     return any(
-        world.get(who, Companion).owner == eid for who in world.having(Companion)
+        (mine := world.get(who, Companion)).owner == eid and mine.kind == "beast"
+        for who in world.having(Companion)
     )
 
 
