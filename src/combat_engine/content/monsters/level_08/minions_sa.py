@@ -366,11 +366,24 @@ def _armed_with(ref: str) -> Callable[[World, int], bool]:
     share the weapon's name, false for every creature while its docstring
     rationalised the result.
 
-    Three sibling rows print the same kind of Requirement and still
-    cannot use this -- `m2508a4`, `m4680a2`, `m954a0`. Their creatures
-    print a ranged attack as well as a melee one, so `_in_hand` gives
-    them empty hands rather than strand a shape, and the gap is the grip
-    rather than the importer. `#1220`, `#1668`.
+    **Two sibling rows still cannot use this, and it used to be three.**
+    `m2508a4` and `m4680a2` print a ranged attack as well as a melee one
+    while their `Equipment :` line carries **no shooter**, so `_in_hand`
+    keeps their hands empty rather than hand over a weapon their printed
+    shot cannot be fired with.
+
+    `m954a0` was the third and is not any more: its line carries a
+    crossbow *and* a polearm, so `#1696` arms it with both and a hands
+    question about either can be answered. Its own clause is still
+    ungated for a different reason -- it carries no `requires_text` at
+    all, and the condition lives inside a `c.threatens(when=)` in the
+    body. `#1220`, `#1668`, `#1696`.
+
+    **And this helper is now imported across files**, by
+    `level_08/soldiers_sa.py` for `m919`'s three rows. 69 heroic rows
+    print a requirement whose named weapon is now in hand -- measured on
+    `#1668` -- so this is the shape they all want, and it wants a less
+    accidental home than a minion module if the rest of them land.
     """
 
     def gate(world: World, eid: int) -> bool:
