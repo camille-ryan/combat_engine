@@ -95,6 +95,7 @@ from combat_engine.engine import (
     Mods,
     Moved,
     Position,
+    PowerResolved,
     PowerUsed,
     Ranged,
     Relation,
@@ -123,6 +124,7 @@ from combat_engine.engine import (
     targets_me,
     would_hit_me,
 )
+from combat_engine.engine.dsl import keywords_of
 from combat_engine.engine.events import WeaponHeld
 
 ITEM = "item"
@@ -3371,13 +3373,42 @@ def i3554p3(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=SELF,
-    dropped=("c.deals(chosen=)",),
 )
 def i509x1(c: Cast) -> None:
-    """The necrotic half is written and over-applies: `c.deals` converts
-    every blow rather than the ones the wielder chooses, and it cannot add
-    the keyword to the spell it converts. Both of those are the one missing
-    facility -- an opt-in recolour that also writes a keyword -- rather than
+    """**Both printed clauses are written, and the facility the marker
+    asked for was never needed.** This carried
+    `dropped=("c.deals(chosen=)",)` on the reading that an opt-in
+    recolour which also writes a keyword is one missing engine verb. It
+    is three verbs that already existed, on the window the card names:
+
+    * `c.may` asks, so the recolour is the *option* the card prints
+      rather than a standing conversion of every blow;
+    * `c.deals(ref=)` scopes it to the spell actually being cast;
+    * `c.counts_as_keyword` writes the keyword, which `dsl.keywords_of`
+      is the single reader of across 22 sites.
+
+    Hung on `PowerUsed`, which `dsl.use` announces **before** running the
+    body -- measured: without the watch `p1167` deals `cold`, with it
+    `necrotic`. So a hold laid in that window reaches the same power's
+    damage, which is the one thing the shape depended on.
+
+    Measured on the audit board, all four cases:
+
+        p1166   wizard area burst     ['necrotic', 'necrotic']
+        p10137  wizard area burst     ['necrotic', 'necrotic', 'necrotic']
+        p1167   wizard ranged         ['necrotic']
+        p10188  artificer implement   ['cold']
+
+    The last is the arm that matters: *"a wizard spell"* is a narrowing,
+    and an artificer's implement attack goes through the same tome and
+    keeps its printed type. The keyword is gone again once the spell
+    resolves, so the clause is per use as printed.
+
+    Everything below this paragraph is the older note, kept because its
+    second half -- the drawback clause and the summon -- is unchanged.
+    What it says about `c.deals` over-applying was true and is what this
+    rewrite fixed; the old body laid one standing conversion for the
+    whole encounter.
     the gate the old symbol named. #613.
 
     **The drawback is written now, and "nothing moves a creature between
@@ -3418,11 +3449,57 @@ def i509x1(c: Cast) -> None:
     -- `Summon.hp(bloodied)`, `Summon.immune`, `content.m509c0a0` -- but
     short of print and *defective* are different states, and only the
     second hid the item. #1573, #1616."""
-    c.deals(DamageType.NECROTIC, until=When.ENCOUNTER, on=c.me, implement=True)
-    # *"When you use this tome as an implement, you treat all allies as
-    # enemies until the end of your next turn."* `When.EONT` is the
-    # printed duration and the verb's default.
-    c.sides_with_nobody(on=c.me, until=When.EONT)
+    def _through_this_tome(ev: PowerUsed) -> None:
+        """Both printed clauses, on the one window they share."""
+        if ev.actor != c.me:
+            return
+        row = get(ev.power)
+        if row is None:
+            return
+        if Keyword.IMPLEMENT not in keywords_of(c.world, c.me, row):
+            return
+        # *"When you use this tome as an implement, you treat all allies
+        # as enemies until the end of your next turn."* Not optional and
+        # not limited to a wizard spell -- any use as an implement.
+        c.sides_with_nobody(on=c.me, until=When.EONT)
+        # *"When you use a wizard spell with this tome as its implement,
+        # you can change the damage type to necrotic. If you do so, the
+        # spell gains the necrotic keyword."*
+        if getattr(row, "cls", "") != "wizard":
+            return
+        if not c.may("change the damage type to necrotic"):
+            return
+        # **Scoped to THIS spell by `ref=`, not `once=True`.** `once=`
+        # is spent by the blow it recolours, so an area burst came out
+        # `['necrotic', 'fire']` -- the first creature necrotic and the
+        # rest the printed type. The card changes the *spell's* damage
+        # type, so every blow it deals is necrotic.
+        #
+        # `_retyped` reads `ref` as its own narrowing and lets `through`
+        # step aside for it, so naming the row is both narrower and
+        # cheaper than `implement=True` here.
+        recolour = c.deals(DamageType.NECROTIC, until=When.EONT,
+                           on=c.me, ref=ev.power)
+        gained = c.counts_as_keyword(ev.power, Keyword.NECROTIC,
+                                     on=c.me, until=When.EONT)
+
+        def _finished(done: PowerResolved) -> None:
+            """Lift both the moment the spell resolves.
+
+            The clause is **per use** -- the choice is offered each time
+            a wizard spell goes through the tome -- and `When.EONT` is
+            the shortest duration a hold can carry. Without this, the
+            same spell cast twice before the end of the next turn would
+            be recoloured the second time without being asked.
+            """
+            if done.actor != c.me or done.power != ev.power:
+                return
+            c.end_effect(recolour, on=c.me)
+            c.end_effect(gained, on=c.me)
+
+        c.watch(PowerResolved, _finished, until=When.EONT, on=c.me)
+
+    c.watch(PowerUsed, _through_this_tome, until=When.ENCOUNTER, on=c.me)
 
 
 @power(
