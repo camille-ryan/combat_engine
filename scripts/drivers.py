@@ -149775,18 +149775,52 @@ def a_creature_that_sides_with_nobody(out: Result) -> None:
     # exactly like a missing clause. Calling the body tests what this
     # rule is about; the defect is a separate recorded fact and
     # `audit.py` reports it on its own.
+    #
+    # **And the body no longer lays it directly, which is the card being
+    # read properly rather than a regression.** `i509x1` prints *"when
+    # you use this tome as an implement, you treat all allies as
+    # enemies"*, and it used to lay the clause at arming -- standing from
+    # the start of the fight whether the tome had been used or not. It is
+    # now hung on `PowerUsed`, so the body installs a **watch** and
+    # calling it alone lays nothing.
+    #
+    # So this arm uses an implement power afterwards, which is strictly
+    # more than it asserted before: the old version could not tell a row
+    # that lays the clause unconditionally from one that lays it when the
+    # card says.
+    from combat_engine.engine.components import Powers as _Pow
     from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.dsl import use as _use
+    from combat_engine.engine.types import Keyword as _Kw
 
     board, wielder, _ = _board("f419", 1)
     REGISTRY["i509x1"].body(
         Cast(world=board, me=wielder, ref="i509x1", target=wielder))
+    # An implement attack for the watch to answer. Granted rather than
+    # hoped for: the dealt hand is a draw and this arm is not about it.
+    spell = next(
+        (r for r, row in REGISTRY.items()
+         if row.attack is not None and _Kw.IMPLEMENT in (row.keywords or ())
+         and getattr(row, "cls", "") == "wizard"),
+        "",
+    )
+    out.that(bool(spell),
+             "premise: a wizard implement attack exists to put through the"
+             " tome -- the clause is about USING it as an implement, so an"
+             " arm with nothing to use would pass vacuously",
+             f"{spell!r}")
+    if spell:
+        known = board.get(wielder, _Pow)
+        if known is not None and spell not in known.known:
+            known.known.append(spell)
+        _use(board, wielder, spell)
     laid = [str(getattr(e, "label", "")) for e in board.effects.of(wielder)
             if "sides with nobody" in str(getattr(e, "label", ""))]
     out.that(
         bool(laid),
-        "`i509x1` itself lays the clause -- without this arm the four"
-        " above pass on a row that never writes it, because they call"
-        " the verb directly",
+        "`i509x1` lays the clause when the tome is USED as an implement --"
+        " without this arm the four above pass on a row that never writes"
+        " it, because they call the verb directly",
         f"{laid}",
     )
 
