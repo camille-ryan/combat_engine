@@ -117716,7 +117716,8 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
 
 
 def every_pact_keyed_fork_is_reachable(out: Result) -> None:
-    """A fork `OPTION_PACT` pairs with a leg must have a row to hand over.
+    """A fork `OPTION_PACT` pairs with a leg falls back to a parent that
+    gates that leg.
 
     `#1428`. `cf:seeker-f1s0` was drawn correctly and did not exist:
     `OPTION_PACT` maps it to `second-dex`, `deal_build_options` returns it
@@ -117725,10 +117726,24 @@ def every_pact_keyed_fork_is_reachable(out: Result) -> None:
     dealt 32 times and the fork 0 -- and **32 was exactly the number of
     `second-dex` draws**, which is what located it.
 
-    So the assertion is the general one rather than that row: every
-    pact-keyed fork whose leg can be drawn has a row the dealer can give.
-    A fork minted into `OPTION_PACT` without a row reds this.
+    **The assertion is NOT "every fork has a row", which is what this rule
+    said first and is wrong.** On that reading eleven undeclared forks
+    were named as owed content. Every one of the eleven was measured
+    afterwards and all eleven fall back to a parent that *asks which leg
+    was taken*, so the fallback is the design and writing the fork would
+    lay the same bonus a second time.
+
+    What separates the seeker from them is one thing and this rule now
+    tests it: its parent asked `c.build` about **nothing**, so whichever
+    of the two legs was drawn, the same clause paid. That is the fault --
+    not the absence of a row.
+
+    The count was right both times; what was wrong was the structure
+    around it, which is this repo's own standing lesson about a census.
     """
+    import inspect
+    import re
+
     from combat_engine import chargen
     from combat_engine.engine.dsl import REGISTRY
 
@@ -117744,38 +117759,59 @@ def every_pact_keyed_fork_is_reachable(out: Result) -> None:
     if not pairs:
         return
 
-    #: The pact-keyed forks that have **no declared row**, named rather
-    #: than counted. `#1428`.
-    #:
-    #: `cf:seeker-f1s0` was the twelfth and is written, which is how this
-    #: list was found: the general assertion reds, and these are what it
-    #: reds on. Each is the same fault -- the leg's draw resolves, there
-    #: is no row to hand over, and the dealer falls back to the parent,
-    #: so the symptom is "the parent is dealt" rather than anything
-    #: pointing at the fork.
-    #:
-    #: **Named and compared as a set, in both directions**, which is the
-    #: `UNSWAPPED_BASELINE` shape: a twelfth entry reds this, and so does
-    #: writing one of the eleven without removing it from here. A bare
-    #: count would hide ten rows healing while ten more broke.
-    OWED = {
-        "cf:ardent-f0s0",
-        "cf:avenger-f1s0", "cf:avenger-f1s1",
-        "cf:bard-f1s0", "cf:bard-f1s2",
-        "cf:druid-f1s0", "cf:druid-f1s1",
-        "cf:fighter-weaponmaster-f3s3", "cf:fighter-weaponmaster-f3s5",
-        "cf:rogue-scoundrel-f1s0", "cf:rogue-scoundrel-f1s1",
-    }
-    undeclared = {arm for arm, _ in pairs if arm not in REGISTRY}
-    out.that(undeclared == OWED,
-             "the forks `OPTION_PACT` pairs with a leg and that have NO"
-             " declared row are exactly the eleven named here -- without"
-             " a row the leg's draw resolves and hands over nothing, so"
-             " the parent is dealt and nothing points at the fork."
-             " Compared as a SET so a twelfth reds this and so does"
-             " writing one of the eleven",
-             f"unexpected {sorted(undeclared - OWED)}, "
-             f"now declared {sorted(OWED - undeclared)}")
+    # **An undeclared fork is not by itself a fault, and asserting that it
+    # was is the mistake this rule was born with.** Its first version named
+    # eleven undeclared forks as owed work, on the reasoning that the
+    # seeker's symptom generalised to them. It does not. Measured over all
+    # eleven: the fallback lands on a parent that **asks which leg was
+    # taken** and does that leg's thing, so handing over the parent is the
+    # design and writing the fork would lay the same bonus twice.
+    # `content/features/arcanist.py` says so in as many words about the
+    # rogue pair, and nine of the other nine measure the same way.
+    #
+    # So the discriminating question is not "is there a row" but **"if
+    # there is no row, does the parent gate this leg?"** -- which is
+    # exactly what separates `cf:seeker-f1s0` from the eleven: its parent
+    # asked `c.build` about nothing at all, so the fallback paid the same
+    # clause whichever leg was drawn.
+    #
+    # Source-level, and say what that cannot see: it reads the parent's
+    # body for `c.build("<leg>")` with the docstring stripped, so a parent
+    # gating the leg by some other route reads as ungated here, and one
+    # whose branch is dead code reads as gated. The alternative is dealing
+    # a character per leg per fork, which is the expensive half of
+    # `#1428`'s own measurement and buys little against a mechanism whose
+    # whole vocabulary is `c.build`.
+    def _gates(parent: str, legs: tuple[str, ...]) -> tuple[bool, set[str]]:
+        """Does `parent`'s body ask about every one of `legs`?"""
+        p = REGISTRY.get(parent)
+        if p is None:
+            return False, set()
+        src = inspect.getsource(p.body)
+        head = src.find('"""')
+        # The docstring is stripped because a note *about* a leg is not a
+        # gate on it, and these bodies discuss their legs at length.
+        body = src[src.index('"""', head + 3) + 3:] if head >= 0 else src
+        asks = set(re.findall(r'c\.build\(\s*"([^"]+)"', body))
+        return set(legs) <= asks, asks
+
+    ungated = []
+    for arm, legs in pairs:
+        if arm in REGISTRY:
+            continue
+        legs = legs if isinstance(legs, tuple) else (legs,)
+        parent = re.sub(r"s\d+$", "", arm)
+        ok, asks = _gates(parent, legs)
+        if not ok:
+            ungated.append((arm, sorted(legs), sorted(asks)))
+    out.that(not ungated,
+             "a pact-keyed fork with NO declared row falls back to its"
+             " parent, and that is only correct if the parent asks which"
+             " leg was taken -- so every undeclared fork's parent gates"
+             " every leg that fork maps to. `cf:seeker-f1s0` is the case"
+             " this reds on: its parent gated nothing, so the fallback"
+             " paid one clause whichever of the two legs was drawn",
+             f"{len(ungated)} ungated: {ungated[:4]}")
     out.that("cf:seeker-f1s0" in REGISTRY,
              "and the twelfth is written: `cf:seeker-f1s0` is declared, so"
              " its leg hands over a row instead of falling back. Measured"
@@ -163937,8 +163973,8 @@ DRIVERS = {
     ),
     "pact_fork_reachable": (
         every_pact_keyed_fork_is_reachable,
-        "a fork OPTION_PACT pairs with a leg has a row to hand over, and"
-        " names a leg its class lists (#1428)",
+        "an undeclared pact-keyed fork falls back to a parent that gates"
+        " its leg, and names a leg its class lists (#1428)",
     ),
     "granted_conjuration_move": (
         a_granted_move_reaches_a_conjuration,
