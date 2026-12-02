@@ -371,6 +371,89 @@ def chargen_classes() -> list[dict[str, object]]:
     ]
 
 
+@app.get("/api/party/{name}/swaps")
+def party_swaps(name: str) -> dto.PartySwapsDTO:
+    """Every swap a **saved** party could re-tune at its next extended rest.
+
+    `#1445`: *"No page offers the rest-time power swap, so a human player
+    cannot make it."* Camille's ruling on `#1441` is why it is a page and
+    not a policy term:
+
+    > *"I don't think AI ever needs to take this feat or make a swap. [...]
+    > I would still like, however, to have it available for human players
+    > and for them to have the ability to make that swap."*
+
+    **A saved party, never a dealt one**, which is the distinction the
+    issue turns on -- dealing a fresh one here would report the swaps of a
+    character nobody is playing. `#1445` said that needed `#793`'s
+    "load this human's party" work; it does not. `save.load_party` and
+    `Sheet.character` both already exist, and a `Character` rebuilt from a
+    sheet's explicit powers and feats reproduces the same `swapped:`
+    records as the dealt one -- measured identical on all of them.
+
+    **`save.load_party` raises `SystemExit` on a missing file**, which
+    would take the server down rather than answer, so the existence check
+    is here and not left to it.
+
+    The **apply** half is deliberately absent, and `#1707` is why rather
+    than this being unfinished: a retrain does not survive a save round
+    trip. Measured -- flipping `f2441` gives `holding_drawn=False`, and a
+    powers-and-feats round trip puts it back to `True` while `f2443`'s
+    swap disappears entirely. `power_swap` re-derives the trade from the
+    hand, so the `option:` record has to persist and `Sheet` has no field
+    for it. Offering a button that silently undoes itself is worse than
+    offering none.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import save
+
+    from .wire import Wire, names_enabled
+
+    if not save.party_path(name).exists():
+        raise HTTPException(404, f"no saved party: {name}")
+    party = save.load_party(name)
+    naming = Wire(show_names=names_enabled())
+
+    out: list[dto.PartySwapDTO] = []
+    for index, sheet in enumerate(party.sheets):
+        who = sheet.character
+        # **Spawned to recover the records, because a sheet does not hold
+        # them.** `swaps_on_rest` reads `option:`/`swapped:` entries that
+        # `power_swap` wrote during the draw, and those live in
+        # `Build.choices` on an entity rather than on the sheet -- which is
+        # the same gap #1707 is about, seen from the read side. A throwaway
+        # world is cheap and is the only way to ask today.
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(sheet.level))
+        eid = chargen.spawn(world, who, (3, 3))
+        build = world.get(eid, Build)
+        swaps = chargen.swaps_on_rest(who, choices=(build.choices if build else ()) or ())
+        out.append(dto.PartySwapDTO(
+            who=index,
+            cls=sheet.cls,
+            level=sheet.level,
+            build=sheet.build,
+            build_label=naming.build(sheet.cls, sheet.build),
+            swaps=[
+                dto.SwapDTO(
+                    feat=s.feat,
+                    feat_label=naming.power(s.feat),
+                    original=s.original,
+                    original_label=naming.power(s.original),
+                    drawn=s.drawn,
+                    drawn_label=naming.power(s.drawn),
+                    holding_drawn=s.holding_drawn,
+                )
+                for s in swaps
+            ],
+        ))
+    return dto.PartySwapsDTO(name=name, party=out)
+
+
 class NewDay(BaseModel):
     """A day of fights. Blank means default, as `NewEncounter` does.
 

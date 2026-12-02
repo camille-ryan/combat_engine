@@ -421,3 +421,61 @@ class DayStateDTO(BaseModel):
     #: Camille's ruling on #666. Derived, not counted: a separate counter
     #: could disagree with the legs it is counting.
     milestones: int = 0
+
+
+class SwapDTO(BaseModel):
+    """One power a feat traded, and which way round the trade sits today.
+
+    **Two power names per swap, which makes this the largest new name
+    surface since `ChoiceDTO`** -- and the same constraint applies for the
+    same reason: every label goes through `Wire.power`, so with
+    `CE_NAMES=off` each is its ref and nothing else. `#1445` flagged this
+    before the DTO existed; it is written here so the next field added
+    cannot quietly skip it.
+
+    `holding_drawn` is the whole point of the card. The printed rule is
+    *"you can substitute the original power back in after another extended
+    rest"*, so the trade is a **toggle** and the page needs to know which
+    end it is at -- not merely that a swap exists. True means the drawn
+    card is in hand and the rest would put the original back.
+    """
+
+    #: The feat that trades. A ref, never a name.
+    feat: str
+    feat_label: str
+    #: The card the feat gave up.
+    original: str
+    original_label: str
+    #: The card it took instead.
+    drawn: str
+    drawn_label: str
+    #: True when the drawn card is the one in hand today.
+    holding_drawn: bool
+
+
+class PartySwapDTO(BaseModel):
+    """One saved character and the swaps it could re-tune at a rest."""
+
+    #: Index into the saved party, which is what the apply route takes.
+    #: An index rather than a name, because a sheet carries no name a
+    #: human gave it and two characters of a class are otherwise
+    #: indistinguishable over this wire.
+    who: int
+    cls: str
+    level: int
+    build: str
+    build_label: str
+    swaps: list[SwapDTO] = Field(default_factory=list)
+
+
+class PartySwapsDTO(BaseModel):
+    """Every swap a saved party could make at its next extended rest.
+
+    Keyed on the save's name, because this reaches a party **a human is
+    playing** rather than one dealt for a fight nobody is watching -- which
+    is the distinction `#1445` turns on. Dealing a fresh party here would
+    report the swaps of a character nobody has.
+    """
+
+    name: str
+    party: list[PartySwapDTO] = Field(default_factory=list)

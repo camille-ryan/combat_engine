@@ -166,6 +166,21 @@ class Server:
     def get(self, path: str) -> dict:
         return json.load(urllib.request.urlopen(self.base + path, timeout=20))
 
+    def get_status(self, path: str) -> int:
+        """The status code, for a route whose refusal is the thing checked.
+
+        `get` raises `HTTPError` on a 404, so asserting that a missing
+        thing is refused needs the code rather than the body. Added for
+        `#1445`: `save.load_party` raises `SystemExit` on a missing file,
+        so "is it a 404 or a dead server" is a real question and not a
+        formality.
+        """
+        try:
+            return int(urllib.request.urlopen(
+                self.base + path, timeout=20).status)
+        except urllib.error.HTTPError as err:
+            return int(err.code)
+
     def post(self, path: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
             self.base + path,
@@ -869,9 +884,113 @@ def check_roster(check: Checks, state: dict) -> None:
     )
 
 
+SWAP_PARTY = "api-smoke-swaps"
+
+
+def _make_swap_party() -> int:
+    """A saved party holding a character with a real rest-time swap.
+
+    Seed 4 at level 10 is chosen because it **has** one: measured over 8
+    seeds and every class, 5 dealt characters carry a `swapped:` record and
+    this is one of them. A party without a swap would make every assertion
+    below vacuous, which is why the count is returned and asserted rather
+    than the route merely being called.
+
+    Returns how many swaps the sheet carries.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine import chargen
+    from combat_engine.engine.components import Build, Powers
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, Sheet, save
+
+    world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(4))
+    eid = chargen.spawn(world, chargen.Character("rogue", 10, []), (3, 3))
+    # **`need`, not `get`**, per `engine/CLAUDE.md`: a dealt character
+    # missing its `Build` or `Powers` is a board fault, not a case to
+    # branch on -- and `types` named the unguarded `build.hand` the first
+    # draft had after a `getattr` guard that did not cover it.
+    build = world.need(eid, Build)
+    known = world.need(eid, Powers)
+    sheet = Sheet(
+        cls="rogue", level=10, build=getattr(build, "leg", "") or "",
+        feats=[r for r in (known.all or ()) if r.startswith("f")],
+        powers=sorted(set(getattr(build, "hand", None) or ())),
+    )
+    save.save_party(Party(sheets=[sheet]), SWAP_PARTY)
+    return len(chargen.swaps_on_rest(
+        sheet.character, choices=build.choices or ()))
+
+
+def _drop_swap_party() -> None:
+    from combat_engine.story import save
+
+    save.party_path(SWAP_PARTY).unlink(missing_ok=True)
+
+
+def check_party_swaps(server: Server, check: Checks, *, names: bool) -> None:
+    """`/api/party/{name}/swaps`, the rest-time swap a human can read. #1445.
+
+    Camille wanted this reachable by a person and not by the AI (`#1441`),
+    so the page is the only consumer and this is its only gate.
+
+    **Both naming modes, because six label fields are a new name surface**
+    -- two power names per swap plus the feat and the build -- and the
+    chargen advisor above is the precedent for asserting rather than
+    trusting it.
+    """
+    expected = _make_swap_party()
+    try:
+        check.that(expected > 0,
+                   "the fixture party really carries a swap, so the"
+                   " assertions below are not vacuous",
+                   f"{expected}")
+        got = server.get(f"/api/party/{SWAP_PARTY}/swaps")
+        swaps = [s for pc in got["party"] for s in pc["swaps"]]
+        check.that(len(swaps) == expected,
+                   "the route serves every swap the sheet carries",
+                   f"served {len(swaps)}, sheet has {expected}")
+        check.that(all(s["original"] != s["drawn"] for s in swaps),
+                   "no swap trades a card for itself",
+                   str([(s["original"], s["drawn"]) for s in swaps][:2]))
+        # `holding_drawn` is the toggle the printed rule turns on, so a
+        # serialisation that dropped it would read as "a swap exists" and
+        # tell the page nothing about which end it is at.
+        check.that(all(isinstance(s["holding_drawn"], bool) for s in swaps),
+                   "every swap says which way round it sits today")
+        if names:
+            shown = [s["feat_label"] for s in swaps if s["feat_label"] == s["feat"]]
+            check.that(not shown,
+                       "with names on, a swap's feat is named rather than"
+                       " served as its ref",
+                       str(shown[:2]))
+        else:
+            bare = [
+                (field, s[f"{field}_label"])
+                for s in swaps
+                for field in ("feat", "original", "drawn")
+                if s[f"{field}_label"] != s[field]
+            ]
+            check.that(not bare,
+                       "with names off, every swap label is its ref -- six"
+                       " label fields, all of them",
+                       str(bare[:3]))
+        missing = server.get_status("/api/party/no-such-party/swaps")
+        check.that(missing == 404,
+                   "a party that does not exist is a 404 and not a dead"
+                   " server -- save.load_party raises SystemExit",
+                   f"{missing}")
+    finally:
+        _drop_swap_party()
+
+
 def check_hosted(check: Checks) -> None:
     """The same game with names off. Nothing printed may come through."""
     with Server(names=False) as server:
+        check_party_swaps(server, check, names=False)
         state = server.post("/api/encounter", {"level": 1, "seed": 3})
         labels = [a["label"] for a in state["actors"]]
         check.that(
@@ -995,6 +1114,8 @@ def main() -> int:
         check_option_labels(check, labels)
         print("\nplaying an adventuring day")
         play_day(server, check, show=args.show)
+        print("\nthe rest-time power swap a human can read")
+        check_party_swaps(server, check, names=True)
     print("\nthe same game with CE_NAMES=off")
     check_hosted(check)
 
