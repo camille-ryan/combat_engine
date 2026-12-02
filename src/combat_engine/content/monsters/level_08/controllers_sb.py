@@ -1421,13 +1421,10 @@ def m5678a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    from combat_engine.engine import Mod
 
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=f"{c.ref} venom",
-        ongoing=(5, DamageType.POISON),
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-    )
+    hold = c.ongoing(5, DamageType.POISON, on=victim,
+                     label=f"{c.ref} venom")
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(

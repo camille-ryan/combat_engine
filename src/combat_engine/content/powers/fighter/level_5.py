@@ -17,7 +17,6 @@ from combat_engine.engine import (
     DamageType,
     Keyword,
     Melee,
-    Mod,
     TurnStart,
     When,
     power,
@@ -52,14 +51,9 @@ def p1433(c: Cast) -> None:
         return
     c.damage(c.w(2), c.str_mod)
     foe = c.target
-    c.world.effects.apply(
-        foe,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} ongoing 5 and AC-2",
-        ongoing=(5, DamageType.UNTYPED),
-        mods=[(foe, Mod(what=AC.value, value=-2, kind="untyped", label=c.ref))],
-    )
+    hold = c.ongoing(5, DamageType.UNTYPED, on=foe,
+                     label=f"{c.ref} ongoing 5 and AC-2")
+    c.penalty(AC.value, 2, on=foe, onto=hold)
 
 
 @power(

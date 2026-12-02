@@ -68,7 +68,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Miss,
-    Mod,
     Powers,
     Ranged,
     Target,
@@ -1144,14 +1143,9 @@ def m882a2(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-        ongoing=(2, DamageType.POISON),
-    )
+    hold = c.ongoing(2, DamageType.POISON, on=victim,
+                     label=c.ref)
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(

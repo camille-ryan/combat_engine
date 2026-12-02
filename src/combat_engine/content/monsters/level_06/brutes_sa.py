@@ -4125,14 +4125,9 @@ def m895a2(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref}",
-        ongoing=(2, DamageType.POISON),
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-    )
+    hold = c.ongoing(2, DamageType.POISON, on=victim,
+                     label=f"{c.ref}")
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 _M895_FORCED = "it is subjected to a pull, a push, or a slide effect"

@@ -3381,14 +3381,10 @@ def m894a2(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None:
-            from combat_engine.engine import Mod
 
-            c.world.effects.apply(
-                victim, c.me, When.SAVE_ENDS,
-                label=f"{c.ref} burn",
-                mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-                ongoing=(5, DamageType.FIRE),
-            )
+            hold = c.ongoing(5, DamageType.FIRE, on=victim,
+                             label=f"{c.ref} burn")
+            c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(

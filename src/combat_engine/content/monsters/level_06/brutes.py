@@ -54,7 +54,6 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -1041,14 +1040,9 @@ def m881a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} venom",
-        ongoing=(2, DamageType.POISON),
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-    )
+    hold = c.ongoing(2, DamageType.POISON, on=victim,
+                     label=f"{c.ref} venom")
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 _M881_BLED = "the m881 is first bloodied"
