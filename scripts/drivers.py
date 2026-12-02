@@ -29209,6 +29209,7 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
     """
     from combat_engine.engine import actions
     from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.events import SurgeSpent
     from combat_engine.engine.query import allies
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
@@ -29249,12 +29250,27 @@ def an_ally_may_spend_its_action_to_free_a_row(out: Result) -> None:
             return None
         hurt.hp = max(1, hurt.max_hp // 2)
         was, surges = hurt.hp, hurt.surges
+        # **Attributed, not differenced.** `surges - hurt.surges` counts
+        # every surge the owner spends while the action resolves, and the
+        # dealt character has other cards that spend one: measured, a
+        # winning board emitted `SurgeSpent` for `p2481` and `i494p1`
+        # beside this row's, so the total read 2 and the rule reported the
+        # row spending two surges. It spends one; something else also spent
+        # one, which is a fact about the line-up. `SurgeSpent.power` is
+        # what tells them apart, and counting only this row's is stricter
+        # than the difference was, not looser -- a misattribution the total
+        # cannot see is exactly what it now catches.
+        mine: list[Any] = []
+        world.bus.on(SurgeSpent,
+                     lambda ev: mine.append(ev) if ev.power == "p11546"
+                     else None)
         ran = actions.perform(world, enc, helper, offers[0])
         return {
             "offer": offers[0],
             "ran": bool(ran),
             "healed": hurt.hp > was,
-            "surge_spent": surges - hurt.surges,
+            "surge_spent": len(mine),
+            "surge_delta": surges - hurt.surges,
             "ally_standard_left": enc.can_spend(helper, ActionType.STANDARD),
             "owner_used": "p11546" in (must(world.get(owner, Powers), "Powers").used or {}),
             "helper": helper,
@@ -56182,6 +56198,7 @@ def a_reflected_hold_lands_on_whoever_laid_it(out: Result) -> None:
     from combat_engine.content.races import powers_a as pa
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
     from combat_engine.engine.types import Condition
@@ -56226,6 +56243,33 @@ def a_reflected_hold_lands_on_whoever_laid_it(out: Result) -> None:
     )
 
     # -- the row itself, with the hold staged from a foe ----------------
+    #
+    # **The character's own gear has to be spent first, or the hold never
+    # stands up to be found.** `i2669p1` is a DAILY immediate interrupt the
+    # dealer puts round this character's neck, and it makes a free save the
+    # instant a save-ends effect lands: traced, the probe's daze was ended
+    # with `why='saved'` inside `Cast.condition` itself, so `_the_hold`
+    # looked for an effect that no longer existed and the row read as
+    # broken. Nothing about the engine changed -- the treasure ladder moved
+    # which neck item is dealt, and the previous one did not do this.
+    #
+    # Spending the daily rather than deleting the row, because a character
+    # who has already used the item is an ordinary state of play and
+    # `Powers.all` has no setter anyway. The interaction itself is real and
+    # worth its own case; it is not what this rule measures.
+    _gear_save = "i2669p1"
+    _known = world.get(me, Powers)
+    if _known is not None and _gear_save in _known.all:
+        _known.note_use(_gear_save, world.round)
+    out.that(
+        _known is None or not _known.available(_gear_save),
+        "premise: the free save the dealt neck item grants is SPENT, so"
+        " the hold staged below survives long enough to be asked about"
+        " -- unspent it ends the effect inside `condition()` and every"
+        " assertion after this one measures an empty board",
+        f"{_gear_save} available="
+        f"{_known.available(_gear_save) if _known else 'no Powers'}",
+    )
     foe = query.enemies(world, me)[0]
     laid = Cast(world=world, me=foe, ref="probe").condition(
         Condition.DAZED, until=When.SAVE_ENDS, on=me,
@@ -65520,16 +65564,25 @@ def every_build_leg_can_be_dealt(out: Result) -> None:
     # which Camille's *"choose race, then choose class"* literally orders,
     # moves 64 of 96 dealt races; that is asked about on `#1248` rather
     # than taken.
+    from combat_engine.story import PARTY as _PARTY
     from combat_engine.story import Party as _P
 
+    # **Pinned to `story.PARTY`, which is what `Party.of(level=...)` meant
+    # until `#1249` made the classes drawn too.** The comparison below is
+    # between two *orders* of the same draw, so both sides have to be the
+    # same line-up: drawn, the left side fields ~18 classes and the right
+    # side still loops the four, and the rule reported `74 differ of 48`
+    # -- a figure that cannot be read as a verdict on the ordering at all.
+    # The four are `_PARTY` on both sides now rather than a literal here
+    # and an implicit default there, so the two cannot drift again.
     seen_races, seen_legs = set(), set()
     for seed in range(1, 13):
-        for sh in _P.of(level=1, seed=seed).sheets:
+        for sh in _P.of(_PARTY, 1, seed=seed).sheets:
             seen_races.add((seed, sh.cls, sh.race))
             seen_legs.add((seed, sh.cls, sh.build))
     unweighted = set()
     for seed in range(1, 13):
-        for cls in ("fighter", "cleric", "rogue", "wizard"):
+        for cls in _PARTY:
             ch = chargen.deal_chassis(Random(f"{seed}:{cls}:chassis"), cls)
             b = chargen.deal_build(Random(f"{seed}:{cls}:build"), cls, ch)
             r = chargen.deal_race(Random(f"{seed}:{cls}:race"), cls, b)
@@ -94104,7 +94157,7 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     from pathlib import Path
     from random import Random
 
-    from combat_engine.story import Party
+    from combat_engine.story import PARTY, Party
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story.cast_list import _slot_cost, resolve
@@ -94300,7 +94353,7 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
         module = mod.parse(raw(**over), Path("<driver>"))
         camp = Campaign(
             module=module.id, seed=7,
-            party=Party.of(None, module.party_level, seed=7), scene="f")
+            party=Party.of(PARTY, module.party_level, seed=7), scene="f")
         return run_mod.step(camp, module)
 
     made = play()
@@ -94411,7 +94464,7 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
 
     module = mod.parse(raw(), Path("<driver>"))
     camp = Campaign(module=module.id, seed=7,
-                    party=Party.of(None, module.party_level, seed=7),
+                    party=Party.of(PARTY, module.party_level, seed=7),
                     scene="f")
     poor = run_mod.step(camp, module)
     out.that(
@@ -94531,12 +94584,12 @@ def _in_combat_board(
     from combat_engine.engine.turns import Encounter
     from combat_engine.policy import install
     from combat_engine.policy.doctrine import DoctrinePolicy
-    from combat_engine.story import Party, field_encounter
+    from combat_engine.story import PARTY, Party, field_encounter
     from combat_engine.story.cast_list import resolve
 
     got = resolve(scene, party_level=module.party_level, draw=Random(7),
                   party_size=4, stated_size=4)
-    party = Party.of(None, module.party_level, seed=7)
+    party = Party.of(PARTY, module.party_level, seed=7)
     fielded = field_encounter(
         seed=7, level=module.party_level, party=party,
         enemies=list(got.refs),
@@ -95721,7 +95774,7 @@ def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
     from pathlib import Path
 
     from combat_engine.engine.zones import Zone
-    from combat_engine.story import Party
+    from combat_engine.story import PARTY, Party
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story.objective import POSITIONS, area
@@ -95745,7 +95798,7 @@ def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:
     def played(**over: Any) -> run_mod.Step:
         module = mod.parse(raw(**over), Path("<driver>"))
         camp = Campaign(module=module.id, seed=7,
-                        party=Party.of(None, module.party_level, seed=7),
+                        party=Party.of(PARTY, module.party_level, seed=7),
                         scene="f")
         return run_mod.step(camp, module)
 
@@ -101210,6 +101263,7 @@ def a_character_has_one_feature_chassis_and_not_two(out: Result) -> None:
     from collections import defaultdict as _dd
     from random import Random as _R
 
+    from combat_engine.story import PARTY as _PARTY
     from combat_engine.story import Party as _Party
 
     dealable = {c: chargen.declared_chassis(c)
@@ -101300,7 +101354,7 @@ def a_character_has_one_feature_chassis_and_not_two(out: Result) -> None:
     # through the real dealer, not just the function
     got = _dd(set)
     for seed in range(1, 25):
-        for sheet in _Party.of(level=1, seed=seed).sheets:
+        for sheet in _Party.of(_PARTY, 1, seed=seed).sheets:
             got[sheet.cls].add(sheet.chassis)
     # **Derived, not listed, because a literal goes stale every time a
     # chassis lands.** This named `{"arcanist", "mage", "sha-ir"}` and
@@ -101311,6 +101365,18 @@ def a_character_has_one_feature_chassis_and_not_two(out: Result) -> None:
     # four classes, so a forked class that is not among them -- the
     # sorcerer -- can never appear here and demanding it would red on a
     # fact about the party list rather than about the draw.
+    #
+    # **And the line-up is PINNED to `story.PARTY` rather than drawn**,
+    # which it did not have to be until `#1249` made `Party.of` deal the
+    # classes too. Drawn, the 24 seeds below spread over ~18 classes
+    # instead of concentrating on four, so no class gets enough draws to
+    # show all of its chassis and the rule reddened on five of them
+    # (knight, cavalier, hunter, thief, sha-ir/witch) -- a fact about how
+    # thinly a drawn line-up samples, not about `Sheet.chassis`. Worse, it
+    # made WHICH classes are measured seed-dependent, so the scoping
+    # comment above stopped being true of any particular run. The class
+    # draw itself is `the_board_party_is_what_the_dealer_makes` and
+    # `party_roles`; this rule is about the chassis.
     short = {cls: sorted(set(chargen.declared_chassis(cls)) - got[cls])
              for cls in forked if cls in got}
     short = {c: v for c, v in short.items() if v}
@@ -113538,7 +113604,7 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
       renderer's call and the targeting pass agree, which is a promise
       about two calls rather than about one.
     """
-    from combat_engine.engine import movement
+    from combat_engine.engine import movement, query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.dsl import REGISTRY, area_of
@@ -113700,16 +113766,25 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
              f"{FEAT} carries no marker",
              f"{REGISTRY[FEAT].unfinished}")
     out.that(REGISTRY[ORB].unfinished
-             == ("dsl.use(reaction_before_targeting)",
-                 "dsl.area_of(spared_count)"),
-             "while the orb is RE-POINTED rather than cleared, at two"
-             " things its old marker did not name: `dsl.use` settles the"
-             " squares in `_auto_targets` before `PowerUsed` is announced,"
-             " so a reaction on `AttackDeclared` cannot reach the attack"
-             " that triggered it; and how many squares were actually left"
-             " out is reported nowhere, so the Augment has nothing honest"
-             " to multiply",
+             == ("dsl.use(reaction_before_targeting)",),
+             "while the orb is RE-POINTED rather than cleared, at the one"
+             " thing its old marker did not name and that is still"
+             " missing: `dsl.use` settles the squares in `_auto_targets`"
+             " before `PowerUsed` is announced, so a reaction on"
+             " `AttackDeclared` cannot reach the attack that triggered it."
+             " Its second half -- that the number of squares left out was"
+             " reported nowhere, so the Augment had nothing honest to"
+             " multiply -- is CLEARED: `query.spared_count` is that"
+             " number, and the next assertion reads it",
              f"{REGISTRY[ORB].unfinished}")
+    out.that(query.spared_count(w2, me2, REGISTRY[PSIONIC_BURST])
+             == len(psionic) - len(left),
+             "and the cleared half is cleared BY A READER, not by a"
+             " dropped symbol -- `spared_count` reports the same figure"
+             " the two `area_of` calls above measure by difference, which"
+             " is what the Augment would multiply",
+             f"{query.spared_count(w2, me2, REGISTRY[PSIONIC_BURST])}"
+             f" vs {len(psionic) - len(left)}")
 
 
 def a_borrowed_origin_reaches_the_lines_its_card_names(out: Result) -> None:
@@ -118727,6 +118802,7 @@ def an_enchanted_item_is_named_after_the_base_it_is_on(out: Result) -> None:
     from combat_engine.engine.components import Gear, Powers
     from combat_engine.engine.query import team
     from combat_engine.engine.types import Team
+    from combat_engine.story import PARTY as _PARTY_FOR_RENDER
 
     wire = Wire(show_names=True)
     names = localisation()
@@ -118900,9 +118976,18 @@ def an_enchanted_item_is_named_after_the_base_it_is_on(out: Result) -> None:
              f"{len(crossed)} crossed of {len(_item_categories())} items")
 
     # And through the real renderer, on a dealt character.
+    #
+    # **The line-up is pinned**, because the `total - 2` tolerance below is
+    # a calibration against a known set of worn suits and `#1249` made
+    # `Session.create` draw the classes when none are named. Drawn, these
+    # three seeds field a different spread of armour every run -- it read
+    # `10 of 16 substituted, bases seen: chain, cloth, hide, leather,
+    # scale` -- so the tolerance was being compared against a denominator
+    # nothing controlled. This rule is about `_row_label` substituting the
+    # worn suit, not about who gets dealt.
     subbed, total, worn = 0, 0, set()
     for seed in (1, 2, 3):
-        sess = S.Session.create(seed=seed, level=5)
+        sess = S.Session.create(seed=seed, level=5, pcs=list(_PARTY_FOR_RENDER))
         for eid in list(getattr(sess.world, "_alive", [])):
             if team(sess.world, eid) is not Team.PC:
                 continue
@@ -120372,6 +120457,27 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
              "and the fourth is on the lowest rung, so the extra slot is the"
              " cheapest thing dealt rather than a second best item",
              f"{cleric}")
+
+    # **And the ladder must not deal FEWER slots at a low level**, which is
+    # the fault the two arms above could not see: both pose level 10 and
+    # level 5, and the bug only exists where a rung falls off the bottom of
+    # the item table. `level - 1` is **0** for a level-1 character, nothing
+    # satisfies `s.level <= 0`, and `treasure`'s `if not pool: continue`
+    # dropped those slots in silence -- every dealt character lost its neck
+    # slot and every two-armed one its armour as well, 56 gear rows down to
+    # 32 across the party fixture. Nothing reported it: a dropped slot is
+    # indistinguishable from a class that does not use that slot.
+    #
+    # Asserted as a count that does not fall with the level, because the
+    # printed ruling is about *"characters starting at higher levels"* and
+    # therefore says nothing that should take gear away from a level-1 one.
+    for cls, want in (("cleric", 4), ("fighter", 3), ("wizard", 3)):
+        by_level = {lv: len(plusses(cls, lv)) for lv in (1, 2, 5, 10)}
+        out.that(set(by_level.values()) == {want},
+                 f"a {cls} is dealt the same {want} slots at EVERY level --"
+                 f" a rung below the bottom of the item table must clamp,"
+                 f" not silently drop the slot it was dealing",
+                 f"{by_level}")
 
 def one_skill_cannot_carry_a_whole_challenge(out: Result) -> None:
     """A challenge had no per-skill success cap at all. #984.
@@ -132825,7 +132931,17 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
                 return eid
         raise AssertionError("no fighter was fielded")
 
-    party = Party.of(level=5, seed=5)
+    # **Pinned, because `#1249` made the classes drawn.** This took whatever
+    # `Party.of` dealt and then did `next(s for s in party.sheets if s.cls ==
+    # "fighter")` -- a bare `next`, so once the line-up varied the rule
+    # **raised `StopIteration`** rather than failing. A raise is the one
+    # number this project treats as inviolable, and it was a staging fault.
+    #
+    # An instrument must not measure a random line-up: the same call
+    # `api_smoke` takes for the same reason. The classes are not this rule's
+    # subject -- a kit surviving the day is -- so naming them costs nothing
+    # and makes the `next` safe by construction.
+    party = Party.of(["fighter", "cleric", "rogue", "wizard"], 5, seed=5)
     sheet = next(s for s in party.sheets if s.cls == "fighter")
 
     # -- the floor: the sheet pins a kit at all ---------------------------
@@ -132923,7 +133039,9 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
              f"{len(worn[0])} item row(s)")
 
     # -- THE second: a spent item daily stays spent -----------------------
-    party2 = Party.of(level=5, seed=5)
+    # Pinned for the same reason as `party` above -- `the_fighter` below
+    # raises on a board with no fighter, and `#1249` made the classes drawn.
+    party2 = Party.of(["fighter", "cleric", "rogue", "wizard"], 5, seed=5)
     first = field_encounter(6, 5, scaling="full", party=party2)
     w1 = first.world
     hero1 = the_fighter(w1)
@@ -147289,7 +147407,14 @@ def a_fumbled_swing_restrains_until_a_hard_check(out: Result) -> None:
 
     # -- the senses, at the item's own range and no further ---------------
     world, me, _held = fumbled(1, 20)
-    reach = Cast(world=world, me=me, ref="drivers:i3484x1").enhancement
+    # **Off the ROW's own ref, not a `drivers:` one.** `c.enhancement`
+    # resolves the item from the cast's ref, so a synthetic ref answers for
+    # whichever magic the character happens to carry rather than for this
+    # armour: measured on seed 1, `drivers:i3484x1` says **3** and
+    # `i3484x1` says **2**, and the radius the body lays is 2. The two
+    # coincided until the treasure ladder moved the dealt gear, so this read
+    # as the senses breaking when it was the rule asking the wrong item.
+    reach = Cast(world=world, me=me, ref="i3484x1").enhancement
     out.that(reach > 0,
              "the armour has an enhancement to read the radius off -- the"
              " premise, because `reach = c.enhancement or 1` would otherwise"

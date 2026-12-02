@@ -8777,7 +8777,20 @@ def treasure(who: Character, rng: Random) -> list:
     for slot, (enh_to, arm) in enumerate(wanted):
         # Beyond the fourth -- which no class reaches today -- keep the
         # lowest rung rather than going below it.
-        rung = rungs[min(slot, len(rungs) - 1)]
+        #
+        # **And never below 1, because there is no level-0 item to find.**
+        # The ladder is `level+1, level, level-1, level-1`, so a level-1
+        # character's lower two rungs are **0** -- and `s.level <= 0`
+        # selects nothing, so `if not pool` below dropped those slots
+        # ENTIRELY and silently. Measured on the party fixture: 56 gear
+        # rows became 32, every character lost its neck slot and every
+        # two-armed one lost its armour as well, which is the opposite of
+        # what this function exists to guarantee. The ruling behind the
+        # ladder is explicitly about *"characters starting at higher
+        # levels"*, so clamping the bottom rung is reading it rather than
+        # overriding it: at level 1 all four slots sit at rung 1, which is
+        # what this dealt before the ladder landed.
+        rung = max(1, rungs[min(slot, len(rungs) - 1)])
         plus = band(rung)
         pool = [
             row
