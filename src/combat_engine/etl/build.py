@@ -1789,6 +1789,10 @@ def build() -> Report:
     # running it earlier would tokenise names a later pass would have
     # swapped for a real ref. #929.
     report.unindexed = _unindexed_names(out, names)
+    # **After every pass that resolves a ref**, because its anchor is
+    # two of them. See `_flanked_lists` for what placing it early
+    # cost. `#1660`.
+    report.crossed += _flanked_lists(out, names)
     report.links_found, report.links_total = _links_resolve(source, out)
     # **Last, and it has to be.** The vocabulary is the `weapon` table and the
     # text is `power.spec`, so this runs once both are finished; earlier it would
@@ -8223,6 +8227,116 @@ def _summoned(spec: str, by_summon: dict[str, str], own: str) -> str:
         return m.group(1) + found
 
     return _SUMMONS.sub(swap, spec)
+
+
+def _flanked_lists(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """Run `_flanked_list` over every spec table, as a LATE post-pass.
+
+    **It has to be late, and the first draft was not.** Placed inside
+    `_cross_reference_rest`'s own loop -- beside `_cited_tails`, which is
+    where it looks like it belongs -- it changed **nothing**, because its
+    entire anchor is a pair of already-resolved refs and the ones it needs
+    are not resolved until several passes later. Probed on `f1411` at that
+    point: both flanks still printed names, so the pattern had nothing to
+    match. The harness said the function worked and the rebuild said 0
+    specs moved; the function was right and the placement was wrong.
+
+    So it belongs here, with `_swap_sub_options` and `_hand_swaps`, and
+    for the reason `_hand_swaps` gives in its own words -- *"it needs the
+    whole name index, which does not exist earlier"*. This needs the whole
+    set of resolved refs, which is the same argument one layer along.
+
+    Every table with a `spec`, asked of the schema rather than listed, for
+    the reason `CLAUDE.md` now gives twice: a list of them has gone stale
+    twice already.
+    """
+    tables = sorted(
+        t
+        for (t,) in out.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        if {"ref", "spec"}
+        <= {r[1] for r in out.execute(f"PRAGMA table_info({t})")}
+    )
+    moved = 0
+    for table in tables:
+        rows = list(
+            out.execute(f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL")
+        )
+        for ref, spec in rows:
+            fixed = _flanked_list(spec, names)
+            if fixed != spec:
+                out.execute(
+                    f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
+                )
+                moved += 1
+    return moved
+
+
+def _flanked_list(spec: str, names: dict[str, dict[str, str]]) -> str:
+    """A list element between two resolved refs of one family is a ref too.
+
+    `#1660`'s weapon group. A spec reads *"bonus to damage rolls with the
+    `w3670`, the <element>, and the `w3666`"* -- both neighbours already
+    resolved by the general substitution, and the one between them left as
+    a printed name because it is a short ordinary phrase that `identifies`
+    waives by design.
+
+    **The flanks are the evidence, and their FAMILY is the other half of
+    it.** Resolving the element by name alone gets the wrong ref:
+    `_rank` scores a weapon and a monster ability equally (both 1), so the
+    tie breaks on iteration order and this element resolves to a monster's
+    ability. The neighbours are `w` refs, the element is the same kind of
+    thing as its neighbours, and that narrows the candidates to one.
+
+    Measured over all 16 spec-bearing tables before landing:
+
+        list elements flanked by two resolved refs      226
+          of those, the element resolves to any ref       1
+          and resolving it by the flanks' family gives   the weapon
+
+    So the pass changes exactly one spec today, and the 225 others are
+    elements that name nothing -- left alone, because an element that
+    resolves to no ref is ordinary prose and this pass has no opinion
+    about it.
+
+    Runs **after** the general substitution for the same reason
+    `_CITING_LATE` does: its whole anchor is a ref that pass put there.
+    """
+    index: dict[tuple[str, str], str] = {}
+    for ref, row in names.items():
+        nm = ((row or {}).get("name") or "").strip().lower()
+        if not nm:
+            continue
+        family = re.match(r"^([a-z]{1,4}:|[a-z])", ref)
+        if family:
+            index.setdefault((family.group(1), nm), ref)
+
+    def swap(m: re.Match[str]) -> str:
+        left, element, right = m.group(1), m.group(2), m.group(3)
+        fam_l = re.match(r"^([a-z]{1,4}:|[a-z])", left)
+        fam_r = re.match(r"^([a-z]{1,4}:|[a-z])", right)
+        if not fam_l or not fam_r or fam_l.group(1) != fam_r.group(1):
+            return m.group(0)
+        found = index.get((fam_l.group(1), element.strip().lower()))
+        if not found:
+            return m.group(0)
+        return m.group(0).replace(element, found, 1)
+
+    return _FLANKED.sub(swap, spec)
+
+
+#: `<ref>, the <element>, and|or the <ref>` -- a comma list whose outer two
+#: members the general substitution already resolved. Both flanks required,
+#: which is what makes it a position: one resolved neighbour is a sentence
+#: that happens to mention a ref, and two with the candidate between them is
+#: a list of like things. `#1660`.
+_FLANKED = re.compile(
+    r"\b((?:[a-z]{1,4}:)?[a-z]\d+)\s*,\s*(?:the|a|an|your)?\s*"
+    r"([^,;]{2,60}?)\s*,\s*(?:and\s+|or\s+)?(?:the|a|an|your)?\s*"
+    r"((?:[a-z]{1,4}:)?[a-z]\d+)\b",
+    re.I,
+)
 
 
 def _granted(

@@ -1991,7 +1991,6 @@ UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     # real either way, which is the slack `_one_real_owner`'s docstring
     # argues for -- and making `weapon` rowed would leave two real
     # candidates and lose the finding altogether, which was measured.
-    ("feat", "f1411", "m3287a0"),
     ("feat", "f2352", "m3310a1"),
     ("feat", "f2353", "m3310a1"),
     ("feat", "f2354", "m3310a1"),
