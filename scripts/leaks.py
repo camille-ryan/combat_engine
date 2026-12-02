@@ -1979,14 +1979,10 @@ UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     #
     # Hidden until now by two different filters. These eight by the
     # monster-reprint ambiguity:
-    ("feat", "f640", "p2473"),
-    ("feat", "f2253", "p2473"),
     ("feat", "f3291", "p2473"),
     ("feat", "f3507", "rt:r2-t4"),
     ("item_block", "i1821x1", "p1164"),
     ("item_block", "i1831x1", "p1167"),
-    ("race", "r16", "p2473"),
-    ("racial_trait", "rt:r16-t1", "p2473"),
     # And these five by the two-word threshold -- one weapon list, the
     # same miss five times. **Attributed to a monster ability rather than
     # to the weapon**, because `weapon` is not a spec table so

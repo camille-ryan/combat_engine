@@ -8092,7 +8092,7 @@ _CITING_LATE: tuple[tuple[re.Pattern[str], str], ...] = (
     # `leaks.py`'s tree-wide walk calls them clean.
     #
     # The anchor is the word `either`, not a bare `or`. That is what keeps
-    # it a position rather than a guess -- a coordination introduced by
+    # it a position rather than a guess -- an alternation introduced by
     # `either` and closed by an already-resolved `p<N>` is a citation by
     # construction, which is the same argument `_label_refs` makes about a
     # label before a colon. A bare `\bor\s+p\d+` would capture the tail
