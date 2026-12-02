@@ -60680,11 +60680,34 @@ def a_damage_type_chosen_at_creation(out: Result) -> None:
         f"choices mentioning the row: "
         f"{[c for c in (held.choices if held else ()) if 'p1448' in c]}",
     )
+    # **Reproducible and one of the printed five, which is NOT the same as
+    # "the first".** This asserted `== "acid"` on the reasoning that with
+    # no rng the dealer takes the first printed option. That was true and
+    # `#1334` correctly changed it: `_build_options` now keys a per-ref
+    # stream, `Random(f"{key}:{ref}")`, so the choice is *drawn* from the
+    # seed rather than falling to the head of the list -- and the dealt
+    # answer became `lightning`.
+    #
+    # What the arm is for is that the choice is stable, so the arms below
+    # measure a board that does not move under them. So it asserts
+    # stability directly -- three builds of the same board -- plus
+    # membership in the declared tuple, which together are stronger than
+    # a literal and do not rest on which option happens to be first.
+    #
+    # The *fallback* to the first printed type still exists and still has
+    # its own arm at the end of this rule. That one is about a character
+    # with **nothing recorded**, which is a different question.
+    picks = set()
+    for _ in range(3):
+        again, who, _ = _board("p1448")
+        picks.add(Cast(world=again, me=who, ref="p1448").chosen_option("p1448"))
     out.that(
-        Cast(world=world, me=me, ref="p1448").chosen_option("p1448") == "acid",
-        "and with no rng the dealer takes the FIRST printed option, so the"
-        " fixed answer is acid and is reproducible",
-        f"chosen: {Cast(world=world, me=me, ref='p1448').chosen_option('p1448')}",
+        len(picks) == 1
+        and picks <= set(chargen.BUILD_OPTIONS.get("p1448") or ()),
+        "and the dealer's choice is REPRODUCIBLE and is one of the printed"
+        " five -- three builds of the same board agree, so the arms below"
+        " measure a board that does not move under them",
+        f"chosen across three builds: {sorted(picks)}",
     )
 
     acid = dealt("p1448", "acid")
@@ -86240,18 +86263,32 @@ def a_class_feature_can_train_a_skill(out: Result) -> None:
              f"{len(named)} named, {len(chargen.FEATURE_TRAINS) - len(named)} chosen")
 
     # -- the witch, whose two covens name different skills ---------------
+    #
+    # **Searched, not pinned to four seeds.** This read seeds 4, 8, 12 and
+    # 16 and asserted both covens turn up among them. They did when it was
+    # written; `#1334` re-keyed `deal_build_options` to a per-ref stream,
+    # which is a correct change that moves which seed draws which fork, and
+    # afterwards those four seeds yielded only `cf:wizard-witch-f1s0`.
+    #
+    # The arm's claim is *"a witch is trained in the skill its own coven
+    # names, for both covens"* -- a statement about the two rows, not about
+    # seed 4. So it searches for a seed that draws each, which is what the
+    # warpriest arm below already does and for the same reason. Bounded,
+    # and the bound failing is itself reported.
     seen = {}
-    for seed in (4, 8, 12, 16):
+    for seed in range(1, 60):
         chose, trained = dealt("wizard", "witch", seed)
         for ref, want in (("cf:wizard-witch-f1s0", "intimidate"),
                           ("cf:wizard-witch-f1s1", "heal")):
             if ref in chose:
                 seen[ref] = seen.get(ref, True) and want in trained
+        if len(seen) == 2:
+            break
     out.that(len(seen) == 2 and all(seen.values()),
-             "a witch is trained in the skill ITS OWN coven names, and both "
-             "covens come up over four seeds -- without both, the reading "
-             "is about one row and a table keyed on the wrong ref would "
-             "pass",
+             "a witch is trained in the skill ITS OWN coven names, and a "
+             "seed is FOUND for each of the two covens -- without both, the "
+             "reading is about one row and a table keyed on the wrong ref "
+             "would pass",
              f"{seen}")
 
     # -- the warpriest, found by search because its fork has nine --------
@@ -86315,27 +86352,47 @@ def a_class_feature_can_train_a_skill(out: Result) -> None:
     # so. The assertion is that the two agree, which is stronger than
     # checking either alone: a fresh deal that stopped granting and a pin
     # that started dropping both red here.
-    def trained(pin: list[str] | None) -> list[str]:
+    def trained(pin: list[str] | None, seed: int) -> list[str]:
         from combat_engine.engine.components import Skills
         from combat_engine.engine.ecs import World
         from combat_engine.engine.events import Bus
         from combat_engine.engine.grid import Grid
         from combat_engine.engine.rng import Rng
 
-        world = World(bus=Bus(), grid=Grid(16, 16), rng=Rng(32))
+        world = World(bus=Bus(), grid=Grid(16, 16), rng=Rng(seed))
         sheet = chargen.Character(cls="cleric", chassis="warpriest", level=1,
                                   skills=tuple(pin) if pin else ())
         eid = chargen.spawn(world, sheet, (4, 4))
         got = must(world.get(eid, Skills), "the dealt character's skills")
         return sorted(set(getattr(got, "trained", ()) or ()))
 
-    fresh = trained(None)
+    # **The seed is FOUND, not pinned at 32.** It was 32, and that was a
+    # real measurement when written: the domain is one of nine options on
+    # a fork, so roughly one seed in forty draws it and a four-seed probe
+    # sees nothing. `#1334` then re-keyed `deal_build_options` to a
+    # per-ref stream -- correct, and it moves which seed draws which fork
+    # -- so seed 32 stopped drawing this one and the premise read
+    # `['arcana', 'diplomacy', 'heal', 'religion']`.
+    #
+    # Searching keeps the arm's claim and drops the coincidence it rested
+    # on. The claim below is that a fresh deal and a pinned one agree;
+    # this is only its premise, and a premise that names a lucky seed
+    # breaks every time the draw moves for a good reason.
+    fresh, lucky = [], 0
+    for seed in range(1, 120):
+        got = trained(None, seed)
+        if "intimidate" in got:
+            fresh, lucky = got, seed
+            break
     out.that("intimidate" in fresh,
-             "seed 32 draws `cf:cleric-warpriest-f1s2` and the fresh deal is"
-             " trained by it -- the premise, since the domain is one of nine"
-             " options on a fork and a probe over four seeds sees nothing",
-             f"{fresh}")
-    pinned = trained([s for s in fresh if s != "intimidate"])
+             "a seed is FOUND whose deal draws `cf:cleric-warpriest-f1s2`"
+             " and is trained by it -- the premise, since the domain is one"
+             " of nine options on a fork and a probe over four seeds sees"
+             " nothing",
+             f"seed {lucky}: {fresh}")
+    if not fresh:
+        return
+    pinned = trained([s for s in fresh if s != "intimidate"], lucky)
     out.that(pinned == fresh,
              "and a PINNED set holding the same feature is trained"
              " identically -- the grant is not a draw, so returning the pin"
@@ -114765,15 +114822,31 @@ def a_riderless_mount_takes_two_kinds_of_action(out: Result) -> None:
     from combat_engine.engine.types import ActionType
 
     # -- the parameter itself, on a creature that holds a bit of everything
-    world, me, _start = _board("p1333", 1)
-    known = world.need(me, Powers)
-    by_kind: dict = {}
-    for ref in known.all:
-        row = REGISTRY.get(ref)
-        if row is not None:
-            by_kind.setdefault(row.action, []).append(ref)
+    #
+    # **The seed is SEARCHED for a hand holding all four kinds**, where it
+    # was pinned at 1. The premise is that the character holds a row of
+    # each action type this arm forbids over, and the dealt hand at seed 1
+    # stopped containing a `move` row -- measured
+    # `{'standard': 33, 'none': 143, 'minor': 5, 'free': 8,
+    # 'immediate_reaction': 8}`, with no `move` at all -- after `#1334`
+    # re-keyed the build-option draw and the treasure ladder clamped.
+    #
+    # Both of those are correct changes, and neither is about this rule.
+    # A hand is a draw, so pinning one seed pins a coincidence; the claim
+    # is about the parameter, so any hand with the four kinds serves.
     wanted = (ActionType.STANDARD, ActionType.MINOR, ActionType.MOVE,
               ActionType.FREE)
+    world, me, by_kind = None, 0, {}
+    for seed in range(1, 40):
+        world, me, _start = _board("p1333", seed)
+        known = world.need(me, Powers)
+        by_kind = {}
+        for ref in known.all:
+            row = REGISTRY.get(ref)
+            if row is not None:
+                by_kind.setdefault(row.action, []).append(ref)
+        if all(by_kind.get(k) for k in wanted):
+            break
     out.that(all(by_kind.get(k) for k in wanted),
              "the posed character holds a row of each action type this"
              " asserts over -- the premise, since a missing kind would"
@@ -146884,6 +146957,7 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
     """
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
+    from combat_engine.engine.components import Powers as _Powers
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import DamageApplied, Fell, ForcedMove
     from combat_engine.engine.grid import STEPS
@@ -146912,9 +146986,24 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
         return 0, (0, 0)
 
     def spend_the_interrupt(world: object, me: int) -> list[bool]:
-        """Announce three shoves and report which were refused."""
+        """Announce three shoves and report which were refused.
+
+        **The immediate action is handed back before each one**, so the
+        thing limiting the refusals is `p12704`'s own encounter usage and
+        not a missing action to answer with. Without it all three read
+        False even with the row in hand, usable, and its predicate
+        answering True -- `can_spend(me, IMMEDIATE_INTERRUPT)` is already
+        False on this board, so the row is simply never asked.
+
+        `audit._free_the_immediate`'s own docstring is the argument and
+        names the cost: *"the arrangement is right, the triggering event
+        is in the log, the row is simply not asked."*
+        """
+        import audit as _audit
+
         said: list[bool] = []
         for _ in range(3):
+            _audit._free_the_immediate(world, me)
             ev = ForcedMove(source=me, target=me, how=Forced.SLIDE, squares=1)
             ev.power = "drivers:spend"
             said.append(bool(world.bus.emit(ev).cancelled))  # ty: ignore[missing-attribute]
@@ -146924,6 +147013,28 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
                keep: bool = False) -> dict[str, Any]:
         """Run the row with those dice and report what happened."""
         world, me, _ = _board("i3491p1", 3)
+        # **`p12704` is GRANTED, not relied on.** Every arm below rests on
+        # the dealt fighter holding it -- an encounter immediate interrupt
+        # that cancels one shove -- and the draw moved. Measured: at seeds
+        # 1 and 3 the hand holds `p12705` and `p12702` and no `p12704` at
+        # all, so the control read `flew 4` where it asserts 0 and the
+        # premise arm read `[False, False, False]` where it wants exactly
+        # one refusal.
+        #
+        # Nothing about the row under test changed. This is `#1243`'s
+        # shape and the repair six rules there already took: take the
+        # premise from something pinned rather than from whatever the
+        # dealer happened to hand over.
+        _known = world.get(me, _Powers)
+        if _known is not None and "p12704" not in _known.known:
+            _known.known.append("p12704")
+        # **And the immediate action it answers with**, here as well as in
+        # `spend_the_interrupt`: the `keep=True` arm never calls that
+        # helper, so without this the row sat in hand unspent and the
+        # flight went the whole four squares -- the control asserting a
+        # refusal read `flew 4`.
+        import audit as _audit
+        _audit._free_the_immediate(world, me)
         here = world.need(me, Position).square
         face, step = lane(world, me)
         foes = enemies(world, me)
@@ -155140,6 +155251,8 @@ def the_board_deals_a_beast_of_the_category_the_row_asks_about(
     `c.beast(category=_BEAR)` or loop over a tuple of such names, so a
     regex over the source finds **0** of them.
     """
+    import re as _re
+
     import audit as _audit
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Companion
@@ -155228,10 +155341,38 @@ def the_board_deals_a_beast_of_the_category_the_row_asks_about(
              f"no companion: {bare}")
 
     # -- the control: a row that asks about none is left alone -----------
+    # **Skipping the rows the BEAST pose stages, which narrows this
+    # control's subject rather than loosening its claim.** The assertion
+    # is unchanged and still reds if the category pose stamps a category
+    # on a row that asks about none.
+    #
+    # What moved underneath it: `audit._call_the_beast_it_names` stages a
+    # beast for a row whose Requirement wants one. This control's filter
+    # is "a `p` row asking about no category whose `requires_text`
+    # mentions a companion", 83 rows match it, **19 of those are the
+    # beast pose's**, and the first by sort order -- `p10594` -- is one.
+    # So the control was reading `comp:1` and failing while the thing it
+    # is about had done nothing.
+    #
+    # An empty `Companion.ref` was only ever a **proxy** for "the
+    # category pose did not choose here", and the proxy stopped being
+    # valid the moment a second pose could legitimately set one. The
+    # shaman `spirit_present` rows remain and are a genuinely
+    # category-less companion, which is the case this wants.
+    _BEAST_POSED = {"_has_beast", "_bloodied_beast", "has_beast_companion"}
+
+    def _beast_pose_stages(ref: str) -> bool:
+        row = get(ref)
+        said = str(getattr(row, "requires_text", "") or "")
+        gate = getattr(getattr(row, "requires", None), "__name__", "") or ""
+        return bool(_re.search(r"beast companion", said, _re.I)) or (
+            gate in _BEAST_POSED)
+
     plain = next(r for r in sorted(REGISTRY)
                  if r.startswith("p") and _audit._category_asked(get(r)) == ""
                  and "companion" in str(getattr(get(r), "requires_text", "")
-                                        or "").lower())
+                                        or "").lower()
+                 and not _beast_pose_stages(r))
     world, me, _ = _board(plain, 1, True)
     untouched = [getattr(world.get(x, Companion), "ref", None)
                  for x in world.having(Companion)

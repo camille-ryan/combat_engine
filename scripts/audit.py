@@ -4683,7 +4683,21 @@ def _board(ref: str, seed: int, pose: bool = False,
         _pose_a_spent_form(world, caster, declared)
         # **A Medium wooden object beside it**, which is a material
         # rather than a noun -- see `_stand_a_wooden_thing`. `#1357`.
-        _stand_a_wooden_thing(world, caster, declared)
+        #
+        # **Gated on `pose`, which it was not and which cost four
+        # assertions.** `drivers.wooden_thing` measures whether
+        # `p15831`'s Requirement reads the material, the size and the
+        # adjacency, and it builds its bare board with `_board("p15831")`
+        # -- `pose` defaulting to False. Ungated, this stood wood beside
+        # the caster there too, so the row was already satisfied and all
+        # three negative controls passed vacuously while the premise arm
+        # read `usable True` where it asserts a refusal.
+        #
+        # `if pose and ...` is the convention two poses above already
+        # follow (`_wants_milestone`, `_wants_climb`), and `audit` tries
+        # posed attempts, so the row still reaches itself.
+        if pose:
+            _stand_a_wooden_thing(world, caster, declared)
         foe_team = Team.ENEMY
 
     # **An element on the bearer's own build, when the row reads one.**
@@ -5043,7 +5057,8 @@ def _board(ref: str, seed: int, pose: bool = False,
     # turned back into a `kind='spirit'` by this very call. The pose ran,
     # succeeded, and left no trace -- `call_beast` returned an entity id
     # and the board still ended up with a spirit. `#1357`.
-    _call_the_beast_it_names(world, caster, declared)
+    if pose:
+        _call_the_beast_it_names(world, caster, declared)
 
     # Its class features, up front. They only ever fired inside `_provoke`,
     # so a *triggered* row saw them and a standard-action row did not --
