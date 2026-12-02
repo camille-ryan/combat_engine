@@ -1797,6 +1797,10 @@ def build() -> Report:
     # resolved, and its evidence is that ref being impossible where
     # it stands. `#1698`.
     report.crossed += _own_space_is_a_feature(out, names)
+    # **Last of the three late positions.** `#1239`: an opaque monster
+    # ability ref standing in a stat-block header is the one place
+    # that ref is certainly meant.
+    report.crossed += _opaque_in_a_header(out, names)
     report.links_found, report.links_total = _links_resolve(source, out)
     # **Last, and it has to be.** The vocabulary is the `weapon` table and the
     # text is `power.spec`, so this runs once both are finished; earlier it would
@@ -8269,6 +8273,81 @@ def _flanked_lists(
         )
         for ref, spec in rows:
             fixed = _flanked_list(spec, names)
+            if fixed != spec:
+                out.execute(
+                    f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
+                )
+                moved += 1
+    return moved
+
+
+#: A stat-block ability HEADER, read as what FOLLOWS the ability's name:
+#: a usage word, a bracketed keyword, an aura radius, or a colon. `#1239`.
+#:
+#: **After the token, not before it, and that distinction is the finding.**
+#: My first version looked for a colon, the word `power`, or a stat label
+#: *preceding* the name. It scored 5 of 24 and was wrong both ways -- it
+#: missed `<name> Encounter` and `<name> (fire)`, which are headers whose
+#: evidence sits after the name, and it would have counted
+#: `"you gain the rampaging <name> power"` as a header because `power` is
+#: three words along. A stat block puts the usage and the keywords after
+#: the name, so that is where the proof is.
+_ABILITY_HEADER = re.compile(
+    r"^(?:\s*\(|\s*:|\s+(?:Encounter|At-Will|Recharge|Aura\s+\d|Daily"
+    r"|Standard|Minor|Move|Free|Immediate)\b)",
+    re.I,
+)
+
+
+def _opaque_in_a_header(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """De-opaque an `x_m####a#` token standing in a stat-block header.
+
+    `#1239`. The general index mints `x_<ref>` when a monster ability's
+    ref turns up where monster refs are not trusted -- a foreign
+    creature's ability, or a table whose rows are not creatures. That is
+    the right default and it is wrong in one position: a spec that
+    **embeds a stat block** writes that creature's ability headers
+    verbatim, and there the ability ref is exactly what is meant.
+
+    Measured over all 16 spec-bearing tables before landing:
+
+        x_m tokens naming a monster POWER        24
+          in a stat-block ability header          4
+          in running prose                       20
+
+    and all four of the 4 have a real `monster_power` row to point at.
+    The 20 are the opposite fault -- ordinary vocabulary swallowed -- and
+    are **not** touched here: the token is opaque, so the printed words
+    are already gone, and restoring them means deciding not to substitute
+    *during* the scrub rather than repairing afterwards. Different
+    change, different risk, same issue.
+
+    So this is additive and one-directional, like `_flanked_list` and
+    `_own_space_is_a_feature`: it only ever turns an opaque token into a
+    ref that resolves, and never the other way.
+    """
+    moved = 0
+    tables = sorted(
+        tb
+        for (tb,) in out.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        if {"ref", "spec"}
+        <= {r[1] for r in out.execute(f"PRAGMA table_info({tb})")}
+    )
+    real = {r for (r,) in out.execute("SELECT ref FROM monster_power")}
+    for table in tables:
+        rows = list(
+            out.execute(f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL")
+        )
+        for ref, spec in rows:
+            fixed = spec
+            for hit in list(re.finditer(r"\bx_(m\d+a\d+)\b", spec)):
+                if hit.group(1) not in real:
+                    continue
+                if not _ABILITY_HEADER.match(spec[hit.end():hit.end() + 22]):
+                    continue
+                fixed = fixed.replace(hit.group(0), hit.group(1))
             if fixed != spec:
                 out.execute(
                     f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
