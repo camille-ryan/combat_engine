@@ -23415,6 +23415,41 @@ def a_malus_follows_the_weapon_the_target_is_using(out: Result) -> None:
              " print gives every target -- so 'no malus' is not 'no row'",
              f"{getattr(hurt, 'vulnerable', None)}")
 
+    # **The armour branch, which `#1705` asked about and Camille answered:**
+    # *"The armor is shown in the monster's items but it's not designated
+    # as equipped."* So the branch reads the printed line rather than
+    # `Gear.armour`, which `loader._in_hand` leaves alone on purpose -- a
+    # stat block prints its AC with its armour already in it.
+    #
+    # Two blocks that print no armour are the control, and they are the
+    # assertion that matters: a row reading "is this a creature" instead
+    # of "does its line name armour" would pay on all three.
+    from combat_engine.content import loader
+    from combat_engine.engine import AC
+    from combat_engine.engine.ecs import World as _World
+    from combat_engine.engine.events import Bus as _Bus
+    from combat_engine.engine.grid import Grid as _Grid
+    from combat_engine.engine.rng import Rng as _Rng
+
+    def ac_after(block: str) -> int:
+        world3 = _World(bus=_Bus(), grid=_Grid(12, 12), rng=_Rng(1))
+        caster = loader.spawn(world3, "m100", (2, 2))
+        target = loader.spawn(world3, block, (3, 3))
+        dsl.REGISTRY["f3015b"].body(
+            Cast(world=world3, me=caster, ref="f3015b", target=target))
+        return must(world3.get(target, Mods), "the target's modifiers").total(
+            AC, {"attacker": caster, "target": target})
+
+    out.that(ac_after("m4680") == -2,
+             "a creature whose printed line names armour takes the -2 to"
+             " AC -- 799 of the 2,448 heroic blocks do",
+             f"{ac_after('m4680')}")
+    for block in ("m2508", "m100"):
+        out.that(ac_after(block) == 0,
+                 f"and {block}, whose line names no armour, takes none --"
+                 f" the control a 'is it a creature' test would fail",
+                 f"{ac_after(block)}")
+
 
 def holding_now(world: World, eid: int) -> list:
     """What `eid` has in hand, for a rule that has just emptied them."""

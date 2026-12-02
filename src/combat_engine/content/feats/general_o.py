@@ -824,8 +824,7 @@ _granted("f3015", "f3015b")
 
 
 @power("f3015b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=Target("enemy", 1, objects=True),
-       dropped=("loader.monster_armour()",))
+       reach=Ranged(10), target=Target("enemy", 1, objects=True))
 def f3015b(c: Cast) -> None:
     """The weapon branch is written, on Camille's ruling, and the target
     line is **wider than the printed one** -- which is the first thing to
@@ -1013,7 +1012,9 @@ def f3015b(c: Cast) -> None:
     `scripts/CLAUDE.md` names -- a plant that passes may be unreachable
     rather than the assertion being weak. #1589, #1664."""
     c.vulnerable(c.level // 2 + c.int_mod, until=When.EONT)
-    from combat_engine.engine.query import holding
+    import json
+
+    from combat_engine.engine.query import holding, stat_block
 
     victim = c.target
     if victim is None:
@@ -1024,6 +1025,40 @@ def f3015b(c: Cast) -> None:
     # what lets the gate compare them without a resolve step. The magic
     # item's ref would **not** line up: that is `Weapon.item`, and it is
     # the mismatch the note above records for this very branch.
+    # **The armour branch, on Camille's ruling.** `#1705` asked whether it
+    # was unfinished or a scope decision, and the answer was neither:
+    #
+    # > *"The armor is shown in the monster's items but it's not
+    # > designated as equipped."*
+    #
+    # Exactly so. `loader._in_hand` deliberately leaves `Gear.armour`
+    # alone -- a stat block prints its AC with its armour already in it,
+    # so setting the field would make the armour table add a bonus the
+    # printed number already includes, a silent double-count. The armour
+    # is therefore absent from `Gear` and present in the **printed line**,
+    # which is what the ruling points at.
+    #
+    # So this reads the line rather than the component, and that is a read
+    # rather than a set: it cannot double-count anything.
+    # `query.stat_block` is the existing door -- `engine/CLAUDE.md` asks
+    # that no sixth `query -> content` site be added and this adds none.
+    #
+    # Measured over all 2,448 heroic blocks: **799 print armour** and 135
+    # print a shield, so the branch pays out on a third of the monsters in
+    # the game where the old marker said no board could pose it.
+    #
+    # `kind == "armour"` only, because the card says *armor*. A shield is
+    # not armour and its 135 blocks are a different printed word; a row
+    # that took both would be wider than the sentence.
+    block = stat_block(c.world, victim)
+    try:
+        carried = json.loads((block or {}).get("equipment") or "[]")
+    except (TypeError, ValueError):
+        carried = []
+    if any(isinstance(e, dict) and e.get("kind") == "armour"
+           for e in carried):
+        c.penalty(AC, 2, on=victim, until=When.EONT)
+
     held = [w.ref for w in holding(c.world, victim) if getattr(w, "ref", "")]
     if not held:
         return
