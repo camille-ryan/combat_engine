@@ -3062,7 +3062,11 @@ def m6452a2(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("etl.monster.subject_ref()",),
+    declined="the card recharges when an enemy stands in the creature's"
+             " guarded area, and nothing models a creature having an area"
+             " it watches; the loose reading recharged on any enemy it"
+             " could see, which fires more often than print"
+             " -- Camille, 2026-12-02, #1667",
 )
 def m6452a3(c: Cast) -> None:
     """"At the start of its turn, if an enemy is in its ..." -- the thing the
@@ -3074,6 +3078,30 @@ def m6452a3(c: Cast) -> None:
     fault.** The text is **not** missing: `game.db` carries the whole
     sentence. What is wrong is that the scrub put an opaque
     shared-ability token where the row means **its own** area.
+
+    **Declined now, and the body below is unreachable.** Camille, asked
+    directly and shown the three options -- leave it, mark it not built,
+    or add the concept:
+
+    > *"yeah on this one just drop that ability but keep the monster."*
+
+    So the marker is `declined=` and not `defect=`: the compendium **has**
+    the sentence -- `game.db` carries it whole -- and what is out of scope
+    is the *mechanism*, a creature having an area it watches. `defect=`
+    would blame the page, and it would also drop the whole stat block,
+    which is the half the ruling explicitly refuses.
+
+    `declined=` is read by neither `loader.defective` nor `unfinished`,
+    so `m6452` is still offered and only this ability is refused -- which
+    is exactly "drop that ability but keep the monster".
+
+    **What it was doing instead is why dropping it is right.** The body
+    recharged `m6452a2` whenever *any* enemy the creature could see was
+    there at the start of its turn. That is strictly more often than the
+    printed clause, and a recharge firing too often is the trade this
+    tree refuses. Kept below rather than deleted, because it records the
+    loosest reading the sentence can carry and the next reader will want
+    to know it was considered.
 
     The page prints this ability's **label** and then, in its own body,
     an inflected variant of that label -- the two differ by a suffix. So
