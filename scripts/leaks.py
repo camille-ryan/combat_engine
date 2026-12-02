@@ -56,7 +56,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from combat_engine.db import ROOT, SOURCE, game, localisation
+from combat_engine.db import GAME, ROOT, SOURCE, game, localisation
 from combat_engine.etl.sanitise import (
     ALLOWED,
     COMMON_ENOUGH,
@@ -953,15 +953,44 @@ def modules() -> int:
     and this **skips and says so** -- `scripts/CLAUDE.md` is explicit that a
     quiet skip is not a check.
     """
+    # **The rules corpus is not optional, so its absence is a skip rather
+    # than a degraded run.** `_rules_runs` reaches `game()`, which raises
+    # `SystemExit` on a missing database -- *not* an `sqlite3.Error`, so the
+    # `contextlib.suppress` beside that call never catches it and this walk
+    # died with **exit 1** where the other four return `NOTHING_IN_SCOPE`.
+    # `check.py` reads 1 as FAIL, so a worktree with no `data/` reddened the
+    # leak gate with a message about a missing database instead of saying it
+    # could not run. Measured in a fresh worktree at HEAD: `--cited`,
+    # `--specs` and the wide walk all gave 3 and this gave 1.
+    #
+    # And it must not simply carry on with an empty corpus. That filter is
+    # what keeps a rules formula out of the findings -- the first run flagged
+    # a healing-surge sentence, in an adventure only because `read_aloud`
+    # takes all italic text -- so running without it would trade a
+    # misclassified skip for false positives, which is worse.
+    if not GAME.exists():
+        print(
+            f"{GAME} is missing, so there is no rules corpus to filter a"
+            " module quote against. SKIPPED, not passed."
+            " Run: uv run scripts/build.py",
+            file=sys.stderr,
+        )
+        return NOTHING_IN_SCOPE
     runs, names, count = _module_material()
     files = tracked()
     if not count:
+        # **`NOTHING_IN_SCOPE`, not 0**, which is what this said while
+        # printing the word SKIPPED -- the exact shape `scripts/CLAUDE.md`
+        # forbids, and this function's own docstring claims it "skips and
+        # says so". A fresh worktree has no `modules/` either, since it is
+        # git-ignored, so the quiet pass was reachable by the commonest
+        # route there is rather than only on a fresh clone.
         print(
             "no modules under modules/, so there is nothing to check "
             "against -- this machine holds no adventure. SKIPPED, not "
             "passed: a machine with one would have checked it."
         )
-        return 0
+        return NOTHING_IN_SCOPE
 
     findings: list[tuple[Path, int, str]] = []
     for path in files:
