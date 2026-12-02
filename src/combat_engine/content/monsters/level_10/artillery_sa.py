@@ -2923,7 +2923,6 @@ def m958a2(c: Cast) -> None:
     keywords=[Keyword.CONJURATION, Keyword.FORCE, Keyword.IMPLEMENT],
     attack=Attack(vs=REF, printed=14),
     damage=Damage("1d10", 9, dtype=DamageType.FORCE, kind=LIMITED),
-    dropped=("c.move_zone(conjuration=)",),
 )
 def m958a3(c: Cast) -> None:
     """*"Ranged 10; +14 vs Reflex; 1d10+9 force damage. Sustain minor:
@@ -2953,12 +2952,15 @@ def m958a3(c: Cast) -> None:
     conjuring rows already use. `on_sustain` reaches it through
     `Conjuration.effect`, the same way.
 
-    **Still marked, and for the move action only.** *"Move action: move
-    the sword to a new target"* needs a granted action that can reach a
-    conjuration, which is `#1396` -- and that issue's gap is now the
-    *right* one for this row: there is a subject on the board for it to
-    move, where before there was none. `#1673` recorded the two as
-    sequential and this is the first half landing.
+    **Finished now, and the move action is the half that was marked.**
+    *"Move action: move the sword to a new target"* needed a granted
+    action that could reach a conjuration, which was `#1396`. That
+    facility exists -- `move_conjuration` is a `GRANTABLE` word whose
+    offer and `execute` branch both live in `actions.py` -- so the row
+    grants it and the marker is gone.
+
+    `#1673` recorded this and the conjuring half as sequential, and both
+    have now landed: the sword stands, and it can be moved.
     """
     victim = c.target
     if victim is None:
@@ -2974,6 +2976,19 @@ def m958a3(c: Cast) -> None:
     sword = c.conjure(at=spot, label=f"{c.ref} sword")
     if not sword:
         return
+    # **"Move action: move the sword to a new target within range."**
+    # Granted before the strike, so a miss still leaves the sword
+    # movable -- the printed line is about the sword standing, not about
+    # the attack landing.
+    #
+    # No `squares_`: the offer in `actions.py` takes
+    # `max(far, speed(world, subject))`, so the sword walks its own
+    # speed and a card naming no distance does not shrink it to one
+    # square. And no duration tracking -- the offer is gated on a
+    # `Conjuration` whose `by` is this caster, so when the sustain
+    # lapses there is nothing to offer and the grant is inert on its
+    # own.
+    c.grant_action("move_conjuration", MOVE, on=c.me, until=When.ENCOUNTER)
     if c.strike(from_=sword):
         c.hit()
 

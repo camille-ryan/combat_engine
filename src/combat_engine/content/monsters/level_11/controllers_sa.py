@@ -1539,10 +1539,6 @@ def m2295a0(c: Cast) -> None:
         # event, so the ending is expressible -- an effect that outlives an
         # encounter is not.
         "When.SHORT_REST",
-        # A conjured sphere, not a zone -- `c.move_zone` takes a `Zone`, so
-        # there is nothing for a granted move to pick up. `m958a3`'s gap,
-        # not the one the five written rows had. #583
-        "c.move_zone(conjuration=)",
         # **Re-pointed to match `m1105a6`, which prints the same ask.**
         # `c.grant_action(standard)` named the *cost*; the gap is the
         # **subject**. `actions.GRANTABLE` holds 17 words and its
@@ -1611,6 +1607,19 @@ def m2295a1(c: Cast) -> None:
             c.damage("1d4", dtype=DamageType.NECROTIC, on=ev.actor)
 
     c.watch(TurnStart, gnaw, until=When.ENCOUNTER, on=me, label=_M2295_SPHERE)
+    # *"It can also move the sphere 3 squares by spending a move
+    # action."* MOVE and three squares, both printed, and the three
+    # agrees with the `speed=3` set on the sphere above -- which matters
+    # because `actions.py` offers `max(far, speed(subject))`, so nothing
+    # here rests on which of the two that loop prefers.
+    #
+    # Granted before the attack gate below, because the sphere stands
+    # whether or not the attack finds an adjacent victim: the card
+    # conjures it and attacks "one adjacent creature", and the two
+    # outcomes are separate sentences.
+    c.grant_action(
+        "move_conjuration", MOVE, squares_=3, on=me, until=When.ENCOUNTER
+    )
     if victim is None or not c.adjacent_to(sphere, victim):
         return
     if c.strike(on=victim, from_=sphere):

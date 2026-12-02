@@ -333,13 +333,19 @@ def m1003a1(c: Cast) -> None:
     reach=Ranged(5),
     target=NO_TARGET,
     keywords=[Keyword.CONJURATION],
-    # **Not the zone family's gap, checked by reading the body.** The five
-    # rows written off `move_zone` all lay a `c.zone`; this lays a
-    # `c.conjure`, and `c.move_zone` takes a `Zone` -- so there is nothing
-    # for a granted move to pick up. Same gap as `m958a3`, whose note puts
-    # it exactly: "a sustained attack has no conjured anchor on the board
-    # for `c.move_zone` to relocate". #583
-    dropped=("c.move_zone(conjuration=)",),
+    # **The move clause is written now and the marker is the CLOSE half.**
+    # `move_conjuration` landed as a `GRANTABLE` word under `#1396`, so
+    # *"as a minor action, it can move one portal up to 4 squares"* is a
+    # grant rather than a gap -- see the body.
+    #
+    # What is still missing is the other printed sentence: *"it can close
+    # as many as it wishes with a free action."* `c.dispel` is the verb
+    # and the body already calls it for the cap, but nothing offers
+    # closing as an **action the creature may choose**, which is a
+    # granted word of its own. Named to sit beside
+    # `c.grant_action(conjuration_attack)`, which is the same shape and
+    # already groups two rows.
+    dropped=("c.grant_action(close_conjuration)",),
 )
 def m1003a2(c: Cast) -> None:
     """A conjuration it shoots through, and it may hold three of them.
@@ -371,6 +377,19 @@ def m1003a2(c: Cast) -> None:
     standing.append(made)
     _M1003_APERTURES[c.me] = standing
     c.cast_from(made, on=c.me, until=When.ENCOUNTER)
+    # **"As a minor action, it can move one portal up to 4 squares."**
+    # MINOR and `squares_=4` are both read off the card rather than
+    # inferred: a conjuration moves for a move action by default and this
+    # one prints a minor, and the four squares are printed as a distance
+    # rather than being the subject's speed.
+    #
+    # They happen to agree here -- `speed=4` above is the same printed
+    # four -- which matters because `actions.py` offers
+    # `max(far, speed(subject))`. With both at 4 the offer is 4 either
+    # way, so nothing rests on which of the two the loop prefers.
+    c.grant_action(
+        "move_conjuration", MINOR, squares_=4, on=c.me, until=When.ENCOUNTER
+    )
 
 
 @power(
