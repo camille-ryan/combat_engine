@@ -22819,6 +22819,92 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
+    """*"While armed with a halberd, it can make opportunity attacks
+    against enemies within 2 squares of it."* -- `m954a0`.
+
+    **The marker on this row waited for a symbol that could not arrive.**
+    It said `Gear.second_grip`, *"a creature holding its melee weapon and
+    its ranged one"*. `#1696` landed exactly that need under a different
+    name -- `loader._in_hand` hands over a melee weapon and a shooter
+    together instead of returning empty hands -- so no such field exists
+    and `todo.py` could never red, because it reds when a **named** symbol
+    arrives.
+
+    **`when=` is the whole point, so both halves are asserted.** The card
+    says *"while"*, and `c.threatens`' modifier re-reads its predicate
+    every time `movement._threat` consults it. A `requires=` is asked once
+    at `turns.arm_traits` and would leave a disarmed creature threatening
+    2 for the rest of the fight, which is why the closing half is a
+    separate assertion rather than a remark.
+
+    `threatening_reach` is read as well as `reach`, because
+    `c.threatens`' own docstring records a bug where only the second was
+    set and the verb was inert: *"`m4928a1` called this verb and
+    threatened one square where its card says three"*.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.movement import _threat
+    from combat_engine.engine.query import holding
+    from combat_engine.engine.rng import Rng
+
+    world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+    me = loader.spawn(world, "m954", (3, 3))
+
+    held = [getattr(w, "ref", "") for w in holding(world, me)]
+    out.that("w3615" in held,
+             "the stat block really does hold the weapon its card names,"
+             " which is #1696's doing and was false before it",
+             f"{held}")
+    out.that(len(held) >= 2,
+             "and its shooter too -- the two-shape case the old marker"
+             " called empty-handed",
+             f"{held}")
+
+    REGISTRY["m954a0"].body(Cast(world=world, me=me, ref="m954a0"))
+    mods = must(world.get(me, Mods), "the creature's modifiers")
+
+    # **Through `movement._threat`, which is what actually opens the
+    # window**, and the raw `reach` modifier beside it only as evidence
+    # the flag half is set. Reading `reach` alone and expecting 2 is
+    # wrong: `c.threatens(n)` lays `n - 1` there, as its own docstring's
+    # worked example records -- *"after c.threatens(3) ... reach=2"* --
+    # because the base ring is already one square. An earlier draft of
+    # this rule asserted `reach >= 2` and failed on a working gate.
+    def window() -> tuple[int, int]:
+        ctx = {"attacker": me, "target": me}
+        return (_threat(world, me), mods.total("threatening_reach", ctx))
+
+    far, flag = window()
+    out.that(far == 2 and flag > 0,
+             "while armed, it threatens two squares AND the window is"
+             " unfixed -- both keys, since setting only the distance"
+             " leaves the verb inert",
+             f"_threat={far} threatening_reach={flag}")
+
+    # **Disarmed on the same board rather than a second spawn**, which is
+    # what makes this a test of the predicate: nothing re-runs the body,
+    # so a `requires=` version would still be reporting the old answer.
+    kit = must(world.get(me, Gear), "the creature's gear")
+    kit.weapons = []
+    kit.stowed = set()
+    out.that(not holding(world, me),
+             "the premise of the closing half: its hands are empty now",
+             f"{[getattr(w, 'ref', '') for w in holding(world, me)]}")
+
+    far2, flag2 = window()
+    out.that(far2 < far and flag2 == 0,
+             "and the window CLOSES with no body re-run -- the printed"
+             " 'while', and the assertion a requires= gate fails",
+             f"_threat={far} -> {far2}, threatening_reach={flag2}")
+
+
 def a_malus_follows_the_weapon_the_target_is_using(out: Result) -> None:
     """*"If the target is a weapon, attacks with it take a penalty to
     damage rolls equal your Intelligence modifier (minimum 1)"* --
@@ -162162,6 +162248,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "while_armed_closes": (
+        a_while_armed_clause_closes_when_the_weapon_goes,
+        "m954a0's 'while armed with' window opens on the weapon in hand"
+        " and closes when it goes, with no body re-run",
+    ),
     "malus_follows_the_hand": (
         a_malus_follows_the_weapon_the_target_is_using,
         "f3015b's damage malus is gated on the weapons the target is"

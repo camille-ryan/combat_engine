@@ -579,7 +579,7 @@ def m2508a3(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     requires_text="requires scimitar",
-    dropped=("Gear.second_grip",),
+    dropped=("loader.in_hand_partial_shape()",),
 )
 def m2508a4(c: Cast) -> None:
     """The weapon-group gate cannot be asked -- a monster's own gear is
@@ -599,9 +599,39 @@ def m2508a4(c: Cast) -> None:
     trade: arming one shape cost 9 rows and preferring the bow cost 41,
     against 0 for empty hands.
 
-    So the symbol is `Gear.second_grip` -- a creature holding its melee
-    weapon *and* its ranged one, which is `#1220`'s half of this and is
-    the only thing between this row and its printed gate. #1668.
+    **The symbol was `Gear.second_grip` and that is now a lie, measured
+    2026-12-01.** `#1696` landed the second grip -- a creature holding its
+    melee weapon *and* its ranged one -- by a different route and under no
+    name at all: `loader._in_hand` hands over `[*melee, *shot]` together,
+    so there is no `Gear.second_grip` field and there never will be.
+    `m954a0` was waiting on the same symbol and is **written** now.
+
+    `todo.py` could not have caught either, because it reds when a named
+    symbol **arrives** and this need was met under another name.
+
+    So the real blocker is narrower and is about *this block's own printed
+    line*:
+
+        this creature's Equipment :  dagger, scimitar   -- two melee
+        the shapes its card attacks in  melee AND ranged
+
+    `_in_hand` requires **every** shape to be covered or it holds nothing,
+    and its comment gives the measured reason: a per-shape grip cost
+    *"1 newly silent, 9 newly unusable"*, and **8 of the 9 were one
+    thing** -- a ranged row on a creature carrying only a melee weapon,
+    which falls back to the engine's generic ranged basic empty-handed and
+    **refuses** with an axe in hand, because you cannot fire an axe.
+
+    So the gap is not a grip and not an importer. It is that *"a block
+    whose ranged attack names no ranged weapon is the common case"* and
+    arming the half that exists strands the other half. Re-pointed to
+    `loader.in_hand_partial_shape()`, which is what would have to change:
+    arm the shape the line covers *without* making the uncovered shape
+    refuse.
+
+    That is a trade with a measured cost rather than a missing facility,
+    so it is a decision -- asked on its own issue, not settled here.
+    #1655, #1668, #1696.
     """
     c.maximise(on=c.me, until=When.EONT, critical=True)
 

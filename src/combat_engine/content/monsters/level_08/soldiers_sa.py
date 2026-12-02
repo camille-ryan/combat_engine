@@ -4033,7 +4033,7 @@ def m919a7(c: Cast) -> None:
 
 
 @power("m954a0", level=8, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL,
-       target=NO_TARGET, dropped=("Gear.second_grip",))
+       target=NO_TARGET)
 def m954a0(c: Cast) -> None:
     """"While armed with a halberd, it can make opportunity attacks against
     enemies within 2 squares of it."
@@ -4065,11 +4065,39 @@ def m954a0(c: Cast) -> None:
     rows for arming the melee and 41 for preferring the bow, against 0 for
     empty hands.
 
-    So the gate is still unwritable and the reason has moved one layer:
-    `Gear.second_grip`, a creature holding its melee weapon *and* its
-    ranged one. `#1220`, `#1668`.
+    **Written on 2026-12-01, and the paragraph above is the third premise
+    on this row to go stale.** It said the gate waits on
+    `Gear.second_grip` -- *"a creature holding its melee weapon **and**
+    its ranged one"*. `#1696` landed exactly that, by a different route
+    and under a different name: `loader._in_hand` hands over a melee
+    weapon **and** a shooter together rather than returning empty hands,
+    so there is no `Gear.second_grip` field and never will be. Measured on
+    this block:
+
+        holding(world, eid)   ['w3615', 'w3629']
+
+    `w3615` is the halberd this card names and `w3629` the crossbow, both
+    in hand at once. So the condition is askable and the marker was
+    waiting for a symbol that cannot arrive -- which is the failure
+    `todo.py` cannot see, because it reds when a named symbol **arrives**
+    and this need was met under another name.
+
+    **`when=` and not `requires=`**, which is the distinction this note
+    got right all along. The card says *"**while** armed with"*, a
+    continuing condition, and `c.threatens`' modifier re-reads its
+    predicate every time `movement._threat` consults it -- so disarming
+    the creature mid-fight closes the window. A `requires=` is asked once,
+    when `turns.arm_traits` arms the trait, and would leave a disarmed
+    creature threatening 2 for the rest of the encounter.
+
+    By **ref** rather than by the printed word, for `monsters/gear.py`'s
+    reason: a word can collide with a monster power that shares it, and
+    `w3615` cannot. `#1220`, `#1668`.
     """
-    c.threatens(2, on=c.me, until=When.ENCOUNTER)
+    from combat_engine.engine.query import holding
+
+    c.threatens(2, on=c.me, until=When.ENCOUNTER,
+                when=lambda _ctx: bool(holding(c.world, c.me, "w3615")))
 
 
 @power(

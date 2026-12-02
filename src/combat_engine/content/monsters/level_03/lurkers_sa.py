@@ -824,7 +824,7 @@ def m4680a1(c: Cast) -> None:
     attack=Attack(vs=FORT, printed=6),
     damage=Damage("1d6", 3),
     requires_text="must be wielding its handaxe",
-    dropped=("Gear.second_grip",),
+    dropped=("loader.in_hand_partial_shape()",),
 )
 def m4680a2(c: Cast) -> None:
     """The grab and the advantage it grants are exact; the Requirement is what
@@ -838,11 +838,34 @@ def m4680a2(c: Cast) -> None:
     importer is not the gap -- `monster.equipment` has held the printed
     line since `519f036f` and `0ab38dd1` reaches one weapon into a
     creature's hands, and `m2051a1` gates on exactly this kind of
-    Requirement now. What stops this row is the **grip**: this creature
-    prints a ranged attack as well as a melee one, `Gear.__post_init__`
-    wields one weapon and stows the rest, so `loader._in_hand` gives it
-    empty hands rather than strand a shape. `Gear.second_grip` is the
-    need. `#1220`, `#1668`.
+    Requirement now.
+
+    **It was re-pointed again at `Gear.second_grip` and that is now a
+    lie, measured 2026-12-01.** `#1696` landed the second grip under no
+    name at all -- `loader._in_hand` hands over `[*melee, *shot]`
+    together, so no such field exists or will. `m954a0` waited on the same
+    symbol and is **written** now. `todo.py` could not have caught it: it
+    reds when a named symbol *arrives*, and this need was met under
+    another name.
+
+    The real blocker is this block's own printed line:
+
+        its Equipment :              handaxe, leather   -- one melee
+        the shapes its card attacks in  melee AND ranged
+
+    `_in_hand` requires every shape covered or it holds nothing, and its
+    comment gives the measured reason: a per-shape grip cost *"1 newly
+    silent, 9 newly unusable"* and **8 of the 9 were one thing** -- a
+    ranged row on a creature carrying only a melee weapon, which works
+    empty-handed off the generic ranged basic and refuses with an axe in
+    hand, because you cannot fire an axe. Which is literally this block:
+    a handaxe and a printed shot.
+
+    So the gap is a measured trade rather than a missing facility.
+    `loader.in_hand_partial_shape()` names what would have to change --
+    arm the shape the line covers without making the uncovered shape
+    refuse -- and whether to is a decision asked on its own issue.
+    `#1655`, `#1668`, `#1696`.
     """
     if c.strike():
         c.hit()
