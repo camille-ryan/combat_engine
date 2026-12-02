@@ -20139,12 +20139,24 @@ def a_save_against_a_traps_effect(out: Result) -> None:
     board with one thing changed -- the effect's source -- because "a save
     was rolled" is equally consistent with the old generous behaviour.
 
-    **And it rolls nothing today, correctly.** Nothing in this engine lays
-    a trap-sourced effect: `terrain.arm` resolves a trap from three columns
-    and no `t:` row is declared, so there is no body to carry a rider. 303
-    of the 631 printed trap rows carry a save-ends rider and every one is
-    dropped -- `#1367`. That is why the row is `dropped=("etl.trap_rider")`
-    now rather than waiting on this verb.
+    **It used to roll nothing, and that paragraph outlived its truth by
+    two commits.** It read *"nothing in this engine lays a trap-sourced
+    effect: `terrain.arm` resolves a trap from three columns and no `t:`
+    row is declared, so there is no body to carry a rider"*, and said the
+    row was `dropped=("etl.trap_rider")` for that reason.
+
+    `8f839123` landed the **ongoing damage** half of a trap's printed
+    save-ends rider and `#1367` landed the **condition** half, so a trap
+    armed from the printed table now lays a `When.SAVE_ENDS` effect whose
+    `source` is the trap entity -- which is exactly what `against_trap=`
+    reads. `p16597` is un-marked and rolls against a real one.
+
+    The arms below still apply their effect by hand, deliberately: this
+    rule is about the **parameter** telling a trap-sourced effect from a
+    power-sourced one on one board with one thing changed, and reaching
+    through `traps.fire` for it would make the negative arm depend on
+    which block the level happened to pick. `drivers.trap_condition` is
+    the rule that drives the real path.
     """
     from combat_engine.content.terrain import arm
     from combat_engine.engine.cast import Cast
@@ -120976,6 +120988,207 @@ def a_scene_can_say_how_big_the_room_is(out: Result) -> None:
     )
 
 
+def a_trap_lays_the_condition_its_card_prints(out: Result) -> None:
+    """A trap's `(save ends)` clause imposes its condition. #1367.
+
+    `traps.fire` laid the **ongoing damage** half of a save-ends rider off
+    `Trap.rider` and dropped the condition half entirely, so a trap whose
+    card prints *"the target is restrained (save ends)"* and no damage
+    imposed nothing at all. 302 of the 631 printed trap rows print
+    `(save ends`; 112 of those are ongoing-only and already worked.
+
+    **The condition comes off a hand-checked table in `content/terrain.py`,
+    not off a column**, and that is a component decision rather than a
+    convenience: which clause a single `(save ends)` governs is a
+    *reading* -- `t:1089` prints the word `ongoing` while **removing**
+    ongoing damage and adding a condition -- and ETL is extraction, never
+    rules. 102 entries, each read by hand.
+
+    **The assertion that matters most is the keying one**, because the
+    first draft of this passed every other check here while being wired to
+    the wrong thing. `arm`'s `ref=` parameter is the **entity's label** and
+    defaults to the word `"trap"`; the printed row is chosen by
+    `printed_trap(level, pick)` off the level. Keying the table on `ref`
+    therefore armed whatever block the level picked and hung some other
+    trap's condition on it -- and it *looked* right in a probe, because the
+    probe passed `ref="t:513"` and `t:513` is a key in the table. The tell
+    was three different `ref=` values arming blocks with identical attack,
+    damage and Perception DC. So this rule asks the question a probe cannot:
+    over a sweep of armed traps, does **every** one carry exactly the
+    condition its own resolved ref maps to.
+
+    ## What is still dropped, measured rather than asserted
+
+    88 of the 302 carry a condition this does not reach, and they are not
+    missing vocabulary -- the engine has every condition they name. They
+    are a different printed **structure**:
+
+        75   a secondary attack ("Will hit: the target is dominated")
+         3   a zone, applying on enter or on ending a turn there
+         2   an aftereffect, after the first save ends
+         2   an escalation on a first failed saving throw
+         2   a miss rider
+         2   vulnerability rather than a condition
+         1   an immediate-reaction burst
+         1   no combat meaning at all
+
+    `fire` makes one attack, so the 75 want one facility and not seventy-five.
+    Filed separately rather than marked here.
+    """
+    import random
+
+    from combat_engine.content.terrain import TRAP_CONDITION, arm
+    from combat_engine.engine.components import Conditions, Trap
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.traps import fire
+
+    def find(want: Callable[[Trap], bool]) -> tuple[Any, int, Trap] | None:
+        """Arm traps across levels until one answers `want`.
+
+        A scan rather than a fixed seed, because `printed_trap` picks off
+        the level and nothing lets a caller name a row -- and a rule that
+        hard-codes a seed is pinned to today's trap table.
+        """
+        from combat_engine.engine.ecs import World
+        from combat_engine.engine.events import Bus
+        from combat_engine.engine.grid import Grid
+        from combat_engine.engine.rng import Rng
+
+        for level in range(1, 31):
+            for seed in range(30):
+                world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+                eid = arm(world, (5, 5), level=level,
+                          pick=random.Random(seed))
+                trap = world.get(eid, Trap)
+                if trap is not None and want(trap):
+                    return world, eid, trap
+        return None
+
+    def victim(world: Any) -> int:
+        from combat_engine.content import loader
+
+        return loader.spawn(world, "m100", (5, 6))
+
+    def conditions_on(world: Any, who: int) -> set[str]:
+        got = world.get(who, Conditions)
+        return {c.name for c in (got.active or ())} if got else set()
+
+    def effects_on(world: Any, who: int) -> list[Any]:
+        return [e for e in world.effects.live.values() if e.owner == who]
+
+    # -- the keying assertion: every armed trap, against its OWN ref -------
+    #
+    # This is the one that reds when the table is keyed on `arm`'s `ref=`.
+    wrong = 0
+    armed = 0
+    for level in (1, 5, 11, 17, 24, 30):
+        for seed in range(25):
+            from combat_engine.engine.ecs import World
+            from combat_engine.engine.events import Bus
+            from combat_engine.engine.grid import Grid
+            from combat_engine.engine.rng import Rng
+
+            world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+            # a label that is ALSO a key in the table, deliberately: if the
+            # wiring reads `ref=` this comes back restrained every time.
+            eid = arm(world, (5, 5), level=level, ref="t:513",
+                      pick=random.Random(seed))
+            trap = must(world.get(eid, Trap), "a trap was armed")
+            armed += 1
+            if tuple(trap.condition) != tuple(TRAP_CONDITION.get(trap.ref, ())):
+                wrong += 1
+    out.that(
+        armed > 100 and wrong == 0,
+        "every armed trap carries exactly the condition its own PRINTED ref"
+        " maps to -- asked while passing `ref=\"t:513\"`, which is itself a"
+        " key in the table, so a wiring that reads the label instead of the"
+        " resolved row reds here and nowhere else",
+        f"{wrong} of {armed} armed traps carry the wrong condition",
+    )
+
+    # -- a condition-only trap imposes it, and it is save-ends -------------
+    found = find(lambda t: bool(t.condition) and not (t.rider or (0, ""))[0])
+    out.that(found is not None,
+             "a trap printing a condition and no ongoing damage is reachable"
+             " from the printed table", f"{found is not None}")
+    if found is not None:
+        world, eid, trap = found
+        who = victim(world)
+        fire(world, eid, who, attack_bonus=99)
+        got = conditions_on(world, who)
+        out.that(
+            got >= set(trap.condition),
+            f"and a hit imposes it -- {trap.ref} prints"
+            f" {tuple(trap.condition)}",
+            f"{sorted(got)}",
+        )
+        laid = effects_on(world, who)
+        out.that(
+            len(laid) == 1 and laid[0].when == When.SAVE_ENDS,
+            "as ONE save-ends effect, not a permanent condition: the card"
+            " says the target may save against it",
+            f"{len(laid)} effect(s), when="
+            f"{getattr(laid[0], 'when', None) if laid else None}",
+        )
+
+    # -- the compound case, which is what '(save ends both)' means ---------
+    both = find(lambda t: bool(t.condition) and (t.rider or (0, ""))[0] > 0)
+    out.that(both is not None,
+             "a trap printing BOTH an ongoing rider and a condition is"
+             " reachable", f"{both is not None}")
+    if both is not None:
+        world, eid, trap = both
+        who = victim(world)
+        fire(world, eid, who, attack_bonus=99)
+        laid = effects_on(world, who)
+        out.that(
+            len(laid) == 1,
+            "both halves ride ONE effect, so one saving throw ends both --"
+            " two effects would give the victim two saves where the card"
+            " prints one",
+            f"{len(laid)} effect(s)",
+        )
+        if laid:
+            carry = {getattr(c, "name", c) for c in (laid[0].conditions or ())}
+            out.that(
+                bool(laid[0].ongoing) and carry >= set(trap.condition),
+                f"and that one effect carries the ongoing damage AND the"
+                f" condition -- {trap.ref}",
+                f"ongoing={laid[0].ongoing} conditions={sorted(carry)}",
+            )
+
+    # -- the negative controls --------------------------------------------
+    plain = find(lambda t: not t.condition)
+    out.that(plain is not None,
+             "a trap whose card prints no condition is reachable",
+             f"{plain is not None}")
+    if plain is not None:
+        world, eid, trap = plain
+        who = victim(world)
+        fire(world, eid, who, attack_bonus=99)
+        out.that(
+            not conditions_on(world, who),
+            f"and it imposes none -- {trap.ref} is not in the table, so the"
+            f" default is nothing rather than a guess",
+            f"{sorted(conditions_on(world, who))}",
+        )
+
+    if found is not None:
+        world, eid, trap = must(find(
+            lambda t: bool(t.condition)
+            and not (t.rider or (0, ""))[0]), "a condition-only trap")
+        who = victim(world)
+        fire(world, eid, who, attack_bonus=-99)
+        out.that(
+            not conditions_on(world, who) and not effects_on(world, who),
+            "and a MISS lays nothing -- the condition rides the hit, which a"
+            " rule asserting only the hit cannot tell from a rider laid"
+            " unconditionally",
+            f"conditions={sorted(conditions_on(world, who))}"
+            f" effects={len(effects_on(world, who))}",
+        )
+
+
 def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
     """A trap was armed after the budget was spent. #958.
 
@@ -160626,6 +160839,10 @@ DRIVERS = {
     "trap_budget": (
         a_dressed_trap_is_paid_for_out_of_the_budget,
         "a dressed trap is paid for out of the budget (#958)",
+    ),
+    "trap_condition": (
+        a_trap_lays_the_condition_its_card_prints,
+        "a trap lays the condition its card prints (#1367)",
     ),
     "scene_allies": (
         a_scene_can_field_allies_on_the_party_side,

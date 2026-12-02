@@ -505,11 +505,22 @@ def _trap_riders(out: list[str]) -> int:
     applied = {ref for (ref,) in game().execute(
         "SELECT ref FROM trap WHERE rider IS NOT NULL")} if _has_column(
             "trap", "rider") else set()
+    # **Two sources, because counting one of them read as a third of the
+    # work.** The ongoing-damage half comes off `trap.rider`, a column; the
+    # condition half comes off `content.terrain.TRAP_CONDITION`, a
+    # hand-read table, and is deliberately *not* a column -- which clause a
+    # single `(save ends)` governs is a reading, and ETL is extraction. So
+    # a count that asks only the column cannot see the condition half at
+    # all, and said 91 on the day 102 conditions were landing.
+    from combat_engine.content.terrain import TRAP_CONDITION
+
+    conditioned = set(TRAP_CONDITION) & live
     out.append(
         f"  {len(live)} of {len(printed)} printed traps carry a save-ends"
-        f" rider; {len(applied & live)} of them are applied, off"
-        f" `trap.rider`. The baseline holds all {len(held)}, so none is"
-        f" new. #1367"
+        f" rider; {len((applied | conditioned) & live)} of them lay it --"
+        f" {len(applied & live)} an ongoing burn off `trap.rider` and"
+        f" {len(conditioned)} a condition off `terrain.TRAP_CONDITION`."
+        f" The baseline holds all {len(held)}, so none is new. #1367"
     )
     return 0
 

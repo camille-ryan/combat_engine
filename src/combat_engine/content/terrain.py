@@ -604,6 +604,152 @@ def put(world: World, square: Square, *, kind: str = "object",
     return eid
 
 
+#: The save-ends **condition** a trap's clause imposes, by ref.
+#:
+#: `trap.rider` carries the ongoing-damage half and `etl._trap_riders`
+#: extracts it. This is the other half and is **not** an ETL column, which
+#: is the component rule rather than a preference: deciding which clause a
+#: `(save ends)` parenthesis governs is a reading of what the text means,
+#: and ETL is *"extraction, never rules"*. So it lives here, beside the
+#: reader, and no rebuild is owed for it. Camille's ruling on `#1367`:
+#:
+#:     "I think by hand is probably the right call. We did it for powers.
+#:      Btw, poison 5 (save ends), and you fall prone means that save ends
+#:      applies only to poison. If poison 5 and falls prone (save ends
+#:      both) it's a compound effect."
+#:
+#: **Decomposed before being written**, because a window is untrustworthy
+#: on both sides of the parenthesis. Over the 302 traps that print one:
+#:
+#:     "(save ends both)" -- explicitly compound             47
+#:     condition only, no ongoing in the clause             125
+#:     an ongoing clause BEFORE the condition                 8  hand-read
+#:     an ongoing clause BETWEEN it and the parenthesis       6  hand-read
+#:     condition only AFTER the parenthesis                  19  NOT save-ends
+#:     no condition either side                              97  ongoing only
+#:                                                          ---
+#:                                                          302
+#:
+#: The entries below are the buckets with a condition **before** the
+#: parenthesis and none after -- generated from that rule, then sampled:
+#: ten read correctly, including `t:518`'s `both` and `t:385`, where a
+#: push precedes the condition and only the condition is save-ends.
+#:
+#: **The 14 hand-read ones are in by verdict, not by rule** -- four are
+#: ongoing-only and absent, one is a two-clause row and absent,
+#: `t:1089`'s `ongoing` is being *cancelled*, and seven are compound
+#: without printing `both`. See `#1367`.
+#:
+#: **Deliberately absent: the ~74 with a condition on BOTH sides** of the
+#: parenthesis. Those need reading and have not been read; absent is
+#: `Trap.condition`'s honest default and costs a rider rather than
+#: inventing one.
+TRAP_CONDITION: dict[str, tuple[str, ...]] = {
+    "t:16": ("BLINDED",),
+    "t:17": ("STUNNED",),
+    "t:24": ("IMMOBILIZED",),
+    "t:25": ("DAZED",),
+    "t:35": ("IMMOBILIZED",),
+    "t:41": ("SLOWED",),
+    "t:48": ("SLOWED",),
+    "t:50": ("RESTRAINED",),
+    "t:75": ("IMMOBILIZED",),
+    "t:84": ("DOMINATED",),
+    "t:91": ("DAZED",),
+    "t:99": ("IMMOBILIZED",),
+    "t:102": ("SLOWED",),
+    "t:109": ("IMMOBILIZED",),
+    "t:118": ("DOMINATED",),
+    "t:119": ("IMMOBILIZED",),
+    "t:138": ("IMMOBILIZED",),
+    "t:140": ("DAZED",),
+    "t:142": ("DAZED",),
+    "t:152": ("BLINDED",),
+    "t:155": ("SLOWED",),
+    "t:158": ("DAZED",),
+    "t:159": ("STUNNED",),
+    "t:174": ("WEAKENED",),
+    "t:178": ("SLOWED",),
+    "t:183": ("IMMOBILIZED",),
+    "t:194": ("BLINDED",),
+    "t:204": ("IMMOBILIZED",),
+    "t:205": ("WEAKENED",),
+    "t:261": ("STUNNED",),
+    "t:267": ("SLOWED",),
+    "t:274": ("IMMOBILIZED",),
+    "t:277": ("IMMOBILIZED",),
+    "t:278": ("IMMOBILIZED",),
+    "t:282": ("DAZED",),
+    "t:289": ("IMMOBILIZED",),
+    "t:290": ("SLOWED",),
+    "t:311": ("SLOWED",),
+    "t:317": ("SLOWED",),
+    "t:318": ("SLOWED",),
+    "t:323": ("DAZED",),
+    "t:324": ("DAZED",),
+    "t:327": ("SLOWED",),
+    "t:328": ("IMMOBILIZED",),
+    "t:329": ("SLOWED",),
+    "t:333": ("IMMOBILIZED",),
+    "t:339": ("DAZED",),
+    "t:340": ("DAZED",),
+    "t:343": ("DAZED",),
+    "t:345": ("DAZED",),
+    "t:346": ("IMMOBILIZED",),
+    "t:360": ("STUNNED",),
+    "t:380": ("IMMOBILIZED",),
+    "t:381": ("WEAKENED",),
+    "t:382": ("RESTRAINED",),
+    "t:384": ("SLOWED",),
+    "t:385": ("DEAFENED",),
+    "t:427": ("DAZED",),
+    "t:442": ("BLINDED",),
+    "t:451": ("RESTRAINED",),
+    "t:472": ("IMMOBILIZED",),
+    "t:479": ("IMMOBILIZED",),
+    "t:486": ("DOMINATED",),
+    "t:489": ("DOMINATED",),
+    "t:495": ("DAZED",),
+    "t:497": ("SLOWED",),
+    "t:499": ("DOMINATED",),
+    "t:502": ("DAZED",),
+    "t:506": ("DAZED",),
+    "t:507": ("DAZED",),
+    "t:508": ("RESTRAINED",),
+    "t:513": ("RESTRAINED",),
+    "t:514": ("RESTRAINED",),
+    "t:518": ("BLINDED",),
+    "t:522": ("WEAKENED",),
+    "t:523": ("PRONE",),
+    "t:525": ("BLINDED",),
+    "t:527": ("SLOWED",),
+    "t:530": ("IMMOBILIZED",),
+    "t:531": ("RESTRAINED",),
+    "t:909": ("SLOWED",),
+    "t:912": ("DAZED",),
+    "t:923": ("SLOWED",),
+    "t:943": ("BLINDED",),
+    "t:944": ("SLOWED",),
+    "t:946": ("SLOWED",),
+    "t:948": ("IMMOBILIZED",),
+    "t:1002": ("STUNNED",),
+    "t:1005": ("DAZED",),
+    "t:1009": ("STUNNED",),
+    "t:1018": ("IMMOBILIZED",),
+    "t:1035": ("UNCONSCIOUS",),
+    "t:1041": ("RESTRAINED",),
+    "t:1051": ("PRONE",),
+    "t:1065": ("STUNNED",),
+    "t:1076": ("DAZED",),
+    "t:1089": ("BLINDED",),
+    "t:1091": ("SLOWED",),
+    "t:1095": ("BLINDED",),
+    "t:1109": ("RESTRAINED",),
+    "t:1123": ("RESTRAINED",),
+    "t:1124": ("STUNNED",),
+}
+
+
 def _printed_rider(printed: object) -> tuple[int, str]:
     """`trap.rider` as `(amount, type)`, or `(0, "")`.
 
@@ -710,6 +856,26 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # derived. `(0, "")` for a block that prints none, which is
             # 540 of the 631. `#1367`.
             rider=_printed_rider(printed),
+            # **The condition half, off the hand-checked table above**
+            # rather than off a column, for the reason its own note
+            # gives: which clause a `(save ends)` governs is a reading,
+            # and ETL is extraction. `()` for a trap the table does not
+            # hold, which is 529 of the 631 and is the honest default --
+            # a missing rider costs a condition, where a guessed one
+            # invents a printed rule.
+            #
+            # **Keyed on the PRINTED row's ref, not on `ref`.** The
+            # parameter is the entity's label and defaults to the word
+            # `"trap"`; the block is chosen by `printed_trap(level, pick)`
+            # off the level. The first draft of this keyed on `ref` and
+            # "worked" in a probe only because the label passed in
+            # happened to be a key in the table -- `arm(ref="t:158")`
+            # armed whatever block the level picked and then hung t:158's
+            # condition on it. Measured: three different `ref=` values all
+            # armed a block with the same attack, damage and Perception
+            # DC, which is what gave it away.
+            condition=TRAP_CONDITION.get(
+                (printed or {}).get("ref", "") if printed else "", ()),
         ),
     )
     trap = world.need(eid, Trap)

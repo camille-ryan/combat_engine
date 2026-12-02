@@ -1873,7 +1873,6 @@ def p16596(c: Cast) -> None:
     "p16597", level=2, cls=X7_1006, usage=ENCOUNTER, action=MINOR,
     reach=CloseBurst(2), target=NO_TARGET,
     keywords=[Keyword.DIVINE, Keyword.SHADOW, Keyword.ZONE],
-    dropped=("etl.trap_rider",),
 )
 def p16597(c: Cast) -> None:
     """The defence bonus is exact: `c.is_trap` reads the attacker off the
@@ -1886,17 +1885,24 @@ def p16597(c: Cast) -> None:
     `c.save(against_trap=True)` reads `Effect.source` instead, which is the
     trap entity, and rolls nothing when there is nothing trap-sourced.
 
-    **Re-pointed, because the remaining gap is a directory out and much
-    bigger than this row.** Nothing in this engine lays a trap-sourced
-    effect at all: `terrain.arm` resolves a trap from three columns --
-    attack bonus, defence, damage -- and no `t:` row is declared, so there
-    is no body to carry a rider. Measured in `game.db`: **303 of the 631
-    printed trap rows** carry a save-ends rider, and every one of them is
-    dropped. `#1367`.
+    **Un-marked, and it had been clearable for a while.** This carried
+    `dropped=("etl.trap_rider",)` on the reasoning that nothing in this
+    engine lays a trap-sourced effect at all, so the free save had nothing
+    to roll against. That stopped being true at `8f839123`, which landed
+    the **ongoing damage** half of a trap's printed save-ends rider -- and
+    the marker, and the paragraph arguing for it, stayed. `#1367` landed
+    the **condition** half.
 
-    So the narrowing is a no-op today and is still the right code: it is
-    the difference between a row that is correct and waiting, and one that
-    is generous and reports finished.
+    Measured on a real board rather than a hand-applied effect, which is
+    the distinction that kept this honest: a trap armed from the printed
+    table lays a `When.SAVE_ENDS` effect whose `source` **is** the trap
+    entity, and this clause rolls one throw against it and ends it.
+
+    What is still owed is a smaller thing than the old paragraph claimed,
+    and it is not this row's: of the 302 printed trap rows carrying a
+    `(save ends` clause, 214 now lay it. The 88 that do not are a
+    different printed *structure* -- 75 of them a secondary attack, which
+    `traps.fire` has no shape for -- rather than a missing rider.
     """
     zone = c.zone(c.area(), until=When.EONT, sustain=MINOR)
 

@@ -37,7 +37,7 @@ from .components import Health, Initiative, Trap
 from .durations import When
 from .events import Note, TrapSprung
 from .resolve import attack
-from .types import DamageType, Defense
+from .types import Condition, DamageType, Defense
 
 if TYPE_CHECKING:
     from .ecs import World
@@ -229,7 +229,29 @@ def fire(
     # the burn is attributable to the block rather than to whoever walked
     # in. And `When.SAVE_ENDS` is the printed clause: one saving throw,
     # which is what a single effect carrying the burn gives.
+    # **The condition half of the same printed clause**, resolved from the
+    # names `content.terrain.TRAP_CONDITION` holds. Names rather than
+    # members there because that table is content and `Condition` is an
+    # engine type; the lookup is here, which is also where the burn is
+    # applied, so one clause stays one `effects.apply`.
+    #
+    # An unknown name is skipped rather than raised on, which is the same
+    # fallback the damage type below takes and for the same reason: a
+    # printed word this engine does not model should cost the rider, not
+    # the attack.
+    laid = tuple(
+        getattr(Condition, name) for name in getattr(trap, "condition", ())
+        if hasattr(Condition, name)
+    )
     amount, kind = getattr(trap, "rider", (0, ""))
+    if laid and not amount:
+        # The condition alone -- 95 of the 102 traps in that table print no
+        # ongoing burn beside it, so this is the commoner arm.
+        world.effects.apply(
+            victim, eid, When.SAVE_ENDS,
+            label=f"{trap.ref} {laid[0].name.lower()}",
+            conditions=laid, by=trap.ref,
+        )
     if amount:
         try:
             dtype = DamageType(kind) if kind else DamageType.UNTYPED
@@ -238,8 +260,12 @@ def fire(
             # Untyped is the honest fallback: the points still land and
             # nothing claims a resistance it cannot name.
             dtype = DamageType.UNTYPED
+        # **One effect carrying both**, which is what `(save ends both)`
+        # prints: a single saving throw ends the burn and the condition
+        # together. Two effects would be two saves, which is stronger than
+        # the page for the creature and weaker for the trap.
         world.effects.apply(
             victim, eid, When.SAVE_ENDS, label=f"{trap.ref} ongoing {amount}",
-            ongoing=(amount, dtype), by=trap.ref,
+            ongoing=(amount, dtype), conditions=laid, by=trap.ref,
         )
     return True

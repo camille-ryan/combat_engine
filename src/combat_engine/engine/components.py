@@ -958,6 +958,35 @@ class Trap:
     #: own docstring. `#1367`.
     rider: tuple[int, str] = (0, "")
 
+    #: **The save-ends CONDITION the same clause imposes**, as `Condition`
+    #: members, or empty.
+    #:
+    #: `rider` above is the ongoing-damage half and is extracted by
+    #: `etl._trap_riders`. This is the other half, and it is **not** an ETL
+    #: column deliberately: deciding which clause a `(save ends)`
+    #: parenthesis governs is a reading of what the text means, and the
+    #: root rules put extraction in ETL and rules out of it. So the pairing
+    #: is a hand-checked table in `content/terrain.py`, beside the reader.
+    #:
+    #: Why a machine cannot do it, in three printed shapes `#1367`
+    #: measured -- each would otherwise invent a rule the page does not
+    #: print:
+    #:
+    #:     t:5     "ongoing 5 poison damage (save ends), and falls prone"
+    #:             the prone is AFTER and is not save-ends
+    #:     t:9     "knock target prone, and ongoing 5 damage (save ends)"
+    #:             the prone is BEFORE and still is not
+    #:     t:1089  "ceases taking the ongoing damage ... and is blinded
+    #:             (save ends)" -- the word `ongoing` is there and the
+    #:             damage is being taken AWAY
+    #:
+    #: A tuple because the page can impose two under one save, and
+    #: `(save ends both)` is the printed word for it -- though **"both" is
+    #: sufficient and not necessary**: seven traps are compound without
+    #: printing it. Applied by `traps.fire` in the same `effects.apply`
+    #: as the burn, since the page prints **one** saving throw.
+    condition: tuple[str, ...] = ()
+
     #: **What it hits for, so somebody other than the trap can price it.**
     #: `arm` read this column into a local and captured it in the `strike`
     #: closure, which meant the expression was correct, live, and
