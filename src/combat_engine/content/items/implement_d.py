@@ -3401,20 +3401,23 @@ def i509x1(c: Cast) -> None:
     wielder hostile to both sides and both sides hostile to it -- the
     printed drawback and then some, stated rather than papered over.
 
-    **And the remaining symbol is moot while this entry is defective**,
-    which is worth a line because it is invisible from the marker.
-    `i509p1` carries `defect=` -- its summoned block's defences are
-    zeroes with no printed derivation -- and `dsl.entry_defect` drops the
-    **whole item**, so neither block is ever offered. `audit.py` says so
-    rather than checking anything:
+    **The entry is no longer defective, and this note said it was.** It
+    read *"the remaining symbol is moot while this entry is defective"* --
+    `i509p1` carried `defect=`, and `dsl.entry_defect` drops the **whole
+    item**, so neither block was ever offered. That is fixed; the marker
+    is gone and both blocks play:
 
-        DEFECT  i509x1  wants i509p1: the summoned block's defences
-                        are zeroes ...
+        dsl.entry_defect("i509x1")   ""
+        dsl.entry_defect("i509p1")   ""
+        audit i509x1 i509p1          2 of 2 rows fire and do something
 
-    So whoever builds `c.deals(chosen=)` should know it does not make
-    this row reachable; the defect does. Measured across the tail, this
-    is the only entry-defective row in it -- 39 marked, 38 playable --
-    so it is a one-off rather than a family. #1573."""
+    So the sentence a reader most needs from this paragraph has inverted:
+    `c.deals(chosen=)` **does** serve a live row now, and the old
+    "building it would not make this row reachable" is no longer an
+    argument against it. `i509p1` is still short of print in three places
+    -- `Summon.hp(bloodied)`, `Summon.immune`, `content.m509c0a0` -- but
+    short of print and *defective* are different states, and only the
+    second hid the item. #1573, #1616."""
     c.deals(DamageType.NECROTIC, until=When.ENCOUNTER, on=c.me, implement=True)
     # *"When you use this tome as an implement, you treat all allies as
     # enemies until the end of your next turn."* `When.EONT` is the
