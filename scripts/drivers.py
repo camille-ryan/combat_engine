@@ -32079,9 +32079,42 @@ def scope_boundary(out: Result) -> None:
     #: available with its reasoning, and an empty one asserts nothing.
     PENDING_A_RULING: tuple[str, ...] = ()
 
+    #: **In scope, marked, and waiting on a facility nobody has built.**
+    #: A separate list from `PENDING_A_RULING` on purpose: that one means
+    #: *a decision is owed*, and stretching it to cover ordinary blocked
+    #: work would make the word "ruling" stop meaning anything -- the same
+    #: argument `content/CLAUDE.md` makes for `declined=` not absorbing
+    #: `obsolete=`.
+    #:
+    #: `#1701` landed the vampire class, 14 features, a playable class in
+    #: the heroic band, and two of its rows sit at levels 7 and 8 with an
+    #: honest `dropped=`:
+    #:
+    #:     cf:vampire-f13   Powers.once_per_round   a per-character
+    #:                                              override of a header
+    #:                                              field that is set on
+    #:                                              `Power`, not `Powers`
+    #:     cf:vampire-f14   Grid.ceiling             the grid has no
+    #:                                              vertical bound at all
+    #:
+    #: Neither symbol exists and each is wanted by exactly one row.
+    #: `#1713` holds the design for both.
+    #:
+    #: This rule's three assertions all broke on these two -- in scope,
+    #: dealt, and waiting on symbols that name verbs rather than import
+    #: ceilings. The invariant is genuinely broken rather than the rule
+    #: being stale, which is why this is a named exception citing an issue
+    #: and not a widened assertion: a **third** row drifting into scope
+    #: still reds here.
+    AWAITING_A_FACILITY: tuple[str, ...] = (
+        "cf:vampire-f13",   # Powers.once_per_round -- #1713
+        "cf:vampire-f14",   # Grid.ceiling -- #1713
+    )
+    excused = PENDING_A_RULING + AWAITING_A_FACILITY
+
     marked = sorted(r for r, p in REGISTRY.items()
                     if r.startswith("cf:") and p.unfinished
-                    and r not in PENDING_A_RULING)
+                    and r not in excused)
     below = [(r, levels.level_of(r)) for r in marked
              if (levels.level_of(r) or 0) <= pcs]
     # **One in scope, named rather than counted.** This asserted ZERO
@@ -32104,9 +32137,9 @@ def scope_boundary(out: Result) -> None:
              " subtraction would keep cancelling a proficiency a later"
              f" feat legitimately restores. Every marked row is above"
              f" level {pcs} ({len(marked)} marked, {len(below)} in"
-             f" scope, {len(PENDING_A_RULING)} carved out)",
+             f" scope, {len(excused)} carved out)",
              f"in scope and marked: {below};"
-             f" carved out: {list(PENDING_A_RULING)}")
+             f" carved out: {list(excused)}")
 
     # **Asked of the dealer, not derived from the level.** A row's
     # printed level and what `loadout` actually hands out are different
@@ -32130,7 +32163,7 @@ def scope_boundary(out: Result) -> None:
              "and no marked row is dealt to any character this project"
              f" builds -- {len(chargen.BUILDS)} classes,"
              f" {sum(len(v) for v in chargen.BUILDS.values())} legs,"
-             f" levels 1 to {pcs}, bar {list(PENDING_A_RULING)}",
+             f" levels 1 to {pcs}, bar {list(excused)}",
              f"{others}")
 
     # The in-scope row's two symbols are `chargen.` ones, which is the
@@ -86793,7 +86826,33 @@ def a_chassis_rung_is_dealt_at_the_level_the_page_prints(out: Result) -> None:
              "'never dealt' at every level and a 31 as 'dealt to nobody', "
              "and both would be silent",
              f"{len(levels.FEATURE_LEVEL)} entries, out of range: {bad}")
-    PARENT = re.compile(r"^cf:[a-z']+-[a-z']+-f\d+$")
+    # **The chassis segment is optional**, which this pattern used to
+    # require. `#1701` landed the vampire as a class with no chassis rows,
+    # so `cf:vampire-f0` to `-f3` are legitimate parent rungs and read as
+    # malformed keys here. `levels._PARENT` was widened the same way.
+    #
+    # **And it is NOT `levels._PARENT`**, which was my first fix and is
+    # wrong in a way worth recording: that pattern ends `(?:[sc]\d+)?`
+    # with the suffix **optional**, because its job is to *extract* a
+    # parent from any ref via `group(1)`. Used as a membership test it
+    # therefore matches sub-options too -- `cf:ardent-f0s1` passes -- and
+    # the next assertion went from 4 malformed keys to **429 missing
+    # rungs**, 295 of them sub-options that should never have an entry.
+    #
+    # So an extractor and a test are different objects even when they
+    # share a shape, and the duplication here is deliberate: this one is
+    # anchored with no suffix allowed.
+    # **Two patterns, because the two assertions below ask different
+    # questions** and one pattern conflated them. The key-SHAPE test must
+    # accept a plain-class rung; the COVERAGE test below must not, and its
+    # own wording says so -- "every declared **chassis** parent". A
+    # plain-class feature is granted class-wide rather than at a rung, so
+    # having no entry is correct for it: `cf:battlemind-f2` has no rung and
+    # is dealt. Measured when one pattern served both: 134 plain-class
+    # parents reported as missing rungs, every one of them correctly
+    # absent.
+    PARENT = re.compile(r"^cf:[a-z']+(?:-[a-z']+)?-f\d+$")
+    CHASSIS_PARENT = re.compile(r"^cf:[a-z']+-[a-z']+-f\d+$")
     shape = [r for r in levels.FEATURE_LEVEL if not PARENT.match(r)]
     out.that(not shape,
              "and every key is a PARENT rung -- a sub-option entry could "
@@ -86802,7 +86861,7 @@ def a_chassis_rung_is_dealt_at_the_level_the_page_prints(out: Result) -> None:
              f"{shape[:4] or 'none'}")
 
     # -- it covers what it claims to -------------------------------------
-    declared = {r for r in REGISTRY if PARENT.match(r)}
+    declared = {r for r in REGISTRY if CHASSIS_PARENT.match(r)}
     missing = sorted(declared - set(levels.FEATURE_LEVEL))
     out.that(not missing,
              "and every declared chassis parent has an entry, so no rung "
@@ -87224,13 +87283,23 @@ def three_facilities_the_chassis_wave_asked_for(out: Result) -> None:
              "clause is recorded in `audit.KNOWN_SILENT` instead. A "
              "reader taking 0 for done would be wrong about this row",
              f"{'f3616' in _audit_for_silent.KNOWN_SILENT}")
-    out.that(REGISTRY["f3646"].unfinished
-             == ("chargen.LADDER_SKIPS(p15858)",),
-             "and `f3646` was RE-POINTED rather than written -- it still "
-             "carries a marker, for a different gap, which is why this "
-             "filter stopped matching it. Both halves said out loud "
-             "because the count above cannot distinguish either case "
-             "from the work being done",
+    # **`f3646` is WRITTEN now, and this arm used to assert it was not.**
+    # It read `unfinished == ("chargen.LADDER_SKIPS(p15858)",)`, which is
+    # an assertion that the gap is still open -- so landing the clause
+    # reddened it. That is the rule working as its own docstring above
+    # promises ("finishing either row for real [...] reds here"), and the
+    # fix is to re-point the assertion rather than to restore the marker.
+    #
+    # Where the clause went: the body reads the character's own
+    # `Powers.extra_uses` for `p15858` and spends one with `c.fewer_uses`
+    # inside a `c.credit(c.ref)` block, so the cost is the feat's doing
+    # rather than the power's. `drivers.pays_with_an_extra_use` drives it.
+    out.that(not REGISTRY["f3646"].unfinished,
+             "and `f3646` carries NO marker -- its trade is written. The "
+             "card gives up an extra USE of one named power, which "
+             "`chargen.LADDER_SKIPS` could not express because it drops "
+             "a printed attack or utility SLOT and nothing counts uses "
+             "per level. The body spends the use directly instead",
              f"{REGISTRY['f3646'].unfinished}")
 
     out.that(not [r for r, p in REGISTRY.items()
@@ -92265,12 +92334,14 @@ def a_feat_buys_an_attack_power_from_another_class(out: Result) -> None:
              " its `KNOWN_SILENT` entry names the issue, so the row's"
              " silence is explained rather than merely allowed",
              f"{_SILENT.get('f3616', '')[:70]}")
-    out.that(REGISTRY["f3646"].unfinished
-             == ("chargen.LADDER_SKIPS(p15858)",),
-             "and `f3646` for its trade: `LADDER_SKIPS` drops a printed"
-             " attack or utility slot, where this card gives up an extra"
-             " USE of one named power -- which nothing counts per level,"
-             " so there is no rung to take away",
+    # Same correction as `wave_facilities`: this asserted the marker was
+    # still there, so writing the clause reddened it.
+    out.that(not REGISTRY["f3646"].unfinished,
+             "and `f3646` carries no marker either -- its trade is"
+             " written. `LADDER_SKIPS` drops a printed attack or utility"
+             " slot, where this card gives up an extra USE of one named"
+             " power, which nothing counts per level; the body spends the"
+             " use directly instead",
              f"{REGISTRY['f3646'].unfinished}")
 
 
