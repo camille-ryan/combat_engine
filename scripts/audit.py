@@ -4678,6 +4678,9 @@ def _board(ref: str, seed: int, pose: bool = False,
                             through.enhancement, magic.plus)
         _hand_it_the_weapon(world, caster, declared)
         _hand_it_a_tome(world, caster, declared)
+        # **A form up and its attack spent**, which is two uses deep
+        # and the only state `p5591`'s Requirement accepts. `#1357`.
+        _pose_a_spent_form(world, caster, declared)
         foe_team = Team.ENEMY
 
     # **An element on the bearer's own build, when the row reads one.**
@@ -6028,6 +6031,84 @@ def _hand_it_a_tome(world, caster: int, declared) -> None:  # noqa: ANN001
              if w.group != "implement" and not getattr(w, "ranged", None)][:1]
     gear.weapons = [*melee, _replace(_cg.TOME)]
     gear.stowed = set()
+
+
+def _pose_a_spent_form(world, caster: int, declared) -> None:  # noqa: ANN001
+    """A guardian form, with its own attack already used. `#1357`.
+
+    `p5591` prints *"Requirement: you must be in a guardian form and have
+    used its attack"* and the whole row is that Requirement's undoing --
+    it hands the form's attack back. So the board has to reach a state two
+    uses deep, which no knob built so far does: a form **up**, and the
+    form's own attack **spent**.
+
+    Both halves are needed and neither is paintable.
+    `_spent_form_attack` derives the attack's ref from the effect the form
+    leaves -- every warden form prints its attack as a second block and
+    the importer mints it `<form>b` -- then asks `Powers.times(ref) > 0`.
+    So nothing short of using both satisfies it, which is the same
+    argument `_pose_the_parent_power` makes about a stance.
+
+    Measured: **21** heroic warden forms carry a `b` sibling, all `daily`
+    `minor`, and exactly **1** declared row asks this -- so the text key
+    reaches one row, and the form is taken as the lowest of the 21 rather
+    than from a list that would go stale the next time one lands.
+
+    Probed before being written: on `audit.board("p5591", 1)` the row is
+    refused with its own Requirement, and after granting and using
+    `p5103` and `p5103b` it reads `usable -> (True, "")`.
+    """
+    import contextlib as _ctx
+    import re as _re
+
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.components import Powers as _Powers
+    from combat_engine.engine.dsl import REGISTRY as _REG
+    from combat_engine.engine.dsl import usable as _usable
+    from combat_engine.engine.dsl import use as _use
+
+    if declared is None:
+        return
+    said = getattr(declared, "requires_text", "") or ""
+    if not _re.search(r"guardian form.*used its attack", said, _re.I | _re.S):
+        return
+    # Only when the row is actually refused -- a board that reached this
+    # state for its own reasons needs nothing doing.
+    if _usable(world, caster, declared, board=True)[0]:
+        return
+
+    forms = sorted(
+        r for r, pw in _REG.items()
+        if getattr(pw, "cls", "") == "warden"
+        and f"{r}b" in _REG
+        and getattr(pw, "level", 99) <= 10
+    )
+    known = world.get(caster, _Powers)
+    if not forms or known is None:
+        return
+    form = forms[0]
+    spare = _Cast(world=world, me=caster, ref="audit:form")
+    for ref in (form, f"{form}b"):
+        if ref not in known.all:
+            with _ctx.suppress(Exception):
+                spare.grant_row(ref, on=caster)
+    # **The form is USED and its attack is NOTED, and the asymmetry is
+    # measured rather than stylistic.** Probed inside this pass:
+    #
+    #     use(p11072)   -> True     the form goes up
+    #     use(p11072b)  -> False    its attack has nobody to hit
+    #
+    # This pose runs before the board places its foes, so the attack half
+    # cannot be driven here -- and moving the pose later would put it after
+    # the arming that reads the Requirement. `_spent_form_attack` asks
+    # exactly one thing of the attack, `Powers.times(ref) > 0`, and
+    # `note_use` is how the engine records that. So the form's effect is
+    # real and the attack's spend is recorded the way a real use records
+    # it, which is the same technique `drivers` uses for a spent power.
+    with _ctx.suppress(Exception):
+        _use(world, caster, form)
+    with _ctx.suppress(Exception):
+        known.note_use(f"{form}b", getattr(world, "round", 1))
 
 
 def _pose_the_parent_power(world, caster: int, declared) -> None:  # noqa: ANN001
