@@ -165812,6 +165812,74 @@ _ATTRIBUTES = (
 )
 
 
+def _read_context(fn: object, src: str) -> tuple[dict, set[str], set[int]]:
+    """One pass over a rule, for `--unattributed`'s two follow-ups.
+
+    **One pass and not three, because `drivers.py` is ~166,000 lines.**
+    The first version asked each question by walking the whole function
+    per comprehension, which is quadratic in a file with functions this
+    large and did not finish. Everything here is gathered once:
+
+    * `bound` -- comprehension node id -> the name it is assigned to, so
+      a read attributed through its binding can be followed;
+    * `attributed` -- every name that appears in an expression alongside
+      one of `_ATTRIBUTES`;
+    * `sliced` -- the node ids whose RESULT is subscripted, which is the
+      `len(...)`-before / `[n:]`-after window.
+    """
+    import ast as _ast
+
+    bound: dict[int, str] = {}
+    attributed: set[str] = set()
+    sliced: set[int] = set()
+    # **One walk, and the inner scan only for expressions that could
+    # link a name to an attribution.** `any(e.actor == who for e in
+    # moved)` is what has to be recognised, so the names and the
+    # attribute have to be collected from the same expression -- which
+    # is loose on purpose: the question is whether anybody *could* be
+    # reading it attributed, and a screen that cries wolf goes unread.
+    LINKING = (_ast.Call, _ast.Compare, _ast.GeneratorExp, _ast.ListComp,
+               _ast.SetComp, _ast.BoolOp)
+    for node in _ast.walk(fn):  # ty: ignore[invalid-argument-type]
+        if isinstance(node, _ast.Assign):
+            target = node.targets[0] if node.targets else None
+            if isinstance(target, _ast.Name):
+                # **Through the wrappers, because the comprehension is
+                # rarely the assignment's direct value.** The two shapes
+                # that matter both wrap it:
+                #
+                #     moves_before = len([... for e in log ...])
+                #     moved        = [... for e in log ...][moves_before:]
+                #
+                # so binding only `node.value` mapped the `Call` and the
+                # `Subscript` and missed the read inside, which left
+                # three sound assertions on the list.
+                inner = node.value
+                for _ in range(4):
+                    if isinstance(inner, _ast.Subscript):
+                        inner = inner.value
+                    elif isinstance(inner, _ast.Call) and inner.args:
+                        inner = inner.args[0]
+                    else:
+                        break
+                bound[id(inner)] = target.id
+            continue
+        if isinstance(node, _ast.Subscript):
+            sliced.add(id(node.value))
+            continue
+        if not isinstance(node, LINKING):
+            continue
+        names, has_attr = set(), False
+        for inner in _ast.walk(node):
+            if isinstance(inner, _ast.Name):
+                names.add(inner.id)
+            elif isinstance(inner, _ast.Attribute) and inner.attr in _ATTRIBUTES:
+                has_attr = True
+        if has_attr:
+            attributed |= names
+    return bound, attributed, sliced
+
+
 def _report_unattributed() -> int:
     """List the rules whose log reads do not say whose event it is. #1243.
 
@@ -165839,7 +165907,24 @@ def _report_unattributed() -> int:
     this cannot know -- it runs no board. Several of what it names will
     be sound, and the right use is to open them in this order rather
     than to treat the count as a defect tally. Said explicitly because a
-    screen that prints 68 numbers invites being read as 68 bugs.
+    screen that prints 61 numbers invites being read as 61 bugs.
+
+    **It follows two idioms and still over-reports a third**, measured on
+    `a_feat_granted_remnant_offers_pays_and_augments`, which is sound and
+    was reported five times:
+
+        moved = [... bus.log ...][mark:]        followed -- sliced result
+        any(e.actor == who for e in moved)      followed -- bound name
+        mark = len([... bus.log ...])           NOT followed
+
+    The last is a *count* of the whole log used as a position, which is
+    windowing by another spelling; recognising it means following the
+    bound int to where it is used as a slice index, and that is a third
+    pass for three reads. Written down rather than built, so the next
+    reader knows which of the remaining names to expect to be fine.
+
+    Following the first two took the report from **115 reads in 67
+    rules** to **97 in 61**.
     """
     import ast as _ast
     import pathlib as _pathlib
@@ -165856,6 +165941,7 @@ def _report_unattributed() -> int:
     }
     reads: list[tuple[str, int, bool, str]] = []
     for name, fn in fns.items():
+        ctx_bound, ctx_attributed, ctx_sliced = _read_context(fn, src)
         for node in _ast.walk(fn):
             if not isinstance(
                 node, (_ast.ListComp, _ast.GeneratorExp, _ast.SetComp)
@@ -165868,9 +165954,31 @@ def _report_unattributed() -> int:
                 continue
             if any(f".{a}" in seg for a in _ATTRIBUTES):
                 continue
+            # **A read bound to a name may be attributed through that
+            # name, and the first draft of this screen missed it.**
+            # `a_feat_granted_remnant_offers_pays_and_augments` binds
+            # `moved = [...Moved...]` and then asserts
+            # `any(e.actor == slides for e in moved)` two lines later --
+            # sound, and reported five times as unattributed.
+            #
+            # So when the comprehension is the right-hand side of an
+            # assignment, the bound name is followed: an attribution
+            # anywhere in the same function that mentions it clears the
+            # read. Loose on purpose -- the question is whether anybody
+            # *could* be reading it attributed, and a screen that cries
+            # wolf is one nobody opens.
+            bound = ctx_bound.get(id(node), "")
+            if bound and bound in ctx_attributed:
+                continue
+            # **And a windowed read may be windowed AFTER the fact.**
+            # `moves_before = len([...])` then `[...][moves_before:]` is
+            # the same window as `log[mark:]` and reads as unsliced to a
+            # regex over the comprehension alone. Subscripting the result
+            # is what to look for.
+            parent_sub = id(node) in ctx_sliced
             whole = bool(
                 _re.search(r"\.bus\.log\b(?!\s*\[)", seg)
-            ) and ".since(" not in seg
+            ) and ".since(" not in seg and not parent_sub
             reads.append((name, node.lineno, whole, seg[:68]))
 
     rules = sorted({r[0] for r in reads})
