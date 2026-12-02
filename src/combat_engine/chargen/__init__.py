@@ -3525,6 +3525,22 @@ class Character:
     #: used `race=""` as its raceless control and the control had a race.
     #: #688.
     race: str = ""
+    #: **The theme this character took, as its `x7_` ref, or `""` for
+    #: none.** `#1282`: 509 declared rows carry a theme ref in `cls=` and
+    #: not one could reach a board, because nothing held the choice.
+    #:
+    #: **Honoured when set and never dealt**, which is the whole scope of
+    #: this field. Whether the dealer should pick one for every character
+    #: is a balance decision -- a theme is optional in print -- and it is
+    #: Camille's, so the default leaves every existing draw exactly as it
+    #: was: no `casters.json` key moves, no replay fixture diverges.
+    #:
+    #: The pool needs no table. 114 distinct theme refs are derivable from
+    #: `dsl.REGISTRY`, and each theme's rows carry their own printed
+    #: levels -- `x7_918` runs 0, 2, 3, 5, 6, 10 -- so "what this theme
+    #: gives at this level" is a filter and not a transcription. That is
+    #: why this costs a field and a filter rather than an importer.
+    theme: str = ""
     #: **A second race, counted for prerequisites only.** #1029.
     #:
     #: One printed trait asks for this and no other does. `rt:r47-t1`:
@@ -3953,7 +3969,7 @@ def second_card(ref: str) -> str:
 def loadout(
     cls: str, level: int = 1, build: Build | None = None, rng: Random | None = None,
     who_chassis: str = "", trained: Iterable[str] = (),
-    feats: Iterable[str] = (), race: str = "",
+    feats: Iterable[str] = (), race: str = "", theme: str = "",
 ) -> list[str]:
     """What one character knows, drawn from the leg of the fork it took.
 
@@ -4248,13 +4264,38 @@ def loadout(
     for at in UTILITY_GAINS:
         if at <= level:
             out += deal(at, None, 1)
+    # **The theme's rows, when the character has one.** `#1282`: 509
+    # declared rows carry a theme ref in `cls=` and not one could reach a
+    # board, because nothing held the choice. `Character.theme` holds it
+    # now and this is the half that hands the rows over.
+    #
+    # **A filter, not a transcription.** Each theme's rows carry their own
+    # printed level -- `x7_918` runs 0, 2, 3, 5, 6, 10 -- so "what this
+    # theme gives at this level" is `level <= level`, and no theme table
+    # has to be imported for it. That is why this is four lines rather
+    # than an ETL pass.
+    #
+    # **Every row of the theme at or below the level, with no slot
+    # arithmetic.** A theme is not a pool to choose from the way a class's
+    # powers are: the page gives you each of its features at a stated
+    # level, so there is nothing to pick between and `deal`'s
+    # usage-and-count machinery would be the wrong shape.
+    #
+    # Unfinished rows are skipped for `deal`'s own reason -- a marked row
+    # in a hand is a row refused in play.
+    if theme:
+        out += sorted(
+            ref for ref, row in REGISTRY.items()
+            if row.cls == theme and (row.level or 0) <= level
+            and not row.unfinished
+        )
     return out + sorted(r for ref in out for r in riders.get(ref, []))
 
 
 def dealt_hand(seed: int | str, cls: str, level: int,
                build: Build, who_chassis: str = "", race: str = "",
                trained: Iterable[str] | None = None,
-               feats: Iterable[str] = ()) -> list[str]:
+               feats: Iterable[str] = (), theme: str = "") -> list[str]:
     """The hand a seed deals this class, **before** `power_swap` takes its
     card back. One derivation, for everybody who needs to predict it.
 
@@ -4298,9 +4339,15 @@ def dealt_hand(seed: int | str, cls: str, level: int,
         # character is -- they did not before `#1423`.
         trained = class_training(cls, race, Random(f"{seed}:{cls}:skills"),
                                  chassis=who_chassis)
+    # **`theme` is NOT in the seed key**, deliberately. The key decides
+    # what the random draw picks; a theme's rows are not drawn, they are
+    # granted by level, so adding it would reshuffle every class's hand
+    # for a character that took one and change nothing for the rest. The
+    # key stays `f"{seed}:{cls}:{build.name}"`, which is what keeps this
+    # addition behaviour-neutral for every existing draw. #1282.
     return loadout(cls, level, build, Random(f"{seed}:{cls}:{build.name}"),
                    who_chassis=who_chassis, trained=trained, feats=feats,
-                   race=race)
+                   race=race, theme=theme)
 
 
 #: The prerequisite atoms a **power** draw can answer, and the shortest
@@ -9847,6 +9894,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     powers = who.powers or dealt_hand(
         world.rng.seed, who.cls, who.level, build, who_chassis=who.chassis,
         race=who.race, trained=before_feats, feats=who.feats,
+        theme=who.theme,
     )
     # **The options the HAND implies, drawn before the feats and handed to
     # them.** 166 written, unmarked heroic feats print a prerequisite naming

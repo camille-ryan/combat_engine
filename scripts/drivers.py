@@ -22819,6 +22819,89 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
+    """*509 finished theme rows can never reach a board: chargen deals no
+    theme* -- `#1282`, and the census was exact.
+
+    **The fix is a field and a filter, not an importer.** There is no
+    theme table in `game.db`; a theme exists only as an `x7_` ref in 509
+    rows' `cls=`. But each theme's rows carry their own printed level --
+    `x7_918` runs 0, 2, 3, 5, 6, 10 -- so "what this theme gives at this
+    level" is a comparison, and `Character.theme` is the only thing that
+    was missing.
+
+    **Honoured when set and never dealt.** Whether the dealer should pick
+    a theme for everybody is a balance decision -- a theme is optional in
+    print -- so the default leaves every existing draw untouched. That
+    neutrality is asserted here first, because it is the claim the commit
+    rests on and the one a later change could break silently.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine import chargen
+    from combat_engine.engine.dsl import REGISTRY
+
+    themed = {r: v for r, v in REGISTRY.items()
+              if str(getattr(v, "cls", "")).startswith("x7_")}
+    themes = sorted({str(v.cls) for v in themed.values()})
+    out.that(len(themed) > 400 and len(themes) > 100,
+             "the population is what #1282 measured -- theme rows across"
+             " many themes, which is the premise",
+             f"{len(themed)} rows, {len(themes)} themes")
+
+    # **Neutrality, first.** A character with no theme must hold no theme
+    # row, or this addition has moved every existing draw.
+    bare = [r for r in chargen.loadout("fighter", 10) if r in themed]
+    out.that(not bare,
+             "a character with NO theme is handed no theme row, so every"
+             " existing draw is untouched -- the claim the whole change"
+             " rests on",
+             f"{bare[:4]}")
+
+    # The printed progression of one theme, which is the mechanism.
+    rungs = sorted((getattr(themed[r], "level", 0) or 0, r)
+                   for r in themed if str(themed[r].cls) == "x7_918")
+    at1 = {r for r in chargen.loadout("fighter", 1, theme="x7_918") if r in themed}
+    at10 = {r for r in chargen.loadout("fighter", 10, theme="x7_918") if r in themed}
+    out.that(at1 < at10,
+             "a 1st-level character gets strictly fewer of a theme's rows"
+             " than a 10th-level one",
+             f"{len(at1)} -> {len(at10)}")
+    over = [r for r in at1 if (getattr(themed[r], "level", 0) or 0) > 1]
+    out.that(not over,
+             "and none above its own level -- the filter is the printed"
+             " rung, not the whole theme",
+             f"{over}")
+    out.that(rungs and at10 >= {r for _, r in rungs
+                                if (getattr(themed[r], 'level', 0) or 0) <= 10
+                                and not themed[r].unfinished},
+             "a 10th-level character gets every unmarked rung at or below"
+             " 10, with no slot arithmetic -- a theme is granted, not"
+             " chosen from",
+             f"{len(at10)} of {len(rungs)}")
+
+    # Every theme, because one working theme says nothing about 114.
+    dead = [th for th in themes
+            if not any(r in themed for r in chargen.loadout("fighter", 10, theme=th))]
+    out.that(not dead,
+             "every theme hands over at least one row at 10th level -- one"
+             " working theme says nothing about the other 113",
+             f"{len(dead)} dead: {dead[:4]}")
+
+    # A marked row must stay out of a hand, which is `deal`'s own rule.
+    reach = set()
+    for th in themes:
+        reach |= {r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+    marked_in = [r for r in reach if themed[r].unfinished]
+    out.that(not marked_in,
+             "and no MARKED theme row is handed over -- a marked row in a"
+             " hand is a row refused in play",
+             f"{marked_in[:4]}")
+    out.that(len(reach) > len(themed) - 10,
+             "so nearly every declared theme row is reachable now, where"
+             " #1282 measured none",
+             f"{len(reach)} of {len(themed)}")
+
+
 def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:
     """*"Instead of triggering your cf:warlock-hexblade-f1, you gain a +1
     power bonus to your next attack roll."* -- `i2305p1`.
@@ -162670,6 +162753,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "theme_rows_reach_a_board": (
+        a_theme_hands_over_its_rows_at_the_printed_levels,
+        "a theme hands over its rows at the printed levels, every one of"
+        " the 114 works, and a character with no theme is untouched",
+    ),
     "forgo_the_boon": (
         forgoing_a_pact_boon_ends_its_payout,
         "i2305p1 forgoes a pact boon by ending its payout, pays the +1 it"
