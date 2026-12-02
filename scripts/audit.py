@@ -5917,6 +5917,62 @@ _WANTS_A_PARENT = re.compile(
 )
 
 
+def _hand_it_a_shooter(world, caster: int, declared) -> None:  # noqa: ANN001
+    """A ranged weapon, for a parent whose reach needs one and says so nowhere.
+
+    `Range(kind="ranged", by_weapon=True)` is the printed `Ranged weapon`
+    line. `dsl.usable` refuses such a row with the generic
+    `'requirement not met'` when nothing in hand can be fired, and that
+    string names no weapon -- so no board knob reading `requires_text`
+    can satisfy it. `#1357`.
+
+    Only when nothing already fires, so a board that armed a shooter for
+    its own reasons is left exactly as it was.
+
+    `Printed` is **not** `Weapon`: putting one into `Gear.weapons` raises
+    inside `_survive_provoking` on `w.item`. Built field by field here for
+    that reason, which is the cheapest lesson in this function.
+    """
+    if declared is None:
+        return
+    reach = getattr(declared, "reach", None)
+    if not (getattr(reach, "by_weapon", False)
+            and getattr(reach, "kind", "") == "ranged"):
+        return
+
+    from combat_engine.engine.components import Gear, Weapon
+
+    gear = world.get(caster, Gear)
+    if gear is None:
+        return
+    if any(getattr(w, "ranged", None) for w in gear.held):
+        return
+    from combat_engine import weapons as printed_weapons
+
+    shot = next((p for p in printed_weapons.printed().values()
+                 if p.slug == "longbow"), None)
+    if shot is None:
+        return
+    bow = Weapon(
+        ref=shot.ref, slug=shot.slug, damage=shot.damage,
+        proficiency=shot.proficiency, reach=shot.reach, ranged=shot.ranged,
+        thrown=shot.thrown, group=shot.group, category=shot.category,
+        hands=shot.hands, properties=shot.properties)
+    # **Appending is not enough, and that cost a measurement.** `Gear.held`
+    # is a grip model rather than `weapons` minus `stowed`:
+    # `__post_init__` wields one thing of each shape and stows the rest,
+    # and it does not re-run on a later append. Measured on `p9507`'s
+    # board -- `weapons=['mace', 'longbow', 'longbow', 'longbow']` and
+    # `held=['mace']`, so three bows were in the kit and none in a hand.
+    #
+    # So the grip is rebuilt the way `loader._in_hand` builds one: one
+    # melee weapon and one shooter, which `#1696` made legal, with
+    # `stowed` cleared so nothing the board put away keeps a hand shut.
+    melee = [w for w in gear.weapons if not getattr(w, "ranged", None)][:1]
+    gear.weapons = [*melee, bow]
+    gear.stowed = set()
+
+
 def _pose_the_parent_power(world, caster: int, declared) -> None:  # noqa: ANN001
     """Use the row's parent power, for a second card that needs it up.
 
@@ -6021,6 +6077,24 @@ def _pose_the_parent_power(world, caster: int, declared) -> None:  # noqa: ANN00
     # its `requires_text` and `trigger`; it was simply never asked about
     # the parent, only about the row under test. #1357.
     _hand_it_the_weapon(world, caster, REGISTRY.get(parent))
+    # **And the parent's *reach* requirement, which no text names.**
+    # `_hand_it_the_weapon` above reads a row's own `requires_text` and
+    # `trigger` for a weapon word. `p9507` and `p10197` have neither:
+    # their cards print `Ranged weapon`, so the requirement lives in
+    # `reach=Range(kind="ranged", by_weapon=True)` and `usable` refuses
+    # them with the generic `'requirement not met'` -- which is why three
+    # sessions read the children's "must be active" and never saw the
+    # parent needed a bow.
+    #
+    # Measured: a longbow in `Gear.weapons` makes both usable, and both
+    # children usable after it.
+    #
+    # Scoped to the parent pose rather than folded into
+    # `_hand_it_the_weapon`, deliberately: 115 declared rows carry a
+    # ranged `by_weapon` reach and almost all of them already fire, so
+    # arming every board that way would move verdicts nobody asked about.
+    # Only a row the pose is already rescuing gets this.
+    _hand_it_a_shooter(world, caster, REGISTRY.get(parent))
     with _ctx.suppress(Exception):
         _use(world, caster, parent)
     _free_the_immediate(world, caster)
