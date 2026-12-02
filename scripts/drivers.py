@@ -22819,6 +22819,137 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def a_malus_follows_the_weapon_the_target_is_using(out: Result) -> None:
+    """*"If the target is a weapon, attacks with it take a penalty to
+    damage rolls equal your Intelligence modifier (minimum 1)"* --
+    `f3015b`.
+
+    Camille's ruling on `#1664` moved the target from the weapon to
+    whoever is **using** it: *"it applies the malus if the target is using
+    equipment. So you could use this on a `r21` to reduce its AC or
+    damage, but not to a dragon."* So the row is asked of a creature, and
+    the dragon is the control rather than a remark -- a creature using no
+    equipment must take no malus, which is what stops the clause being a
+    blanket penalty on everything the target does.
+
+    **Three reads on one board, and only the weapon key changes between
+    them.** The malus is a gated modifier, so a rule that merely checked
+    *"a penalty was laid"* would pass on a flat one too, which is the
+    stronger-than-print version this row deliberately does not write.
+
+    `c.vulnerable` is asserted as well, since that is the clause the row
+    pays on **every** target including the dragon -- and an earlier draft
+    of the dragon control asserted only the absence of the malus, which a
+    row that did nothing at all would also satisfy.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Mods
+    from combat_engine.engine.query import enemies
+
+    world, me, _ = _board("f3015b", 1)
+    foes = enemies(world, me)
+    out.that(bool(foes), "the board stands up an enemy to aim at",
+             f"{len(foes)}")
+    if not foes:
+        return
+    victim = foes[0]
+
+    # Staged rather than hunting for a stat block that happens to carry
+    # one: 635 of 2,448 heroic blocks do, so the pool is real, and which
+    # of them the auditor's board picks is not this rule's business. Two
+    # weapons so "the weapons it holds" has something to be narrow about.
+    kit = world.get(victim, Gear)
+    if kit is None:
+        kit = Gear()
+        world.add(victim, kit)
+    template = (kit.weapons or [None])[0]
+    if template is None:
+        from combat_engine.engine.components import Weapon
+
+        template = Weapon(ref="w9101", group="heavy blade",
+                          hands="one-handed")
+    kit.weapons = [replace(template, ref="w9101", hands="one-handed",
+                           properties=frozenset()),
+                   replace(template, ref="w9102", hands="one-handed",
+                           properties=frozenset())]
+    kit.stowed = set()
+
+    dsl.REGISTRY["f3015b"].body(
+        Cast(world=world, me=me, ref="f3015b", target=victim))
+
+    mods = must(world.get(victim, Mods), "the target's modifiers")
+
+    def malus(weapon: str) -> int:
+        return mods.total("damage", {
+            "power": "rba", "weapon": weapon,
+            "attacker": victim, "target": me,
+        })
+
+    out.that(malus("w9101") < 0,
+             "an attack with a weapon the target is holding takes the"
+             " damage penalty -- Camille's ruling, read off the creature",
+             f"{malus('w9101')}")
+    out.that(malus("w9102") < 0,
+             "and so does its other weapon: the printed 'it' is whatever"
+             " the target is using, and it is using both",
+             f"{malus('w9102')}")
+    out.that(malus("w9999") == 0,
+             "a weapon the target is NOT holding takes none, so the malus"
+             " is gated on the hand rather than laid flat -- the assertion"
+             " a stronger-than-printed version fails",
+             f"{malus('w9999')}")
+
+    # **The dragon.** A fresh board, and the target's hands emptied rather
+    # than a creature chosen for being empty-handed: 1,813 of 2,448 blocks
+    # qualify, so picking one would work and would also tie this control
+    # to whichever one the auditor poses.
+    world2, me2, _ = _board("f3015b", 1)
+    foes2 = enemies(world2, me2)
+    if not foes2:
+        return
+    dragon = foes2[0]
+    kit2 = world2.get(dragon, Gear)
+    if kit2 is not None:
+        kit2.weapons = []
+        kit2.stowed = set()
+    out.that(not holding_now(world2, dragon),
+             "the control target is using no equipment at all, which is"
+             " the premise -- asserted, not assumed",
+             f"{holding_now(world2, dragon)}")
+
+    before = must(world2.get(dragon, Mods), "the control target's modifiers")
+    had = before.total("damage", {"power": "rba", "weapon": "w9101",
+                                  "attacker": dragon, "target": me2})
+    dsl.REGISTRY["f3015b"].body(
+        Cast(world=world2, me=me2, ref="f3015b", target=dragon))
+    after = before.total("damage", {"power": "rba", "weapon": "w9101",
+                                    "attacker": dragon, "target": me2})
+    out.that(after == had,
+             "a creature using no equipment takes NO damage malus -- the"
+             " dragon, and the clause is not a blanket",
+             f"{had} -> {after}")
+
+    # And the clause that does pay out on it, so the control above cannot
+    # be satisfied by a row that did nothing.
+    from combat_engine.engine.components import Defences
+
+    hurt = world2.get(dragon, Defences)
+    out.that(bool(getattr(hurt, "vulnerable", None)),
+             "while the vulnerability IS laid on it, which is the clause"
+             " print gives every target -- so 'no malus' is not 'no row'",
+             f"{getattr(hurt, 'vulnerable', None)}")
+
+
+def holding_now(world: World, eid: int) -> list:
+    """What `eid` has in hand, for a rule that has just emptied them."""
+    from combat_engine.engine.query import holding
+
+    return list(holding(world, eid))
+
+
 def the_attack_context_says_where_the_swing_came_from(out: Result) -> None:
     """*"While in the zone, you and your allies gain a +4 power bonus to all
     defenses against attacks that originate outside the zone."* -- `p16653`.
@@ -154716,7 +154847,13 @@ def an_ally_of_another_block_counts(out: Result) -> None:
 
     > *"Option 2. I don't think this is the only case. A quick search on
     > the compendium reveals SEVERAL monsters which have triggers on an
-    > ally using goblin tactics."*
+    > ally using `m1056a5`."*
+
+    The ref is substituted for the printed ability name Camille typed --
+    a name may not enter a tracked file even inside a quote, and this
+    docstring carried one until it was found while writing
+    `malus_follows_the_hand`. `m1056a5` is one of the 62 refs that print
+    it.
 
     Measured: the four declared readers all name a copy of **one** shared
     ability, and that ability has **45** declared copies across 45
@@ -162025,6 +162162,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "malus_follows_the_hand": (
+        a_malus_follows_the_weapon_the_target_is_using,
+        "f3015b's damage malus is gated on the weapons the target is"
+        " holding, and a creature using nothing takes none",
+    ),
     "one_weapon_grant": (a_grant_tied_to_one_weapon_in_hand,
                          "a grant spent by one named weapon, not by any"
                          " weapon attack"),

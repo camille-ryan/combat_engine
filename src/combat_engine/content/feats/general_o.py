@@ -824,10 +824,89 @@ _granted("f3015", "f3015b")
 
 
 @power("f3015b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
-       reach=Ranged(10), target=Target("object", 1),
-       dropped=("Scenery.wielded_as", "query.wearer_of()"))
+       reach=Ranged(10), target=Target("enemy", 1, objects=True),
+       dropped=("loader.monster_armour()",))
 def f3015b(c: Cast) -> None:
-    """Re-aimed. `Target("object")` is a real target line -- the pool is
+    """The weapon branch is written, on Camille's ruling, and the target
+    line is **wider than the printed one** -- which is the first thing to
+    know about this row.
+
+    Print says `Target: One object`. Camille, asked directly on `#1664`:
+
+    > *"I think this ties into monsters having gear. Objects on the
+    > battlefield can be handled with the first clause. The equipment
+    > ones - I don't see anything that says the equipment can't be in use.
+    > I think the right way to handle this is that it applies the malus if
+    > the target is using equipment. So you could use this on a `r21` to
+    > reduce its AC or damage, but not to a dragon."*
+
+    `r21` is substituted for the printed race name Camille typed. A name
+    may not enter a tracked file even inside a quote, and the first draft
+    of this docstring carried one -- `leaks.py --cited` passed it, because
+    the file does not *cite* `r21` and that pass asks the narrow question.
+    The wide walk is what owns this case.
+
+    *"the target is using equipment"* and *"use this on a `r21`"* both
+    make the **target a creature**, so the equipment branches are read off
+    whoever is holding the thing rather than off a weapon lying on the
+    floor. `objects=True` keeps the printed object case -- *"objects on
+    the battlefield can be handled with the first clause"* -- by unioning
+    the scenery pool in, so the row admits one creature **or** one object
+    and neither clause is lost.
+
+    **The reading that was rejected**, recorded because the quote admits
+    it and one edit switches back: that *"the equipment can't be in use"*
+    sentence is about whether carried gear may be **targeted**, which
+    would keep `Target("object")` and need a board that stands a carried
+    item up as scenery -- the writer the old note below waits on. The
+    sentence that decides it is *"the target is using equipment"*: a
+    thing that *uses* equipment is a creature.
+
+    So this is a house reading of a printed Target line and not the line
+    itself. Flagged here rather than buried because the root rules say the
+    printed row wins, and this widens one on a ruling.
+
+    **`carrying=True` is deliberately not used**, though it is exactly
+    *"a creature using equipment"* and already exists. It is applied in
+    `_stands_right` to **every** candidate, and an object has no `Gear`,
+    so pairing it with `objects=True` would reject every object and
+    silently delete the first clause. The branch belongs in the body,
+    which is also where print puts it.
+
+    ## What is reachable, measured over all 2,448 heroic stat blocks
+
+        weapons in hand      635      the weapon branch, live
+        stowed                 0
+        shield                 0
+        armour other than
+          the "cloth" default  0
+
+    So the weapon branch pays out on 26% of the monsters in the game, and
+    **the armour branch has no reachable premise on any board** -- which
+    is the same conclusion the archaeology below reached from the scenery
+    side, re-measured from the creature side after the ruling moved the
+    target.
+
+    `loader.monster_armour()` is the marker, and it is **not**
+    `loader.monster_shield()` even though that symbol exists and `m4622a2`
+    waits on it. Different printed word and a different consequence: a
+    shield is a bonus on top, where armour sets the base AC. One marker,
+    one gap.
+
+    Whether that branch is work owed at all is a real question and is
+    asked on its own issue: a monster's AC is **printed**, so a stat block
+    does not wear armour the way a character does, and `armour.py` is a
+    character table. If that is by design rather than unfinished, the
+    clause wants `declined_clause=` and a ruling, which no marker may
+    award itself.
+
+    ---
+
+    The note below is the row's history from before the ruling, kept
+    because its measurements are still true and its conclusion is now
+    reached by a different route.
+
+    Re-aimed. `Target("object")` is a real target line -- the pool is
     `query.scenery` and `query.targetable` lets a thing with no hit
     points be aimed at -- so the row no longer points at a creature,
     which handed a living target a vulnerability to all damage the card
@@ -934,6 +1013,30 @@ def f3015b(c: Cast) -> None:
     `scripts/CLAUDE.md` names -- a plant that passes may be unreachable
     rather than the assertion being weak. #1589, #1664."""
     c.vulnerable(c.level // 2 + c.int_mod, until=When.EONT)
+    from combat_engine.engine.query import holding
+
+    victim = c.target
+    if victim is None:
+        return
+    # `holding(world, eid)` with no filter is *"everything held"* -- its
+    # own docstring -- and the elements are `Weapon`s carrying a `.ref`.
+    # The same `w…` ref the damage context's `weapon` key holds, which is
+    # what lets the gate compare them without a resolve step. The magic
+    # item's ref would **not** line up: that is `Weapon.item`, and it is
+    # the mismatch the note above records for this very branch.
+    held = [w.ref for w in holding(c.world, victim) if getattr(w, "ref", "")]
+    if not held:
+        return
+    # **Gated to attacks with the weapons it is actually holding**, which
+    # is print -- *"attacks with it take a penalty"* -- rather than a flat
+    # malus on everything the creature does. Camille's *"reduce its AC or
+    # damage"* reads either way and the narrower one is the printed one.
+    #
+    # `min 1` is printed, and matters: a character with no Intelligence
+    # bonus would otherwise lay a penalty of zero and the row would report
+    # finished having done nothing on that half.
+    c.penalty("damage", max(c.int_mod, 1), on=victim, until=When.EONT,
+              when=lambda ctx: ctx.get("weapon") in held)
 
 
 @power("f3016", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
