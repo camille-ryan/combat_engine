@@ -1392,3 +1392,73 @@ cf_vampire_f11 = _vampire_grant("cf:vampire-f11", "p13859")
 cf_vampire_f12 = _vampire_grant("cf:vampire-f12", "p13860")
 cf_vampire_f15 = _vampire_grant("cf:vampire-f15", "p13861")
 cf_vampire_f16 = _vampire_grant("cf:vampire-f16", "p13862")
+
+
+@power(
+    "cf:vampire-f7",
+    level=0,
+    cls="vampire",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def cf_vampire_f7(c: Cast) -> None:
+    """*"You gain a +2 shield bonus to AC while you are wearing cloth
+    armor or no armor and aren't using a shield."*
+
+    `_in_a_robe` is this file's own reading of that exact printed clause,
+    already shared by the barbarian's heartland row and the monk's
+    defence row, so this is the fourth reader of one sentence rather than
+    a fourth spelling of it.
+
+    **`kind="shield"` because the card says shield**, and a kind is not
+    decoration here: two bonuses of one kind do not stack, so the kind is
+    what decides whether this and a real shield add up. They cannot both
+    apply in any case -- the clause requires no shield -- but a wrong
+    kind would silently collide with something else, which this
+    component's notes call its commonest bug.
+
+    One `c.bonus` and not two, unlike `berserker_heartland_robed` beside
+    it: that card prints AC **and** Reflex and this one prints AC alone.
+    """
+    if _in_a_robe(c):
+        c.bonus(AC, 2, on=c.me, until=When.ENCOUNTER, kind="shield")
+
+
+@power(
+    "cf:vampire-f14",
+    level=0,
+    cls="vampire",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    dropped=("Grid.ceiling",),
+)
+def cf_vampire_f14(c: Cast) -> None:
+    """*"You gain a climb speed equal to your speed. You can climb across
+    a ceiling or similar surface. However, if you end your turn on such a
+    surface, you fall."*
+
+    **The first sentence plays; the other two are one gap.** `c.mode`
+    grants a named way of moving and `query.speed` is what "equal to your
+    speed" reads -- asked at arming rather than hard-coded, so a creature
+    whose speed has been changed grants the speed it actually has.
+
+    What is missing is a **surface**: the grid has squares and an
+    elevation, and nothing on it is a ceiling, so there is no state for
+    *"climb across a ceiling"* to put the creature in and nothing for
+    *"if you end your turn on such a surface"* to test. Both sentences
+    are about the same absent thing, which is why one marker covers them
+    -- a row with two symbols for one gap cannot go green correctly for
+    either.
+
+    Deliberately **not** `c.altitude_limit` or anything in `falling.py`:
+    those are about how high a flier may go and what happens on the way
+    down, where this is about being attached to a surface that is not the
+    floor. Greening this on a flight verb would be the wrong clause.
+    """
+    from combat_engine.engine.query import speed
+
+    c.mode("climb", speed(c.world, c.me), on=c.me, until=When.ENCOUNTER)

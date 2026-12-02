@@ -22917,6 +22917,53 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
              " either -- the assertion a draw that deals them anyway fails",
              f"{[c for c in LATE.values() if c in hands[1]]}")
 
+    # **The two features that are not grants**, which need the board read
+    # rather than the hand. Both are on this class and neither is a
+    # pointer row, so a rule that only checked `Powers.all` would report
+    # them working while they laid nothing.
+    from combat_engine.engine import AC
+    from combat_engine.engine.components import Gear, Mods, Movement
+
+    def robed(armour: str) -> int:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=1), (3, 3))
+        kit = must(world.get(eid, Gear), "the vampire's gear")
+        kit.armour = armour
+        kit.shield = None
+        turns.arm_traits(world, eid)
+        return must(world.get(eid, Mods), "the vampire's modifiers").total(
+            AC, {"attacker": eid, "target": eid})
+
+    bare, heavy = robed("cloth"), robed("plate")
+    out.that(bare - heavy == 2,
+             "cf:vampire-f7 pays its +2 in cloth and nothing in plate --"
+             " the printed armour gate, measured as the difference so the"
+             " class's other standing bonuses cannot supply it",
+             f"cloth {bare}, plate {heavy}")
+
+    # `f14` is printed at level 8, so the 1st-level board is its negative
+    # control for free -- and that is the pair worth asserting, because a
+    # climb speed granted to a 1st-level vampire is the level map failing
+    # rather than the row.
+    def climbs(level: int) -> dict:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=level), (3, 3))
+        turns.arm_traits(world, eid)
+        moved = world.get(eid, Movement)
+        return dict(getattr(moved, "modes", {}) or {})
+
+    early, late = climbs(1), climbs(8)
+    out.that("climb" not in early,
+             "a 1st-level vampire has no climb speed -- cf:vampire-f14 is"
+             " printed at 8",
+             f"{early}")
+    out.that(late.get("climb", 0) > 0,
+             "and an 8th-level one climbs, at a speed read off the"
+             " creature rather than hard-coded",
+             f"{late}")
+
 
 def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
     """*"While armed with a halberd, it can make opportunity attacks
