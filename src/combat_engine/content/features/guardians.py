@@ -32,7 +32,9 @@ from typing import Any
 
 from combat_engine.engine import (
     AC,
+    AT_WILL,
     ENCOUNTER,
+    MINOR,
     NO_TARGET,
     PERSONAL,
     ActionType,
@@ -477,6 +479,54 @@ def seeker_spirits_feature(c: Cast) -> None:
     `chargen.loadout` deals it to every seeker, so there is nothing to
     grant and no exclusivity to enforce -- both bonds have this one.
     """
+
+
+@power(
+    "cf:seeker-f1s0",
+    level=0,
+    cls="seeker",
+    usage=AT_WILL,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.PRIMAL],
+    requires=on_leg("second-dex"),
+    requires_text="needs the bond that shifts",
+)
+def seeker_bond_first(c: Cast) -> None:
+    """The first bond, and the row the dealer could not hand over. `#1428`.
+
+    **It was drawn correctly and did not exist.** `OPTION_PACT` maps
+    `cf:seeker-f1s0` to `second-dex` and `deal_build_options` returns it
+    for that leg -- both checked -- so the fork was being chosen and then
+    falling back to the parent, because no row was declared. Measured
+    over 60 seeds before it was written:
+
+        cf:seeker-f1      parent dealt   32   == second-dex 32
+        cf:seeker-f1s1    fork dealt     28   == second-str 28
+        cf:seeker-f1s0    fork dealt      0
+
+    The two counts matching the two legs exactly is what located it: the
+    draw was never the problem.
+
+    *"You gain the p9500 power"* hands nothing over, exactly as its
+    sibling argues: `p9500` already carries `on_leg("second-dex")`, so it
+    gates itself on this bond and a grant here would be a second route to
+    the same row.
+
+    *"While you are not wearing heavy armor, you can shift as a minor
+    action"* is a line in the action menu rather than an effect, which is
+    what `c.grant_action` is for -- `shift` is already a `GRANTABLE` word
+    with its reader. `out_of_heavy_armour` is the printed gate and is
+    asked live, so a row elsewhere changing the armour is honoured.
+
+    `AT_WILL` rather than the sibling's `ENCOUNTER`, per the content
+    rules: on a trait with no declared trigger the two play identically,
+    and `ENCOUNTER` becomes wrong the day the row grows one. The sibling
+    is left alone for the same reason that rule gives.
+    """
+    if out_of_heavy_armour(c):
+        c.grant_action("shift", MINOR, until=When.ENCOUNTER, on=c.me)
 
 
 @power(

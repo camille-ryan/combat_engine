@@ -117715,6 +117715,92 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
              f"stored={dict(kn3.stored)}")
 
 
+def every_pact_keyed_fork_is_reachable(out: Result) -> None:
+    """A fork `OPTION_PACT` pairs with a leg must have a row to hand over.
+
+    `#1428`. `cf:seeker-f1s0` was drawn correctly and did not exist:
+    `OPTION_PACT` maps it to `second-dex`, `deal_build_options` returns it
+    for that leg, and with no declared row the dealer fell back to the
+    parent. Measured over 60 seeds before it was written, the parent was
+    dealt 32 times and the fork 0 -- and **32 was exactly the number of
+    `second-dex` draws**, which is what located it.
+
+    So the assertion is the general one rather than that row: every
+    pact-keyed fork whose leg can be drawn has a row the dealer can give.
+    A fork minted into `OPTION_PACT` without a row reds this.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine.dsl import REGISTRY
+
+    pairs = [
+        (arm, chargen.legs_of_arm(arm))
+        for arm in sorted(chargen.OPTION_PACT)
+        if arm.startswith("cf:")
+    ]
+    out.that(bool(pairs),
+             "premise: `OPTION_PACT` holds pact-keyed forks to check --"
+             " an empty table would pass every arm below vacuously",
+             f"{len(pairs)} fork(s)")
+    if not pairs:
+        return
+
+    #: The pact-keyed forks that have **no declared row**, named rather
+    #: than counted. `#1428`.
+    #:
+    #: `cf:seeker-f1s0` was the twelfth and is written, which is how this
+    #: list was found: the general assertion reds, and these are what it
+    #: reds on. Each is the same fault -- the leg's draw resolves, there
+    #: is no row to hand over, and the dealer falls back to the parent,
+    #: so the symptom is "the parent is dealt" rather than anything
+    #: pointing at the fork.
+    #:
+    #: **Named and compared as a set, in both directions**, which is the
+    #: `UNSWAPPED_BASELINE` shape: a twelfth entry reds this, and so does
+    #: writing one of the eleven without removing it from here. A bare
+    #: count would hide ten rows healing while ten more broke.
+    OWED = {
+        "cf:ardent-f0s0",
+        "cf:avenger-f1s0", "cf:avenger-f1s1",
+        "cf:bard-f1s0", "cf:bard-f1s2",
+        "cf:druid-f1s0", "cf:druid-f1s1",
+        "cf:fighter-weaponmaster-f3s3", "cf:fighter-weaponmaster-f3s5",
+        "cf:rogue-scoundrel-f1s0", "cf:rogue-scoundrel-f1s1",
+    }
+    undeclared = {arm for arm, _ in pairs if arm not in REGISTRY}
+    out.that(undeclared == OWED,
+             "the forks `OPTION_PACT` pairs with a leg and that have NO"
+             " declared row are exactly the eleven named here -- without"
+             " a row the leg's draw resolves and hands over nothing, so"
+             " the parent is dealt and nothing points at the fork."
+             " Compared as a SET so a twelfth reds this and so does"
+             " writing one of the eleven",
+             f"unexpected {sorted(undeclared - OWED)}, "
+             f"now declared {sorted(OWED - undeclared)}")
+    out.that("cf:seeker-f1s0" in REGISTRY,
+             "and the twelfth is written: `cf:seeker-f1s0` is declared, so"
+             " its leg hands over a row instead of falling back. Measured"
+             " over 60 seeds before it existed, the parent was dealt 32"
+             " times and the fork 0 -- and 32 was exactly the number of"
+             " `second-dex` draws",
+             f"declared {'cf:seeker-f1s0' in REGISTRY}")
+
+    # **And the leg it names is a real leg**, which is the other half of
+    # the same mistake: a fork keyed to a leg no class lists is drawn by
+    # nobody, and the symptom is identical.
+    orphan = []
+    for arm, legs in pairs:
+        cls = arm.split(":", 1)[1].split("-", 1)[0]
+        known = {b.name for b in chargen.BUILDS.get(cls, ())}
+        for leg in (legs if isinstance(legs, tuple) else (legs,)):
+            if leg not in known:
+                orphan.append((arm, leg))
+    out.that(not orphan,
+             "and each names a leg its own class actually lists, so the"
+             " pairing can be drawn rather than being keyed to a word"
+             " `BUILDS` does not hold",
+             f"{len(orphan)} orphan(s): {orphan[:5]}")
+
+
 def a_granted_move_reaches_a_conjuration(out: Result) -> None:
     """A conjuration can be granted a move. `#1396`.
 
@@ -163848,6 +163934,11 @@ DRIVERS = {
         a_prone_creature_crawls_at_half_speed,
         "a prone creature crawls at half speed, where it was offered no"
         " movement at all, and still may not shift (#995)",
+    ),
+    "pact_fork_reachable": (
+        every_pact_keyed_fork_is_reachable,
+        "a fork OPTION_PACT pairs with a leg has a row to hand over, and"
+        " names a leg its class lists (#1428)",
     ),
     "granted_conjuration_move": (
         a_granted_move_reaches_a_conjuration,
