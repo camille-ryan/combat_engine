@@ -332,6 +332,34 @@ strength of one draw.
   its own subject is not a check. A worktree needs its **own** `.venv`, or
   `PYTHONPATH` pointed at its `src` with no `uv run` anywhere. #1207.
 
+  **"All five" was four until `9aa93ff2`**, and the exception is worth
+  keeping because it is this paragraph's own lesson pointed the other way.
+  Measured in a fresh worktree at HEAD, with its own venv and nothing
+  linked in:
+
+  ```
+  --cited  3     --specs  3     wide  3     --modules  1
+  ```
+
+  `--modules` reaches `_rules_runs` -> `game()`, which raises `SystemExit`
+  on a missing database -- *not* an `sqlite3.Error`, so the
+  `contextlib.suppress` beside that very call never caught it and the
+  graceful degradation its docstring describes had never once happened.
+  `check.py` reads 1 as FAIL, so an unfurnished tree **reddened the leak
+  gate with a message about a missing database** instead of saying it
+  could not run.
+
+  And its other half was the forbidden shape outright: the no-`modules/`
+  branch printed the word SKIPPED and returned **0**. Since `modules/` is
+  git-ignored, a worktree reached that branch by the commonest route there
+  is rather than only on a fresh clone. #1704.
+
+  **An own `.venv` is necessary and not sufficient**, which this bullet did
+  not say: it fixes the import and *breaks* the vocabulary, because
+  `db.ROOT` moves to a tree that has no `localization/`. Furnish it --
+  `uv run scripts/worktree.py --add <name>` -- and audit every worktree
+  with `--check`. Two of the four live on this machine were already wrong.
+
 * **A stalled sweep and a slow one look identical, and two obvious diagnostics
   lie.** `audit.py` prints a progress line to stderr every 200 rows for exactly
   this reason (#343). Before reaching for `ps`, know that:
@@ -492,6 +520,7 @@ read at sample sizes where a win rate is still noise.
 | `browser.py` | drive the real page in headless Chromium |
 | `spec.py` | the sanitised brief handed to an author |
 | `vocab.py` | the generated `Cast` surface — the authority on what exists; `--find` searches docstrings |
+| `worktree.py` | a worktree per content agent, furnished so its gates can see their subject; `--add`, `--check`, `--remove`. **`--check` audits every worktree git knows about**, including hand-made ones, and asks the five questions a furnished tree must answer yes to — own `.venv`, `db.ROOT` pointing at itself, `names.json`, `game.db`, and a `leaks.py` new enough that its exit code means anything. Two of the four live worktrees on this machine failed it. Not in `check.py`: it is a setup tool and a wave is rare |
 | `triage.py` | for every blocked symbol, does the thing already exist? Ranks candidates; `fixtures/triage.json` holds the verdicts, and `--drift` reconciles them against the tree |
 | `twins.py` | for every blocked row, has somebody already written the same card? Ranks pairs by card text — **not a gate**. `--declared-twice` **is** one and is in `check.py`: no printed card may be declared both as something a character is *granted* and as something the draw can *deal*, which is two bodies for one card. Two different questions in one file, and the ranking stays a question |
 | `fight.py` | play a whole fight and print the log |

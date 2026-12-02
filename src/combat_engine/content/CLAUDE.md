@@ -574,6 +574,46 @@ shared state every other agent imports. That gate is **supposed** to
 raise -- a symbol nobody waits for is a marker nobody honours -- and the
 cost is the blast radius rather than the check.
 
+**Above three agents, take a worktree each.** The discipline above makes a
+small wave survivable; it does not make the shared import graph private.
+Camille's call on `#1223`, asked whether a worktree per agent was worth it:
+
+> *"3 is fine as long as we're conscious of machine limitations."*
+
+So the threshold is a number *and* a condition, and the condition is the
+operative half:
+
+* a wave of **two or three** shares the tree, as today, with the
+  import-your-own-file check above;
+* **above that, one worktree each** -- and **its own `.venv`**, never the
+  main checkout's;
+* and whoever starts the wave checks the box is otherwise idle first,
+  because the caveat is about the machine and not the count. Measured
+  during that session: a single `drivers` suite ran **1h26m instead of
+  ~25 minutes** with a game and a browser on the box, load average 5.5 of
+  10 cores. Swap is the harder limit than CPU.
+
+**Do not set one up by hand.** `uv run scripts/worktree.py --add <name>`
+does it, and the reason it exists rather than four lines of instructions
+here is that **two of the four worktrees on this machine were already
+wrong** when it was written -- set up by hand, months apart, by someone
+who knew the rules. The traps:
+
+* sharing `.venv` re-points the shared editable install at the branch, so
+  the **main** checkout starts importing branch code (`#1207`);
+* an own `.venv` moves `db.ROOT` to the worktree, which has no
+  `localization/` -- git-ignored, so a fresh worktree never does. An own
+  venv is **necessary and not sufficient**: it fixes the import and breaks
+  the vocabulary, and a live worktree on this machine spent three weeks
+  with a leak gate that checked nothing;
+* installing `-e .` from the main checkout while pointing `--python` at
+  the worktree's venv installs the **main** tree into it, and it looks
+  exactly like success.
+
+`uv run scripts/worktree.py --check` audits every worktree git knows
+about, including ones made before the script existed, and that is how
+those two were found.
+
 **Who you are changes two rules.** A parallel content agent lints **only its
 own file** — a tree-wide `ruff --fix` has destroyed another agent's work —
 and never touches git. The main session lints the tree and commits.
