@@ -816,8 +816,23 @@ def main() -> int:
         mark = ("SKIP" if skipped_run else "DRIFT" if drifted_run
                 else "ok  " if done.returncode == 0 else "FAIL")
         print(f"  {mark}  {c.name:{width}}  {took:5.1f}s  {tail}")
-        _record(c.name, took, done.returncode == 0, at,
-                _scope(done.stdout),
+        # **A SKIP is not a failure in the ledger either.** This passed
+        # `done.returncode == 0`, so an instrument that reported
+        # `NOTHING_IN_SCOPE` -- "I ran and could see nothing to check" --
+        # was written down as `ok: false` while the line above correctly
+        # printed SKIP. Two readers believed it: `--history` counted it
+        # among the runs that *caught* something, and
+        # `remote.py --collect` listed it under "red so far", so a sweep
+        # on a machine with no `modules/` reported a failure that had not
+        # happened. Found on a desktop sweep, where `leaks-modules`
+        # printed SKIP and the summary called it RED in the same output.
+        #
+        # `ok` now means "did not fail" and `skipped` says whether
+        # anything was asked, which is the same split `Checks.skip` makes
+        # and for the same reason. Rows written before this have no
+        # `skipped` key, so every reader uses `.get`.
+        _record(c.name, took, done.returncode in (0, NOTHING_IN_SCOPE), at,
+                _scope(done.stdout), skipped=skipped_run,
                 by=("impact" if mapped and c.name == "audit"
                     else "calls" if narrowed and c.name == "audit"
                     else ""),
@@ -1719,12 +1734,16 @@ def _merge_verdict(wide_run: bool, red: bool, mapped: list[str],
 
 def _record(name: str, seconds: float, ok: bool, at: str,
             scope: tuple[int, int] | None = None, by: str = "",
-            wide_because: str = "") -> None:
+            wide_because: str = "", skipped: bool = False) -> None:
     try:
         LEDGER.parent.mkdir(parents=True, exist_ok=True)
         row = {
             "when": datetime.now(tz=UTC).isoformat(timespec="seconds"),
             "name": name, "seconds": round(seconds, 2), "ok": ok, "commit": at,
+            # True when the instrument ran and had nothing in scope. Kept
+            # apart from `ok` so a skip cannot be counted as a catch --
+            # see the note at the call site.
+            "skipped": skipped,
             # **How many instruments were in flight**, because without it the
             # seconds stop being comparable across this change. A serial run
             # and a four-lane run measure different things -- the second

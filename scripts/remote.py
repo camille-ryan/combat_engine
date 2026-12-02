@@ -646,11 +646,21 @@ git status --porcelain scripts/fixtures/ | head
         # which side is the prefix.
         mine = [r for r in rows
                 if str(r.get("commit", ""))[:8] == sha[:8]]
-        red = [r["name"] for r in mine if not r.get("ok")]
+        # **A skip is neither red nor ok**, and reading only `ok` called it
+        # red: `leaks-modules` printed SKIP in the run log and appeared
+        # under "red so far" in the same output, because a machine with no
+        # `modules/` has nothing for it to check. `check.py` records
+        # `skipped` now; rows written before that do not, hence `.get`.
+        red = [r["name"] for r in mine
+               if not r.get("ok") and not r.get("skipped")]
+        skipped = [r["name"] for r in mine if r.get("skipped")]
         print(f"  {len(mine)} instrument(s) recorded for {sha[:9]}")
         print(f"  red so far: {', '.join(red) if red else 'none'}")
+        if skipped:
+            print(f"  skipped (nothing in scope here): {', '.join(skipped)}")
         for r in mine[-6:]:
-            mark = "ok " if r.get("ok") else "RED"
+            mark = ("SKIP" if r.get("skipped")
+                    else "ok " if r.get("ok") else "RED")
             print(f"    {r.get('name', '?'):14} {r.get('seconds', 0):8.1f}s"
                   f" {mark}")
 
