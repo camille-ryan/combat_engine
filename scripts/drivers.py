@@ -117715,6 +117715,94 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
              f"stored={dict(kn3.stored)}")
 
 
+def a_granted_move_reaches_a_conjuration(out: Result) -> None:
+    """A conjuration can be granted a move. `#1396`.
+
+    Three rows print it -- `m1003a2`, `m958a3`, `m2295a1` -- and nothing
+    offered moving a conjuration at all, so the thing stood where it was
+    conjured for the whole encounter.
+
+    `c.move_zone` is the wrong door and that issue says why: it takes a
+    `Zone`, and a conjuration is an entity with a `Conjuration` component
+    and a `Movement` of its own. So this is a `GRANTABLE` word, and it
+    arrived with its reader -- the offer and the `execute` branch are both
+    in `engine/actions.py`, which is the rule that set exists to enforce.
+
+    **The subject is `Conjuration.by == actor`**, not `c.conjurations()`,
+    which returns everybody's zones and conjurations -- the wrong question
+    where the grant is about the caster's own.
+    """
+    from combat_engine.engine import actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import granted_actions
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType
+
+    world, me, _ = _board("m1003a2", 1)
+    cast = Cast(world=world, me=me, ref="drivers:conj")
+    x, y = world.need(me, Position).square
+    sphere = cast.conjure(at=(x + 2, y), label="drv-sphere", speed=6)
+    out.that(sphere is not None and world.get(sphere, Position) is not None,
+             "premise: a conjuration stands on the board with a position of"
+             " its own -- without one there is nothing to move and every"
+             " arm below is vacuous",
+             f"entity {sphere}")
+    if sphere is None:
+        return
+    before = world.need(sphere, Position).square
+
+    # **`on=me` is required and its absence is silent.** `c.grant_action`
+    # returns None when the target resolves to nobody, so a bare call lays
+    # nothing and reports nothing -- which cost four probes here before the
+    # grant was read back rather than assumed.
+    laid = cast.grant_action("move_conjuration", ActionType.MINOR,
+                             on=me, until=When.ENCOUNTER)
+    out.that(laid is not None
+             and ("move_conjuration", "minor") in granted_actions(world, me),
+             "premise: the grant is actually laid and readable back through"
+             " `query.granted_actions` -- a word carried but unstored costs"
+             " nothing and does nothing, which is `#583`'s nine rows",
+             f"{dict(granted_actions(world, me))}")
+
+    encounter = Encounter(world=world)
+    offers = [a for a in actions.legal(world, encounter, me)
+              if a.kind == "move_conjuration"]
+    out.that(bool(offers),
+             "the menu offers moving it, which is the half that did not"
+             " exist -- `GRANTABLE` holding a word nothing offers is the"
+             " dead-entry fault that set's own notes record",
+             f"{len(offers)} destination(s)")
+    if not offers:
+        return
+    out.that(actions.perform(world, encounter, me, offers[0]),
+             "and performing it is accepted -- the `execute` branch landed"
+             " beside the offer rather than a turn later, which is the"
+             " `GRANTABLE` rule",
+             f"{offers[0].kind} -> {offers[0].dest}")
+    after = world.need(sphere, Position).square
+    out.that(after != before,
+             "**and the conjuration actually MOVED**, through"
+             " `movement.walk` rather than a direct `Position` write --"
+             " which is what keeps `Grid.occupants` from going stale",
+             f"{before} -> {after}")
+
+    # **The control: no grant, no offer.** Without it the arm above could
+    # pass on a menu that offers this to anybody.
+    w2, me2, _ = _board("m1003a2", 1)
+    c2 = Cast(world=w2, me=me2, ref="drivers:conj")
+    a2, b2 = w2.need(me2, Position).square
+    c2.conjure(at=(a2 + 2, b2), label="drv-sphere", speed=6)
+    enc2 = Encounter(world=w2)
+    out.that(not [a for a in actions.legal(w2, enc2, me2)
+                  if a.kind == "move_conjuration"],
+             "CONTROL: with no grant the move is NOT offered -- a"
+             " conjuration does not walk by itself, and the printed rows"
+             " are what hand it the action",
+             "no offers without the grant")
+
+
 def a_consumables_budget_is_the_object_it_is(out: Result) -> None:
     """Two of the same potion are two drinks, not one. `#1238`.
 
@@ -163760,6 +163848,11 @@ DRIVERS = {
         a_prone_creature_crawls_at_half_speed,
         "a prone creature crawls at half speed, where it was offered no"
         " movement at all, and still may not shift (#995)",
+    ),
+    "granted_conjuration_move": (
+        a_granted_move_reaches_a_conjuration,
+        "a conjuration can be granted a move, which three printed rows"
+        " hand it and nothing offered at all (#1396)",
     ),
     "consumable_budget": (
         a_consumables_budget_is_the_object_it_is,

@@ -2129,6 +2129,42 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
             out.append(Action(kind="move_companion", cost=cost,
                               targets=(standing,), dest=dest, path=(dest,)))
 
+    # **A granted move for the caster's own conjuration.** `#1396`. Three
+    # rows print it and nothing offered it, so the thing stood where it
+    # was conjured for the whole encounter.
+    #
+    # The subject is found by `Conjuration.by == actor` rather than
+    # through `c.conjurations()`, which returns everybody's zones and
+    # conjurations -- the wrong question here, where the grant is about
+    # the caster's own. Same shape as the companion loop above.
+    #
+    # Its OWN speed walks it, as the companion's does: `far` is the
+    # grant's square count and defaults to 1, so a card naming no
+    # distance must not shrink the move to a single square.
+    for (what, cost), far in _granted(world, actor).items():
+        if what != "move_conjuration":
+            continue
+        if not encounter.can_spend(actor, cost):
+            continue
+        from .components import Conjuration as _Conj
+
+        mine = [
+            eid for eid in world.having(_Conj)
+            if (got := world.get(eid, _Conj)) is not None and got.by == actor
+        ]
+        for subject in mine:
+            spot = world.get(subject, Position)
+            if spot is None:
+                continue
+            steps = max(far, speed(world, subject))
+            for dest in sorted(
+                reachable(world, subject, steps, kind="walk").keys()
+                - spot.squares
+            ):
+                out.append(Action(kind="move_conjuration", cost=cost,
+                                  targets=(subject,), dest=dest,
+                                  path=(dest,)))
+
     # **Shedding light, which is an action and not a standing effect.**
     # `f2117`'s card gives the character the *option*; a row that simply
     # called `c.light` would light the board for the whole encounter and
@@ -2307,6 +2343,14 @@ GRANTABLE = frozenset({
     # there was no line to re-price. The offer and the `execute` branch
     # are both in this file; the once-a-turn half is `Powers.latched`.
     "move_companion",
+    # **`move_conjuration` arrived with its reader**, the same rule.
+    # `#1396`: three rows grant a conjuration a move -- `m1003a2`,
+    # `m958a3`, `m2295a1` -- and nothing offered moving one at all.
+    # `move_zone` is the wrong door and that issue says why: it takes a
+    # `Zone`, and a conjuration is an entity with a `Conjuration`
+    # component and a `Movement` of its own. The offer and the `execute`
+    # branch are both in this file.
+    "move_conjuration",
     # **`shed_light` arrived with its reader**, which is this set's one
     # rule. `f2117` prints *"as a minor action, you can shed bright light
     # out to 4 squares until you end the light as a free action"*, and the
@@ -4795,6 +4839,19 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             # no room, a condition -- does not burn the turn's one use.
             walker.latch("move_companion", per_turn=True)
         return bool(moved)
+
+    if action.kind == "move_conjuration":
+        # Through `movement.walk`, for the reason the companion branch
+        # above gives: a direct `Position` write leaves `Grid.occupants`
+        # stale. No latch -- unlike `f1336`'s familiar move, none of the
+        # three cards prints a once-a-turn limit, and inventing one would
+        # be stricter than print.
+        from .movement import walk as _walk_conj
+
+        subject = action.targets[0] if action.targets else None
+        if subject is None or action.dest is None:
+            return False
+        return bool(_walk_conj(world, subject, [action.dest]))
 
     if action.kind == "hang_up":
         # `c.leave_hanging` is the whole of it: `equipment.unequip` takes

@@ -191,6 +191,7 @@ def features(
     # dismount means climbing on and never getting off.
     f["is_open_lock"] = float(action.kind == "open_lock")
     f["is_move_zone"] = float(action.kind == "move_zone")
+    f["is_move_conjuration"] = float(action.kind == "move_conjuration")
     f["is_crawl"] = float(action.kind == "crawl")
     # **The board's own power is NOT scored**, and this is Camille's
     # `#1098` ruling applied to its sibling rather than a second decision.
@@ -826,6 +827,21 @@ WEIGHTS: dict[str, float] = {
     # geometry terms; crawling is a worse move with no upside. #1065.
     "is_open_lock": 0.0,
     "is_move_zone": 0.0,
+    # **A conjuration step is the same decision as a zone step**, so it
+    # takes the same declared zero and for the stated reason rather than a
+    # second one: where the thing ends up is already priced by the
+    # geometry terms. `#1396` added the action kind
+    # (`engine.actions.move_conjuration`) and `drivers.kinds_named`
+    # correctly refused to let it go unnamed.
+    #
+    # **Declared zero, not a judgement that it is worthless.** Whether a
+    # conjuration's reposition should be priced *above* zero is a policy
+    # question -- a sphere that moves to catch two more enemies is worth
+    # something the geometry terms do not see until it attacks -- and that
+    # is `#1098`'s territory rather than a decision to make in passing.
+    # Zero keeps it offered and unpreferred, which is what the three above
+    # do.
+    "is_move_conjuration": 0.0,
     "is_crawl": 0.0,
     # **A terrain power is NOT a fourth declared zero**, and the three
     # above are the reason the distinction is worth a line. Those three
