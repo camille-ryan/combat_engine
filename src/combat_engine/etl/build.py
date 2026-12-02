@@ -1793,6 +1793,10 @@ def build() -> Report:
     # two of them. See `_flanked_lists` for what placing it early
     # cost. `#1660`.
     report.crossed += _flanked_lists(out, names)
+    # **Late, same reason.** Its anchor is a ref the passes above
+    # resolved, and its evidence is that ref being impossible where
+    # it stands. `#1698`.
+    report.crossed += _own_space_is_a_feature(out, names)
     report.links_found, report.links_total = _links_resolve(source, out)
     # **Last, and it has to be.** The vocabulary is the `weapon` table and the
     # text is `power.spec`, so this runs once both are finished; earlier it would
@@ -8265,6 +8269,106 @@ def _flanked_lists(
         )
         for ref, spec in rows:
             fixed = _flanked_list(spec, names)
+            if fixed != spec:
+                out.execute(
+                    f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
+                )
+                moved += 1
+    return moved
+
+
+def _own_space_is_a_feature(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """A creature cannot be inside its OWN space, so that ref is a feature.
+
+    `#1698`. `m2105a3` reads *"If the `m2105` is in the space of a
+    `m2105`, it teleports to any other square in the space of a
+    `m2105`"* -- the same ref three times, and the second and third are
+    nonsense: a creature is not a thing it stands inside. The printed
+    sentence names a **trap**, whose complete printed name is also the
+    first word of the creature's two-word name, and the scrub's
+    self-reference fragment pass claimed the word first.
+
+    **The contradiction is the evidence and the trap is the answer.** Two
+    independent conditions, both required:
+
+    * the spec says *"in the space of <X>"* where `<X>` is the row's own
+      creature -- which cannot be true;
+    * one word of that creature's printed name is the **whole** printed
+      name of a `t:` entry -- so there is exactly one thing the sentence
+      could mean.
+
+    Measured over every spec-bearing table before landing:
+
+        creature fragments that are another entry's whole name   1,723
+          of those, where the owner is a TRAP                        3
+          of those 3, whose spec carries the frame                   1
+          occurrences in it                                          2  of 3
+
+    So this rewrites **two** refs in one spec, and the row's first
+    citation -- *"if the `m2105` is ..."* -- is correctly left alone,
+    because it is outside the frame and does mean the creature.
+
+    **The frame excludes a possessive, and that cost a wrong issue.** I
+    first matched `in a space of the <ref>` without it, which reads
+    *"in a space of the creature's CHOICE adjacent to the creature"* --
+    an ordinary grab-drag clause, printed on three other creatures -- as
+    the same contradiction, and I filed `#1719` on the strength of it.
+    `(?!'s|\u2019s)` is why that is not three false rewrites here.
+
+    Why not the general rule the issue proposed (*"a real name outranks a
+    derived one"*): applied to all 1,723 it re-points mostly-correct
+    substitutions, which is `#1669`'s mistake an order of magnitude
+    larger. The trap row is the whole defect population.
+    """
+    whole: dict[str, list[str]] = {}
+    for ref, row in names.items():
+        nm = ((row or {}).get("name") or "").strip().lower()
+        if nm:
+            whole.setdefault(nm, []).append(ref)
+
+    moved = 0
+    tables = sorted(
+        tb
+        for (tb,) in out.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        if {"ref", "spec"}
+        <= {r[1] for r in out.execute(f"PRAGMA table_info({tb})")}
+    )
+    for table in tables:
+        rows = list(
+            out.execute(f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL")
+        )
+        for ref, spec in rows:
+            own = re.match(r"^(m\d+)a\d+$", ref)
+            if not own:
+                continue
+            mine = own.group(1)
+            nm = ((names.get(mine) or {}).get("name") or "").lower()
+            traps = [
+                owner
+                for word in re.findall(r"[a-z']+", nm)
+                if len(word) > 2
+                for owner in whole.get(word, ())
+                if owner.startswith("t:")
+            ]
+            if len(traps) != 1:
+                continue
+            frame = re.compile(
+                r"((?:in|within|into)\s+(?:the|a|an|any other)?\s*"
+                r"squares?\s+(?:in\s+)?(?:the\s+)?(?:space\s+of\s+)?"
+                r"(?:a|an|the)?\s*)" + mine + r"\b(?!'s|\u2019s)",
+                re.I,
+            )
+            # `t=` binds the loop variable; a bare closure here is B023
+            # and the same fix `#1398` records for the suspend handlers.
+            fixed = frame.sub(lambda m, t=traps[0]: m.group(1) + t, spec)
+            frame2 = re.compile(
+                r"((?:in|within|into)\s+(?:the|a|an)?\s*space\s+of\s+"
+                r"(?:a|an|the)?\s*)" + mine + r"\b(?!'s|\u2019s)",
+                re.I,
+            )
+            fixed = frame2.sub(lambda m, t=traps[0]: m.group(1) + t, fixed)
             if fixed != spec:
                 out.execute(
                     f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
