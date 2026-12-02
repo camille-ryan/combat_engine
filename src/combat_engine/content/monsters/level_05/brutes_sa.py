@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.brutes_sa import (
     _crit_line,
@@ -1088,6 +1089,9 @@ def m3527a0(c: Cast) -> None:
         Trigger(Bloodied, about_me, "it is first bloodied"),
         Trigger(Dropped, about_me, "it drops"),
     ),
+
+    requires=armed_with("w3633"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3527a1(c: Cast) -> None:
     """Two printed triggers, so two declared ones -- declaring half of this

@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.skirmishers import _level_of
 from combat_engine.content.monsters.level_01.skirmishers_sa import (
     _adjacent_foes,
@@ -1250,6 +1251,9 @@ def m3211a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=6),
     damage=Damage("1d8", 3, kind=LIMITED),
+
+    requires=armed_with("w3596"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3211a1(c: Cast) -> None:
     if c.strike():
@@ -1661,6 +1665,9 @@ def m3538a1(c: Cast) -> None:
     keywords=[Keyword.FIRE],
     attack=Attack(vs=REF, printed=4),
     damage=Damage("1d6", 0, DamageType.FIRE, kind=LIMITED, half_on_miss=True),
+
+    requires=armed_with("w3630"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3538a2(c: Cast) -> None:
     """"Usable three times only" is `uses=3` and not a usage: `usage` can say

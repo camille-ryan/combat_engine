@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _is_bloodied,
@@ -927,6 +928,9 @@ def m3547a0(c: Cast) -> None:
     damage=Damage("1d12", 3),
     instead_of_basic="charge",
     dropped=("Power.standing",),
+
+    requires=armed_with("w3648"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3547a1(c: Cast) -> None:
     """The swing is exact, and one of the two loose clauses is written.

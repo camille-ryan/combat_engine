@@ -55,6 +55,7 @@ event fires, so nothing can refuse it the way a `ForcedMove` can).
 
 from __future__ import annotations
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _HELPLESS,
     _armed,
@@ -1077,6 +1078,9 @@ def m2025a0(c: Cast) -> None:
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("2d8", 4, dtype=DamageType.NECROTIC),
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m2025a1(c: Cast) -> None:
     victim = c.target
@@ -1881,6 +1885,9 @@ def m3273a0(c: Cast) -> None:
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17),
     damage=Damage("1d8", 5),
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3273a1(c: Cast) -> None:
     if c.strike():

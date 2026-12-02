@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.soldiers_sa import _my_ward_attacked
 from combat_engine.content.monsters.level_02.skirmishers_sa import (
     _aura_holds,
@@ -800,6 +801,9 @@ def m1130a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 4),
+
+    requires=armed_with("w3621"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1130a1(c: Cast) -> None:
     """The printed bastard-sword Requirement is not a gate: `Gear` is empty on
@@ -826,6 +830,9 @@ _M1130_MATE_BLED = "an adjacent ally is first bloodied"
     damage=Damage("2d10", 4, kind=LIMITED),
     trigger=_M1130_MATE_BLED,
     on=Trigger(Bloodied, _ally_beside_first_bloodied, _M1130_MATE_BLED),
+
+    requires=armed_with("w3621"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1130a2(c: Cast) -> None:
     """The card names no victim, so the swing goes at whatever is in reach --
@@ -1514,6 +1521,9 @@ def m2240a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 4),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m2240a1(c: Cast) -> None:
     """Two counts of the crowd around the victim, and they are the same
@@ -1747,6 +1757,9 @@ def m3244a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 4),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3244a1(c: Cast) -> None:
     if c.strike():
@@ -1767,6 +1780,9 @@ _M3244_FELLED = "it is reduced to 0 hit points"
     target=NO_TARGET,
     trigger=_M3244_FELLED,
     on=Trigger(Dropped, about_me, _M3244_FELLED),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3244a2(c: Cast) -> None:
     _death_throe(c)
@@ -4042,6 +4058,9 @@ def m861a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d10", 7, kind=LIMITED),
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m861a1(c: Cast) -> None:
     if c.strike():

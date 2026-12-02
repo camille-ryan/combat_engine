@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.engine import (
     AC,
     AREA_OR_CLOSE,
@@ -646,6 +647,9 @@ def m1656a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d8", 5),
+
+    requires=armed_with("w3609"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3533a0(c: Cast) -> None:
     """The printed critical line is what `c.damage` already does with maxed

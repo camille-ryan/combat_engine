@@ -41,6 +41,7 @@ already gets elsewhere in this project.
 from __future__ import annotations
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy, _twice
 from combat_engine.content.monsters.level_03.brutes_sa import _enemy_closed_on_me
@@ -1545,6 +1546,9 @@ def m951a1(c: Cast) -> None:
     keywords=[Keyword.PSYCHIC, Keyword.WEAPON],
     attack=Attack(vs=WILL, printed=10),
     damage=Damage("1d10", 5, dtype=DamageType.PSYCHIC, kind=LIMITED),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m951a2(c: Cast) -> None:
     """"Requires longbow" is equipment, not tracked."""

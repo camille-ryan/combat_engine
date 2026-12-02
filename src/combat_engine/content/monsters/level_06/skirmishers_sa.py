@@ -46,6 +46,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_01.skirmishers_sa import _by_hand
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
@@ -1196,6 +1197,9 @@ def m3237a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d10", 6),
+
+    requires=armed_with("w3618"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3237a1(c: Cast) -> None:
     """It shifts, not a named thing -- see the module docstring."""
@@ -1214,6 +1218,9 @@ def m3237a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("2d10", 5, kind=LIMITED),
+
+    requires=armed_with("w3618"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3237a2(c: Cast) -> None:
     if c.strike():
@@ -1562,6 +1569,9 @@ def m3641a7(c: Cast) -> None:
     keywords=[Keyword.FIRE, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d6", 5),
+
+    requires=armed_with("w3611"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3642a0(c: Cast) -> None:
     plus = 1 if c.bloodied() else 0

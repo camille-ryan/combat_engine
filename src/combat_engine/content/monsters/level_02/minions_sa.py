@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.skirmishers import _ref_of
 from combat_engine.engine import (
     AC,
@@ -350,6 +351,9 @@ def m3243a0(c: Cast) -> None:
     target=NO_TARGET,
     trigger="it drops to 0 hit points",
     on=Trigger(Dropped, about_me, "it drops to 0 hit points"),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3243a1(c: Cast) -> None:
     """The parting swing is the creature's own basic attack, so a block whose

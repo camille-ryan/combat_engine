@@ -30,6 +30,7 @@ from combat_engine.content.monsters.forms import (
     _shapechange,
     _shapes,
 )
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01 import aquatic_edge
 from combat_engine.content.monsters.level_02.skirmishers import (
     _advantage_rider,
@@ -774,6 +775,9 @@ def m1124a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d10", 0),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1124a2(c: Cast) -> None:
     """Two arrows at one creature, each rolled and each paying out on its own.
@@ -797,6 +801,9 @@ def m1124a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=9),
     damage=Damage("3d6", 3, kind=LIMITED),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1124a3(c: Cast) -> None:
     """The card states this twice and the two statements disagree.

@@ -44,6 +44,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
@@ -532,6 +533,9 @@ def m1529a0(c: Cast) -> None:
     keywords=[Keyword.FIRE, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("1d8", 3, kind=LIMITED),
+
+    requires=armed_with("w3598"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1529a1(c: Cast) -> None:
     if c.strike():
@@ -1050,6 +1054,9 @@ def m3544a0(c: Cast) -> None:
     recharge_when=Trigger(Hit, hit_with("m3544a2"),
                           "when it hits with m3544a2"),
     defect="the printed attack line names no defence",
+
+    requires=armed_with("w3609"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3544a1(c: Cast) -> None:
     """The attack line lost both its defence and its damage in extraction --

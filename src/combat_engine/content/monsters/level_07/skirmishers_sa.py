@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
 from combat_engine.content.monsters.level_03.brutes import _taking_ongoing as _burning_with
@@ -1038,6 +1039,9 @@ def m1803a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=FORT, printed=10),
     damage=Damage("4d6", 5, kind=LIMITED),
+
+    requires=armed_with("w3616"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1803a1(c: Cast) -> None:
     if c.strike():
@@ -1106,6 +1110,9 @@ def m1805a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d6", 9),
+
+    requires=armed_with("w3627"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1805a2(c: Cast) -> None:
     bonus = 2 if c.bloodied(on=c.me) else 0

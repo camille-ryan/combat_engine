@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.skirmishers import _ref_of
 from combat_engine.engine import (
@@ -560,6 +561,9 @@ def m4756a1(c: Cast) -> None:
     reach=Ranged(15),
     target=ONE_CREATURE,
     keywords=[Keyword.POISON, Keyword.WEAPON],
+
+    requires=armed_with("w3630"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m4756a2(c: Cast) -> None:
     """The shortbow attack is the creature's own ranged row, run at this row's
@@ -614,6 +618,9 @@ def m4756a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=6),
     damage=Damage("2d8", 2, kind=LIMITED),
+
+    requires=armed_with("w3630"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m4756a3(c: Cast) -> None:
     if c.strike():

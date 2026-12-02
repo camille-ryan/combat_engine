@@ -31,6 +31,7 @@ from __future__ import annotations
 from typing import Any
 
 from combat_engine.content.monsters.forms import _shapechange, _shapes
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _reach_kind,
@@ -1011,6 +1012,9 @@ def m2028a0(c: Cast) -> None:
     "m2028a1", level=7, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14), damage=Damage("1d8", 1),
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m2028a1(c: Cast) -> None:
     if c.strike():
@@ -1086,6 +1090,9 @@ def m2050a1(c: Cast) -> None:
     "m2050a2", level=7, usage=ENCOUNTER, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=14), damage=Damage("2d10", 7),
+
+    requires=armed_with("w3621"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m2050a2(c: Cast) -> None:
     if not c.strike():
@@ -3109,6 +3116,9 @@ def m961a0(c: Cast) -> None:
     reach=Melee(1), target=ONE_CREATURE, keywords=[Keyword.COLD, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d8", 4, dtype=DamageType.COLD, kind=LIMITED),
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m961a1(c: Cast) -> None:
     if c.first:

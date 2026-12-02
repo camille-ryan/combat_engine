@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.engine import (
     AC,
@@ -279,6 +280,9 @@ def m3004a1(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=16),
+
+    requires=armed_with("w3660"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3004a2(c: Cast) -> None:
     """No damage line at all: being tangled is the whole of the hit.

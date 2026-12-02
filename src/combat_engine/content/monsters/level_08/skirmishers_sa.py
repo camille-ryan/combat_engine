@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_03.brutes import _taking_ongoing
 from combat_engine.content.monsters.level_03.skirmishers import (
@@ -2176,6 +2177,9 @@ def m4324a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("2d10", 7, kind=LIMITED),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m4324a1(c: Cast) -> None:
     """A flail Requirement is not asked -- a monster carries no Gear. A

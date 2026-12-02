@@ -42,6 +42,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _recharge_when_bloodied
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
@@ -1068,6 +1069,9 @@ def m3321a1(c: Cast) -> None:
     keywords=[Keyword.POISON, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=15),
     damage=Damage("2d6", 5, kind=LIMITED),
+
+    requires=armed_with("w3629"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3321a2(c: Cast) -> None:
     """"Requires a crossbow" is equipment, not tracked."""

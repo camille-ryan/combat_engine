@@ -79,6 +79,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_03.brutes import NO_BIGGER_THAN_MEDIUM
@@ -1921,6 +1922,9 @@ def m3290a1(c: Cast) -> None:
     keywords=[Keyword.THUNDER, Keyword.WEAPON, Keyword.RANGED],
     attack=Attack(vs=FORT, printed=12),
     damage=Damage("1d8", 3, dtype=DamageType.THUNDER, kind=LIMITED),
+
+    requires=armed_with("w3630"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3290a2(c: Cast) -> None:
     """"Requires a shortbow" is carried gear."""

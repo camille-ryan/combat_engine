@@ -39,6 +39,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
     _sure_footed_shift,
@@ -688,6 +689,9 @@ def m1495a2(c: Cast) -> None:
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d10", 3, kind=LIMITED),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1495a3(c: Cast) -> None:
     """"Slowed and takes ongoing 5 damage (save ends)" is one hold and one
@@ -715,6 +719,9 @@ def m1495a3(c: Cast) -> None:
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("1d10", 3),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1495a4(c: Cast) -> None:
     """"Before or after she attacks" is one step either side of the swing;
@@ -739,6 +746,9 @@ def m1495a4(c: Cast) -> None:
     keywords=[Keyword.MARTIAL, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13),
     damage=Damage("2d10", 3, kind=LIMITED),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1495a5(c: Cast) -> None:
     if c.strike():
@@ -1026,6 +1036,9 @@ def m3132a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("1d10", 4),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3132a2(c: Cast) -> None:
     """The opening is given to the whole side rather than to the shooter --

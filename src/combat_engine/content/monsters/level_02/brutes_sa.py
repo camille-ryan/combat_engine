@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _is_bloodied,
     _recharge_when_bloodied,
@@ -285,6 +286,9 @@ def m3270a0(c: Cast) -> None:
     damage=Damage("2d8", 5, kind=LIMITED),
     recharge_when=Trigger(Bloodied, about_me,
         "when first bloodied"),
+
+    requires=armed_with("w3603"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3270a1(c: Cast) -> None:
     _recharge_when_bloodied(c)

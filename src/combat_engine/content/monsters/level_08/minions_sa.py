@@ -21,9 +21,9 @@ Two riders print a second, genuinely different ref beside the block's own
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import _saves_off_prone
 from combat_engine.content.monsters.level_02.soldiers_sa import _save_ends_on_me
 from combat_engine.content.monsters.level_08.brutes import (
@@ -349,51 +349,6 @@ def m2051a0(c: Cast) -> None:
         c.hit()
 
 
-def _armed_with(ref: str) -> Callable[[World, int], bool]:
-    """*"Requires <weapon>"* on a monster's own card, asked of its hands.
-
-    **Writable since `0ab38dd1`** and false for every creature before it:
-    `loader.spawn` built a bare `Gear()`, so `c.wielding` and
-    `query.holding` answered nothing for any monster in the game. The
-    printed `Equipment :` line has been in `monster.equipment` since
-    `519f036f` and now reaches one weapon into the hands of a creature
-    that attacks in a single shape.
-
-    **By `ref` and not by slug**, which is the half worth keeping: a slug
-    **is** the printed name, so the word cannot enter a tracked file --
-    and `query.holding`'s own comment records what guessing cost, a row
-    whose Requirement resolved to a **monster power** that happens to
-    share the weapon's name, false for every creature while its docstring
-    rationalised the result.
-
-    **Two sibling rows still cannot use this, and it used to be three.**
-    `m2508a4` and `m4680a2` print a ranged attack as well as a melee one
-    while their `Equipment :` line carries **no shooter**, so `_in_hand`
-    keeps their hands empty rather than hand over a weapon their printed
-    shot cannot be fired with.
-
-    `m954a0` was the third and is not any more: its line carries a
-    crossbow *and* a polearm, so `#1696` arms it with both and a hands
-    question about either can be answered. Its own clause is still
-    ungated for a different reason -- it carries no `requires_text` at
-    all, and the condition lives inside a `c.threatens(when=)` in the
-    body. `#1220`, `#1668`, `#1696`.
-
-    **And this helper is now imported across files**, by
-    `level_08/soldiers_sa.py` for `m919`'s three rows. 69 heroic rows
-    print a requirement whose named weapon is now in hand -- measured on
-    `#1668` -- so this is the shape they all want, and it wants a less
-    accidental home than a minion module if the rest of them land.
-    """
-
-    def gate(world: World, eid: int) -> bool:
-        from combat_engine.engine.query import holding
-
-        return bool(holding(world, eid, ref))
-
-    return gate
-
-
 @power(
     "m2051a1",
     level=8,
@@ -404,7 +359,7 @@ def _armed_with(ref: str) -> Callable[[World, int], bool]:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=10),
     damage=Damage("", 5, kind=MINION),
-    requires=_armed_with("w3603"),
+    requires=armed_with("w3603"),
     requires_text="needs the weapon its stat block carries",
 )
 def m2051a1(c: Cast) -> None:

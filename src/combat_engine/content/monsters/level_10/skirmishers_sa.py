@@ -53,6 +53,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.skirmishers_sa import _moved_far
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
@@ -1912,6 +1913,9 @@ def m3235a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=16),
     damage=Damage("2d8", 7, kind=LIMITED),
+
+    requires=armed_with("w3620"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3235a2(c: Cast) -> None:
     if c.strike():

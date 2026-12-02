@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.brutes_sa import _crit_line
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _saves_off_prone
 from combat_engine.content.monsters.level_02.lurkers_sa import _twice
@@ -260,6 +261,9 @@ def m1109a0(c: Cast) -> None:
     target=EACH_ENEMY,
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d12", 2, kind=LIMITED),
+
+    requires=armed_with("w3612"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1109a1(c: Cast) -> None:
     """The printed Requirement naming its own greataxe is not a gate (#366)."""
@@ -309,6 +313,9 @@ def m1132a0(c: Cast) -> None:
     target=EACH_ENEMY,
     attack=Attack(vs=AC, printed=14),
     damage=Damage("1d10", 5),
+
+    requires=armed_with("w3621"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1132a1(c: Cast) -> None:
     """The printed Requirement naming its own bastard sword is not a gate
@@ -355,6 +362,9 @@ def m1132a2(c: Cast) -> None:
     damage=Damage("2d10", 5, kind=LIMITED, half_on_miss=True),
     recharge_when=Trigger(Bloodied, about_me,
         "when first bloodied"),
+
+    requires=armed_with("w3621"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1132a3(c: Cast) -> None:
     """The printed Requirement naming its own bastard sword is not a gate
@@ -759,6 +769,9 @@ def m1813a0(c: Cast) -> None:
     target=ONE_CREATURE,
     attack=Attack(vs=FORT, printed=11),
     damage=Damage("1d12", 7, kind=LIMITED),
+
+    requires=armed_with("w3618"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1813a1(c: Cast) -> None:
     """The printed Requirement naming its own greatsword is not a gate
@@ -853,6 +866,9 @@ def m2043a0(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON],
     defect="the printed attack line names no defence",
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m2043a1(c: Cast) -> None:
     """The printed Requirement naming its own longsword is not a gate

@@ -44,6 +44,7 @@ the tree for them: `c.grab(dc=)` (no escape DC) and `Condition.DISEASED`
 
 from __future__ import annotations
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _armed,
@@ -1094,6 +1095,9 @@ def m3249a1(c: Cast) -> None:
     attack=Attack(vs=AC, printed=17), damage=Damage("3d10", 4, kind=LIMITED),
     trigger="it is hit by an opportunity attack or an immediate-action melee attack",
     on=Trigger(Hit, _opp_or_immediate_melee, "hit by an opportunity or immediate melee attack"),
+
+    requires=armed_with("w3636"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3249a2(c: Cast) -> None:
     attacker = getattr(c.trigger, "attacker", None)
@@ -1224,6 +1228,9 @@ def m3288a3(c: Cast) -> None:
     "m3288a4", level=9, usage=ENCOUNTER, action=STANDARD, reach=Ranged(15),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=FORT, printed=16), damage=Damage("3d8", 5, kind=LIMITED),
+
+    requires=armed_with("w3630"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3288a4(c: Cast) -> None:
     victim = c.target
@@ -1426,6 +1433,9 @@ def m3592a2(c: Cast) -> None:
     "m3592a3", level=9, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=17), damage=Damage("1d12", 5),
+
+    requires=armed_with("w3612"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3592a3(c: Cast) -> None:
     if c.strike():
@@ -1476,6 +1486,9 @@ def m3748a1(c: Cast) -> None:
     target=ONE_CREATURE, keywords=[Keyword.NECROTIC],
     attack=Attack(vs=FORT, printed=14),
     damage=Damage("2d10", 6, dtype=DamageType.NECROTIC, kind=LIMITED),
+
+    requires=armed_with("w3603"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3748a2(c: Cast) -> None:
     victim = c.target

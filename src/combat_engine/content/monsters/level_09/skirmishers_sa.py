@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import _triggering_enemy
 from combat_engine.content.monsters.level_02.skirmishers_sa import _melee_only
@@ -746,6 +747,9 @@ def m1809a5(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("3d6", 8, kind=LIMITED),
+
+    requires=armed_with("w3627"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1809a6(c: Cast) -> None:
     if c.strike():

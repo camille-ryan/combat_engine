@@ -56,6 +56,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_06.brutes import _is_bloodied
 from combat_engine.content.monsters.level_06.skirmishers import _fiery_blows, _renew
 from combat_engine.content.monsters.level_07.lurkers import _shift_beside
@@ -1294,6 +1295,9 @@ def m673a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d10", 6, kind=LIMITED),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m673a1(c: Cast) -> None:
     """"Requires flail" is the weapon keyword: a monster's weapon is its own

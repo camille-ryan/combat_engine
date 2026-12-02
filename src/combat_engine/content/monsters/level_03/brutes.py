@@ -10,6 +10,7 @@ another edition's maths. See `engine/scaling.py` and
 
 from __future__ import annotations
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -369,6 +370,9 @@ def m277a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=7),
     damage=Damage("1d10", 4),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m277a1(c: Cast) -> None:
     """The step is an Effect line, so it is taken whether or not the swing

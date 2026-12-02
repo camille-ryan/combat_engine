@@ -49,6 +49,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _HELPLESS,
@@ -79,7 +80,6 @@ from combat_engine.content.monsters.level_07.soldiers_sa import (
     _marked_within_looks_away,
     _marked_within_moves_away,
 )
-from combat_engine.content.monsters.level_08.minions_sa import _armed_with
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -3913,7 +3913,7 @@ def m919a0(c: Cast) -> None:
     "m919a1", level=8, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.DIVINE, Keyword.RADIANT, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13), damage=Damage("1d12", 9, dtype=DamageType.RADIANT),
-    requires=_armed_with("w3618"),
+    requires=armed_with("w3618"),
     requires_text="needs the weapon its stat block carries",
 )
 def m919a1(c: Cast) -> None:
@@ -3931,7 +3931,7 @@ def m919a1(c: Cast) -> None:
     damage=Damage("2d12", 9, dtype=DamageType.THUNDER, kind=LIMITED),
     recharge_when=Trigger(Bloodied, about_me,
         "when first bloodied"),
-    requires=_armed_with("w3618"),
+    requires=armed_with("w3618"),
     requires_text="needs the weapon its stat block carries",
 )
 def m919a2(c: Cast) -> None:
@@ -3953,7 +3953,7 @@ def m919a2(c: Cast) -> None:
     "m919a3", level=8, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.DIVINE, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=13), damage=Damage("1d12", 9, dtype=DamageType.RADIANT),
-    requires=_armed_with("w3618"),
+    requires=armed_with("w3618"),
     requires_text="needs the weapon its stat block carries",
 )
 def m919a3(c: Cast) -> None:

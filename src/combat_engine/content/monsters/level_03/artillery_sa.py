@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import (
     _is_bloodied,
     _recharge_when_bloodied,
@@ -1964,6 +1965,9 @@ def m770a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=8),
     damage=Damage("2d10", 4, kind=LIMITED),
+
+    requires=armed_with("w3631"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m770a2(c: Cast) -> None:
     """The damage line reads "each", so the row has more than one target and

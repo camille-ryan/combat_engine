@@ -50,6 +50,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_01.artillery_sa import _prone_save
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _reach_kind,
@@ -1062,6 +1063,9 @@ def m3543a5(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=11),
     damage=Damage("1d10", 5),
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3566a0(c: Cast) -> None:
     if c.strike():
@@ -1110,6 +1114,9 @@ def m3566a1(c: Cast) -> None:
     attack=Attack(vs=AC, printed=9),
     damage=Damage("1d10", 7, kind=LIMITED),
     instead_of_basic="charge",
+
+    requires=armed_with("w3605"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3566a2(c: Cast) -> None:
     """The Special -- "when charging it can use this in place of a melee

@@ -44,6 +44,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from combat_engine.content.monsters.gear import armed_with
 from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _reach_kind,
@@ -740,6 +741,9 @@ def m1138a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d4", 7),
+
+    requires=armed_with("w3633"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1138a1(c: Cast) -> None:
     """The printed Requirement naming its own falchion is not a gate (#366).
@@ -769,6 +773,9 @@ def m1138a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=REF, printed=12),
     damage=Damage("2d4", 7),
+
+    requires=armed_with("w3633"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m1138a2(c: Cast) -> None:
     if c.strike():
@@ -1428,6 +1435,9 @@ def m3236a0(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d8", 5, kind=LIMITED),
+
+    requires=armed_with("w3610"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3236a1(c: Cast) -> None:
     """The printed Requirement naming its own longsword is not a gate
@@ -1812,6 +1822,9 @@ def m3638a0(c: Cast) -> None:
     keywords=[Keyword.NECROTIC, Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("1d10", 5, dtype=DamageType.NECROTIC),
+
+    requires=armed_with("w3636"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3638a1(c: Cast) -> None:
     """"2 necrotic damage for each square it moves away each turn (save ends
@@ -1837,6 +1850,9 @@ def m3638a1(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     attack=Attack(vs=AC, printed=12),
     damage=Damage("2d10", 5, kind=LIMITED),
+
+    requires=armed_with("w3636"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3638a2(c: Cast) -> None:
     """The printed Requirement naming its own broadsword is not a gate
@@ -1865,6 +1881,9 @@ def m3638a2(c: Cast) -> None:
     keywords=[Keyword.WEAPON],
     trigger="it drops to 0 hit points",
     on=Trigger(Dropped, about_me, "it drops to 0 hit points"),
+
+    requires=armed_with("w3636"),
+    requires_text="needs the weapon its stat block carries",
 )
 def m3638a3(c: Cast) -> None:
     """The printed Requirement naming its own broadsword is not a gate
