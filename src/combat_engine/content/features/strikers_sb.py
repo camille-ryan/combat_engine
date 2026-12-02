@@ -1554,3 +1554,50 @@ def cf_vampire_f8(c: Cast) -> None:
     """
     for took in c.chosen_options(c.ref):
         c.grant_row(took, on=c.me, until=When.ENCOUNTER)
+
+
+@power(
+    "cf:vampire-f13",
+    level=0,
+    cls="vampire",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    dropped=("Powers.once_per_round",),
+)
+def cf_vampire_f13(c: Cast) -> None:
+    """*"You gain one more use of p13853 per encounter, but you can use it
+    only once per turn."*
+
+    **The first half is `c.more_uses`, whose docstring quotes this exact
+    sentence shape.** A row's allowance is header data and a feature
+    cannot edit it, so the raise is written onto `Powers.extra_uses` and
+    read at the one site in `dsl.usable` that compares `Power.uses`
+    against what has been spent.
+
+    **The second half does NOT come free here, and `c.more_uses`' own
+    note says it does.** It reads: *"The printed 'but you can still use
+    it only once per turn' needs nothing. That is `Power.once_per_round`,
+    a different header field [...] Every one of the seventeen cards
+    prints both halves and only this half was missing."* True of those
+    seventeen and **false of this one**, measured:
+
+        p13853   once_per_round = False   uses = 1   usage = ENCOUNTER
+
+    `p13853`'s own card prints no per-turn limit -- the limit is printed
+    on *this* feature, not on the power -- so there is no header field
+    already set for the raise to be safe against. With the allowance at 2
+    and no cap, a character who hits twice in a turn (an action point is
+    enough) can spend both uses in it, which is stronger than print.
+
+    So the gap is a **per-character** `once_per_round`, exactly mirroring
+    the `Powers.extra_uses` that `c.more_uses` had to invent for the other
+    half of the same sentence, and for the same stated reason: a header
+    field is fixed at import and shared by everybody holding the row.
+
+    Written anyway rather than withheld, because the raise is the half
+    with the mechanism and refusing the row would take a printed benefit
+    away entirely. The marker says which half is missing.
+    """
+    c.more_uses("p13853", on=c.me)

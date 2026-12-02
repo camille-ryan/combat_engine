@@ -22845,6 +22845,7 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
     from combat_engine import chargen
     from combat_engine.engine import turns
     from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import Bus
     from combat_engine.engine.grid import Grid
@@ -23027,6 +23028,35 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
              "and nothing at 1st level, where the feature is not dealt --"
              " the negative control the level map supplies",
              f"{pool_at(1, 0)}")
+
+    # **`cf:vampire-f13`: the raise lands, and the half that does not is
+    # asserted as missing rather than left to a docstring.** `c.more_uses`
+    # says the printed "only once per turn" needs nothing because
+    # `Power.once_per_round` covers it -- true of the seventeen cards it
+    # was written for and false here, since this card prints no per-turn
+    # limit of its own and the limit is on the FEATURE. Pinning the header
+    # value means the day somebody sets it, this arm reds and the row's
+    # marker can come off.
+    def extra_uses(level: int) -> dict:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=level), (3, 3))
+        turns.arm_traits(world, eid)
+        got = must(world.get(eid, Powers), "the vampire's powers")
+        return dict(getattr(got, "extra_uses", {}) or {})
+
+    out.that(extra_uses(7).get("p13853") == 1,
+             "cf:vampire-f13 raises p13853's per-encounter allowance by"
+             " exactly one, at its printed 7th level",
+             f"{extra_uses(7)}")
+    out.that(not extra_uses(6),
+             "and not at 6th, where the feature is not dealt",
+             f"{extra_uses(6)}")
+    out.that(REGISTRY["p13853"].once_per_round is False,
+             "and the card it raises still carries once_per_round=False,"
+             " which is why that row keeps its marker -- the printed"
+             " per-turn cap is on the FEATURE and no header field holds it",
+             f"{REGISTRY['p13853'].once_per_round}")
 
 
 def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
