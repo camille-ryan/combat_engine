@@ -121439,6 +121439,91 @@ def a_single_action_limit_carries_nothing_else(out: Result) -> None:
              f"{sorted(dark)}")
 
 
+def an_excluded_square_is_paid_for(out: Result) -> None:
+    """*"2 extra psychic damage for each square excluded."* #1601.
+
+    `i1997p1` lets a psionic area attack *"exclude a number of squares from
+    the attack's blast or burst equal to your Wisdom modifier"* -- which
+    `c.spare_squares` already did -- and its **Augment 2** pays per square
+    actually left out, which nothing counted.
+
+    **The count is recomputed, not recorded, and that is the design.** The
+    issue's reading was that it has nowhere honest to live, because
+    `_without_spared` runs inside `area_of`, which is a query. True and
+    beside the point: the realised count is `min(allowance, allies standing
+    in the area)`, a pure function of the board, so it can be asked for
+    again. `query.spared_count` is `len(area_of(spare=False)) -
+    len(area_of())` -- the same function twice, so the answer cannot drift
+    from the thing it describes.
+
+    It has to be recomputed, in fact. This row's body **arms** the allowance
+    and returns, while the Augment pays out on a later attack, so a value
+    recorded during its own targeting would be the wrong one.
+
+    **The sharp assertion is the realised count against the allowance.** A
+    Wisdom modifier of 2 with one ally in the blast excludes **one** square,
+    not two, and paying for the allowance would be strictly stronger than
+    print on every board where the blast is thinner than the modifier.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.events import DamageApplied, Hit
+    from combat_engine.engine.query import allies, enemies, spared_count
+
+    AREA = "p10272"          # a declared psionic close burst
+    def play(aug: int) -> tuple[int, int, list[tuple[int, str]]]:
+        world, me, _ev = _board("i1997p1", 1)
+        foe = sorted(enemies(world, me))[0]
+        c = Cast(world=world, me=me, ref="i1997p1", augment=aug)
+        must(REGISTRY.get("i1997p1"), "i1997p1").body(c)
+        n = spared_count(world, me, must(REGISTRY.get(AREA), AREA))
+        friends = len(sorted(allies(world, me)))
+        seen: list[DamageApplied] = []
+        world.bus.on(DamageApplied, seen.append)
+        world.bus.emit(Hit(attacker=me, target=foe, power=AREA,
+                           critical=False))
+        return n, friends, [(e.amount, str(e.detail))
+                            for e in seen
+                            if "psychic" in str(getattr(e, "dtype", ""))]
+
+    # -- the facility ------------------------------------------------------
+    world, me, _ev = _board("i1997p1", 1)
+    bare = spared_count(world, me, must(REGISTRY.get(AREA), AREA))
+    out.that(bare == 0,
+             "PREMISE: with no allowance armed, `spared_count` is 0 -- so a"
+             " non-zero reading below is the sparing and not the board",
+             f"{bare}")
+
+    count, friends, none_paid = play(0)
+    out.that(count > 0,
+             "once `i1997p1` arms the allowance, `spared_count` reads a real"
+             " number -- the facility the Augment needs and the half this"
+             " issue called impossible to record",
+             f"{count}")
+    out.that(count < max(1, friends) + 1 and count <= 2,
+             "and it is the REALISED count, not the allowance: a Wisdom"
+             " modifier of 2 with fewer allies than that standing in the"
+             " blast excludes fewer squares. Paying the allowance would be"
+             " stronger than print on every thin blast",
+             f"excluded {count}, allies on the board {friends}")
+
+    # -- the Augment, and the control that says it is the Augment ----------
+    out.that(not none_paid,
+             "CONTROL: unaugmented, the row pays NO psychic damage -- the"
+             " Effect alone excludes squares and buys nothing",
+             f"{none_paid}")
+    count2, _f, paid = play(2)
+    out.that(len(paid) == 1 and paid[0][0] == 2 * count2,
+             f"augmented 2, a hit takes 2 per excluded square --"
+             f" {2 * count2} for {count2}",
+             f"{paid}")
+    out.that(paid and paid[0][1] == "i1997p1",
+             "credited to the ORB rather than to the power that struck: the"
+             " points are this item's doing, which is what `c.credit` is for"
+             " and what `audit` reads to say the block fired",
+             f"{paid[0][1] if paid else None}")
+
+
 def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
     """A trap was armed after the budget was spent. #958.
 
@@ -161099,6 +161184,10 @@ DRIVERS = {
     "trap_budget": (
         a_dressed_trap_is_paid_for_out_of_the_budget,
         "a dressed trap is paid for out of the budget (#958)",
+    ),
+    "spared_paid": (
+        an_excluded_square_is_paid_for,
+        "an excluded square is paid for (#1601)",
     ),
     "one_action_alone": (
         a_single_action_limit_carries_nothing_else,

@@ -51,6 +51,7 @@ from .types import (
 )
 
 if TYPE_CHECKING:
+    from .dsl import Power
     from .ecs import World
 
 
@@ -5831,3 +5832,42 @@ def difficulty(level: int, band: str) -> int | None:
     if word not in BANDS:
         return None
     return _dc(level, word)
+
+def spared_count(world: World, actor: int, p: Power,
+                 origin: Square | None = None, branch: int = 0,
+                 augment: int = 0) -> int:
+    """How many squares a sparing allowance actually excluded. #1601.
+
+    `i1997p1` lets a psionic area attack *"exclude a number of squares from
+    the attack's blast or burst equal to your Wisdom modifier"*, and its
+    Augment 2 pays *"2 extra psychic damage for each square excluded"*. This
+    is that number.
+
+    **Recomputed rather than recorded, and that is the whole design.** The
+    issue's own reading was that the count has nowhere honest to live because
+    `_without_spared` runs inside `area_of`, which is a query. True, and
+    beside the point: the realised count is `min(allowance, allies standing
+    in the area)`, a pure function of the board, so it can be *asked for*
+    again instead of stored.
+
+    It has to be, in fact. `i1997p1`'s body is one `c.spare_squares(...)`
+    call -- it **arms** the allowance and returns -- while the Augment pays
+    out on the next qualifying attack, which is a different power's
+    resolution. A value recorded during this row's own targeting would be the
+    wrong one by then.
+
+    **The difference of two `area_of` calls**, so the answer cannot drift
+    from the thing it describes: the same function, once with the hole and
+    once without. The allowance is what the effect grants; this is what the
+    board let it spend, which is smaller whenever fewer allies are standing
+    in the blast than the allowance would cover.
+
+    Zero when nothing is armed, when the range is not a burst or a blast, or
+    when no ally stands inside -- all three of which `area_of` already
+    decides, so none of them is re-tested here.
+    """
+    from .dsl import area_of
+
+    whole = area_of(world, actor, p, origin, branch, augment, spare=False)
+    holed = area_of(world, actor, p, origin, branch, augment)
+    return len(whole) - len(holed)

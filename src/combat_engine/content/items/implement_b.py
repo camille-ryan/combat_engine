@@ -129,6 +129,7 @@ from combat_engine.engine import (
     ActionType,
     Attack,
     AttackDeclared,
+    Augment,
     Cast,
     ChargeSpent,
     CloseBlast,
@@ -178,9 +179,11 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.components import Powers
+from combat_engine.engine.dsl import get as _dsl_get
 from combat_engine.engine.events import PowerResolved
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import charging, creatures, squares
+from combat_engine.engine.query import spared_count as _spared_count
 from combat_engine.engine.zones import Zone
 
 ITEM = "item"
@@ -2458,8 +2461,8 @@ def i1997x1(c: Cast) -> None:
     target=SELF,
     trigger="you make an area or a close attack with a psionic power",
     on=Trigger(AttackDeclared, _area_by_me, "you make a close or area attack"),
-    dropped=("dsl.use(reaction_before_targeting)",
-             "dsl.area_of(spared_count)"),
+    dropped=("dsl.use(reaction_before_targeting)",),
+    augments=(Augment(cost=2),),
     keywords=[Keyword.AUGMENTABLE],
 )
 def i1997p1(c: Cast) -> None:
@@ -2494,6 +2497,34 @@ def i1997p1(c: Cast) -> None:
 
     Both are `dropped=` rather than `todo=`: the row plays and its main
     clause is delivered."""
+    # **Augment 2 pays per square actually excluded**, which is smaller than
+    # the allowance whenever fewer allies are standing in the blast than the
+    # Wisdom modifier would cover. `query.spared_count` is that number, and
+    # it is **recomputed** rather than read off a record: the count is a pure
+    # function of the board, and this row arms the allowance and returns
+    # while the Augment pays out on a later attack, so anything recorded here
+    # would be the wrong one by then. `#1601`.
+    if c.augment >= 2:
+        me = c.me
+
+        def psychic(ev: Hit) -> None:
+            if ev.attacker != me:
+                return
+            hit = _dsl_get(ev.power)
+            if hit is None or Keyword.PSIONIC not in (hit.keywords or ()):
+                return
+            if getattr(hit.reach, "kind", "") not in AREA_OR_CLOSE:
+                return
+            excluded = _spared_count(c.world, me, hit)
+            if excluded:
+                # Credited to the orb, not to the power that struck: the
+                # points are this item's doing and `audit` reads the block.
+                with c.credit(c.ref):
+                    c.flat(2 * excluded, dtype=DamageType.PSYCHIC,
+                           on=ev.target)
+
+        c.watch(Hit, psychic, until=When.ENCOUNTER, on=me, label=c.ref)
+
     c.spare_squares(
         max(0, c.wis_mod), keyword=Keyword.PSIONIC,
         # `AREA_OR_CLOSE` rather than the three words spelled out: it is

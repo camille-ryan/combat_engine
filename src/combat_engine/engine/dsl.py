@@ -3490,7 +3490,8 @@ def declared() -> list[str]:
 
 def area_of(
     world: World, actor: int, p: Power, origin: Square | None = None, branch: int = 0,
-    augment: int = 0, source: frozenset[Square] | None = None,
+    augment: int = 0, source: frozenset[Square] | None = None, *,
+    spare: bool = True,
 ) -> frozenset[Square]:
     """The squares a power covers, given where its origin was placed.
 
@@ -3585,11 +3586,16 @@ def area_of(
     # **A hole punched in the area, which no reshape and no size bonus
     # could say.** Last, after the clip and after any reshape, because
     # the squares have to exist before one can be left out of them.
-    spare, adjacent = _spared(
+    allowed, adjacent = _spared(
         world, actor, {"power": p.ref, "range_kind": r.kind},
     )
-    if spare and r.kind in ("close_burst", "close_blast", "area_burst"):
-        out = _without_spared(world, actor, out, spare, adjacent, mine)
+    # **`spare=False` asks for the area BEFORE the hole**, which is what
+    # `spared_count` diffs against. A parameter rather than a second code
+    # path so the two answers cannot drift: the realised count is
+    # `len(area_of(spare=False)) - len(area_of())`, both from here. `#1601`.
+    if spare and allowed and r.kind in ("close_burst", "close_blast",
+                                        "area_burst"):
+        out = _without_spared(world, actor, out, allowed, adjacent, mine)
     return out
 
 

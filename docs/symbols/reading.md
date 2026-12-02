@@ -142,6 +142,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Is this creature inside something, out of reach in both directions?
 - `query.sight_squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
   - Where this creature's line of sight is traced **from**.
+- `query.spared_count(world: 'World', actor: 'int', p: 'Power', origin: 'Square | None' = None, branch: 'int' = 0, augment: 'int' = 0) -> 'int'`
+  - How many squares a sparing allowance actually excluded. #1601.
 - `query.speed(world: 'World', eid: 'int', ctx: 'dict[str, Any] | None' = None) -> 'int'`
   - How far this creature moves, for the kind of move it is making.
 - `query.squares(world: 'World', eid: 'int') -> 'frozenset[Square]'`
