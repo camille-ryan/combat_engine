@@ -2,7 +2,7 @@
  "parties": [
   {
    "ally": {
-    "_known_after_arming": 28,
+    "_known_after_arming": 27,
     "background": "x6_320",
     "cls": "cleric",
     "feats": [
@@ -23,21 +23,19 @@
       "crit": "1d8",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [],
-      "ref": "i2731",
+      "powers": [
+       "i3391x1"
+      ],
+      "ref": "i3391",
       "slot": "implement"
      },
      {
-      "base": [
-       "chain"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i561x1"
-      ],
-      "ref": "i561",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -45,10 +43,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i2740p1"
-      ],
-      "ref": "i2740",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -86,7 +82,7 @@
     "worships": "x1_21"
    },
    "second": {
-    "_known_after_arming": 37,
+    "_known_after_arming": 35,
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
@@ -110,10 +106,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i2986x1"
-      ],
-      "ref": "i2986",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -121,10 +115,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i500p1"
-      ],
-      "ref": "i500",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -170,7 +162,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 30,
+    "_known_after_arming": 28,
     "background": "x6_461",
     "cls": "cleric",
     "feats": [
@@ -205,16 +197,12 @@
       "slot": "implement"
      },
      {
-      "base": [
-       "chain"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i561x1"
-      ],
-      "ref": "i561",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -222,10 +210,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i585x1"
-      ],
-      "ref": "i585",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -263,7 +249,7 @@
     "worships": "x1_18"
    },
    "second": {
-    "_known_after_arming": 35,
+    "_known_after_arming": 33,
     "background": "x6_362",
     "cls": "fighter",
     "feats": [
@@ -282,17 +268,12 @@
       "slot": "weapon"
      },
      {
-      "base": [
-       "chain",
-       "scale"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1423p1"
-      ],
-      "ref": "i1423",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -300,10 +281,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i1734x1"
-      ],
-      "ref": "i1734",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -349,7 +328,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 30,
+    "_known_after_arming": 27,
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
@@ -372,24 +351,17 @@
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [
-       "i1057x1"
-      ],
-      "ref": "i1057",
+      "powers": [],
+      "ref": "i1782",
       "slot": "implement"
      },
      {
-      "base": [
-       "chain",
-       "scale"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1423p1"
-      ],
-      "ref": "i1423",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -397,10 +369,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i496x1"
-      ],
-      "ref": "i496",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -438,7 +408,7 @@
     "worships": "x1_86"
    },
    "second": {
-    "_known_after_arming": 37,
+    "_known_after_arming": 35,
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
@@ -462,10 +432,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1513x1"
-      ],
-      "ref": "i1513",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -473,10 +441,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i497x1"
-      ],
-      "ref": "i497",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -522,7 +488,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 33,
+    "_known_after_arming": 29,
     "background": "x6_311",
     "cls": "cleric",
     "feats": [
@@ -562,11 +528,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1552x1",
-       "i1552p1"
-      ],
-      "ref": "i1552",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -574,11 +537,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i2997x1",
-       "i2997p1"
-      ],
-      "ref": "i2997",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -617,7 +577,7 @@
     "worships": "x1_48"
    },
    "second": {
-    "_known_after_arming": 34,
+    "_known_after_arming": 32,
     "background": "x6_89",
     "cls": "fighter",
     "feats": [
@@ -640,10 +600,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i544x1"
-      ],
-      "ref": "i544",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -651,10 +609,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i1734x1"
-      ],
-      "ref": "i1734",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -700,7 +656,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 30,
+    "_known_after_arming": 27,
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
@@ -725,25 +681,17 @@
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [
-       "i1793p1"
-      ],
-      "ref": "i1793",
+      "powers": [],
+      "ref": "i1782",
       "slot": "implement"
      },
      {
-      "base": [
-       "chain",
-       "scale",
-       "plate"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1044x1"
-      ],
-      "ref": "i1044",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -751,10 +699,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i3245x1"
-      ],
-      "ref": "i3245",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -792,7 +738,7 @@
     "worships": "x1_99"
    },
    "second": {
-    "_known_after_arming": 36,
+    "_known_after_arming": 33,
     "background": "x6_87",
     "cls": "fighter",
     "feats": [
@@ -809,17 +755,12 @@
       "slot": "weapon"
      },
      {
-      "base": [
-       "scale",
-       "plate"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i960p1"
-      ],
-      "ref": "i960",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -827,11 +768,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i2997x1",
-       "i2997p1"
-      ],
-      "ref": "i2997",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -877,7 +815,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 31,
+    "_known_after_arming": 29,
     "background": "x6_143",
     "cls": "cleric",
     "feats": [
@@ -907,10 +845,8 @@
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [
-       "i1057x1"
-      ],
-      "ref": "i1057",
+      "powers": [],
+      "ref": "i1782",
       "slot": "implement"
      },
      {
@@ -927,10 +863,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i2740p1"
-      ],
-      "ref": "i2740",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -969,7 +903,7 @@
     "worships": "x1_139"
    },
    "second": {
-    "_known_after_arming": 35,
+    "_known_after_arming": 33,
     "background": "x6_93",
     "cls": "fighter",
     "feats": [
@@ -990,10 +924,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i3117x1"
-      ],
-      "ref": "i3117",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -1001,10 +933,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i488x1"
-      ],
-      "ref": "i488",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -1050,7 +980,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 29,
+    "_known_after_arming": 25,
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
@@ -1071,10 +1001,8 @@
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [
-       "i1057x1"
-      ],
-      "ref": "i1057",
+      "powers": [],
+      "ref": "i1782",
       "slot": "implement"
      },
      {
@@ -1082,10 +1010,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i544x1"
-      ],
-      "ref": "i544",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -1093,11 +1019,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i2997x1",
-       "i2997p1"
-      ],
-      "ref": "i2997",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -1135,7 +1058,7 @@
     "worships": "x1_56"
    },
    "second": {
-    "_known_after_arming": 36,
+    "_known_after_arming": 33,
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
@@ -1156,19 +1079,12 @@
       "slot": "weapon"
      },
      {
-      "base": [
-       "chain",
-       "scale",
-       "plate"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1147x1",
-       "i1147p1"
-      ],
-      "ref": "i1147",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -1176,10 +1092,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i497x1"
-      ],
-      "ref": "i497",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -1225,7 +1139,7 @@
   },
   {
    "ally": {
-    "_known_after_arming": 31,
+    "_known_after_arming": 27,
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
@@ -1248,10 +1162,8 @@
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [
-       "i1793p1"
-      ],
-      "ref": "i1793",
+      "powers": [],
+      "ref": "i1782",
       "slot": "implement"
      },
      {
@@ -1259,11 +1171,8 @@
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1552x1",
-       "i1552p1"
-      ],
-      "ref": "i1552",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -1271,10 +1180,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i3238x1"
-      ],
-      "ref": "i3238",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
@@ -1313,7 +1220,7 @@
     "worships": "x1_13"
    },
    "second": {
-    "_known_after_arming": 38,
+    "_known_after_arming": 35,
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
@@ -1332,19 +1239,12 @@
       "slot": "weapon"
      },
      {
-      "base": [
-       "chain",
-       "scale",
-       "plate"
-      ],
+      "base": [],
       "crit": "",
       "enh_to": "ac",
       "plus": 1,
-      "powers": [
-       "i1147x1",
-       "i1147p1"
-      ],
-      "ref": "i1147",
+      "powers": [],
+      "ref": "i1772",
       "slot": "armor"
      },
      {
@@ -1352,10 +1252,8 @@
       "crit": "",
       "enh_to": "defences",
       "plus": 1,
-      "powers": [
-       "i496x1"
-      ],
-      "ref": "i496",
+      "powers": [],
+      "ref": "i498",
       "slot": "neck"
      }
     ],
