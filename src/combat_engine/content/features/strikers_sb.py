@@ -1263,3 +1263,76 @@ def cf_vampire_f1(c: Cast) -> None:
     `content/loader.py` already maps the printed phrase to.
     """
     _vampire_feeding(c)
+
+
+#: The vampire's at-will attack powers, which `cf:vampire-f6` grants as a
+#: set rather than a choice. Named here so the row below reads as the
+#: printed sentence and so a later reader can see the three are one thing.
+_VAMPIRE_AT_WILLS = ("p13850", "p13851", "p13852")
+
+
+@power(
+    "cf:vampire-f0",
+    level=0,
+    cls="vampire",
+    # A trait: handing the card over is all it does, and it does it at the
+    # start of the fight like every other granted row on this class.
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def cf_vampire_f0(c: Cast) -> None:
+    """*"You gain the p13853 power."*
+
+    **Nothing else in the game can deal `p13853`**, which is what makes a
+    three-line pointer row worth writing. Measured on a dealt vampire at
+    levels 1, 5 and 10: it is in `Powers.all` at none of them. Its header
+    says why --
+
+        p13853   level=0   cls=''   usage=ENCOUNTER   action=NONE
+
+    -- a level-0 row belonging to no class is outside every draw, so the
+    only route onto a character is this feature. Before this row, the
+    card was declared, audited and unreachable.
+
+    And it is the class's signature: `cf:vampire-f13` prints *"one more
+    use of p13853 per encounter"* and `cf:vampire-f23` *"when you use your
+    p13853"*, so two further features read a power no character held.
+
+    `until=When.ENCOUNTER` rather than a longer window for the reason
+    every granted row here uses it: the grant is re-made when the trait
+    arms at the start of each fight, so it cannot outlive a board.
+    """
+    c.grant_row("p13853", on=c.me, until=When.ENCOUNTER)
+
+
+@power(
+    "cf:vampire-f6",
+    level=0,
+    cls="vampire",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def cf_vampire_f6(c: Cast) -> None:
+    """*"You gain the p13850, p13851, and p13852 powers."*
+
+    **All three, and that is the printed sentence rather than a
+    simplification.** This class is granted its at-wills as a set where
+    most classes choose among a pool, so the draw's picking some of them
+    is not the same thing. Measured on a dealt vampire: `p13851` and
+    `p13852` arrive from the ordinary draw and **`p13850` does not**, at
+    any of levels 1, 5 and 10 -- so two thirds of the printed sentence was
+    true by coincidence of the draw and the third was simply missing.
+
+    `c.grant_row` is the right verb for all three even so: it returns
+    `None` for a card the character already holds, which
+    `barbarian_might` above records, so granting a dealt card costs
+    nothing and the row does not have to ask which two the draw took.
+    Asking would make the row's behaviour depend on the hand, which is
+    the thing that makes a clause silently wrong when the draw moves.
+    """
+    for card in _VAMPIRE_AT_WILLS:
+        c.grant_row(card, on=c.me, until=When.ENCOUNTER)

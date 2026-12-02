@@ -22819,6 +22819,67 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
+    """*"You gain the p13853 power."* -- `cf:vampire-f0`. *"You gain the
+    p13850, p13851, and p13852 powers."* -- `cf:vampire-f6`.
+
+    **`p13853` is reachable by no other route**, which is what makes these
+    two pointer rows worth a driver. Its header is `level=0, cls=''`, so it
+    belongs to no class and no draw can deal it -- before `cf:vampire-f0`
+    was written it was declared, audited green and held by nobody. Two
+    further features read it (`cf:vampire-f13`, `cf:vampire-f23`), so the
+    class's signature mechanic rested on a card no character had.
+
+    **Asserted after `arm_traits`, not after `spawn`**, and the difference
+    is the test: a trait's grant is made when the fight starts, so a probe
+    that stopped at `spawn` would report both rows doing nothing. The
+    before/after pair is kept in the message for that reason.
+
+    `p13850` is the discriminating card for `cf:vampire-f6`: the ordinary
+    draw deals `p13851` and `p13852` on its own, so a row that granted
+    only some of its three would still look right on two of them. Checked
+    at levels 1 and 10, because "the draw happened to take it" is a
+    level-dependent accident and the printed sentence is not.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine import chargen
+    from combat_engine.engine import turns
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    AT_WILLS = ("p13850", "p13851", "p13852")
+    for level in (1, 10):
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=level), (3, 3))
+        known = must(world.get(eid, Powers), "the vampire's powers")
+        held = set(known.all or ())
+        out.that({"cf:vampire-f0", "cf:vampire-f6"} <= held,
+                 f"level {level}: both granting features are dealt, which is"
+                 f" the premise -- they are level-0 rungs of this class",
+                 f"{sorted(r for r in held if r.startswith('cf:vampire'))}")
+        before = "p13853" in held
+        out.that(not before,
+                 f"level {level}: p13853 is NOT in hand before the traits"
+                 f" arm, so the assertion below is about the grant and not"
+                 f" about the draw")
+
+        turns.arm_traits(world, eid)
+        after = set(must(world.get(eid, Powers), "the vampire's powers").all or ())
+        out.that("p13853" in after,
+                 f"level {level}: p13853 arrives once the trait arms -- a"
+                 f" card with cls='' and level=0 that no draw can reach",
+                 f"{before} -> {'p13853' in after}")
+        missing = [c for c in AT_WILLS if c not in after]
+        out.that(not missing,
+                 f"level {level}: all THREE at-wills are in hand, not the"
+                 f" two the draw happens to take",
+                 f"missing {missing}")
+
+
 def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
     """*"While armed with a halberd, it can make opportunity attacks
     against enemies within 2 squares of it."* -- `m954a0`.
@@ -162248,6 +162309,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "class_granted_card": (
+        a_class_granted_card_reaches_a_dealt_character,
+        "a class feature whose whole text is 'you gain X' really puts X in"
+        " a dealt character's hand, including a card no draw can reach",
+    ),
     "while_armed_closes": (
         a_while_armed_clause_closes_when_the_weapon_goes,
         "m954a0's 'while armed with' window opens on the weapon in hand"
