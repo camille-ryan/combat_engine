@@ -22819,6 +22819,85 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:
+    """*"Instead of triggering your cf:warlock-hexblade-f1, you gain a +1
+    power bonus to your next attack roll."* -- `i2305p1`.
+
+    **The cost is paid by ending the payout, not by pre-empting it**, and
+    that distinction is the whole of `#1536`. A substitution
+    (`c.pre_empt`) has to be registered before the event, and the only
+    thing that registers before a fight is a trait -- this is a daily
+    immediate reaction answering the very `Dropped` the boon pays on, so
+    there is no earlier moment. What the row's own note missed for two
+    re-pointings is that forgoing a payout need not happen *before* it:
+    the payout lays **effects**, and an effect can be ended.
+
+    **The filter is `Effect.by` against `features.warlock.BOONS`**, by
+    ref rather than by label -- a label is prose and two pacts could
+    share one, where `by` is what laid it and is what `c.credit` sets.
+
+    **The five effects standing beside it are the control**, and they are
+    not decoration: a row that ended everything on the character would
+    pass an assertion that only checked the boon was gone. The audit
+    board's own holds, a defender aura and two power effects are all
+    still there afterwards.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine.content.features.warlock import BOONS
+    from combat_engine.engine import AC, dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.durations import When
+
+    world, me, _ = _board("i2305p1", 1, pose=True)
+    staging = Cast(world=world, me=me, ref=BOONS[0])
+    with staging.credit(BOONS[0]):
+        laid = staging.bonus(AC, 2, on=me, until=When.ENCOUNTER)
+    out.that(getattr(laid, "by", "") in BOONS,
+             "the staged effect really is attributable to a pact boon,"
+             " which is the premise -- c.credit is what sets `by`",
+             f"{getattr(laid, 'by', None)!r}")
+
+    # **Ids, not counts**, and the first draft of this rule got it wrong:
+    # it compared how many non-boon effects stood before and after, and
+    # that went 49 -> 50 because the row lays **its own** +1. The claim
+    # being made is "nothing that was standing was ended", which is a
+    # subset test on ids; a count cannot express it and reds on a row
+    # doing exactly what it should.
+    def standing() -> tuple[set[int], set[int]]:
+        live = list(world.effects.of(me))
+        boon = {e.id for e in live if getattr(e, "by", "") in BOONS}
+        other = {e.id for e in live} - boon
+        return boon, other
+
+    boon_before, other_before = standing()
+    out.that(bool(boon_before),
+             "a boon payout is standing before the row runs",
+             f"{len(boon_before)}")
+    out.that(bool(other_before),
+             "and so are effects that are NOT the boon -- the control, so"
+             " a row that ended everything could not pass below",
+             f"{len(other_before)}")
+
+    mods = must(world.get(me, Mods), "the character's modifiers")
+    atk_before = mods.total("attack", {"attacker": me, "target": me})
+    dsl.REGISTRY["i2305p1"].body(Cast(world=world, me=me, ref="i2305p1"))
+    boon_after, other_after = standing()
+    atk_after = mods.total("attack", {"attacker": me, "target": me})
+
+    out.that(not boon_after,
+             "the row ends the boon's payout -- the printed cost, paid",
+             f"{len(boon_before)} -> {len(boon_after)}")
+    out.that(other_before <= other_after,
+             "and ends nothing else: every effect that was standing and"
+             " was not laid by a boon is still standing",
+             f"ended {sorted(other_before - other_after)}")
+    out.that(atk_after - atk_before == 1,
+             "and the +1 it trades for is laid -- both halves of the"
+             " sentence, so a row that only paid the cost fails here",
+             f"{atk_before} -> {atk_after}")
+
+
 def a_feat_pays_for_a_power_with_an_extra_use(out: Result) -> None:
     """*"You can take a `c126` attack power at any level where you would
     normally gain an additional use of the `p15858` power. If you do so,
@@ -162556,6 +162635,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "forgo_the_boon": (
+        forgoing_a_pact_boon_ends_its_payout,
+        "i2305p1 forgoes a pact boon by ending its payout, pays the +1 it"
+        " trades for, and ends nothing that is not the boon",
+    ),
     "pays_with_an_extra_use": (
         a_feat_pays_for_a_power_with_an_extra_use,
         "f3646 buys a power with one extra use of a named power, costs"

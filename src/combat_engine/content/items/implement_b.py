@@ -2599,7 +2599,6 @@ def i2115p1(c: Cast) -> None:
     target=SELF,
     trigger="an enemy under your cf:warlock-f4 drops to 0 hit points",
     on=Trigger(Dropped, _my_cursed_drop, "a creature you cursed drops"),
-    dropped=("c.decline_boon()",),
 )
 def i2305p1(c: Cast) -> None:
     """The curse is relational and `Relation.CURSED_BY` reads back, so the
@@ -2700,7 +2699,35 @@ def i2305p1(c: Cast) -> None:
     because there is no such effect. `#1536` holds the measurement for
     both legs -- it works on `cf:warlock-f1c10` and not here.
     """
-    c.bonus("attack", 1, kind="power", on=c.me, until=When.ENCOUNTER, once=True)
+    from combat_engine.content.features.warlock import BOONS
+
+    me = c.me
+    # **The cost, written at last: end the payout rather than pre-empt
+    # it.** The long note above rules out a substitution and is right --
+    # `c.pre_empt` has to be registered before the event and the only
+    # thing registering before a fight is a trait, which this daily
+    # immediate reaction is not. What it misses is that forgoing a payout
+    # need not happen *before* it: the payout **lays effects**, and an
+    # effect can be ended.
+    #
+    # Probed on a `cf:warlock-f1c10` board, as that note records: **0**
+    # boon-attributed effects before the drop and **7** when this
+    # reaction runs, all still standing. So the window this row is
+    # offered in is inside the one the boon pays in, and `Effects.of`
+    # plus `c.end_effect` reach it. No `c.decline_boon()` and no new verb.
+    #
+    # Filtered on `Effect.by`, which is the attribution `c.credit` sets,
+    # against `features.warlock.BOONS` -- the seven refs that are a pact
+    # boon. By ref and not by label: a label is prose and two pacts could
+    # share one, where `by` is what laid it.
+    #
+    # `list(...)` because `c.end_effect` mutates what `Effects.of`
+    # returns, which `fighter/holds.py` and `fighter/level_9_b.py` both
+    # copy for the same reason.
+    for effect in list(c.world.effects.of(me)):
+        if getattr(effect, "by", "") in BOONS:
+            c.end_effect(effect, on=me, why="forgone for this item's bonus")
+    c.bonus("attack", 1, kind="power", on=me, until=When.ENCOUNTER, once=True)
 
 
 @power(
