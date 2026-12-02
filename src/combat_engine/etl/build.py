@@ -38,6 +38,30 @@ from . import power as power_parser
 
 #: The project's scope, from the README: characters to 10, monsters to 13.
 MAX_POWER_LEVEL = 10
+#: **Three past the character cap, and that is deliberate rather than
+#: stale.** Camille's ruling on `#1695`, asked directly:
+#:
+#: > *"I think it's fine to leave it at 13 and write down why."*
+#:
+#: So here is why. It was set for the **+3 encounter band** -- a level-10
+#: party drawing three levels up -- and `cb0e3005` later clamped that band
+#: to the tier, on Camille's call that `level + 3` is appropriate *within*
+#: heroic and not across into paragon. `loader.pick` does:
+#:
+#:     lo, hi = max(lo, floor_), min(hi, floor_ + 9)
+#:
+#: with `floor_` the tier floor, so a heroic party is held to 1..10 and
+#: the three extra levels are **unreachable from heroic at all**.
+#:
+#: They are reachable from **paragon**, whose floor is 11 -- and paragon is
+#: explicitly deferred: *"Paragon will be in scope later. Just defer
+#: anything paragon until then"* (`#484`). So the 694 rows at levels 11 to
+#: 13 are already imported for the tier that will want them and cannot be
+#: drawn by the tier that is in scope.
+#:
+#: Measured 2026-12-02: 2,448 monsters at levels 1..10 and **694** at 11
+#: to 13. Lowering this to 10 would drop those 694 and buy nothing a
+#: heroic fight can observe; leaving it saves re-importing them. #1695.
 MAX_MONSTER_LEVEL = 13
 #: The eight Player's Handbook classes. Powers from later books are
 #: still ingested for these classes -- the `source` column says which
