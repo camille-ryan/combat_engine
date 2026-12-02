@@ -45,7 +45,9 @@ rebuilds.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import pathlib
 import re
 import sqlite3
 from collections import Counter
@@ -504,10 +506,13 @@ def feats(
     # fixture, and three content docstrings that name a term by ref and
     # would silently come to mean another clause. The note below about
     # `#277` refuses the same trade for the same reason.
-    terms = {clause: f"q{n}" for n, clause in enumerate(sorted(uses))}
-    for n, clause in enumerate(sorted(set(power_uses) - set(terms)),
-                               start=len(terms)):
-        terms[clause] = f"q{n}"
+    terms = _minted(sorted(uses))
+    # **The power pass goes through the registry too**, and routing only
+    # the first mint through it left this one renumbering: measured, 17
+    # power-pass ids moved (`q230`..`q246` became `q257`..`q273`) while
+    # every feat-pass id held. The whole point is that an id means one
+    # clause for good, so both passes have to be pinned. #1693.
+    terms.update(_minted(sorted(set(power_uses) - set(terms)), taken=terms))
     uses.update(power_uses)
     # **A clause naming a race's "choose one" option resolves to that option**,
     # which is #277's title: it could not, so each such prerequisite minted an
@@ -872,8 +877,101 @@ def _group(part: str, index: _Index) -> dict:
     }
 
 
+#: Where the clause-to-id registry lives. **Hashes, never the clause**:
+#: a prerequisite's printed text is prose and lives in `localization/`,
+#: so a tracked file may hold only a digest of it. #1693.
+_TERM_REGISTRY = (
+    pathlib.Path(__file__).resolve().parents[3]
+    / "scripts" / "fixtures" / "prereq_terms.json"
+)
+
+
+def _term_key(clause: str) -> str:
+    """The registry's key for a clause. A digest, so no prose is tracked."""
+    return hashlib.sha256(clause.strip().lower().encode()).hexdigest()[:16]
+
+
+def _minted(clauses: list[str], *,
+            taken: dict[str, str] | None = None) -> dict[str, str]:
+    """Clause -> `qN`, pinned by a tracked registry rather than by position.
+
+    **This was `enumerate(sorted(uses))`, and that is the thing `#1693`
+    came to fix.** Numbering by sort position means any change to how a
+    clause is *worded* renumbers everything after it -- and this file's
+    own note already refused a one-line change for exactly that reason:
+
+    > *"It changes the sorted order, so **every `qN` in the corpus
+    > moves**: 230 `prereq_term` rows, every feat tree holding a term,
+    > 308 entries of a tracked localisation fixture, and three content
+    > docstrings that name a term by ref and would silently come to mean
+    > another clause."*
+
+    So the sort no longer decides. A clause the registry knows keeps the
+    id it has always had; a clause it does not know gets the next free
+    one and is expected to be **added** to the registry, which makes a
+    renumbering a visible diff instead of a silent one.
+
+    Camille, asked whether *"fix it"* meant the cheap append-only patch
+    or this:
+
+    > *"that's 'do the whole thing'"*
+
+    **Falls open if the registry is missing**, to the old positional
+    numbering -- a fresh clone without the fixture builds exactly as it
+    did before rather than raising inside ETL. The fixture is tracked, so
+    that path is for a broken checkout and not a normal one.
+    """
+    already = taken or {}
+    try:
+        known: dict[str, str] = json.loads(_TERM_REGISTRY.read_text())
+    except (OSError, ValueError):
+        start = _next_id(already)
+        return {clause: f"q{n}"
+                for n, clause in enumerate(clauses, start=start)}
+    out: dict[str, str] = {}
+    fresh: list[str] = []
+    for clause in clauses:
+        pinned = known.get(_term_key(clause))
+        if pinned:
+            out[clause] = pinned
+        else:
+            fresh.append(clause)
+    # Past everything the registry holds **and** everything the caller
+    # has already handed out, so two passes cannot collide on an id.
+    for n, clause in enumerate(fresh, start=_next_id(out, known, already)):
+        out[clause] = f"q{n}"
+    return out
+
+
+def _next_id(*maps: dict[str, str]) -> int:
+    """One past the highest `qN` any of these holds."""
+    top = -1
+    for held in maps:
+        for ref in held.values():
+            if ref.startswith("q") and ref[1:].isdigit():
+                top = max(top, int(ref[1:]))
+    return top + 1
+
+
+#: `"1 or more power points"` -- a **quantity**, not a choice, and its
+#: `" or "` is part of the number rather than a separator.
+#:
+#: Split on it, the clause became two terms joined by `any`: `q0` whose
+#: whole printed text is the digit `1`, and `q146` reading `"more power
+#: points"`. Neither is a condition and the `any` offers a choice the
+#: card does not. Two feats cited the pair -- `f3232` and `f3270` -- and
+#: both were dealt to nobody on an unsatisfiable node. #1693.
+#:
+#: Anchored at the start, because *"a channel divinity power or 1 or more
+#: power points"* really is a choice and its first `" or "` really is a
+#: separator -- only the one immediately after a leading number is not.
+_A_QUANTITY = re.compile(r"^\s*\d+\s+or\s+more\b", re.I)
+
+
 def _phrase(part: str, index: _Index) -> dict:
     for sep, joiner in ((" or ", "any"), (" and ", "all")):
+        if sep == " or " and _A_QUANTITY.match(part):
+            continue
         pieces = _split(part, (sep,))
         if len(pieces) > 1:
             return {joiner: [_phrase(p, index) for p in pieces]}

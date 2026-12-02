@@ -128015,26 +128015,108 @@ def a_power_s_printed_prerequisite_is_a_tree(out: Result) -> None:
     # -- the stability guarantee, which is the whole design --------------
     terms = list(con.execute("SELECT ref, kind, uses FROM prereq_term"))
     nums = sorted(int(t["ref"][1:]) for t in terms if t["ref"][1:].isdigit())
-    out.that(len(terms) == 247,
-             "247 terms in the global dictionary, 230 of them from the"
-             " feats as before and 17 new to the powers",
+    out.that(len(terms) == 246,
+             "246 terms in the global dictionary -- 247 until `#1693`"
+             " joined `\"1 or more power points\"` back into one clause,"
+             " retiring the two fragments it had been split into and"
+             " minting one in their place",
              f"{len(terms)}")
-    # **This one cannot detect a renumber and the plant proved it.** A
-    # re-sort produces a contiguous `q0..qN` too, so it stayed green with
-    # the one-line version planted. It is kept because it catches a
-    # *vacated* id -- the failure mode where a clause resolves and leaves
-    # a hole -- and the two assertions after it are what actually pin the
-    # stability. Recorded so nobody reads this as the renumber gate.
-    out.that(nums and nums[0] == 0 and max(n for n in nums if n < 230) == 229,
-             "the feat range is **unbroken from q0 to q229**, so no id was"
-             " vacated. NOT a renumber detector -- a re-sort is contiguous"
-             " too and this stayed green under the plant; the two below"
-             " are the ones that caught it",
-             f"q{nums[0]}..q229 contiguous")
-    out.that(len([n for n in nums if n >= 230]) == 17,
-             "and the 17 power-only clauses are q230 and up, outside the"
-             " range anything existing points at",
-             f"{len([n for n in nums if n >= 230])} appended")
+    # **Contiguity is no longer the test, and it never was the right
+    # one.** This asserted the feat range was unbroken from `q0` to
+    # `q229` and said so itself: *"NOT a renumber detector -- a re-sort
+    # is contiguous too and this stayed green under the plant"*. It was
+    # kept to catch a **vacated** id, and `#1693` vacates two on purpose
+    # -- `q0` (whose whole printed text was the digit `1`) and `q146`
+    # ("more power points"), the fragments a bad `" or "` split had
+    # produced from one printed clause.
+    #
+    # So the hole is now expected and named, and the real guarantee is
+    # asserted directly below instead: **every id means the clause the
+    # registry says it means.** That is what positional numbering could
+    # never promise and what `scripts/fixtures/prereq_terms.json` exists
+    # to pin.
+    # **A hole is normal, and expecting exactly two was my mistake.**
+    # The first version of this arm asserted the only vacated ids were
+    # the two `#1693` retires. Measured: there are **eleven**, and nine
+    # predate this change -- `q66`, `q70`, `q93`, `q97`, `q105`, `q133`,
+    # `q194`, `q204`, `q220`. They are `#277`'s resolved clauses: the
+    # clause found a real ref, so the opaque `qN` was never written and
+    # its slot stayed empty.
+    #
+    # The old endpoint test could not see them -- it read `nums[0] == 0`
+    # and `max(n < 230) == 229`, which says nothing about the middle --
+    # while its own comment claimed it was *"kept because it catches a
+    # vacated id"*. It never did.
+    #
+    # So the invariant is not how many holes there are but that **nothing
+    # points at one**: a vacated id cited by a feat is a tree referring
+    # to a clause that no longer exists, which is the failure that
+    # actually breaks a draw.
+    holes = [n for n in range(0, 247) if n not in set(nums)]
+    pointed = [
+        f"q{n}" for n in holes
+        if con.execute("SELECT COUNT(*) FROM feat WHERE prereq LIKE ?",
+                       (f'%"q{n}"%',)).fetchone()[0]
+    ]
+    out.that(not pointed,
+             "**no feat points at a vacated id.** Holes are expected --"
+             " eleven today, nine of them `#277` clauses that resolved to"
+             " a real ref and left their slot empty, plus `q0` and `q146`"
+             " which `#1693` retired. What must never happen is a tree"
+             " citing one, which is a prerequisite naming a clause that"
+             " does not exist",
+             f"holes {holes}, cited by a feat: {pointed}")
+
+    # **THE arm: the registry pins every id to its clause.** Hashes, not
+    # text -- a prerequisite's printed words are prose and live in
+    # `localization/`, so a tracked file may hold only a digest.
+    import hashlib as _hashlib
+    import json as _json
+    import pathlib as _pathlib
+
+    from combat_engine.db import localisation as _localisation
+
+    reg_path = _pathlib.Path("scripts/fixtures/prereq_terms.json")
+    out.that(reg_path.exists(),
+             "premise: the clause registry is tracked and present --"
+             " without it `_minted` falls back to positional numbering"
+             " and every arm below is about nothing",
+             f"{reg_path}")
+    if reg_path.exists():
+        registry = _json.loads(reg_path.read_text())
+        loc = _localisation()
+        wrong, unkeyed = [], []
+        for row in terms:
+            ref = row["ref"]
+            entry = loc.get(ref) or {}
+            text = (entry.get("description") or entry.get("name") or ""
+                    ).strip().lower()
+            if not text:
+                unkeyed.append(ref)
+                continue
+            key = _hashlib.sha256(text.encode()).hexdigest()[:16]
+            if registry.get(key) != ref:
+                wrong.append((ref, registry.get(key)))
+        out.that(not wrong and not unkeyed,
+                 "**every term id is the one the registry pins to its"
+                 " clause** -- which is the guarantee positional"
+                 " numbering could not give. A reworded clause now takes"
+                 " a NEW id and leaves every other one alone, where"
+                 " before it moved all of them",
+                 f"{len(wrong)} mismatched {wrong[:3]}, "
+                 f"{len(unkeyed)} with no readable clause {unkeyed[:3]}")
+        out.that(len(registry) == len(terms),
+                 "and the registry holds exactly one entry per live term,"
+                 " so a retired clause is removed from it rather than"
+                 " left to pin an id nothing uses",
+                 f"registry {len(registry)}, terms {len(terms)}")
+    out.that(len([n for n in nums if 230 <= n < 247]) == 17,
+             "and the 17 power-only clauses are still q230..q246,"
+             " outside the range anything existing points at -- routing"
+             " only the FIRST mint through the registry moved all"
+             " seventeen of these to q257..q273, which is the half the"
+             " measurement caught",
+             f"{len([n for n in nums if 230 <= n < 247])} appended")
     # **Named `busiest`, not after the clause it holds.** The clause's own
     # text is a printed name, and using it as a variable put it in a
     # tracked file -- which `leaks.py` caught on the first run after the
