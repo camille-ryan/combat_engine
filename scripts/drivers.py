@@ -44084,9 +44084,9 @@ def power_points_can_be_given_back(out: Result) -> None:
     """
     import audit as _audit
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import PowerPoints
+    from combat_engine.engine.components import Health, PowerPoints
     from combat_engine.engine.dsl import use
-    from combat_engine.engine.query import enemies
+    from combat_engine.engine.query import alive, enemies
     from combat_engine.engine.types import Defense
 
     out.that("PointsRegained" in _audit.DID_SOMETHING,
@@ -44147,6 +44147,30 @@ def power_points_can_be_given_back(out: Result) -> None:
     world.rng.loaded = 20
     use(world, me, "p11118", targets=[victim], spend=False)
     pool.points = 0
+    # **The setup hit KILLS the victim on some boards, and a corpse
+    # cannot miss.** `#1718`'s gear fix put a weapon item in the weapon
+    # slot where a wondrous one had been -- more faithful, and it raised
+    # this caster's damage enough that `p11118` on a natural 20 took the
+    # victim from 38 hp to **-3**. The swing below then never rolled
+    # (`natural=0, total=0`), so no `Miss` was announced and nothing fed.
+    #
+    # **And the arm below reported it as a miss**, because a dead
+    # attacker's `AttackResult` is `hit=False` -- the same shape as a
+    # clean miss. So this rule was green for the whole of its life on a
+    # board where the victim happened to survive, and the first gear
+    # change that killed it turned the arm vacuous rather than red.
+    #
+    # Healed back and asserted alive, so the premise is stated rather
+    # than inherited from how hard the caster happens to hit.
+    hurt = world.get(victim, Health)
+    if hurt is not None:
+        hurt.hp = hurt.max_hp
+    out.that(alive(world, victim),
+             "premise: the victim is alive to swing -- the setup hit can"
+             " kill it outright, and a dead attacker's result reads"
+             " `hit=False`, which is indistinguishable from the miss this"
+             " rule is about",
+             f"alive={alive(world, victim)}")
     # **A low die, not a big penalty.** `rng.loaded = 20` is still set from
     # the use above and a natural 20 hits whatever the bonus -- a -40
     # attack HIT, which read as a dead watcher.
@@ -44154,11 +44178,14 @@ def power_points_can_be_given_back(out: Result) -> None:
     mark = len(world.bus.log)
     swung = Cast(world=world, me=victim, ref="drivers-p11118").attack(
         -40, Defense.AC, on=me)
+    kinds = [type(e).__name__ for e in world.bus.log[mark:]]
     fed = [e for e in world.bus.log[mark:]
            if type(e).__name__ == "PointsRegained"]
-    out.that(not swung,
-             "the target misses, which is p11118's trigger",
-             f"hit={bool(swung)}")
+    out.that(not swung and "Miss" in kinds,
+             "the target misses, which is p11118's trigger -- and a `Miss`"
+             " is ASSERTED rather than inferred from `hit=False`, which a"
+             " swing that never rolled also satisfies",
+             f"hit={bool(swung)} events={kinds[:4]}")
     out.that(pool.points == 1 and len(fed) == 1 and fed[0].by == "p11118",
              "**and the miss feeds a power point back** -- for the whole"
              " encounter, which is what 'whenever' and 'until the end of the"
