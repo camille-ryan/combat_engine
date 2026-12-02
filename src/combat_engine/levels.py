@@ -109,7 +109,22 @@ from __future__ import annotations
 import re
 
 #: `cf:<class>-<chassis>-f<N>` -- a parent rung, which is what carries a level.
-_PARENT = re.compile(r"^(cf:[a-z']+-[a-z']+-f\d+)(?:[sc]\d+)?$")
+#:
+#: **The chassis is optional, because a plain class has none.** This
+#: required two hyphen-separated words, so `cf:vampire-f9` did not match at
+#: all and `level_of` returned its caller's default for every rung of a
+#: class without builds -- which `level_of`'s own docstring describes as
+#: intended ("a plain-class feature (`cf:ardent-f0`)"). It is intended only
+#: while no such class is **mapped**: the moment one is, a pattern that
+#: cannot match its refs makes the map silently inert, which is what
+#: happened when the 26 vampire rungs were added below and
+#: `feature_level` went on answering 1 for all of them.
+#:
+#: Widening changes nothing for a ref the map does not hold -- the
+#: `.get(..., default)` below is unchanged -- so the only behaviour that
+#: moves is for rungs deliberately added. Every pre-existing key is a
+#: two-word chassis, so none can be newly matched by accident.
+_PARENT = re.compile(r"^(cf:[a-z']+(?:-[a-z']+)?-f\d+)(?:[sc]\d+)?$")
 
 #: Rungs whose printed level no source gives. **Empty**, and kept rather
 #: than deleted so the next reader can see that it reached zero rather than
@@ -431,6 +446,59 @@ FEATURE_LEVEL: dict[str, int] = {
     "cf:sorcerer-elementalist-f1":            1,  # first block
     "cf:sorcerer-elementalist-f2":            1,  # first block
     "cf:sorcerer-elementalist-f3":            1,  # first block
+    # -- vampire -------------------------------------------------------
+    #
+    # **The whole chassis, and it had none.** `levels.FEATURE_LEVEL` held
+    # 0 of this class's 26 rungs, so `feature_level` fell through to its
+    # caller's default of 1 for every one of them -- which means a dealt
+    # 1st-level character would be handed the **entire class**, 29th-level
+    # features included. That is the fault this module was built for
+    # (`#1261`: a dealt fighter held 26 rungs, 27th-level ones among
+    # them), left standing for one class because nobody had mapped it.
+    #
+    # Read off `Players Option - Heroes of Shadow.pdf` pages 52-58. The
+    # body carries a `Level N:` heading above each feature, which is this
+    # module's third source and the cleanest of the four here: the class's
+    # own progression table extracts with its feature column letter-spaced
+    # (`E n d u r i n g  S o u l`), which is the small-caps artifact the
+    # root `CLAUDE.md` records for `#1021`, so the table was the wrong
+    # thing to read even though it is the more obvious one.
+    #
+    # Three did not come from a heading and say so on the line. `f21`'s
+    # heading runs across a newline mid-name, so it needed a pattern that
+    # spans one -- matching within a line found 22 of 26 and the four it
+    # missed were not missing, they were spelled differently.
+    #
+    # Only `f0`-`f16` are in the heroic band, which is the scope decision
+    # this map makes possible: 3 of those are written and 12 are owed.
+    # `#1701`'s "3 of its 26" is right and 7 of the 23 it counts are
+    # paragon or epic, deferred by Camille's standing ruling.
+    "cf:vampire-f0":                          1,  # `Level N:` heading
+    "cf:vampire-f1":                          1,  # `Level N:` heading
+    "cf:vampire-f2":                          1,  # `Level N:` heading
+    "cf:vampire-f3":                          1,  # `Level N:` heading
+    "cf:vampire-f4":                          1,  # `Level N:` heading
+    "cf:vampire-f5":                          1,  # `Level N:` heading
+    "cf:vampire-f6":                          1,  # first block
+    "cf:vampire-f7":                          1,  # `Level N:` heading
+    "cf:vampire-f8":                          2,  # compendium name
+    "cf:vampire-f9":                          3,  # `Level N:` heading
+    "cf:vampire-f10":                         4,  # `Level N:` heading
+    "cf:vampire-f11":                         5,  # `Level N:` heading
+    "cf:vampire-f12":                         6,  # `Level N:` heading
+    "cf:vampire-f13":                         7,  # `Level N:` heading
+    "cf:vampire-f14":                         8,  # `Level N:` heading
+    "cf:vampire-f15":                         9,  # `Level N:` heading
+    "cf:vampire-f16":                        10,  # `Level N:` heading
+    "cf:vampire-f17":                        13,  # `Level N:` heading
+    "cf:vampire-f18":                        15,  # `Level N:` heading
+    "cf:vampire-f19":                        16,  # `Level N:` heading
+    "cf:vampire-f20":                        17,  # `Level N:` heading
+    "cf:vampire-f21":                        19,  # `Level N:` heading
+    "cf:vampire-f22":                        22,  # compendium name
+    "cf:vampire-f23":                        23,  # `Level N:` heading
+    "cf:vampire-f24":                        25,  # `Level N:` heading
+    "cf:vampire-f25":                        29,  # `Level N:` heading
     # -- warlock-binder ------------------------------------------------
     "cf:warlock-binder-f0":                   1,  # compendium name
     "cf:warlock-binder-f1":                   1,  # compendium name
