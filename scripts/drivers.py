@@ -54611,14 +54611,19 @@ def climbing_a_surface(out: Result) -> None:
     # them, or never called it at all would pass all of them.
     world, ranger, _ = _board("p10699")
     bow = world.need(ranger, Gear).ranged
-    wall = [(0, row) for row in range(6)]    # one more than it may pick
-    for sq in wall:
+    # **Named `face`, not `wall`.** This rebound the nested `wall(dc)`
+    # helper 245 lines above it to a list. Nothing breaks today -- all
+    # 13 calls to it precede this line -- but a 14th added below would
+    # raise `TypeError: 'list' object is not callable` with the helper
+    # far out of sight. `ty` named it twice. #1398.
+    face = [(0, row) for row in range(6)]    # one more than it may pick
+    for sq in face:
         world.grid.climb_dc[sq] = 20
     if bow is None:
         out.skip("p10699's board armed no bow, so its Requirement refuses it")
     else:
         used = use(world, ranger, "p10699", targets=[ranger])
-        lowered = [sq for sq in wall if world.grid.climb_dc[sq] < 20]
+        lowered = [sq for sq in face if world.grid.climb_dc[sq] < 20]
         # Read off a `Cast` rather than recomputed from the score: that is
         # the number the row itself uses, so an arm deriving it by hand
         # would be asserting against its own arithmetic.
