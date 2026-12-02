@@ -4429,7 +4429,7 @@ def _refused_by_prereq(
     from .choices import power_gates
 
     who = Character(cls=cls, level=level, build=build, race=race,
-                    skills=sorted(skills))
+                    skills=tuple(sorted(skills)))
     return frozenset(
         ref for ref, node in power_gates().items()
         if not _gate_met(node, who, strict=bool(race))

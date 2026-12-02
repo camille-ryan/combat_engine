@@ -2801,8 +2801,14 @@ def _gates() -> dict[str, dict]:
 _GATES: dict[str, dict] = {}
 
 
-def _atoms(node: dict | None, key: str) -> list[str]:
-    """Every value of one atom in a prerequisite tree, in printed order."""
+def _atoms(node: object, key: str) -> list[str]:
+    """Every value of one atom in a prerequisite tree, in printed order.
+
+    `node: object` rather than `dict | None`, because the very next line
+    is an `isinstance` test and so the function genuinely accepts anything
+    -- the narrower annotation was a claim about the callers, and one of
+    them (`facts.gate`) hands over an `object`.
+    """
     if not isinstance(node, dict):
         return []
     if key in node:
@@ -13524,7 +13530,10 @@ def _aims_at(world, caster: int, ref: str) -> list[Square]:  # noqa: ANN001
     foes = set(_foes(world, caster))
     ranked = sorted(
         spots,
-        key=lambda sq: -len(foes & set(candidates(world, caster, p, origin=sq))),
+        # `p=p` binds the narrowing: `p` is guarded non-None above, but a
+        # closure re-reads the name and the guard does not reach inside it.
+        key=lambda sq, p=p: -len(
+            foes & set(candidates(world, caster, p, origin=sq))),
     )
     return ranked[:4]
 
