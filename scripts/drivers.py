@@ -86214,6 +86214,50 @@ def a_class_feature_can_train_a_skill(out: Result) -> None:
              f"{sorted(picks - offered)}")
 
 
+    # -- and a PINNED set keeps it, which it did not ----------------------
+    #
+    # `_trained_skills` short-circuits on a pinned `wanted` set so a saved
+    # character's skills are not re-rolled every encounter. `FEATURE_TRAINS`
+    # landed below that return, so the grant was applied on a fresh deal and
+    # dropped when the set came back pinned -- which is the path every saved
+    # campaign character takes. Measured on seed 32, a warpriest cleric
+    # drawing `cf:cleric-warpriest-f1s2` both times:
+    #
+    #     fresh    arcana diplomacy heal intimidate religion
+    #     pinned   arcana diplomacy heal            religion
+    #
+    # Same character, same feature, one skill different, and nothing said
+    # so. The assertion is that the two agree, which is stronger than
+    # checking either alone: a fresh deal that stopped granting and a pin
+    # that started dropping both red here.
+    def trained(pin: list[str] | None) -> list[str]:
+        from combat_engine.engine.components import Skills
+        from combat_engine.engine.ecs import World
+        from combat_engine.engine.events import Bus
+        from combat_engine.engine.grid import Grid
+        from combat_engine.engine.rng import Rng
+
+        world = World(bus=Bus(), grid=Grid(16, 16), rng=Rng(32))
+        sheet = chargen.Character(cls="cleric", chassis="warpriest", level=1,
+                                  skills=tuple(pin) if pin else ())
+        eid = chargen.spawn(world, sheet, (4, 4))
+        got = must(world.get(eid, Skills), "the dealt character's skills")
+        return sorted(set(getattr(got, "trained", ()) or ()))
+
+    fresh = trained(None)
+    out.that("intimidate" in fresh,
+             "seed 32 draws `cf:cleric-warpriest-f1s2` and the fresh deal is"
+             " trained by it -- the premise, since the domain is one of nine"
+             " options on a fork and a probe over four seeds sees nothing",
+             f"{fresh}")
+    pinned = trained([s for s in fresh if s != "intimidate"])
+    out.that(pinned == fresh,
+             "and a PINNED set holding the same feature is trained"
+             " identically -- the grant is not a draw, so returning the pin"
+             " whole must not drop it",
+             f"fresh {fresh} vs pinned {pinned}")
+
+
 def a_later_row_adds_one_more_pick_of_an_earlier_rows_fork(
         out: Result) -> None:
     """`#1268` again, on the ranger: *"you gain one additional X"*.

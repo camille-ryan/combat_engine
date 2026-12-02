@@ -9483,8 +9483,35 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     # (`"{seed}:{ref}:{level}:skills"`) and nothing else reads it after.
     # So short-circuiting moves no other decision, which is the opposite of
     # the pool sample below -- see the note there.
+    #
+    # **But a class feature's GRANTED training is not a draw, and returning
+    # the pin whole was dropping it.** `FEATURE_TRAINS` landed after this
+    # short-circuit and below it, so a character holding one of those
+    # features was trained by it on a fresh deal and **not** when its
+    # skills came back pinned -- which is the path every saved campaign
+    # character takes (`Party.of` deals once, `Sheet.character` hands the
+    # set back). Measured on seed 32, a warpriest cleric drawing
+    # `cf:cleric-warpriest-f1s2` both times:
+    #
+    #     fresh    arcana diplomacy heal intimidate religion
+    #     pinned   arcana diplomacy heal            religion
+    #
+    # Same character, same feature, one skill different, and nothing said
+    # so. `#1258`.
+    #
+    # Only the **tuple** grants are folded in, for the reason this file
+    # already keeps the two apart: a tuple is granted outright and needs no
+    # dice, so adding it cannot re-roll anything and cannot move a later
+    # decision. A `frozenset` is a *choice of one* and does need the
+    # stream, so it stays pinned -- re-drawing it here would be the exact
+    # per-encounter re-roll the pin exists to stop.
     if wanted:
-        return frozenset(wanted)
+        granted_by_feature: set[str] = set()
+        for ref in features:
+            grant = FEATURE_TRAINS.get(ref)
+            if grant is not None and not isinstance(grant, frozenset):
+                granted_by_feature |= set(grant)
+        return frozenset(set(wanted) | granted_by_feature)
 
     from combat_engine.db import game
 
