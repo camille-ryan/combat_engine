@@ -13345,6 +13345,33 @@ class Cast:
         return self.bonus("extra_stances", n, on=who, until=until,
                           when=when, stacks=False)
 
+    def one_action_only(self, *, until: When = When.EONT,
+                        on: int | None = None) -> Effect | None:
+        """*"...can take only a single standard action on its turn."*
+
+        The action limit **without** the two riders that came with it. #1208.
+
+        `conditions.Rules.one_action` is *"one action per turn instead of the
+        full budget"* and `turns._one_action` is its only reader -- off
+        **conditions**, so the flag was reachable through `DAZED` and
+        `DOMINATED` and nowhere else. Both of those also set `grants_ca=True`
+        and `no_reactions=True`, and a card printing only the action limit
+        prints neither, so laying a daze instead is stronger than print in two
+        ways nobody asked for. `Condition.ONE_ACTION` carries the flag alone.
+
+        **"A single standard action" is what this already means**, which is
+        the reading `#1208` settled and is why no narrower field was added: a
+        standard action may be spent as a move or a minor, so "one action of
+        any kind" and "one standard, downgradable" are the same budget. The
+        marker on `m1426a7` named `c.one_action_only()` for the clause, and
+        the clause is this.
+
+        `until=When.EONT` by default like its neighbours, but the printed case
+        is a turn-scoped limit -- see `m1426a7`, which lays it at `TurnStart`
+        when the creature begins its turn in sunlight.
+        """
+        return self.condition(Condition.ONE_ACTION, until=until, on=on)
+
     def cannot_shift(self, *, until: When = When.EONT, on: int | None = None) -> Effect | None:
         """Cannot shift. Still walks, which is why this is not `immobilized`.
 

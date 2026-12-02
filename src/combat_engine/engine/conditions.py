@@ -177,6 +177,10 @@ RULES: dict[Condition, Rules] = {
     Condition.PETRIFIED: Rules(cannot_act=True, cannot_move=True, helpless=True),
     Condition.PINNED: Rules(no_stand=True),
     Condition.SHAPED: Rules(no_standard=True),
+    # **`one_action` ALONE**, which is the whole point of the member: the two
+    # conditions that carry it otherwise also grant combat advantage and bar
+    # reactions. `drivers.one_action_alone` plants exactly that parity.
+    Condition.ONE_ACTION: Rules(one_action=True),
     # `no_shift` because the printed line is "you can't move from your space,
     # although you can teleport, crawl, or be forced to move by a pull, a push
     # or a slide" -- and a shift is none of those. `actions._movement` already

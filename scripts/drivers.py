@@ -121349,6 +121349,85 @@ def a_trap_lays_the_condition_its_card_prints(out: Result) -> None:
         )
 
 
+def a_single_action_limit_carries_nothing_else(out: Result) -> None:
+    """*"...can take only a single standard action on its turn."* #1208.
+
+    `conditions.Rules.one_action` is *"one action per turn instead of the
+    full budget"* and `turns._one_action` is its only reader -- off
+    **conditions**, so the flag was reachable through `DAZED` and
+    `DOMINATED` and nowhere else. Both of those also set `grants_ca=True`
+    and `no_reactions=True`.
+
+    So a row printing only the action limit had no carrier: laying a daze
+    instead grants the enemy combat advantage and bars the creature's
+    reactions, and neither card prints either. `Condition.ONE_ACTION`
+    carries the flag **alone** and `c.one_action_only()` lays it.
+
+    **The parity is the assertion, not the limit.** That the limit works is
+    the easy half and `turns._one_action` already did it; what this issue
+    was about is everything the old carriers dragged along, so the arms
+    below check what must *not* have changed.
+
+    `m1426a7` is the row, and its clause is gated on terrain -- *"while it
+    begins its turn in direct sunlight"* -- which gives a free negative
+    control: the same board without the sunlight must lay nothing.
+    """
+    from combat_engine.engine.components import Conditions
+    from combat_engine.engine.conditions import rules
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.types import Condition
+
+    # -- the flag, alone ---------------------------------------------------
+    mine = rules(Condition.ONE_ACTION)
+    out.that(mine.one_action,
+             "`Condition.ONE_ACTION` carries `one_action` -- the flag"
+             " `turns._one_action` reads",
+             f"{mine.one_action}")
+    out.that(not mine.grants_ca and not mine.no_reactions,
+             "and carries NEITHER `grants_ca` nor `no_reactions`, which is"
+             " the whole reason it exists: the two conditions that reach"
+             " `one_action` today both set both, and a card printing only"
+             " the action limit prints neither",
+             f"grants_ca={mine.grants_ca} no_reactions={mine.no_reactions}")
+    for other in (Condition.DAZED, Condition.DOMINATED):
+        them = rules(other)
+        out.that(them.one_action and them.grants_ca and them.no_reactions,
+                 f"PREMISE: {other.name} really does carry all three, so the"
+                 " row could not have borrowed it -- if this stops being"
+                 " true the member above may be redundant rather than"
+                 " necessary",
+                 f"{other.name}: one_action={them.one_action}"
+                 f" grants_ca={them.grants_ca}"
+                 f" no_reactions={them.no_reactions}")
+
+    # -- the row lays it, and only in the sunlight -------------------------
+    def conditions_at_turn_start(terrain: str) -> set[str]:
+        world, me, _ev = _board("m1426a7", 1, terrain=terrain)
+        world.bus.emit(TurnStart(actor=me, round=1))
+        got = world.get(me, Conditions)
+        return {getattr(c, "name", str(c))
+                for c in (getattr(got, "active", ()) or ())}
+
+    lit = conditions_at_turn_start("sunlight")
+    out.that("ONE_ACTION" in lit,
+             "m1426a7 begins its turn in direct sunlight and is limited to"
+             " one action -- the printed clause, which carried"
+             " `dropped=('c.one_action_only()',)` until the carrier existed",
+             f"{sorted(lit)}")
+    out.that(lit == {"ONE_ACTION"},
+             "and NOTHING else is laid on it -- no daze, no combat"
+             " advantage, no reaction ban. This is the arm a borrowed"
+             " `DAZED` fails",
+             f"{sorted(lit)}")
+    dark = conditions_at_turn_start("forest")
+    out.that("ONE_ACTION" not in dark,
+             "while the same board without the sunlight limits nothing --"
+             " the card's own condition, and the control that says the arm"
+             " above is reading the terrain rather than the row firing"
+             " unconditionally",
+             f"{sorted(dark)}")
+
+
 def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
     """A trap was armed after the budget was spent. #958.
 
@@ -161009,6 +161088,10 @@ DRIVERS = {
     "trap_budget": (
         a_dressed_trap_is_paid_for_out_of_the_budget,
         "a dressed trap is paid for out of the budget (#958)",
+    ),
+    "one_action_alone": (
+        a_single_action_limit_carries_nothing_else,
+        "a single-action limit carries nothing else (#1208)",
     ),
     "trap_condition": (
         a_trap_lays_the_condition_its_card_prints,

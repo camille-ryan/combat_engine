@@ -327,6 +327,24 @@ class Condition(StrEnum):
     #: `Rules` to hang a flag off a conditionless effect would split those into two
     #: effects and two saves, which is worse.
     CANNOT_SHIFT = "cannot shift"
+    #: **A turn that may spend one action instead of the full budget**, as a
+    #: condition because that is the only thing `Rules` is keyed by --
+    #: `turns._one_action` reads `any(rules(c).one_action for c in active(...))`
+    #: and nothing else can reach the flag.
+    #:
+    #: It exists because the two conditions that carry `one_action` today,
+    #: `DAZED` and `DOMINATED`, **both also set `grants_ca=True` and
+    #: `no_reactions=True`**, and the cards that print only the action limit
+    #: print neither. Laying a daze instead is strictly stronger than print in
+    #: two ways nobody asked for. `#1208`.
+    #:
+    #: Named for the clause rather than for a printed condition, which is the
+    #: same call `CANNOT_SHIFT` above records and for the same reason: the book
+    #: names no condition here, and inventing a player-visible name it does not
+    #: use would be a different kind of change. The value is a mechanics phrase,
+    #: so it needs no `localization/` entry -- `CANNOT_SHIFT` does not have one
+    #: either.
+    ONE_ACTION = "only one action"
     SLOWED = "slowed"
     SQUEEZING = "squeezing"
     STUNNED = "stunned"

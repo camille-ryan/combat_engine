@@ -1169,7 +1169,6 @@ def m1426a6(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.one_action_only()",),
 )
 def m1426a7(c: Cast) -> None:
     """The end-of-turn burn is exact. Limiting it to a single standard
@@ -1194,6 +1193,21 @@ def m1426a7(c: Cast) -> None:
             c.flat(85, on=me)
 
     c.watch(TurnEnd, burn, until=When.ENCOUNTER, on=me, label=c.ref)
+
+    # **The action limit, laid at the START of its turn.** The card is
+    # *"while it begins its turn in direct sunlight"*, so the test is at
+    # `TurnStart` and the limit lasts that turn -- `When.EOT`. Hung on the
+    # same `sunlight` reading the burn above uses, so a creature dragged out
+    # of the light between turns is limited on neither.
+    #
+    # `c.one_action_only` rather than a daze: `Rules.one_action` is reachable
+    # through `DAZED` and `DOMINATED` and both also grant combat advantage
+    # and bar reactions, neither of which this card prints. `#1208`.
+    def limit(ev: TurnStart) -> None:
+        if ev.actor == me and c.terrain("sunlight"):
+            c.one_action_only(on=me, until=When.EOT)
+
+    c.watch(TurnStart, limit, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # ==========================================================================

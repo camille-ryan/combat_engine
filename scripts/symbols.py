@@ -269,13 +269,13 @@ CATEGORIES: dict[str, dict] = {
     "conditions": {
         "title": "Conditions, saves and dying",
         "blurb": (
-            "The 24 `Condition` members and the states next to them. Every "
+            "The 27 `Condition` members and the states next to them. Every "
             "writer takes a duration from `When`."
         ),
         "sections": [
             ("writers -- a condition named after itself", [
                 "blinded", "cannot_shift", "dazed", "immobilized",
-                "insubstantial", "prone", "slowed",
+                "insubstantial", "one_action_only", "prone", "slowed",
                 # **Beside `prone` because that is what it waives**, and
                 # it is deliberately not under an immunity heading: it
                 # buys back one consequence of one save -- the prone DMG
