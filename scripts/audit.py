@@ -4681,6 +4681,9 @@ def _board(ref: str, seed: int, pose: bool = False,
         # **A form up and its attack spent**, which is two uses deep
         # and the only state `p5591`'s Requirement accepts. `#1357`.
         _pose_a_spent_form(world, caster, declared)
+        # **A Medium wooden object beside it**, which is a material
+        # rather than a noun -- see `_stand_a_wooden_thing`. `#1357`.
+        _stand_a_wooden_thing(world, caster, declared)
         foe_team = Team.ENEMY
 
     # **An element on the bearer's own build, when the row reads one.**
@@ -6031,6 +6034,65 @@ def _hand_it_a_tome(world, caster: int, declared) -> None:  # noqa: ANN001
              if w.group != "implement" and not getattr(w, "ranged", None)][:1]
     gear.weapons = [*melee, _replace(_cg.TOME)]
     gear.stowed = set()
+
+
+def _stand_a_wooden_thing(world, caster: int, declared) -> None:  # noqa: ANN001
+    """A Medium wooden object beside the caster. `#1357`.
+
+    `p15831` prints *"you must be adjacent to a Medium or larger tree or
+    other wooden object, such as a door or a table"*, and `_beside_wood`
+    reads it as a **material** rather than a noun -- the door, the table
+    and the tree share nothing else. So the pose is one `terrain.put`
+    with the two properties the gate asks about:
+
+        query.scenery(world, within=1, of=eid,
+                      material="wood", min_size=Size.MEDIUM)
+
+    Keyed on `wooden`, which reaches **1** declared row. Deliberately not
+    keyed on `tree`: five rows ask for a tree *specifically* -- *"a tree,
+    treant, or a plant of Large size or bigger"* -- and a wooden door does
+    not satisfy those. That row's own docstring makes the distinction and
+    this key keeps it.
+
+    Nothing is invented: `terrain.put` already takes `material=` and
+    `size=`, so this stands an ordinary object in a square rather than
+    painting a state.
+    """
+    import contextlib as _ctx
+    import re as _re
+
+    from combat_engine.content import terrain as _terrain
+    from combat_engine.engine.components import Position as _Pos
+    from combat_engine.engine.dsl import usable as _usable
+    from combat_engine.engine.types import Size as _Size
+
+    if declared is None:
+        return
+    said = getattr(declared, "requires_text", "") or ""
+    if not _re.search(r"wooden", said, _re.I):
+        return
+    if _usable(world, caster, declared, board=True)[0]:
+        return
+    here = world.get(caster, _Pos)
+    if here is None:
+        return
+    x, y = here.square
+    for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+        square = (x + dx, y + dy)
+        # `occupant` and `passable`, not a guessed `at` -- `Grid` has no
+        # such method and the AttributeError escaped the suppression below
+        # because it was raised in this condition rather than inside it.
+        # One raise in the audit, which is the number this project treats
+        # as inviolable.
+        if (not world.grid.inside(square)
+                or world.grid.occupant(square)
+                or not world.grid.passable(square)):
+            continue
+        with _ctx.suppress(Exception):
+            _terrain.put(world, square, kind="object", material="wood",
+                         size=_Size.MEDIUM, hp=10, solid=True,
+                         ref="audit:wood")
+            return
 
 
 def _pose_a_spent_form(world, caster: int, declared) -> None:  # noqa: ANN001
