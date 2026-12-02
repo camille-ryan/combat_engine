@@ -48,6 +48,64 @@ if TYPE_CHECKING:
 #: other.
 PARTY = ["fighter", "cleric", "rogue", "wizard"]
 
+#: **Draw the classes too, which `PARTY` above did not.** Camille on `#1244`,
+#: asked whether the dealer should vary what it deals:
+#:
+#: > *"yes. mix it up. [...] CERTAINLY in both arcade and story mode, they
+#: > should be randomly chosen. For now, We can make sure the party has at
+#: > least 1 of each role and the remainder can be chosen randomly such that
+#: > we never have 2 more of one role than another."*
+#:
+#: `PARTY`'s four are one of each role already -- fighter Defender, cleric
+#: Leader, rogue Striker, wizard Controller -- so the fixed list satisfies the
+#: *constraint* and not the *draw*: every dealt party was those same four
+#: whatever the seed. `#1249`.
+#:
+#: A flag like `DEAL_BUILDS` and `DEAL_RACES` beside it, for the same reason
+#: those have one: it is the only way to compare a dealt party against the
+#: old fixed one without editing the dealer.
+DEAL_CLASSES = True
+
+
+def role_balanced(seed: int, size: int = 4) -> list[str]:
+    """`size` classes, at least one of each role and never two more of one
+    role than another. #1249.
+
+    Off `class.role` in `game.db`, which already holds it -- Controller 5,
+    Defender 5, Leader 7, Striker 9 across the 26 classes `chargen.BUILDS`
+    can deal. So a party of four is one from each role: **1,575** possible
+    line-ups where `PARTY` gave one.
+
+    **Its own keyed stream**, like every other dealer here, so drawing the
+    classes cannot move the dice the fight is about to roll.
+
+    The second half of the rule only bites above four. With `size` 4 and four
+    roles, "at least one of each" leaves no remainder; above that the extra
+    picks go round the roles in order, which keeps the spread within one by
+    construction rather than by a check afterwards.
+    """
+    import collections
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.db import game
+
+    by_role: dict[str, list[str]] = collections.defaultdict(list)
+    for name, role in game().execute("SELECT name, role FROM class"):
+        key = (name or "").strip().lower()
+        if key and key in chargen.BUILDS:
+            by_role[role].append(key)
+    roles = sorted(by_role)
+    if not roles:
+        return list(PARTY)
+    rng = Random(f"{seed}:party:classes")
+    out: list[str] = []
+    for n in range(size):
+        role = roles[n % len(roles)]
+        pool = sorted(set(by_role[role]) - set(out)) or sorted(by_role[role])
+        out.append(rng.choice(pool))
+    return out
+
 #: The order roles are drawn in. A soldier and a brute in front, something
 #: shooting from the back, a skirmisher moving. What a published encounter looks
 #: like -- and taking the first four by id instead gave an all-brute line-up with
@@ -556,7 +614,14 @@ class Party:
         )
 
         sheets: list[Sheet] = []
-        for name in (names or PARTY):
+        # **The classes are drawn now, not taken from `PARTY`.** `#1249`, on
+        # Camille's ruling that a party should be *"randomly chosen"* with at
+        # least one of each role. An explicit `names=` still wins, which is
+        # what every caller that pins a line-up relies on.
+        drawn = (names
+                 or (role_balanced(seed, len(PARTY)) if DEAL_CLASSES
+                     else list(PARTY)))
+        for name in drawn:
             key = name.strip().lower()
             # **Which chassis first, because the leg draw depends on it.**
             # `chassis_of(key, "")` is the resolver's first-in-sorted-order,

@@ -121574,6 +121574,95 @@ def an_excluded_square_is_paid_for(out: Result) -> None:
              f"{paid[0][1] if paid else None}")
 
 
+def a_dealt_party_draws_one_class_per_role(out: Result) -> None:
+    """The party's **classes** are drawn, not a fixed four. #1249.
+
+    Camille on `#1244`, asked whether the dealer should vary what it deals:
+
+    > *"yes. mix it up. [...] CERTAINLY in both arcade and story mode, they
+    > should be randomly chosen. For now, We can make sure the party has at
+    > least 1 of each role and the remainder can be chosen randomly such
+    > that we never have 2 more of one role than another."*
+
+    `story.PARTY`'s four are one of each role already -- fighter Defender,
+    cleric Leader, rogue Striker, wizard Controller -- so the fixed list
+    satisfied the **constraint** and not the **draw**. Every dealt party was
+    those same four whatever the seed, which is the half this rule is about.
+
+    **The role balance and the variation are asserted separately**, because
+    the old behaviour passes the first and fails the second: a rule that
+    only checked "one of each role" would have been green on the fixed list
+    for the whole of its life.
+    """
+    import collections
+
+    from combat_engine import chargen as _cg
+    from combat_engine import story
+    from combat_engine.db import game
+
+    role_of = {(n or "").strip().lower(): r
+               for n, r in game().execute("SELECT name, role FROM class")}
+    roles = sorted({r for r in role_of.values() if r})
+
+    draws = {s: story.role_balanced(s, len(story.PARTY)) for s in range(12)}
+
+    # -- the balance -------------------------------------------------------
+    bad = {s: d for s, d in draws.items()
+           if sorted(collections.Counter(role_of[c] for c in d).values())
+           != [1] * len(roles)}
+    out.that(not bad,
+             f"every dealt party has exactly one of each of the"
+             f" {len(roles)} roles -- the printed constraint, and with four"
+             f" seats and four roles 'at least one of each' leaves no"
+             f" remainder",
+             f"{len(bad)} unbalanced: {list(bad.items())[:2]}")
+
+    # -- the variation, which the fixed list fails ------------------------
+    distinct = {tuple(d) for d in draws.values()}
+    out.that(len(distinct) > 1,
+             "and the line-up VARIES by seed -- the half `story.PARTY`"
+             " failed for its whole life while satisfying the arm above",
+             f"{len(distinct)} distinct line-ups over 12 seeds")
+    out.that(tuple(story.PARTY) not in distinct or len(distinct) > 6,
+             "and it is not simply `story.PARTY` every time, which is what"
+             " a draw that ignored its seed would look like",
+             f"{len(distinct)} distinct; PARTY among them:"
+             f" {tuple(story.PARTY) in distinct}")
+
+    # -- the pools are the real ones --------------------------------------
+    pools = collections.Counter()
+    for c in role_of:
+        if c in _cg.BUILDS:
+            pools[role_of[c]] += 1
+    out.that(all(pools[r] >= 2 for r in roles),
+             "every role has at least two dealable classes, so the draw has"
+             " something to choose between in each -- a role with one would"
+             " make that seat fixed and nothing would say so",
+             f"{dict(pools)}")
+
+    # -- an explicit line-up still wins -----------------------------------
+    named = story.Party.of(["cleric", "fighter", "rogue", "wizard"], 2)
+    out.that([s.character.cls for s in named.sheets]
+             == ["cleric", "fighter", "rogue", "wizard"],
+             "and `names=` still wins -- every caller that pins a line-up,"
+             " including this file's own fixtures, depends on that",
+             f"{[s.character.cls for s in named.sheets]}")
+
+    # -- the flag turns it off, which is how the old behaviour is reachable
+    was = story.DEAL_CLASSES
+    try:
+        story.DEAL_CLASSES = False
+        off = story.Party.of(level=2, seed=7)
+        out.that([s.character.cls for s in off.sheets] == list(story.PARTY),
+                 "and `DEAL_CLASSES = False` deals `story.PARTY` again, so"
+                 " the old fixed party is reachable for a comparison without"
+                 " editing the dealer -- the reason `DEAL_BUILDS` and"
+                 " `DEAL_RACES` beside it have the same shape",
+                 f"{[s.character.cls for s in off.sheets]}")
+    finally:
+        story.DEAL_CLASSES = was
+
+
 def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
     """A trap was armed after the budget was spent. #958.
 
@@ -161234,6 +161323,10 @@ DRIVERS = {
     "trap_budget": (
         a_dressed_trap_is_paid_for_out_of_the_budget,
         "a dressed trap is paid for out of the budget (#958)",
+    ),
+    "party_roles": (
+        a_dealt_party_draws_one_class_per_role,
+        "a dealt party draws one class per role (#1249)",
     ),
     "spared_paid": (
         an_excluded_square_is_paid_for,
