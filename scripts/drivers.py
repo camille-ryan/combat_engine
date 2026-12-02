@@ -94349,11 +94349,11 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     )
 
     # -- the fight ---------------------------------------------------------
-    def play(**over: Any) -> run_mod.Step:
+    def play(seed: int = 7, **over: Any) -> run_mod.Step:
         module = mod.parse(raw(**over), Path("<driver>"))
         camp = Campaign(
-            module=module.id, seed=7,
-            party=Party.of(PARTY, module.party_level, seed=7), scene="f")
+            module=module.id, seed=seed,
+            party=Party.of(PARTY, module.party_level, seed=seed), scene="f")
         return run_mod.step(camp, module)
 
     made = play()
@@ -94418,9 +94418,42 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     )
 
     #: **Both halves, which is the printed setup**: *"the party must both
-    #: defeat the monsters and overcome the challenge."* At this seed the
-    #: party wins the fight and loses the challenge, so the scene is lost
-    #: -- and that pair is exactly what no other scene kind can produce.
+    #: defeat the monsters and overcome the challenge."* A fight won with
+    #: the challenge lost is a lost scene, and that pair is exactly what
+    #: no other scene kind can produce.
+    #:
+    #: **The seed is SEARCHED for, not pinned**, which is `#1243`'s own
+    #: remedy and the reason this arm has now been repaired twice. It read
+    #: *"at this seed the party wins the fight and loses the challenge"* --
+    #: true when written, and a statement about the dealt characters and
+    #: the dice rather than about the mechanism. It broke once when
+    #: `#1249` made the party's classes drawn, was repaired by pinning the
+    #: line-up, and broke **again** when a batch of ETL scrub fixes moved
+    #: four specs and made one more row usable. Neither change was wrong
+    #: and neither had anything to do with this clause.
+    #:
+    #: So the rule now finds a seed that poses the case and asserts that
+    #: it found one. Without that premise a run where no seed poses it
+    #: would find no lost scene and read as a broken feature, which is
+    #: the vacuous arm `#1243` is about.
+    posed = None
+    for seed in range(1, 25):
+        attempt = play(seed=seed)
+        if attempt.challenge is not None and not attempt.challenge[2]:
+            posed = attempt
+            break
+    out.that(
+        posed is not None,
+        "premise: a seed can be found on which the challenge is LOST --"
+        " without one the pair this rule is about never occurs and every"
+        " assertion below it is vacuous. Searched rather than pinned,"
+        " because a pinned seed has been invalidated twice by correct"
+        " changes elsewhere (#1243)",
+        f"searched 24 seeds, posed: {posed is not None}",
+    )
+    if posed is None:
+        return
+    made = posed
     out.that(
         made.challenge is not None and not made.challenge[2]
         and made.outcome == "lost",
