@@ -970,9 +970,9 @@ def suspension(out: Result) -> None:
     first = Cast(world=world, me=caster, ref="drivers:suspension:a")
     second = Cast(world=world, me=caster, ref="drivers:suspension:b")
     vital = world.need(caster, Health)
-    excepting = first.insubstantial(
+    excepting = must(first.insubstantial(
         on=caster, until=When.ENCOUNTER, except_=(DamageType.FORCE,)
-    )
+    ), "c.insubstantial laid an effect")
     second.insubstantial(on=caster, until=When.ENCOUNTER)
     out.that(struck(DamageType.FORCE) == 20,
              "with both standing, the exception holds",
@@ -1852,7 +1852,7 @@ def drawing(out: Result) -> None:
     world, caster, _ = _board("p5330")
     c = Cast(world=world, me=caster, ref="drivers:draw")
     gear = world.need(caster, Gear)
-    eff = must(c.draws_free(per_turn=1), "eff")
+    eff = must(c.draws_free(per_turn=1), "the effect the verb laid")
     out.that(gear.draw_cost is ActionType.FREE, "laid")
     world.effects.suspend(eff)
     out.that(gear.draw_cost is None, "suspended, the printed minor is back")
@@ -1947,7 +1947,7 @@ def reroll_low(out: Result) -> None:
     # Suspension and ending, like every other hold (#470).
     world7, seventh, _ = _board()
     c7 = Cast(world=world7, me=seventh, ref="drivers:reroll")
-    eff = must(c7.reroll_ones(), "eff")
+    eff = must(c7.reroll_ones(), "the effect the verb laid")
     out.that(c7._reroll_floor() == 2, "laid")
     world7.effects.end(eff, "driver")
     out.that(c7._reroll_floor() == 0, "ended, the dice are ordinary again")
@@ -7606,7 +7606,7 @@ def a_damage_rider_reads_which_aiming_was_chosen(out: Result) -> None:
         world, me, _ = _board(REF, 1)
         world.turn = me
         world.rng.loaded = 20
-        declared = _dsl.get("p1448")
+        declared = must(_dsl.get("p1448"), "p1448")
         size = _dsl.reach_of(world, me, declared, branch).size
         before = len(world.bus.log)
         _dsl.use(world, me, "p1448", spend=False, branch=branch)
@@ -7631,9 +7631,9 @@ def a_damage_rider_reads_which_aiming_was_chosen(out: Result) -> None:
     world, me, _ = _board(REF, 1)
     c = Cast(world=world, me=me, ref="drv")
     seen = {}
-    for branch in _dsl.branches_for(world, me, _dsl.get("p1448")):
+    for branch in _dsl.branches_for(world, me, must(_dsl.get("p1448"), "p1448")):
         seen[branch] = _dsl.reach_of(
-            world, me, _dsl.get("p1448"), branch).size
+            world, me, must(_dsl.get("p1448"), "p1448"), branch).size
     out.that(sorted(seen.values()).count(1) >= 1 and 3 in seen.values(),
              "and the row's gate reads the RESOLVED size rather than the"
              " branch index, which is why: on a board where the trait has"
@@ -12583,7 +12583,7 @@ def a_familiar_changing_mode_is_announced(out: Result) -> None:
     # so the placement is identical and any difference is the teleport.
     def ends_at(armed: bool):  # noqa: ANN202
         world, me, _ = _board("cf:wizard-sha-ir-f1", 1)
-        fam = Cast(world=world, me=me, ref="f2256").familiar()
+        fam = must(Cast(world=world, me=me, ref="f2256").familiar(), "the familiar it summoned")
         if armed:
             REGISTRY["f2256"].body(Cast(world=world, me=me, ref="f2256"))
         Cast(world=world, me=me, ref="f2256").familiar_mode("passive")
@@ -16077,9 +16077,9 @@ def attacks_defence(out: Result) -> None:
     _resolve.attack(world, caster, foe, 5, Defense.AC, power="drivers:vs")
     out.that(rolled[-1] is Defense.AC, "ending the hold puts it back")
 
-    gated = c.attacks_defence(
+    gated = must(c.attacks_defence(
         Defense.FORT, until=When.ENCOUNTER,
-        when=lambda ctx: ctx.get("power") == "drivers:gated")
+        when=lambda ctx: ctx.get("power") == "drivers:gated"), "c.attacks_defence laid an effect")
     _resolve.attack(world, caster, foe, 5, Defense.AC, power="drivers:vs")
     out.that(rolled[-1] is Defense.AC, "a gated hold declines the wrong row")
     _resolve.attack(world, caster, foe, 5, Defense.AC, power="drivers:gated")
@@ -28255,7 +28255,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     world, _, _ = _board("p16005", 1)
     world.encounter = enc = Encounter(world)
     enc.start()
-    actor = world.turn
+    actor = must(world.turn, "the creature whose turn it is")
     foes = sorted(enemies(world, actor))
     out.that(bool(foes), "the board deals the turn-holder an enemy",
              f"{foes[:3]}")
@@ -28289,7 +28289,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
         w, _, _ = _board("p16005", seed)
         w.encounter = e = Encounter(w)
         e.start()
-        act = w.turn
+        act = must(w.turn, "the creature whose turn it is")
         them = sorted(enemies(w, act))
         if not them:
             return None
@@ -28311,7 +28311,8 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
                        if w.get(them0, Mods) is not None else 0),
         }
         if got["down"]:
-            Cast(world=w, me=act, ref="drivers:hit").flat(
+            Cast(world=w, me=must(act, "the creature whose turn it is"),
+                 ref="drivers:hit").flat(
                 5, on=them0, from_attack=False)
             got["after_damage"] = is_(w, them0, Condition.SURRENDERED)
             got["acts_after"] = can_act(w, them0)
@@ -47623,7 +47624,7 @@ def first_aid_beyond_stabilising(out: Result) -> None:
             if world.turn in pcs:
                 break
             enc.advance()
-        healer = world.turn
+        healer = must(world.turn, "the healer")
         mate = next(e for e in pcs if e != healer)
         # Beside each other: `grid.lift` then `grid.place`, never the
         # field alone -- the grid keeps its own occupancy and `allies`,
@@ -47633,7 +47634,8 @@ def first_aid_beyond_stabilising(out: Result) -> None:
         world.grid.lift(mate)
         world.need(mate, Position).square = spot
         world.grid.place(mate, frozenset({spot}))
-        Cast(world=world, me=healer, ref="drivers:aid").bonus(
+        Cast(world=world, me=must(healer, "the healer"),
+                      ref="drivers:aid").bonus(
             "skill:heal", sure, on=healer, until=W.ENCOUNTER)
         return world, enc, healer, mate
 
@@ -54088,20 +54090,20 @@ def a_basic_attack_scoped_to_one_form(out: Result) -> None:
         f" 1:{'p11169' in basics_of(world, bm, 'melee', 1)}",
     )
     out.that(
-        basic_form(world, bm, get("p11169")) == 1
+        basic_form(world, bm, must(get("p11169"), "p11169")) == 1
         and "p11169" in basic_options(world, bm, "opportunity"),
         "and with a power point to spend it is offered at the opportunity"
         " window, on its Augment 1 form",
-        f"form {basic_form(world, bm, get('p11169'))};"
+        f"form {basic_form(world, bm, must(get('p11169'), "p11169"))};"
         f" offered {'p11169' in basic_options(world, bm, 'opportunity')}",
     )
     pool.points = 0
     out.that(
-        basic_form(world, bm, get("p11169")) is None
+        basic_form(world, bm, must(get("p11169"), "p11169")) is None
         and "p11169" not in basic_options(world, bm, "opportunity"),
         "with none to spend it is not offered at all, which is the printed"
         " restriction and not a refusal to explain",
-        f"form {basic_form(world, bm, get('p11169'))};"
+        f"form {basic_form(world, bm, must(get('p11169'), "p11169"))};"
         f" offered {'p11169' in basic_options(world, bm, 'opportunity')}",
     )
 
@@ -59092,8 +59094,8 @@ def what_a_creature_can_lift(out: Result) -> None:
     middling = terrain.put(
         world2, (here[0] + 5, here[1]), kind="object", weight=350)
 
-    liftable = candidates(world2, me2, get("p11358"))
-    capped = candidates(world2, me2, get("p11273"))
+    liftable = candidates(world2, me2, must(get("p11358"), "p11358"))
+    capped = candidates(world2, me2, must(get("p11273"), "p11273"))
     out.that(
         light_one in liftable and heavy_one not in liftable,
         'a "you can lift" line offers a 200lb object to a Strength 14'
@@ -59916,7 +59918,7 @@ def alternatives_name_a_side(out: Result) -> None:
     from combat_engine.engine.query import allies, creatures, enemies
     from combat_engine.engine.types import Condition
 
-    row = dsl.get("p11273")
+    row = must(dsl.get("p11273"), "p11273")
     world, me, _ = _board("p11273")
     mates = sorted(a for a in allies(world, me) if a != me)
     foes = sorted(enemies(world, me))
@@ -59978,7 +59980,7 @@ def alternatives_name_a_side(out: Result) -> None:
     for ref in SIX:
         w, actor, _ = _board(ref)
         aim = must(dsl.get(ref), ref).target
-        pools[ref] = sorted(dsl.candidates(w, actor, dsl.get(ref)))
+        pools[ref] = sorted(dsl.candidates(w, actor, must(dsl.get(ref), "the row under test")))
         verdicts[ref] = {
             c: dsl._stands_right(w, actor, aim, c, ref)
             for c in sorted(creatures(w))
@@ -60700,7 +60702,7 @@ def a_module_thing_is_an_object(out: Result) -> None:
     )
 
     for ref in ("p11358", "p11273"):
-        pool = candidates(world, me, get(ref))
+        pool = candidates(world, me, must(get(ref), "the row under test"))
         out.that(
             plain in pool and crate in pool,
             f"{ref} prints 'or object' and offers BOTH -- the module's thing"
@@ -61616,7 +61618,7 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
         f"an r62 character carries {dealt('wizard', 'r62')}",
     )
 
-    row = get("p15845")
+    row = must(get("p15845"), "p15845")
     world, me, _ = _board("p15845")
     held = world.need(me, Gear)
     out.that(
@@ -78051,12 +78053,17 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
 
     big = drop("w:probe-large", Size.LARGE)
     fits = drop("w:probe-medium", Size.MEDIUM)
-    out.that(bool(can_wield(world, me, world.need(big, Item).weapon)),
+    # Hoisted rather than wrapped at each read: `Item.weapon` is optional,
+    # and a dropped object with no weapon on it is a staging fault this
+    # rule should stop on rather than assert around.
+    oversized = must(world.need(big, Item).weapon, "the Large weapon")
+    right_size = must(world.need(fits, Item).weapon, "the Medium weapon")
+    out.that(bool(can_wield(world, me, oversized)),
              "`can_wield` refuses a Large weapon to a Small creature --"
              " the printed *'creatures can't use weapons designed for"
              " creatures larger than themselves'*",
-             f"{can_wield(world, me, world.need(big, Item).weapon)!r}")
-    out.that(not can_wield(world, me, world.need(fits, Item).weapon),
+             f"{can_wield(world, me, oversized)!r}")
+    out.that(not can_wield(world, me, right_size),
              "and allows one of its own size, so the reader is not simply"
              " refusing everything",
              "allowed")
@@ -78080,7 +78087,8 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
     # ---- the printed waiver, which is what `rt:r10-t0` grants ---------
     again = drop("w:probe-large2", Size.LARGE)
     hand.oversized(1, on=me)
-    out.that(not can_wield(world, me, world.need(again, Item).weapon),
+    waived = must(world.need(again, Item).weapon, "the second Large weapon")
+    out.that(not can_wield(world, me, waived),
              "`c.oversized(1)` waives it -- the allowance `rt:r10-t0`"
              " grants, which was unreachable while nothing read the"
              " refusals",
@@ -149168,7 +149176,7 @@ def a_bonded_blade_swings_badly_in_another_hand(out: Result) -> None:
     other.weapons.insert(0, blade)          # the shape `Cast._caught` makes
 
     def thief_swings() -> int:
-        return Cast(world=world, me=thief,
+        return Cast(world=world, me=must(thief, "the thief"),
                     ref="drv")._attack_bonus(Ability.STR)
 
     # **The control is the SAME blade with the bond toggled, not the
@@ -152477,6 +152485,16 @@ def a_lent_hand_reaches_from_the_object_and_the_object_is_commanded(
     from combat_engine.engine.grid import neighbours as _neighbours
     from combat_engine.engine.types import ActionType, Team
 
+    def dest(a: actions.Action) -> tuple[int, int]:
+        """Where an offered action moves the object to.
+
+        `Action.dest` is optional -- most actions move nothing -- so a
+        rule measuring distances wants a loud failure rather than a
+        `None` silently dropping out of a comprehension and shortening
+        the list whose length it is asserting.
+        """
+        return must(a.dest, "the square the action moves to")
+
     ROW = "i3221p1"
     world, me, _ev = _board(ROW, 1)
 
@@ -152598,13 +152616,13 @@ def a_lent_hand_reaches_from_the_object_and_the_object_is_commanded(
     out.that(all(a.cost is ActionType.MOVE for a in sends),
              "every offer costs a move and nothing else",
              f"{sorted({a.cost.value for a in sends})}")
-    out.that(all(distance(a.dest, spot) <= 10 for a in sends),
+    out.that(all(distance(dest(a), spot) <= 10 for a in sends),
              "no offer travels further than the printed 10",
-             f"{max((distance(a.dest, spot) for a in sends), default=0)}")
+             f"{max((distance(dest(a), spot) for a in sends), default=0)}")
 
     # ---- and performing one moves it, announced -------------------------
     mark = len(world.bus.log)
-    went = max(sends, key=lambda a: distance(a.dest, spot))
+    went = max(sends, key=lambda a: distance(dest(a), spot))
     out.that(actions.perform(world, world.encounter, me, went),
              "performing the command succeeds",
              "performed")
@@ -152675,13 +152693,13 @@ def a_lent_hand_reaches_from_the_object_and_the_object_is_commanded(
         a for a in actions.legal(world, world.encounter, me)
         if a.kind == "send" and a.targets == (thing,)
     ]
-    out.that(bool(again) and all(distance(a.dest, seat) <= cmd.within
+    out.that(bool(again) and all(distance(dest(a), seat) <= cmd.within
                                  for a in again),
              "and none of them is offered -- 'ending the move within 10"
              " squares of you' is a second limit, which the travel distance"
              " alone does not imply",
              f"{len(again)} offer(s), furthest"
-             f" {max((distance(a.dest, seat) for a in again), default=0)}")
+             f" {max((distance(dest(a), seat) for a in again), default=0)}")
 
 
 def a_floating_object_is_placed_and_swapped_with_but_never_occupies(
