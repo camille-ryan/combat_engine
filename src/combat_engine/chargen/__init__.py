@@ -5450,6 +5450,50 @@ def given_skills(cls: str, race: str = "") -> frozenset[str]:
     return frozenset(out)
 
 
+def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
+    """The skills this class may **choose** between, and how many it takes.
+
+    The other half of `given_skills`, and it exists for the same reason:
+    a caller that has to *ask* needs the pool and the count, and both are
+    computed inside `_trained_skills` where nothing outside can see them.
+
+    `#793`'s remaining skills item is exactly this -- the `Character.skills`
+    docstring already says what the question layer must do, *"ask for
+    `skill_choices` picks, add what the class and race grant, pin the
+    union"*, and `story/maker.py` could not do the first half.
+
+    **The same join `_trained_skills` uses, chassis-less.** Five classes --
+    cleric, fighter, rogue, warlord, wizard -- are printed only as builds
+    and have no `build = ''` row, which is `#1423`: a lookup expecting one
+    returns nothing and the class trains in nothing at all. Joining
+    `class.ref` reproduces the earliest printing, which is what a caller
+    naming no chassis means.
+
+    Returns the pool **sorted and with the granted skills removed**, which
+    is the set `rng.sample` is taken from, so a caller offering it offers
+    exactly the dealer's options in the dealer's order.
+    """
+    from combat_engine.db import game
+
+    db = game()
+    want = (cls or "").strip().lower()
+    rows = db.execute(
+        "SELECT s.skill, s.granted FROM class_skill s"
+        " JOIN class c ON c.ref = s.ref"
+        " WHERE lower(c.name) = ? ORDER BY s.skill",
+        (want,),
+    ).fetchall()
+    if not rows:
+        return (), 0
+    row = db.execute(
+        "SELECT skill_choices FROM class WHERE lower(name) = ?", (want,)
+    ).fetchone()
+    picks = int((row["skill_choices"] if row else 0) or 0)
+    given = {r["skill"] for r in rows if r["granted"]}
+    pool = sorted({r["skill"] for r in rows if not r["granted"]} - given)
+    return tuple(pool), picks
+
+
 #: Sub-choices a row's card asks the player to make **when it is taken**,
 #: by ref, in the order the card prints them.
 #:

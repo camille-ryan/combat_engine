@@ -97260,10 +97260,20 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
         f"{len(dealt.powers)} powers dealt, "
         f"{len(set(by_power.powers) ^ set(dealt.powers))} differ",
     )
+    by_skill = mk.interview(only("skill"), level=2, seed=7, cls="fighter")
+    out.that(
+        sorted(by_skill.skills) != sorted(dealt.skills)
+        and len(by_skill.skills) == len(dealt.skills),
+        "and choosing a different SKILL changes the training, without"
+        " changing how much of it there is -- the count is asserted"
+        " beside the difference because a composition that dropped a"
+        " pick would satisfy the first half. `#793`",
+        f"{sorted(dealt.skills)} -> {sorted(by_skill.skills)}",
+    )
     out.that(
         all(
-            m.cls == "fighter" and m.powers and m.feats
-            for m in (by_race, by_feat, by_power)
+            m.cls == "fighter" and m.powers and m.feats and m.skills
+            for m in (by_race, by_feat, by_power, by_skill)
         ),
         "and each is still a complete character",
     )

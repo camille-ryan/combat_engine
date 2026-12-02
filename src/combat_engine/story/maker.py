@@ -30,12 +30,20 @@ could pass one of its own.
 
 ## What a human still cannot choose
 
-Said here rather than discovered later. **Skills, ability scores and
-equipment are still dealt.** `Character` has no `skills` field at all and
-`_trained_skills` samples the class pool with `rng.sample`; `STANDARD_ARRAY`
-is fixed and its ordering is forced by the build's primary and secondary;
-`outfit` and `treasure` are automatic off `band(level)`. Those are `chargen`
-changes rather than story-engine ones, and #793 carries them.
+Said here rather than discovered later. **Ability scores and equipment
+are still dealt**: `STANDARD_ARRAY` is fixed and its ordering is forced
+by the build's primary and secondary, and `outfit` and `treasure` are
+automatic off `band(level)`. Those are `chargen` changes rather than
+story-engine ones, and #793 carries them.
+
+**Skills are asked now, and this paragraph claimed the opposite in a
+file that did both the things it called impossible.** It read
+*"`Character` has no `skills` field at all and `_trained_skills` samples
+the class pool with `rng.sample`"* -- while `interview` below computed
+the trained set and passed `skills=` on the `Sheet`. The field, the
+dealer's `wanted=` parameter and `meets`' skill branch were all already
+there; only the question was missing. Corrected here because the next
+reader of this maker reads this first.
 
 What a person can choose here is the class, the build, the race, the feats
 and the hand -- which is what `Character` already models, and is the part a
@@ -288,8 +296,56 @@ def interview(
     # asserts that `dealt()` and `Party.of` produce the identical `Sheet`,
     # and the kit comment above records it catching exactly this shape when
     # `#1101` pinned one dealer and not the other. Same key, same stream.
-    trained = sorted(chargen._trained_skills(
+    dealt_skills = sorted(chargen._trained_skills(
         cls, list(taken), Random(f"{seed}:{cls}:skills"), race))
+    # **And now it is ASKED, which is `#793`'s skills item.** The field,
+    # the dealer's `wanted=` parameter and `meets`' skill branch all
+    # already existed -- what did not was a question, so a person walked
+    # class, build, race, powers and feats and was handed a training set.
+    #
+    # The composition is the one `Character.skills`' own docstring
+    # prescribes: *"ask for `skill_choices` picks, add what the class and
+    # race grant, pin the union"*, which is also the step-4 order the
+    # book prints.
+    #
+    # **The default is the dealer's own pick, slot by slot**, so taking
+    # every default reproduces `Party.of` field for field -- the property
+    # this whole function is built around and the one
+    # `drivers.chargen_defaults` asserts.
+    pool, picks = chargen.skill_pool(cls)
+    granted = set(chargen.given_skills(cls, race))
+    # The dealer's pool picks, in its order. Anything else the dealt set
+    # holds is a feat's or a feature's training -- `FEATURE_TRAINS` and
+    # the racial traits -- and is carried through untouched rather than
+    # offered, because nobody chose it.
+    want = [s for s in dealt_skills if s in pool and s not in granted][:picks]
+    # **Everything the dealt set holds beyond the picks actually offered
+    # is carried, and the swordmage is why.** Its race chooses a skill
+    # from the seventeen -- `_race_skills`' own note says `r3` and `r7`
+    # are picks rather than grants -- and that pick can land **inside the
+    # class pool**, so a level-5 swordmage is trained in five skills where
+    # `skill_choices` is three. Taking the surplus as a pool pick dropped
+    # one and `drivers.chargen_defaults` named the field.
+    #
+    # It cannot be told apart from a class pick by looking at the set, and
+    # re-dealing without the race would walk a different stream, so the
+    # honest split is "the ones this loop offers" against "everything
+    # else", which is what `extra` is.
+    extra = set(dealt_skills) - granted - set(want)
+    picked: list[str] = []
+    for slot in range(min(picks, len(pool))):
+        offer = [Option(ref=s) for s in pool if s not in picked]
+        if not offer:
+            break
+        question = Question(
+            key="skill",
+            prompt=f"Skill {slot + 1} of {min(picks, len(pool))}?",
+            options=offer,
+            default=_index_of(offer, want[slot]) if slot < len(want) else 0,
+            many=True,
+        )
+        picked.append(offer[answer(question)].ref)
+    trained = sorted(granted | set(picked) | extra)
     # **And the background, on the same key for the same reason.** The rule
     # named above caught this the moment `Party.of` started dealing one and
     # this dealer did not -- five assertions red, naming the field. #1156.
