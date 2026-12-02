@@ -4528,57 +4528,6 @@ _ATOM_KEYS = frozenset({
 })
 
 
-#: A `{"term": "qN"}` prerequisite atom, paired with the ref(s) it means.
-#:
-#: **`chargen.meets` answered twelve atom kinds and fell through to False
-#: for `term`**, which `#1537` measured at **286 heroic declared feats
-#: dealt to nobody on that alone** -- and 308 of the 310 carry no marker,
-#: so `todo.py`, `lint.py` and `blocked.py` all report them finished.
-#:
-#: This is the `racial` kind, which is the biggest answerable one: 34
-#: feats and 50 uses. **It is not "you are race X"** -- every one reads
-#: *"you have the <X> racial trait"*, so the pairing is to a **racial
-#: trait** ref and the test is membership in the hand, which is exactly
-#: what the `ref` atom beside it already does.
-#:
-#: Hand-written per term, which `#1537` prescribes and for its reason:
-#: the printed name is the only thing that says which trait a given `qN`
-#: is, and a name may not enter a tracked file. A ref is not a name, so
-#: the table is safe. Resolved by matching each term's printed text
-#: against `racial_trait` names -- **16 of the 21 racial terms**, and the
-#: three biggest among them (`q152` at 20 uses, `q211` at 7, `q99` at 5).
-#:
-#: **A tuple, because a trait name can be shared.** `q101` is one trait
-#: ten races print, so the atom is "any of these" -- a single ref there
-#: would be False for nine races that satisfy the printed sentence.
-#:
-#: The five unresolved racial terms are a different shape and are
-#: deliberately absent rather than guessed: a race *plus* a power, and
-#: two *"you must have chosen ..."* conditions about the character's own
-#: picks. `#1537` has them.
-TERM_IS_ROW: dict[str, tuple[str, ...]] = {
-    "q38": ("rt:r67-t0",),
-    "q40": ("rt:r35-t1",),
-    "q59": ("rt:r8-t0",),
-    "q65": ("rt:r68-t3",),
-    "q74": ("rt:r49-t0",),
-    "q78": ("rt:r6-t3",),
-    "q88": ("rt:r1-t1",),
-    "q99": ("rt:r24-t0",),
-    # Ten races print this one trait, which is why the values are tuples.
-    "q101": ("rt:r16-t0", "rt:r20-t1", "rt:r3-t3", "rt:r4-t2",
-             "rt:r44-t0", "rt:r60-t1", "rt:r61-t0", "rt:r62-t0",
-             "rt:r65-t3", "rt:r66-t1"),
-    "q111": ("rt:r6-t1",),
-    "q112": ("rt:r36-t1",),
-    "q126": ("rt:r67-t1", "rt:r68-t0"),
-    "q152": ("rt:r44-t2",),
-    "q192": ("rt:r69-t1",),
-    "q198": ("rt:r18-t3",),
-    "q211": ("rt:r49-t4",),
-}
-
-
 def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     """Does this character satisfy a printed prerequisite?
 
@@ -4647,35 +4596,6 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # never equals a prerequisite's named ref, so this costs nothing
         # for the other 45 races.
         return node["race"] in (who.race, who.race2)
-    if "term" in node:
-        # **A term the table pairs with rows the hand can hold.** Absent
-        # from the table is still False, which is `meets`' own honest
-        # direction -- see this function's docstring -- and `#1537` holds
-        # the kinds not yet paired.
-        wanted = TERM_IS_ROW.get(str(node["term"]))
-        if not wanted:
-            return False
-        if any(r in powers for r in wanted):
-            return True
-        # **A racial trait is implied by the race, and that is what makes
-        # this answerable at DRAW time rather than only after arming.**
-        # `feats_for` is handed `[*powers, *forks]` and `who.race` -- the
-        # trait *rows* are in neither, so membership alone answered False
-        # for every character and the 30 feats paired above stayed
-        # undealt. Measured: 0 of 45 were drafted over 24 draws until this
-        # second test existed.
-        #
-        # It is sound rather than a convenience: a race grants **all** its
-        # printed traits, so `rt:r44-t2` is held by any `r44` character by
-        # construction. The same reasoning the `race` atom uses two
-        # branches up, applied to the trait instead of the race.
-        #
-        # Same ordering lesson as `#1427`, where 166 feats naming a
-        # sub-option could never be offered because the forks were drawn
-        # a hundred lines after the feats.
-        mine = {who.race, who.race2} - {""}
-        return any(r.split(":", 1)[-1].split("-", 1)[0] in mine
-                   for r in wanted)
     if "ref" in node:
         # **A ref the hand holds under its other name.** `duplicate_of`
         # marks a `cf:` row that is the same printed card as a `p` row --

@@ -22819,101 +22819,6 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
-def a_term_prerequisite_can_be_satisfied(out: Result) -> None:
-    """*"286 heroic feats are dealt to nobody"* -- `#1537`, because
-    `chargen.meets` fell through to False for a `{"term": "qN"}` atom.
-
-    **The `racial` kind is not "you are race X"**, which is the finding
-    that made it tractable: every one reads *"you have the <X> racial
-    trait"*, so the pairing is to a **racial trait** ref and the test is
-    membership in the hand -- exactly what the `ref` atom beside it does.
-
-    **Both directions, because a gate that always passes is worse than
-    one that always fails.** A term atom answering True unconditionally
-    would deal 286 feats to everybody, so the negative cases are the
-    assertions that matter: the same gate must be False for a character
-    without the trait and for one of another race.
-
-    `q152` is the worked case at 20 uses, the most of any term in the
-    table.
-    """
-    import json
-
-    import combat_engine.content as _unused  # noqa: F401
-    from combat_engine import chargen
-    from combat_engine.db import game
-    from combat_engine.engine.components import Powers
-    from combat_engine.engine.ecs import World
-    from combat_engine.engine.events import Bus
-    from combat_engine.engine.grid import Grid
-    from combat_engine.engine.rng import Rng
-
-    out.that(len(chargen.TERM_IS_ROW) > 10,
-             "the term table is populated, which is the premise",
-             f"{len(chargen.TERM_IS_ROW)} entries")
-    out.that(all(isinstance(v, tuple) and v
-                 for v in chargen.TERM_IS_ROW.values()),
-             "every entry is a non-empty tuple -- a trait name can be"
-             " shared by several races, so a bare ref would be False for"
-             " all but one of them")
-
-    gated = next((ref, json.loads(pre))
-                 for ref, pre in game().execute("select ref, prereq from feat")
-                 if pre and '"q152"' in pre)
-    trait = chargen.TERM_IS_ROW["q152"][0]
-    mine = chargen.Character(cls="fighter", level=5, race="r44")
-    other = chargen.Character(cls="fighter", level=5, race="r1")
-
-    out.that(chargen.meets(gated[1], mine, {trait}),
-             f"{gated[0]}'s gate passes for a character holding the trait"
-             f" its term names",
-             f"{trait}")
-    # **The race implies the trait, so the same race with an empty hand
-    # must still pass**, and that is the branch the draw depends on:
-    # `feats_for` is handed `[*powers, *forks]` and the trait rows are in
-    # neither, so membership alone answered False for every character and
-    # nothing was ever dealt. Measured: 0 of 45 drafted without it.
-    #
-    # An earlier draft of this rule asserted the opposite here -- "FAILS
-    # for the same character without it" -- which was right about
-    # membership and wrong about the mechanism, and it reddened on correct
-    # code the moment the race branch landed.
-    out.that(chargen.meets(gated[1], mine, set()),
-             "and passes for that race with an EMPTY hand, because a race"
-             " grants all its traits -- the branch the feat draw needs,"
-             " since the trait rows are not in what it is handed")
-    # **On the bare atom, because a whole feat's gate is not a control.**
-    # The first draft asserted `meets(f2583's gate, an r1 character)` was
-    # False -- and it is, on a `race` atom in the same gate. So the
-    # assertion passed with the term branch planted to ignore which race
-    # entirely: it was never testing the branch. A `{"term": ...}` node on
-    # its own is, and two characters differing ONLY in race isolate it.
-    atom = {"term": "q152"}
-    out.that(chargen.meets(atom, mine, set()),
-             "the bare term atom is True for the race whose trait it names")
-    out.that(not chargen.meets(atom, other, set()),
-             "and False for another race -- isolated on the atom, so this"
-             " cannot pass on some other clause of a feat's gate. 286"
-             " feats dealt to everybody is worse than 286 dealt to nobody")
-    out.that(not chargen.meets({"term": "q0"}, mine, set()),
-             "and a term with no pairing is still False -- absent from the"
-             " table is not a waiver")
-
-    # And the trait really is dealt, or the pairing is correct and inert.
-    holds = 0
-    for seed in range(4):
-        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
-        eid = chargen.spawn(
-            world, chargen.Character(cls="fighter", level=5, race="r44"), (3, 3))
-        held = set(must(world.get(eid, Powers), "the character's powers").all or ())
-        holds += trait in held
-    out.that(holds == 4,
-             "and a dealt character of that race holds the trait on every"
-             " seed, so the pairing is reachable rather than correct and"
-             " inert",
-             f"{holds}/4")
-
-
 def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
     """*509 finished theme rows can never reach a board: chargen deals no
     theme* -- `#1282`, and the census was exact.
@@ -162848,11 +162753,6 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
-    "term_prereq_met": (
-        a_term_prerequisite_can_be_satisfied,
-        "a racial term prerequisite is satisfied by the trait it names,"
-        " and refused without it",
-    ),
     "theme_rows_reach_a_board": (
         a_theme_hands_over_its_rows_at_the_printed_levels,
         "a theme hands over its rows at the printed levels, every one of"
