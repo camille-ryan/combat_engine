@@ -1564,7 +1564,6 @@ def cf_vampire_f8(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("Powers.once_per_round",),
 )
 def cf_vampire_f13(c: Cast) -> None:
     """*"You gain one more use of p13853 per encounter, but you can use it
@@ -1601,3 +1600,13 @@ def cf_vampire_f13(c: Cast) -> None:
     away entirely. The marker says which half is missing.
     """
     c.more_uses("p13853", on=c.me)
+    # **And the cap, which is the other half of the printed sentence.**
+    # *"...but you can use it only once per turn."* `p13853` prints no such
+    # rider of its own -- `p13853.once_per_round` is `False` -- because the
+    # limit is printed on **this feature**, so the allowance above was
+    # raised with nothing holding it down and a character with an action
+    # point could spend both uses in one turn. `#1713`.
+    #
+    # On the character and not on the row: `p13853` is shared, and only a
+    # vampire with this feature has the restriction.
+    c.once_per_round("p13853", on=c.me)

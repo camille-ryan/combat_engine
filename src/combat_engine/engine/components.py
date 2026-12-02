@@ -2427,6 +2427,33 @@ class Powers:
     #: above the allowance, so raising the per-encounter count cannot
     #: accidentally allow two in a turn. #642.
     extra_uses: dict[str, int] = field(default_factory=dict)
+    #: **Rows THIS character may use only once a round**, beyond whatever
+    #: `Power.once_per_round` says on the card. `#1713`.
+    #:
+    #: The note just above is true of the seventeen cards it was written
+    #: for and false of `cf:vampire-f13`, which is why this exists: that
+    #: feature prints *"you gain one more use of p13853 per encounter, but
+    #: you can use it only once per turn"*, and the limit is printed on the
+    #: **feature** rather than on `p13853`. `p13853.once_per_round` is
+    #: `False`, so raising its allowance to 2 with no cap let a character
+    #: with an action point spend both in one turn -- stronger than print.
+    #:
+    #: A set on the character rather than a flag on the row, because the row
+    #: is shared: `p13853.once_per_round = True` would limit every creature
+    #: that holds it, and only a vampire with this feature has the printed
+    #: restriction.
+    #:
+    #: Read beside `Power.once_per_round` at both of its sites -- the
+    #: refusal in `dsl.usable` and the recording in `dsl.use` -- because a
+    #: limit tested in one place and not written in the other refuses
+    #: nothing. `c.once_per_round(ref)` is the door.
+    #:
+    #: **Round and not turn**, which is the one place this is stricter than
+    #: the card: `Powers.last_round` holds a round number, so a creature
+    #: taking two turns in a round is refused the second where print would
+    #: allow it. That is the direction to be wrong in, and it is the same
+    #: field the seventeen printed "1/round" riders already use.
+    once_per_round: set[str] = field(default_factory=set)
     #: **A budget across a whole class's daily attack powers**, as
     #: `(class, how many a day)`. `None` is no cap, which is every class
     #: but one.

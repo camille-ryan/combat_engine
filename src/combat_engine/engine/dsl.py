@@ -5596,7 +5596,10 @@ def usable(
         # is on an at-will** -- and this lived inside the not-at-will branch,
         # so the guard was unreachable and the header field was decoration.
         if not spent_ok:
-            if p.once_per_round and powers.last_round.get(p.ref) == world.round:
+            # `Powers.once_per_round` beside the header field: a character
+            # may carry the limit where the card does not. `#1713`.
+            if ((p.once_per_round or p.ref in powers.once_per_round)
+                    and powers.last_round.get(p.ref) == world.round):
                 return False, "already used this round"
             if p.usage is not Usage.AT_WILL:
                 used = powers.times(p.ref)
@@ -6632,7 +6635,7 @@ def use(
         if powers is not None:
             if p.usage is not Usage.AT_WILL:
                 powers.note_use(ref, world.round)
-            elif p.once_per_round:
+            elif p.once_per_round or ref in powers.once_per_round:
                 # An at-will has no uses to count down, only a round to
                 # remember -- and nothing remembered it, so a "1/round"
                 # at-will could be used all turn.

@@ -1017,6 +1017,12 @@ CATEGORIES: dict[str, dict] = {
                 # always. Seventeen class-feature rows print the second
                 # and carried a marker for it. #642.
                 "more_uses",
+                # **Beside `more_uses` because they are the two halves
+                # of one printed sentence** -- `cf:vampire-f13` raises the
+                # allowance and caps it at one a turn, and the cap had no
+                # carrier because `Power.once_per_round` is a header field
+                # on the shared row. `#1713`.
+                "once_per_round",
                 # Its printed direction, and the same write underneath --
                 # one implementation of the allowance, two call sites that
                 # read like their cards. `more_uses` refused anything

@@ -32106,8 +32106,10 @@ def scope_boundary(out: Result) -> None:
     #: being stale, which is why this is a named exception citing an issue
     #: and not a widened assertion: a **third** row drifting into scope
     #: still reds here.
+    #: `cf:vampire-f13` was here and is gone: `Powers.once_per_round` is
+    #: built, so the row carries no marker and needs no excuse. One of the
+    #: two `#1713` named, which is what a carve-out shrinking looks like.
     AWAITING_A_FACILITY: tuple[str, ...] = (
-        "cf:vampire-f13",   # Powers.once_per_round -- #1713
         "cf:vampire-f14",   # Grid.ceiling -- #1713
     )
     excused = PENDING_A_RULING + AWAITING_A_FACILITY
@@ -121682,6 +121684,135 @@ def a_dealt_party_draws_one_class_per_role(out: Result) -> None:
         story.DEAL_CLASSES = was
 
 
+def a_character_may_carry_a_once_a_round_cap(out: Result) -> None:
+    """*"...but you can use it only once per turn."* #1713.
+
+    `cf:vampire-f13` raises `p13853`'s per-encounter allowance by one and
+    caps it at one a turn. The first half was `c.more_uses`; the second had
+    no carrier, because `Power.once_per_round` is a **header field on the
+    row** and `p13853` prints no such rider -- the limit is printed on the
+    feature. So the allowance went to two with nothing holding it down.
+
+    `Powers.once_per_round` is the override, read beside the header at both
+    of that field's sites: the refusal in `usable` and the recording in
+    `use`. **Both are driven here, through a real `use`**, because a limit
+    tested where it is not written refuses nothing on the second attempt --
+    and the first draft of this rule called `note_round` by hand, so the
+    recording site was never exercised and a plant removing it stayed green.
+
+    **The sharp assertion is that the cap rides the CHARACTER**, not the
+    row: `p13853` is shared, so a header flag would limit every creature
+    holding it and only a vampire with this feature has the restriction. A
+    second creature that knows the row is the control -- and it has to be
+    *granted* the row first, or `usable` answers `(False, 'not known')` and
+    the arm fails looking exactly like a leaked cap.
+    """
+    import audit as A
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY, usable
+    from combat_engine.engine.query import allies
+
+    ROW = "p13853"
+    row = must(REGISTRY.get(ROW), ROW)
+
+    out.that(not row.once_per_round,
+             f"PREMISE: {ROW} prints no 1/round rider of its own, so the"
+             f" header field is False and the cap cannot come from the row",
+             f"{row.once_per_round}")
+
+    # **`c.more_uses` first, in every arm, because that is what the feature
+    # does.** `p13853` is an encounter power with ONE use, so a single use
+    # exhausts it whatever the cap says -- the first draft of this rule
+    # omitted the allowance and its control failed for that reason rather
+    # than for the cap. There is no second use to refuse until there are two.
+    def armed() -> tuple[object, int]:
+        world, me, _ev = _board(ROW, 1)
+        Cast(world=world, me=me, ref="cf:vampire-f13").more_uses(ROW, on=me)
+        return world, me
+
+    # -- without the cap, the raised allowance permits a second use -------
+    world, me = armed()
+    A.use(world, me, ROW, origin=None)
+    out.that(usable(world, me, row)[0],
+             "CONTROL: a real use leaves it usable again this round --"
+             " which is what makes the refusal below the cap's doing and"
+             " not the ordinary usage test",
+             f"{usable(world, me, row)}")
+
+    # -- with it, a real use closes the round -----------------------------
+    world, me = armed()
+    mine = must(world.get(me, Powers), "the caster's powers")
+    Cast(world=world, me=me, ref="cf:vampire-f13").once_per_round(ROW, on=me)
+    out.that(ROW in mine.once_per_round,
+             "`c.once_per_round` records the cap on the character",
+             f"{sorted(mine.once_per_round)}")
+    A.use(world, me, ROW, origin=None)
+    got = usable(world, me, row)
+    out.that(not got[0] and "this round" in str(got[1]),
+             "and after a real use the second is refused, naming the round."
+             " Driven through `use` so the RECORDING site is exercised too"
+             " -- a cap written nowhere refuses nothing",
+             f"{got}")
+
+    # -- and it rides the CHARACTER, which is why it is a set -------------
+    others = [a for a in sorted(allies(world, me)) if a != me]
+    if others:
+        them = others[0]
+        theirs = world.get(them, Powers) or world.add(them, Powers())
+        theirs.known.append(ROW)
+        Cast(world=world, me=them, ref="cf:vampire-f13").more_uses(
+            ROW, on=them)
+        out.that(usable(world, them, row)[0],
+                 "PREMISE: a second creature that knows the row can use it,"
+                 " so a refusal below is the cap rather than ignorance",
+                 f"{usable(world, them, row)}")
+        A.use(world, them, ROW, origin=None)
+        out.that(usable(world, them, row)[0],
+                 "and having ALSO used it this round it is still usable --"
+                 " the cap is on the character and not on the shared row,"
+                 " which a header flag could not express",
+                 f"{usable(world, them, row)}")
+    else:
+        out.skip("no second creature on this board to control against")
+
+    # -- the AT-WILL arm, which is the only thing that exercises the
+    # -- RECORDING site ---------------------------------------------------
+    #
+    # `p13853` is an encounter power, so `use` records it through
+    # `note_use`, which writes `last_round` itself -- and the refusal above
+    # therefore works whether or not `use`'s `elif` consults the set. A
+    # plant removing that consultation stayed **green** on every arm above,
+    # which is the whole reason this one exists: an at-will has no uses to
+    # count down, so `note_round` is the only thing that remembers it, and
+    # for an at-will the set has to be read in both places or the cap
+    # refuses nothing.
+    from combat_engine.engine.types import Usage
+
+    world, me, _ev = _board(ROW, 1)
+    known = must(world.get(me, Powers), "the caster's powers")
+    at_will = next(
+        (r for r in sorted(known.known)
+         if (REGISTRY.get(r) is not None
+             and REGISTRY[r].usage is Usage.AT_WILL
+             and not REGISTRY[r].once_per_round
+             and usable(world, me, REGISTRY[r])[0])),
+        None)
+    if at_will is None:
+        out.skip("no usable uncapped at-will in this caster's hand")
+    else:
+        row2 = must(REGISTRY.get(at_will), at_will)
+        Cast(world=world, me=me, ref="probe").once_per_round(at_will, on=me)
+        A.use(world, me, at_will, origin=None)
+        after = usable(world, me, row2)
+        out.that(not after[0] and "this round" in str(after[1]),
+                 f"an AT-WILL carrying the cap ({at_will}) is refused after"
+                 f" one real use -- the arm that fails when `use` stops"
+                 f" consulting the set, because an at-will has no uses to"
+                 f" count down and `note_round` is all that remembers it",
+                 f"{after}")
+
+
 def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
     """A trap was armed after the budget was spent. #958.
 
@@ -161342,6 +161473,10 @@ DRIVERS = {
     "trap_budget": (
         a_dressed_trap_is_paid_for_out_of_the_budget,
         "a dressed trap is paid for out of the budget (#958)",
+    ),
+    "carried_round_cap": (
+        a_character_may_carry_a_once_a_round_cap,
+        "a character may carry a once-a-round cap (#1713)",
     ),
     "party_roles": (
         a_dealt_party_draws_one_class_per_role,

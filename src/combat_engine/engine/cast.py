@@ -8458,6 +8458,43 @@ class Cast:
                 who=who, skills=tuple(sorted(fresh)), by=self.ref))
         return len(fresh)
 
+    def once_per_round(self, ref: str, *, on: int | None = None) -> None:
+        """*"...but you can use it only once per turn."* #1713.
+
+        The limit on **this character's** copy of a row, where the card
+        prints it on the feature rather than on the row. `p13853` is the
+        worked case: `cf:vampire-f13` raises its per-encounter allowance to
+        two and caps it at one a turn, and `p13853.once_per_round` is
+        `False` because its own card prints no such rider.
+
+        **A set on `Powers`, not a flag on the `Power`.** The row is shared,
+        so setting the header field would limit every creature holding it,
+        and only a vampire with this feature has the printed restriction.
+
+        Read beside `Power.once_per_round` at both of that field's sites --
+        the refusal in `usable` and the recording in `use` -- because a
+        limit tested where it is not written refuses nothing on the second
+        use.
+
+        **Round rather than turn**, which is where this is stricter than the
+        card: `Powers.last_round` holds a round number, so a creature taking
+        two turns in one round is refused the second. That is the direction
+        to be wrong in, and it is the field the seventeen printed "1/round"
+        riders already use.
+
+        Nothing to undo: the limit is a fact about the character for the
+        rest of the encounter, like the extra use beside it.
+        """
+        from .components import Powers
+
+        who = self._who(on)
+        if who is None:
+            return
+        known = self.world.get(who, Powers)
+        if known is None:
+            known = self.world.add(who, Powers())
+        known.once_per_round.add(ref)
+
     def more_uses(self, ref: str, extra: int = 1, *,
                   on: int | None = None) -> int:
         """"You gain one more use of `p12668` per encounter." Returns the
