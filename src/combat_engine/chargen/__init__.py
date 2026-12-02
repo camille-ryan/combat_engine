@@ -8713,7 +8713,35 @@ def treasure(who: Character, rng: Random) -> list:
     """
     from combat_engine.db import game
 
-    plus = band(who.level)
+    # **One level per slot, highest first.** Camille's ruling on `#1419`:
+    #
+    # > *"the rule is the characters starting at higher levels get items at
+    # > level+1, level, level -1 AND gold equivalent to a level-1 which they
+    # > can use to buy other items, consumables, etc."*
+    #
+    # This dealt every slot at one `band(who.level)`, so the printed ladder
+    # was flat.
+    #
+    # **Four slots, not three, and that is also ruled.** A class that both
+    # swings a weapon and holds an implement gets a fourth `attack_damage`
+    # slot -- 144 of 321 characters over every class and leg at levels 2, 5
+    # and 10, so 45% rather than an edge case. Three printed levels do not
+    # divide four slots, and Camille's call on `#1442`:
+    #
+    # > *"IIRC wisdom clerics preference implement powers and strength
+    # > clerics preference weapon powers. For now it's fine to just deal 4
+    # > items like #2. We'll do another pass on this when building out
+    # > policy for spending gold."*
+    #
+    # So the fourth takes the lowest rung rather than the slot being
+    # removed, and the build-preference refinement she describes -- which
+    # arm a wisdom or a strength cleric would rather have the good item in
+    # -- waits for that pass. Written down so it is not re-derived.
+    #
+    # The gold half is deliberately absent: its spender is `#1443`, which is
+    # AI policy, and a purse nothing can spend is this component's commonest
+    # bug by its own issue's words.
+    rungs = (who.level + 1, who.level, who.level - 1, who.level - 1)
     carried = list(who.chosen.weapons or who.line.weapons)
     swung = next((w for w in carried if w.group != "implement"), None)
     held = next((w for w in carried if w.group == "implement"), None)
@@ -8746,7 +8774,11 @@ def treasure(who: Character, rng: Random) -> list:
     # the general facility -- tracking which hand everything is in -- is
     # the other half of her ruling and is not this function's job.
     out = []
-    for enh_to, arm in wanted:
+    for slot, (enh_to, arm) in enumerate(wanted):
+        # Beyond the fourth -- which no class reaches today -- keep the
+        # lowest rung rather than going below it.
+        rung = rungs[min(slot, len(rungs) - 1)]
+        plus = band(rung)
         pool = [
             row
             for row in game().execute(
@@ -8755,7 +8787,7 @@ def treasure(who: Character, rng: Random) -> list:
                 "JOIN item_step s ON s.ref = i.ref "
                 "WHERE i.enh_to = ? AND s.plus = ? AND s.level <= ? "
                 "ORDER BY i.ref",
-                (enh_to, plus, who.level + 1),
+                (enh_to, plus, rung),
             )
             if _fits_base(row["base"], arm, who.line.armour)
             and _has_trait(who, row["requires_trait"])

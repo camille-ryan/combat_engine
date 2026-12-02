@@ -120302,6 +120302,56 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
     )
 
 
+
+    # -- the printed LADDER, one level per slot --------------------------
+    #
+    # Camille's rule on `#1419`: *"characters starting at higher levels get
+    # items at level+1, level, level -1"*. `chargen.treasure` dealt every
+    # slot at one `band(who.level)`, so the ladder was flat and the first
+    # slot was a plus short of print.
+    #
+    # Asserted as a **descent** rather than as fixed numbers, so the
+    # assertion survives `band`'s own table changing: the arm slot must be
+    # at least as good as the armour slot, and strictly better wherever the
+    # level is such that `band(level+1) > band(level)`.
+    from random import Random as _Random
+
+    from combat_engine import chargen as _cg
+
+    def plusses(cls: str, level: int) -> list[int]:
+        legs = list(_cg.BUILDS[cls])
+        who = _cg.Character(cls=cls, level=level, build=legs[0])
+        return [m.plus for m in _cg.treasure(who, _Random(7))]
+
+    for cls, level in (("fighter", 10), ("wizard", 5)):
+        got = plusses(cls, level)
+        out.that(len(got) >= 3 and got == sorted(got, reverse=True),
+                 f"{cls} at level {level} is dealt its items in a"
+                 f" non-increasing ladder -- the attack arm first, which is"
+                 f" the printed level+1, then level, then level-1",
+                 f"{got}")
+        out.that(got[0] > got[-1],
+                 f"and the first slot is STRICTLY better than the last at"
+                 f" level {level}, which is the whole of what the printed"
+                 f" ladder buys -- a flat deal passes the arm above and"
+                 f" fails here",
+                 f"{got[0]} vs {got[-1]}")
+
+    # **Four slots for a class carrying both an arm and an implement**, which
+    # is Camille's call on `#1442` -- *"for now it's fine to just deal 4
+    # items like #2"* -- with the fourth on the lowest rung rather than the
+    # slot being removed. 45% of dealt characters are in this case.
+    cleric = plusses("cleric", 5)
+    out.that(len(cleric) == 4,
+             "a cleric swings a weapon AND holds an implement, so it is"
+             " dealt FOUR items -- one more than the page gives, ruled on"
+             " #1442 pending the gold-spending pass",
+             f"{len(cleric)}: {cleric}")
+    out.that(cleric[-1] == min(cleric),
+             "and the fourth is on the lowest rung, so the extra slot is the"
+             " cheapest thing dealt rather than a second best item",
+             f"{cleric}")
+
 def one_skill_cannot_carry_a_whole_challenge(out: Result) -> None:
     """A challenge had no per-skill success cap at all. #984.
 
