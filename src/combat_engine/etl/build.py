@@ -8026,6 +8026,25 @@ _OWN_THING = frozenset({"this", "these", "its", "his", "her", "their"})
 #: owed in `leaks.POSITION_OWED` rather than automated. #340.
 _CITING: tuple[tuple[re.Pattern[str], str], ...] = (
     (_GRANTS, _AT_END),
+    # **The object of `cast`.** `sanitise.cited`'s own docstring already
+    # lists this among the positions its callers have proved -- *"a label
+    # before a colon, a run in title case, the object of cast"* -- and
+    # `_CITING` did not hold it, so the one position the vocabulary test
+    # was told it could lean on was unreachable. `#1660`.
+    #
+    # Measured over all 16 spec-bearing tables before landing: **22**
+    # `cast ...` frames in the corpus and **2** whose object resolves to a
+    # ref. Both are items that let you cast a named power, both print a
+    # name that is NOT in `leaks._trusted_vocabulary()`, and both are
+    # therefore real. The other 20 capture ordinary prose that names
+    # nothing and are left alone.
+    #
+    # The 60-character bound rather than 92: unlike `when you use`, this
+    # position carries no conjunction case -- a card says you cast one
+    # power -- so the shorter run is the tighter claim.
+    (re.compile(
+        r"\bcasts?\s+(?:the|your|a|an)?\s*(.{0,60}?)" + _CITE_STOP,
+        re.I | re.S), _AT_START),
     # **Captures through `and`/`or`**, so a conjunction reaches `swap`'s
     # splitter. The run is longer, which is why the length bound went with
     # it: two names and a conjunction do not fit in 46 characters. #1080.

@@ -1982,7 +1982,6 @@ UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     ("feat", "f3291", "p2473"),
     ("feat", "f3507", "rt:r2-t4"),
     ("item_block", "i1821x1", "p1164"),
-    ("item_block", "i1831x1", "p1167"),
     # And these five by the two-word threshold -- one weapon list, the
     # same miss five times. **Attributed to a monster ability rather than
     # to the weapon**, because `weapon` is not a spec table so
