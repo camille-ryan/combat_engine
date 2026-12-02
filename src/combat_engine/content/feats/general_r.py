@@ -2934,8 +2934,7 @@ def f3645(c: Cast) -> None:
 
 @power("f3646", level=1, cls="", usage=ENCOUNTER, action=NONE,
        reach=PERSONAL, target=SELF,
-       power_choice=PowerChoice(cls="c126"),
-       dropped=("chargen.LADDER_SKIPS(p15858)",))
+       power_choice=PowerChoice(cls="c126"))
 def f3646(c: Cast) -> None:
     """*"You gain the `f3646b` power. Additionally, you can take a `c126`
     attack power at any level where you would normally gain an additional
@@ -2950,17 +2949,51 @@ def f3646(c: Cast) -> None:
     read by `chargen.loadout`, the same shape `f3616` above takes and
     `f2618`/`f3548` set. `c126` is the druid.
 
-    **Dropped: the trade, which is the half that cannot be said yet.**
-    *"You do not gain the additional use"* is a skipped rung on a
-    **feature's** ladder, and `chargen.LADDER_SKIPS` is keyed on a ref
-    whose *printed gains* are skipped -- it drops an attack or utility
-    slot, not an extra use of one named power. Nothing counts uses of
-    `p15858` per level at all, so there is no rung to take away.
+    **The trade is written, and the note that said it could not be was
+    wrong on every clause.** It read: *"`chargen.LADDER_SKIPS` is keyed
+    on a ref whose printed gains are skipped [...] Nothing counts uses of
+    `p15858` per level at all, so there is no rung to take away."*
+    `LADDER_SKIPS` being the wrong key was right; the rest is false, and
+    `#1603` was filed on it.
 
-    The row is therefore stronger than its card by one use of that power,
-    which is stated here rather than left for a reader to find. #1453.
+    **Something does count them.** `Powers.extra_uses` is the tally, and
+    `cf:druid-protector-f3` fills it with a level-scaled `c.more_uses`.
+    Measured on a dealt druid-protector:
+
+        level 1   {}            level 5   {'p15858': 1}
+        level 10  {'p15858': 2}
+
+    So there is a rung, and two of them by 10th level.
+
+    **And the verb for taking one away already existed.**
+    `c.fewer_uses` -- *"the printed direction of `c.more_uses` and the
+    same write"* -- which `f3582` and `f3583` already pay their own
+    printed price with. This is the fourth card of that family and the
+    only one whose gain is a header rather than a `c.borrow_row`.
+
+    `with c.credit(c.ref)` for `_loses_a_use_for_a_power`'s reason: the
+    loss is this feat's doing and not the power's, so the label and the
+    `by` have to say so or the feat reports SILENT while working.
+
+    **Gated on there being a use to lose**, which is the printed
+    condition -- *"at any level where you would **normally gain** an
+    additional use"*. This feat has `cls=""`, so a fighter may hold it,
+    and a fighter has no `p15858`: ungated, the call would write a
+    negative tally for a card that character cannot use. `c.fewer_uses`
+    floors the total at 0 and would not misbehave, but a tally nobody
+    reads is still noise in a component others diff.
+
+    Read off `Powers.extra_uses` directly because there is no reader for
+    it -- `c.more_uses` returns the new total but only after writing, and
+    asking the question must not change the answer. #1453, #1603.
     """
+    from combat_engine.engine.components import Powers
+
     c.grant_row("f3646b", on=c.me, until=When.ENCOUNTER)
+    mine = c.world.get(c.me, Powers)
+    if mine is not None and (mine.extra_uses or {}).get("p15858", 0) > 0:
+        with c.credit(c.ref):
+            c.fewer_uses("p15858", 1)
 
 
 @power("f3646b", level=1, cls="", usage=AT_WILL, action=MINOR,

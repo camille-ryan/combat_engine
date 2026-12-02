@@ -22819,6 +22819,74 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def a_feat_pays_for_a_power_with_an_extra_use(out: Result) -> None:
+    """*"You can take a `c126` attack power at any level where you would
+    normally gain an additional use of the `p15858` power. If you do so,
+    you do not gain the additional use."* -- `f3646`.
+
+    **`#1603` was filed saying this could not be written** -- *"Nothing
+    counts uses of `p15858` per level at all, so there is no rung to take
+    away."* Something does: `Powers.extra_uses` is the tally and
+    `cf:druid-protector-f3` fills it with a level-scaled `c.more_uses`,
+    so by 10th level there are two rungs.
+
+    **Asserted as a difference against the same character without the
+    feat**, which is the only honest shape here: the tally's absolute
+    value is the class ladder's doing, so a rule reading it alone would
+    be asserting `cf:druid-protector-f3`'s arithmetic and not this feat's
+    trade.
+
+    The fighter is the control, and it is a real case rather than a
+    contrived one: `f3646` has `cls=""`, so any class may take it, and a
+    fighter has no `p15858` to pay with. Its own `p12668` tally must be
+    untouched -- a feat that paid out of whatever allowance it found
+    would read as working on the druid and quietly rob the fighter.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine import chargen
+    from combat_engine.engine import turns
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    def tally(cls: str, level: int, feats: list[str], build: str = "") -> dict:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(world, chargen.Character(
+            cls=cls, level=level, build=build, feats=list(feats)), (3, 3))
+        turns.arm_traits(world, eid)
+        got = must(world.get(eid, Powers), "the character's powers")
+        return dict(getattr(got, "extra_uses", {}) or {})
+
+    for level, expect in ((5, 1), (10, 2)):
+        plain = tally("druid", level, [], "protector").get("p15858", 0)
+        out.that(plain == expect,
+                 f"level {level}: a druid-protector without the feat has"
+                 f" {expect} extra use(s) of p15858 -- the premise, and the"
+                 f" rung #1603 says does not exist",
+                 f"{plain}")
+        paid = tally("druid", level, ["f3646"], "protector").get("p15858", 0)
+        out.that(paid == plain - 1,
+                 f"level {level}: and holding f3646 costs exactly one of"
+                 f" them -- asserted as the difference, so the class"
+                 f" ladder's own arithmetic cannot supply it",
+                 f"{plain} -> {paid}")
+
+    # The control: a class with no `p15858` must keep its own allowance.
+    fighter = tally("fighter", 10, ["f3646"])
+    out.that("p15858" not in fighter,
+             "a fighter holding f3646 gains no p15858 tally at all, so the"
+             " trade is gated on having a use to lose",
+             f"{fighter}")
+    out.that(fighter.get("p12668", 0) == tally("fighter", 10, []).get("p12668", 0),
+             "and its OWN allowance is untouched -- a feat paying out of"
+             " whatever pool it found would read as working on the druid"
+             " and quietly rob the fighter",
+             f"{fighter.get('p12668', 0)}"
+             f" vs {tally('fighter', 10, []).get('p12668', 0)}")
+
+
 def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
     """*"You gain the p13853 power."* -- `cf:vampire-f0`. *"You gain the
     p13850, p13851, and p13852 powers."* -- `cf:vampire-f6`.
@@ -162488,6 +162556,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "pays_with_an_extra_use": (
+        a_feat_pays_for_a_power_with_an_extra_use,
+        "f3646 buys a power with one extra use of a named power, costs"
+        " exactly one, and robs no class that has none",
+    ),
     "class_granted_card": (
         a_class_granted_card_reaches_a_dealt_character,
         "a class feature whose whole text is 'you gain X' really puts X in"
