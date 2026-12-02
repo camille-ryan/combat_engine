@@ -5561,6 +5561,88 @@ NARROWS_LINE: dict[str, dict[str, object]] = {
 }
 
 
+#: **The implement a build option's specialty is about**, keyed the same
+#: way `NARROWS_LINE` is. Camille's ruling on `#1718`, asked which class
+#: lines should carry the three implements no line carried:
+#:
+#: > *"Give it the one its specialty changes."*
+#:
+#: `cf:wizard-arcanist-f0` is implement mastery -- *"You specialize in the
+#: use of one kind of implement to gain additional abilities when you
+#: wield it"* -- so a wizard that took the tome mastery carries a tome.
+#: Which implement each sub-option is about is read off its **printed
+#: name**, not guessed: two are orb masteries, two are tome, one staff,
+#: one wand.
+#:
+#: That is what makes the 18 tome items dealable. Before it,
+#: `_fits_base('["tome"]', ...)` was False for every implement every class
+#: line carried at every leg, so `treasure` could never pick one and its
+#: `if not pool: continue` skipped the slot in silence.
+#:
+#: **A widening, where `NARROWS_LINE` is a narrowing**, and kept in its own
+#: table for that reason: one rewrites the class's printed grant downward
+#: and this adds what a specialty implies. Mixing them would blur which
+#: direction an entry travels, and `#1310`'s whole content is that the
+#: direction matters.
+#:
+#: `w:ki-focus` is still carried by no line. It is a monk implement and no
+#: wizard mastery names it, so it is a second measurement rather than part
+#: of this ruling -- `#1718` says the shape is three implements wide and
+#: this closes two of the three.
+SPECIALTY_IMPLEMENT: dict[str, str] = {
+    "option:cf:wizard-arcanist-f0:cf:wizard-arcanist-f0s0": "w:orb",
+    "option:cf:wizard-arcanist-f0:cf:wizard-arcanist-f0s1": "w:orb",
+    "option:cf:wizard-arcanist-f0:cf:wizard-arcanist-f0s2": "w:staff",
+    "option:cf:wizard-arcanist-f0:cf:wizard-arcanist-f0s3": "w:tome",
+    "option:cf:wizard-arcanist-f0:cf:wizard-arcanist-f0s4": "w:tome",
+    "option:cf:wizard-arcanist-f0:cf:wizard-arcanist-f0s5": "w:wand",
+}
+
+
+def _specialty_of(took_options: Iterable[str]) -> str:
+    """The implement ref a character's build options specialise in. `#1718`."""
+    want = ""
+    for opt in sorted(took_options):
+        want = SPECIALTY_IMPLEMENT.get(opt, want)
+    return want
+
+
+def specialised_arms(carried: list[Weapon],
+                     took_options: Iterable[str]) -> list[Weapon]:
+    """The loadout with the implement its specialty names. `#1718`.
+
+    **Applied to the carried list and NOT to the `ClassLine`**, which the
+    first attempt got wrong and the measurement caught: `carried` is built
+    from `build.weapons or line.weapons` about 180 lines before
+    `took_options` is drawn, so rewriting the line afterwards changed
+    nothing a character ends up holding. Measured -- a wizard that drew
+    the tome mastery still carried `w:orb` at four seeds.
+
+    That ordering is deliberate and documented elsewhere in `spawn`
+    (*"`took_options` is drawn a hundred lines below"*), so the fix is to
+    act where the answer is known rather than to move the draw.
+
+    **Replaces the implement rather than joining it**, because a specialty
+    is a choice of *one kind*: a wizard specialising in the tome wields a
+    tome, and leaving the chassis's orb beside it would hand it two and
+    let `treasure` pick either. Weapons that are not implements are
+    untouched -- which matters for the hexblade shape, where a pact blade
+    is appended *beside* an implement and must not be swept up.
+
+    Returns the list unchanged when no option names one, which is every
+    character but a wizard.
+    """
+    want = ""
+    for opt in sorted(took_options):
+        want = SPECIALTY_IMPLEMENT.get(opt, want)
+    if not want:
+        return carried
+    arm = IMPLEMENTS.get(want)
+    if arm is None:
+        return carried
+    return [*(w for w in carried if w.group != "implement"), replace(arm)]
+
+
 def narrowed_line(line: ClassLine, took_options: Iterable[str]) -> ClassLine:
     """The class line as this character's build options leave it. `#1310`.
 
@@ -8811,7 +8893,8 @@ def _has_trait(who: Character, wanted: str | None) -> bool:
     return any(wanted.startswith(f"rt:{r}-") for r in mine)
 
 
-def treasure(who: Character, rng: Random) -> list:
+def treasure(who: Character, rng: Random, *,
+             implement: str = "") -> list:
     """The three items the maths assumes, as `Magic` records.
 
     A weapon or an implement depending on what the class attacks with, a
@@ -8856,6 +8939,22 @@ def treasure(who: Character, rng: Random) -> list:
     # bug by its own issue's words.
     rungs = (who.level + 1, who.level, who.level - 1, who.level - 1)
     carried = list(who.chosen.weapons or who.line.weapons)
+    # **The specialty's implement, when the caller knows it.** `#1718`:
+    # a wizard's implement mastery rides a **build option**, and a
+    # `Character` records no options -- so this function cannot derive
+    # it and the caller that drew it has to say. Without this the gear
+    # pool was keyed on the chassis's orb and `_fits_base('["tome"]')`
+    # was False for every slot, so none of the 18 tome items could ever
+    # be picked and `if not pool: continue` skipped the slot in silence.
+    #
+    # Measured: a wizard carried the tome *implement* and still no tome
+    # *item*, because this list is rebuilt here from the `Character`
+    # rather than taken from `spawn`'s own.
+    if implement:
+        arm_for = IMPLEMENTS.get(implement)
+        if arm_for is not None:
+            carried = [*(w for w in carried if w.group != "implement"),
+                       replace(arm_for)]
     swung = next((w for w in carried if w.group != "implement"), None)
     held = next((w for w in carried if w.group == "implement"), None)
     # **Both, for a class that carries both.** A cleric attacks with a
@@ -9095,7 +9194,31 @@ def _fits_base(printed: str, arm: Weapon | None, armour: str) -> bool:
     if not named or "any" in named:
         return True
     if arm is not None:
-        mine = {arm.group, arm.category, *arm.properties}
+        # **`slug` as well, and without it no implement item with a named
+        # base could EVER be worn.** An implement's `group` is the word
+        # `"implement"` for all eight of them and its `category` is empty,
+        # so a base line reading `["tome"]` was compared against
+        # `{"implement", ""}` and answered False -- for a tome, an orb, a
+        # staff, everything. The kind lives in `slug`.
+        #
+        # `#1718` read this as "no class line carries a tome", which was
+        # true and was not the whole of it: a line that *did* carry one
+        # still got nothing. Measured over every item with a named base:
+        #
+        #     w:tome   +18    exactly the 18 that issue counts
+        #     w:staff  +80    w:rod +58    w:wand +55
+        #     w:totem  +46    w:orb +44
+        #     w:holy-symbol, w:ki-focus  +0
+        #
+        # So 301 implement items were unreachable rather than 18.
+        #
+        # The weapon side widens too and correctly: 10 of 400 sampled,
+        # each by items naming that weapon's own slug -- a dagger gains
+        # the 12 that print `["dagger"]`. That is this docstring's own
+        # sentence working, *"the item says which longswords it may
+        # be"*, which `group` and `category` could only answer for a
+        # whole family.
+        mine = {arm.group, arm.category, arm.slug, *arm.properties}
         return any(n in mine for n in named)
     return armour.lower() in named or any(armour.lower() in n for n in named)
 
@@ -10207,6 +10330,11 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
     )
+    # **The implement the specialty names**, now that the option is
+    # known. `carried` was built from `build.weapons or line.weapons`
+    # before the draw, so this is the first moment the answer exists.
+    # `#1718`.
+    carried = specialised_arms(carried, took_options)
     # **A bonus feat whose prerequisite the card waives**, read off the
     # option its row was dealt. Past `choices.legal_feats` deliberately:
     # that pass asks `chargen.meets`, and both of the feats this reaches
@@ -10725,7 +10853,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # every item spend as belonging to a row the character no longer held.
     # #1101.
     for magic in (who.gear or treasure(
-            who, Random(f"{world.rng.seed}:{who.ref}:{who.level}:gear"))):
+            who, Random(f"{world.rng.seed}:{who.ref}:{who.level}:gear"),
+            implement=_specialty_of(took_options))):
         # **The off hand is named by the reserved selector, not by a
         # ref.** `equipment._base_for` matches `Weapon.ref`, and the
         # commonest two-weapon hand this tree deals is two of the SAME
