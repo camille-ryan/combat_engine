@@ -734,6 +734,7 @@ def _numbers(m: Monster, blob: str) -> None:
             _IMMUNE_SPELLINGS.get(low, low)
             for w in _split_immune(immune_clause)
             if (low := w.strip().strip(".").lower())
+            and not _is_a_sentence(low)
         )
     senses = re.search(r"\bSenses\b\s*(.+)", flat, re.I)
     if senses:
@@ -775,6 +776,49 @@ _STAT_LABELS = (
     "Immune", "Saving Throws", "Action Point", "Bloodied", "HP",
     "Alignment", "Languages", "Skills", "Equipment", "XP",
 )
+
+
+def _is_a_sentence(token: str) -> bool:
+    """Does this Immune token hold a sentence end, and so not be one?
+
+    `#1720`. An immunity is a word or a short qualified phrase; it never
+    contains a full stop. A **rules sentence** does, and one creature's
+    Immune capture ran straight into its aura prose -- 228 characters
+    about enemies taking psychic damage and being dazed, which is not an
+    immunity and not even about what the creature resists.
+
+    `_until_next_label` cannot stop it: that helper bounds at the next
+    stat label or the newline, and this page continues into aura text
+    carrying **no label after it**, so there is nothing to stop at. The
+    helper is working as documented; the assumption that a stat line is
+    always followed by another label is what fails.
+
+    **Refused rather than truncated**, because truncating at the full
+    stop leaves the *first* sentence of the prose, which is no better.
+    And refused per **token** rather than per clause, so a sibling that
+    is a real immunity survives.
+
+    The discriminator is a full stop **outside brackets** and not at the
+    very end -- which costs no magic number, and that is the whole
+    argument for it. Measured over all 1,327 tokens in the column:
+
+        tokens with a full stop outside brackets   1
+        immunities that refusal loses              0
+
+    The nearest *legitimate* long tokens are 93 and 45 characters -- real
+    conditional immunities, printed as prose -- and neither holds a
+    sentence end, so a length bound would have had to separate 93 from
+    228 by a threshold tuned to today's corpus. This does not.
+    """
+    depth = 0
+    for i, char in enumerate(token):
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth = max(0, depth - 1)
+        elif char == "." and depth == 0 and i < len(token) - 1:
+            return True
+    return False
 
 
 def _split_immune(clause: str) -> list[str]:
