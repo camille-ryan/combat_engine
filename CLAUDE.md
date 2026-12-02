@@ -246,7 +246,21 @@ The rest of the policy:
   deferral *with its count*, and `rules._deferred` goes red when the
   number moves -- because a decision taken about 89 rows is not a
   decision about 90, and an absence nobody counts is indistinguishable
-  from an oversight. Two entries today: `#1653`'s 89 and `#1039`'s 121.
+  from an oversight. **Two entries, and their counts are deliberately
+  not written here.** This said *"`#1653`'s 89"* while the table held
+  **90** and the table's own note said *"Now 90, and the +5 is a ruling
+  rather than a discovery"* -- so the one line in this file whose whole
+  argument is that a deferred count must be watched had itself gone
+  stale, which is the joke the paragraph below about `ls resources/`
+  already tells once. `#1653`'s entry has been 89, 86, 85 and 90 at
+  various points, every move for a recorded reason.
+
+  Ask the table, which cannot decay:
+
+  ```
+  uv run python -c "import sys; sys.path.insert(0,'scripts'); import rules; \
+    print([(k, n) for k, _f, n, _why in rules.DEFERRED_ROWS])"
+  ```
 
 `claude` marks an issue opened on Camille's behalf, and **it cannot be read
 in either direction.** Re-measured 2026-11-02 over every issue, open and
