@@ -862,10 +862,44 @@ def _until_next_label(text: str, label: str) -> str:
     The capture every caller wants and none of them had: a bare `(.+)`
     runs to the newline, and the flattened text this reads has already
     joined some of the lines.
+
+    **The label is matched CASE-SENSITIVELY, and it was not.** A stat
+    block prints `Immune`, `Resist` and `Vulnerable` capitalised; its
+    prose does not. With `re.I` a sentence like *"allies in the aura are
+    immune to fear"* matched, and `re.search` takes the **first** match
+    -- so a block whose prose precedes its stat line captured the prose.
+
+    The damage was silent because the wrong answer is plausible. Measured
+    over all 5,326 blocks:
+
+        label        prose BEFORE the stat line    prose only    CAPITAL
+        Immune        8                             41            1,515
+        Resist        8                            136            2,123
+        Vulnerable    3                            132              701
+
+    and three worked cases, every one losing printed mechanics:
+
+        m806    printed  Immune disease, fear, sleep   was  ['fear']
+        m1032   printed  Immune disease, fear, sleep   was  ['fear']
+        m1497   printed  Immune disease, poison        was  []
+
+    `m806`'s aura reads *"allies in the aura are immune to fear"*, so the
+    capture was that sentence's tail -- which happens to contain `fear`,
+    an on-vocabulary immunity -- and **disease and sleep were simply
+    gone**. No off-vocabulary walk could ever have named it. `m1497`'s
+    prose ends in a semicolon, so it captured nothing and lost both of
+    its printed immunities. `m731` has no stat line at all and came out
+    `[")"]`, which was the only visible one of the four. #1659.
+
+    **The `stop` search below is deliberately left case-insensitive.**
+    It bounds an already-located clause rather than finding one, so its
+    first-match rule is not a hazard the same way, and tightening it
+    would move where captures *end* -- a separate change with its own
+    measurement owed.
     """
     import re as _re
 
-    hit = _re.search(rf"\b{label}\b\s*(.+)", text, _re.I)
+    hit = _re.search(rf"\b{label}\b\s*(.+)", text)
     if not hit:
         return ""
     rest = hit.group(1).split("\n")[0]
