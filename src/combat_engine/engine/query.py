@@ -488,8 +488,39 @@ def needs_loading(weapon: Any) -> bool:
     A free function rather than a `Weapon` method because `Weapon` is a
     data record read by the ETL, the wire and `chargen` alike, and the
     question is the engine's. #675, #725.
+
+    **Falls back to the PRINTED row when the copy in hand carries no
+    properties, which is the whole of why a monster could never reload.**
+    `content.loader._in_hand` deliberately drops `properties` when it
+    hands a creature its printed gear, and its own note gives the reason:
+    a stat block prints its own damage, so carrying `high crit` across
+    turned `m4851a2`'s crit from 16 to 27. That rule is right and must
+    stay -- but it also emptied the one property this question is about,
+    so a creature holding a crossbow answered False and
+    `actions._loading` never offered the reload. `#1220` found the
+    symptom and `#1696` armed the creatures without fixing it.
+
+    So the load property is read from the **weapon table**, by ref, when
+    the object in hand has none. That separates *what the weapon is* --
+    which the printed table owns -- from *what this creature's copy
+    carries for damage*, which the stat block owns. It cannot
+    reintroduce the crit bug, because nothing here touches damage.
+
+    An object that carries its own properties is still believed first: a
+    character's `Weapon` comes from `weapon_from_printed` with the set
+    intact, and a card that reshapes one -- `Cast.as_weapon(base=)` --
+    must be able to say so.
     """
-    return COSTED_LOAD in (getattr(weapon, "properties", None) or ())
+    carried = getattr(weapon, "properties", None)
+    if carried:
+        return COSTED_LOAD in carried
+    ref = getattr(weapon, "ref", "") or ""
+    if not ref:
+        return False
+    from combat_engine import weapons as printed_weapons
+
+    row = printed_weapons.row(ref)
+    return COSTED_LOAD in (getattr(row, "properties", None) or ())
 
 
 def ready_to_fire(world: World, eid: int, weapon: Any) -> bool:
