@@ -1336,3 +1336,59 @@ def cf_vampire_f6(c: Cast) -> None:
     """
     for card in _VAMPIRE_AT_WILLS:
         c.grant_row(card, on=c.me, until=When.ENCOUNTER)
+
+
+def _vampire_grant(ref: str, card: str):  # noqa: ANN202
+    """A vampire feature whose whole printed text is *"you gain <card>"*.
+
+    **A helper for a run of rows that share one shape**, which is the
+    exception the root `CLAUDE.md` allows -- seven of this class's
+    features print that one sentence and nothing else, and seven
+    near-identical hand-written bodies would differ only in a ref.
+    `feats/general_o._granted` is the precedent and this is the same
+    three lines.
+
+    `level=0` on every one, like the rest of this class: the rung's real
+    printed level lives in `levels.FEATURE_LEVEL`, which is what gates the
+    deal, and a number here would be a second place for it to disagree.
+
+    **These seven are a granted progression, not a choice**, which is the
+    half worth knowing before reading the measurement below. Most classes
+    name a pool and let the character pick; each of these features names
+    exactly one card at one level. So the draw dealing some of them is a
+    coincidence of the draw rather than the sentence being honoured --
+    measured at level 10, three of the seven were in hand and four were
+    not.
+
+    `c.grant_row` returns `None` for a card already held, so the three the
+    draw happens to take cost nothing and the row never asks which.
+    """
+
+    @power(ref, level=0, cls="vampire", usage=ENCOUNTER,
+           action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
+    def feature(c: Cast) -> None:
+        c.grant_row(card, on=c.me, until=When.ENCOUNTER)
+
+    feature.__name__ = ref.replace(":", "_").replace("-", "_")
+    feature.__doc__ = (
+        f'*"You gain the {card} power."* Hands it over, which is the whole'
+        f" of the feature. See `_vampire_grant` for why these seven are a"
+        f" granted progression rather than a pool to choose from."
+    )
+    return feature
+
+
+#: The seven features that each grant one named card, with the printed
+#: level each is gained at beside it -- read off `levels.FEATURE_LEVEL`
+#: rather than set here, and written in this comment only so a reader can
+#: see the progression without opening that file.
+#:
+#:     f5  level 1    f9  level 3    f10 level 4    f11 level 5
+#:     f12 level 6    f15 level 9    f16 level 10
+cf_vampire_f5 = _vampire_grant("cf:vampire-f5", "p13854")
+cf_vampire_f9 = _vampire_grant("cf:vampire-f9", "p13857")
+cf_vampire_f10 = _vampire_grant("cf:vampire-f10", "p13858")
+cf_vampire_f11 = _vampire_grant("cf:vampire-f11", "p13859")
+cf_vampire_f12 = _vampire_grant("cf:vampire-f12", "p13860")
+cf_vampire_f15 = _vampire_grant("cf:vampire-f15", "p13861")
+cf_vampire_f16 = _vampire_grant("cf:vampire-f16", "p13862")

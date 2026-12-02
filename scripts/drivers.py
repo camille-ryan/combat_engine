@@ -22879,6 +22879,44 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
                  f" two the draw happens to take",
                  f"missing {missing}")
 
+    # **The progression, which is what the level map buys.** Seven more
+    # features each grant one named card at one printed level, so a
+    # 1st-level vampire must NOT hold the 10th-level one -- which is the
+    # fault `levels.py` exists for and which this class had in full until
+    # its 26 rungs were mapped: every one defaulted to level 1, so a
+    # 1st-level character would have been dealt the whole class.
+    #
+    # Asserted as a pair of sets rather than a count, because a count
+    # cannot tell "gained the right card" from "gained a different one".
+    LATE = {"cf:vampire-f12": "p13860", "cf:vampire-f15": "p13861",
+            "cf:vampire-f16": "p13862"}
+    hands = {}
+    for level in (1, 10):
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=level), (3, 3))
+        turns.arm_traits(world, eid)
+        hands[level] = set(
+            must(world.get(eid, Powers), "the vampire's powers").all or ())
+
+    early = [f for f in LATE if f in hands[1]]
+    out.that(not early,
+             "a 1st-level vampire holds NONE of the features printed at"
+             " levels 6, 9 and 10 -- the level map doing its job",
+             f"{early}")
+    out.that(all(f in hands[10] for f in LATE),
+             "and a 10th-level one holds all three",
+             f"{sorted(f for f in LATE if f in hands[10])}")
+    late_cards = [c for c in LATE.values() if c not in hands[10]]
+    out.that(not late_cards,
+             "with the cards they grant, so the gate is on the feature and"
+             " the grant follows it",
+             f"missing {late_cards}")
+    out.that(all(c not in hands[1] for c in LATE.values()),
+             "and a 1st-level vampire holds none of those three cards"
+             " either -- the assertion a draw that deals them anyway fails",
+             f"{[c for c in LATE.values() if c in hands[1]]}")
+
 
 def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
     """*"While armed with a halberd, it can make opportunity attacks
