@@ -73108,25 +73108,44 @@ def a_build_time_sub_choice_is_recorded(out: Result) -> None:
              " below is asserting against a guess",
              f"{chargen.BUILD_OPTIONS.get(REF)}")
 
+    # **Against the RECORDED value, not a literal.** These three pinned
+    # `"necrotic"` -- the value the draw happened to give when the rule was
+    # written -- and the thing they are really about is that the row deals
+    # *whatever was recorded*. So any change to the option draw reds them
+    # for the wrong reason: measured on `#1334`, keying the option stream
+    # per ref re-draws 58 of 214 character shapes and turns this one
+    # `"cold"`, and the rule would go red on a change it was asserting in
+    # favour of.
+    #
+    # The mechanism is asserted instead. A row that ignored
+    # `chosen_option` and hard-coded a type still fails the third arm --
+    # planted both ways, `cold = True` and `cold = False`, each redding an
+    # arm -- and the `record=` arms below pin both values explicitly, so
+    # neither is left to the draw.
+    printed = chargen.BUILD_OPTIONS.get(REF) or ()
     _, _, held = built()
-    out.that(f"option:{REF}:necrotic" in held.choices,
+    drawn = next((c.split(":")[-1] for c in held.choices
+                  if c.startswith(f"option:{REF}:")), None)
+    out.that(drawn in printed,
              "a character that took the row carries the choice its build"
-             " settled, as `option:<ref>:<value>` on `Build.choices`",
-             f"{sorted(c for c in held.choices if c.startswith('option:'))}")
+             " settled, as `option:<ref>:<value>` on `Build.choices`, and it"
+             " is one of the two the card prints",
+             f"{drawn!r} of {printed}")
 
     world, me, _ = built()
-    out.that(Cast(world=world, me=me, ref=REF).chosen_option(REF) == "necrotic",
-             "and `c.chosen_option` reads that back, which is the door a row"
-             " asks through instead of guessing",
-             f"{Cast(world=world, me=me, ref=REF).chosen_option(REF)!r}")
+    out.that(Cast(world=world, me=me, ref=REF).chosen_option(REF) == drawn,
+             "and `c.chosen_option` reads that same value back, which is the"
+             " door a row asks through instead of guessing",
+             f"{Cast(world=world, me=me, ref=REF).chosen_option(REF)!r}"
+             f" vs {drawn!r}")
 
     # -- the one that tells the two implementations apart -------------------
     world, me, _ = built()
-    out.that(crit_types(world, me) == ["necrotic"],
-             "the row deals the recorded type on a critical, which is the"
-             " same type it dealt before this issue -- so no dealt character"
-             " moved",
-             f"{crit_types(*built()[:2])}")
+    out.that(crit_types(world, me) == [drawn],
+             "the row deals the RECORDED type on a critical -- the assertion"
+             " a row hard-coding either type fails, whichever way the draw"
+             " happens to land",
+             f"{crit_types(*built()[:2])} vs recorded {drawn!r}")
 
     world, me, _ = built(record="cold")
     out.that(crit_types(world, me) == ["cold"],
