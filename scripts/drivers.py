@@ -113641,7 +113641,7 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Powers
     from combat_engine.engine.dsl import REGISTRY, area_of, use
-    from combat_engine.engine.events import PowerUsed, Targeting
+    from combat_engine.engine.events import EffectApplied, PowerUsed, Targeting
     from combat_engine.engine.types import Keyword
 
     FEAT, ORB = "f3782", "i1997p1"
@@ -113827,17 +113827,33 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
     whole6 = area_of(w6, me6, REGISTRY[PSIONIC_BURST], spare=False)
     fired: list[Any] = []
     w6.bus.on(PowerUsed, lambda ev: fired.append(ev))
+    # **The orb's own firing is watched, not read off the board afterwards.**
+    # `#1717` makes the row retire its allowance once the triggering attack
+    # resolves, so "is an ORB effect standing" is False by the time the use
+    # is over -- which is the fix working and would make the premise below
+    # fail for the right reason in the wrong place.
+    armed: list[Any] = []
+    w6.bus.on(EffectApplied,
+              # **`label`, not `what`.** `EffectApplied` carries
+              # `source, target, duration, label, save_ends, credit` and no
+              # `what` at all -- `getattr(ev, "what", "")` returned the
+              # empty default on every event and read as the orb never
+              # arming. The two it emits here are `i1997p1 spared` and
+              # `i1997p1`.
+              lambda ev: armed.append(ev)
+              if str(getattr(ev, "label", "")).startswith(ORB) else None)
     known6 = w6.get(me6, Powers)
     if known6 is not None and PSIONIC_BURST not in known6.all:
         Cast(world=w6, me=me6, ref="drv").grant_row(PSIONIC_BURST, on=me6)
     use(w6, me6, PSIONIC_BURST)
     mine6 = [e for e in fired if e.power == PSIONIC_BURST]
-    out.that(bool(mine6) and any(e.by == ORB for e in w6.effects.of(me6)),
+    out.that(bool(mine6) and bool(armed),
              "premise: the burst was used and the orb fired during that"
              " use -- without both, the comparison below is between two"
-             " readings of an unarmed board",
-             f"{len(mine6)} use(s), orb standing"
-             f" {any(e.by == ORB for e in w6.effects.of(me6))}")
+             " readings of an unarmed board. Watched rather than read"
+             " afterwards, because `#1717` retires the allowance when the"
+             " attack resolves",
+             f"{len(mine6)} use(s), orb armed {len(armed)} time(s)")
     covered = len(mine6[0].area) if mine6 else -1
     out.that(0 < covered < len(whole6),
              "**the triggering attack's own area has the hole in it**,"
@@ -113847,16 +113863,21 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
              " unspared. On `AttackDeclared` these two were equal and the"
              " allowance went to the next attack instead",
              f"{covered} covered of {len(whole6)} unspared")
-    out.that(len(whole6) - covered
-             == query.spared_count(w6, me6, REGISTRY[PSIONIC_BURST]),
-             "and it is short by exactly the realised count, not by the"
-             " allowance -- two allies standing in a burst with a +3"
-             " modifier spares two squares, and paying the allowance"
-             " would be stronger than print on any board thinner than it",
-             f"{len(whole6) - covered} short,"
-             f" spared_count"
-             f" {query.spared_count(w6, me6, REGISTRY[PSIONIC_BURST])},"
-             f" allowance {Cast(world=w6, me=me6, ref=ORB).wis_mod}")
+    cap6 = max(0, Cast(world=w6, me=me6, ref=ORB).wis_mod)
+    friends6 = sum(1 for m in _mates6
+                   if w6.get(m, Position) is not None
+                   and w6.need(m, Position).square in whole6
+                   and w6.need(m, Position).square != _here6)
+    out.that(len(whole6) - covered == min(cap6, friends6) and cap6 > 0,
+             "and it is short by exactly the REALISED count -- the"
+             " allowance capped by the allies actually standing in the"
+             " area -- rather than by the allowance, which would be"
+             " stronger than print on any board thinner than it."
+             " Computed from the board rather than read back through"
+             " `spared_count`, which answers 0 once `#1717` has retired"
+             " the effect; the reader itself is asserted on `w2` above",
+             f"{len(whole6) - covered} short, cap {cap6},"
+             f" friends in the area {friends6}")
 
     # **The window is scoped to an area or a close attack**, which is the
     # clause's own wording and the reason `use` -- the hot path -- does not
@@ -113877,6 +113898,32 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
              " ranged attack -- a window named for aiming a blast has no"
              " meaning on a swing, and `use` is the path every power takes",
              f"ranged {len(ranged_opened)}, area {len(area_opened)}")
+
+    # **And the allowance ends WITH that attack.** `#1717`. The card says
+    # *"the attack's blast or burst"* -- singular -- and the row is a
+    # once-per-encounter free action, so one use pays for one attack. The
+    # effect is laid `until=When.ENCOUNTER` because it has to survive from
+    # the `Targeting` window through `_auto_targets`, and the row ends it
+    # itself on the `PowerUsed` for the power that opened the window.
+    #
+    # Measured on the same board as the arms above: standing before the
+    # use, gone after it, and `area_of` back to its unspared size -- so a
+    # second psionic area attack this encounter gets no free hole.
+    live = [e for e in w6.effects.of(me6)
+            if e.by == ORB and "spared" in str(e)]
+    out.that(not live,
+             "the allowance is GONE once the attack it was used for has"
+             " resolved -- it is laid for the encounter because it must"
+             " outlive the targeting window, and the row retires it"
+             " itself, so the hole belongs to one attack rather than to"
+             " every later one",
+             f"{[str(e) for e in live]}")
+    out.that(len(area_of(w6, me6, REGISTRY[PSIONIC_BURST])) == len(whole6),
+             "and a LATER psionic burst is back to its full size, which is"
+             " the half an encounter-long sparing would have got wrong in"
+             " the opposite direction to the bug `#1601` fixed",
+             f"{len(area_of(w6, me6, REGISTRY[PSIONIC_BURST]))}"
+             f" vs {len(whole6)} unspared")
 
     out.that(not REGISTRY[ORB].unfinished,
              "and with both clauses landed the orb carries NO marker --"

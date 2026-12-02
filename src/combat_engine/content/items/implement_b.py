@@ -2525,7 +2525,7 @@ def i1997p1(c: Cast) -> None:
 
         c.watch(Hit, psychic, until=When.ENCOUNTER, on=me, label=c.ref)
 
-    c.spare_squares(
+    allowance = c.spare_squares(
         max(0, c.wis_mod), keyword=Keyword.PSIONIC,
         # `AREA_OR_CLOSE` rather than the three words spelled out: it is
         # the same set this row's own trigger gate reads, and spelling it
@@ -2536,6 +2536,33 @@ def i1997p1(c: Cast) -> None:
         kinds=tuple(sorted(AREA_OR_CLOSE)),
         until=When.ENCOUNTER,
     )
+
+    # **And it ends with the attack it was used for.** `#1717`. The card
+    # says *"the attack's blast or burst"* -- singular -- and this is a
+    # once-per-encounter free action, so one use pays for one attack.
+    #
+    # `When.ENCOUNTER` above is still right as the *outer* bound and
+    # cannot be narrowed: the allowance has to survive from the
+    # `Targeting` window through `_auto_targets`, which is the whole
+    # point of firing before the aim, and no `When` member means "for the
+    # span of one use". So the row ends its own effect instead, on the
+    # `PowerUsed` for the very power whose targeting opened the window.
+    #
+    # Invisible until `#1601` landed: while this row fired on
+    # `AttackDeclared` the allowance never applied to the triggering
+    # attack at all, so an encounter-long duration was the only thing
+    # making it do anything. Now that it reaches its own attack, the same
+    # duration would hand every later psionic area attack a free hole.
+    opened = getattr(c.trigger, "power", "")
+    if allowance is not None and opened:
+        me = c.me
+
+        def spent(ev: PowerUsed) -> None:
+            if ev.actor == me and ev.power == opened:
+                Cast(world=c.world, me=me, ref=c.ref).end_effect(allowance)
+
+        c.watch(PowerUsed, spent, until=When.ENCOUNTER, on=c.me,
+                once=True, label=c.ref)
 
 
 @power(
