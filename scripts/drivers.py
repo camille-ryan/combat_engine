@@ -78802,6 +78802,43 @@ def one_save_ends_both(out: Result) -> None:
                  " against one printed sentence",
                  f"{n} hold(s), {mods} mod(s)")
 
+    # -- converting a row to `c.` verbs must not RENAME its effect --------
+    #
+    # `#1326` rules that the content sites reaching `c.world.effects.apply`
+    # with a hand-built `Mod` become `c.` verbs. The first one converted
+    # (`m879a2`) came out behaviourally identical except for the effect's
+    # **label**, because `c.ongoing` hard-coded `f"ongoing {amount}"` where
+    # the direct call passed `label=c.ref`.
+    #
+    # That is not cosmetic: `c.save` matches an effect **by label**, 225
+    # content sites pass `against=`, and 74 engine sites read
+    # `Effect.label`. A sweep without `label=` would have renamed 25
+    # effects, and the only evidence would have been some row quietly
+    # failing to save against its own burn.
+    #
+    # So the assertion is on the label as well as the shape, and it is the
+    # thing that makes the remaining conversions safe to do mechanically.
+    burnt = holds("m879a2")
+    out.that(burnt[0] == 1 and burnt[1] >= 1,
+             "m879a2 -- converted from a direct `effects.apply` to"
+             " `c.ongoing` + `c.penalty(onto=)` -- still lays ONE hold"
+             " carrying its modifier",
+             f"{burnt[0]} hold(s), {burnt[1]} mod(s)")
+
+    def labelled(ref: str) -> list[str]:
+        world, me, _ev = _board(ref, 1)
+        foe = sorted(enemies(world, me))[0]
+        A.use(world, me, ref, origin=None)
+        return [e.label for e in world.effects.of(foe)
+                if not e.ended and e.by == ref]
+
+    out.that(labelled("m879a2") == ["m879a2"],
+             "and its label is still the ROW's ref, not `c.ongoing`'s"
+             " default `ongoing 5` -- `c.save(against=)` matches on this,"
+             " so a conversion that renamed it would break any row saving"
+             " against its own burn and nothing would say so",
+             f"{labelled('m879a2')}")
+
 
 def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
     """#1326. Ongoing damage of one type does not stack -- the highest

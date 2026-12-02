@@ -49,7 +49,6 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -1864,20 +1863,20 @@ def m879a1(c: Cast) -> None:
     damage=Damage("1d8", 3, kind=LIMITED),
 )
 def m879a2(c: Cast) -> None:
-    """"Save ends both" wants the penalty and the poison on one effect, and
-    `c.condition` carries conditions and ongoing damage but no modifier --
-    so this one is applied directly, which is the only way the victim gets
-    one saving throw rather than two.
+    """"Save ends both" wants the penalty and the poison on one effect, so
+    the burn is laid first and the penalty is pinned **onto** it -- one
+    hold, one saving throw.
+
+    **This used to reach `c.world.effects.apply` directly**, and its note
+    said that was *"the only way the victim gets one saving throw rather
+    than two"*. True when it was written and not since: `c.ongoing`
+    returns the hold and every modifier verb takes `onto=`, so a row no
+    longer has to build a `Mod` or call the engine's `Effects` API to
+    couple two halves of one printed sentence. `#1326`.
     """
     if not c.strike():
         return
     c.hit()
     victim = c.target
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-        ongoing=(5, DamageType.POISON),
-    )
+    hold = c.ongoing(5, DamageType.POISON, on=victim, label=c.ref)
+    c.penalty("attack", 2, on=victim, onto=hold)

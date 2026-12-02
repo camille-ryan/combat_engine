@@ -7667,6 +7667,7 @@ class Cast:
         on: int | None = None,
         until: When = When.SAVE_ENDS,
         onto: Effect | None = None,
+        label: str = "",
     ) -> Effect | None:
         """Ongoing damage. **Of one type, only the highest applies.**
 
@@ -7701,6 +7702,20 @@ class Cast:
 
         It returns the hold either way, so a caller cannot tell "the burn
         went on" from "it lost to a stronger one" off the return value.
+
+        **`label=` exists because converting a row to this verb otherwise
+        renames its effect.** The default is `f"ongoing {amount}"`, and a
+        row that used to reach `c.world.effects.apply` directly passed
+        `label=c.ref`. `#1326` rules that those sites become `c.` verbs,
+        and the first one converted came out behaviourally identical
+        except for the label -- which is **not** cosmetic: `c.save`
+        matches an effect by label, 225 content sites pass `against=`,
+        and 74 engine sites read `Effect.label`. So a conversion sweep
+        without this would have renamed 25 effects and the only evidence
+        would have been a row that stopped saving against its own burn.
+
+        Pass the row's ref when converting such a site; leave it out for
+        a new row, where the default is the better name.
         That is deliberate and matches `c.ongoing`'s existing contract --
         a weaker burn is refused and the row is not told -- and
         `Effects.graft` is the door that answers it for anybody who needs
@@ -7721,7 +7736,7 @@ class Cast:
         # only door: a "save ends both" hold carrying a burn and a condition
         # goes straight there.
         return self.world.effects.apply(
-            who, self.me, until, label=f"ongoing {amount}",
+            who, self.me, until, label=label or f"ongoing {amount}",
             ongoing=(amount, dtypes[0] if dtypes else dtype),
             ongoing_types=tuple(dtypes),
             # The label is the printed amount, so it resolves to no row --
