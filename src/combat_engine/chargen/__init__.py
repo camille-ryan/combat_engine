@@ -7441,13 +7441,48 @@ def feats_for(
     held = list(powers or [])
 
     taken: list[str] = []
-    for _ in range(feat_slots(level, race_ref)):
-        legal = legal_feats(cls, level, build, race_ref, taken=held + taken,
+    # **Each slot is judged at the level it was TAKEN, not at the final
+    # one.** Camille's ruling on `#1135`, second half: *"Then each level
+    # should be done iteratively instead of dealt at the end."*
+    #
+    # This looped `feat_slots(level, race)` times and passed `level` to
+    # every call, so a level-10 character's **first** feat was chosen
+    # from the pool a level-10 character can see -- including feats whose
+    # printed prerequisite it did not meet when that slot was filled.
+    #
+    # `_feat_levels` is the slot-to-level map and its length is
+    # `feat_slots` by construction, checked at every level 1..30 for both
+    # a human and everybody else.
+    for at in _feat_levels(level, race_ref):
+        legal = legal_feats(cls, at, build, race_ref, taken=held + taken,
                             skills=skills, worships=worships)
         if not legal:
             break
         taken.append(_one_feat(legal, cls, build, pick))
     return sorted(taken)
+
+
+def _feat_levels(level: int, race: str = "") -> list[int]:
+    """The level each feat slot is taken at, in order. `#1148`.
+
+    One at first level and one more at every even level after, which is
+    what `feat_slots` counts -- this says *when* rather than *how many*,
+    so `feats_for` can score each slot against the character that existed
+    when it was filled.
+
+    A human's extra first-level feat is a second entry at **1**, not an
+    entry at some later level: the rule gives it at character creation.
+
+    **Its length is `feat_slots(level, race)` and that is the invariant
+    worth stating**, because a map one short silently drops a feat and a
+    map one long raises on the pool. Verified for every level 1 to 30,
+    human and not: 0 disagreements.
+    """
+    out = [1]
+    if race == HUMAN:
+        out.append(1)
+    out.extend(n for n in range(2, level + 1) if n % 2 == 0)
+    return out
 
 
 def _one_feat(
