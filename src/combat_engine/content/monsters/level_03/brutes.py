@@ -215,14 +215,35 @@ def m241a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
+    dropped=("c.must_attack(on=, against=)",),
 )
 def m241a1(c: Cast) -> None:
     """Half of a printed line, and the half that can be said.
 
     "Loses the ability to use m241a2" is `c.forbid`. "Can do nothing but
-    attack the nearest enemy, charging when possible" is a constraint on
-    what the policy may *choose*, not a rule the engine holds, and is left
-    to issue #89 rather than approximated here.
+    attack the nearest enemy, charging when possible" narrows which
+    creatures may legally be struck, and nothing holds that yet.
+
+    **The marker is back and the pointer is re-aimed, because the old one
+    led nowhere.** This read *"left to issue #89"*, and that trail is dead
+    three deep:
+
+    * `#89` is **closed**, in favour of `#213`;
+    * `#213` is **closed** too -- and it really did hold the clause, twice
+      in its comments, so the finding went with it;
+    * `#89`'s closing argument was *"nothing is lost by closing: `m241a1`
+      keeps its marker, so `blocked.py` keeps saying the row is
+      unfinished"* -- and the marker was gone, so `blocked.py` said nothing
+      and this row read as finished.
+
+    Three pointers and one census, every one stale, which is the chaining
+    hazard the root `CLAUDE.md` describes: *"a reader following the thread
+    lands on a second stale answer and may stop there."*
+
+    `#1390` is the live home, and it is the **rules** half -- a compulsion
+    narrows the legal target pool, which is `dsl.candidates`' business.
+    Which of the legal targets to *prefer* is `policy/`, which was `#213`'s
+    half and is out of scope while that issue is closed.
 
     No duration says "while bloodied", so the hold goes on when the crossing
     is announced and comes off again if the creature is mended back above
