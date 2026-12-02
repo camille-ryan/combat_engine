@@ -93,9 +93,42 @@ ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
 
 
 def _tome(world: World, eid: int) -> bool:
+    """*"Requirement: You must be wielding a tome."*
+
+    **Over `held`, not `main`, and the old reading could never be true.**
+    `Gear.main` is documented as *"the first weapon that can be swung"*
+    and deliberately skips implements -- *"a wizard holding nothing but
+    an orb is holding nothing it can swing"*. A tome is an implement, so
+    asking `main` whether it is a tome asks a property defined never to
+    answer yes. Measured with `chargen.TOME` literally in hand:
+
+        Gear(weapons=[TOME]).held   ['w:tome']
+        Gear(weapons=[TOME]).main   None
+        the old gate                False
+
+    So `p10073` was refused on every board, including one holding the
+    exact object its card names, and no pose could have fixed it. `#1357`
+    had it listed as a board-reach gap for three sessions.
+
+    `held` is the grip model and *"in hand"* is what the card says, so it
+    is also the reading the sentence asks for rather than merely the one
+    that works.
+
+    Three spellings tested because the tree holds the word in three
+    places: `chargen.TOME` carries `slug='tome'` with an empty
+    `properties` and `group='implement'`, while the printed weapon table
+    has no tome at all -- so a `group`-or-`properties` test alone, which
+    is what this used to do, matches nothing the dealer can produce.
+    """
     gear = world.get(eid, Gear)
-    main = gear.main if gear else None
-    return bool(main and ("tome" in main.properties or main.group == "tome"))
+    if gear is None:
+        return False
+    return any(
+        getattr(w, "slug", "") == "tome"
+        or w.group == "tome"
+        or "tome" in (w.properties or ())
+        for w in gear.held
+    )
 
 
 @power(

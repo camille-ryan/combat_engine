@@ -4677,6 +4677,7 @@ def _board(ref: str, seed: int, pose: bool = False,
                         through.enhancement = max(
                             through.enhancement, magic.plus)
         _hand_it_the_weapon(world, caster, declared)
+        _hand_it_a_tome(world, caster, declared)
         foe_team = Team.ENEMY
 
     # **An element on the bearer's own build, when the row reads one.**
@@ -5976,6 +5977,56 @@ def _hand_it_a_shooter(world, caster: int, declared) -> None:  # noqa: ANN001
     # `stowed` cleared so nothing the board put away keeps a hand shut.
     melee = [w for w in gear.weapons if not getattr(w, "ranged", None)][:1]
     gear.weapons = [*melee, bow]
+    gear.stowed = set()
+
+
+def _hand_it_a_tome(world, caster: int, declared) -> None:  # noqa: ANN001
+    """A tome, for a row whose Requirement names one. `#1357`.
+
+    `p10073` prints *"Requirement: You must be wielding a tome"* and no
+    class line carries one -- across every class and every leg the
+    implements dealt are `w:rod`, `w:staff`, `w:orb`, `w:totem` and
+    `w:holy-symbol`, so a dealt wizard never holds the object its own
+    card names. `chargen.TOME` exists and is dealt to nobody.
+
+    Measured, which is how the second half of that row's problem was
+    found: handing it the tome was **not** enough on its own, because the
+    row's gate read `Gear.main` and `main` is documented to skip
+    implements. That half is fixed in the row. This is the board half.
+
+    Keyed on the Requirement text rather than on the class, for the same
+    reason `_hand_it_the_weapon` is: one row asks this today and the next
+    one to ask will say so the same way.
+    """
+    import re as _re
+
+    if declared is None:
+        return
+    said = getattr(declared, "requires_text", "") or ""
+    if not _re.search(r"\btomes?\b", said, _re.I):
+        return
+
+    from dataclasses import replace as _replace
+
+    from combat_engine import chargen as _cg
+    from combat_engine.engine.components import Gear
+
+    gear = world.get(caster, Gear)
+    if gear is None:
+        return
+    # Only when it has not already got one, so a board that armed a tome
+    # for its own reasons is left exactly as it was.
+    if any(getattr(w, "slug", "") == "tome" for w in gear.held):
+        return
+    # **Appending is not enough**, and this is the lesson `#1357` paid for
+    # once already on `_hand_it_a_shooter`: `Gear.held` is a grip model
+    # and `__post_init__` does not re-run on a later append, so an
+    # appended tome sits in the kit with no hand on it. The grip is
+    # rebuilt -- one melee weapon kept, the tome beside it, `stowed`
+    # cleared so nothing the board put away holds a hand shut.
+    melee = [w for w in gear.weapons
+             if w.group != "implement" and not getattr(w, "ranged", None)][:1]
+    gear.weapons = [*melee, _replace(_cg.TOME)]
     gear.stowed = set()
 
 
