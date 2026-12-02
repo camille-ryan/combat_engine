@@ -5301,6 +5301,30 @@ def keywords_of(world: Any, actor: int | None, p: Any) -> frozenset[Keyword]:
             | everything | on_attacks)
 
 
+#: A block ref sitting on its item -- `i3309p1` -> `i3309`. The same
+#: pattern `api.wire.item_of` uses, kept here rather than imported because
+#: nothing in the package may import `api/`.
+_BLOCK_ON_ITEM = re.compile(r"^(i\d+)[px]\d+$")
+
+
+def _consumables_held(world: World, actor: int, ref: str) -> int:
+    """How many copies of this block's item the creature is carrying.
+
+    0 when the ref is not a block, when there is no `Gear`, or when the
+    item is not carried -- all three of which mean "this is not a
+    consumable budget" and leave the printed allowance alone. `#1238`.
+    """
+    from .components import Gear
+
+    found = _BLOCK_ON_ITEM.match(ref)
+    if not found:
+        return 0
+    gear = world.get(actor, Gear)
+    if gear is None:
+        return 0
+    return list(gear.carried).count(found.group(1))
+
+
 def usable(
     world: World, actor: int, p: Power, *, dying: bool = False, spent_ok: bool = False,
     augment: int = 0, aimed: bool = False, borrowed: bool = False,
@@ -5615,6 +5639,42 @@ def usable(
                 # by this, so a raised allowance never becomes two in a
                 # turn. #642.
                 allowed = p.uses + powers.extra_uses.get(p.ref, 0)
+                # **A consumable's budget is the OBJECT, not its printed
+                # usage line.** `#1238`. A block's uses come from its
+                # header, so a second vial of the same potion sits in
+                # `Gear.carried` undrinkable and nothing reports it --
+                # both halves individually correct.
+                #
+                # Read HERE, which is the single site that compares
+                # `Power.uses` against what has been spent. The comment
+                # above gives the reason and it is the same one: an
+                # allowance honoured at one reader and ignored at another
+                # is the `granted_keywords` failure across 22 sites.
+                #
+                # `Gear.carried` is a `list[str]` of item refs with one
+                # entry per object, so `count` IS the budget -- the issue's
+                # own measurement is `carried = ['i3309', 'i3309']`.
+                # Reachable rather than hypothetical: a vial chassis draws
+                # with `rng.choice` per vial, so two of the same is a legal
+                # preparation.
+                #
+                # The block-to-item step is a **regex on the ref**, the
+                # same one `api.wire.item_of` is, so this crosses no seam
+                # and asks the database nothing.
+                #
+                # Only ever RAISES the allowance, and only for an item the
+                # character is actually carrying: worn gear is not in
+                # `carried`, so nothing else in the corpus moves.
+                # `used + owned`, not `owned`: `carried` loses an entry as
+                # each object is consumed, so `owned` is what is LEFT and
+                # not the budget. Comparing `used` against the remainder
+                # expends the second vial the moment the first is drunk,
+                # which was my first version and reproduced the bug
+                # exactly. Stated as the card does -- you may drink while
+                # you still hold one -- this is `used + owned`.
+                owned = _consumables_held(world, actor, p.ref)
+                if owned:
+                    allowed = max(allowed, used + owned)
                 if used >= allowed:
                     return False, (
                         "expended" if allowed == 1

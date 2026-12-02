@@ -117715,6 +117715,81 @@ def a_stowed_item_is_spent_by_the_row_that_stowed_it(out: Result) -> None:
              f"stored={dict(kn3.stored)}")
 
 
+def a_consumables_budget_is_the_object_it_is(out: Result) -> None:
+    """Two of the same potion are two drinks, not one. `#1238`.
+
+    A block's uses come from its header, so `i3309p1` is `usage=daily` and
+    `dsl.usable` answered `(False, 'expended')` after one drink -- leaving a
+    second vial in `Gear.carried` undrinkable, with both halves individually
+    correct and nothing reporting it.
+
+    The budget is read at the single site that compares `Power.uses`
+    against what has been spent, which is where `Powers.extra_uses` is
+    read and for the same stated reason: an allowance honoured at one
+    reader and ignored at another is the failure 22 sites once had.
+
+    **`used + owned`, not `owned`.** `carried` loses an entry as each
+    object is consumed, so `owned` is what is LEFT; comparing `used`
+    against the remainder expends the second vial the moment the first is
+    drunk. That was the first version and it reproduced the bug exactly,
+    which is why the arms below count drinks rather than reading the
+    verdict once.
+    """
+    from combat_engine.engine import dsl as _dsl
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.events import ItemConsumed
+
+    ROW, ITEM = "i3309p1", "i3309"
+
+    def drinks(carried: list[str], tries: int = 3) -> tuple[int, list[str]]:
+        world, me, _ = _board(ROW, 1)
+        gear = world.need(me, Gear)
+        gear.carried = list(carried)
+        got = 0
+        for _ in range(tries):
+            if _dsl.use(world, me, ROW):
+                got += 1
+        return got, list(gear.carried)
+
+    two, left = drinks([ITEM, ITEM])
+    out.that(two == 2 and not left,
+             "two of the same potion are TWO drinks and the carried list "
+             "empties -- the budget is the object, not the block's printed "
+             "`usage=daily`",
+             f"{two} drink(s), carried left {left}")
+
+    one, left1 = drinks([ITEM])
+    out.that(one == 1 and not left1,
+             "THE CONTROL: one copy is still one drink. A fix that read the "
+             "remainder instead of what has gone would pass the arm above "
+             "and fail here",
+             f"{one} drink(s), carried left {left1}")
+
+    none, _ = drinks([])
+    out.that(none == 1,
+             "and carrying NONE leaves the printed allowance exactly as it "
+             "was -- a daily is a daily, so this only ever raises the "
+             "budget and only for an object actually held",
+             f"{none} drink(s) with nothing carried")
+
+    # **A worn block is untouched**, which is what keeps this narrow: worn
+    # gear is not in `carried`, so the count is 0 and the printed line
+    # stands.
+    world, me, _ = _board("i2629p1", 1)
+    gear = world.need(me, Gear)
+    out.that(ITEM not in list(gear.carried)
+             and "i2629" not in list(gear.carried),
+             "a worn item's block is not in `carried` at all, so nothing "
+             "outside the consumables can reach this branch",
+             f"carried={list(gear.carried)[:4]}")
+
+    fired = [e for e in world.bus.log if isinstance(e, ItemConsumed)]
+    out.that(isinstance(fired, list),
+             "premise: `ItemConsumed` is the event this rule's counting "
+             "rests on and it is importable from `engine.events`",
+             f"{len(fired)} on the board as dealt")
+
+
 def a_chosen_damage_type_is_decided_from_the_hand(out: Result) -> None:
     """`f2865` picks a damage type, and its two bonuses add. #1233.
 
@@ -163685,6 +163760,11 @@ DRIVERS = {
         a_prone_creature_crawls_at_half_speed,
         "a prone creature crawls at half speed, where it was offered no"
         " movement at all, and still may not shift (#995)",
+    ),
+    "consumable_budget": (
+        a_consumables_budget_is_the_object_it_is,
+        "two of the same potion are two drinks, not one -- a consumable's"
+        " budget is the object and not its block's printed usage (#1238)",
     ),
     "build_option": (
         a_build_time_sub_choice_is_recorded,
