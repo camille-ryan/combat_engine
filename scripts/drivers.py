@@ -81804,8 +81804,19 @@ def a_trap_lands_its_printed_burn(out: Result) -> None:
              f"{cols[-3:]}")
     have = game().execute(
         "SELECT COUNT(*) FROM trap WHERE rider IS NOT NULL").fetchone()[0]
-    out.that(have == 91,
-             "91 traps carry one: the ongoing half, where the block prints "
+    # **132, and it was 91 until `#1710`.** The original pattern allowed
+    # only 12 characters between the burn and the `(save ends`, and a
+    # compound rider prints its condition in that gap -- `" and stunned "`
+    # is **13**. So the clause this column most wants was one character
+    # outside it. `_trap_riders` tries three patterns in order now, widest
+    # last, which is additive by construction: a wider one is only reached
+    # when the tighter found nothing.
+    #
+    # Exact rather than `>=`, which is this file's convention and is right
+    # here: the number moving is something to look at, and
+    # `fixtures/trap_lays.json` is the separate floor that may only grow.
+    out.that(have == 132,
+             "132 traps carry one: the ongoing half, where the block prints "
              "exactly one of them", f"{have}")
     t5 = game().execute(
         "SELECT rider FROM trap WHERE ref = 't:5'").fetchone()
