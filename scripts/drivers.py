@@ -22819,6 +22819,78 @@ def a_grant_tied_to_one_weapon_in_hand(out: Result) -> None:
              f"{granted('w9002')}")
 
 
+def a_chosen_weapon_proficiency_opens_the_weapon(out: Result) -> None:
+    """*"You gain proficiency with light shields and with one military
+    weapon of your choice."* -- `f1960`, and `#1538`.
+
+    Two halves, and the tree had one of them. `chargen.proficiency`
+    already read a chosen `BUILD_OPTIONS` value -- *"a ref that IS an
+    arm, which is how a chosen one arrives"* -- but only against
+    `SUPERIOR`, the superior **implements**. A chosen *weapon* ref fell
+    through: measured, `option:f1960:w3640` in the hand and
+    `proficiency` returning an empty list.
+
+    **The superior-implement path is asserted here too**, and that is the
+    point of including it rather than tidiness. Extending a lookup is
+    exactly where the previous attempt on `#1537` went wrong: a new
+    branch shadowed an existing handler and took seven answered terms
+    down to two, and the rule written beside it asserted on two cases
+    rather than on the population, so nothing reddened. `f2624` is the
+    population this change could break.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine import chargen
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    military = {ref for ref, arm in chargen.PRINTED.items()
+                if getattr(arm, "category", "") == "military"}
+    pool = chargen.BUILD_OPTIONS["f1960"]
+    offered = set(pool() if callable(pool) else pool)
+    out.that(offered == military,
+             "the pool is EVERY military weapon and nothing else -- a"
+             " category, resolved at draw time, not a hand-written few"
+             " that goes stale when the weapon table grows",
+             f"{len(offered)} offered, {len(military)} military")
+
+    def carried(feats: list[str]) -> set[str]:
+        got: set[str] = set()
+        for seed in range(8):
+            world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+            eid = chargen.spawn(world, chargen.Character(
+                cls="wizard", level=5, feats=list(feats)), (3, 3))
+            kit = must(world.get(eid, Gear), "the character's gear")
+            refs = {getattr(x, "ref", "") for x in
+                    [*(kit.weapons or []), *(getattr(kit, "carried", ()) or [])]}
+            got |= refs & military
+        return got
+
+    with_feat = carried(["f1960"])
+    out.that(len(with_feat) > 1,
+             "a wizard holding the feat ends up with a military weapon,"
+             " and a different one on different seeds -- so the choice is"
+             " drawn rather than fixed",
+             f"{len(with_feat)} distinct: {sorted(with_feat)[:4]}")
+    out.that(not carried([]),
+             "and a wizard WITHOUT the feat gets none -- the control, since"
+             " a wizard is not military-proficient by its class line",
+             f"{sorted(carried([]))[:4]}")
+
+    # **The reader half, on both kinds**, which is the regression guard.
+    out.that([a.ref for a in chargen.proficiency(["w3612"])] == ["w3612"],
+             "proficiency() resolves a chosen WEAPON ref, which is the"
+             " half that was missing")
+    sup = next(iter(sorted(chargen.SUPERIOR)))
+    out.that([a.ref for a in chargen.proficiency([sup])] == [sup],
+             "and still resolves a chosen SUPERIOR IMPLEMENT ref -- the"
+             " path this change extends, asserted so a shadowing edit"
+             " cannot pass here the way #1537's did",
+             f"{sup}")
+
+
 def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
     """*509 finished theme rows can never reach a board: chargen deals no
     theme* -- `#1282`, and the census was exact.
@@ -162753,6 +162825,11 @@ DRIVERS = {
     "attack_origin": (the_attack_context_says_where_the_swing_came_from,
                       "where a swing comes from: own square, lent square,"
                       " or an area's placed origin"),
+    "chosen_weapon_prof": (
+        a_chosen_weapon_proficiency_opens_the_weapon,
+        "f1960's chosen military weapon is opened and carried, and the"
+        " superior-implement path it extends still works",
+    ),
     "theme_rows_reach_a_board": (
         a_theme_hands_over_its_rows_at_the_printed_levels,
         "a theme hands over its rows at the printed levels, every one of"

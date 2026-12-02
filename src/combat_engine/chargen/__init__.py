@@ -6338,6 +6338,27 @@ BUILD_OPTIONS: dict[
     # *class feature parent's* arms. `f2624` is a feat with no arms, so
     # `ARMS_IN_THE_HAND` has no business here.
     "f2624": lambda: tuple(sorted(SUPERIOR)),
+    # **"one military weapon of your choice"**, which is `f1960`'s own
+    # printed words and the only weapon-choice feat whose pool the card
+    # names unambiguously. `#1538`: the seven superior proficiencies its
+    # prerequisite terms want had no route at all, and this is the shape
+    # the page gives -- a generic proficiency feat whose choice is made at
+    # build time.
+    #
+    # A **callable**, exactly as `f2624` above is, because the pool is a
+    # category rather than a hand-written list and a category grows when
+    # the weapon table does. `chargen.proficiency` already reads a chosen
+    # option -- *"a ref that IS an arm, which is how a chosen one
+    # arrives"* -- so the reader half needed nothing.
+    #
+    # `f178` prints *"a single weapon of your choice"* with **no**
+    # category, so its pool is every printed weapon and a uniform draw
+    # over 117 of them opens something useless far more often than not.
+    # That is the scoring question `#1538` asks to be settled rather than
+    # assumed, so it is deliberately absent here.
+    "f1960": lambda: tuple(sorted(
+        ref for ref, arm in PRINTED.items()
+        if getattr(arm, "category", "") == "military")),
     # **A pool that is a filter over THIS character's hand**, which is
     # why `options_for` grew a `held` parameter. `i2345x1` prints *"when
     # you acquire a rod of this sort, choose one daily power you know
@@ -7449,7 +7470,19 @@ def proficiency(feats: list[str]) -> list[Weapon]:
         # makes the properties work at all: *"If you wield a superior
         # implement and don't have the feat for it, you don't gain the
         # benefits of its properties."*
-        chosen = SUPERIOR.get(ref)
+        # **`PRINTED` as well as `SUPERIOR`, because a chosen WEAPON is
+        # not a superior implement.** This looked only in `SUPERIOR`, so
+        # `f1960`'s *"one military weapon of your choice"* recorded its
+        # pick and opened nothing: measured, `option:f1960:w3640` in the
+        # hand and `proficiency` returning an empty list. `#1538` names
+        # this half -- *"`chargen.proficiency()` wants to read the chosen
+        # option as well as the header"* -- and it is the half the
+        # superior-implement work did not need.
+        #
+        # The no-collision argument above holds for the same reason: a
+        # feat ref is `fNNNN` and a weapon ref `wNNNN`, so this branch is
+        # still reached only by a pick.
+        chosen = SUPERIOR.get(ref) or PRINTED.get(ref)
         if chosen is not None:
             out.setdefault(chosen.ref, replace(chosen))
     return list(out.values())
