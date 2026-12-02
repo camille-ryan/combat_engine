@@ -5090,6 +5090,28 @@ def domains_of(deity: str) -> frozenset[str]:
 #: that do not qualify. It grows a kind at a time, each slice with its own
 #: negative control.
 #:
+#: **And ~25 of them will never be listed, on Camille's ruling.** Their
+#: prerequisite is a *campaign* fact rather than a sheet one -- something
+#: that happened to the character in play -- and nothing a sheet carries
+#: could answer it. Camille, asked directly on `#1537`:
+#:
+#: > *"For now refuse them and write down why."*
+#:
+#: So this is the why, written where the refusal happens rather than only
+#: on the issue. The three options were: refuse them (this), admit them
+#: (which ignores a printed prerequisite and hands out feats a character
+#: has not earned), or give a `Character` a list of campaign facts that
+#: the story side writes and this reader consults. The third is the only
+#: correct one and is deferred -- 25 feats did not justify starting it,
+#: and the ruling says "for now".
+#:
+#: What that means for a reader of this table: an absent term is **two**
+#: different states and they are not distinguished here. Most are a slice
+#: nobody has written yet; about 25 are a slice nobody can write until a
+#: character can carry what happened to it. Both answer False, which is
+#: the honest answer either way -- the difference is only whether the
+#: entry is coming.
+#:
 #: This slice is three kinds, 24 of the 247 terms and 67 of the 453 uses:
 #:
 #: * **role** -- 4 terms. `class_role` is the reader, derived from `cls`

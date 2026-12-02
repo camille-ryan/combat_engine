@@ -1686,13 +1686,24 @@ def f3535(c: Cast) -> None:
     The initiative half is `c.initiative`: `c.bonus("initiative", ...)`
     sits in the table and no roll ever reads it.
 
-    **Two clauses dropped, and they are the same clause.** "Only if the
-    chosen ally is bloodied" and "once per round" are both conditions on
-    the *option* rather than on the effect, and the menu cannot ask
-    either: aid is offered per adjacent enemy and the ally is chosen when
-    the action resolves, so at the moment the entry is built there is no
-    chosen ally to test. Named as an `actions.` symbol rather than a
-    `c.` one because the fix is in the menu, not in a verb. See #524.
+    **Both of those clauses are written now, and this paragraph used to
+    say they were dropped.** It read *"Two clauses dropped, and they are
+    the same clause"* -- immediately above the paragraph below describing
+    them working, which is the layered note this project keeps getting
+    caught by: a reader trusts whichever half they reach first.
+
+    They were one clause and the diagnosis held: *"only if the chosen
+    ally is bloodied"* and *"once per round"* are both conditions on the
+    **option** rather than on the effect, and the menu cannot ask either
+    -- aid is offered per adjacent enemy and the ally is chosen when the
+    action resolves, so when the entry is built there is no chosen ally
+    to test.
+
+    The answer was to let the condition **reach the resolution** rather
+    than move the choice into the menu, which would have put the cross
+    product of enemies and allies on it. `#1470` is the mechanism and
+    `#524` is where Camille ruled *"Build it now"* -- over my own
+    recommendation to park it. `drivers.cheap_aid` is nine arms over it.
     """
     from combat_engine.engine.types import ActionType
 
