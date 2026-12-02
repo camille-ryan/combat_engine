@@ -1462,3 +1462,59 @@ def cf_vampire_f14(c: Cast) -> None:
     from combat_engine.engine.query import speed
 
     c.mode("climb", speed(c.world, c.me), on=c.me, until=When.ENCOUNTER)
+
+
+@power(
+    "cf:vampire-f4",
+    level=0,
+    cls="vampire",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+)
+def cf_vampire_f4(c: Cast) -> None:
+    """*"You gain a bonus to the damage rolls of your vampire powers and
+    vampire paragon path powers. The bonus equals your Charisma modifier.
+    The bonus increases to 2 + your Charisma modifier at 5th level, 4 + ...
+    at 15th level, and 6 + ... at 25th level."*
+
+    **The paragon clause adds nothing to write**, which is
+    `primal_divine`'s reading of the same sentence shape and the reason
+    this row carries no marker: *"the project stops at 10, so the paragon
+    clause is the same test"*. A paragon path power's `cls` is not this
+    class's line, and `game.db` carries no paragon path, so the gate that
+    is written is the whole of what is reachable. `hexblade` says the same
+    about its own card.
+
+    **Gated on the rolling row's `cls`, not on a keyword.** The class's
+    cards carry Shadow and several other words, and so do rows belonging
+    to nobody here, so a keyword test would pay on another class's card.
+    `_my_vampire_power` reads the power out of the damage context the way
+    `bard/level_10._my_row` does.
+
+    **The whole printed ladder, including the two rungs out of scope.**
+    They cost one expression and the alternative is a number that silently
+    stops being the printed one if the project's ceiling ever moves --
+    which is the shape `levels.py` was built to stop. The step is `2` per
+    rung from 5th, so `(level >= 5) + (level >= 15) + (level >= 25)` times
+    two is the printed table rather than a transcription of it.
+
+    Untyped: the card prints "a bonus" with no type word in front of it,
+    which is `primal_divine`'s note again and the safe reading -- a kind
+    that collides is worth nothing at all.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    def _my_vampire_power(ctx: dict[str, Any]) -> bool:
+        row = REGISTRY.get(str(ctx.get("power") or ""))
+        return row is not None and row.cls == "vampire"
+
+    rungs = (c.level >= 5) + (c.level >= 15) + (c.level >= 25)
+    c.bonus(
+        "damage",
+        c.cha_mod + 2 * rungs,
+        on=c.me,
+        until=When.ENCOUNTER,
+        when=_my_vampire_power,
+    )

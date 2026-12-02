@@ -22964,6 +22964,34 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
              " creature rather than hard-coded",
              f"{late}")
 
+    # **`cf:vampire-f4`: the step and the gate, which fail differently.**
+    # A row that paid the right number on everything would pass a
+    # scaling test, and one gated correctly at a flat amount would pass a
+    # gating test, so both are asserted and the pair is the rule.
+    def damage_on(level: int, power: str) -> int:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=level), (3, 3))
+        turns.arm_traits(world, eid)
+        return must(world.get(eid, Mods), "the vampire's modifiers").total(
+            "damage", {"power": power, "attacker": eid, "target": eid})
+
+    at4, at5 = damage_on(4, "p13850"), damage_on(5, "p13850")
+    out.that(at4 > 0,
+             "cf:vampire-f4 pays a damage bonus on one of this class's own"
+             " cards",
+             f"{at4}")
+    out.that(at5 - at4 == 2,
+             "and it steps by exactly 2 at 5th level, which is the printed"
+             " ladder -- asserted as the step so the Charisma modifier"
+             " underneath it cannot supply the difference",
+             f"level 4 {at4}, level 5 {at5}")
+    out.that(damage_on(5, "p1") == 0,
+             "and nothing at all on a card belonging to another class --"
+             " the gate is the rolling row's cls, not a keyword every"
+             " shadow power shares",
+             f"{damage_on(5, 'p1')}")
+
 
 def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
     """*"While armed with a halberd, it can make opportunity attacks
