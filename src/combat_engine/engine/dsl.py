@@ -6510,6 +6510,27 @@ def use(
                 and p.target.count > 1):
             targets = None
 
+    # **The pre-targeting window.** Announced here and nowhere else: this
+    # is the last point in `use` at which no square has been chosen, which
+    # is exactly what `i1997p1` needs to punch a hole in the area of the
+    # attack that triggered it rather than the next one. `PowerUsed`
+    # carries the squares, so it is already too late by construction, and
+    # `AttackDeclared` is later again and fires per target. `#1601`.
+    #
+    # Gated on the reach being an area or a close one, which is the
+    # clause's own scope -- a window named for aiming a blast means
+    # nothing on a melee swing. `use` is the hot path and this keeps the
+    # emit off almost all of it.
+    #
+    # Before the `targets is not None` branch rather than inside the
+    # `else`, so an explicitly-aimed area gets the same window as an
+    # auto-aimed one: a body that passes its own targets has still not
+    # settled the *squares*, and `area_of` is what reads the sparing.
+    if p.reach_of(branch, augment).kind in AREA_OR_CLOSE:
+        from .events import Targeting
+        world.bus.emit(Targeting(actor=actor, power=ref, branch=branch,
+                                 augment=augment))
+
     if targets is not None:
         chosen = [
             t

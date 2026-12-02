@@ -113606,8 +113606,9 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
     """
     from combat_engine.engine import movement, query
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Position
-    from combat_engine.engine.dsl import REGISTRY, area_of
+    from combat_engine.engine.components import Position, Powers
+    from combat_engine.engine.dsl import REGISTRY, area_of, use
+    from combat_engine.engine.events import PowerUsed, Targeting
     from combat_engine.engine.types import Keyword
 
     FEAT, ORB = "f3782", "i1997p1"
@@ -113765,26 +113766,91 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
     out.that(not REGISTRY[FEAT].unfinished,
              f"{FEAT} carries no marker",
              f"{REGISTRY[FEAT].unfinished}")
-    out.that(REGISTRY[ORB].unfinished
-             == ("dsl.use(reaction_before_targeting)",),
-             "while the orb is RE-POINTED rather than cleared, at the one"
-             " thing its old marker did not name and that is still"
-             " missing: `dsl.use` settles the squares in `_auto_targets`"
-             " before `PowerUsed` is announced, so a reaction on"
-             " `AttackDeclared` cannot reach the attack that triggered it."
-             " Its second half -- that the number of squares left out was"
-             " reported nowhere, so the Augment had nothing honest to"
-             " multiply -- is CLEARED: `query.spared_count` is that"
-             " number, and the next assertion reads it",
-             f"{REGISTRY[ORB].unfinished}")
     out.that(query.spared_count(w2, me2, REGISTRY[PSIONIC_BURST])
              == len(psionic) - len(left),
-             "and the cleared half is cleared BY A READER, not by a"
-             " dropped symbol -- `spared_count` reports the same figure"
-             " the two `area_of` calls above measure by difference, which"
-             " is what the Augment would multiply",
+             "the count the Augment multiplies comes from a READER rather"
+             " than a record -- `spared_count` reports the same figure the"
+             " two `area_of` calls above measure by difference, which is"
+             " what `#1601` said had nowhere honest to live",
              f"{query.spared_count(w2, me2, REGISTRY[PSIONIC_BURST])}"
              f" vs {len(psionic) - len(left)}")
+
+    # -- the allowance reaches the attack that TRIGGERED it ---------------
+    #
+    # `#1601`'s first clause, and the assertion is about an **ordering**
+    # rather than about the sparing, which is already covered above. The
+    # row used to trigger on `AttackDeclared`, which `use` announces after
+    # `_auto_targets` has settled the squares -- so the hole landed on the
+    # *next* qualifying attack of the encounter. `events.Targeting` is
+    # emitted before the aim and the row watches that instead.
+    #
+    # Measured through `PowerUsed.area`, which is the squares the use
+    # actually covered, against `area_of(spare=False)`, which is the
+    # squares it would have covered unspared. Comparing the use against
+    # itself is the only thing that can tell "this attack" from "the next
+    # one"; `area_of` alone answers the same either way once the effect is
+    # standing.
+    w6, me6, _here6, _mates6 = staged(ORB)
+    whole6 = area_of(w6, me6, REGISTRY[PSIONIC_BURST], spare=False)
+    fired: list[Any] = []
+    w6.bus.on(PowerUsed, lambda ev: fired.append(ev))
+    known6 = w6.get(me6, Powers)
+    if known6 is not None and PSIONIC_BURST not in known6.all:
+        Cast(world=w6, me=me6, ref="drv").grant_row(PSIONIC_BURST, on=me6)
+    use(w6, me6, PSIONIC_BURST)
+    mine6 = [e for e in fired if e.power == PSIONIC_BURST]
+    out.that(bool(mine6) and any(e.by == ORB for e in w6.effects.of(me6)),
+             "premise: the burst was used and the orb fired during that"
+             " use -- without both, the comparison below is between two"
+             " readings of an unarmed board",
+             f"{len(mine6)} use(s), orb standing"
+             f" {any(e.by == ORB for e in w6.effects.of(me6))}")
+    covered = len(mine6[0].area) if mine6 else -1
+    out.that(0 < covered < len(whole6),
+             "**the triggering attack's own area has the hole in it**,"
+             " which is the whole of `#1601`'s first clause: the row fires"
+             " on `Targeting`, before the aim, so the squares this use"
+             " covered are fewer than the squares it would have covered"
+             " unspared. On `AttackDeclared` these two were equal and the"
+             " allowance went to the next attack instead",
+             f"{covered} covered of {len(whole6)} unspared")
+    out.that(len(whole6) - covered
+             == query.spared_count(w6, me6, REGISTRY[PSIONIC_BURST]),
+             "and it is short by exactly the realised count, not by the"
+             " allowance -- two allies standing in a burst with a +3"
+             " modifier spares two squares, and paying the allowance"
+             " would be stronger than print on any board thinner than it",
+             f"{len(whole6) - covered} short,"
+             f" spared_count"
+             f" {query.spared_count(w6, me6, REGISTRY[PSIONIC_BURST])},"
+             f" allowance {Cast(world=w6, me=me6, ref=ORB).wis_mod}")
+
+    # **The window is scoped to an area or a close attack**, which is the
+    # clause's own wording and the reason `use` -- the hot path -- does not
+    # announce this on every power. A ranged attack opens no window.
+    w7, me7, _here7, _m7 = staged(ORB)
+    windows: list[Any] = []
+    w7.bus.on(Targeting, lambda ev: windows.append(ev))
+    known7 = w7.get(me7, Powers)
+    for ref7 in (ARCANE_RANGED, PSIONIC_BURST):
+        if known7 is not None and ref7 not in known7.all:
+            Cast(world=w7, me=me7, ref="drv").grant_row(ref7, on=me7)
+    use(w7, me7, ARCANE_RANGED)
+    ranged_opened = [e for e in windows if e.power == ARCANE_RANGED]
+    use(w7, me7, PSIONIC_BURST)
+    area_opened = [e for e in windows if e.power == PSIONIC_BURST]
+    out.that(not ranged_opened and bool(area_opened),
+             "`Targeting` is announced for the burst and NOT for the"
+             " ranged attack -- a window named for aiming a blast has no"
+             " meaning on a swing, and `use` is the path every power takes",
+             f"ranged {len(ranged_opened)}, area {len(area_opened)}")
+
+    out.that(not REGISTRY[ORB].unfinished,
+             "and with both clauses landed the orb carries NO marker --"
+             " this is the assertion that reds if either half is backed"
+             " out, and it replaces a pinned two-symbol tuple that had to"
+             " be edited twice as the clauses landed one at a time",
+             f"{REGISTRY[ORB].unfinished}")
 
 
 def a_borrowed_origin_reaches_the_lines_its_card_names(out: Result) -> None:

@@ -156,6 +156,7 @@ from combat_engine.engine import (
     SecondWind,
     Size,
     Summoned,
+    Targeting,
     Trigger,
     TurnEnd,
     TurnStart,
@@ -2460,8 +2461,7 @@ def i1997x1(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     trigger="you make an area or a close attack with a psionic power",
-    on=Trigger(AttackDeclared, _area_by_me, "you make a close or area attack"),
-    dropped=("dsl.use(reaction_before_targeting)",),
+    on=Trigger(Targeting, _area_by_me, "you make a close or area attack"),
     augments=(Augment(cost=2),),
     keywords=[Keyword.AUGMENTABLE],
 )

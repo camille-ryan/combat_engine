@@ -904,6 +904,40 @@ class AttackDeclared(Swung, Decision):
 
 
 @dataclass
+class Targeting(Decision):
+    """A blast or a burst is about to be aimed. Nothing is settled yet.
+
+    **The one window in `use` that opens before the squares exist.**
+    Everything else a reaction can answer about an area attack is
+    announced too late to change its shape: `PowerUsed` carries the
+    squares precisely because `_auto_targets` has already run, and
+    `AttackDeclared` is later still and is per target. A card reading
+    *"when you make an area or a close attack ... you can exclude a
+    number of squares from the attack's blast or burst"* therefore had
+    nothing to fire on that could affect **that** attack, and landed on
+    the next one instead. `#1601`.
+
+    Emitted only when the reach really is an area or a close one --
+    `dsl.AREA_OR_CLOSE` -- rather than on every use. That is not a
+    performance hedge dressed as a rule: a window named for targeting a
+    blast has no meaning on a melee swing, and a reaction offered there
+    would be answering a question the card does not ask. `use` is the
+    hot path and this keeps the emit off the overwhelming majority of
+    it.
+
+    `branch` and `augment` are carried because the reach is read through
+    `Power.reach_of(branch, augment)` -- an augment can buy a different
+    area, so a predicate asking "is this an area attack of mine" has to
+    ask about the reach this use will actually have.
+    """
+
+    actor: int
+    power: str
+    branch: int = 0
+    augment: int = 0
+
+
+@dataclass
 class AttackRolled(Swung, Event):
     attacker: int
     target: int

@@ -133,6 +133,7 @@ from .events import (
     SurgeSpent,
     SustainDue,
     SwingOffered,
+    Targeting,
     TempHP,
     TotalDefence,
     TrapSprung,
