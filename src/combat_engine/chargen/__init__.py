@@ -7058,7 +7058,7 @@ WAIVED_FEATS: frozenset[str] = frozenset({
 })
 
 def _build_options(taken: list[str], rng: Random | None = None,
-                   leg: str = "") -> set[str]:
+                   leg: str = "", *, key: str = "") -> set[str]:
     """`option:<ref>:<value>` for every row the build took that asks one.
 
     **`leg` is passed through for the pact-keyed forks**, which is the one
@@ -7132,7 +7132,19 @@ def _build_options(taken: list[str], rng: Random | None = None,
         # blind to the draw. `scripts/CLAUDE.md` has the measurement.
         for ref in dict.fromkeys(taken) if ref in BUILD_OPTIONS
         for took in deal_build_options(
-            rng, ref, leg,
+            # **A stream per ref, not one stream for the class.** `#1334`.
+            # One shared `rng` makes every fork's draw depend on how many
+            # forks were asked *before* it, so adding a `BUILD_OPTIONS`
+            # entry that iterates early re-draws every later one. Measured
+            # on the ranger, which holds six: adding one entry changed
+            # **7** records, 6 of them nothing to do with the new entry.
+            # Keyed per ref it changes 1, which is the new entry alone.
+            #
+            # `key` rather than reusing `rng`: the callers in `spawn`
+            # already compose `<seed>:<class>:build-option`, so the ref is
+            # the only thing missing, and a caller that passes no `key`
+            # keeps the old single stream rather than silently changing.
+            (Random(f"{key}:{ref}") if key else rng), ref, leg,
             # The hand, for a pool that is a filter over it rather than a
             # fixed list -- see `options_for`'s `held`.
             held=held,
@@ -10022,6 +10034,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         list(powers),
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
+        key=f"{world.rng.seed}:{who.cls}:build-option",
     )
     # The ref each option settled on, which is the shape a prerequisite
     # names. `_trained_skills` already recovers them this way -- cut at the
@@ -10091,6 +10104,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         [*feats, *powers],
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
+        key=f"{world.rng.seed}:{who.cls}:build-option",
     )
     # **A bonus feat whose prerequisite the card waives**, read off the
     # option its row was dealt. Past `choices.legal_feats` deliberately:
