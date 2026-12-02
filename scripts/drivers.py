@@ -165613,6 +165613,95 @@ if _unknown_unscored:
 SAMPLE = 250
 
 
+#: Every field on an event that says **whose** event it is. A log read
+#: naming any one of these is attributed; one naming none is counting
+#: whatever the board happened to announce.
+#:
+#: `label` is in here and is the weakest of them -- it is a string the
+#: effect carries rather than an id -- but `end_effect(against=)` and the
+#: credit block both land there, so a read filtering on it is asking the
+#: right question even when it can collide.
+_ATTRIBUTES = (
+    "power", "detail", "ref", "source", "credit", "actor", "target",
+    "attacker", "victim", "who", "by", "subject", "owner", "label",
+)
+
+
+def _report_unattributed() -> int:
+    """List the rules whose log reads do not say whose event it is. #1243.
+
+    That issue's open half is *"the remaining rules want reading"*, and
+    the thing to read for is **the handle the measurement is taken
+    through** rather than whether a premise assertion exists. Both rules
+    it found broken carried a premise, and both were correct about it --
+    what was wrong was an aggregate total in one and a synthetic ref in
+    the other. So a text screen for the word "premise" counts them
+    compliant, which is why this screens the *reads* instead.
+
+    Two signals, and the second is a subset of the first:
+
+    * **unattributed** -- a comprehension over `bus.log` filtering on an
+      event class and naming none of `_ATTRIBUTES`. It is counting every
+      such event the board announced, whoever caused it. This is the
+      `ally_unlocks` shape: it differenced a surge total, and two other
+      dealt cards spent a surge.
+    * **unsliced too** -- the same, *and* reading the whole log rather
+      than from a mark. Those see arming and the dealt kit as well, so a
+      row's own effect is indistinguishable from the board's setup.
+
+    **A reading list and not a verdict.** An unattributed read is only
+    wrong when something else on that board can emit the event, which
+    this cannot know -- it runs no board. Several of what it names will
+    be sound, and the right use is to open them in this order rather
+    than to treat the count as a defect tally. Said explicitly because a
+    screen that prints 68 numbers invites being read as 68 bugs.
+    """
+    import ast as _ast
+    import pathlib as _pathlib
+    import re as _re
+
+    src = _pathlib.Path(__file__).read_text()
+    tree = _ast.parse(src)
+    fns = {
+        n.name: n
+        for n in _ast.walk(tree)
+        if isinstance(n, _ast.FunctionDef) and n.name in {
+            fn.__name__ for fn, _what in DRIVERS.values()
+        }
+    }
+    reads: list[tuple[str, int, bool, str]] = []
+    for name, fn in fns.items():
+        for node in _ast.walk(fn):
+            if not isinstance(
+                node, (_ast.ListComp, _ast.GeneratorExp, _ast.SetComp)
+            ):
+                continue
+            seg = " ".join((_ast.get_source_segment(src, node) or "").split())
+            if not _re.search(r"isinstance\s*\(|\.__class__|type\s*\(", seg):
+                continue
+            if not _re.search(r"\.bus\.log\b|\.bus\.since\(|\bbus\.log\b", seg):
+                continue
+            if any(f".{a}" in seg for a in _ATTRIBUTES):
+                continue
+            whole = bool(
+                _re.search(r"\.bus\.log\b(?!\s*\[)", seg)
+            ) and ".since(" not in seg
+            reads.append((name, node.lineno, whole, seg[:68]))
+
+    rules = sorted({r[0] for r in reads})
+    unsliced = sorted({r[0] for r in reads if r[2]})
+    print(f"# {len(reads)} unattributed log read(s) in {len(rules)} of"
+          f" {len(fns)} registered rule(s)")
+    print(f"# of those, {len(unsliced)} rule(s) also read the log UNSLICED")
+    print("# A READING LIST, not a defect tally -- an unattributed read is"
+          " only wrong\n# when something else on that board can emit the"
+          " event, and this runs no board.")
+    for name, line, whole, seg in sorted(reads, key=lambda r: (r[0], r[1])):
+        print(f"  {'UNSLICED' if whole else '        '}  {name[:44]:44}"
+              f" :{line:<7} {seg}")
+    return 0
+
+
 def main() -> int:
     global SAMPLE
 
@@ -165626,7 +165715,14 @@ def main() -> int:
                     help="boards a statistical rule plays (default 250); 40"
                          " is the per-commit figure. A LOOSENING -- see"
                          " SAMPLE")
+    ap.add_argument("--unattributed", action="store_true",
+                    help="list rules that read the event log without saying"
+                         " whose event it is (#1243). A READING LIST, not a"
+                         " verdict -- runs no board")
     args = ap.parse_args()
+
+    if args.unattributed:
+        return _report_unattributed()
 
     if args.tries is not None:
         if args.tries < 1:
