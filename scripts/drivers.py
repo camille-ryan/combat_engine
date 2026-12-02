@@ -22992,6 +22992,42 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
              " shadow power shares",
              f"{damage_on(5, 'p1')}")
 
+    # **`cf:vampire-f8`: pinned seeds, because a rate cannot be planted.**
+    # The first draft asserted "some seed at each level holds a level-2
+    # card" and **passed with the EXTRA_GAINS entry removed** -- the
+    # ordinary draw deals level-2 utilities to this class anyway, so the
+    # assertion could not see the entry at all. A passing plant is a
+    # finding either way, and here it was the assertion.
+    #
+    # Measured by diffing the whole 3-level x 8-seed grid with the entry
+    # and without it: 6 of 24 cells move, and these two move from 0 to 1 --
+    # so each is a case the entry alone supplies. Totals move 10 -> 16.
+    #
+    # A `(level, seed)` pair rather than a threshold, for
+    # `drivers.draw_cache_key`'s reason: a rate reds on any legitimate
+    # change to how utilities are picked, where a pinned pair reds only
+    # when this entry stops working or the draw moves under it -- and the
+    # second is a thing somebody should be told about.
+    POOL = {"p13855", "p13856"}
+
+    def pool_at(level: int, seed: int) -> int:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
+        eid = chargen.spawn(
+            world, chargen.Character(cls="vampire", level=level), (3, 3))
+        return len(POOL & set(must(
+            world.get(eid, Powers), "the vampire's powers").all or ()))
+
+    for level, seed in ((2, 0), (5, 1)):
+        out.that(pool_at(level, seed) > 0,
+                 f"cf:vampire-f8's EXTRA_GAINS entry supplies a 2nd-level"
+                 f" utility at level {level} on seed {seed} -- a pinned"
+                 f" case measured to be 0 without the entry",
+                 f"{pool_at(level, seed)}")
+    out.that(pool_at(1, 0) == 0,
+             "and nothing at 1st level, where the feature is not dealt --"
+             " the negative control the level map supplies",
+             f"{pool_at(1, 0)}")
+
 
 def a_while_armed_clause_closes_when_the_weapon_goes(out: Result) -> None:
     """*"While armed with a halberd, it can make opportunity attacks

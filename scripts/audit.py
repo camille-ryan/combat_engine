@@ -6007,6 +6007,20 @@ def _pose_the_parent_power(world, caster: int, declared) -> None:  # noqa: ANN00
         gear = world.get(caster, _Gear)
         if gear is not None:
             gear.stowed.update(w.ref for w in gear.held)
+    # **The parent's own Requirement has to be met too**, and this is
+    # where three sessions' worth of "whatever 'active' means is not set
+    # by using the parent" came from. Running the parent's body directly
+    # makes all four of the refused children usable, so the children are
+    # fine; what fails is `_use` on a parent the board has not equipped --
+    # and it fails inside the `suppress` below, so the child goes on
+    # reporting UNUSED with the **child's** Requirement as the reason.
+    #
+    # `p12787` refuses for `'a bow'`. Measured: a longbow in
+    # `Gear.weapons` makes it usable and using it makes `p12787b` usable.
+    # `_hand_it_the_weapon` already reads a row's own weapon word out of
+    # its `requires_text` and `trigger`; it was simply never asked about
+    # the parent, only about the row under test. #1357.
+    _hand_it_the_weapon(world, caster, REGISTRY.get(parent))
     with _ctx.suppress(Exception):
         _use(world, caster, parent)
     _free_the_immediate(world, caster)

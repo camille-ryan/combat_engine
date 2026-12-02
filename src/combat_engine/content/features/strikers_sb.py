@@ -1518,3 +1518,39 @@ def cf_vampire_f4(c: Cast) -> None:
         until=When.ENCOUNTER,
         when=_my_vampire_power,
     )
+
+
+@power(
+    "cf:vampire-f8",
+    level=0,
+    cls="vampire",
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    # A pure gain is a slot in the hand the dealer builds, so there is
+    # nothing for this to do in a fight -- `binder._pick` records the same
+    # thing about the same printed sentence.
+    out_of_combat=True,
+)
+def cf_vampire_f8(c: Cast) -> None:
+    """*"You gain a 2nd-level c817 utility power of your choice."*
+
+    **A `chargen.EXTRA_GAINS` entry**, which is where the work is. The
+    card states the level the gain happens at, so the entry is read rather
+    than guessed: `loadout` deals the extra power to a character holding
+    this row and to nobody else, which is `#1112`'s mechanism.
+
+    `((None, 2, 2),)`, identical to `cf:warlock-binder-f6` and
+    `cf:assassin-executioner-f6` -- those two print this sentence word for
+    word, and measured over the corpus exactly three features do, of which
+    this was the one with no entry. `usage=None` rather than a slot for
+    the reason that table gives: the card says *utility* rather than
+    naming one, and at level 2 the pool answers for itself.
+
+    The body hands over whatever the dealer recorded, which is the swap
+    rows' half of `binder._pick`; a pure gain usually has nothing to pass
+    through it, and the loop costs nothing when it does not.
+    """
+    for took in c.chosen_options(c.ref):
+        c.grant_row(took, on=c.me, until=When.ENCOUNTER)

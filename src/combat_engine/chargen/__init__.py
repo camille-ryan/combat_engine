@@ -3854,6 +3854,12 @@ EXTRA_GAINS: dict[str, tuple[tuple[Usage | None, int, int], ...]] = {
     "cf:warlock-binder-f0": ((None, 1, 1),),
     "cf:warlock-binder-f6": ((None, 2, 2),),
     "cf:assassin-executioner-f6": ((None, 2, 2),),
+    # **The same printed sentence a third time**, word for word with the
+    # two above -- *"you gain a 2nd-level <class> utility power of your
+    # choice"* -- so it takes the same entry and needs none of the
+    # reasoning the nine below do. Measured: three features in the corpus
+    # print that sentence and this was the one without an entry.
+    "cf:vampire-f8": ((None, 2, 2),),
     # **Nine more, and the thing that was missing was the level.** The note
     # above says "only three of the 39 rows state their own level ... an
     # entry invented for those would be a guess about when the gain
