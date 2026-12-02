@@ -117961,6 +117961,25 @@ def a_consumables_budget_is_the_object_it_is(out: Result) -> None:
                 got += 1
         return got, list(gear.carried)
 
+    def _drinks_announced(
+        carried: list[str], tries: int = 3,
+    ) -> tuple[list[ItemConsumed], int]:
+        """The `ItemConsumed` events a run of drinks announces, and who drank.
+
+        Sliced from a mark taken after the board is dealt, so arming and
+        the dealt kit cannot contribute -- the whole-log read this
+        replaced could not tell those apart from the drinks.
+        """
+        world, me, _ = _board(ROW, 1)
+        gear = world.need(me, Gear)
+        gear.carried = list(carried)
+        mark = len(world.bus.log)
+        for _ in range(tries):
+            _dsl.use(world, me, ROW)
+        return [
+            e for e in world.bus.log[mark:] if isinstance(e, ItemConsumed)
+        ], me
+
     two, left = drinks([ITEM, ITEM])
     out.that(two == 2 and not left,
              "two of the same potion are TWO drinks and the carried list "
@@ -117993,11 +118012,24 @@ def a_consumables_budget_is_the_object_it_is(out: Result) -> None:
              "outside the consumables can reach this branch",
              f"carried={list(gear.carried)[:4]}")
 
-    fired = [e for e in world.bus.log if isinstance(e, ItemConsumed)]
-    out.that(isinstance(fired, list),
-             "premise: `ItemConsumed` is the event this rule's counting "
-             "rests on and it is importable from `engine.events`",
-             f"{len(fired)} on the board as dealt")
+    # **This arm used to be `isinstance(fired, list)`, which is true of
+    # every list and so could never fail.** It read the whole of
+    # `world.bus.log` with no attribution and then asserted nothing about
+    # what it found -- the two faults `#1243` is about, in one line, in a
+    # rule written while reading that issue.
+    #
+    # What the counting actually rests on is that a drink announces
+    # `ItemConsumed` **naming this item and this drinker**, so that is
+    # what is asserted, on the two-copy board where two are expected.
+    drunk, me2 = _drinks_announced([ITEM, ITEM])
+    out.that(len(drunk) == 2 and all(e.item == ITEM for e in drunk)
+             and all(e.who == me2 for e in drunk),
+             "premise: each drink announces an `ItemConsumed` naming THIS "
+             "item and THIS drinker -- the budget above is counted off the "
+             "objects held, so an event the board emitted for something "
+             "else would make that count a different measurement",
+             f"{len(drunk)} event(s): "
+             f"{[(e.item, e.who) for e in drunk]}")
 
 
 def a_chosen_damage_type_is_decided_from_the_hand(out: Result) -> None:
