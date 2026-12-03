@@ -5606,6 +5606,61 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # is two; there was exactly one candidate in 134 rows. Every other
     # entry in this dict is paired structurally, so this is the one to
     # re-check if `f597` ever looks wrong.
+    # -- #1537's second slice: ten terms, every one dealer-checked -------
+    #
+    # **Each was asked of the dealer before it was written**, which is the
+    # rule the `deity` note above records after four of five candidate
+    # slices *"resolved perfectly and then answered False for ever"*. Every
+    # entry below answers True for at least one character the dealer can
+    # make, and False for a control.
+    #
+    # **`cf:` features by REF, found through the localisation rather than a
+    # name search.** `class_feature` has no name column -- the names are in
+    # `localization/` -- so the pairing is a printed-name lookup there and
+    # the ref is what lands here.
+    "q67": {"ref": "p1589"},        # the cleric's level-0 channel row
+    "q68": {"ref": "p1746"},        # the paladin's
+    # **`q71` is the druid-sentinel's own attack and reaches exactly that
+    # chassis**, which is what print says. Measured:
+    #
+    #     chassis sentinel   p13506 in hand   True    meets  True
+    #     chassis guardian                    False          False
+    #     no chassis                          False          False
+    #     a wizard                            False          False
+    #
+    # **And the first version of this note said the opposite, which is
+    # worth keeping.** It read *"a plain druid holds it too -- 80 of 80
+    # hands"*, written off a probe that passed no `who_chassis`; the hand
+    # it measured was a sentinel's for another reason and the claim did not
+    # survive being asked again with the chassis varied. The dealer check
+    # below is what caught it, by failing on the one case the note had got
+    # wrong -- which is the whole reason this dict's `deity` note demands
+    # one.
+    #
+    # So the `q149` note's *"`p13506` is in 0 of 480 hands"* is right about
+    # a druid with no chassis and wrong only about a sentinel, and I had
+    # "corrected" it on the strength of the bad probe.
+    "q71": {"ref": "p13506"},
+    # **A racial power rather than the trait**, because a trait never
+    # enters the hand -- this dict's own `racial` note says so and it is
+    # still true: a dealt `r7` character carries no `rt:` ref at all,
+    # measured. So `q119` pairs on the RACE, which every human has
+    # unconditionally: the trait it names is granted outright rather than
+    # chosen.
+    "q119": {"race": "r7"},         # rt:r7-t4, granted to every human
+    "q72": {"race": "r67"},         # p16654, an r67 racial power
+    # -- source and class, where a printed word names a whole family -----
+    "q36": {"source": "shadow"},
+    # **The psionic-augmentation split, and `PSIONIC` is the right list
+    # rather than `power_source == "psionic"`.** The monk's rows carry the
+    # psionic keyword and a monk has **no points to spend** -- this file's
+    # own `PSIONIC` note -- so the printed term *"a class that has the
+    # psionic augmentation class feature"* is the three with a pool and
+    # not the four with the source.
+    "q11": {"any": [{"multiclass": c} for c in PSIONIC]},
+    "q7": {"any": [{"multiclass": c} for c in PSIONIC]},
+    "q10": {"any": [{"multiclass": c} for c in CLASSES if c not in PSIONIC]},
+    "q8": {"any": [{"class": c} for c in CLASSES if c not in PSIONIC]},
     "q149": {"deity": "x1_32"},
     #
     # **`q150` is deliberately absent and is not a mapping gap.** Its god

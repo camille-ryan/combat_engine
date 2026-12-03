@@ -67310,6 +67310,124 @@ def an_uncommanded_summon_runs_its_intrinsic_nature(out: Result) -> None:
              f"{len(gives)} of {len(foes)} enemies, {len(wrong)} allies")
 
 
+def the_term_slice_answers_both_ways_for_a_dealt_character(out: Result) -> None:
+    """`#1537`'s second slice: ten `TERM_MEANS` entries, dealer-checked.
+
+    **The dealer check is the rule, not a formality.** `TERM_MEANS`' own
+    `deity` note records that four of five candidate slices *"resolve
+    perfectly and then answer False for ever"* -- a referent resolving says
+    what a term means, never that anything can hold it. So every entry
+    below is asserted True for a character the dealer can make **and**
+    False for a control.
+
+    It earned that on the first run: `q71` was written with a note saying
+    *"a plain druid holds it too, 80 of 80 hands"* and this check failed
+    it. The probe behind the note passed no `who_chassis`; the power is the
+    **sentinel's** and reaches exactly that chassis, which is what print
+    says. The note is corrected in place and says so.
+
+    Camille's standing ruling on the family, `#1537`:
+
+    > *For now refuse them and write down why.*
+
+    So an unlisted term still answers False, and these ten stop being
+    unlisted.
+    """
+    from combat_engine import chargen as _cg
+    from combat_engine.db import game
+
+    con = game()
+    # **`dict[str, str]` explicitly.** A sqlite row subscript is `Any`, so
+    # an inferred dict makes every read off it `Any` and the two helpers
+    # below come out `list[None | Any]` -- four diagnostics from one
+    # missing annotation, which is the memo on typing a driver helper.
+    mc: dict[str, str] = {}
+    for row in con.execute(
+            "SELECT ref, category FROM feat WHERE category LIKE 'Multiclass %'"):
+        tail = str(row["category"]).split(" ", 1)[1].strip().lower()
+        if tail in _cg.CLASSES:
+            mc.setdefault(tail, str(row["ref"]))
+    out.that(len(mc) >= 20,
+             "the multiclass feats resolve to classes -- the premise for"
+             " the four `multiclass` arms below, which hand one to a"
+             " character to satisfy the atom",
+             f"{len(mc)} classes with a multiclass feat")
+
+    def holds(cls: str, chassis: str, extra: list[str]) -> list[str]:
+        """The hand a dealt character of that class and chassis holds.
+
+        **`who_chassis=` named rather than splatted.** A `**kw` dict typed
+        `dict[str, str]` lands on `loadout`'s third positional parameter,
+        which is `rng: Random | None`, and `ty` names it -- the same shape
+        the memo on annotating a driver helper records.
+        """
+        hand = list(_cg.loadout(cls, 1, _cg.build_of(cls),
+                                who_chassis=chassis) or [])
+        return hand + extra
+
+    # (term, class, race, chassis, extra hand, expected)
+    CASES = (
+        ("q67", "cleric", "r7", "", [], True),
+        ("q67", "fighter", "r7", "", [], False),
+        ("q68", "paladin", "r7", "", [], True),
+        ("q68", "cleric", "r7", "", [], False),
+        # **The chassis, which is the case that caught a wrong note.**
+        ("q71", "druid", "r7", "sentinel", [], True),
+        ("q71", "druid", "r7", "guardian", [], False),
+        ("q71", "wizard", "r7", "", [], False),
+        ("q119", "fighter", "r7", "", [], True),
+        ("q119", "fighter", "r1", "", [], False),
+        ("q72", "fighter", "r67", "", [], True),
+        ("q72", "fighter", "r7", "", [], False),
+        ("q36", "assassin", "r7", "", [], True),
+        ("q36", "fighter", "r7", "", [], False),
+        ("q11", "fighter", "r7", "", ["psion"], True),
+        ("q11", "fighter", "r7", "", ["rogue"], False),
+        ("q7", "fighter", "r7", "", ["ardent"], True),
+        ("q7", "fighter", "r7", "", ["cleric"], False),
+        ("q10", "fighter", "r7", "", ["rogue"], True),
+        ("q10", "fighter", "r7", "", ["psion"], False),
+        ("q8", "fighter", "r7", "", [], True),
+        ("q8", "psion", "r7", "", [], False),
+    )
+    wrong = []
+    for term, cls, race, chassis, mcs, want in CASES:
+        who = _cg.Character(cls=cls, level=1, race=race, chassis=chassis)
+        hand = holds(cls, chassis, [mc[m] for m in mcs if m in mc])
+        got = _cg.meets({"term": term}, who, hand)
+        if bool(got) is not want:
+            wrong.append((term, cls, race, chassis, want, bool(got)))
+    out.that(not wrong,
+             f"all {len(CASES)} cases answer as printed -- each of the ten"
+             " terms True for a character the dealer can make and False for"
+             " a control, which is what tells a mapping from a referent that"
+             " resolves and then answers False for ever",
+             f"{len(wrong)} wrong: {wrong[:3]}")
+
+    # **An unlisted term still refuses**, which is the ruling and the arm
+    # that stops a fix answering True for everything.
+    out.that(not _cg.meets({"term": "q999"}, _cg.Character(cls="fighter"), []),
+             "and a term nobody has listed still answers False -- Camille's"
+             " *'for now refuse them'*, and the control a blanket True"
+             " would fail",
+             f"{_cg.meets({'term': 'q999'}, _cg.Character(cls='fighter'), [])}")
+
+    # **The psionic split reads `PSIONIC` and not the power source**, which
+    # is the one judgement in the slice: the monk's rows carry the psionic
+    # keyword and a monk has no point pool, so the printed *"class that has
+    # the psionic augmentation class feature"* is three classes and not
+    # four.
+    who = _cg.Character(cls="fighter", level=1, race="r7")
+    monk: list[str] = [mc["monk"]] if "monk" in mc else []
+    out.that(monk and not _cg.meets({"term": "q11"}, who, monk)
+             and _cg.meets({"term": "q10"}, who, monk),
+             "a MONK multiclass satisfies the not-psionic term and not the"
+             " psionic one -- the monk is the discriminating class, since"
+             " its power source is psionic and it has no augmentation pool",
+             f"q11={_cg.meets({'term': 'q11'}, who, monk)}"
+             f" q10={_cg.meets({'term': 'q10'}, who, monk)}")
+
+
 def a_declined_clause_is_not_work_owed(out: Result) -> None:
     """`declined_clause=`: the row says a missing clause is a decision.
 
@@ -162588,6 +162706,12 @@ DRIVERS = {
         "a `weapon_prof` prerequisite reads the chassis line's printed"
         " proficiency BANDS rather than its one-to-three exemplar weapons,"
         " and resolves the four printed phrase shapes",
+    ),
+    "term_slice": (
+        the_term_slice_answers_both_ways_for_a_dealt_character,
+        "each of `#1537`'s ten new `TERM_MEANS` entries answers True for a"
+        " character the dealer can make and False for a control, and an"
+        " unlisted term still refuses",
     ),
     "intrinsic_nature": (
         an_uncommanded_summon_runs_its_intrinsic_nature,
