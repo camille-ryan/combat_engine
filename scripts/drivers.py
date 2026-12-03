@@ -71024,12 +71024,73 @@ def a_charge_banked_in_somebody_elses_weapon(out: Result) -> None:
              " written row that could not have fired once while the"
              " artificer banked every charge in its own weapon",
              f"{dealt}")
+    # **An enemy ADJACENT TO THE ALLY, which may well be the one hit.**
+    # `#1742`. This asserted the payout goes to *"a different creature
+    # from the one the ally hit"*, and the card does not say that: the
+    # printed clause is *"one enemy adjacent to that ally takes damage
+    # equal to your Constitution modifier"*, and a creature hit by the
+    # ally's melee basic attack IS adjacent to the ally. So the one hit is
+    # a perfectly legal choice.
+    #
+    # The row picks correctly -- `beside = [e for e in c.enemies() if
+    # c.adjacent_to(mate, e)]` then `c.choose(beside, ...)` -- and
+    # `c.choose` with no policy takes the first, which is the lowest id,
+    # which on this board is the one `mba` targeted. Measured: FOUR
+    # enemies are adjacent to the ally, so the arm was never about a
+    # scarce board; it was reading an accident of the choose order and
+    # `#1716` moving the board is what exposed it.
+    #
+    # The control is what gives this teeth and it is the creature twelve
+    # squares away: a non-adjacent enemy being paid is the real failure
+    # mode, where "different from the one hit" never was.
+    beside = {f for f in enemies(world, me) if adjacent(world, mate, f)}
     mine = [d for d in dealt if d[2] == "f3029"]
-    out.that(len(mine) == 1 and mine[0][0] != foe,
+    out.that(len(mine) == 1 and mine[0][0] in beside,
              "and f3029 pays its Constitution modifier to an enemy"
-             " *beside* that ally, which is a different creature from the"
-             " one the ally hit",
-             f"{dealt}, the ally hit {foe}")
+             " ADJACENT TO THAT ALLY -- which may be the one the ally hit,"
+             " since a melee basic attack's target is adjacent to it",
+             f"{dealt}, adjacent to the ally {sorted(beside)}")
+    # **The control, posed with a chooser that prefers the DISTANT enemy.**
+    # `#1742`. A plain "it paid somebody adjacent" control cannot fail:
+    # `c.choose` takes the first option, which is the lowest id, which on
+    # this board is adjacent anyway -- so broadening the row's pool to
+    # every enemy left the arm green. Measured, and that is the
+    # passing-plant case rather than a weak assertion.
+    #
+    # Replacing `world.decide` with one that picks the enemy FURTHEST
+    # from the ally makes the pool itself the thing under test: if the
+    # row filtered on adjacency the distant creature is not offered and
+    # cannot be picked, and if it did not, it is picked and this reds.
+    world, me, mate = rested(("f3029",))
+    far = max(enemies(world, me),
+              key=lambda f: 0 if adjacent(world, mate, f) else 1)
+    offered: list[list[int]] = []
+
+    def furthest(actor: int, kind: str, options: list[Any],
+                 prompt: str = "") -> Any:
+        del actor, kind, prompt
+        if options and all(isinstance(o, int) for o in options):
+            offered.append(sorted(options))
+            return far if far in options else options[-1]
+        return options[0] if options else None
+
+    world.decide = furthest
+    use(world, me, "f3029")
+    dealt = []
+    world.bus.on(DamageApplied, lambda ev: dealt.append(
+        (ev.target, ev.amount, ev.detail)))
+    hit = next((f for f in enemies(world, me) if adjacent(world, mate, f)),
+               None)
+    if hit is not None:
+        world.rng.loaded = 15
+        use(world, mate, "mba", targets=[hit])
+    paid = [d[0] for d in dealt if d[2] == "f3029"]
+    out.that(far not in paid and all(adjacent(world, mate, t) for t in paid),
+             "and NEVER the enemy furthest from the ally, even when the"
+             " chooser asks for it -- the control, and the only arm that"
+             " tells an adjacency-filtered pool from one holding every"
+             " enemy",
+             f"asked for {far}, paid {paid}, pools offered {offered}")
 
     # -- the control: the artificer's own boosted hit pays f3029 nothing --
     world, me, mate = rested(("f3029",), to_ally=False)
