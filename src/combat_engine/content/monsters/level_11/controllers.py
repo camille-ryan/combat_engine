@@ -160,17 +160,50 @@ def _held_and_softened(
     ongoing: tuple[int, DamageType] | None = None,
     attack: int = 0,
     defences: int = 0,
-) -> Effect:
-    """"Save ends both" is one effect, whatever the two halves are."""
-    return c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=conditions,
-        ongoing=ongoing,
-        mods=[(victim, m) for m in _softened(c, attack=attack, defences=defences)],
-    )
+) -> Effect | None:
+    """"Save ends both" is one effect, whatever the two halves are.
+
+    **Through the `Cast` doors since `#1326`**, which is the whole of that
+    issue applied at the one place sixteen rows already funnel through:
+    `c.condition` or `c.ongoing` lays the hold and `c.penalty(onto=)`
+    joins it, so the row no longer reaches `c.world.effects.apply`.
+
+    The invariant is unchanged and is this docstring's own sentence: ONE
+    effect, so one saving throw ends every half of the printed clause.
+    `_pinned` below is what keeps it one -- the first modifier lays the
+    hold when there is no condition and no burn to hang it on, and the
+    rest pin onto whatever exists.
+
+    `until=` goes on the laying call only: `c.bonus(onto=)` refuses a
+    duration, because the hold it pins onto already owns one.
+    """
+    hold: Effect | None = None
+    if conditions:
+        hold = c.condition(
+            *conditions, until=When.SAVE_ENDS, on=victim, ongoing=ongoing)
+    elif ongoing:
+        hold = c.ongoing(*ongoing, on=victim, until=When.SAVE_ENDS)
+    if attack:
+        hold = _pinned(c, hold, "attack", attack, victim)
+    for defended in EVERY_DEFENCE if defences else ():
+        hold = _pinned(c, hold, defended, defences, victim)
+    return hold
+
+
+def _pinned(
+    c: Cast, hold: Effect | None, what: object, amount: int, victim: int,
+) -> Effect | None:
+    """Put one penalty on `hold`, laying it if there is not one yet. `#1326`.
+
+    The two calls differ by more than a keyword, which is why this is a
+    helper rather than a conditional expression at each site: a laying
+    call carries `until=` and a pinning call must NOT -- `c.bonus(onto=)`
+    refuses a duration the hold already has, and passing one raises.
+    """
+    if hold is None:
+        return c.penalty(what, amount, on=victim, until=When.SAVE_ENDS)
+    c.penalty(what, amount, on=victim, onto=hold)
+    return hold
 
 
 def _ends_its_turn_in(c: Cast, zone: int, fn: Callable[[int], None]) -> Effect:
