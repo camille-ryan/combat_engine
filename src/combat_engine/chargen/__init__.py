@@ -9398,6 +9398,39 @@ def treasure(who: Character, rng: Random, *,
     # The gold half is deliberately absent: its spender is `#1443`, which is
     # AI policy, and a purse nothing can spend is this component's commonest
     # bug by its own issue's words.
+    # **A level-1 character is dealt NO magic item.** Camille's ruling on
+    # `#1716`, and it is the printed state rather than a simplification:
+    # the parcel ladder starts a level above the party, so at level 1
+    # there is no rung below the character at all and every slot was being
+    # filled from a pool of **one** -- every level-1 character wearing the
+    # same armour and the same neck item, which is what that issue
+    # reports.
+    #
+    # Clamping the rung to 1 was the first answer (`8f01ffcd`) and it
+    # restored the *slots* while leaving the variety gone: item-power
+    # entries 59 -> 17 over the party fixture. Dealing nothing is the
+    # ruling, and it is the honest reading -- a level-1 party has not
+    # found anything yet.
+    #
+    # **The character is NOT disarmed**, which is what this looks like
+    # from the wrong board. Measured on a character-posed board either
+    # side: the mace, the holy symbol and the chain are all still there,
+    # with `enhancement` 1 -> 0 and `item` '' -- so this is the
+    # enchantment and not the gear. A monster board shows empty hands
+    # either way and reading one of those is how I first got this wrong.
+    #
+    # **The harness has none either, deliberately.** `audit.board` deals a
+    # level-1 character, so this empties the rig as well. That is the
+    # second half of the ruling and Camille's stated reason for preferring
+    # it over raising the rig to level 2: *"a level-1 character in the
+    # game and a level-1 character in the test rig are the same thing,
+    # which is easier to reason about."*
+    #
+    # The AC is unaffected: `plus` is `band(1)` = 1 at level 1 and level
+    # 2 alike, so this is item variety and item *powers*, not the
+    # arithmetic the ladder exists to fix.
+    if who.level <= 1:
+        return []
     rungs = (who.level + 1, who.level, who.level - 1, who.level - 1)
     carried = list(who.chosen.weapons or who.line.weapons)
     # **The specialty's implement, when the caller knows it.** `#1718`:

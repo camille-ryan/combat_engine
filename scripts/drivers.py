@@ -115421,7 +115421,30 @@ def a_mount_uses_its_riders_numbers(out: Result) -> None:
     # `Defenses.values` is the dict and there is no `base_ac` attribute
     # -- writing one made a stray field and both creatures read 18.
     theirs.values[Defense.AC] = mine.base(Defense.AC) - 4
-    riders = defence(world, me, Defense.AC)
+    # **The rider's BASE plus the mount's OWN modifiers**, which is what
+    # the printed substitution actually produces and what the arm three
+    # below states in its own words: *"the borrowed number is the base,
+    # and the creature's own modifiers apply on top of it"*.
+    #
+    # This read `defence(world, me, AC)` -- the rider's *effective*
+    # number -- and compared it against the mount's effective one. Those
+    # agree only while the two creatures' own modifiers happen to match,
+    # which they did: both carried a +1 enhancement from dealt armour.
+    # Take the rider's away (`#1716`, no magic at level 1) and the mount
+    # keeps its own, because a companion is not a level-1 character:
+    #
+    #     rider  base 19, effective 19
+    #     mount  base 15, effective 16   -- its own ('ac', 1, enhancement)
+    #     after the feat  effective 20   = borrowed 19 + its own 1
+    #
+    # So the arm was asserting 20 == 19 and had been passing on a
+    # coincidence. `own` is read off the mount's own `Mods` rather than
+    # assumed, so a companion dealt differently later cannot make this
+    # wrong again.
+    own = sum(m.amount() for m in
+              (world.get(beast, Mods).items if world.get(beast, Mods)
+               else ()) if m.what == "ac")
+    riders = mine.base(Defense.AC) + own
     before = defence(world, beast, Defense.AC)
     out.that(before != riders,
              "premise: the mount's AC is a different number from the"
@@ -123231,16 +123254,39 @@ def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
     # 32 across the party fixture. Nothing reported it: a dropped slot is
     # indistinguishable from a class that does not use that slot.
     #
-    # Asserted as a count that does not fall with the level, because the
-    # printed ruling is about *"characters starting at higher levels"* and
-    # therefore says nothing that should take gear away from a level-1 one.
+    # **Level 1 is EXCLUDED, and that is an inversion rather than a
+    # loosening.** This arm asserted the same count at levels 1, 2, 5 and
+    # 10, on the reading that *"characters starting at higher levels"*
+    # says nothing that should take gear from a level-1 character.
+    # Camille's ruling on `#1716` overturns exactly that reading: a
+    # level-1 character is dealt **no magic item at all**, because the
+    # parcel ladder starts a level above the party and there is no rung
+    # below it.
+    #
+    # So the clamp question -- a rung falling off the bottom of the item
+    # table must not silently drop the slot it was dealing -- is still
+    # live and still asserted, at the levels where items are dealt. And
+    # level 1 gets its own arm asserting the absence is **deliberate**,
+    # which is the half that would otherwise be indistinguishable from
+    # the silent drop this arm was written for.
+    #
+    # `scripts/CLAUDE.md` forbids the alternative: loosening this to a
+    # range would make it pass for a level-2 character that lost a slot
+    # as well.
     for cls, want in (("cleric", 4), ("fighter", 3), ("wizard", 3)):
-        by_level = {lv: len(plusses(cls, lv)) for lv in (1, 2, 5, 10)}
+        by_level = {lv: len(plusses(cls, lv)) for lv in (2, 5, 10)}
         out.that(set(by_level.values()) == {want},
-                 f"a {cls} is dealt the same {want} slots at EVERY level --"
-                 f" a rung below the bottom of the item table must clamp,"
-                 f" not silently drop the slot it was dealing",
+                 f"a {cls} is dealt the same {want} slots at every level"
+                 f" that HAS items -- a rung below the bottom of the item"
+                 f" table must clamp, not silently drop the slot it was"
+                 f" dealing",
                  f"{by_level}")
+        out.that(len(plusses(cls, 1)) == 0,
+                 f"and a level-1 {cls} is dealt NONE, which is Camille's"
+                 f" #1716 ruling -- the ladder starts a level above the"
+                 f" party, so there is no rung below a level-1 character"
+                 f" and every slot was being filled from a pool of one",
+                 f"{len(plusses(cls, 1))}")
 
 def one_skill_cannot_carry_a_whole_challenge(out: Result) -> None:
     """A challenge had no per-skill success cap at all. #984.
