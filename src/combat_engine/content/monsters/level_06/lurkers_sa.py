@@ -82,7 +82,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Ranged,
     Size,
     Target,
@@ -430,18 +429,36 @@ def m2779a0(c: Cast) -> None:
     damage=Damage("2d4"),
 )
 def m2779a1(c: Cast) -> None:
-    """"Requires falchion" is an equipment prerequisite this engine does not
-    track. The attack penalty and the burn are one printed sentence and one
-    saving throw, so they are one held effect."""
+    """*"...ongoing 5 poison damage and a -5 penalty to Perception checks
+    (save ends both)."*
+
+    "Requires falchion" is an equipment prerequisite this engine does not
+    track. The Perception penalty and the burn are one printed sentence and
+    one saving throw, so they are one held effect.
+
+    **The penalty was laid on a dead key and never applied**, found by
+    `#1326`'s conversion. It read `Mod(what="perception", ...)`, and
+    `skills.modifier` builds its key as `f"skill:{skill}"` -- so nothing
+    ever consulted it and the printed -5 did nothing in any fight.
+    `lint.UNREAD_MODIFIER_KEYS` names every bare skill word for exactly
+    this, and it could not see the fault while the modifier was a raw
+    `Mod` handed to `effects.apply`: that walk only reads `c.bonus` and
+    `c.penalty` calls. Going through the door is what surfaced it.
+
+    This docstring also said *"the attack penalty"*, which the card does
+    not print. Corrected rather than left: it is the sentence a reader
+    would check the code against."""
     if c.strike():
         c.damage("2d4", 0)
         victim = c.target
         if victim is not None:
-            mod = Mod(what="perception", value=-5, kind="untyped", label=c.ref)
-            c.world.effects.apply(
-                victim, c.me, When.SAVE_ENDS, label=f"{c.ref} hold",
-                mods=[(victim, mod)], ongoing=(5, DamageType.POISON),
-            )
+            # The burn and the penalty are one printed sentence under
+            # one save, which the docstring above already argues; `#1326`
+            # is what lets it be said without reaching past `Cast`.
+            hold = c.ongoing(5, DamageType.POISON, on=victim,
+                             until=When.SAVE_ENDS,
+                             label=f"{c.ref} hold")
+            c.penalty("skill:perception", 5, on=victim, onto=hold)
 
 
 @power(

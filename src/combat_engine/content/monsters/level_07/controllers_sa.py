@@ -4542,11 +4542,9 @@ def m6021a3(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.hit()
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        mods=[(victim, mod)], ongoing=(5, DamageType.POISON),
-    )
+    # `#1326`: one hold, one saving throw.
+    hold = c.ongoing(5, DamageType.POISON, on=victim, until=When.SAVE_ENDS)
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 def _hits_bloodied_me(world: World, me: int, ev: Any) -> bool:

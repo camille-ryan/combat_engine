@@ -99,7 +99,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     SavingThrow,
@@ -147,13 +146,12 @@ def _sapped(
     who = c.target if on is None else on
     if who is None:
         return None
-    mods = [
-        (who, Mod(what=d.value, value=-penalty, kind="untyped", label=c.ref))
-        for d in defences
-    ]
-    return c.world.effects.apply(
-        who, c.me, When.SAVE_ENDS, label=c.ref, mods=mods, ongoing=(ongoing, dtype)
-    )
+    # Built below through `c.penalty(onto=)` instead of a `mods=` list.
+    # `#1326`.
+    hold = c.ongoing(ongoing, dtype, on=who, until=When.SAVE_ENDS)
+    for d in defences:
+        c.penalty(d, penalty, on=who, onto=hold)
+    return hold
 
 
 def _missed_everybody(c: Cast) -> bool:

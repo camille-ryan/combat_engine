@@ -3046,11 +3046,10 @@ def m897a2(c: Cast) -> None:
 def m897a3(c: Cast) -> None:
     if c.strike():
         c.hit()
-        mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-        c.world.effects.apply(
-            c.target, c.me, When.SAVE_ENDS, label=c.ref,
-            mods=[(c.target, mod)], ongoing=(2, DamageType.POISON),
-        )
+        # `#1326`: one hold, one saving throw.
+        hold = c.ongoing(2, DamageType.POISON, on=c.target,
+                         until=When.SAVE_ENDS)
+        c.penalty("attack", 2, on=c.target, onto=hold)
 
 
 @power(
