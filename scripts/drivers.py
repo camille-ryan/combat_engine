@@ -122525,8 +122525,8 @@ def a_per_turn_cap_is_not_a_per_round_cap(out: Result) -> None:
     out.that(ROW in mine.once_per_turn and ROW not in mine.once_per_round,
              "`c.once_per_turn` records the cap in the per-TURN set and"
              " leaves the per-round one alone -- a separate set, because"
-             " the seventeen printed `1/round` riders share that one and"
-             " must not loosen",
+             " 353 rows declare the per-round header field and must not"
+             " loosen (measured; its docstring claimed seventeen)",
              f"turn={sorted(mine.once_per_turn)}"
              f" round={sorted(mine.once_per_round)}")
 

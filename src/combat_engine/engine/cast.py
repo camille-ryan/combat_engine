@@ -8477,11 +8477,38 @@ class Cast:
         limit tested where it is not written refuses nothing on the second
         use.
 
-        **Round rather than turn**, which is where this is stricter than the
-        card: `Powers.last_round` holds a round number, so a creature taking
-        two turns in one round is refused the second. That is the direction
-        to be wrong in, and it is the field the seventeen printed "1/round"
-        riders already use.
+        **Round rather than turn, and this paragraph used to argue that
+        was fine.** It said: *"That is the direction to be wrong in, and it
+        is the field the seventeen printed `1/round` riders already use."*
+        Both halves were wrong, and Camille's ruling on `#1713` overrules
+        the first:
+
+        > *"Once per turn is not once per round [...] if a character has an
+        > ability that can be used 'once per turn' and can trigger it
+        > somehow on another characters turn, it can use it more than once
+        > per round."*
+
+        So the stricter reading is **not** the safe direction -- it refuses
+        a use the page grants. `c.once_per_turn` is the sibling that gets
+        it right, and this verb is for a card that really prints *round*.
+
+        **And it is not seventeen rows, it is 353.** Measured 2026-12-02
+        over `content.declared()`, bucketed by what each row's own spec
+        prints:
+
+        ```
+        declare Power.once_per_round=True   353
+          prints "once per round"            50
+          prints "once per TURN"              9   <- wrong field, #1724
+          prints both                         1
+          prints neither phrase             293
+        ```
+
+        So a reader was told this field's population was seventeen cards
+        that all print "1/round", when 9 of them print the opposite and
+        293 print neither phrase at all. The count is here rather than in
+        a comment because it is one query and nobody re-measured it for
+        however long "seventeen" stood.
 
         Nothing to undo: the limit is a fact about the character for the
         rest of the encounter, like the extra use beside it.
@@ -8548,11 +8575,21 @@ class Cast:
         contrast is `granted_keywords`: that one had 22 readers and a
         grant honoured at 21 of them was a modifier nothing reported.
 
-        **The printed "but you can still use it only once per turn" needs
-        nothing.** That is `Power.once_per_round`, a different header field
-        tested a few lines earlier in `usable`, so a raised allowance can
-        never become two uses in one turn. Every one of the seventeen
-        cards prints both halves and only this half was missing.
+        **The printed "but you can still use it only once per turn" is
+        NOT free, and this paragraph used to say it was.** It read: *"That
+        is `Power.once_per_round`, a different header field tested a few
+        lines earlier in `usable`, so a raised allowance can never become
+        two uses in one turn."* The mechanism is real and the conclusion
+        does not follow -- `once_per_round` keys on the round, so a
+        raised allowance **can** become two uses in one turn's worth of
+        card text: a character acting again on somebody else's turn is
+        refused where the page allows it, and that is the whole of
+        `#1713`. The carrier for a card printing *turn* is
+        `Powers.once_per_turn` / `c.once_per_turn`.
+
+        Said at this length because this was the reassurance that kept
+        the question closed: a reader checking whether the per-turn half
+        needed building found a paragraph saying it did not.
 
         The values **add**, like `extra_squares` and unlike `dice` where
         the first match wins: two features each granting a use give two,
