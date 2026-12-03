@@ -1133,10 +1133,12 @@ def m2025a2(c: Cast) -> None:
         if any(eff.label == down for eff in c.world.effects.of(me)):
             return
         c.prone(on=me)
-        hold = c.world.effects.apply(
-            me, me, When.SONT, label=down, conditions=(Condition.UNCONSCIOUS,)
-        )
-        hold.on_end.append(get_up)
+        # `on_end=` rather than reaching into the returned Effect, which
+        # is the door `#1326` opened. `label=` stays: the guard three
+        # lines up reads this hold BY NAME, so dropping it to the ref
+        # would make that test ask about a label nothing lays.
+        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
+                    label=down, on_end=[get_up])
 
     c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -1492,10 +1494,12 @@ def m2068a4(c: Cast) -> None:
         if any(eff.label == down for eff in c.world.effects.of(me)):
             return
         c.prone(on=me)
-        hold = c.world.effects.apply(
-            me, me, When.SONT, label=down, conditions=(Condition.UNCONSCIOUS,)
-        )
-        hold.on_end.append(get_up)
+        # `on_end=` rather than reaching into the returned Effect, which
+        # is the door `#1326` opened. `label=` stays: the guard three
+        # lines up reads this hold BY NAME, so dropping it to the ref
+        # would make that test ask about a label nothing lays.
+        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
+                    label=down, on_end=[get_up])
 
     c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -2101,10 +2105,12 @@ def m3795a3(c: Cast) -> None:
         if any(eff.label == down for eff in c.world.effects.of(me)):
             return
         c.prone(on=me)
-        hold = c.world.effects.apply(
-            me, me, When.SONT, label=down, conditions=(Condition.UNCONSCIOUS,)
-        )
-        hold.on_end.append(get_up)
+        # `on_end=` rather than reaching into the returned Effect, which
+        # is the door `#1326` opened. `label=` stays: the guard three
+        # lines up reads this hold BY NAME, so dropping it to the ref
+        # would make that test ask about a label nothing lays.
+        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
+                    label=down, on_end=[get_up])
 
     c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -4416,7 +4422,6 @@ def m5981a2(c: Cast) -> None:
 
 @power("m5981a3", level=10, usage=AT_WILL, action=MINOR, reach=Ranged(10), target=ONE_CREATURE)
 def m5981a3(c: Cast) -> None:
-    me = c.me
     victim = c.target
     if victim is None:
         return
@@ -4427,7 +4432,9 @@ def m5981a3(c: Cast) -> None:
         for eff in list(c.world.effects.of(other)):
             if eff.label == label:
                 c.world.effects.end(eff, "cursed a different creature")
-    c.world.effects.apply(victim, me, When.ENCOUNTER, label=label, conditions=(Condition.SLOWED,))
+    # `label=label` kept for the loop above, which ends this very hold on
+    # whoever was cursed before -- it reads the label by name.
+    c.condition(Condition.SLOWED, on=victim, until=When.ENCOUNTER, label=label)
 
 
 # ==========================================================================

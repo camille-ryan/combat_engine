@@ -431,10 +431,11 @@ def m1062a4(c: Cast) -> None:
     what grants it, and the hold is what hands back whatever was there.
     """
     me = c.me
-    hold = c.world.effects.apply(
-        me, me, When.SUSTAIN, label=c.ref, sustain_cost=STANDARD,
-        conditions=[Condition.INSUBSTANTIAL], by=c.ref,
-    )
+    # `by=` and `label=` are both `c.ref` already -- `c.condition`
+    # forwards `label or self.ref` and `by or self.ref` -- so the
+    # conversion drops them rather than repeating them. `#1326`.
+    hold = c.condition(Condition.INSUBSTANTIAL, on=me, until=When.SUSTAIN,
+                       sustain_cost=STANDARD)
     moves = c.world.get(me, Movement)
     if hold is None or moves is None:
         return
@@ -2089,12 +2090,8 @@ def m3573a2(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     beneficiaries = [c.me, *c.allies()]
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.IMMOBILIZED],
+    c.condition(
+        Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
         relations=[(Relation.GRANTS_CA_TO, victim, b) for b in beneficiaries],
     )
 
@@ -2923,14 +2920,8 @@ def m5419a2(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.RESTRAINED],
-        ongoing=(10, DamageType.FORCE),
-    )
+    c.condition(Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS,
+                ongoing=(10, DamageType.FORCE))
 
 
 # ==========================================================================
@@ -3316,11 +3307,11 @@ def m5631a3(c: Cast) -> None:
     c.hit()
     if victim is None:
         return
-    hold = c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
+    # No condition at all -- the hold is a relation and a burn under one
+    # save, which is this issue's whole subject. `c.condition` takes no
+    # conditions happily; the verb is about the HOLD, not the word.
+    hold = c.condition(
+        on=victim, until=When.SAVE_ENDS,
         relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
         ongoing=(5, DamageType.COLD),
     )
@@ -4047,14 +4038,9 @@ def m5907a6(c: Cast) -> None:
     if c.strike():
         c.hit()
         if victim is not None:
-            hold = c.world.effects.apply(
-                victim,
-                c.me,
-                When.SAVE_ENDS,
-                label=c.ref,
-                conditions=[Condition.RESTRAINED],
-                ongoing=(10, DamageType.POISON),
-            )
+            hold = c.condition(Condition.RESTRAINED, on=victim,
+                               until=When.SAVE_ENDS,
+                               ongoing=(10, DamageType.POISON))
             barred = c.forbid(
                 keyword=Keyword.TELEPORTATION, on=victim, until=When.ENCOUNTER
             )
@@ -4068,14 +4054,11 @@ def m5907a6(c: Cast) -> None:
     else:
         c.hit(half=True)
         if victim is not None:
-            c.world.effects.apply(
-                victim,
-                c.me,
-                When.SAVE_ENDS,
-                label=f"{c.ref} miss",
-                conditions=[Condition.SLOWED],
-                ongoing=(5, DamageType.POISON),
-            )
+            # `label=` kept: the miss half carries its own so the two
+            # branches do not collapse into one hold.
+            c.condition(Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
+                        label=f"{c.ref} miss",
+                        ongoing=(5, DamageType.POISON))
 
 
 @power(
@@ -5194,13 +5177,11 @@ def m6485a1(c: Cast) -> None:
 def m6485a2(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.world.effects.apply(
-            c.target,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
+        c.condition(
+            until=When.SAVE_ENDS,
             ongoing=(10, DamageType.POISON),
-            escalate=lambda eff: c.condition(Condition.SLOWED, until=When.SAVE_ENDS, on=eff.owner),
+            escalate=lambda eff: c.condition(
+                Condition.SLOWED, until=When.SAVE_ENDS, on=eff.owner),
         )
 
 
@@ -5307,14 +5288,8 @@ def m6692a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.IMMOBILIZED],
-        ongoing=(10, DamageType.FORCE),
-    )
+    c.condition(Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
+                ongoing=(10, DamageType.FORCE))
 
 
 @power(
@@ -5356,14 +5331,8 @@ def m945a0(c: Cast) -> None:
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.SLOWED],
-        ongoing=(5, DamageType.POISON),
-    )
+    c.condition(Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
+                ongoing=(5, DamageType.POISON))
 
 
 @power(
@@ -5398,14 +5367,8 @@ def m945a2(c: Cast) -> None:
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.DAZED],
-        ongoing=(5, DamageType.POISON),
-    )
+    c.condition(Condition.DAZED, on=victim, until=When.SAVE_ENDS,
+                ongoing=(5, DamageType.POISON))
 
 
 # ==========================================================================

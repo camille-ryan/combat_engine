@@ -1034,14 +1034,8 @@ def m1822a3(c: Cast) -> None:
         return
     c.hit()
     if c.target is not None:
-        c.world.effects.apply(
-            c.target,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.DAZED,),
-            ongoing=(10, DamageType.PSYCHIC),
-        )
+        c.condition(Condition.DAZED, until=When.SAVE_ENDS,
+                    ongoing=(10, DamageType.PSYCHIC))
 
 
 @power(
@@ -2295,14 +2289,8 @@ def m3274a1(c: Cast) -> None:
         return
     c.hit()
     if c.target is not None:
-        c.world.effects.apply(
-            c.target,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.SLOWED,),
-            ongoing=(5, DamageType.NECROTIC),
-        )
+        c.condition(Condition.SLOWED, until=When.SAVE_ENDS,
+                    ongoing=(5, DamageType.NECROTIC))
 
 
 @power(
@@ -2502,20 +2490,20 @@ def m4460a1(c: Cast) -> None:
     whichever way it went -- and the aftereffect's own ending is what moves
     the m4460 back out, which is the printed order.
     """
-    me = c.me
     victim = c.target
     if victim is None or not c.strike():
         return
     c.hit()
     here = c.world.get(victim, Position)
-    inside = c.world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=_M4460_INSIDE,
-        conditions=(Condition.DOMINATED,),
-        ongoing=(5, DamageType.POISON),
+    # `label=` rather than the ref, because this hold is read by name --
+    # `_M4460_INSIDE` is what the sibling rows look for, so dropping it
+    # would rename the thing three other rows ask about.
+    inside = c.condition(
+        Condition.DOMINATED, on=victim, until=When.SAVE_ENDS,
+        label=_M4460_INSIDE, ongoing=(5, DamageType.POISON),
     )
+    if inside is None:
+        return
     sharing = c.shares_space(on=victim, until=When.ENCOUNTER, difficult=False)
     if sharing is not None:
         inside.on_end.append(lambda: c.world.effects.end(sharing, "it drained away"))
@@ -2954,14 +2942,10 @@ def m4665a1(c: Cast) -> None:
     grabbed = c.grab(on=victim)
     if grabbed is None:
         return
-    swallowed = c.world.effects.apply(
-        victim,
-        me,
-        When.ENCOUNTER,
-        label=c.ref,
-        conditions=(Condition.DAZED,),
-        ongoing=(10, DamageType.ACID),
-    )
+    swallowed = c.condition(Condition.DAZED, on=victim, until=When.ENCOUNTER,
+                            ongoing=(10, DamageType.ACID))
+    if swallowed is None:
+        return
 
     def drag(ev: Moved) -> None:
         if ev.actor != me or c.adjacent(victim):
@@ -3033,14 +3017,8 @@ def m4665a3(c: Cast) -> None:
         return
     c.hit()
     if c.target is not None:
-        c.world.effects.apply(
-            c.target,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.IMMOBILIZED,),
-            ongoing=(5, DamageType.ACID),
-        )
+        c.condition(Condition.IMMOBILIZED, until=When.SAVE_ENDS,
+                    ongoing=(5, DamageType.ACID))
 
 
 @power(
@@ -3311,14 +3289,8 @@ def m5820a3(c: Cast) -> None:
         return
     c.hit()
     if c.target is not None:
-        c.world.effects.apply(
-            c.target,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.RESTRAINED,),
-            ongoing=(10, DamageType.FIRE),
-        )
+        c.condition(Condition.RESTRAINED, until=When.SAVE_ENDS,
+                    ongoing=(10, DamageType.FIRE))
 
 
 @power(
@@ -3586,16 +3558,15 @@ def m5870a4(c: Cast) -> None:
     victim = c.target
     if victim is None or not c.strike(on=victim):
         return
-    held = c.world.effects.apply(
-        victim, me, When.SAVE_ENDS, label=ref, conditions=(Condition.DOMINATED,)
-    )
-    held.on_end.append(
-        lambda: c.damage(
-            "2d8",
-            10,
-            dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC),
-            on=victim,
-        )
+    c.condition(
+        Condition.DOMINATED, on=victim, until=When.SAVE_ENDS,
+        # The Aftereffect, through the door `#1326` opened rather than by
+        # reaching past the verb into `Effect.on_end` -- which is what
+        # this did and is why it could not use `c.condition` at all.
+        on_end=[lambda: c.damage(
+            "2d8", 10,
+            dtypes=(DamageType.NECROTIC, DamageType.PSYCHIC), on=victim,
+        )],
     )
 
 
@@ -3861,14 +3832,8 @@ def m6181a2(c: Cast) -> None:
     if not c.strike():
         return
     if c.target is not None:
-        c.world.effects.apply(
-            c.target,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.DAZED,),
-            ongoing=(15, DamageType.PSYCHIC),
-        )
+        c.condition(Condition.DAZED, until=When.SAVE_ENDS,
+                    ongoing=(15, DamageType.PSYCHIC))
 
 
 @power(

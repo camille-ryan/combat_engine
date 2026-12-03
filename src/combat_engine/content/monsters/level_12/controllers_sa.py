@@ -2027,15 +2027,8 @@ def m1599a0(c: Cast) -> None:
     def worse(condition: Condition, then: Any) -> Any:
         def step(eff: Effect) -> None:
             c.world.effects.end(eff, "the saving throw failed")
-            c.world.effects.apply(
-                eff.owner,
-                me,
-                When.SAVE_ENDS,
-                label=ref,
-                conditions=(condition,),
-                ongoing=(5, DamageType.POISON),
-                escalate=then,
-            )
+            c.condition(condition, on=eff.owner, until=When.SAVE_ENDS,
+                        ongoing=(5, DamageType.POISON), escalate=then)
 
         return step
 
@@ -3106,32 +3099,19 @@ def m2347a0(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    me, ref = c.me, c.ref
 
     def worse(condition: Condition, then: Any) -> Any:
         def step(eff: Effect) -> None:
             c.world.effects.end(eff, "the saving throw failed")
-            c.world.effects.apply(
-                eff.owner,
-                me,
-                When.SAVE_ENDS,
-                label=ref,
-                conditions=(condition,),
-                ongoing=(5, DamageType.POISON),
-                save_mod=-2,
-                escalate=then,
-            )
+            c.condition(condition, on=eff.owner, until=When.SAVE_ENDS,
+                        ongoing=(5, DamageType.POISON), save_mod=-2,
+                        escalate=then)
 
         return step
 
-    c.world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=ref,
-        conditions=(Condition.SLOWED,),
-        ongoing=(5, DamageType.POISON),
-        save_mod=-2,
+    c.condition(
+        Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
+        ongoing=(5, DamageType.POISON), save_mod=-2,
         escalate=worse(Condition.IMMOBILIZED, worse(Condition.STUNNED, None)),
     )
 
@@ -3712,15 +3692,8 @@ def m2558a3(c: Cast) -> None:
 
     def slow(eff: Effect) -> None:
         c.world.effects.end(eff, "the saving throw failed")
-        c.world.effects.apply(
-            eff.owner,
-            me,
-            When.SAVE_ENDS,
-            label=ref,
-            conditions=(Condition.SLOWED,),
-            ongoing=(10, DamageType.ACID),
-            escalate=stone,
-        )
+        c.condition(Condition.SLOWED, on=eff.owner, until=When.SAVE_ENDS,
+                    ongoing=(10, DamageType.ACID), escalate=stone)
 
     c.world.effects.apply(
         victim,
@@ -4937,11 +4910,13 @@ def m4365a4(c: Cast) -> None:
     for mine in list(c.world.effects.of(me)):
         if mine.when is not When.SAVE_ENDS or not mine.conditions:
             continue
-        shared = c.world.effects.apply(
-            victim, me, When.SAVE_ENDS, label=c.ref, conditions=mine.conditions
-        )
-        shared.on_end.append(
-            lambda hold=mine: c.world.effects.end(hold, "the shared condition ended")
+        # The conditions come off the hold being mirrored, so they are
+        # splatted rather than named -- and the tie-back is `on_end=`,
+        # the door `#1326` opened for reaching past the verb.
+        c.condition(
+            *mine.conditions, on=victim, until=When.SAVE_ENDS,
+            on_end=[lambda hold=mine: c.world.effects.end(
+                hold, "the shared condition ended")],
         )
 
 
