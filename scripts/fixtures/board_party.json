@@ -8,44 +8,7 @@
     "feats": [
      "f1333"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d8",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i2731",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1782",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -80,44 +43,13 @@
     "worships": "x1_21"
    },
    "second": {
-    "_known_after_arming": 34,
+    "_known_after_arming": 32,
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
      "f981"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i2998x1",
-       "i2998p1"
-      ],
-      "ref": "i2998",
-      "slot": "wondrous"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -159,59 +91,13 @@
   },
   {
    "ally": {
-    "_known_after_arming": 28,
+    "_known_after_arming": 26,
     "background": "x6_461",
     "cls": "cleric",
     "feats": [
      "f1398"
     ],
-    "gear": [
-     {
-      "base": [
-       "axe",
-       "flail",
-       "hammer",
-       "heavy blade",
-       "mace"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i2657x1",
-       "i2657p1"
-      ],
-      "ref": "i2657",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1782",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -246,43 +132,13 @@
     "worships": "x1_18"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 31,
     "background": "x6_362",
     "cls": "fighter",
     "feats": [
      "f1389"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i1793p1"
-      ],
-      "ref": "i1793",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -324,54 +180,13 @@
   },
   {
    "ally": {
-    "_known_after_arming": 27,
+    "_known_after_arming": 26,
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
      "f3516"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i3140x1"
-      ],
-      "ref": "i3140",
-      "slot": "weapon"
-     },
-     {
-      "base": [
-       "holy symbol"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1774",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -406,44 +221,13 @@
     "worships": "x1_86"
    },
    "second": {
-    "_known_after_arming": 34,
+    "_known_after_arming": 32,
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
      "f2595"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i2998x1",
-       "i2998p1"
-      ],
-      "ref": "i2998",
-      "slot": "wondrous"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -485,60 +269,14 @@
   },
   {
    "ally": {
-    "_known_after_arming": 29,
+    "_known_after_arming": 27,
     "background": "x6_311",
     "cls": "cleric",
     "feats": [
      "f1392",
      "f3175"
     ],
-    "gear": [
-     {
-      "base": [
-       "axe",
-       "flail",
-       "hammer",
-       "heavy blade",
-       "mace"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i2657x1",
-       "i2657p1"
-      ],
-      "ref": "i2657",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1782",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -574,43 +312,13 @@
     "worships": "x1_48"
    },
    "second": {
-    "_known_after_arming": 31,
+    "_known_after_arming": 30,
     "background": "x6_89",
     "cls": "fighter",
     "feats": [
      "f139"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i1045x1"
-      ],
-      "ref": "i1045",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -652,54 +360,13 @@
   },
   {
    "ally": {
-    "_known_after_arming": 27,
+    "_known_after_arming": 26,
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
      "f517"
     ],
-    "gear": [
-     {
-      "base": [
-       "mace"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i2528x1"
-      ],
-      "ref": "i2528",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1782",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -740,35 +407,7 @@
     "feats": [
      "f1303"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d8",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i2731",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -810,61 +449,14 @@
   },
   {
    "ally": {
-    "_known_after_arming": 29,
+    "_known_after_arming": 28,
     "background": "x6_143",
     "cls": "cleric",
     "feats": [
      "f3106",
      "f915"
     ],
-    "gear": [
-     {
-      "base": [
-       "hammer",
-       "flail",
-       "mace",
-       "sling",
-       "staff"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i2175p1"
-      ],
-      "ref": "i2175",
-      "slot": "weapon"
-     },
-     {
-      "base": [
-       "holy symbol"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1774",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -907,35 +499,7 @@
     "feats": [
      "f1275"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1782",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -983,46 +547,7 @@
     "feats": [
      "f3628"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d8",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i2731",
-      "slot": "weapon"
-     },
-     {
-      "base": [
-       "holy symbol"
-      ],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1774",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -1058,45 +583,13 @@
     "worships": "x1_56"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 31,
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
      "f942"
     ],
-    "gear": [
-     {
-      "base": [
-       "axe"
-      ],
-      "crit": "1d10",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i1359x1"
-      ],
-      "ref": "i1359",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -1138,52 +631,13 @@
   },
   {
    "ally": {
-    "_known_after_arming": 27,
+    "_known_after_arming": 26,
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
      "f2627"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i1446x1"
-      ],
-      "ref": "i1446",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1782",
-      "slot": "implement"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
@@ -1218,43 +672,13 @@
     "worships": "x1_13"
    },
    "second": {
-    "_known_after_arming": 34,
+    "_known_after_arming": 33,
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
      "f3528"
     ],
-    "gear": [
-     {
-      "base": [],
-      "crit": "1d6",
-      "enh_to": "attack_damage",
-      "plus": 1,
-      "powers": [
-       "i1045x1"
-      ],
-      "ref": "i1045",
-      "slot": "weapon"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "ac",
-      "plus": 1,
-      "powers": [],
-      "ref": "i1772",
-      "slot": "armor"
-     },
-     {
-      "base": [],
-      "crit": "",
-      "enh_to": "defences",
-      "plus": 1,
-      "powers": [],
-      "ref": "i498",
-      "slot": "neck"
-     }
-    ],
+    "gear": [],
     "leg": "",
     "level": 1,
     "powers": [
