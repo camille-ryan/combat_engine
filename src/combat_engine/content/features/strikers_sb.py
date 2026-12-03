@@ -1434,7 +1434,7 @@ def cf_vampire_f7(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("Grid.ceiling",),
+    narrative=("story:falling",),
 )
 def cf_vampire_f14(c: Cast) -> None:
     """*"You gain a climb speed equal to your speed. You can climb across
@@ -1446,13 +1446,29 @@ def cf_vampire_f14(c: Cast) -> None:
     speed" reads -- asked at arming rather than hard-coded, so a creature
     whose speed has been changed grants the speed it actually has.
 
-    What is missing is a **surface**: the grid has squares and an
-    elevation, and nothing on it is a ceiling, so there is no state for
-    *"climb across a ceiling"* to put the creature in and nothing for
-    *"if you end your turn on such a surface"* to test. Both sentences
-    are about the same absent thing, which is why one marker covers them
-    -- a row with two symbols for one gap cannot go green correctly for
-    either.
+    **Camille's ruling on `#1713` settles both of the other two**, and
+    the marker is `narrative=("story:falling",)` rather than a symbol:
+
+    > *"For ceiling, let's just treat it as narrative. No combat
+    > application but it should be exposed to the story engine as a
+    > movement mode."*
+
+    So the ceiling is a **movement mode** -- `c.mode("ceiling", ...)`
+    below, beside the climb -- which is what the story engine reads, and
+    the fall clause has no combat meaning.
+
+    **And `story:falling` already existed for exactly this reason.** Its
+    entry in `dsl.STORY_CLAUSES` reads *"a grid square is a floor by
+    construction and walking on walls is a climb speed, so there is no
+    square the grid calls vertical and no moment this could fire"* --
+    written for `i3016x1` and `p13061`, and this row's third sentence is
+    literally *"you fall"*. So no new vocabulary was needed, which is the
+    tell that the reading is right rather than convenient.
+
+    What the old marker said instead: `dropped=("Grid.ceiling",)`, which
+    promised a grid facility was coming. Under the ruling none is, so the
+    symbol would have had `todo.py` reporting this row ready the day
+    somebody built a ceiling for another reason.
 
     Deliberately **not** `c.altitude_limit` or anything in `falling.py`:
     those are about how high a flier may go and what happens on the way
@@ -1462,6 +1478,12 @@ def cf_vampire_f14(c: Cast) -> None:
     from combat_engine.engine.query import speed
 
     c.mode("climb", speed(c.world, c.me), on=c.me, until=When.ENCOUNTER)
+    # **The ceiling, as a mode rather than as a surface.** Camille's
+    # ruling: exposed to the story engine, no combat application. A mode
+    # is a word in `Movement.modes`, so the story side can ask and
+    # nothing in a fight reads it -- which is the whole of what was
+    # asked. `#1713`.
+    c.mode("ceiling", speed(c.world, c.me), on=c.me, until=When.ENCOUNTER)
 
 
 @power(
