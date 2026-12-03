@@ -1724,7 +1724,8 @@ def specs() -> int:
     # finding is invisible until the earlier one is fixed. Each of these is
     # a different question and all of them should answer on every run.
     verdicts = [
-        registered, bad, _cited_in_specs(), _unresolved_citations(),
+        registered, bad, _self_named_specs(), _cited_in_specs(),
+        _unresolved_citations(),
         _unswapped_names(index), _resolved_positions(index),
         _entitled_names(), columns(index),
     ]
@@ -2782,6 +2783,83 @@ def _self_named_clauses() -> int:
               "see `_self_named_clauses` in etl/build.py")
         return 1
     print("no labelled clause prints the name of its own label")
+    return 0
+
+
+def _self_named_specs() -> int:
+    """Does a spec print the name of the row it IS? `#1725`.
+
+    The sibling of `_self_named_clauses` above, one level out, and it
+    exists because that one could not see this: it walks `<ref> :
+    <sentence>` lines, and a class feature's spec is a **paragraph**. So
+    19 specs printed their own name under a reported-clean `--specs` for
+    as long as those rows have been imported, and every one of the 19 was
+    a `class_feature`.
+
+    **The same positional argument, one scope wider.** A labelled clause
+    belongs to its label; a spec belongs to its row. So the row's own name
+    inside its own spec is self-reference by construction, which is why
+    this needs no waiver and no vocabulary test -- `#528` measured that a
+    vocabulary one cannot work at spec scale (3,885 hits, nearly all
+    innocent).
+
+    **And the waiver is exactly what hid five of the 19.** Their names are
+    two ordinary words, which `identifies` waives in running prose --
+    correctly, since that is `#494`'s budget ceiling. Position licenses
+    what vocabulary may not.
+
+    The plural is checked too, because one of the 19 printed its name that
+    way. Singular-only left it reported clean.
+
+    `etl/build._feature_row` is the pass that fixes it; this is the half
+    that notices when it stops working, which is the role `#528` gives
+    the walk above and the reason that fix has not regressed.
+    """
+    names = localisation()
+    own: dict[str, list[str]] = {}
+    for ref, entry in names.items():
+        name = _fold((entry or {}).get("name", "")).lower().strip()
+        if len(name) < 4:
+            continue
+        forms = [name] if name.endswith("s") else [name, f"{name}s"]
+        own[ref] = forms
+
+    # **`class_feature` only, and the scope is the whole difference
+    # between a gate and a wall.** Run over all 16 spec tables this
+    # reports **476**, of which **401 are `monster_power`** -- and there
+    # the name legitimately heads its own stat block, which is what
+    # `etl/build._label_refs` resolves rather than a leak. Gating on
+    # those would be a check that cannot pass, which this file's own
+    # rules forbid as firmly as a check that cannot fail.
+    #
+    # Scoped instead to the population the fix guarantees:
+    # `etl/build._feature_row` writes the `class_feature` prose branch,
+    # and simulated over every such row it takes **33 to 0**. So this
+    # asserts exactly what that pass promises and nothing it does not.
+    #
+    # The 401 are NOT dismissed, only unexamined -- recorded on `#1725`
+    # as a separate measurement, because "legitimately a heading" is a
+    # claim about 401 rows I have not read.
+    db = game()
+    bad: list[tuple[str, str]] = []
+    read = 0
+    for ref, spec in db.execute("SELECT ref, spec FROM class_feature"):
+        mine = own.get(ref)
+        if not mine or not spec:
+            continue
+        read += 1
+        flat = _fold(spec).lower()
+        if any(n in flat for n in mine):
+            bad.append(("class_feature", ref))
+
+    print(f"  {read} class_feature spec(s) read against their own name")
+    for table, ref in bad:
+        print(f"  {table}.{ref}: its spec prints its own printed name")
+    if bad:
+        print(f"\n{len(bad)} spec(s) name the row they are -- "
+              "see `_feature_row` in etl/build.py")
+        return 1
+    print("no spec prints the name of the row it is")
     return 0
 
 

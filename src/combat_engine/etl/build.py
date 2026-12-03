@@ -3277,14 +3277,63 @@ def _feature_row(
     # a feature or sub-option read with the flattener -- and only a *card*,
     # read in the power dialect by `_card_row`, can be byte-identical to a
     # `power` row.
+    # **Its OWN name comes out of the column, and `#1725` is why.** This
+    # branch flattens prose rather than reading the power dialect, so no
+    # pass upstream swaps anything -- and `_self_named_clauses` cannot
+    # reach it either, because that one walks `<ref> : <clause>` lines and
+    # this is a paragraph. Measured over all 16 spec-carrying tables: 19
+    # specs printed their own name and **every one of them was a
+    # `class_feature`**, which is this function.
+    #
+    # Position, exactly as `#528` argued for a labelled clause one level
+    # in: the whole spec belongs to this row, so this row's name inside it
+    # is self-reference by construction. No vocabulary test and nothing to
+    # tune -- `#528` measured that a vocabulary one cannot work at spec
+    # scale (3,885 hits, nearly all innocent).
+    #
+    # Five of the 19 are the sharp case: the feature and the power it
+    # grants share a printed name, so the paragraph saying *"you can use
+    # your <name> power"* was handing an author the name of the very card
+    # it wanted a ref for.
+    # **Through `_clause_self_ref`, not `sanitise.scrub`, and the
+    # difference is the whole of the last five.** `scrub` goes through
+    # `identifies`, which waives a name made of two ordinary words in
+    # running prose -- correctly, since that is `#494`'s budget ceiling
+    # and a vocabulary test cannot separate the cases at spec scale.
+    #
+    # Measured: `scrub` alone fixes 14 of the 19 and leaves **5**, every
+    # one a two-ordinary-word name, four of them the same shared feature.
+    # Position licenses what vocabulary cannot: inside a row's own spec
+    # the subject is known, so the waiver has nothing to protect.
+    # `_clause_self_ref` is already the positional substituter `#528`
+    # built for exactly this argument -- applied to a clause there and to
+    # the whole paragraph here, which is the same sentence one level out.
+    # **The plural too, and only here.** One of the 19 survived the
+    # positional swap because its paragraph says the name in the plural
+    # and lowercase where the key is singular and titlecase. Position
+    # still identifies it -- a plural of this row's own name, inside this
+    # row's own spec, is this row -- so the form is added to the list
+    # `_clause_self_ref` already takes, longest-first, rather than by
+    # teaching that function to inflect.
+    #
+    # Scoped to this call deliberately: `#528`'s labelled-clause pass
+    # shares the function and is not widened, because there the subject
+    # is a member of a list and a plural could plausibly mean the
+    # category rather than the row. Measured over the 19, exactly one
+    # spec contains `name + "s"` and it is the survivor.
+    forms = [name] if name.lower().endswith("s") else [name, f"{name}s"]
+    scrubbed = _clause_self_ref(ref, spec, {ref: forms})
     out.execute(
         "INSERT OR REPLACE INTO class_feature VALUES (?,?,?,?,?,NULL)",
-        (ref, cls, ord_, build, spec),
+        (ref, cls, ord_, build, scrubbed),
     )
-    # **The spec here is never scrubbed**, so it already *is* the printed rules:
-    # this branch flattens prose rather than reading the power dialect, and no
-    # name is swapped out of it. Writing it to the localisation keeps the 196
-    # features this path produces from being the only `cf:` rows with none. #349.
+    # **The localisation keeps the PRINTED prose, unscrubbed, and that is
+    # not the leak.** `spec` is what reaches an author and a page;
+    # `rules_text` is what `localization/` holds for a reader who has the
+    # file, and the charter's own split is that a name in `rules_text` is
+    # legitimate where the same name in `spec` is not. Writing it here
+    # keeps the 196 features this path produces from being the only `cf:`
+    # rows with none. #349.
     names[ref] = {"name": name, "rules_text": spec}
     return 1
 
