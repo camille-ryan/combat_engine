@@ -4656,13 +4656,34 @@ def _weapons_called(word: str) -> tuple[Weapon, ...]:
     Measured over the eighteen: `one-handed pick` 3, `two-handed axe` 5,
     `two-handed polearm` 8, `rapiers` 1, `mace` 6.
 
-    **Four phrases still resolve to nothing and are left alone**, because
-    each is a different question rather than a missing split:
-    `superior weapon` wants the feat that grants one (the `weapon` atom's
-    job), `shield` and `holy symbols` are not weapons at all and want
-    `shield_prof` and an implement reader, and `light` / `melee light
-    blade` / `light thrown weapon` are property vocabulary this tree does
-    not index. Named on the issue with their counts rather than guessed at.
+    **Three of the four phrases this used to leave alone resolve now**,
+    and the paragraph here was wrong about why they did not. It said
+    `light thrown weapon` and `melee light blade` were *"property
+    vocabulary this tree does not index"*; `properties` holds
+    `light thrown` on 8 weapons and `grp` holds `light blade` on 22, so
+    the words were indexed all along. Two mechanical things stopped the
+    match -- a trailing bare `weapon`, and no melee/ranged word -- and
+    both are fixed above:
+
+        superior weapon         57   category
+        melee light blade       18   grp + the melee half
+        light thrown weapon      8   properties
+        one-handed pick          3   unchanged
+        two-handed axe           5   unchanged
+        two-handed polearm       8   unchanged
+        rapiers                  1   unchanged
+        mace                     6   unchanged
+
+    `superior weapon` was also sent to the `weapon` atom here as *"the
+    feat that grants one"*. That is a second route rather than the only
+    one, and the two compose: the `weapon_prof` branch reads the bands
+    **and** what a feat opened up.
+
+    **What genuinely still resolves to nothing**, each a different
+    question rather than a missing split: `shield` and `holy symbols` are
+    not weapons at all and want `shield_prof` and an implement reader,
+    and `light` has no `light`/`heavy` axis in the table -- `hands` holds
+    one-handed/two-handed/double, which is not that distinction. `#1730`.
 
     Cached on the word: `PRINTED` does not change inside a process, and
     `meets` is called once per candidate feat per draw.
@@ -4670,6 +4691,20 @@ def _weapons_called(word: str) -> tuple[Weapon, ...]:
     want = (word or "").strip().lower()
     if not want:
         return ()
+    # **A trailing bare "weapon" is a value of no column**, and it alone
+    # was stopping three of the four phrases this docstring used to call
+    # unresolvable. `#1730`. The two-part split tries `superior` +
+    # `weapon` and gets nothing for the second half, while `superior` is
+    # right there in `category`.
+    #
+    # Only a TRAILING bare word, which is what keeps it from widening
+    # anything: `two-handed axe` has none, so it stays at its five axes
+    # rather than becoming every axe. Those five phrases are the control
+    # and all five are unmoved -- 3, 5, 8, 1, 6.
+    for _tail in (" weapons", " weapon"):
+        if want.endswith(_tail):
+            want = want[: -len(_tail)]
+            break
 
     def vocabulary(arm: Weapon) -> set[str]:
         slug = arm.slug.replace("-", " ").lower()
@@ -4685,6 +4720,11 @@ def _weapons_called(word: str) -> tuple[Weapon, ...]:
             (getattr(arm, "hands", "") or "").lower(),
         }
         out |= {p.lower() for p in (arm.properties or ())}
+        # **And whether it is swung or fired**, which is a column rather
+        # than a value, so no vocabulary held it -- `melee light blade`
+        # wants `melee` + `light blade`, and only the second half was
+        # ever a word a weapon owned. `#1730`.
+        out.add("ranged" if arm.ranged is not None else "melee")
         return {w for w in out if w}
 
     found: list[Weapon] = []
@@ -5696,6 +5736,38 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     "q219": {"ref": "p12338"},
     "q221": {"ref": "p12360"},
     "q223": {"ref": "p12375"},
+    # -- a named power, where the term names ONE row --------------------
+    #
+    # **One entry of ten, and the other nine are three different
+    # problems.** `#1537`'s `power` kind holds ten unmapped terms over 29
+    # uses, and only this one survives the test `TERM_MEANS`' own `deity`
+    # note demands: a referent that resolves to a single ref **and** that
+    # a dealt character actually holds. Measured through
+    # `_dealt_holding`'s search:
+    #
+    #     q244  p5032   druid, bare        <- this entry, 8 uses
+    #     q63   p7249   None               a paladin level-2 power; no
+    #     q246  p463    None               chassis of 40 seeds deals
+    #                                      either, so both would answer
+    #                                      False for ever
+    #     q241  p2473   not a class: r16   a RACIAL power -- below
+    #     q245  p1449   not a class: r3
+    #
+    # The remaining five name a **category** of power rather than one --
+    # a usage, a keyword, a source -- and this issue's own history says
+    # what happens if those are written as a ref: widening the same shape
+    # once bought 4 right swaps for 14 wrong, because a category word
+    # resolves to a class. They want a keyword/usage atom, not this one.
+    "q244": {"ref": "p5032"},
+    # **And the two racial ones go through `race`, not `ref`**, for the
+    # reason the `racial` note above already records: a trait never
+    # enters the hand, so a dealt character carries no such ref at all
+    # and a `ref` entry here would resolve and then answer False for
+    # ever. `q119` and `q72` are listed this way for the same reason.
+    # Both proved positive and negative -- True as that race, False as
+    # `r2`.
+    "q241": {"race": "r16"},        # p2473, an r16 racial power
+    "q245": {"race": "r3"},         # p1449, an r3 racial power
     # -- source and class, where a printed word names a whole family -----
     "q36": {"source": "shadow"},
     # **The psionic-augmentation split, and `PSIONIC` is the right list
