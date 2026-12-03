@@ -80585,6 +80585,7 @@ def condition_forwards_its_five_doors(out: Result) -> None:
     """
     from combat_engine.engine.cast import Cast as _C
     from combat_engine.engine.durations import When as _W
+    from combat_engine.engine.types import ActionType as _A
     from combat_engine.engine.types import Condition as _Cond
     from combat_engine.engine.types import Relation as _R
 
@@ -80600,8 +80601,8 @@ def condition_forwards_its_five_doors(out: Result) -> None:
     foe = foes[0]
 
     laid = c.condition(_Cond.DAZED, on=foe, until=_W.EONT,
-                       by="drivers:by", sustain_cost="minor",
-                       drop_cost="free",
+                       by="drivers:by", sustain_cost=_A.MINOR,
+                       drop_cost=_A.FREE,
                        relations=((_R.GRABBED_BY, foe, me),))
     out.that(
         laid is not None and laid.by == "drivers:by",
@@ -80612,10 +80613,11 @@ def condition_forwards_its_five_doors(out: Result) -> None:
         f"by={getattr(laid, 'by', None)!r}",
     )
     out.that(
-        laid is not None and laid.sustain_cost == "minor"
-        and laid.drop_cost == "free",
-        "and `sustain_cost=` and `drop_cost=` reach the effect -- five of"
-        " the nine sites are these two",
+        laid is not None and laid.sustain_cost is _A.MINOR
+        and laid.drop_cost is _A.FREE,
+        "and `sustain_cost=` and `drop_cost=` reach the effect as `ActionType`"
+        " MEMBERS -- the type `apply` and `Effect` both declare, and the"
+        " one my first draft got wrong",
         f"sustain={getattr(laid, 'sustain_cost', None)!r}"
         f" drop={getattr(laid, 'drop_cost', None)!r}",
     )
@@ -80654,6 +80656,29 @@ def condition_forwards_its_five_doors(out: Result) -> None:
     # simply sets those fields unconditionally, which would change 948
     # existing call sites in content.
     bare = c.condition(_Cond.WEAKENED, on=foe, until=_W.EONT)
+    # **The default is `None`, not `""`, and this arm is the one that
+    # would have caught `cb825e58`.** That commit typed these two as
+    # `str = ""` and forwarded the empty string, so
+    # `Effect.sustain_cost` -- declared `ActionType | None` -- held `""`
+    # for every one of the 948 content calls. `apply`'s readers test
+    # `is not None`, so every effect in the game became "sustained", and
+    # an `ActionType("")` lookup raised `KeyError: ''`.
+    #
+    # It raised in **84 rules** where the wide sweep before it had been
+    # green. And the value arm above **passed with the bug in place**,
+    # because it asserted `== "minor"` against the string the rule itself
+    # had passed in -- a value assertion cannot see a type error it also
+    # commits. Hence an arm about the TYPE.
+    out.that(
+        bare is not None and bare.sustain_cost is None
+        and bare.drop_cost is None,
+        "and their default is `None` rather than an empty string, which is"
+        " the type `Effect` declares -- `\"\"` is falsy so a truthiness"
+        " check cannot tell the two apart, and `apply`'s own readers test"
+        " `is not None`",
+        f"sustain={bare.sustain_cost!r} drop={bare.drop_cost!r}",
+    )
+
     out.that(
         bare is not None and bare.by == "drivers:1326"
         and bare.source == me and not bare.sustain_cost

@@ -10189,8 +10189,8 @@ class Cast:
         label: str = "",
         by: str = "",
         source: int | None = None,
-        sustain_cost: str = "",
-        drop_cost: str = "",
+        sustain_cost: ActionType | None = None,
+        drop_cost: ActionType | None = None,
         on_end: Iterable[Callable[[], object]] = (),
         relations: Iterable[tuple[Relation, int, int]] = (),
     ) -> Effect | None:
