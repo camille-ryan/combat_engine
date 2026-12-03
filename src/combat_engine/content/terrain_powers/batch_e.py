@@ -329,10 +329,11 @@ def x2_147(c: Cast) -> None:
        check=Check("thievery", "hard"),
        attack=Attack(printed=7, vs=Defense.FORT),
        damage=Damage("1d8", 4, dtype=DamageType.POISON),
-       dropped=("Zone.breach_hp",),
-       wants="a region with hit points and defences, so the printed second "
-             "route -- 10 damage to one of its squares, all defences 10 -- "
-             "sets the power off instead of the skill check")
+       dropped=("terrain.lay(breakable=)",),
+       wants="something to LAY this region with a breakable thing in it. "
+             "The trigger exists -- Zone.fires_at reads a single blow, "
+             "built on #1393 -- and terrain.lay has no caller, so no "
+             "board stands the region the printed second route attacks")
 def x2_156(c: Cast) -> None:
     """Breach it and it bursts: a blast 3 of poison, and nobody in it can see.
 

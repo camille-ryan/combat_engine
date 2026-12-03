@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from .components import Health, Ident, Movement, Position
 from .durations import When
 from .events import (
+    DamageApplied,
     EnterSquare,
     LeaveSquare,
     MoveEnd,
@@ -490,6 +491,48 @@ class Zone:
     #: it would have been offered at the wrong distance, which is a rule
     #: that reads correct and plays wrong: this component's named failure.
     power_reach: int = 1
+    #: The thing whose damage can set this region off, or 0. `#1393`.
+    #:
+    #: **The missing edge, and it was an edge rather than two numbers.**
+    #: Both rows' markers named a *number* on the zone -- `Zone.defences`
+    #: and `Zone.breach_hp` -- and the numbers were the easy half:
+    #: `terrain.defence` is already a column and `terrain.put(hp=)`
+    #: already takes one. What nothing could say is *"damaging this fires
+    #: that"*.
+    #:
+    #: **And `Scenery.from_power` is NOT this link**, which is the trap
+    #: worth recording: it looks exactly like it. Its six readers are all
+    #: in `actions.py` and `triggers.py` and all about a **conjured**
+    #: object -- whose power made it, whether that power still lingers,
+    #: and `ObjectTaken.from_power` for picking it up. Nothing reads it as
+    #: a damage trigger, so extending it would overload a word that
+    #: already means something else.
+    breakable: int = 0
+    #: Fire `power` when `breakable` is **destroyed**. `x2_129`.
+    #:
+    #: *"A ranged attack against the thing itself, defences level + 5"* --
+    #: defeat it and the region goes off.
+    fires_when_broken: bool = False
+    #: Fire `power` when **one blow** on `breakable` deals this much, or 0.
+    #: `x2_156`.
+    #:
+    #: *"10 damage to a square of it, all defences 10"* -- a **threshold**,
+    #: and Camille's call on `#1393` was to build it as its own trigger
+    #: rather than fold it into the one above:
+    #:
+    #: > *"build two"*
+    #:
+    #: Asked because 10 is neither "it is destroyed" nor "it has 10 hit
+    #: points": a region can soak 10 in one square and be untouched
+    #: elsewhere. Treating the threshold as hit points would let damage
+    #: spread over several blows add up when the card means one, which is
+    #: right for one row and quietly wrong for the other -- the
+    #: `c.ability_for(ref)` failure the content rules open with.
+    #:
+    #: So this reads `DamageApplied.amount` -- **one blow** -- where
+    #: `fires_when_broken` reads `hp`. One event serves both and they
+    #: cannot be confused for each other.
+    fires_at: int = 0
     #: The effect whose duration this zone lives on.
     effect: Effect | None = field(default=None, repr=False)
 
@@ -513,9 +556,84 @@ class Zones:
         #: sample, measured. Maintained here and in `end`, which is the only
         #: pair of places a zone appears and disappears.
         self.darkening: set[int] = set()
+        # **The damage-to-power edge.** `#1393`, and Camille's call was
+        # to build the two printed routes as two triggers rather than one
+        # -- *"build two"*. Both read one event: `fires_when_broken` asks
+        # `hp`, `fires_at` asks `amount`, so a blow that destroys the
+        # thing and a blow that merely crosses a threshold can never be
+        # mistaken for each other.
+        world.bus.on(DamageApplied, self._broken_sets_off)
         world.bus.on(MoveEnd, lambda _: self.refresh())
         world.bus.on(EnterSquare, lambda _: self.refresh())
         world.bus.on(LeaveSquare, lambda _: self.refresh())
+
+    # -- the damage edge -----------------------------------------------------
+
+    def _broken_sets_off(self, ev: DamageApplied) -> None:
+        """Damage to a region's thing sets the region off. `#1393`.
+
+        Two printed routes, built as two triggers on Camille's call:
+
+        > *"build two"*
+
+            x2_129   "a ranged attack against the thing itself"
+                     -> fires_when_broken, read off `hp`
+            x2_156   "10 damage to a square of it"
+                     -> fires_at, read off `amount` -- ONE blow
+
+        Asked rather than guessed because 10 is neither *"destroyed"* nor
+        *"has 10 hit points"*: a region can soak 10 in one square and be
+        fine elsewhere. Folding the threshold into hit points would let
+        several blows add up where the card means one -- right for one row
+        and quietly wrong for the other.
+
+        **Subscribed here rather than armed by the row**, because the
+        region outlives any one turn and nothing hands it a `Cast` when
+        somebody shoots the chain. The listener is free on every ordinary
+        board: it returns on the first line unless a zone names the thing
+        that was hit.
+
+        **Spends the feature the same way `actions.perform` does**, and
+        through the same door -- a single-use region shot twice must not
+        go off twice. `power_spent` is the gate, not `power_uses` reaching
+        0, for `#1126`'s reason: 0 means *no limit*.
+        """
+        from .dsl import use as _use
+
+        hit = ev.target
+        for _eid, zone in list(self.world.each(Zone)):
+            if zone.breakable != hit or not zone.power or zone.power_spent:
+                continue
+            # `hp` for destroyed, `amount` for a single blow. Both, in
+            # case a row ever prints both -- they are separate triggers
+            # and either may be the one that fires.
+            broke = zone.fires_when_broken and ev.hp <= 0
+            crossed = zone.fires_at > 0 and ev.amount >= zone.fires_at
+            if not (broke or crossed):
+                continue
+            # **The ATTACKER uses the region's power, not the region.**
+            # `zone.owner` is 0 on a laid printed region -- `terrain.lay`
+            # says so in those words, *"that is not a sentinel creature:
+            # it is read back only for `deal_damage`'s source"* -- so
+            # using it as the actor silently did nothing: `_use` returned
+            # False and `power_spent` never moved. Measured, which is how
+            # it was found rather than reasoned.
+            #
+            # And the attacker is also the printed reading: *"From a
+            # distance, to sever or loosen the rope ... make a ranged
+            # attack"*, then *"the chandelier falls"*. The creature that
+            # shot it is the one who set it off, and an attack line on
+            # the region's own power then rolls from somebody real.
+            actor = ev.source if ev.source else zone.owner
+            ran = _use(
+                self.world, actor, zone.power,
+                spend=False, board=True,
+                source=frozenset(zone.squares),
+            )
+            if ran and zone.power_uses > 0:
+                zone.power_uses -= 1
+                if zone.power_uses == 0:
+                    zone.power_spent = True
 
     # -- making them ---------------------------------------------------------
 
@@ -541,6 +659,13 @@ class Zones:
         power: str = "",
         power_uses: int = 0,
         power_reach: int = 1,
+        # **The damage-to-power edge**, `#1393`. Three parameters rather
+        # than two because Camille ruled the printed routes are two
+        # triggers -- *"build two"* -- and one of them is a threshold on a
+        # single blow where the other is destruction. See the fields.
+        breakable: int = 0,
+        fires_when_broken: bool = False,
+        fires_at: int = 0,
         extra_cost: int = 0,
         extends_forced: int = 0,
         height: int = 0,
@@ -644,6 +769,9 @@ class Zones:
             power=power,
             power_uses=power_uses,
             power_reach=power_reach,
+            breakable=breakable,
+            fires_when_broken=fires_when_broken,
+            fires_at=fires_at,
             extra_cost=extra_cost,
             extends_forced=extends_forced,
             height=height,

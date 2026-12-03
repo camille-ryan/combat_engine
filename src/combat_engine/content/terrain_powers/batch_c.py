@@ -259,7 +259,7 @@ def x2_127(c: Cast) -> None:
 @power("x2_129", level=1, usage=Usage.AT_WILL, action=ActionType.STANDARD,
        reach=AreaBurst(1, 1), target=EACH_CREATURE,
        attack=Attack(level_plus=3, vs=Defense.REF),
-       dropped=("Zone.defences",))
+       dropped=("terrain.lay(breakable=)",))
 def x2_129(c: Cast) -> None:
     """Cut the rope and let the heavy thing overhead come down.
 
@@ -271,12 +271,29 @@ def x2_129(c: Cast) -> None:
     is why the action cost is a standard action and the adjacency is left to
     `Zone.power_reach`.
 
-    `Zone.defences` is the first way in. A region carries squares, a ref, a
-    use count and a reach, and nothing that can be attacked -- so there is
-    no defence for a ranged attack to beat and no hit points for it to take
-    off. Naming the field rather than a verb, because
-    `terrain.put` can already stand a destructible thing in a room: what is
-    missing is the number on this region, not a way to shoot at it.
+    **The first way in is built, and the marker now names what is really
+    missing.** It said `Zone.defences` -- *"what is missing is the number
+    on this region"* -- and the number was never the gap. Camille's call
+    on `#1393` was to build the two printed routes as two triggers:
+
+    > *"build two"*
+
+    `Zone.breakable` names the thing and `Zone.fires_when_broken` fires
+    this power when it is destroyed, which is this card's *"success: it
+    falls to the ground and smashes to pieces"*. `terrain.put` already
+    stood a destructible thing with hit points, and `terrain.OBJECT_DEFENCES`
+    already holds the printed defence table.
+
+    What is missing is a **caller**: `terrain.lay` has zero callers
+    outside its own definition, measured, so nothing stands this region on
+    a board with a thing in it to shoot. That is one gap and it is shared
+    with `x2_156`, whose marker now names it too.
+
+    Two things this row's own numbers cannot supply, recorded so the next
+    reader does not look for them in a column: the object's defences are
+    *"level + 5"* in the **spec prose** and reach no column --
+    `terrain.defence` holds `reflex`, which is the defence the region's
+    own attack targets and a different thing entirely.
 
     **`AreaBurst(1, 1)` is the printed *"area burst 1 beneath it"*.** The
     burst's centre is `Action.origin`, which `actions._terrain` sets to the

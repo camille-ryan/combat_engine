@@ -56465,6 +56465,173 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
         f"temp {was2} -> {h2.temp}, added {sorted(added)}",
     )
 
+def damaging_a_regions_thing_sets_the_region_off(out: Result) -> None:
+    """Shoot the chain and the heavy thing falls. `#1393`.
+
+    Two printed routes, and Camille's call was to build them as **two**
+    triggers rather than one mechanism covering both:
+
+    > *"build two"*
+
+    The printed words settle why more plainly than the issue did:
+
+        x2_129  "make a ranged attack (the ...'s defenses are level + 5)"
+                "Success: it falls to the ground and smashes to pieces"
+                                                     -> DESTROYED
+        x2_156  "otherwise deal 10 damage to a square of the pipe
+                 IN A SINGLE ATTACK to breach it (all defenses 10)"
+                                                     -> a THRESHOLD
+
+    *"In a single attack"* is on the page. So folding the threshold into
+    hit points would have let several blows add up where the card says
+    one, and one mechanism would have been right for `x2_129` and quietly
+    wrong for `x2_156` -- the `c.ability_for(ref)` failure the content
+    rules open with.
+
+    **Both read one event and cannot be confused**: `fires_when_broken`
+    asks `DamageApplied.hp`, `fires_at` asks `.amount`. The two CROSS
+    arms are the whole justification for building two, and they are the
+    arms a single mechanism could not pass:
+
+    | | survives a 10 | destroyed |
+    |---|---|---|
+    | `fires_when_broken` | silent | **fires** |
+    | `fires_at=10` | **fires** | fires |
+
+    **Staged, because nothing lays these regions yet, and that is
+    reported rather than papered over.** `terrain.lay` has **zero
+    callers** outside its own definition -- measured -- so no board stands
+    a printed region with an attackable thing in it. This rule proves the
+    facility; it does not claim a shipped row reaches it. `#1393` carries
+    that gap.
+
+    **And the actor is the ATTACKER, not the region.** `zone.owner` is 0
+    on a laid printed region and that is not a creature, so using it
+    silently did nothing -- `_use` returned False and `power_spent` never
+    moved. Found by measuring, not by reading. It is also the printed
+    reading: the creature that shot the rope is the one who set it off.
+    """
+    from combat_engine.content.terrain import put
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.resolve import deal_damage
+    from combat_engine.engine.types import DamageType
+    from combat_engine.engine.zones import Zone
+
+    ROW = "x2_129"
+
+    def staged(
+        *, fires_when_broken: bool = False, fires_at: int = 0,
+    ) -> tuple[World, int, int, Zone]:
+        """A board with a breakable thing and a region it sets off.
+
+        **Named parameters, not `**how: object`.** That spelling put this
+        file 24 diagnostics above its typecheck baseline -- `object`
+        values flow into `zones.create`'s typed keywords and every one
+        reads as an invalid argument. The fourth time today the same
+        annotation cost something.
+        """
+        world, me, _ev = _board("m145a0", 1)
+        thing = put(world, (2, 2), hp=30, ref="drivers-1393")
+        # The region's squares are deliberately far from the thing: the
+        # edge is the LINK, not adjacency, and a rule that put them
+        # together could not tell the two apart.
+        world.zones.create(
+            0, "drivers-1393", frozenset({(9, 9)}), When.ENCOUNTER,
+            power=ROW, power_uses=1, breakable=thing,
+            fires_when_broken=fires_when_broken, fires_at=fires_at)
+        zone = must(
+            next((z for _e, z in world.each(Zone)
+                  if z.label == "drivers-1393"), None),
+            "the staged zone")
+        return world, me, thing, zone
+
+    world, me, thing, zone = staged(fires_when_broken=True)
+    out.that(zone.breakable == thing and zone.fires_when_broken
+             and zone.fires_at == 0,
+             "PREMISE: the region names the thing and ONE of the two"
+             " triggers, so an arm below cannot pass on the other's"
+             " account",
+             f"breakable={zone.breakable} broken={zone.fires_when_broken}"
+             f" at={zone.fires_at}")
+    out.that(not zone.power_spent and zone.power_uses == 1,
+             "PREMISE: the feature is unspent, so `power_spent` below"
+             " moving is this edge and not the staging")
+
+    # -- the DESTROYED trigger, and the cross arm that justifies two -----
+    deal_damage(world, me, thing, 10, DamageType.UNTYPED, detail="probe")
+    out.that(not zone.power_spent,
+             "**THE CROSS ARM**: a blow of 10 the thing SURVIVES does not"
+             " set off a destroyed-trigger region. A single mechanism"
+             " treating the threshold as hit points would fire here,"
+             " which is why Camille's answer was *\"build two\"*",
+             f"power_spent={zone.power_spent}")
+    deal_damage(world, me, thing, 40, DamageType.UNTYPED, detail="probe")
+    out.that(zone.power_spent,
+             "and destroying it DOES set the region off -- *\"the"
+             " chandelier falls to the ground and smashes to pieces\"*."
+             " Read off `DamageApplied.hp`",
+             f"power_spent={zone.power_spent}")
+
+    # -- the THRESHOLD trigger -------------------------------------------
+    world2, me2, thing2, zone2 = staged(fires_at=10)
+    out.that(zone2.fires_at == 10 and not zone2.fires_when_broken,
+             "PREMISE: the second region carries the threshold and NOT"
+             " the destroyed trigger",
+             f"at={zone2.fires_at} broken={zone2.fires_when_broken}")
+    deal_damage(world2, me2, thing2, 9, DamageType.UNTYPED, detail="probe")
+    out.that(not zone2.power_spent,
+             "one blow of 9 against a threshold of 10 is silent -- the"
+             " card's number is a floor on a SINGLE attack",
+             f"power_spent={zone2.power_spent}")
+    deal_damage(world2, me2, thing2, 10, DamageType.UNTYPED, detail="probe")
+    out.that(zone2.power_spent,
+             "**THE SECOND CROSS ARM**: one blow of 10 fires it while the"
+             " thing still STANDS -- 30 hit points and 19 taken. Read off"
+             " `.amount`, which is what *\"in a single attack\"* means"
+             " and what hit points could not express",
+             f"power_spent={zone2.power_spent}")
+
+    # -- and two blows that ADD UP do not, which is the printed word -----
+    world3, me3, thing3, zone3 = staged(fires_at=10)
+    deal_damage(world3, me3, thing3, 6, DamageType.UNTYPED, detail="probe")
+    deal_damage(world3, me3, thing3, 6, DamageType.UNTYPED, detail="probe")
+    out.that(not zone3.power_spent,
+             "and 6 then 6 does NOT breach a threshold of 10, though the"
+             " total exceeds it. *\"In a single attack\"* -- the arm"
+             " that fails the moment anybody reimplements this as hit"
+             " points",
+             f"power_spent={zone3.power_spent}")
+
+    # -- a region linked to a DIFFERENT thing is untouched ---------------
+    #
+    # **The control carries a trigger and the wrong link**, which the
+    # first draft got wrong: it carried neither, so removing the link
+    # check from the listener left this arm GREEN -- the zone was spared
+    # by having no trigger rather than by naming another object. A
+    # passing plant that proves nothing, found by planting rather than by
+    # reading it.
+    world4, me4, thing4, _z4 = staged(fires_when_broken=True)
+    spare = put(world4, (5, 5), hp=30, ref="drivers-1393-other")
+    world4.zones.create(
+        0, "drivers-1393-control", frozenset({(8, 8)}), When.ENCOUNTER,
+        power=ROW, power_uses=1, breakable=spare, fires_when_broken=True)
+    control = must(
+        next((z for _e, z in world4.each(Zone)
+              if z.label == "drivers-1393-control"), None),
+        "the control zone")
+    out.that(control.fires_when_broken and control.breakable == spare
+             and spare != thing4,
+             "PREMISE: the control region carries the SAME trigger and"
+             " names a DIFFERENT thing, so only the link can spare it",
+             f"control->{control.breakable} hit->{thing4}")
+    deal_damage(world4, me4, thing4, 60, DamageType.UNTYPED, detail="probe")
+    out.that(not control.power_spent,
+             "CONTROL: destroying one thing does not set off a region"
+             " linked to another. The listener keys on the link, and"
+             " removing that check reds this",
+             f"control spent={control.power_spent}")
+
+
 def a_compelled_creature_cannot_pick_its_target(out: Result) -> None:
     """*"He must attack the nearest foe."* `#1390`.
 
@@ -164412,6 +164579,10 @@ DRIVERS = {
         a_species_buff_reaches_only_its_own_kind,
         "m5878a5 pays only allies of the species its card names, and the"
         " caster is not one of them -- #1692",
+    ),
+    "region_broken": (
+        damaging_a_regions_thing_sets_the_region_off,
+        "damaging a region's thing sets the region off (#1393)",
     ),
     "compelled_target": (
         a_compelled_creature_cannot_pick_its_target,
