@@ -67428,6 +67428,138 @@ def the_term_slice_answers_both_ways_for_a_dealt_character(out: Result) -> None:
              f" q10={_cg.meets({'term': 'q10'}, who, monk)}")
 
 
+def a_granted_action_reaches_a_conjuration(out: Result) -> None:
+    """`#1396`. No granted action could reach a conjuration, because both
+    vocabularies that hand one out keyed on what it is **not**:
+    `actions.command` iterates `world.having(Companion)` and `c.move_zone`
+    takes a `Zone`, where a conjuration carries `Conjuration`, `Movement`
+    and `Position` and neither of the other two.
+
+    The move half landed earlier (`move_conjuration`). This is the attack
+    half, and three measurements shaped it:
+
+    * **the subject cannot be the parent row.** `command` runs `dsl.use`
+      on the subject's own ref, and a conjuring row's body *conjures* --
+      so re-offering `m2295a1` puts a second sphere on the board. The
+      swing is a coined `<parent>:attack` row, the convention `#1438`
+      landed for an item granting a card printed inside its own block.
+    * **it is aimed by the CASTER and sourced from the conjuration**, which
+      is the `terrain` branch's split rather than `command`'s. A
+      conjuration carries no `Side`, so `dsl.candidates` from it returns
+      **0** where the caster's own returns 7, and `alive()` is False for a
+      thing with no `Health`.
+    * **`board=True` on both the offer and the execute.** `usable` refuses
+      a row in no `Powers.all`; a conjuration's swing is in nobody's. The
+      first draft carried it on the offer only, so the action appeared,
+      `perform` charged the standard, and `use` refused -- one
+      `ActionSpent` and nothing else.
+    """
+    import audit as A
+    from combat_engine.engine.actions import (
+        GRANTABLE,
+        Action,
+        legal,
+        perform,
+    )
+    from combat_engine.engine.components import Conjuration, Side
+    from combat_engine.engine.dsl import candidates, get, usable
+
+    out.that("conjuration_attack" in GRANTABLE,
+             "`conjuration_attack` is a word the menu knows -- `GRANTABLE`"
+             " is the set that refuses a word with no reader",
+             f"{'conjuration_attack' in GRANTABLE}")
+
+    def fielded(
+        ref: str,
+    ) -> tuple[World, int, list[int], list[Action]]:
+        """Field the block, then the menu's conjuration-attack offers.
+
+        **Real types, not `object`.** Annotating this `tuple[object, int,
+        list[int], list[object]]` erased every attribute read off the
+        result and cost **28** diagnostics -- the memo on annotating a
+        driver helper, arriving in the same file that records it.
+        """
+        world, me, _ = _board(ref, 1)
+        A.use(world, me, ref, origin=None)
+        mine = [e for e in sorted(world.having(Conjuration))
+                if (world.get(e, Conjuration) or Conjuration(ref="", by=-1)).by == me]
+        opts = [o for o in legal(world, world.encounter, me)
+                if o.kind == "conjuration_attack"]
+        return world, me, mine, opts
+
+    for ref in ("m2295a1", "m1105a6"):
+        world, me, mine, opts = fielded(ref)
+        out.that(len(mine) == 1 and len(opts) == 1,
+                 f"{ref} fields one conjuration and the menu offers exactly"
+                 " one attack with it -- the printed *'it can make another"
+                 " attack ... by spending a standard action'*",
+                 f"{len(mine)} conjuration(s), {len(opts)} offer(s)")
+        if not opts:
+            continue
+        o = opts[0]
+        out.that(o.ref == f"{ref}:attack" and o.subject == mine[0]
+                 and o.targets and o.cost.value == "standard",
+                 f"and it names the coined {ref}:attack row, the"
+                 " conjuration as its subject, a real target and the"
+                 " printed standard -- not the parent row, which would"
+                 " conjure a second one",
+                 f"ref={o.ref} subject={o.subject} targets={o.targets}"
+                 f" cost={o.cost.value}")
+        before = len(world.bus.log)
+        ok = perform(world, world.encounter, me, o)
+        kinds = {type(e).__name__ for e in world.bus.log[before:]}
+        out.that(ok and "AttackRolled" in kinds,
+                 "and taking it ROLLS the attack -- the arm the first draft"
+                 " failed, where the offer appeared, the action was charged"
+                 " and `use` refused for *'not known'*",
+                 f"{ok}, {sorted(kinds)}")
+
+    # -- why it is aimed by the caster, measured rather than asserted ----
+    world, me, mine, _opts = fielded("m1105a6")
+    conj = mine[0]
+    # **`must`, because `get` answers `Power | None` and `candidates` and
+    # `usable` both want a `Power`.** Eight diagnostics from one unguarded
+    # read, and the house verb for "give me this or stop loudly" -- a board
+    # with no `m1105a6:attack` makes every arm below meaningless anyway.
+    swing = must(get("m1105a6:attack"), "m1105a6:attack")
+    held = must(world.get(conj, Conjuration), "m1105a6 conjuration")
+    out.that(world.get(conj, Side) is None
+             and world.get(me, Side) is not None,
+             "a conjuration carries no `Side` where its maker does -- which"
+             " is why the aim comes from the caster: a thing with no side"
+             " has no enemies",
+             f"conj={world.get(conj, Side)} maker={world.get(me, Side)}")
+    out.that(len(candidates(world, conj, swing)) == 0
+             and len(candidates(world, me, swing)) > 0,
+             "so `candidates` from the conjuration is EMPTY and from the"
+             " caster is not -- the control for aiming from the wrong"
+             " actor, which refuses with *'no targets'* and looks like a"
+             " missing offer",
+             f"from conj {len(candidates(world, conj, swing))},"
+             f" from caster {len(candidates(world, me, swing))}")
+    out.that(not usable(world, me, swing)[0]
+             and usable(world, me, swing, board=True)[0],
+             "and the swing is refused WITHOUT `board=True` and allowed"
+             " with it -- a row that belongs to a thing on the floor is in"
+             " no `Powers.all`, the exemption `_terrain` already needs",
+             f"plain={usable(world, me, swing)} "
+             f"board={usable(world, me, swing, board=True)}")
+
+    # **The label trap.** `Conjuration.ref` holds the LABEL, so the swing
+    # is found by the whole string or its first token.
+    out.that(held.ref == "m1105a6",
+             "m1105a6's conjuration records the row's ref, because it"
+             " passes `label=c.ref`",
+             f"{held.ref!r}")
+    w2, _me2, m2, _o2 = fielded("m2295a1")
+    spaced = must(w2.get(m2[0], Conjuration), "m2295a1 conjuration")
+    out.that(" " in spaced.ref,
+             "while m2295a1's records a LABEL with a space in it -- which"
+             " is why `_conjuration_swing` tries the first token too, and"
+             " the arm that stops that fallback being deleted as dead",
+             f"{spaced.ref!r}")
+
+
 def a_declined_clause_is_not_work_owed(out: Result) -> None:
     """`declined_clause=`: the row says a missing clause is a decision.
 
@@ -162706,6 +162838,11 @@ DRIVERS = {
         "a `weapon_prof` prerequisite reads the chassis line's printed"
         " proficiency BANDS rather than its one-to-three exemplar weapons,"
         " and resolves the four printed phrase shapes",
+    ),
+    "conjuration_granted": (
+        a_granted_action_reaches_a_conjuration,
+        "a granted standard action makes the caster's own conjuration"
+        " attack: offered, aimed from the thing, and resolved",
     ),
     "term_slice": (
         the_term_slice_answers_both_ways_for_a_dealt_character,

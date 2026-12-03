@@ -1112,6 +1112,53 @@ def m1105a5(c: Cast) -> None:
         c.prone()
 
 
+#: The shape's own swing, offered as a granted standard action. `#1396`.
+_M1105_SWING = "m1105a6:attack"
+
+
+@power(
+    _M1105_SWING,
+    level=12,
+    usage=AT_WILL,
+    action=STANDARD,
+    reach=Ranged(20),
+    target=ONE_CREATURE,
+    keywords=[
+        Keyword.ARCANE,
+        Keyword.COLD,
+        Keyword.CONJURATION,
+        Keyword.IMPLEMENT,
+        Keyword.RANGED,
+    ],
+    attack=Attack(vs=REF, printed=19),
+    damage=Damage("2d8", 6, dtype=DamageType.COLD, kind=LIMITED),
+)
+def m1105a6_attack(c: Cast) -> None:
+    """Re-aiming the standing conjuration for a standard action, which this
+    row's own note named as the dropped clause: *"nothing lets a body spend
+    an action making a standing conjuration swing again, and the daily's
+    single use is already gone."*
+
+    **A coined row rather than re-running `m1105a6`**, whose body conjures
+    -- see `m2295a1:attack` for the argument and `#1396` for the family.
+    The grab the parent lays is **not** repeated here: the printed sentence
+    is about attacking again, and the hold is the daily's own payout.
+
+    `usage=AT_WILL` because the limit is the action. The parent is a daily
+    and its single use is spent on the conjuring; what the card then sells
+    for a standard is this swing, as often as the actions last.
+
+    **No `requires_text` either.** The parent needs an implement in hand to
+    be *used*; this is the thing it made, already on the board, and a card
+    that stops working because its maker stowed an implement is a rule the
+    page does not print.
+    """
+    if c.strike():
+        c.hit()
+        if c.crit:
+            c.flat(c.roll("3d6"), dtype=DamageType.COLD)
+
+
 @power(
     "m1105a6",
     level=12,
@@ -1129,7 +1176,6 @@ def m1105a5(c: Cast) -> None:
     attack=Attack(vs=REF, printed=19),
     damage=Damage("2d8", 6, dtype=DamageType.COLD, kind=LIMITED),
     requires_text=_M1105_IMPLEMENT,
-    dropped=("c.grant_action(conjuration_attack)",),
 )
 def m1105a6(c: Cast) -> None:
     """A conjuration that takes hold, and a sustain that keeps hurting.
@@ -1140,9 +1186,15 @@ def m1105a6(c: Cast) -> None:
     six squares a move action buys.
 
     `c.on_sustain` is the payout half of the printed Sustain Minor; without it
-    that sentence goes nowhere. Re-aiming it for a standard action is
-    the clause named: nothing lets a body spend an action making a standing
-    conjuration swing again, and the daily's single use is already gone.
+    that sentence goes nowhere.
+
+    **Re-aiming it for a standard action is WRITTEN.** That clause was the
+    row's marker -- *"nothing lets a body spend an action making a standing
+    conjuration swing again, and the daily's single use is already gone"* --
+    and `actions.GRANTABLE` holds `conjuration_attack` now. The swing it
+    offers is the coined `m1105a6:attack` row above, found by name off
+    `Conjuration.ref`, because re-running this row would conjure a second
+    shape. `#1396`.
     """
     victim = c.target
     shape = c.conjure(at=c.origin, label=c.ref, until=When.SUSTAIN, sustain=MINOR, speed=6)
@@ -1160,6 +1212,13 @@ def m1105a6(c: Cast) -> None:
             c.damage("1d8", 6, dtype=DamageType.COLD, on=victim)
 
     c.on_sustain(held, squeeze)
+    # The standard action the card sells, granted for the encounter: the
+    # shape stands whether or not the grab took, so this is outside the
+    # `held is None` return above -- and it is granted after the hold
+    # rather than before only because the hold is the sentence the body
+    # was already finishing.
+    c.grant_action("conjuration_attack", STANDARD, on=c.me,
+                   until=When.ENCOUNTER)
 
 
 @power(

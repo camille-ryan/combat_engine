@@ -1514,6 +1514,51 @@ def m2295a0(c: Cast) -> None:
         c.ongoing(5, DamageType.NECROTIC)
 
 
+#: The sphere's own swing, offered as a granted standard action. `#1396`.
+_M2295_SWING = "m2295a1:attack"
+
+
+@power(
+    _M2295_SWING,
+    level=11,
+    usage=AT_WILL,
+    action=STANDARD,
+    reach=Ranged(10),
+    target=ONE_CREATURE,
+    keywords=[Keyword.CONJURATION, Keyword.NECROTIC],
+    attack=Attack(vs=REF, printed=15),
+    damage=Damage("2d6", 5, dtype=DamageType.NECROTIC, kind=LIMITED),
+)
+def m2295a1_attack(c: Cast) -> None:
+    """"Finally, it can make another attack with the sphere by spending a
+    standard action."
+
+    **A coined row rather than re-running `m2295a1`.** `#1396`'s attack
+    half, and the reason it could not be the parent is that the parent's
+    body **conjures**: `actions.command` runs `dsl.use` on the subject's
+    own ref, so offering `m2295a1` again would put a second sphere on the
+    board. The same convention `#1438` landed for an item granting a card
+    printed inside its own block.
+
+    `actions.GRANTABLE`'s `conjuration_attack` finds this by name --
+    `f"{Conjuration.ref}:attack"` -- so a conjuration whose parent has no
+    such row is simply not offered.
+
+    **The numbers are the parent's, copied rather than derived**, which is
+    the rule for a printed figure: `+15 vs. Reflex` and `2d6 + 5` necrotic
+    are the card's. `usage=AT_WILL` because the limit is the *action*, not
+    a use count -- the printed sentence charges a standard and says nothing
+    about how often.
+
+    **The swing is measured from the sphere**, and that is the engine's job
+    rather than this body's: `actions.perform` passes the conjuration's
+    squares as `source=`, so reach, cover and concealment are all from the
+    thing. The body is the ordinary attack it would be anywhere.
+    """
+    if c.strike():
+        c.hit()
+
+
 @power(
     "m2295a1",
     level=11,
@@ -1547,7 +1592,10 @@ def m2295a0(c: Cast) -> None:
         # no `Companion` -- so no granted action reaches one. Same gap as
         # `c.move_zone(conjuration=)` above, from the attack side rather
         # than the move side. #1396.
-        "c.grant_action(conjuration_attack)",
+        #
+        # **WRITTEN.** `actions.GRANTABLE` holds `conjuration_attack` now
+        # and the swing is the coined `m2295a1:attack` row above. The
+        # marker is gone; `When.SHORT_REST` is the one that stays.
     ),
 )
 def m2295a1(c: Cast) -> None:
@@ -1619,6 +1667,18 @@ def m2295a1(c: Cast) -> None:
     # outcomes are separate sentences.
     c.grant_action(
         "move_conjuration", MOVE, squares_=3, on=me, until=When.ENCOUNTER
+    )
+    # *"Finally, it can make another attack with the sphere by spending a
+    # standard action."* `#1396`'s attack half, and the swing it offers is
+    # the coined `m2295a1:attack` row above -- `actions.py` finds it by
+    # name off `Conjuration.ref`, so nothing is named twice here.
+    #
+    # Granted beside the move and before the attack gate, for the same
+    # reason: the sphere stands whether or not the conjuring attack found
+    # an adjacent victim, and both printed sentences are about the sphere
+    # that now exists.
+    c.grant_action(
+        "conjuration_attack", STANDARD, on=me, until=When.ENCOUNTER
     )
     if victim is None or not c.adjacent_to(sphere, victim):
         return

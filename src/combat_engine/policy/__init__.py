@@ -192,6 +192,8 @@ def features(
     f["is_open_lock"] = float(action.kind == "open_lock")
     f["is_move_zone"] = float(action.kind == "move_zone")
     f["is_move_conjuration"] = float(action.kind == "move_conjuration")
+    f["is_conjuration_attack"] = float(
+        action.kind == "conjuration_attack")
     f["is_crawl"] = float(action.kind == "crawl")
     # **The board's own power is NOT scored**, and this is Camille's
     # `#1098` ruling applied to its sibling rather than a second decision.
@@ -842,6 +844,35 @@ WEIGHTS: dict[str, float] = {
     # Zero keeps it offered and unpreferred, which is what the three above
     # do.
     "is_move_conjuration": 0.0,
+    # **A conjuration's attack is NOT a declared zero and the distinction
+    # matters.** `#1396` added the kind (`engine.actions.conjuration_
+    # attack`); it is an *attack*, so the terms that price an attack --
+    # expected damage, whom it reaches, what it removes -- are the ones
+    # that should decide it, exactly as they decide `command` for a
+    # beast.
+    #
+    # `is_command` is the sibling to copy and it is **not** in this table
+    # either: an action whose worth is its attack is scored by the attack
+    # terms rather than by a flat word about its kind. So this term exists
+    # only so `drivers.kinds_named` can see the kind is named, and
+    # carrying a weight here would double-count it.
+    #
+    # **Level with `is_command`, and that is a copy rather than a
+    # judgement.** The note on `is_command` records why 6.0 and not 4.0:
+    # `hit_chance` and `expected_hits` are already computed from the
+    # subject for an aimed-from-elsewhere kind, so the flat part says only
+    # *"this spends an action to make one attack"* -- which is true of
+    # both -- and the features decide which attack is the better one.
+    # Pricing it lower double-counts the weaker swing and leaves the kind
+    # strictly dominated, which is how `is_wield` came to be offered all
+    # fight and taken never.
+    #
+    # So the same number for the same reason. `drivers.kinds_named` has a
+    # second arm -- a named kind with no weight is the `is_load` failure --
+    # and it refused the first draft of this, which left the term unpriced
+    # on the argument that the attack terms would reach it. They do; the
+    # flat part is a different claim.
+    "is_conjuration_attack": 6.0,
     "is_crawl": 0.0,
     # **A terrain power is NOT a fourth declared zero**, and the three
     # above are the reason the distinction is worth a line. Those three

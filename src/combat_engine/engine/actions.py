@@ -1685,6 +1685,31 @@ def _variants(world: World, actor: int, ref: str) -> list[int]:
     return list(range(found + 1))
 
 
+def _conjuration_swing(label: str) -> str:
+    """The coined `<parent>:attack` row for a conjuration, or `""`. `#1396`.
+
+    **`Conjuration.ref` holds the LABEL, not the conjuring row's ref**, and
+    that is the trap here. `Cast.conjure` sets `name = label or self.ref`,
+    so a row passing `label=` -- which several do, to name the aura and the
+    watch it also lays -- stores that instead. Measured: `m1105a6` passes
+    `label=c.ref` and comes out `"m1105a6"`; `m2295a1` passes a module
+    constant and comes out `"m2295a1 sphere"`.
+
+    So the first token is tried as well as the whole string. A label in
+    this tree is written `f"{c.ref} ..."` by convention, which is a
+    convention and said so rather than relied on silently: a label that
+    does not begin with its row's ref simply finds no swing, and a
+    conjuration with no coined row is not offered the action -- the honest
+    answer for one nobody has written.
+    """
+    if not label:
+        return ""
+    for stem in (label, label.split()[0]):
+        if get(f"{stem}:attack") is not None:
+            return f"{stem}:attack"
+    return ""
+
+
 def _aimings(world: World, actor: int, ref: str, *, cost: ActionType | None = None) -> list[Action]:
     """One action per distinct way of aiming this power.
 
@@ -2165,6 +2190,66 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
                                   targets=(subject,), dest=dest,
                                   path=(dest,)))
 
+    # **A granted attack for the caster's own conjuration.** `#1396`, the
+    # other half of the same gap. Two rows print it.
+    #
+    # Aimed from the CONJURATION, as a command is aimed from the beast:
+    # `_aimings` measures reach, cover and flanking from whichever actor
+    # it is handed, and only the payer changes.
+    #
+    # **The ref is a coined `<parent>:attack` row and not the parent**,
+    # because the parent's body conjures -- see `GRANTABLE`'s note. A
+    # conjuration whose parent has no such row is simply not offered,
+    # which is the honest answer for one nobody has written.
+    for (what, cost), _n in _granted(world, actor).items():
+        if what != "conjuration_attack":
+            continue
+        if not encounter.can_spend(actor, cost, purpose="command"):
+            continue
+        from .components import Conjuration as _ConjA
+        from .dsl import _auto_targets as _auto_conj
+        from .dsl import usable as _usable_conj
+
+        for subject in sorted(
+            eid for eid in world.having(_ConjA)
+            if (got := world.get(eid, _ConjA)) is not None and got.by == actor
+        ):
+            held = world.get(subject, _ConjA)
+            swing = _conjuration_swing(held.ref if held is not None else "")
+            row = get(swing) if swing else None
+            if row is None:
+                continue
+            # **Aimed by the ACTOR and sourced from the conjuration**, which
+            # is the `terrain` branch's split and not the `command` one's.
+            # Measured: a conjuration carries no `Side`, so
+            # `dsl.candidates` from it returns **0** targets where the
+            # caster's own returns 7 -- and `alive()` is False for a thing
+            # with no `Health`, so aiming from the subject refuses with
+            # *"no targets"*. The caster has the side and the numbers; the
+            # conjuration has the square.
+            #
+            # **`board=True`**, for the reason `_terrain` gives in full: a
+            # row that belongs to a thing on the floor is in no
+            # `Powers.all`, and that gate would refuse every one of these.
+            # It exempts that gate alone -- the prohibitions and usage bans
+            # still apply.
+            ok, _why = _usable_conj(world, actor, row, board=True)
+            if not ok:
+                continue
+            spot = world.get(subject, Position)
+            if spot is None:
+                continue
+            where = frozenset(spot.spans or {spot.square})
+            try:
+                caught, aimed = _auto_conj(world, actor, row, None, 0, 0, where)
+            except Exception:
+                caught, aimed = [], None
+            if not caught:
+                continue
+            out.append(Action(kind="conjuration_attack", cost=cost,
+                              ref=swing, origin=aimed, source=where,
+                              targets=tuple(caught), subject=subject))
+
     # **Shedding light, which is an action and not a standing effect.**
     # `f2117`'s card gives the character the *option*; a row that simply
     # called `c.light` would light the board for the whole encounter and
@@ -2351,6 +2436,19 @@ GRANTABLE = frozenset({
     # component and a `Movement` of its own. The offer and the `execute`
     # branch are both in this file.
     "move_conjuration",
+    # **`conjuration_attack` arrived with its reader**, the same rule.
+    # `#1396`: two rows print *"it can make another attack with the
+    # sphere by spending a standard action"* and nothing offered one.
+    #
+    # **The subject cannot be the parent row**, which is the whole
+    # difficulty: `command`'s branch runs `dsl.use` on the subject's own
+    # ref, and a conjuring row's body *conjures* -- so re-running
+    # `m2295a1` puts a second sphere on the board. The attack is
+    # therefore a **coined row** of its own, `<parent>:attack`, which
+    # does only the swing and measures it `from_=` the standing
+    # conjuration. That is the same convention `#1438` landed for an item
+    # granting a card printed inside its own block.
+    "conjuration_attack",
     # **`shed_light` arrived with its reader**, which is this set's one
     # rule. `f2117` prints *"as a minor action, you can shed bright light
     # out to 4 squares until you end the light as a free action"*, and the
@@ -4852,6 +4950,42 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         if subject is None or action.dest is None:
             return False
         return bool(_walk_conj(world, subject, [action.dest]))
+
+    if action.kind == "conjuration_attack":
+        # **`source=` the conjuration's squares, so the swing is measured
+        # from the thing rather than from its maker.** The numbers stay
+        # the maker's, which is what the printed line means by *"an
+        # attack with the sphere"* -- the same split `Cast.command`'s own
+        # docstring draws for a summon.
+        #
+        # `spend=False` because `perform` has already charged the payer.
+        from .dsl import use as _use_conj
+
+        subject = action.subject
+        if subject is None or not action.ref:
+            return False
+        spot = world.get(subject, Position)
+        # **`board=True`**, the same exemption the offer used and for the
+        # same reason -- `usable` refuses a row in no `Powers.all`, and a
+        # conjuration's swing is in nobody's. Omitting it here while the
+        # offer carried it was the first draft: the action appeared in the
+        # menu, `perform` charged the standard, and `use` then refused with
+        # *"not known"* -- one `ActionSpent` event and nothing else, which
+        # is the worst of both.
+        #
+        # `origin` is carried too, because `_auto_targets` picked the aim
+        # when it priced the offer and `dsl.area_of` reads it: dropping it
+        # re-aims a blast at a different placement than the one the menu
+        # was scored on.
+        return _use_conj(
+            world, actor, action.ref,
+            targets=list(action.targets) or None,
+            origin=action.origin,
+            source=(frozenset(spot.spans or {spot.square})
+                    if spot is not None else None),
+            spend=False,
+            board=True,
+        )
 
     if action.kind == "hang_up":
         # `c.leave_hanging` is the whole of it: `equipment.unequip` takes
