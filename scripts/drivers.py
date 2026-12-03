@@ -62124,6 +62124,83 @@ def returning_to_the_square_you_left(out: Result) -> None:
     )
 
 
+def a_dealt_characters_build_options_survive_the_next_fight(
+    out: Result,
+) -> None:
+    """`#1727`. A build option was re-drawn every encounter off the
+    **fight's** seed, so a third of every party was a different character
+    from fight to fight.
+
+    Both `spawn` callers keyed their stream on `world.rng.seed`, and
+    `Party.of` wrote no `option:` record at all -- so `Sheet.choices` was
+    empty for every drawn character and there was nothing for the spawn to
+    honour. Measured when this was written, 8 party seeds x 4 characters
+    under 5 fight seeds each:
+
+        pinned characters                    32
+          whose options MOVE between fights  13    41%
+
+    **And it reached the HAND, not only the kit**, which is what makes it
+    worse than `#1101`'s potions: a runepriest's rune, a druid's three
+    summon picks and a swordmage's leg fork are all `BUILD_OPTIONS` forks,
+    so which *cards* a character held changed between fights.
+
+    The stable cases before the fix are the proof that pinning is the
+    mechanism rather than a new idea: every **leg- or pact-keyed** fork was
+    already stable, because `OPTION_PACT` and `deal_build_options(leg=)`
+    read the build leg, which *is* on the sheet. Only the uniform draws
+    moved.
+    """
+    from combat_engine import chargen as _cg
+    from combat_engine.story import Party as _P
+
+    def walk(*, pin: bool) -> tuple[int, int]:
+        moved = same = 0
+        for pseed in range(8):
+            party = _P.of(seed=pseed, level=10)
+            for sheet in party.sheets:
+                who = sheet.character
+                got = set()
+                for fseed in range(1, 6):
+                    got.add(frozenset(_cg._build_options(
+                        [*who.feats, *who.powers], None, sheet.build,
+                        key=f"{fseed}:{sheet.cls}:build-option",
+                        pinned=who.choices_pinned if pin else ())))
+                moved += len(got) > 1
+                same += len(got) == 1
+        return moved, same
+
+    moved, same = walk(pin=True)
+    out.that(moved == 0 and same > 20,
+             "a dealt character's build options are the SAME under every"
+             " fight seed -- the fight's seed decided them before, and a"
+             " third of every party changed between encounters",
+             f"{moved} moved, {same} stable")
+
+    # -- THE CONTROL, which is what says the walk above can see the fault -
+    #
+    # Without it the arm above passes on a party whose sheets record no
+    # options at all: `frozenset()` under every fight seed is one value,
+    # so "stable" would be satisfied by pinning NOTHING. That is the
+    # `#1727` version of a gate passing because the board never asked.
+    was, _ = walk(pin=False)
+    out.that(was > 5,
+             "and withholding the pin reproduces the fault -- without this"
+             " the arm above is satisfied by a party that records no"
+             " options at all, since an empty set is stable too",
+             f"{was} moved with the pin withheld")
+
+    # -- and the records really are on the sheet, per character ----------
+    party = _P.of(seed=7, level=10)
+    counts = [len(s.choices) for s in party.sheets]
+    out.that(sum(counts) > 0 and any(c > 1 for c in counts),
+             "and `Party.of` writes them onto the sheet, several for a"
+             " character whose fork grants more than one pick -- the"
+             " druid's three summons are one fork and three records, which"
+             " is why the pin is a LIST per fork and not one value",
+             f"{counts} option record(s) by slot")
+
+
 def a_build_option_narrows_its_class_line(out: Result) -> None:
     """"You lose proficiency with chainmail and light shields."
 
@@ -166383,6 +166460,12 @@ DRIVERS = {
         a_consumables_budget_is_the_object_it_is,
         "two of the same potion are two drinks, not one -- a consumable's"
         " budget is the object and not its block's printed usage (#1238)",
+    ),
+    "options_pinned": (
+        a_dealt_characters_build_options_survive_the_next_fight,
+        "a dealt character's build options are the same in every fight --"
+        " they were re-drawn off the fight's seed, so a third of the party"
+        " changed between encounters, cards included",
     ),
     "build_option": (
         a_build_time_sub_choice_is_recorded,

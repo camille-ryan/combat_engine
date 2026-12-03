@@ -7531,7 +7531,8 @@ WAIVED_FEATS: frozenset[str] = frozenset({
 })
 
 def _build_options(taken: list[str], rng: Random | None = None,
-                   leg: str = "", *, key: str = "") -> set[str]:
+                   leg: str = "", *, key: str = "",
+                   pinned: tuple[str, ...] = ()) -> set[str]:
     """`option:<ref>:<value>` for every row the build took that asks one.
 
     **`leg` is passed through for the pact-keyed forks**, which is the one
@@ -7573,8 +7574,49 @@ def _build_options(taken: list[str], rng: Random | None = None,
     here, so drawing an option cannot move the dice the fight is about to
     roll. Omitting it keeps the old answer, which is what the two callers
     that have no seed do.
+
+    **`pinned` is the character's own answer, and it wins per FORK.**
+    `#1727`: both `spawn` callers key their stream on the *fight's* seed,
+    so a character's forks were re-drawn every encounter and 12 of 32
+    pinned characters came out of each fight different -- not only their
+    kit. A runepriest's rune and a druid's three summon picks are its
+    **hand**, and those moved too.
+
+    Keyed per fork rather than all-or-nothing, which is what a level-up
+    needs: a sheet that has answered three forks and is now asked a
+    fourth keeps its three and draws the new one, where a blanket "use
+    the pinned list" would answer the fourth with nothing.
+
+    **The stream is untouched for an unpinned fork.** Each fork already
+    reads `Random(f"{key}:{ref}")` -- its own stream, per `#1334` -- so
+    skipping a draw for one fork cannot move another's. That is what
+    makes this safe to apply inside the comprehension rather than around
+    it.
+
+    Empty means nothing is pinned, which is every caller that has no
+    sheet: the advisor, a hand-built character, and `spawn` before
+    `Party.of` wrote any. That keeps the old answer exactly.
     """
     held = set(taken)
+    #: The pinned answer per fork, off `option:<fork>:<value>`. Cut at the
+    #: **first** colon after `option:` and not with `rsplit`, because both
+    #: halves carry colons -- `option:cf:wizard-arcanist-f0:cf:...-f0s5`
+    #: -- and `rsplit(":", 1)` yields a fork ref nothing registers. The
+    #: same cut `spawn`'s `forks` list makes, for the same reason.
+    #: **A LIST per fork, not one value.** A fork can be dealt several
+    #: picks -- `cf:druid-sentinel-f0s2`'s three summons are one fork and
+    #: three records -- so pinning one value per fork would silently drop
+    #: two of the three. `EXTRA_PICKS` is the mechanism that makes this
+    #: possible and its own note says so.
+    was: dict[str, list[str]] = {}
+    for record in pinned:
+        if not record.startswith("option:"):
+            continue
+        rest = record[len("option:"):]
+        for fork in BUILD_OPTIONS:
+            if rest.startswith(f"{fork}:"):
+                was.setdefault(fork, []).append(rest[len(fork) + 1:])
+                break
     return {
         f"option:{ref}:{took}"
         # **Each fork once, however many copies of its ref `taken`
@@ -7604,7 +7646,11 @@ def _build_options(taken: list[str], rng: Random | None = None,
         # no-party path builds each character with no `build=`, so it is
         # blind to the draw. `scripts/CLAUDE.md` has the measurement.
         for ref in dict.fromkeys(taken) if ref in BUILD_OPTIONS
-        for took in deal_build_options(
+        # **The pinned answer short-circuits the draw**, which is why it
+        # is a call and not a filter over the result: not drawing is the
+        # point, since the draw is what the fight's seed was deciding.
+        # `#1727`.
+        for took in (was.get(ref) or deal_build_options(
             # **A stream per ref, not one stream for the class.** `#1334`.
             # One shared `rng` makes every fork's draw depend on how many
             # forks were asked *before* it, so adding a `BUILD_OPTIONS`
@@ -7627,7 +7673,7 @@ def _build_options(taken: list[str], rng: Random | None = None,
             # level is not the same question, as `cf:ranger-hunter-f9`'s
             # own text shows by naming the fork instead of a level.
             extra=sum(1 for adder, fork in EXTRA_PICKS.items()
-                      if fork == ref and adder in held))
+                      if fork == ref and adder in held)))
     }
 
 
@@ -10697,6 +10743,18 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
+        # **The sheet's own answer, which both calls must honour.**
+        # `#1727`: this key is the FIGHT's seed, so a character's forks
+        # were re-drawn every encounter -- 12 of 32 pinned characters came
+        # out of each fight different, and not only in their kit: a
+        # runepriest's rune and a druid's three summon picks are its hand.
+        #
+        # Passed to BOTH calls deliberately. `spawn` draws options twice
+        # on the same stream on purpose, *"so a fork drawn here and drawn
+        # again there is the same fork rather than two rolls of one
+        # choice"* -- pinning only one of them would reintroduce exactly
+        # the split that comment prevents.
+        pinned=who.choices_pinned,
     )
     # The ref each option settled on, which is the shape a prerequisite
     # names. `_trained_skills` already recovers them this way -- cut at the
@@ -10785,6 +10843,18 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
+        # **The sheet's own answer, which both calls must honour.**
+        # `#1727`: this key is the FIGHT's seed, so a character's forks
+        # were re-drawn every encounter -- 12 of 32 pinned characters came
+        # out of each fight different, and not only in their kit: a
+        # runepriest's rune and a druid's three summon picks are its hand.
+        #
+        # Passed to BOTH calls deliberately. `spawn` draws options twice
+        # on the same stream on purpose, *"so a fork drawn here and drawn
+        # again there is the same fork rather than two rolls of one
+        # choice"* -- pinning only one of them would reintroduce exactly
+        # the split that comment prevents.
+        pinned=who.choices_pinned,
     )
     # **The implement the specialty names**, now that the option is
     # known. `carried` was built from `build.weapons or line.weapons`

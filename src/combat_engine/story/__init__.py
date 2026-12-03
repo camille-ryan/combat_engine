@@ -626,6 +626,7 @@ class Party:
             DEAL_BUILDS,
             DEAL_RACES,
             Character,
+            _build_options,
             _trained_skills,
             build_of,
             chassis_of,
@@ -774,11 +775,30 @@ class Party:
             potions: dict[str, int] = {}
             for ref in deal_consumables(level, Random(f"{seed}:{key}:consumables")):
                 potions[ref] = potions.get(ref, 0) + 1
+            # **And the build options, for the reason the four above are
+            # dealt here, and it is the widest of them.** `spawn` draws
+            # these off the *fight's* seed, so a character's forks were
+            # re-drawn every encounter -- measured on `#1727`, **12 of 32**
+            # pinned characters came out of each of four fights different.
+            #
+            # And unlike the kit this reaches the character's **hand**: a
+            # runepriest's rune, a druid's three summon picks, a swordmage's
+            # leg fork. So a third of every party was a different character
+            # from fight to fight, holding different cards.
+            #
+            # `_build_options` is `chargen`'s and private, which is the one
+            # awkward part of dealing it here -- but the alternative is a
+            # second copy of the fork walk, and `BUILD_OPTIONS`,
+            # `EXTRA_PICKS` and `options_for`'s `held` are all its to know.
+            # Its own stream, keyed the way the other four are. #1727.
+            picked = sorted(_build_options(
+                [*taken, *kept], None, build.name,
+                key=f"{seed}:{key}:build-option"))
             sheets.append(Sheet(
                 cls=key, level=level, build=build.name, chassis=chassis,
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
-                background=history, consumables=potions,
+                background=history, consumables=potions, choices=picked,
             ))
         return cls(sheets=sheets)
 

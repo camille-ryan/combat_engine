@@ -361,10 +361,23 @@ def interview(
         level, Random(f"{seed}:{cls}:consumables")
     ):
         potions[ref] = potions.get(ref, 0) + 1
+    # **And the build options, which is the SIXTH thing in this list and
+    # the sixth time the rule above has caught the same shape.** `#1727`
+    # pinned them in `Party.of` -- so a character's forks stop being
+    # re-drawn off the fight's seed -- and left this dealer pinning none.
+    # Three classes came back `choices: dealt [...] made []` within a
+    # minute of the pin landing, the warlock naming five forks.
+    #
+    # Same key, same stream, and the arguments are `Party.of`'s: the hand
+    # and the feats together, because a `cf:` row or an item power can
+    # carry a `BUILD_OPTIONS` entry as readily as a feat.
+    picked = sorted(chargen._build_options(
+        [*taken, *kept], None, build.name,
+        key=f"{seed}:{cls}:build-option"))
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
-        background=history, consumables=potions,
+        background=history, consumables=potions, choices=picked,
     )
 
 
