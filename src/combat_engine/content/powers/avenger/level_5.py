@@ -36,7 +36,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Miss,
-    Mod,
     MoveEnd,
     Ranged,
     Relation,
@@ -135,17 +134,17 @@ def p10404(c: Cast) -> None:
     me = c.me
 
     def shaken(until: When) -> None:
-        c.world.effects.apply(
-            victim,
-            me,
-            until,
-            label=f"{c.ref} defences-2 vs divine",
-            mods=[
-                (victim, Mod(what=d.value, value=-2, kind="untyped",
-                             when=_divine, label=c.ref))
-                for d in _DEFENCES
-            ],
-        )
+        # `#1326`. The `when=_divine` gate rides each modifier, which
+        # `c.penalty` passes through, and `hold_label=` keeps the
+        # effect's printed name.
+        hold = None
+        for d in _DEFENCES:
+            if hold is None:
+                hold = c.penalty(d, 2, on=victim, until=until,
+                                 when=_divine,
+                                 hold_label=f"{c.ref} defences-2 vs divine")
+            else:
+                c.penalty(d, 2, on=victim, when=_divine, onto=hold)
 
     if c.strike(on=victim):
         c.damage("3d8", c.wis_mod, dtype=DamageType.RADIANT, on=victim)

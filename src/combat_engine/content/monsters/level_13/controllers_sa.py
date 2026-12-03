@@ -155,7 +155,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Moved,
     MoveEnd,
     Position,
@@ -3647,13 +3646,10 @@ def m3940a3(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        mods=[
-            *[(victim, m) for m in _softened(c, attack=2)],
-            (victim, Mod(what="damage", value=-4, kind="untyped", label=c.ref)),
-        ],
-    )
+    # `#1326`: the attack and damage penalties on one hold, so one
+    # saving throw ends both.
+    hold = c.penalty("attack", 2, on=victim, until=When.SAVE_ENDS)
+    c.penalty("damage", 4, on=victim, onto=hold)
 
 
 @power(

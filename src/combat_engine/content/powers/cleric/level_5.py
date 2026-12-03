@@ -33,7 +33,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Relation,
     Target,
@@ -90,13 +89,9 @@ def p1406(c: Cast) -> None:
         # A critical maxes a weapon's extra dice, which is why this is rolled
         # by hand: `c.damage` reads the cleric's own last attack, not this one.
         c.flat(6 if ev.critical else c.roll("1d6"), dtype=DamageType.RADIANT, on=ev.target)
-        c.world.effects.apply(
-            ev.target,
-            wielder,
-            When.EONT,
-            label=f"{c.ref} AC-2",
-            mods=[(ev.target, Mod(what=AC.value, value=-2, kind="untyped", label=c.ref))],
-        )
+        # `#1326`.
+        c.penalty(AC, 2, on=ev.target, until=When.EONT,
+                  hold_label=f"{c.ref} AC-2")
 
     c.watch(Hit, blessed, until=When.ENCOUNTER, on=wielder, label=c.ref)
 

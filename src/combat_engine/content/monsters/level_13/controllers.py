@@ -69,7 +69,6 @@ from combat_engine.content.monsters.level_11.controllers import (
     EVERY_DEFENCE,
     _ends_its_turn_in,
     _held_and_softened,
-    _softened,
 )
 from combat_engine.engine import (
     AC,
@@ -1231,10 +1230,15 @@ def m4939a0(c: Cast) -> None:
             eff.label == _M4939_CURSE for eff in c.world.effects.of(who)
         ):
             return
-        cursed = c.world.effects.apply(
-            who, me, When.EOTNT, label=_M4939_CURSE,
-            mods=[(who, mod) for mod in _softened(c, defences=2)],
-        )
+        # `#1326`. `_M4939_CURSE` is read back by the guard three lines
+        # up, so `hold_label=` keeps it.
+        cursed = None
+        for defended in EVERY_DEFENCE:
+            if cursed is None:
+                cursed = c.penalty(defended, 2, on=who, until=When.EOTNT,
+                                   hold_label=_M4939_CURSE)
+            else:
+                c.penalty(defended, 2, on=who, onto=cursed)
         exposed = c.vulnerable(5, until=When.EOTNT, on=who)
         if exposed is not None:
             cursed.on_end.append(
