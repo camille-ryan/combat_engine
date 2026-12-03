@@ -52578,8 +52578,28 @@ def the_board_party_is_what_the_dealer_makes(out: Result) -> None:
 
     seen = {"n": 0}
     originals = []
+    # **`treasure` is NOT in this list, and that is the repair `#1716`
+    # forced.** A monster board does spawn party-side characters to be
+    # attacked, and they are spawned from a PINNED hand -- so none of the
+    # hand dealers is reached, which is the claim `_caster_rows` rests on.
+    #
+    # `spawn` reads `who.gear or treasure(...)`, and `Character.gear` is
+    # `tuple[Magic, ...] = ()` -- so an empty pin is falsy and
+    # indistinguishable from "nothing was pinned". That is the documented
+    # convention (the field beside it says *"Empty deals two"*), and it
+    # was invisible until Camille's #1716 ruling made a level-1
+    # character's pin legitimately empty: the `or` then falls through and
+    # `treasure` is called twice, once per character on the board.
+    #
+    # It returns `[]` both ways, so nothing behaves differently -- but the
+    # arm below reported `2 deal call(s)` where it wants 0. The claim it
+    # is really making is that a monster board does not deal a
+    # CHARACTER, and calling `treasure` and getting nothing is not that.
+    # So the spy watches the dealers that would, and the one that cannot
+    # say "none" is excluded with its reason rather than the arm being
+    # loosened to a range.
     for name in ("dealt_hand", "deal_race", "deal_deity",
-                 "deal_background", "treasure", "loadout"):
+                 "deal_background", "loadout"):
         for mod in (chargen, choices):
             fn = getattr(mod, name, None)
             if not callable(fn):
