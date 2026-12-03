@@ -8938,31 +8938,6 @@ def treasure(who: Character, rng: Random, *,
     # AI policy, and a purse nothing can spend is this component's commonest
     # bug by its own issue's words.
     rungs = (who.level + 1, who.level, who.level - 1, who.level - 1)
-    # **A level-1 character gets no magic at all.** Camille's ruling on
-    # `#1716`, asked directly:
-    #
-    # > *"Level one characters would typically buy equipment with their
-    # > starting gold. Instead, just give them nonmagical items required
-    # > to do their jobs."*
-    #
-    # The nonmagical kit is already there -- the class line carries the
-    # armour, the shield and the weapons, which is what *"required to do
-    # their jobs"* names -- so the ruling is "deal no items here", not
-    # "deal different ones".
-    #
-    # And it answers the judgement call `#1716` was filed on rather than
-    # working around it. The printed ladder's lower two rungs are **0** at
-    # level 1; `8f01ffcd` clamped them to 1 so the slots stopped vanishing
-    # silently, and that left a pool of exactly **one** item per slot --
-    # so every level-1 character in the game wore the same `i1772` and the
-    # same `i498`, measured across the fighter, wizard, rogue and cleric.
-    # A clamp could make the slot exist; it could not make the pool
-    # interesting.
-    #
-    # Before the ladder this was `s.level <= who.level + 1` on every slot,
-    # so the question was never settled -- it was inherited.
-    if who.level <= 1:
-        return []
     carried = list(who.chosen.weapons or who.line.weapons)
     # **The specialty's implement, when the caller knows it.** `#1718`:
     # a wizard's implement mastery rides a **build option**, and a
