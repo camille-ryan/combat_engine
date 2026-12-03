@@ -37427,7 +37427,7 @@ def disarming_a_found_trap(out: Result) -> None:
     from combat_engine.engine.query import creatures as _creatures
     from combat_engine.policy import WEIGHTS, features
 
-    def scored(*, foe_near: bool) -> dict:
+    def scored(*, foe_near: bool) -> dict[str, float]:
         world, enc, me, _trap = board_with()
         here = world.need(me, Position).square
         foes = [e for e in _creatures(world)
@@ -93777,7 +93777,7 @@ def a_form_ended_from_outside_it(out: Result) -> None:
 
     ROW = "i2459p1"
 
-    def shifted() -> tuple:
+    def shifted() -> tuple[World, int, Cast, int]:
         """A creature in two shapes at once, and a board aura beside it."""
         world, me, _ = _board(ROW, 1)
         cast = Cast(world=world, me=me, ref="drv")
