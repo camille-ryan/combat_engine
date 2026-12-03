@@ -85,14 +85,27 @@ def equip(world, eid: int, magic: Magic, *, onto: str = "", count: int = 10) -> 
         _into_quiver(gear, magic, count)
     else:
         gear.worn[magic.slot or magic.ref] = magic
-        if magic.enh_to == "attack_damage":
-            _onto_weapon(gear, magic, onto)
-        else:
-            _defence_mods(world, eid, magic)
-        _crit_rider(world, eid, magic)
+        # **An inert item lays none of the three.** `#1658`, and the
+        # printed sentence is the whole specification: *"An inert magic
+        # item loses any properties and enhancement bonus, and its powers
+        # cannot be activated."* So no enhancement, no defence mods and no
+        # critical rider -- and the record is still **worn**, because the
+        # creature is holding the thing; it is the magic that is off.
+        if not magic.inert:
+            if magic.enh_to == "attack_damage":
+                _onto_weapon(gear, magic, onto)
+            else:
+                _defence_mods(world, eid, magic)
+            _crit_rider(world, eid, magic)
 
     powers = world.get(eid, Powers)
-    if powers is not None:
+    if powers is not None and not magic.inert:
+        # **An inert item's powers never enter the hand**, which is the
+        # third clause. Refusing them through `Powers.known` rather than
+        # through `Powers.forbidden` is deliberate: `usable` already says
+        # *"not known"* and that is the mechanism in place, where
+        # `forbidden` lives on the creature and so could not survive the
+        # item changing hands -- the fault `#1658` is about.
         for ref in magic.powers:
             if ref not in powers.known:
                 powers.known.append(ref)

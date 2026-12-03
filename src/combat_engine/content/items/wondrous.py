@@ -3822,7 +3822,6 @@ def i857x1(c: Cast) -> None:
     reach=Melee(1),
     target=ONE_CREATURE,
     attack=Attack(DEX, vs=REF),
-    dropped=("equipment.suppression_survives_pickup",),
 )
 def i1145p1(c: Cast) -> None:
     """An item's rows *are* enumerable from a body, so "its powers cannot
@@ -3908,6 +3907,28 @@ def i1145p1(c: Cast) -> None:
         c.forbid(ref, on=foe, until=When.SAVE_ENDS)
     if item.enh_to == "attack_damage":
         c.decay(on=foe, amount=item.plus or 6, until=When.SAVE_ENDS)
+    # **And on the RECORD, so the suppression survives the item changing
+    # hands.** `#1658`, and the two lines above are the creature-facing
+    # half rather than the whole of it: `c.forbid` and `c.decay` both
+    # write on the *creature*, so handing the item to somebody else --
+    # `equipment.equip` appends `magic.powers` into the new holder's
+    # `Powers.known` with nothing carried across -- gave the suppression
+    # away with it.
+    #
+    # `Magic.inert` is on the thing, and `unequip`/`equip` move this very
+    # object, so picking it up or putting it down changes nothing. That is
+    # the printed sentence and it is what `equipment
+    # .suppression_survives_pickup` named.
+    #
+    # Cleared by the saving throw rather than by a duration of its own, so
+    # there is **one** save: the hold below carries `on_end`, which is a
+    # door `#1326` opened for exactly this shape of clause. Both halves
+    # therefore end together and the victim cannot shake off one and keep
+    # the other.
+    item.inert = True
+    c.condition(on=foe, until=When.SAVE_ENDS,
+                label=f"{c.ref} inert",
+                on_end=[lambda: setattr(item, "inert", False)])
 
 
 @power("i1154x1", level=10, cls=ITEM, action=ActionType.NONE,

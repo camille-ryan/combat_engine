@@ -115458,6 +115458,92 @@ def a_heal_comes_out_maximum(out: Result) -> None:
              f"{REGISTRY[ROW].unfinished}")
 
 
+def an_inert_item_stays_inert_when_it_changes_hands(out: Result) -> None:
+    """`#1658`. `i1145p1` prints *"A hit renders that object or effect
+    inert (save ends). An inert magic item loses any properties and
+    enhancement bonus, and its powers cannot be activated."*
+
+    The row wrote all three on the **creature** -- `c.forbid` for the
+    powers and `c.decay` for the bonus -- so the suppression died the
+    moment the item changed hands: `equipment.equip` appends
+    `magic.powers` into the new holder's `Powers.known` with nothing
+    carried across. That is the clause the row carried
+    `dropped=("equipment.suppression_survives_pickup",)` for.
+
+    `Magic.inert` is on the **record**, and `unequip`/`equip` move that
+    very object, so picking the item up or putting it down changes
+    nothing. Which is the printed sentence rather than an
+    implementation convenience.
+
+    Cleared by the saving throw through `c.condition(on_end=)` -- the
+    door `#1326` opened -- so there is ONE save and the victim cannot
+    shake off one half and keep the other.
+    """
+    from combat_engine.engine.components import Gear, Magic, Powers
+    from combat_engine.engine.equipment import equip, unequip
+    from combat_engine.engine.query import enemies
+
+    world, me, _ = _board("i1145p1", 1)
+    foes = sorted(enemies(world, me))
+    if len(foes) < 2:
+        out.skip("i1145p1's board fielded fewer than two enemies")
+        return
+    a, b = foes[0], foes[1]
+
+    live = Magic(ref="i510", slot="weapon", plus=2,
+                 enh_to="attack_damage", powers=("i510p1",))
+    equip(world, a, live)
+    held = must(world.get(a, Powers), "the first holder has Powers")
+    out.that("i510p1" in held.known,
+             "premise: an ordinary magic item's power enters the holder's"
+             " hand, without which nothing below is a claim",
+             f"{'i510p1' in held.known}")
+
+    # -- the clause: inert, then handed over -----------------------------
+    live.inert = True
+    unequip(world, a, "i510")
+    equip(world, b, live)
+    took = must(world.get(b, Powers), "the second holder has Powers")
+    out.that("i510p1" not in took.known,
+             "an INERT item's power does not enter the hand of whoever"
+             " picks it up -- the suppression is on the record, so it"
+             " survives the item changing hands. `c.forbid` wrote on the"
+             " creature and gave it away with the item",
+             f"{'i510p1' in took.known}")
+    worn = must(world.get(b, Gear), "the second holder has Gear")
+    out.that(any(m.ref == "i510" for m in worn.worn.values()),
+             "and the item is still WORN -- the creature is holding the"
+             " thing, it is the magic that is off. A suppression that"
+             " unequipped it would be a different sentence",
+             f"{sorted(worn.worn)}")
+
+    # -- and it comes back when the save lands ---------------------------
+    live.inert = False
+    unequip(world, b, "i510")
+    equip(world, b, live)
+    out.that("i510p1" in took.known,
+             "and the power is back once the flag clears, which is what"
+             " the saving throw does through `c.condition(on_end=)`",
+             f"{'i510p1' in took.known}")
+
+    # -- THE CONTROL: the three things an inert item must not lay --------
+    #
+    # Without this the arms above are satisfied by an `equip` that simply
+    # never installs any power, which would break every magic item in the
+    # game. Each half is read off the creature it would have been written
+    # on.
+    w2, me2, _ = _board("i1145p1", 1)
+    ordinary = Magic(ref="i512", slot="neck", plus=3, enh_to="defences",
+                     powers=("i512p1",))
+    equip(w2, me2, ordinary)
+    p2 = must(w2.get(me2, Powers), "the holder has Powers")
+    out.that("i512p1" in p2.known,
+             "while an item that is NOT inert still installs its power --"
+             " the control, since an `equip` that installed nothing would"
+             " satisfy every arm above",
+             f"{'i512p1' in p2.known}")
+
+
 def a_mount_uses_its_riders_numbers(out: Result) -> None:
     """Two cards lend a creature its rider's numbers.
 
@@ -164304,6 +164390,12 @@ DRIVERS = {
         a_heal_comes_out_maximum,
         "`i3167p1`'s third benefit maximises a healing power's dice for "
         "the turn, and nothing else the caster rolls (#1341)",
+    ),
+    "inert_survives_pickup": (
+        an_inert_item_stays_inert_when_it_changes_hands,
+        "an inert magic item stays inert when somebody picks it up, lays"
+        " none of its three printed things, and comes back on the save"
+        " (#1658)",
     ),
     "mount_uses_riders_numbers": (
         a_mount_uses_its_riders_numbers,

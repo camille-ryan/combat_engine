@@ -3179,6 +3179,28 @@ class Magic:
     #: Empty is "any", which is most of the catalogue. Read by
     #: `equipment` to decide which launcher a piece of ammunition fits.
     base: tuple[str, ...] = ()
+    #: **Rendered inert.** `i1145p1` prints *"A hit renders that object or
+    #: effect inert (save ends). An inert magic item loses any properties
+    #: and enhancement bonus, and its powers cannot be activated."*
+    #:
+    #: On the **record**, which is the whole point and is
+    #: `equipment.suppression_survives_pickup` -- the symbol that row
+    #: carried. `c.forbid` writes `Powers.forbidden` on a *creature*, so
+    #: the suppression died the moment the item changed hands: `equip`
+    #: appends `magic.powers` into the new holder's `Powers.known` with
+    #: nothing carried across. A flag here travels with the item because
+    #: `unequip`/`equip` move this very object, so picking it up or
+    #: putting it down changes nothing -- which is the printed sentence.
+    #:
+    #: Read by `equipment.equip`, which lays none of the three things an
+    #: inert item would otherwise lay: no enhancement, no critical rider,
+    #: and its powers never enter `Powers.known` -- so `usable` refuses
+    #: them for *"not known"*, which is the mechanism already there rather
+    #: than a second one.
+    #:
+    #: Cleared by the saving throw, through the hold the row lays with
+    #: `c.condition(on_end=)` -- the door `#1326` opened. #1658.
+    inert: bool = False
 
 
 @dataclass
