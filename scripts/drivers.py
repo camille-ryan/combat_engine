@@ -52499,11 +52499,32 @@ def the_board_party_is_what_the_dealer_makes(out: Result) -> None:
                  != json.dumps(fixture[0], sort_keys=True) for p in fixture),
              "the parties differ by seed, so the per-seed variation the"
              " attempt grid walks is preserved rather than collapsed")
-    thin = [i for i, p in enumerate(fixture)
-            if not p["ally"]["powers"] or not p["ally"]["gear"]]
+    # **A HAND always; gear only where the level has items.** `#1716`:
+    # Camille's ruling deals a level-1 character no magic item, and the
+    # board party is level 1 -- so `gear` is legitimately empty on all
+    # eight seeds and this guard fired on every one of them.
+    #
+    # The guard's purpose survives and is kept: an empty *recording* must
+    # not read as a matching one. What it can no longer use as the test is
+    # the gear, because empty gear is now the right answer. The hand is,
+    # and a party whose `powers` list is empty is still a recording of
+    # nothing.
+    #
+    # Gear is asserted the other way instead -- empty at level 1, which
+    # is the ruling -- so the absence is a claim rather than a hole. That
+    # is the same inversion `drivers.treasure`'s level-1 arm took, and for
+    # the same reason: loosening this to "gear or no gear" would let a
+    # genuinely empty recording through at any level.
+    thin = [i for i, p in enumerate(fixture) if not p["ally"]["powers"]]
     out.that(not thin,
-             f"every recorded party has a hand and gear, so an empty"
-             f" recording cannot read as a matching one ({thin})")
+             f"every recorded party has a HAND, so an empty recording"
+             f" cannot read as a matching one ({thin})")
+    geared = [i for i, p in enumerate(fixture) if p["ally"]["gear"]]
+    out.that(not geared,
+             f"and NO recorded party carries gear, because the board party"
+             f" is level 1 and a level-1 character is dealt no magic item"
+             f" -- #1716. A recording with gear here would mean the ruling"
+             f" had stopped applying ({geared})")
 
     # **Spy on the dealer**, so "it matches" cannot be satisfied by a
     # comparison that never dealt anything.
