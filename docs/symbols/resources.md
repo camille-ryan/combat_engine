@@ -81,6 +81,8 @@ Things a creature spends, and the budget it spends them from.
   - "You gain one more use of `p12668` per encounter." Returns the
 - `c.once_per_round(self, ref: 'str', *, on: 'int | None' = None) -> 'None'`
   - *"...but you can use it only once per turn."* #1713.
+- `c.once_per_turn(self, ref: 'str', *, on: 'int | None' = None) -> 'None'`
+  - *"...but you can use it only once per turn."* `#1713`.
 - `c.per_day_left(self, ref: 'str', limit: 'int', *, on: 'int | None' = None) -> 'int'`
   - How many of a daily allowance are left today, for this creature.
 - `c.raise_grant(self, ref: 'str', uses: 'int' = 1, *, on: 'int | None' = None) -> 'int'`

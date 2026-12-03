@@ -1631,4 +1631,10 @@ def cf_vampire_f13(c: Cast) -> None:
     #
     # On the character and not on the row: `p13853` is shared, and only a
     # vampire with this feature has the restriction.
-    c.once_per_round("p13853", on=c.me)
+    # **`once_per_turn`, because the card says turn.** `#1713`: this
+    # called `c.once_per_round`, whose own docstring admitted it was
+    # *"stricter than the card"* and called that *"the direction to be
+    # wrong in"*. Camille's ruling overrules that -- a vampire triggering
+    # this on another creature's turn may use it again, and the round key
+    # refused that.
+    c.once_per_turn("p13853", on=c.me)

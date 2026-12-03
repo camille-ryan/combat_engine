@@ -5324,6 +5324,26 @@ def _consumables_held(world: World, actor: int, ref: str) -> int:
         return 0
     return list(gear.carried).count(found.group(1))
 
+def turn_window(world: Any) -> object:
+    """The initiative slot being played, as a key. `#1713`.
+
+    **The same value `Cast.payment_window(per_turn=True)` returns**,
+    because both are one line over `components.turn_window` -- they must
+    agree or a row would be marked in one window and tested in another,
+    and one implementation is how that is guaranteed rather than
+    asserted. This wrapper exists because `usable` and `use` want it
+    where there is no `Cast` at all.
+
+    The round alone cannot name a turn: a solo with two turns in one
+    round owns two slots. Neither can the actor, for the same reason.
+    Falls back to the round outside an encounter, which is the only
+    honest answer when there is no initiative to index.
+    """
+    from .components import turn_window as _window
+
+    return _window(world, per_turn=True)
+
+
 
 def usable(
     world: World, actor: int, p: Power, *, dying: bool = False, spent_ok: bool = False,
@@ -5625,6 +5645,14 @@ def usable(
             if ((p.once_per_round or p.ref in powers.once_per_round)
                     and powers.last_round.get(p.ref) == world.round):
                 return False, "already used this round"
+            # **And the per-TURN limit, which is not the same refusal.**
+            # Camille's ruling on `#1713`: a row printed "once per turn"
+            # may be used again on somebody else's turn, and keying it on
+            # the round refuses that. Keyed on the initiative slot, so
+            # the two limits can disagree -- which is the whole point.
+            if (p.ref in powers.once_per_turn
+                    and powers.last_turn.get(p.ref) == turn_window(world)):
+                return False, "already used this turn"
             if p.usage is not Usage.AT_WILL:
                 used = powers.times(p.ref)
                 # **`Powers.extra_uses` is read here and nowhere else**,
@@ -6714,6 +6742,12 @@ def use(
     if spend:
         powers = world.get(actor, Powers)
         if powers is not None:
+            if ref in powers.once_per_turn:
+                # Beside the two below rather than instead of them: a row
+                # can be once-per-turn **and** have uses to count down,
+                # which `cf:vampire-f13` is exactly -- two uses an
+                # encounter, one a turn.
+                powers.note_turn(ref, turn_window(world))
             if p.usage is not Usage.AT_WILL:
                 powers.note_use(ref, world.round)
             elif p.once_per_round or ref in powers.once_per_round:

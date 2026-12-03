@@ -31,6 +31,36 @@ from .types import (
 # --------------------------------------------------------------------------
 
 
+
+def turn_window(world: Any, *, per_turn: bool = True) -> object:
+    """The window a "once per round" or "once per turn" limit sits in.
+
+    **The single implementation of this arithmetic**, and it lives here
+    rather than beside either caller because both need it and neither can
+    import the other: `dsl` imports `cast` at module level, so `cast`
+    reaches `dsl` through sixty-four function-local imports and a hot
+    path cannot afford a sixty-fifth. `components` is below both and
+    imports neither.
+
+    Two callers, which **must** agree or a row is marked in one window and
+    tested in another: `Cast.payment_window` (the striker latches) and
+    `dsl.usable`/`dsl.use` (the per-turn refusal, `#1713`).
+
+    Per *round* for two strikers and per *turn* for the rogue, and the
+    difference is not cosmetic: a rogue may pay again on somebody else's
+    turn, off an immediate action or an opportunity attack, and a
+    per-round latch silently refused that. **The initiative slot being
+    played is what names a turn** -- the round alone cannot, and the actor
+    cannot either, because a solo with a second turn owns two slots.
+    Falls back to the round outside an encounter, which is the only honest
+    answer when there is no initiative to index.
+    """
+    fight = getattr(world, "encounter", None)
+    if not per_turn or fight is None:
+        return world.round
+    return (world.round, fight.index)
+
+
 @dataclass
 class Ident:
     ref: str
@@ -1816,6 +1846,16 @@ class Powers:
     used: dict[str, int] = field(default_factory=dict)
     #: The round each was last used, for "once per round" on top of that.
     last_round: dict[str, int] = field(default_factory=dict)
+    #: The **turn** a row was last used in, for the per-turn limit. A
+    #: window rather than a number -- `(round, encounter.index)` -- so
+    #: `object` rather than `int`. `#1713`.
+    last_turn: dict[str, object] = field(default_factory=dict)
+    #: Refs this character may use **once per turn**, where the card
+    #: prints that on a feature rather than on the row. The per-turn
+    #: sibling of `once_per_round`, kept separate because the seventeen
+    #: printed "1/round" riders genuinely are per round and must not move.
+    #: `#1713`.
+    once_per_turn: set[str] = field(default_factory=set)
     #: Recharge powers that came back up this turn, and those still down.
     recharging: dict[str, int] = field(default_factory=dict)
     #: How many times each row has been used **today**, by ref. The board
@@ -2688,9 +2728,30 @@ class Powers:
         self.used[ref] = self.used.get(ref, 0) + 1
         self.last_round[ref] = round_
 
+    def note_turn(self, ref: str, window: object) -> None:
+        """Remember this was used in that TURN, which is not the round.
+
+        The per-turn sibling of `note_round`, and it exists because
+        Camille's ruling on `#1713` says the two are different in the
+        direction that matters: *"if a character has an ability that can
+        be used 'once per turn' and can trigger it somehow on another
+        characters turn, it can use it more than once per round."*
+
+        `window` is the initiative slot -- `(round, encounter.index)` --
+        rather than a number, which is why this field is typed `object`
+        where `last_round` is `dict[str, int]`. A solo with two turns in
+        one round owns two slots, so the round alone cannot name a turn
+        and neither can the actor.
+        """
+        self.last_turn[ref] = window
+
     def restore(self, ref: str) -> None:
         self.used.pop(ref, None)
         self.last_round.pop(ref, None)
+        # The turn mark goes with the round one: restoring a use means the
+        # row may be used again, and leaving this would refuse it for the
+        # rest of the slot.
+        self.last_turn.pop(ref, None)
 
     def note_round(self, ref: str, round_: int) -> None:
         """Remember this was used this round, without spending a use.

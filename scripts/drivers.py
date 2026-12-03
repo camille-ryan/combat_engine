@@ -122461,6 +122461,147 @@ def a_dealt_party_draws_one_class_per_role(out: Result) -> None:
         story.DEAL_CLASSES = was
 
 
+def a_per_turn_cap_is_not_a_per_round_cap(out: Result) -> None:
+    """*"...but you can use it only once per turn."* `cf:vampire-f13`, #1713.
+
+    **The whole rule is the ONE board where the two caps disagree**: the
+    same round, a different turn. Everywhere else they answer alike, which
+    is why `once_per_round` carried this card for as long as it did and why
+    its own docstring conceded the mismatch and called being stricter
+    *"the direction to be wrong in"*. Camille's ruling overrules that:
+
+    > *"Once per turn is not once per round [...] if a character has an
+    > ability that can be used 'once per turn' and can trigger it somehow
+    > on another characters turn, it can use it more than once per
+    > round."*
+
+    So the three arms are the truth table and the middle one is the
+    finding. Each uses the row for real through `A.use`, because a cap
+    tested where it is not recorded refuses nothing on the second attempt
+    -- the lesson the sibling rule paid for.
+
+    | the cap | same turn | same round, NEXT turn |
+    |---|---|---|
+    | `once_per_turn` | refused | **permitted** |
+    | `once_per_round` | refused | refused |
+
+    **The control is the per-ROUND arm on the same board**, not an
+    unlimited one: an unlimited row is permitted in both columns, so it
+    cannot tell a working per-turn cap from a cap that was never recorded.
+    Only the round cap refusing where the turn cap permits shows the new
+    field is read rather than ignored.
+
+    And the round is **asserted** not to have moved, because advancing the
+    initiative slot by hand is the probe's own doing -- if it rolled the
+    round over too, the per-turn arm would be permitted for the ordinary
+    reason and the rule would be vacuous.
+    """
+    import audit as A
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers, turn_window
+    from combat_engine.engine.dsl import REGISTRY, usable
+
+    ROW = "p13853"
+    row = must(REGISTRY.get(ROW), ROW)
+
+    out.that(not row.once_per_round,
+             f"PREMISE: {ROW} prints no cap of its own, so either cap below"
+             f" is the character's and not the row's",
+             f"{row.once_per_round}")
+
+    def armed(cap: str) -> tuple[object, int, object]:
+        """A caster holding `p13853` twice over, capped the named way."""
+        world, me, _ev = _board(ROW, 1)
+        c = Cast(world=world, me=me, ref="cf:vampire-f13")
+        # The allowance first, in both arms: `p13853` is an encounter
+        # power with ONE use, so a single use exhausts it whatever the cap
+        # says and there is no second use to refuse until there are two.
+        c.more_uses(ROW, on=me)
+        getattr(c, cap)(ROW, on=me)
+        return world, me, must(world.get(me, Powers), "the caster's powers")
+
+    # -- the cap is recorded on the CHARACTER, in its own field -----------
+    _w, _m, mine = armed("once_per_turn")
+    out.that(ROW in mine.once_per_turn and ROW not in mine.once_per_round,
+             "`c.once_per_turn` records the cap in the per-TURN set and"
+             " leaves the per-round one alone -- a separate set, because"
+             " the seventeen printed `1/round` riders share that one and"
+             " must not loosen",
+             f"turn={sorted(mine.once_per_turn)}"
+             f" round={sorted(mine.once_per_round)}")
+
+    # -- arm 1: SAME TURN, both caps refuse -------------------------------
+    for cap in ("once_per_turn", "once_per_round"):
+        world, me, _p = armed(cap)
+        A.use(world, me, ROW, origin=None)
+        got = usable(world, me, row)
+        out.that(not got[0],
+                 f"`{cap}`: a second use in the SAME turn is refused --"
+                 f" the column where the two caps agree, and the one the"
+                 f" old field already got right",
+                 f"{got}")
+
+    # -- arm 2: SAME ROUND, NEXT TURN -- where they must differ -----------
+    answers = {}
+    for cap in ("once_per_turn", "once_per_round"):
+        world, me, _p = armed(cap)
+        A.use(world, me, ROW, origin=None)
+        fight = must(getattr(world, "encounter", None), "an encounter")
+        was_round, was_window = world.round, turn_window(world)
+        # Somebody else's turn, by advancing the initiative slot alone.
+        # Not `Encounter.advance`, deliberately: that would roll the round
+        # over at the end of the order and this arm is about a round that
+        # does NOT move.
+        fight.index += 1
+        out.that(world.round == was_round
+                 and turn_window(world) != was_window,
+                 f"PREMISE ({cap}): the initiative slot moved and the ROUND"
+                 f" did not, so a permit below is the turn cap and not the"
+                 f" round rolling over",
+                 f"round {was_round}->{world.round}"
+                 f" window {was_window}->{turn_window(world)}")
+        answers[cap] = usable(world, me, row)
+
+    out.that(answers["once_per_turn"][0],
+             "**THE FINDING**: with the per-TURN cap the row is usable"
+             " again on somebody else's turn in the SAME round, which is"
+             " what the card prints and what `once_per_round` refused",
+             f"{answers['once_per_turn']}")
+    out.that(not answers["once_per_round"][0]
+             and "this round" in str(answers["once_per_round"][1]),
+             "and the per-ROUND cap still refuses it, naming the round --"
+             " the control that makes the arm above the new field being"
+             " READ rather than a row nothing capped at all",
+             f"{answers['once_per_round']}")
+
+    # -- and the row the ruling is about carries the new cap --------------
+    #
+    # **Walked as an AST, not grepped**, and the first draft of this arm
+    # paid for the distinction: it tested `"c.once_per_round" not in src`
+    # and went red against a correct row, because the comment explaining
+    # the switch *quotes the call it replaced*. A comment is not in the
+    # tree at all once parsed, and a docstring is a `Constant` rather than
+    # an `Attribute` -- the same argument `_does_more_than_damage` makes
+    # for walking rather than splitting on `"c."`.
+    import ast
+    import inspect
+    import textwrap
+
+    body = must(REGISTRY.get("cf:vampire-f13"), "cf:vampire-f13").body
+    tree = ast.parse(textwrap.dedent(inspect.getsource(body)))
+    called = {
+        n.func.attr
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+    }
+    out.that("once_per_turn" in called and "once_per_round" not in called,
+             "cf:vampire-f13 itself CALLS `c.once_per_turn` and no longer"
+             " calls `c.once_per_round` -- the arms above prove the"
+             " mechanism, this one proves the card the ruling was about is"
+             " pointed at it",
+             f"{sorted(c for c in called if c.startswith('once_per'))}")
+
+
 def a_character_may_carry_a_once_a_round_cap(out: Result) -> None:
     """*"...but you can use it only once per turn."* #1713.
 
@@ -162457,6 +162598,10 @@ DRIVERS = {
     "carried_round_cap": (
         a_character_may_carry_a_once_a_round_cap,
         "a character may carry a once-a-round cap (#1713)",
+    ),
+    "per_turn_cap": (
+        a_per_turn_cap_is_not_a_per_round_cap,
+        "a per-turn cap is not a per-round cap (#1713)",
     ),
     "party_roles": (
         a_dealt_party_draws_one_class_per_role,

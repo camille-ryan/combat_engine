@@ -1023,6 +1023,16 @@ CATEGORIES: dict[str, dict] = {
                 # carrier because `Power.once_per_round` is a header field
                 # on the shared row. `#1713`.
                 "once_per_round",
+                # **Its sibling, and the pair is the whole of `#1713`'s
+                # second half.** A separate set rather than a widened one:
+                # `once_per_round` is shared with seventeen printed
+                # "1/round" riders which genuinely are per round, so
+                # loosening it would have bought one card the right answer
+                # at the cost of all of them. Keyed on the initiative slot
+                # -- Camille's ruling is that a row printed "once per
+                # turn" may be used again on somebody else's turn, which
+                # the round key refused.
+                "once_per_turn",
                 # Its printed direction, and the same write underneath --
                 # one implementation of the allowance, two call sites that
                 # read like their cards. `more_uses` refused anything

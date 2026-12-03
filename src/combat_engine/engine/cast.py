@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from .components import Gear, Health, Mod, Mods, Position, Stats
+from .components import turn_window as _turn_window
 from .durations import Effect, When
 from .events import (
     Aided,
@@ -8495,6 +8496,41 @@ class Cast:
             known = self.world.add(who, Powers())
         known.once_per_round.add(ref)
 
+    def once_per_turn(self, ref: str, *, on: int | None = None) -> None:
+        """*"...but you can use it only once per turn."* `#1713`.
+
+        The per-turn sibling of `once_per_round`, and Camille's ruling is
+        why it exists rather than the other one being widened:
+
+        > *"Once per turn is not once per round [...] if a character has
+        > an ability that can be used 'once per turn' and can trigger it
+        > somehow on another characters turn, it can use it more than
+        > once per round."*
+
+        So the two limits **disagree in the direction that matters** and
+        `once_per_round` is the stricter. Its own docstring argued that
+        being stricter was *"the direction to be wrong in"*; this ruling
+        overrules that, for a card that prints *turn*.
+
+        **A separate set, not a changed one.** `once_per_round` is shared
+        with seventeen printed "1/round" riders which genuinely are per
+        round, so widening it would have loosened all of them to buy one
+        row the right answer.
+
+        Keyed on `dsl.turn_window` -- the initiative slot -- because the
+        round cannot name a turn when a solo takes two of them, which is
+        the same argument `Cast.payment_window` makes.
+        """
+        from .components import Powers
+
+        who = self._who(on)
+        if who is None:
+            return
+        known = self.world.get(who, Powers)
+        if known is None:
+            known = self.world.add(who, Powers())
+        known.once_per_turn.add(ref)
+
     def more_uses(self, ref: str, extra: int = 1, *,
                   on: int | None = None) -> int:
         """"You gain one more use of `p12668` per encounter." Returns the
@@ -10427,10 +10463,12 @@ class Cast:
         slots. Lifted verbatim out of `features/strikers.extra_damage`,
         which is where that reasoning was written down.
         """
-        fight = self.world.encounter
-        if not per_turn or fight is None:
-            return self.world.round
-        return (self.world.round, fight.index)
+        # **Delegated rather than repeated.** `dsl`'s per-turn refusal
+        # (`#1713`) needs the same arithmetic and cannot import this
+        # class, so the one implementation lives in `components`, which
+        # is below both. Two spellings of this could drift apart and a
+        # row would be marked in one window and tested in another.
+        return _turn_window(self.world, per_turn=per_turn)
 
     def latched(
         self, label: str, *, on: int | None = None, per_turn: bool = False
