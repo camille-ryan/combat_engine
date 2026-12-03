@@ -1465,9 +1465,8 @@ def m5762a3(c: Cast) -> None:
 
     def first(eff: Effect) -> None:
         c.world.effects.end(eff, "it spreads")
-        c.world.effects.apply(
-            victim, me, When.SAVE_ENDS, label=c.ref,
-            conditions=(Condition.IMMOBILIZED,),
+        c.condition(
+            Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
             ongoing=(10, DamageType.NECROTIC), ongoing_types=burns,
             escalate=second,
         )

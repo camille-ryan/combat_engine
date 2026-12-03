@@ -609,10 +609,8 @@ def m1745a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    hold = c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        conditions=(Condition.RESTRAINED,), ongoing=(5, DamageType.UNTYPED),
-    )
+    hold = c.condition(Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS,
+                       ongoing=(5, DamageType.UNTYPED))
     if hold is None:
         return
     for other in ("m1745a0", "m1745a1"):

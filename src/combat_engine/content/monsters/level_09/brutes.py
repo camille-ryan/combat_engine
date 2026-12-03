@@ -833,11 +833,9 @@ def m723a1(c: Cast) -> None:
         c.heal(1, on=me)
         if any(eff.label == _M723_DOWN for eff in c.world.effects.of(me)):
             return
-        hold = c.world.effects.apply(
-            me, me, When.SONT, label=_M723_DOWN,
-            conditions=(Condition.UNCONSCIOUS,),
-        )
-        hold.on_end.append(get_up)
+        # `label=` stays: the guard two lines up reads this hold by name.
+        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
+                    label=_M723_DOWN, on_end=[get_up])
 
     c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
 

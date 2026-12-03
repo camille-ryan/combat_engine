@@ -703,12 +703,9 @@ def m1829a2(c: Cast) -> None:
         return
     c.hit()
     ref, me = c.ref, c.me
-    held = c.world.effects.apply(
-        victim,
-        me,
-        When.ESCAPE,
-        label=ref,
-        conditions=(Condition.PRONE, Condition.PINNED, Condition.IMMOBILIZED),
+    held = c.condition(
+        Condition.PRONE, Condition.PINNED, Condition.IMMOBILIZED,
+        on=victim, until=When.ESCAPE,
     )
     if held is None:
         return

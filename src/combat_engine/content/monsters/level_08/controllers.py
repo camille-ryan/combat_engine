@@ -892,14 +892,8 @@ def m346a4(c: Cast) -> None:
     legal. Hovering is the half of "fly 8 (hover)" that nothing in the
     engine reads, so the mode carries the speed and nothing else.
     """
-    shape = c.world.effects.apply(
-        c.me,
-        c.me,
-        When.SUSTAIN,
-        label=c.ref,
-        conditions=[Condition.INSUBSTANTIAL],
-        sustain_cost=STANDARD,
-    )
+    shape = c.condition(Condition.INSUBSTANTIAL, on=c.me, until=When.SUSTAIN,
+                        sustain_cost=STANDARD)
     granted = (c.mode("fly", 8, until=When.ENCOUNTER), c.phasing(until=When.ENCOUNTER))
     for held in granted:
         if held is not None:

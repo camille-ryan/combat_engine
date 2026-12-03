@@ -535,12 +535,8 @@ def _p16276_attack(c: Cast, victim: int) -> None:
     """The one attack `p16276` prints, rolled from the burst and again from
     the zone it leaves behind."""
     if c.strike(on=victim):
-        c.world.effects.apply(
-            victim,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.IMMOBILIZED,),
+        c.condition(
+            Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
             relations=[
                 (Relation.GRANTS_CA_TO, victim, who) for who in [c.me, *c.allies()]
             ],

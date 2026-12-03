@@ -303,15 +303,9 @@ def p3667(c: Cast) -> None:
         c.dazed(on=victim, until=When.EOTNT)
 
     hard = bool(c.kinds_of(victim) & _HARD_TO_ESCAPE)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} prison",
-        conditions=(Condition.REMOVED,),
-        save_mod=-5 if hard else -2,
-        on_end=[afterwards],
-    )
+    c.condition(Condition.REMOVED, on=victim, until=When.SAVE_ENDS,
+                label=f"{c.ref} prison", save_mod=-5 if hard else -2,
+                on_end=[afterwards])
 
 
 @power(

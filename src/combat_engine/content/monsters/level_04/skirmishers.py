@@ -1161,10 +1161,10 @@ def m2883a3(c: Cast) -> None:
     the watch and the mode are torn down with the shape.
     """
     me = c.me
-    shape = c.world.effects.apply(
-        me, me, When.SUSTAIN, label=c.ref,
-        conditions=(Condition.INSUBSTANTIAL,), sustain_cost=MINOR,
-    )
+    shape = c.condition(Condition.INSUBSTANTIAL, on=me, until=When.SUSTAIN,
+                        sustain_cost=MINOR)
+    if shape is None:
+        return
     ghost = c.phasing(until=When.ENCOUNTER)
 
     def reveal(ev: AttackRolled) -> None:

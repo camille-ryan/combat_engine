@@ -1137,10 +1137,11 @@ def m431a1(c: Cast) -> None:
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
-    inside = c.world.effects.apply(
-        victim, me, When.SAVE_ENDS, label=_M431_TRAPPED,
-        conditions=(Condition.REMOVED,),
-    )
+    # `label=` stays: two handlers below read this hold by name.
+    inside = c.condition(Condition.REMOVED, on=victim, until=When.SAVE_ENDS,
+                         label=_M431_TRAPPED)
+    if inside is None:
+        return
 
     def spill(ev: Dropped) -> None:
         if ev.actor == me and not inside.ended:

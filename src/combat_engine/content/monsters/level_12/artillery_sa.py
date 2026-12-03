@@ -591,9 +591,10 @@ def _m1091_afflict(c: Cast, who: int, *conditions: Condition) -> Effect | None:
             for cond in conditions:
                 c.worsen(eff, cond)
             return eff
-    return c.world.effects.apply(
-        who, c.me, When.SAVE_ENDS, label=_M1091_STATUS, conditions=conditions
-    )
+    # `label=` stays: the branch above walks the victim's effects for
+    # this label and worsens the hold it finds rather than laying a second.
+    return c.condition(*conditions, on=who, until=When.SAVE_ENDS,
+                       label=_M1091_STATUS)
 
 
 def _m1091_rolled_by_the_afflicted(world: World, me: int, ev: Any) -> bool:

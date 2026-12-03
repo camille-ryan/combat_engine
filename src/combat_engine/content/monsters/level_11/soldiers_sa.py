@@ -420,10 +420,8 @@ def m1090a1(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    held = c.world.effects.apply(
-        victim, me, When.ESCAPE, label=c.ref,
-        conditions=(Condition.RESTRAINED,), sustain_cost=STANDARD,
-    )
+    held = c.condition(Condition.RESTRAINED, on=victim, until=When.ESCAPE,
+                       sustain_cost=STANDARD)
     c.on_sustain(held, lambda: c.hit(on=victim))
     barred = [
         c.forbid(ref, on=me, until=When.ENCOUNTER) for ref in ("m1090a0", "m1090a1")

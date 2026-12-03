@@ -322,14 +322,13 @@ def p3745(c: Cast) -> None:
     if taken is None:
         return
     c.world.effects.end(taken, "transferred")
-    c.world.effects.apply(
-        c.me,
-        taken.source,
-        When.SAVE_ENDS,
-        label=taken.label,
-        conditions=taken.conditions,
-        ongoing=taken.ongoing,
-        save_mod=taken.save_mod,
+    # The second transplant in the tree, and the second site that wants
+    # `source=`: the hold comes off the ally and goes onto the paladin
+    # keeping whoever laid it, its label, its burn and its save penalty.
+    c.condition(
+        *taken.conditions, on=c.me, source=taken.source,
+        until=When.SAVE_ENDS, label=taken.label,
+        ongoing=taken.ongoing, save_mod=taken.save_mod,
     )
 
 

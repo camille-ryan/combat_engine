@@ -65,16 +65,10 @@ def p13862(c: Cast) -> None:
     tied back to it by `ends_with`, so a deliberate end lifts all of it.
     """
     me = c.me
-    shape = c.world.effects.apply(
-        me,
-        me,
-        When.SUSTAIN,
-        label=c.ref,
-        conditions=(Condition.INSUBSTANTIAL,),
-        sustain_cost=MINOR,
-        drop_cost=MINOR,
-        by=c.ref,
-    )
+    shape = c.condition(Condition.INSUBSTANTIAL, on=me, until=When.SUSTAIN,
+                        sustain_cost=MINOR, drop_cost=MINOR)
+    if shape is None:
+        return
     ends_with(
         c,
         shape,

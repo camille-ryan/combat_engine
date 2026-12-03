@@ -2170,13 +2170,17 @@ def m5988a3(c: Cast) -> None:
     """Sustain Standard is a `sustain_cost` on the effect, and neither
     `c.insubstantial` nor `c.mode` takes one -- the shape `m346a4` in
     `level_08/controllers.py` already applies directly for this reason."""
-    shape = c.world.effects.apply(
-        c.me, c.me, When.SUSTAIN, label=c.ref,
-        conditions=[Condition.INSUBSTANTIAL], sustain_cost=STANDARD,
-    )
     held = c.mode("fly", 8, until=When.ENCOUNTER, on=c.me)
-    if held is not None:
-        shape.on_end.append(lambda h=held: c.world.effects.end(h, "the form is over"))
+    c.condition(
+        Condition.INSUBSTANTIAL, on=c.me, until=When.SUSTAIN,
+        sustain_cost=STANDARD,
+        # `on_end=` rather than reaching into the returned Effect, which
+        # is what this did -- so the mode is torn down with the form.
+        # The `c.mode` call moves ABOVE the hold for that reason: the
+        # handler has to exist before the hold is laid. `#1326`.
+        on_end=[lambda h=held: c.world.effects.end(h, "the form is over")]
+        if held is not None else (),
+    )
 
 
 @power(

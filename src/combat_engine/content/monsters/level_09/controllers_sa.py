@@ -254,14 +254,8 @@ def _lightning_bolt(c: Cast) -> None:
     c.hit()
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} burn",
-        ongoing=(5, DamageType.FIRE),
-        conditions=[Condition.CANNOT_SHIFT],
-    )
+    c.condition(Condition.CANNOT_SHIFT, on=victim, until=When.SAVE_ENDS,
+                label=f"{c.ref} burn", ongoing=(5, DamageType.FIRE))
 
 
 def _punish_adjacent_attacker(c: Cast) -> None:

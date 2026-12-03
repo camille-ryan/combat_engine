@@ -631,9 +631,9 @@ def m1685a2(c: Cast) -> None:
         victim = c.target
         if victim is None:
             return
-        held = c.world.effects.apply(
-            victim, c.me, When.SAVE_ENDS, label=f"{c.ref} hold",
-            conditions=[Condition.IMMOBILIZED], ongoing=(5, DamageType.UNTYPED),
+        held = c.condition(
+            Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
+            label=f"{c.ref} hold", ongoing=(5, DamageType.UNTYPED),
         )
         tag = c.mark(on=victim, until=When.ENCOUNTER)
         ban = c.forbid(c.ref, on=c.me, until=When.ENCOUNTER)

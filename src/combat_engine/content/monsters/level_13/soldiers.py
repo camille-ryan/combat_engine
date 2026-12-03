@@ -796,10 +796,10 @@ def m2963a2(c: Cast) -> None:
     )
     if held is None:
         return
-    inside = c.world.effects.apply(
-        me, me, When.ENCOUNTER, label=_M2963_MERGED,
-        conditions=(Condition.REMOVED,),
-    )
+    inside = c.condition(Condition.REMOVED, on=me, until=When.ENCOUNTER,
+                         label=_M2963_MERGED)
+    if inside is None:
+        return
 
     def emerge() -> None:
         if not inside.ended:

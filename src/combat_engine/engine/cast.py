@@ -10194,6 +10194,7 @@ class Cast:
         on_end: Iterable[Callable[[], object]] = (),
         relations: Iterable[tuple[Relation, int, int]] = (),
         mods: Iterable[tuple[int, Mod]] = (),
+        ongoing_types: tuple[DamageType, ...] = (),
     ) -> Effect | None:
         """Apply one or more conditions for a duration.
 
@@ -10286,6 +10287,15 @@ class Cast:
             # damage bonus on each of the caster's allies, which is
             # `p12919`'s card and why the pair is not just a `Mod`.
             mods=mods,
+            # **The seventh, found the same way as the sixth.** `ongoing=`
+            # takes ONE `DamageType`, and two remaining sites print a burn
+            # of several -- *"ongoing 10 acid and fire damage"* is one
+            # number and two types, which `apply` has always expressed as
+            # `ongoing_types` beside `ongoing`. Without this they were as
+            # unconvertible as the nine `mods=` ones, for the same reason
+            # and with the same tell: a parameter the layer below already
+            # has.
+            ongoing_types=ongoing_types,
         )
 
     def prone(

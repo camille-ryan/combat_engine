@@ -591,12 +591,8 @@ def m4836a3(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.WEAKENED,),
-        on_end=[_take_resistances(c, victim)],
-    )
+    c.condition(Condition.WEAKENED, on=victim, until=When.SAVE_ENDS,
+                on_end=[_take_resistances(c, victim)])
 
 
 # ==========================================================================

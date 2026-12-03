@@ -1072,12 +1072,9 @@ def p6593(c: Cast) -> None:
     c.damage(c.w(1), c.dex_mod)
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
+    c.condition(
+        Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
         label=f"{c.ref} slowed and open",
-        conditions=(Condition.SLOWED,),
         relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
     )
 

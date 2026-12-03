@@ -573,9 +573,8 @@ def m1471a2(c: Cast) -> None:
     """
     if c.strike():
         c.hit()
-        c.world.effects.apply(
-            c.target, c.me, When.SAVE_ENDS, label=c.ref, by=c.ref,
-            conditions=(Condition.IMMOBILIZED,),
+        c.condition(
+            Condition.IMMOBILIZED, until=When.SAVE_ENDS,
             ongoing=(10, DamageType.ACID),
             ongoing_types=(DamageType.ACID, DamageType.NECROTIC),
         )

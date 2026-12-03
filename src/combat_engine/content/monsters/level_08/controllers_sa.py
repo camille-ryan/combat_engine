@@ -1447,10 +1447,8 @@ def m2245a4(c: Cast) -> None:
     through `Effects.apply` directly, the fly mode hung on it, the same
     shape `level_08/controllers.py`'s own Sustain Standard row uses."""
     me = c.me
-    hold = c.world.effects.apply(
-        me, me, When.SUSTAIN, label=c.ref, sustain_cost=STANDARD,
-        conditions=[Condition.INSUBSTANTIAL],
-    )
+    hold = c.condition(Condition.INSUBSTANTIAL, on=me, until=When.SUSTAIN,
+                       sustain_cost=STANDARD)
     if hold is None:
         return
     moves = c.world.get(me, Movement)
