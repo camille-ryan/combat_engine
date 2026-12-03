@@ -11339,6 +11339,28 @@ def _rolls_saves(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: AN
     rollers = [caster, *_allies_of(world, caster)[:1],
                *[f for f in sorted(_foes(world, caster)) if alive(world, f)][:1]]
     was = getattr(world.rng, "loaded", None)
+    # **Every arm, not the first that satisfies `_fired`.** `#1734`, and
+    # it is `#1647`'s distinction arriving in a second place: `_fired`
+    # counts attempts that reached the **use**, not body runs, so the
+    # caster's arm "succeeded" on every row in this family and the ally
+    # and foe arms -- the two the docstring above says cannot be reached
+    # by rolling the caster's own saves -- were never reached on any row.
+    #
+    # Measured on `f1437b` by spying on its own trigger predicate:
+    # 96 of 96 announced saves carried `actor == caster`, this function
+    # returned True 48 times, and the body ran **0**.
+    #
+    # Over the whole family, both ways in one process:
+    #
+    #     rows whose only trigger is SavingThrow        57
+    #       body never ran, first-arm-wins              29
+    #       body never ran, every arm                   14
+    #       GAINED a body run                           15
+    #       LOST a body run                              0
+    #
+    # The cost is up to six `TurnEnd` emissions instead of one, on the 57
+    # rows the gate above selects and on nothing else.
+    fired = False
     try:
         for roller in rollers:
             if not alive(world, roller):
@@ -11365,15 +11387,14 @@ def _rolls_saves(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: AN
                     i for i, e in world.effects.live.items() if e is held)
                 world.rng.loaded = face
                 world.bus.emit(TurnEnd(actor=roller, round=world.round))
-                if _fired(world, ref, cursor):
-                    return True
+                fired = _fired(world, ref, cursor) or fired
     finally:
         if was is None:
             if hasattr(world.rng, "loaded"):
                 world.rng.loaded = None
         else:
             world.rng.loaded = was
-    return False
+    return fired
 
 
 def _starts_a_turn_held(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: ANN001
