@@ -3315,6 +3315,40 @@ def history() -> int:
 #: localisation freeze makes. #493.
 INGEST = Path(__file__).resolve().parent / "fixtures" / "ingest.json"
 
+#: The narrow matcher's hits that are allowed to stand, each with the reason
+#: and the fix. `#1738`.
+#:
+#: **Named here rather than waived in `ingest.json`**, which is the whole
+#: point of `#1738`: the recorder refuses to put a name-index hit in that
+#: file, so an exception has to be stated in source where somebody reads it.
+#: Same shape and the same argument as `UNSWAPPED_BASELINE` above --
+#: tightened when it improves, red when it regresses, never a bare
+#: allowance.
+#:
+#: This exists because the alternative is a gate that cannot pass, which
+#: `scripts/CLAUDE.md` forbids outright. One entry, and it has a known
+#: cause and a known one-line fix waiting on the next rebuild.
+INGEST_NAMED_KNOWN: dict[str, str] = {
+    # `monster.immune` on 6 rows. The phrase resolves to exactly two refs
+    # and `build._immune_names` declines a tie on purpose:
+    #
+    #     x5_18    a `disease` row          <- the right answer
+    #     x10_81   an `associate` row       <- a stat block
+    #
+    # So it is not really ambiguous: an `associate` row is a creature's own
+    # stat block, which is the side `_STAT_BLOCK_SPECS` already excludes as
+    # a *table* and `_immune_names` already excludes `comp:` refs from as a
+    # *target*. Adding the `x10_` associate namespace to that same
+    # exclusion resolves this to the disease and closes the last name in
+    # the column.
+    #
+    # ETL, so it costs a rebuild and goes in the next ETL batch. Delete
+    # this entry then; the gate will say so by reporting the digest gone.
+    "85c1766f767d": "monster.immune -- x5_18 vs an x10_ associate; "
+                    "#1736's declined tie, fixable by excluding the "
+                    "associate namespace as a target on the next rebuild",
+}
+
 #: A printed name's shape, without needing to know any name: two or more
 #: adjacent capitalised words.
 #:
@@ -3453,6 +3487,9 @@ def ingest() -> int:
     # silence by nobody remembering to list it. `#1712`.
     by_name = _lowercase_names()
     routed: list[str] = []
+    #: Digests the NARROW matcher produced, which are names by construction
+    #: and may not be waived. See the note at the `named.add` below. `#1738`.
+    named: set[str] = set()
     for table, column in reads:
         values = [v for (v,) in db.execute(
             f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL")]
@@ -3473,6 +3510,30 @@ def ingest() -> int:
                     phrase.lower().encode("utf-8")).hexdigest()[:12]
                 found.setdefault(digest, []).append(where)
                 shown[digest] = phrase
+                # **A hit from the NARROW matcher is a name by
+                # construction**, so it may never be waived. `#1738`.
+                #
+                # `_names_in` is an index lookup against
+                # `_lowercase_names()` -- the phrase is in the result
+                # *because* it is the printed name of a ref -- where
+                # `_spec_phrases` is a capitalisation heuristic whose hits
+                # are mostly real coincidences. Those two cannot share a
+                # waiver list and did.
+                #
+                # Measured when this was written: `ingest.json` held 376
+                # waived phrases, **16 of them a printed name**, 14 in
+                # `monster.immune` alone and one of those a published
+                # adventure's character. The gate had found every one and
+                # the baseline absorbed them, so the run reported *"no
+                # spec holds a name-shaped phrase the baseline does not
+                # know"* and exited 0.
+                #
+                # Scoped to the narrow matcher and deliberately not to the
+                # capitalisation one: the latter contributes the bulk of
+                # the 376 and `trap` alone accounts for 710 occurrences of
+                # them. Banning those would throw away a working gate.
+                if values and not cased:
+                    named.add(digest)
     if routed:
         print(f"  {len(routed)} column(s) hold no uppercase letter at all, so"
               f" the capitalisation matcher cannot see into them and they were"
@@ -3499,12 +3560,51 @@ def ingest() -> int:
 
     if "--record" in sys.argv or not INGEST.exists():
         first = not INGEST.exists()
+        # **The recorder refuses the narrow matcher's hits rather than
+        # waiving them**, and it refuses *loudly* rather than dropping
+        # them silently -- a baseline that quietly omits a finding is the
+        # same fault one layer along. `#1738`.
+        #
+        # They are excluded from the file, so the next ordinary run reports
+        # each as a NEW finding and names its column. That is the state
+        # this gate should have been in all along: a name in a vocabulary
+        # column is red until the ETL stops putting it there.
+        refused = (named & set(found)) - set(INGEST_NAMED_KNOWN)
+        keep = {d: w for d, w in found.items()
+                if d not in named or d in INGEST_NAMED_KNOWN}
         INGEST.write_text(json.dumps(
             {"note": "digests only, never the phrases -- see leaks.INGEST",
              "specs": specs,
-             "phrases": sorted(found)}, indent=2) + "\n")
+             "phrases": sorted(keep)}, indent=2) + "\n")
         print(f"  {'wrote a first' if first else 're-recorded the'} baseline"
-              f" in {INGEST.name}: {len(found)} digest(s)")
+              f" in {INGEST.name}: {len(keep)} digest(s)")
+        if refused:
+            print(f"  REFUSED to waive {len(refused)} digest(s) the name"
+                  f" index itself produced -- a phrase found by looking it"
+                  f" up in `_lowercase_names()` is the printed name of a"
+                  f" ref, so it cannot be a coincidence. #1738")
+            for digest in sorted(refused):
+                print(f"      {digest}  in"
+                      f" {', '.join(sorted(set(found[digest])))}")
+            print("  Fix the extraction so the column stops holding it, or"
+                  " name it in `leaks.INGEST_NAMED_KNOWN` with the reason"
+                  " and the fix. `--ingest --show` prints the phrases to"
+                  " this terminal and writes none of them.")
+        kept_named = sorted(set(INGEST_NAMED_KNOWN) & named & set(found))
+        if kept_named:
+            print(f"  {len(kept_named)} name-index hit(s) allowed to stand,"
+                  f" each with a reason in `INGEST_NAMED_KNOWN`:")
+            for digest in kept_named:
+                print(f"      {digest}  {INGEST_NAMED_KNOWN[digest]}")
+        # **An entry that no longer fires is red, not tidy.** The whole
+        # point of naming these in source is that somebody reads them, and
+        # a stale one says a leak is known when it is gone -- the shape
+        # `scripts/CLAUDE.md` calls a waiver going blind.
+        stale = sorted(set(INGEST_NAMED_KNOWN) - (named & set(found)))
+        if stale:
+            print(f"  {len(stale)} entr(ies) in `INGEST_NAMED_KNOWN` no"
+                  f" longer fire -- delete them: {stale}")
+            return 1
         return 0
 
     known = set(json.loads(INGEST.read_text()).get("phrases", []))
