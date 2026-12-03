@@ -350,16 +350,24 @@ def x5_53(c: Cast) -> None:
 
 @power("x5_34", cls="disease", level=8, usage=AT_WILL, action=ActionType.NONE,
        target=NO_TARGET, reach=Melee(0),
-       dropped=("c.must_attack(on=, against=)",))
+       dropped=("query.random_target_within(squares=)",
+                "c.wander(squares=)"))
 def x5_34(c: Cast) -> None:
-    """Stage 1 plays; stages 2 and 3 are one gap said twice.
+    """`x5_25`'s card at a lower level. Stage 1 and stage 3's first
+    sentence play; stage 2 and the fallbacks do not.
 
-    Both of the later paragraphs take the character's turn away from it --
-    a melee attack on a random creature within 5 squares, or on the
-    nearest one in sight, and a random walk when there is nobody to hit.
-    That is an instruction to whoever is choosing the character's actions,
-    and nothing constrains that: `m784a3` carries the same symbol for the
-    same reason.
+    **"Stages 2 and 3 are one gap said twice" was wrong**, and `#1390`
+    separated them -- see `x5_25`, which carries the argument and the
+    table. Three selectors are printed, not one: the nearest creature in
+    line of sight (written, `c.must_attack(sight=True)`), a random target
+    within 5 squares (a second selector), and a forced random walk (not a
+    target question at all).
+
+    Camille ruled the first a rules change rather than a policy
+    instruction on `#1390`, which is what moved it into the kernel:
+
+    > *"limit the action space to only the valid targets and then bar any
+    > powers that don't meet that criteria"*
 
     **Stage 2's saving throw is deliberately not written.** It exists only
     to decide whether the forced attack happens, so on its own it would
@@ -368,3 +376,9 @@ def x5_34(c: Cast) -> None:
     """
     if c.stage == 1:
         c.penalty(WILL, 2, on=c.me, until=When.ENCOUNTER)
+    if c.stage >= 3:
+        # *"Final State: The target attacks the nearest creature in its
+        # line of sight."* `#1390`. `>= 3` rather than `== 3` for the
+        # reason `x5_18` records: `affliction.tick` caps a worsening at
+        # the final stage and a sheet sits there.
+        c.must_attack(on=c.me, sight=True, until=When.ENCOUNTER)

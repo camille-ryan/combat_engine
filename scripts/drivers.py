@@ -56465,6 +56465,274 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
         f"temp {was2} -> {h2.temp}, added {sorted(added)}",
     )
 
+def a_compelled_creature_cannot_pick_its_target(out: Result) -> None:
+    """*"He must attack the nearest foe."* `#1390`.
+
+    Camille's ruling, asked whether such a sentence binds the engine or
+    merely tells the computer player what to prefer:
+
+    > *"Yes, same thing. And if a creature has something like 'you can
+    > only use this power against the nearest enemy', then it must use
+    > instead a valid power that it has. I think this also makes it
+    > cheaper - limit the action space to only the valid targets and then
+    > bar any powers that don't meet that criteria."*
+
+    Three things settled and **all three are asserted here**, because the
+    second and third are the halves a verb alone would have missed:
+
+    1. a compelled creature's target pool is narrowed to the legal set;
+    2. **a refused power is not a free pass** -- a power that cannot reach
+       that set stops being offered at all, rather than the creature
+       acting freely;
+    3. narrow first, then bar -- which is why (2) costs nothing: the
+       barring falls out of `actions.legal` offering no action for a power
+       whose pool came back empty.
+
+    **Only an ATTACK is compelled**, which is the arm that would otherwise
+    be silently wrong: the printed sentences all say *attack*, and a
+    creature driven mad is not stopped from healing an ally. A utility
+    offering nobody looks exactly like a utility with no legal target, so
+    nothing would have reported it.
+
+    **And the default selector is `nearest_creature`, not
+    `nearest_enemy`.** Measured over all 16 spec tables: of the 11 rows
+    that compel the nearest, **8 say *creature*** -- any side -- and 3 say
+    foe or enemy. A disease turns its victim on whoever is closest
+    including its own allies, so defaulting the other way would have made
+    a maddened creature politely avoid its friends. The arm below asserts
+    the two selectors really differ on a board where an ally is nearer
+    than any enemy, which is the only board that can tell them apart.
+    """
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import REGISTRY, candidates
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.query import (
+        compelled_targets,
+        creatures,
+        nearest_creature,
+        nearest_enemy,
+        squares,
+    )
+
+    ROW = "m145a0"
+    row = must(REGISTRY.get(ROW), ROW)
+    world, me, _ev = _board(ROW, 1)
+    fight = must(getattr(world, "encounter", None), "an encounter")
+
+    out.that(row.attack is not None,
+             f"PREMISE: {ROW} has an attack line, so the compulsion"
+             f" applies to it at all -- a utility is deliberately exempt",
+             f"{row.attack is not None}")
+    out.that(compelled_targets(world, me) is None,
+             "PREMISE: nothing compels this creature to start with, and"
+             " the answer is `None` rather than an empty set -- those are"
+             " different states and the filter tests for `None`",
+             f"{compelled_targets(world, me)}")
+
+    free = sorted(candidates(world, me, row))
+    out.that(len(free) > 1,
+             "PREMISE: it may aim at more than one creature when free, so"
+             " a narrowing below has something to remove",
+             f"{free}")
+
+    def offered(w: World) -> dict[str, set[int]]:
+        """Which power refs `legal` offers, and against whom.
+
+        **`w: World`, not `w: object`.** The third time today that
+        annotation cost a typecheck diagnostic -- `object` erases the
+        argument type at every call downstream, so `legal(w, ...)` reads
+        as an invalid argument. See the note on `armed` in
+        `per_turn_cap`.
+        """
+        got: dict[str, set[int]] = {}
+        for a in legal(w, fight, me):
+            if a.kind == "power":
+                got.setdefault(a.ref, set()).update(a.targets or ())
+        return got
+
+    before = offered(world)
+    out.that(ROW in before,
+             f"PREMISE: `legal` offers {ROW} when nothing compels",
+             f"{sorted(before)}")
+
+    # -- 1: the pool is narrowed -------------------------------------------
+    near = nearest_creature(world, me)
+    Cast(world=world, me=me, ref="probe").must_attack(on=me)
+    got = compelled_targets(world, me)
+    out.that(got == set(near),
+             "`c.must_attack` compels this creature to the nearest"
+             " creature, and `compelled_targets` reads back exactly that"
+             " set -- resolved on READ, so it tracks the board rather"
+             " than freezing whoever was closest when it was laid",
+             f"nearest={near} compelled={sorted(got or ())}")
+    narrowed = sorted(candidates(world, me, row))
+    out.that(narrowed == sorted(near) and narrowed != free,
+             "**PART ONE**: the target pool narrows to the legal set."
+             " `dsl.candidates` is the single pool builder, which is where"
+             " Camille's ruling puts the narrowing",
+             f"{free} -> {narrowed}")
+
+    # -- 2 and 3: a power that cannot reach it is BARRED --------------------
+    world2, me2, _e2 = _board(ROW, 1)
+    fight2 = must(getattr(world2, "encounter", None), "an encounter")
+    mine = squares(world2, me2)
+    others = [c for c in creatures(world2) if c != me2]
+    if not others or not mine:
+        out.skip("no other creature on this board to compel against")
+        return
+    far = max(others, key=lambda c: min(
+        distance(a, b) for a in mine for b in squares(world2, c)))
+    gap = min(distance(a, b) for a in mine for b in squares(world2, far))
+
+    def offered2() -> dict[str, set[int]]:
+        got: dict[str, set[int]] = {}
+        for a in legal(world2, fight2, me2):
+            if a.kind == "power":
+                got.setdefault(a.ref, set()).update(a.targets or ())
+        return got
+
+    was = offered2()
+    out.that(ROW in was and far not in was.get(ROW, set()),
+             f"PREMISE: {ROW} is offered but CANNOT reach {far}, which is"
+             f" {gap} squares off -- so compelling it there must bar the"
+             f" row rather than merely trim its list",
+             f"offered -> {sorted(was.get(ROW, set()))}, far={far}")
+
+    Cast(world=world2, me=me2, ref="probe").must_attack(far, on=me2)
+    out.that(compelled_targets(world2, me2) == {far},
+             "an eid rather than a selector compels one named creature --"
+             " the shape the grab family prints",
+             f"{compelled_targets(world2, me2)}")
+    now = offered2()
+    out.that(ROW not in now,
+             "**PART TWO**: a power that cannot reach the compelled"
+             " target is BARRED, not offered with a short list. *\"it must"
+             " use instead a valid power that it has\"* -- so an"
+             " unreachable compulsion is not a free pass",
+             f"{sorted(was)} -> {sorted(now)}")
+    moves = [a for a in legal(world2, fight2, me2) if a.kind == "move"]
+    out.that(moves,
+             "**PART THREE's consequence**: it may still MOVE, so the"
+             " creature walks toward whom it must attack rather than being"
+             " frozen. Barring the powers is not barring the turn, and"
+             " this costs nothing because the narrowing came first",
+             f"{len(moves)} move(s) offered")
+
+    # -- the attack-only scope ---------------------------------------------
+    # **A utility row from the REGISTRY, not from the creature's hand.**
+    # The first draft searched what `legal` offered and this monster holds
+    # no utility, so it fell to a fallback that asserted nothing -- and
+    # removing the attack-only gate in `candidates` left the rule GREEN.
+    # A vacuous arm, found by the plant and not by reading it.
+    #
+    # `candidates` takes the power as an argument, so the row does not
+    # have to be in the hand for the question to be real: what is being
+    # asked is whether the compulsion is read for a power with no attack
+    # line. Chosen with the same shape and side as `row` so the pools are
+    # comparable -- a utility that targets allies would differ for
+    # reasons that have nothing to do with the compulsion.
+    aimed_like = row.target_of(0)
+    utility = next(
+        (r for r, u in sorted(REGISTRY.items())
+         if u.attack is None
+         and u.target_of(0).side == aimed_like.side
+         and candidates(world, me, u)),
+        None,
+    )
+    if utility is None:
+        out.skip("no utility row in the registry aims the way this attack"
+                 " does, so the attack-only scope has nothing comparable"
+                 " to contrast against on this board")
+    else:
+        pool = sorted(candidates(world, me, must(REGISTRY.get(utility), utility)))
+        out.that(set(pool) - set(narrowed),
+                 f"a UTILITY ({utility}) is NOT narrowed by the compulsion"
+                 f" -- the printed sentences all say *attack*, and a"
+                 f" creature driven mad can still heal an ally. Removing"
+                 f" the `p.attack is not None` gate reds this",
+                 f"utility pool {pool} vs compelled attack pool {narrowed}")
+
+    # -- an UNREADABLE compulsion must fail OPEN, not bar everything -------
+    #
+    # The `None`-versus-empty distinction `compelled_targets` documents,
+    # staged. Nothing in the arms above reaches the branch where a label
+    # exists but resolves to no pool, so collapsing that `return None`
+    # into `return set()` left the rule green -- the second vacuous arm
+    # this rule's plants found.
+    #
+    # A label nobody can parse can only come from a hand-written `Mods`
+    # entry, since `c.must_attack` raises on a bad selector. Failing open
+    # is the right direction there: ignoring one unreadable rider is
+    # better than a creature that can never attack again.
+    world4, me4, _e4 = _board(ROW, 1)
+    loose_pool = sorted(candidates(world4, me4, row))
+    Cast(world=world4, me=me4, ref="probe").bonus(
+        "must_attack:not-a-selector", 1, on=me4, until=When.ENCOUNTER)
+    out.that(compelled_targets(world4, me4) is None,
+             "a `must_attack:` label that names no selector answers `None`"
+             " -- FREE -- rather than an empty set. `None` and `set()` are"
+             " opposite answers: empty means compelled with no legal"
+             " target, so every attack is barred, and collapsing the two"
+             " would make one unparseable rider stop the creature"
+             " attacking at all",
+             f"{compelled_targets(world4, me4)}")
+    out.that(sorted(candidates(world4, me4, row)) == loose_pool,
+             "and the pool is therefore untouched by it",
+             f"{loose_pool} -> {sorted(candidates(world4, me4, row))}")
+
+    # -- the two selectors really differ ----------------------------------
+    #
+    # **Staged, because the dealt board cannot pose the question.** On it
+    # the nearest creature is an enemy, so the two readers agree and the
+    # whole reason `nearest_creature` exists would go unasserted. Worse,
+    # one enemy stands in the caster's OWN square at distance 0, so no
+    # ally can be made nearer -- only equal.
+    #
+    # So the ally is moved to tie with it, and a tie is enough: the
+    # any-side reader then holds both and the enemy-only reader holds one.
+    #
+    # **`Position.square` is what these readers read, not the grid.**
+    # `query.squares` goes through `Position` (and a mount's, if riding),
+    # so a `Grid.place` alone moves nothing they can see -- measured,
+    # relocating an enemy across the board left both answers unchanged.
+    # The grid is deliberately left alone here: this arm asks the two
+    # READERS a question and calls nothing that consults the grid, and
+    # `Grid.place` refuses a square the caster already occupies anyway.
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.query import allies as _allies
+
+    world3, me3, _e3 = _board(ROW, 1)
+    mates = [a for a in sorted(_allies(world3, me3)) if a != me3]
+    here = sorted(squares(world3, me3))
+    if not mates or not here:
+        out.skip("no ally on this board to stand level with an enemy, so"
+                 " the two nearest selectors cannot be told apart")
+    else:
+        mate = mates[0]
+        was_enemy = nearest_enemy(world3, me3)
+        must(world3.get(mate, Position), f"{mate}'s position").square = here[0]
+        foes = nearest_enemy(world3, me3)
+        alls = nearest_creature(world3, me3)
+        out.that(set(foes) == set(was_enemy) and mate in alls
+                 and mate not in foes,
+                 "`nearest_creature` holds an ALLY standing level with the"
+                 " nearest enemy and `nearest_enemy` does not -- which is"
+                 " why 8 of the 11 compelled rows needed a new reader"
+                 " rather than the existing one. A disease turns its"
+                 " victim on whoever is closest, friend included",
+                 f"ally={mate} enemy_near={foes} creature_near={alls}")
+        Cast(world=world3, me=me3, ref="probe").must_attack(on=me3)
+        out.that(compelled_targets(world3, me3) == set(alls),
+                 "and `c.must_attack`'s DEFAULT compels against that"
+                 " any-side set -- `nearest_creature` because 8 of 11 rows"
+                 " say *creature*, so defaulting the other way would have"
+                 " made a maddened creature politely avoid its friends",
+                 f"{sorted(compelled_targets(world3, me3) or ())}"
+                 f" vs creature_near={alls}")
+
+
 def a_rest_time_retrain_survives_a_save(out: Result) -> None:
     """A re-tune was lost on reload, and undone rather than unsaved. #1707.
 
@@ -164144,6 +164412,10 @@ DRIVERS = {
         a_species_buff_reaches_only_its_own_kind,
         "m5878a5 pays only allies of the species its card names, and the"
         " caster is not one of them -- #1692",
+    ),
+    "compelled_target": (
+        a_compelled_creature_cannot_pick_its_target,
+        "a compelled creature cannot pick its target (#1390)",
     ),
     "retrain_saved": (
         a_rest_time_retrain_survives_a_save,

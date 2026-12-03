@@ -3040,6 +3040,110 @@ class Cast:
         # `f1785` itself uses in reply.
         return self.invisible(to=from_, until=until, how="hidden")
 
+    def must_attack(
+        self,
+        against: int | str = "nearest_creature",
+        *,
+        on: int | None = None,
+        sight: bool = False,
+        when: Callable[[dict[str, Any]], bool] | None = None,
+        until: When = When.EONT,
+    ) -> Effect | None:
+        """*"He must attack the nearest foe."* `#1390`.
+
+        Compels **whom** a creature may attack. Camille's ruling, asked
+        whether such a sentence binds the engine or advises the AI:
+
+        > *"Yes, same thing. And if a creature has something like 'you can
+        > only use this power against the nearest enemy', then it must use
+        > instead a valid power that it has. I think this also makes it
+        > cheaper - limit the action space to only the valid targets and
+        > then bar any powers that don't meet that criteria."*
+
+        So it narrows the **legal** pool and is not a `policy/` preference
+        -- which matters because a rules change binds a human holding the
+        character and a preference does not. `c.counts_as_nearest` beside
+        this is the *permission* half of the same vocabulary; this is the
+        compulsion.
+
+        **`against` is a word or a creature, and the word is resolved when
+        the pool is built rather than now.** "The nearest" changes as
+        everyone moves, so freezing it here would compel a victim to chase
+        whoever stood closest when the disease took hold.
+
+        | `against` | the printed shape | rows |
+        |---|---|---|
+        | `"nearest_creature"` | *"attacks the nearest creature"*, any side | 8 |
+        | `"nearest_enemy"` | *"the nearest foe"*, *"the nearest enemy"* | 3 |
+        | an eid | *"must use against the grabbed creature"* | the grab family |
+
+        **The default is `nearest_creature`, which is the commoner and the
+        crueller.** Measured over all 16 spec tables: 8 of the 11 compelled
+        rows say *creature* and 3 say foe or enemy. A disease turns its
+        victim on whoever is closest including its own allies, and
+        defaulting to `nearest_enemy` would have made a maddened creature
+        politely avoid its friends.
+
+        **The barring half needs nothing**, which is the ruling's third
+        part paying for itself: `dsl.candidates` narrows the pool, and
+        `actions.legal` already offers no action for a power whose pool
+        came back empty. So *"it must use instead a valid power that it
+        has"* falls out of narrowing first rather than needing a second
+        rule -- compute the legal set once, and the powers that cannot
+        reach it stop being offered.
+
+        **`sight=True` for the two cards that print it** -- *"the target
+        attacks the nearest creature in its line of sight"* (`x5_25`,
+        `x5_34`). Nearest is then measured over what the creature can
+        actually see -- `line_of_sight` and `unseen_by` together, which
+        is what this verb's own `c.can_see` composes and the reason there
+        is no single reader to name -- so a wall makes somebody
+        further off the legal target rather than leaving the compulsion
+        pointed at a creature it cannot reach.
+
+        **`when=` is the printed "while", and it is the reason the reader
+        pays `total()` at all.** *"While bloodied, the target succumbs to
+        madness"* is a gate, not a duration, so the compulsion has to come
+        and go as the creature crosses the line. `compelled_targets` does
+        an existence scan of `Mods.items` first -- cheap, and False on
+        every board nobody is compelled on -- and only then asks `total()`,
+        which is what evaluates this gate. A gate laid without the scan in
+        front of it would be paid on every menu draw for every power.
+
+        `until` defaults to `When.EONT` because the commonest carriers are
+        a save-ends stage and a dazed rider. A disease's final state wants
+        `When.ENCOUNTER`; the grab family lifts it by hand when the grab
+        ends.
+        """
+        from .query import must_attack as _key
+
+        who = self._who(on)
+        if who is None:
+            return None
+        if isinstance(against, str):
+            if against not in ("nearest_creature", "nearest_enemy"):
+                raise ValueError(
+                    f"must_attack: {against!r} is not a selector. Say"
+                    f" 'nearest_creature', 'nearest_enemy', or a creature."
+                )
+            label = f"must_attack:{against}"
+            if sight:
+                label += ":seen"
+        else:
+            label = _key(against)
+            if sight:
+                raise ValueError(
+                    "must_attack: `sight` narrows a computed selector and"
+                    " means nothing against a named creature -- that"
+                    " creature either is the target or the row is wrong."
+                )
+        return self.bonus(
+            label, 1,
+            on=who,
+            when=when,
+            until=until,
+        )
+
     def counts_as_nearest(
         self,
         who: int,

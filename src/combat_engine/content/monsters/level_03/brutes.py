@@ -215,14 +215,16 @@ def m241a0(c: Cast) -> None:
     action=ActionType.NONE,
     reach=PERSONAL,
     target=NO_TARGET,
-    dropped=("c.must_attack(on=, against=)",),
+    dropped=("c.forbid(non_attacks=)",),
 )
 def m241a1(c: Cast) -> None:
-    """Half of a printed line, and the half that can be said.
+    """*"...can do nothing but attack the nearest enemy, charging when
+    possible."*
 
-    "Loses the ability to use m241a2" is `c.forbid`. "Can do nothing but
-    attack the nearest enemy, charging when possible" narrows which
-    creatures may legally be struck, and nothing holds that yet.
+    Two of the three clauses play now. *"Loses the ability to use
+    m241a2"* is `c.forbid`; **whom it may attack** is `c.must_attack`,
+    built on `#1390`; and what is left is the narrowest part of the
+    sentence.
 
     **The marker is back and the pointer is re-aimed, because the old one
     led nowhere.** This read *"left to issue #89"*, and that trail is dead
@@ -240,17 +242,48 @@ def m241a1(c: Cast) -> None:
     hazard the root `CLAUDE.md` describes: *"a reader following the thread
     lands on a second stale answer and may stop there."*
 
-    `#1390` is the live home, and it is the **rules** half -- a compulsion
-    narrows the legal target pool, which is `dsl.candidates`' business.
-    Which of the legal targets to *prefer* is `policy/`, which was `#213`'s
-    half and is out of scope while that issue is closed.
+    `#1390` was the live home and it is **closed**: Camille ruled the
+    compulsion a rules change rather than advice to the computer player,
+
+    > *"limit the action space to only the valid targets and then bar any
+    > powers that don't meet that criteria"*
+
+    so it narrows `dsl.candidates` and `c.must_attack("nearest_enemy")`
+    is laid below. *Enemy*, not the verb's any-side default: this card
+    says *enemy* and eight of the eleven rows on that mechanism say
+    *creature*, which is why the default points the other way.
+
+    **What is left is "can do nothing but", and it is a third thing
+    neither of the other two says.** `Powers.only_attacks` looks like it
+    and is not: that refuses other **attack** powers -- *"it can only
+    attack with another power"*, which is `m5434a1`'s bite -- and lets a
+    utility straight through. This sentence bars the utility too: the
+    creature's whole turn is the attack. So the marker names a parameter
+    on the verb that already owns prohibitions rather than a new one.
+
+    **"Charging when possible" is deliberately NOT marked.** The creature
+    may charge or walk and swing, and the rules allow both -- so by the
+    root file's own line that is a preference among legal options and
+    belongs to `policy/`, not a gap the engine owes. `c.must_attack`
+    narrows *whom*; this is *how*.
 
     No duration says "while bloodied", so the hold goes on when the crossing
     is announced and comes off again if the creature is mended back above
-    half -- which is what the word "while" is doing.
+    half -- which is what the word "while" is doing. The compulsion needs
+    neither watch: `c.must_attack` takes a `when=` gate where `c.forbid`
+    does not, so it is asked as the pool is built rather than armed and
+    disarmed.
     """
     me = c.me
     held: list[Effect] = []
+
+    # *"...attack the nearest enemy."* `#1390`. Gated rather than armed,
+    # for the reason the docstring gives: the printed "while" is a
+    # condition and the creature can be healed back over the line.
+    c.must_attack(
+        "nearest_enemy", on=me, until=When.ENCOUNTER,
+        when=lambda _ctx: c.bloodied(me),
+    )
 
     def berserk(ev: Bloodied) -> None:
         if ev.actor != me or held:

@@ -656,6 +656,13 @@ CATEGORIES: dict[str, dict] = {
                 # move or a condition. Both landed with `#1253`'s wave and
                 # neither was placed, which is what this gate is for.
                 "hides_with_cover", "counts_as_nearest",
+                # **`c.must_attack` beside `counts_as_nearest` because
+                # they are the two halves of one vocabulary** -- that one
+                # widens whom an attacker MAY pick, this one narrows whom
+                # it MUST. Same category for the same stated reason: what
+                # it changes is a targeting fact rather than a move or a
+                # condition. `#1390`.
+                "must_attack",
                 "no_advantage",
                 # `no_conceal` and `no_conceal_in` sit beside `no_cover`
                 # and are deliberately NOT it: that waives cover and
@@ -1734,6 +1741,12 @@ READERS: dict[str, list[str]] = {
         # that asks about nearest asks it of a creature that has just
         # moved. Both landed with `#1253`'s wave and neither was placed.
         "nearest_enemy", "counts_as_nearest",
+        # The three readers `#1390` added, beside the two above for the
+        # same reason: all five answer "what may this attacker pick".
+        # `nearest_creature` is the any-side sibling of `nearest_enemy`
+        # -- 8 of the 11 compelled rows say *creature*, not enemy --
+        # and `compelled_targets` is what `dsl.candidates` consults.
+        "nearest_creature", "compelled_targets", "must_attack",
         "displaced_this_action",
         "concealment_cap", "concealment_waived", "cover_capped",
         "cover_waived",

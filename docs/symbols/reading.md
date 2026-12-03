@@ -161,6 +161,8 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Can this creature see at all?
 - `query.can_hear(world: 'World', listener: 'int', speaker: 'int') -> 'bool'`
   - Can `listener` hear `speaker`? Three cards print it that way.
+- `query.compelled_targets(world: 'World', actor: 'int') -> 'set[int] | None'`
+  - Whom `actor` is compelled to attack, or `None` if it is free. `#1390`.
 - `query.concealment_cap(world: 'World', attacker: 'int', target: 'int', ctx: 'dict[str, Any] | None' = None) -> 'int | None'`
   - The most concealment this attacker will grant that target, or None.
 - `query.concealment_of(world: 'World', target: 'int', ctx: 'dict[str, Any] | None' = None) -> 'Cover'`
@@ -193,6 +195,10 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - The concealment the target gets from standing somewhere badly lit.
 - `query.light_level(world: 'World', square: 'Square', dark_zones: 'list[Any] | None' = None) -> 'Light'`
   - How well lit this square is.
+- `query.must_attack(eid: 'int' = 0) -> 'str'`
+  - The effect label that compels whom a creature may attack. `#1390`.
+- `query.nearest_creature(world: 'World', of: 'int') -> 'list[int]'`
+  - Which creatures count as nearest to that one, **either side**.
 - `query.nearest_enemy(world: 'World', of: 'int') -> 'list[int]'`
   - Which enemies count as nearest to that creature.
 - `query.obscurity_gained_in_move(world: 'World', eid: 'int', against: 'int') -> 'bool'`

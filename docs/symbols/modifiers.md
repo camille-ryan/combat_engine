@@ -126,6 +126,8 @@ Numbers added to or taken off a roll, and permissions withdrawn. A modifier noth
   - "You take no penalty to attack rolls for attacking at long range."
 - `c.invisible(self, *, to: 'int | None' = None, on: 'int | None' = None, until: 'When' = <When.SONT: "start of source's next turn">, how: 'str' = 'invisible') -> 'Effect | None'`
   - Cannot be seen -- by one creature, or by everybody.
+- `c.must_attack(self, against: 'int | str' = 'nearest_creature', *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">) -> 'Effect | None'`
+  - *"He must attack the nearest foe."* `#1390`.
 - `c.no_advantage(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, when: 'Callable[[dict[str, Any]], bool] | None' = None, gains: 'bool' = False) -> 'Effect | None'`
   - "You do not grant combat advantage to any of your enemies."
 - `c.no_conceal(self, *, on: 'int | None' = None, until: 'When' = <When.EONT: "end of source's next turn">, total: 'bool' = False, when: 'Callable[[dict[str, Any]], bool] | None' = None) -> 'Effect | None'`

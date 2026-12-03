@@ -8,6 +8,7 @@ nothing stores it; it is recomputed from the board whenever an attack asks.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -1076,6 +1077,220 @@ def nearest_enemy(world: World, of: int) -> list[int]:
         out |= {e for e in away
                 if mods.total(counts_as_nearest(e), {}) > 0}
     return sorted(out)
+
+
+def must_attack(eid: int = 0) -> str:
+    """The effect label that compels whom a creature may attack. `#1390`.
+
+    A **label builder**, like `counts_as_nearest` above and for the same
+    stated reason: two spellings of one key is a modifier nothing
+    consults. With no argument it is the prefix the existence scan in
+    `dsl.candidates` looks for; with one it names a specific creature.
+
+    Three spellings, which is the whole vocabulary:
+
+        must_attack:nearest_enemy      "the nearest foe/enemy"
+        must_attack:nearest_creature   "the nearest creature", any side
+        must_attack:<eid>              one remembered creature
+
+    **The selector is resolved at READ time, not when it is laid**, which
+    is the point of storing a word rather than a creature: "the nearest"
+    changes as everyone moves, so freezing it at lay time would compel a
+    creature to chase whoever happened to be closest when the disease
+    took hold.
+    """
+    return f"must_attack:{eid}" if eid else "must_attack:"
+
+
+#: The computed selectors `must_attack` understands, as whole labels.
+#: Named rather than spelled out at the sites that test them.
+#:
+#: The `:seen` pair are the two cards printing *"the nearest creature in
+#: its line of sight"* -- `x5_25` and `x5_34`. A suffix rather than a
+#: separate key so the existence scan in `compelled_targets` stays one
+#: prefix test over four spellings instead of four.
+MUST_NEAREST_ENEMY = "must_attack:nearest_enemy"
+MUST_NEAREST_CREATURE = "must_attack:nearest_creature"
+MUST_NEAREST_ENEMY_SEEN = "must_attack:nearest_enemy:seen"
+MUST_NEAREST_CREATURE_SEEN = "must_attack:nearest_creature:seen"
+
+
+def nearest_creature(world: World, of: int) -> list[int]:
+    """Which creatures count as nearest to that one, **either side**.
+
+    The sibling of `nearest_enemy` above, and it exists because the
+    printed sentences are not all about enemies. Of the 11 rows `#1390`
+    compels, **8 say "creature"** and only 3 say foe or enemy -- a
+    disease or a domination turns the victim on whoever is closest,
+    including its own allies, which is the whole horror of the card:
+
+    > *"While bloodied, the target succumbs to madness and attacks the
+    > nearest creature."* -- `x5_18`
+
+    So `nearest_enemy` is the wrong reader for most of the family, and
+    using it would have made a maddened creature politely avoid its
+    friends.
+
+    A **list**, for `nearest_enemy`'s reasons: creatures tie at the same
+    distance, and a caller asks "am I among the nearest" rather than
+    "am I the nearest".
+
+    **`counts_as_nearest` is deliberately NOT read here.** That is a
+    permission about somebody's nearest *enemy* -- *"your allies can
+    treat any enemy adjacent to your spirit companion as their nearest
+    enemy"* -- and widening an any-side measurement with it would let a
+    shaman's spirit decide whom a maddened ally mauls. Different
+    question; the one card that grants it says "enemy".
+
+    Excludes `of` itself, since a creature compelled to attack the
+    nearest creature is not thereby compelled to attack itself.
+    """
+    from .grid import distance
+
+    others = [
+        c for c in creatures(world)
+        if c != of and alive(world, c)
+    ]
+    if not others:
+        return []
+    mine = squares(world, of)
+    if not mine:
+        return []
+    away = {}
+    for who in others:
+        theirs = squares(world, who)
+        if not theirs:
+            continue
+        away[who] = min(distance(a, b) for a in mine for b in theirs)
+    if not away:
+        return []
+    least = min(away.values())
+    return sorted(c for c, d in away.items() if d == least)
+
+
+def _narrow(
+    world: World,
+    actor: int,
+    among: Callable[[World, int], list[int]],
+    seen: bool,
+) -> set[int]:
+    """`among`'s answer, restricted to what `actor` can see if `seen`.
+
+    **Measured over the visible, not filtered after.** *"The target
+    attacks the nearest creature in its line of sight"* -- `x5_25`,
+    `x5_34` -- so a wall does not merely remove the nearest creature from
+    the pool and leave it empty: it makes somebody further off *the*
+    nearest. Taking "nearest" first and then dropping the unseen would
+    compel a creature to attack a target it cannot reach and then bar
+    every power, which is a frozen turn rather than the printed one.
+
+    So the distance measurement runs over the visible set, which is why
+    this re-measures rather than intersecting.
+    """
+    if not seen:
+        return set(among(world, actor))
+    pool = {c for c in creatures(world) if c != actor and alive(world, c)}
+    # **The same two questions `Cast.can_see` composes**, deliberately,
+    # because there is no single `query.can_see` to call -- that verb is
+    # `line_of_sight(...) and not unseen_by(...)` and the first draft of
+    # this helper cited a reader that does not exist. Both halves are
+    # needed: line of sight alone answers True for a creature that is
+    # invisible to the asker, which is the bug `#1283` fixed in the verb.
+    visible = {
+        c for c in pool
+        if line_of_sight(world, actor, c) and not unseen_by(world, actor, c)
+    }
+    if not visible:
+        return set()
+    from .grid import distance
+
+    mine = squares(world, actor)
+    if not mine:
+        return set()
+    away = {}
+    for who in visible:
+        theirs = squares(world, who)
+        if theirs:
+            away[who] = min(distance(a, b) for a in mine for b in theirs)
+    if not away:
+        return set()
+    least = min(away.values())
+    near = {c for c, d in away.items() if d == least}
+    # The side filter, applied to the visible measurement rather than
+    # before it: `nearest_enemy` is passed in to say which side matters.
+    if among is nearest_enemy:
+        foes = set(enemies(world, actor))
+        near &= foes
+    return near
+
+
+def compelled_targets(world: World, actor: int) -> set[int] | None:
+    """Whom `actor` is compelled to attack, or `None` if it is free. `#1390`.
+
+    Camille's ruling, asked whether a printed *"it must attack the nearest
+    creature"* binds the engine or merely advises the AI:
+
+    > *"Yes, same thing. And if a creature has something like 'you can
+    > only use this power against the nearest enemy', then it must use
+    > instead a valid power that it has. I think this also makes it
+    > cheaper - limit the action space to only the valid targets and then
+    > bar any powers that don't meet that criteria."*
+
+    So this narrows the **legal** pool rather than expressing a
+    preference, and the distinction matters because it binds a human
+    player too -- which is the test that ruling turned on.
+
+    **`None` and `set()` are different answers and both are load-bearing.**
+    `None` means nothing compels this creature, so every candidate stands;
+    an empty set means it is compelled and no legal target exists, so
+    every attack is barred. Collapsing them to a falsy check would make a
+    compelled creature with nobody in reach attack freely, which is the
+    opposite of the ruling.
+
+    **Costs one scan of `Mods.items` on the ordinary board.** That shape
+    is `dsl.candidates`'s own precedent for `ignore_line_of_effect`,
+    recorded there: *"the existence check is a scan of `Mods.items` rather
+    than a `total()`, and that is the whole of what keeps this off the hot
+    path."* Nobody carries the key, so this answers `None` and the
+    distance measurements below never happen.
+
+    **The intersection, when more than one compulsion is laid.** Two
+    diseases both compelling the nearest creature agree; a disease and a
+    grab may not, and a creature cannot satisfy neither. So the answers
+    are intersected, which can legitimately be empty -- see above.
+    """
+    from .components import Mods
+
+    mods = world.get(actor, Mods)
+    if mods is None:
+        return None
+    # The existence scan: a prefix test over the labels already there,
+    # which is cheap and False on every board nobody is compelled on.
+    laid = [m.what for m in mods.items if m.what.startswith(must_attack())]
+    if not laid:
+        return None
+    pools: list[set[int]] = []
+    for label in laid:
+        if mods.total(label, {}) <= 0:
+            # Laid and then cancelled, or gated off. `total` is only paid
+            # for labels that exist, which is why the scan comes first.
+            continue
+        if label in (MUST_NEAREST_ENEMY, MUST_NEAREST_ENEMY_SEEN):
+            pools.append(_narrow(
+                world, actor, nearest_enemy, label.endswith(":seen")))
+        elif label in (MUST_NEAREST_CREATURE, MUST_NEAREST_CREATURE_SEEN):
+            pools.append(_narrow(
+                world, actor, nearest_creature, label.endswith(":seen")))
+        else:
+            who = label.removeprefix(must_attack())
+            if who.isdigit():
+                pools.append({int(who)})
+    if not pools:
+        return None
+    out = pools[0]
+    for more in pools[1:]:
+        out &= more
+    return out
 
 
 #: The three `Cast` verbs that move **the creature using the power**.

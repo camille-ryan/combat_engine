@@ -139,28 +139,66 @@ def x5_51(c: Cast) -> None:
 
 @power("x5_25", cls="disease", level=13, usage=AT_WILL,
        action=ActionType.NONE, target=NO_TARGET, reach=Melee(0),
-       dropped=("c.must_attack(on=, against=)",))
+       dropped=("query.random_target_within(squares=)",
+                "c.wander(squares=)"))
 def x5_25(c: Cast) -> None:
     """`x5_34`'s card at a higher level, and written identically: stage 1
-    plays, stages 2 and 3 are one gap said twice.
+    and stage 3's first sentence play; stage 2 and the fallbacks do not.
 
-    Both later paragraphs take the character's turn away from it -- a melee
-    attack on a random creature within 5 squares, or on the nearest one in
-    line of sight, and a random walk when there is nobody to hit. That is an
-    instruction to whoever is choosing the character's actions, and nothing
-    constrains that; `m784a3` and `x5_34` carry the same symbol for the same
-    reason.
+    **"Stages 2 and 3 are one gap said twice" was wrong, and `#1390` is
+    what separated them.** Three different selectors are printed here,
+    not one:
+
+    | | printed | |
+    |---|---|---|
+    | stage 3 | *"the nearest creature in its line of sight"* | **written** |
+    | stage 2 | *"a random target within 5 squares"* | a second selector |
+    | both | *"does nothing but move in a randomly chosen direction"* | a third thing |
+
+    Camille's ruling put the first in the kernel rather than in `policy/`:
+
+    > *"limit the action space to only the valid targets and then bar any
+    > powers that don't meet that criteria"*
+
+    so `c.must_attack(sight=True)` narrows `dsl.candidates` to the
+    nearest creature this character can **see**, and any power that
+    cannot reach it stops being offered. `sight=` measures nearest over
+    the visible set rather than filtering afterwards -- a wall makes
+    somebody further off *the* nearest, where filtering after would leave
+    the pool empty and freeze the turn.
+
+    **The two markers are the two remaining gaps and they are genuinely
+    separate.** A random target within 5 squares is a different selector
+    from "the nearest" -- `#1390` scoped it out in those words -- and a
+    forced random walk is not a target question at all. One symbol for
+    both would be the `c.ability_for(ref)` failure this component
+    records: the row would report ready when half of it landed.
+
+    **And the first marker names the READER, not the verb, because the
+    obvious spelling defeated `todo.py`.** It was
+    `c.must_attack(against=random_within)` for one commit, and `todo.py`
+    immediately reported the symbol *"exists now"* -- it matches the
+    stem, so a parameter nobody has written reads as the verb arriving.
+    The gap is the selector, so the symbol names a reader that genuinely
+    does not exist.
 
     **Stage 2's saving throw is deliberately not written.** It exists only
     to decide whether the forced attack happens, so on its own it would roll
     a die at the end of every turn and act on nothing -- a row that looks
     like it is doing the work.
 
-    The branch is `== 1` and not `>=`: the Will penalty is printed at stage
-    1 and at neither later stage, so it is that stage's alone.
+    The Will branch is `== 1` and not `>=`: the penalty is printed at stage
+    1 and at neither later stage, so it is that stage's alone. The
+    compulsion is `>= 3` for `x5_18`'s stated reason -- `affliction.tick`
+    caps a worsening at the final stage and a sheet sits there.
     """
     if c.stage == 1:
         c.penalty(WILL, 2, on=c.me, until=When.ENCOUNTER)
+    if c.stage >= 3:
+        # *"Final State: The target attacks the nearest creature in its
+        # line of sight."* `#1390`. No `when=`: the final state is not
+        # gated on anything, unlike `x5_18`'s bloodied stage.
+        c.must_attack(on=c.me, sight=True, until=When.ENCOUNTER)
 
 
 @power("x5_43", cls="disease", level=13, usage=AT_WILL,

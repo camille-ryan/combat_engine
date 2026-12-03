@@ -314,7 +314,7 @@ def x5_66(c: Cast) -> None:
 
 @power("x5_18", cls="disease", level=16, usage=AT_WILL,
        action=ActionType.NONE, target=NO_TARGET, reach=Melee(0),
-       dropped=("c.must_attack(on=, against=)", "affliction.tick(dies=)"))
+       dropped=("affliction.tick(dies=)",))
 def x5_18(c: Cast) -> None:
     """Four stages and the shortest card of the three: one defence penalty
     is the whole of what a board can carry.
@@ -326,20 +326,36 @@ def x5_18(c: Cast) -> None:
     would ever close it. Not a marker for that reason: a marker names a gap
     something could fill.
 
-    **Stage 2's second sentence is `c.must_attack(on=, against=)`.** "While
-    bloodied, the target succumbs to madness and attacks the nearest
-    creature" takes the character's turn away from it, which is an
-    instruction to whoever is choosing its actions, and nothing constrains
-    that. `m784a3` and `x5_34` carry the same symbol for the same clause,
-    so it is reused. Note which half of the printed sentence this is: the
-    row is not being asked to *make* the swing -- `x5_54` does that, where
-    the page hands the attack out itself -- but to force the character's
-    own choice of target, which is a different mechanism and the one that
-    does not exist.
+    **Stage 2's second sentence is written now, and the reasoning this
+    docstring carried for it was wrong.** It said *"attacks the nearest
+    creature takes the character's turn away from it, which is an
+    instruction to whoever is choosing its actions"* -- a policy
+    instruction. Camille ruled the other way on `#1390`:
 
-    The bloodied gate is deliberately not written on its own. On its own it
-    would be a predicate nothing reads, and a half-written clause that
-    looks finished is the failure mode this component produces.
+    > *"Yes, same thing. And if a creature has something like 'you can
+    > only use this power against the nearest enemy', then it must use
+    > instead a valid power that it has. I think this also makes it
+    > cheaper - limit the action space to only the valid targets and then
+    > bar any powers that don't meet that criteria."*
+
+    So it narrows the **legal** pool, which binds a human holding the
+    character too, and `c.must_attack` is the verb.
+
+    **`nearest_creature`, which is the verb's default and is the whole
+    horror of the card.** The page says *creature*, not enemy: a maddened
+    victim turns on whoever is closest, its own allies included. Eight of
+    the eleven rows on this mechanism read that way, which is why the
+    any-side reader exists at all -- `nearest_enemy` would have made this
+    disease politely spare the party.
+
+    The half the row is still not asked to do is **make** the swing --
+    `x5_54` does that, where the page hands the attack out itself. This
+    forces the choice of target, which is the other half and the one
+    `#1390` built.
+
+    The bloodied gate rides on the compulsion as `when=` rather than
+    standing alone, which is what the old note was right about: on its own
+    it would have been a predicate nothing reads.
 
     **Stage 3 is `affliction.tick(dies=)`.** "Final State: the target dies,
     and a m708 burrows out of its skull" is the track killing the character
@@ -355,3 +371,11 @@ def x5_18(c: Cast) -> None:
     """
     if c.stage >= 2:
         c.penalty(WILL, 2, on=c.me, until=When.ENCOUNTER)
+        # *"While bloodied, the target succumbs to madness and attacks the
+        # nearest creature."* `#1390`. The default selector is the
+        # any-side one, which is what the page says.
+        me = c.me
+        c.must_attack(
+            on=me, until=When.ENCOUNTER,
+            when=lambda _ctx: c.bloodied(me),
+        )

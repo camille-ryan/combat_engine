@@ -2580,11 +2580,13 @@ def m784a2(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.HEALING],
-    dropped=("c.must_attack(on=, against=)",),
+    dropped=("policy.charge_when_possible",),
 )
 def m784a3(c: Cast) -> None:
-    """Three of four clauses play: the extra die, the row it loses, and the
-    heal as its turn closes.
+    """*"He must attack the nearest foe, charging when possible."*
+
+    All four mechanical clauses play now: the extra die, the row it loses,
+    the heal as its turn closes, and **whom it must attack**.
 
     Losing the row is a hold rather than a question, because `c.forbid` takes
     no gate -- so it is laid as the creature crosses the line and lifted again
@@ -2592,32 +2594,50 @@ def m784a3(c: Cast) -> None:
     five a turn. Laid once and left, the row would stay gone after a heal that
     the printed "while" gives it back.
 
-    What it must do with its turns is the gap.
+    **The compulsion is `c.must_attack`, and the analogy this docstring
+    rested on is now a ruling.** It used to say the premise was an
+    analogy to `must_take_openings` -- compelled *action* against
+    compelled *target* -- and that Camille had not said the two read
+    alike. She has, on `#1390`:
 
-    **This said "that is a policy instruction" and the tree already
-    settles it the other way.** `Cast.must_take_openings` carries
-    Camille's ruling on the same question, asked whether *"you must make
-    every opportunity attack you can"* makes the opening non-refusable or
-    merely tells the computer player to always swing:
+    > *"Yes, same thing. And if a creature has something like 'you can
+    > only use this power against the nearest enemy', then it must use
+    > instead a valid power that it has. I think this also makes it
+    > cheaper - limit the action space to only the valid targets and then
+    > bar any powers that don't meet that criteria."*
 
-    > *"it's a rules change. declining is forbiden."*
+    So it is a rules change and lives in the kernel: `dsl.candidates`
+    narrows the pool, and a power that cannot reach the legal set stops
+    being offered at all.
 
-    A printed **must** narrows what the rules allow; which of the allowed
-    options to prefer is `policy/`, and the root file draws that line in
-    those words. So the owner is the engine -- a narrowing of
-    `dsl.candidates`, where `Target.nearest` already has a reader and
-    `c.counts_as_nearest` is the permission half.
+    **`nearest_enemy`, not the verb's default.** This card says *foe*.
+    Eight of the eleven rows on this mechanism say *creature* -- any
+    side -- which is why the default is the any-side reader; three say
+    foe or enemy and this is one of them.
 
-    `#1390` holds the design for all five rows on this symbol and names
-    the one premise it rests on: the ruling above is about compelled
-    **action** and this is compelled **target**, so it is an analogy
-    until Camille says the two read alike. Tagged `question` there rather
-    than guessed at here, because the reader lands in the targeting
-    filter that runs on every menu draw."""
+    **Laid with `when=` rather than through the watcher below.** The
+    printed *"while bloodied"* is a gate, not a duration, and
+    `c.must_attack` takes one where `c.forbid` does not -- which is the
+    whole reason the `bled`/`mended` pair exists for the forbidden row.
+    So this needs neither, and cannot get out of step with a heal the way
+    a hand-laid hold can.
+
+    **What is left is the preference, not the rule.** *"Charging when
+    possible"* is a choice among options the rules already allow -- the
+    creature may charge or walk and swing, and both are legal -- so by
+    the root file's own line it belongs to `policy/` and the marker says
+    so. It is not `c.must_attack`'s to express: that narrows *whom*, and
+    this is *how*."""
     me = c.me
     hold: list[Any] = []
     c.bonus(
         "damage", 0, dice="1d10", on=me, until=When.ENCOUNTER,
+        when=_while_bloodied(c),
+    )
+    # *"He must attack the nearest foe."* `#1390`. The same gate as the
+    # damage above, for the same printed "while".
+    c.must_attack(
+        "nearest_enemy", on=me, until=When.ENCOUNTER,
         when=_while_bloodied(c),
     )
 

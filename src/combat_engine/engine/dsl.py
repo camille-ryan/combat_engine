@@ -27,6 +27,12 @@ from .monster_math import NORMAL
 from .query import (
     alive,
     allies,
+    # **Added to the existing module-level import, not a local one.**
+    # `query` is already imported here at module scope, so this costs no
+    # new edge and cannot create a cycle -- and `candidates` is on the
+    # targeting hot path, where a function-local import would pay the
+    # module-lookup on every menu draw. `#1390`.
+    compelled_targets,
     creatures,
     enemies,
     line_of_effect,
@@ -5074,6 +5080,41 @@ def candidates(
         m.what == "ignore_line_of_effect" for m in mine.items
     )
 
+    # **Whom this creature is COMPELLED to attack**, if anything compels
+    # it. `#1390`, and Camille's ruling is that this is a rules change
+    # rather than advice to the AI:
+    #
+    # > *"limit the action space to only the valid targets and then bar
+    # > any powers that don't meet that criteria"*
+    #
+    # Computed **once** per call rather than per candidate, like `said`
+    # below, and behind the same existence scan `waived` uses -- a prefix
+    # test over labels that are not there on any ordinary board, so the
+    # distance measurements never happen. `compelled_targets` carries the
+    # cost argument.
+    #
+    # **`None` and an empty set are different answers**, which is why
+    # this is not a falsy test. `None` is "nothing compels this
+    # creature"; empty is "compelled, and no legal target exists", so
+    # every attack is barred. Collapsing them would let a compelled
+    # creature with nobody in reach attack freely -- the opposite of the
+    # ruling.
+    compelled = compelled_targets(world, actor) if p.attack is not None else None
+
+    def uncompelled(aim: int) -> bool:
+        """Is `aim` legal for a creature compelled to attack somebody?
+
+        **Only an ATTACK is compelled**, which is why the call above is
+        gated on `p.attack is not None` rather than asked of every power.
+        The printed sentences all say *attack* -- *"he must attack the
+        nearest foe"*, *"the target attacks the nearest creature"* -- and
+        a creature driven mad is not thereby stopped from drinking a
+        potion or healing an ally. Narrowing every power would have
+        refused those too, silently, and a utility that offers nobody
+        looks exactly like a utility with no legal target.
+        """
+        return compelled is None or aim in compelled
+
     def unblocked(aim: int) -> bool:
         return bool(waived and mine is not None and mine.total(
             "ignore_line_of_effect", {"attacker": actor, "target": aim}) > 0)
@@ -5122,6 +5163,7 @@ def candidates(
         c
         for c in pool
         if can_aim(c)
+        and uncompelled(c)
         and not refuses(c)
         and (squares(world, c) & area or c in nearer)
         and (unblocked(c)
