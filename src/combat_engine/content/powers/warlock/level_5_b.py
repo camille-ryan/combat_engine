@@ -22,6 +22,7 @@ armed here as a watch that fires without asking.
 from __future__ import annotations
 
 from combat_engine.engine import (
+    AC,
     CHA,
     CON,
     DAILY,
@@ -225,16 +226,11 @@ def p13642(c: Cast) -> None:
     it, where a feat reading "your radiant powers" would have found the
     ward. #590.
     """
-    c.world.effects.apply(
-        c.me,
-        c.me,
-        When.ENCOUNTER,
-        label=c.ref,
-        mods=[
-            (c.me, Mod(what="ac", value=2, kind="shield", label=c.ref)),
-            (c.me, Mod(what="ref", value=2, kind="shield", label=c.ref)),
-        ],
+    ward = c.bonus(
+        AC, 2, on=c.me, kind="shield", until=When.ENCOUNTER, hold_label=c.ref
     )
+    if ward is not None:
+        c.bonus(REF, 2, on=c.me, kind="shield", onto=ward)
 
 
 @power(

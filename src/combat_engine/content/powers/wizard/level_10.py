@@ -71,7 +71,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Miss,
-    Mod,
     MoveEnd,
     Position,
     Powers,
@@ -182,11 +181,18 @@ def _area_or_close(world: World, me: int, ev: object) -> bool:
 def p1231(c: Cast) -> None:
     """"Otherwise the effect lasts for 1 hour" is the encounter: there is no
     longer clock on this board, and the images are gone before it in any
-    fight where three attacks miss."""
-    images = Mod(what=AC.value, value=6, kind="power", label=c.ref)
-    veil = c.world.effects.apply(
-        c.me, c.me, When.ENCOUNTER, label=c.ref, mods=[(c.me, images)]
+    fight where three attacks miss.
+
+    The modifier is read back off the hold, because each miss takes two
+    points off the one that stands rather than laying a smaller one -- two
+    power bonuses do not stack and the larger would win, so the +6 would
+    never wear off at all."""
+    veil = c.bonus(
+        AC, 6, on=c.me, kind="power", until=When.ENCOUNTER, hold_label=c.ref
     )
+    if veil is None:
+        return
+    images = veil.mods[-1][1]
 
     def popped(ev: Miss) -> None:
         if ev.target != c.me or veil.ended:

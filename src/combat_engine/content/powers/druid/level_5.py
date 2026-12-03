@@ -7,8 +7,9 @@ itself. The attack each unlocks is a separate compendium row.
 `p16120` is the one row here with a shape of its own: a penalty that deepens
 every time the target is hit, to a floor. Five separate penalties would be
 five saving throws -- penalties always stack, so "the largest wins" is not
-available either -- so it is one hold carrying five `Mod` objects whose
-values are written down in place as the blows land.
+available either -- so four of the five `c.penalty` calls pass `onto=` the
+first one's hold, and the modifiers are read back off it and written down in
+place as the blows land.
 
 The four summoning rows of this level are written the way `level_1_d.py`
 writes its own: `Summon` in the header, `c.summon_inline` and one `c.command`
@@ -44,7 +45,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Summon,
     When,
@@ -272,10 +272,11 @@ def p13519(c: Cast) -> None:
 def p16120(c: Cast) -> None:
     """One hold, five modifiers, and the numbers written down in place.
 
-    `c.penalty` would make an effect per modifier, and a save-ends hold per
-    modifier is five saving throws against one printed line. Penalties
-    always stack, so laying a deeper one on top adds rather than replaces --
-    which is why the values are edited rather than reapplied.
+    Four of the five `c.penalty` calls pass `onto=` the first one's hold:
+    an effect per modifier would be five saving throws against one printed
+    line. Penalties always stack, so laying a deeper one on top adds rather
+    than replaces -- which is why the values are edited rather than
+    reapplied, and the modifiers to edit are read back off the hold.
     """
     landed = bool(c.strike())
     if landed:
@@ -286,12 +287,14 @@ def p16120(c: Cast) -> None:
     if victim is None:
         return
     floor = -5 if landed else -2
-    mods = [Mod(what=what, value=-1, kind="untyped", label=c.ref)
-            for what in ("attack", AC.value, FORT.value, REF.value, WILL.value)]
-    hold = c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        mods=[(victim, m) for m in mods],
+    hold = c.penalty(
+        "attack", 1, on=victim, until=When.SAVE_ENDS, hold_label=c.ref
     )
+    if hold is None:
+        return
+    for line in (AC, FORT, REF, WILL):
+        c.penalty(line, 1, on=victim, onto=hold)
+    mods = [mod for _holder, mod in hold.mods]
 
     def worsen(ev: Hit) -> None:
         if ev.target != victim or hold.ended:

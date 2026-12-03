@@ -393,18 +393,22 @@ def p7091(c: Cast) -> None:
 
     The modifier is mutated in place. Laying a fresh penalty each time would
     stack -- penalties always do -- and reach the floor after two swings
-    instead of three.
+    instead of three. It is read back off the hold rather than built here:
+    `c.penalty` returns the `Effect`, and `Effect.mods` is a list of
+    `(holder, Mod)`, which is the same door `items/armour.py` uses to wear
+    a bonus down.
     """
     victim = c.target
     if victim is None:
         return
     start, step, floor = (4, 2, 10) if c.strike() else (2, 1, 5)
-    blunted = Mod(
-        what="damage", value=-start, kind="untyped", when=_melee_row, label=c.ref
+    hold = c.penalty(
+        "damage", start, on=victim, until=When.ENCOUNTER,
+        when=_melee_row, hold_label=c.ref,
     )
-    hold = c.world.effects.apply(
-        victim, c.me, When.ENCOUNTER, label=c.ref, mods=[(victim, blunted)]
-    )
+    if hold is None:
+        return
+    blunted = hold.mods[-1][1]
 
     def worsens(ev: Hit) -> None:
         if ev.attacker == victim and _melee_row({"power": ev.power}):

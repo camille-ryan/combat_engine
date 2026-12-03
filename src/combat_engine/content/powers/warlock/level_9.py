@@ -32,7 +32,6 @@ from combat_engine.engine import (
     DamageType,
     Dropped,
     Keyword,
-    Mod,
     Ranged,
     SavingThrow,
     Summon,
@@ -127,16 +126,13 @@ def p1408(c: Cast) -> None:
     if victim is None:
         return
 
-    fates = c.world.effects.apply(
-        victim,
-        c.me,
-        When.ENCOUNTER,
-        label=f"{c.ref} five fates",
-        mods=[
-            (victim, Mod(what="attack", value=-4, kind="untyped", label=c.ref)),
-            (victim, Mod(what="save", value=-4, kind="untyped", label=c.ref)),
-        ],
+    fates = c.penalty(
+        "attack", 4, on=victim, until=When.ENCOUNTER,
+        hold_label=f"{c.ref} five fates",
     )
+    if fates is None:
+        return
+    c.penalty("save", 4, on=victim, onto=fates)
     weak = c.vulnerable(5, until=When.ENCOUNTER, on=victim)
     if weak is not None:
         fates.on_end.append(lambda: c.world.effects.end(weak, "the fates ran out"))

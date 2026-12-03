@@ -34,9 +34,9 @@ looked like a rule that never applies.
 
 **An aura carrying two modifiers is one effect with two mods.** `_aura`
 wants a single `Effect` per occupant so that leaving the ring takes the
-whole thing off, and m115829a0 prints a bonus to two defences. Two `c.bonus`
-calls are two effects and the helper can only hold one, so the pair goes
-through `effects.apply` with a `Mod` each.
+whole thing off, and m115829a0 prints a bonus to two defences. The second
+`c.bonus` therefore passes `onto=` the first one's hold rather than laying
+its own, which is what returns one `Effect` to the ring. #1326.
 
 **"Save ends both" over two vulnerabilities is one save.** m5213a4 prints
 two, and `c.vulnerable` returns an effect per type. The second is laid for
@@ -118,7 +118,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     Moved,
     MoveStart,
     Ranged,
@@ -196,18 +195,6 @@ def _marked_swung_elsewhere(within: int) -> Callable[[World, int, Any], bool]:
     return check
 
 
-def _aura_mods(c: Cast, who: int, mods: list[Mod]) -> Effect | None:
-    """One hold carrying several modifiers, for an aura that prints two.
-
-    `_aura` keeps one `Effect` per occupant so that stepping out takes the
-    whole of it off, and two `c.bonus` calls are two effects. This is the
-    one door to a single hold with a modifier each.
-    """
-    return c.world.effects.apply(
-        who, c.me, When.ENCOUNTER, label=c.ref, mods=[(who, m) for m in mods]
-    )
-
-
 def _big_crit(c: Cast, small: str, big: str) -> None:
     """The printed "crit N+4d6, or N+4d10 against a Large or larger
     creature". N is already the maxed dice `c.damage` rolls on a critical,
@@ -242,14 +229,10 @@ def m115829a0(c: Cast) -> None:
         return who != me and alive(c.world, who) and team(c.world, who) is team(c.world, me)
 
     def hold(who: int) -> Effect | None:
-        return _aura_mods(
-            c,
-            who,
-            [
-                Mod(what=AC.value, value=2, kind="untyped", label=c.ref),
-                Mod(what=REF.value, value=2, kind="untyped", label=c.ref),
-            ],
-        )
+        standing = c.bonus(AC, 2, on=who, until=When.ENCOUNTER, hold_label=c.ref)
+        if standing is not None:
+            c.bonus(REF, 2, on=who, onto=standing)
+        return standing
 
     _aura(c, 1, eligible, hold)
 

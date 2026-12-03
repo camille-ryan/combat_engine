@@ -387,18 +387,13 @@ def _gore(c: Cast, who: int | None) -> None:
     if who is None or not c.strike(on=who):
         return
     c.damage(c.w(2), c.str_mod, on=who)
-    # One effect, not four calls to `c.penalty`: "save ends" on a line
-    # naming all the defences is one saving throw.
-    c.world.effects.apply(
-        who,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[
-            (who, Mod(what=d.value, value=-2, kind="untyped", label=c.ref))
-            for d in (AC, FORT, REF, WILL)
-        ],
-    )
+    # One effect, not four: "save ends" on a line naming all the defences
+    # is one saving throw, so the other three go `onto=` the first's hold.
+    hold = c.penalty(AC, 2, on=who, until=When.SAVE_ENDS, hold_label=c.ref)
+    if hold is None:
+        return
+    for line in (FORT, REF, WILL):
+        c.penalty(line, 2, on=who, onto=hold)
 
 
 @power(
