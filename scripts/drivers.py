@@ -57784,6 +57784,70 @@ def a_prerequisite_term_resolves(out: Result) -> None:
                 return str(row["ref"])
         return ""
 
+    def _dealt_holding(ref: str) -> tuple[Any, list[str]] | None:
+        """A dealer-made character whose hand really holds `ref`. `#1741`.
+
+        The route is **searched, not listed**, for the reason `role` and
+        `source` above give: a row that moves from one chassis to another
+        later cannot make this builder silently wrong, and nine `ref`
+        entries would otherwise each need their granting class written
+        down beside them and kept true.
+
+        **The row says its own route, so this is a lookup and not a
+        search.** `dsl.REGISTRY[ref].cls` holds what grants the row -- a
+        class word for a class power or feature, and an `x7_` theme ref
+        for a theme row -- so the posing is one `loadout` call. The first
+        draft walked all 20 classes and 40 chassis seeds each and took
+        **114s** for this one rule against 2s before; reading `cls` takes
+        it back under 3s and cannot drift, because it asks the row rather
+        than guessing at it.
+
+        **A theme route goes through `loadout(theme=)`, and that matters
+        here.** The dealer passes no theme today (`#1740` is the campaign
+        half), so a theme row is in no dealt hand -- but the mechanism
+        that deals it is `loadout`, which is what this arm is asking
+        about. Reading the route from `cls` gets that right where a walk
+        over classes reported all ten theme terms *never satisfiable*,
+        which is true of today's dealer and false of the verb.
+
+        Returns `None` when the row names no route, which is the honest
+        answer and the one the arm wants: an entry naming a row nothing
+        grants is exactly the fault it exists to report.
+        """
+        from combat_engine.engine.dsl import REGISTRY
+
+        row = REGISTRY.get(ref)
+        route = (getattr(row, "cls", "") or "") if row is not None else ""
+        if not route:
+            return None
+        if route.startswith("x7_"):
+            hand = chargen.loadout("fighter", level=10, theme=route)
+            if ref not in hand:
+                return None
+            return (Character(cls="fighter", level=10, race="r2",
+                              theme=route), list(hand))
+        if route not in chargen.CLASSES:
+            return None
+        hand = chargen.loadout(route, level=10)
+        if ref in hand:
+            return Character(cls=route, level=10, race="r2"), list(hand)
+        # A row its class deals only on one chassis -- `cf:rogue-thief-f6`
+        # and the four `#1537` already names. The chassis pool is read
+        # from the dealer rather than listed, same argument as above.
+        from random import Random as _R
+
+        seen: set[str] = set()
+        for seed in range(40):
+            chassis = chargen.deal_chassis(_R(seed), route)
+            if not chassis or chassis in seen:
+                continue
+            seen.add(chassis)
+            hand = chargen.loadout(route, level=10, who_chassis=chassis)
+            if ref in hand:
+                return (Character(cls=route, level=10, race="r2",
+                                  chassis=chassis), list(hand))
+        return None
+
     def posed(leaf: dict) -> tuple[Any, list[str]] | None:
         """A character and a hand that satisfy one alias leaf, or None.
 
@@ -57879,8 +57943,27 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             # which poses each leaf in turn -- so a term naming five
             # chassis features is satisfied by holding one of them,
             # which is what the printed sentence means.
-            return Character(cls="fighter", level=10, race="r2"), [
-                str(leaf["ref"])]
+            #
+            # **And the posing above was VACUOUS, which is `#1741`.** It
+            # handed the character the row the term names and then asked
+            # whether the character holds it. Planted on one entry: the
+            # correct row green, a real power no theme grants green, and
+            # `p999999` -- a ref that exists nowhere at all -- green too.
+            # So the arm this builder serves could not fail for any `ref`
+            # entry, and the six it is credited with rescuing had gone
+            # from a true *"nothing can check this"* to a pass.
+            #
+            # The hand now comes from the **dealer**. `_dealt_holding`
+            # searches the classes and chassis the dealer can make for one
+            # whose loadout really holds the row, and returns that hand;
+            # a ref nothing deals is unposable, which is the fail-closed
+            # answer this builder is built on and the honest one -- an
+            # entry naming a row no character can hold is exactly what the
+            # arm exists to report.
+            posing = _dealt_holding(str(leaf["ref"]))
+            if posing is None:
+                return None
+            return posing
         if "deity" in leaf:
             # **A character who worships that god**, which is the whole of
             # what `meets`' `deity` atom asks -- `bool(who.worships) and
@@ -58276,29 +58359,33 @@ def a_prerequisite_term_resolves(out: Result) -> None:
         f"listed of {ABSENT}: {[t for t in ABSENT if t in TERM_MEANS]}",
     )
 
-    # -- a `ref` term against a DEALT hand, because the arm above cannot --
+    # -- WHICH theme, which the arm above does not ask -------------------
     #
-    # **The satisfiability arm is vacuous for every `ref` entry and this
-    # is the arm that is not.** `posed`'s `ref` branch builds the hand by
-    # *handing over the row the term names*, so `meets` is then asked
-    # whether a character given `X` holds `X`. It does. Planted twice on
-    # `q44`: pointed at `p1`, a real power no theme grants, the arm stays
-    # green; pointed at `p999999`, a ref that does not exist anywhere,
-    # it stays green.
+    # The arm above now poses a `ref` leaf from a hand the **dealer**
+    # makes (`_dealt_holding`, `#1741`), so it reds on a term pointing at
+    # a row nothing grants. What it still cannot see is a term pointing at
+    # the **wrong** row of the right kind, because a sibling theme's
+    # level-0 row is dealt by `loadout(theme=)` just as readily.
     #
-    # That is `audit.board` granting the row under test, in a different
-    # instrument -- and worse than merely weak, because the arm's own note
-    # records six `ref` entries that read *"never satisfiable"* until it
-    # existed. They did, for the right reason (an unknown leaf is
-    # unposable), and the arm turned a false alarm into a vacuous pass
-    # rather than into a measurement.
+    # That is the case the longest-match bug in `#1537` would have
+    # produced -- two of the ten printed terms match two themes on a plain
+    # substring test, the shorter name sitting inside the longer -- so it
+    # is the mistake most likely to be made here and it needs its own arm.
+    # Planted: `q153` pointed at `p12258`, which is `x7_661`'s level-0 row
+    # rather than `x7_658`'s, is green above and red here.
     #
-    # So the ten theme terms are checked against a hand the DEALER makes.
-    # Each theme's referent is its level-0 row, and `loadout(theme=)` is
-    # the only thing that puts one in a hand -- so the control is the same
-    # class and level with no theme, which must NOT hold it. The general
-    # fix to `posed` is filed; this arm is what makes the ten entries
-    # evidence today. `#1537`, `#1741`.
+    # The control is the same class and level with **no** theme, which
+    # must not hold the row. `dealt=True` alone would be satisfied by any
+    # dealable row; `dealt and not control` is what pins the referent.
+    #
+    # **Both arms are kept, and the history is why.** `posed`'s `ref`
+    # branch used to build the hand by handing over the row the term
+    # names, so it asked whether a character given `X` holds `X` -- green
+    # for `q44 -> p1` and green for `q44 -> p999999`. The arm's own note
+    # credited it with rescuing six entries that read *"never
+    # satisfiable"*; they did, for the sound reason that an unknown leaf
+    # is unposable, and it had turned a true "nothing can check this" into
+    # a pass. `#1537`, `#1741`.
     THEMES = {"q44": "x7_642", "q91": "x7_643", "q96": "x7_654",
               "q109": "x7_655", "q153": "x7_658", "q178": "x7_661",
               "q212": "x7_664", "q219": "x7_670", "q221": "x7_673",
@@ -58321,8 +58408,8 @@ def a_prerequisite_term_resolves(out: Result) -> None:
         not wrong,
         "and each of the ten THEME terms answers True for a hand the"
         " dealer makes with that theme and False for the same character"
-        " without it -- the arm above cannot see this, because its `ref`"
-        " posing hands over the very row it then looks for",
+        " without it -- which pins WHICH theme, where the arm above only"
+        " asks whether anything deals the row at all",
         f"{len(THEMES)} checked; wrong: {wrong}",
     )
 
