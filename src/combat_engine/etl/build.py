@@ -1407,6 +1407,9 @@ class Report:
     seconds: int = 0
     crossed: int = 0
     companions: int = 0
+    #: Specs whose minted `x12_` placeholder became the real power ref it
+    #: names. `#1721`, and `_repoint_minted` is the pass.
+    repointed: int = 0
     #: Stat blocks printed inside an item's own entry, imported by
     #: `_conjured` with an `m<item id>c<n>` ref. #601.
     #:
@@ -1722,6 +1725,15 @@ def build() -> Report:
     monster_parser.set_common(_common_words(source, out, report))
     _monsters(source, out, report, names)
     _powers(source, out, report, names)
+    # **A minted placeholder that a real imported power answers. `#1721`.**
+    #
+    # Run HERE and not at mint time, which is the constraint that issue
+    # does not state: `_monsters` writes the index **before** `_powers`
+    # populates the `power` table, so when `_opaque_shared_abilities`
+    # decides to mint it has no way to know whether the name it is
+    # minting for is a power this build imports. The information only
+    # exists on this line.
+    report.repointed = _repoint_minted(out, names)
     report.classes = _classes(source, out, names)
     report.weapons = _weapons(source, out, names)
     report.armour = _armour(source, out, names)
@@ -2277,6 +2289,85 @@ def _feat_phrases(source: sqlite3.Connection, rows: list) -> dict[str, str]:
             if printed:
                 out[f"{printed} feat"] = f"{feats[printed]} feat"
     return out
+
+
+def _repoint_minted(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]],
+) -> int:
+    """Swap a minted `x12_` token for the real power ref it names. `#1721`.
+
+    `_opaque_shared_abilities` mints `x12_<digest>` for an ability name
+    several creatures print, which is the right answer when there is
+    genuinely nothing to point at. For five of the 21 live tokens there
+    is: the name is a character power this build **imports**, so a monster
+    spec cites a placeholder resolving to nothing where a real ref was
+    available.
+
+    **Why it cannot be done at mint time.** `build` calls `_monsters`
+    before `_powers`, so the `power` table is empty when the token is
+    minted and `names` holds no `p…` entry yet. This pass runs after both
+    and therefore knows the answer.
+
+    **Only an EXACT, UNIQUE name match on an imported row.** Three of the
+    21 name a power printed above the import band -- a placeholder is the
+    honest output for those and they are left alone -- and 13 are not
+    powers at all. So the test is membership of the `power` table, not a
+    guess about what the name looks like.
+
+    **And a name held by more than one power is left alone too.** The
+    token means "several creatures print this"; if several *powers* print
+    it as well then the citation is ambiguous in the other direction and a
+    placeholder is still the better answer than picking one.
+
+    `#1698` measured 1,723 fragment-vs-whole-name collisions and its
+    lesson was that a general rule re-points mostly-correct
+    substitutions. This is the opposite direction: a minted token is
+    already known to resolve to nothing, so replacing one with a real ref
+    cannot make a correct citation wrong. That is the whole safety
+    argument.
+
+    Returns how many specs were re-pointed.
+    """
+    import re as _re
+
+    powers: dict[str, list[str]] = {}
+    for ref, in out.execute("SELECT ref FROM power"):
+        nm = ((names.get(ref) or {}).get("name") or "").strip().lower()
+        if nm:
+            powers.setdefault(nm, []).append(ref)
+
+    swap: dict[str, str] = {}
+    for token, entry in names.items():
+        if not token.startswith("x12_"):
+            continue
+        nm = ((entry or {}).get("name") or "").strip().lower()
+        hits = powers.get(nm, [])
+        if len(hits) == 1:
+            swap[token] = hits[0]
+    if not swap:
+        return 0
+
+    moved = 0
+    pattern = _re.compile("|".join(_re.escape(k) for k in sorted(swap)))
+    for table, in out.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+    ).fetchall():
+        cols = {r[1] for r in out.execute(f"PRAGMA table_info({table})")}
+        if not {"ref", "spec"} <= cols:
+            continue
+        for ref, spec in out.execute(
+            f"SELECT ref, spec FROM {table}"
+        ).fetchall():
+            if not spec or "x12_" not in spec:
+                continue
+            fixed = pattern.sub(lambda m: swap[m.group(0)], spec)
+            if fixed != spec:
+                out.execute(
+                    f"UPDATE {table} SET spec = ? WHERE ref = ?",
+                    (fixed, ref),
+                )
+                moved += 1
+    return moved
 
 
 def _creature_names(
