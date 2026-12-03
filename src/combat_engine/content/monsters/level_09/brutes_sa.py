@@ -89,7 +89,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Position,
     Ranged,
     Relation,
@@ -1670,13 +1669,12 @@ def m4205a3(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    mods = [
-        (victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref)),
-        (victim, Mod(what="save", value=-2, kind="untyped", label=c.ref)),
-    ]
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref, mods=mods, ongoing=(5, DamageType.NECROTIC)
-    )
+    # `#1326`: the burn, the attack penalty and the save penalty are one
+    # printed sentence and one saving throw.
+    hold = c.ongoing(5, DamageType.NECROTIC, on=victim,
+                     until=When.SAVE_ENDS)
+    for what in ("attack", "save"):
+        c.penalty(what, 2, on=victim, onto=hold)
 
 
 @power(

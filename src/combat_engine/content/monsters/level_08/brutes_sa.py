@@ -1407,18 +1407,13 @@ def m2303a3(c: Cast) -> None:
         c.hit()
         victim = c.target
         if victim is not None:
-            mod = c.world.effects.apply(
-                victim, c.me, When.SAVE_ENDS, label=f"{c.ref} attack-2",
-                mods=[(victim, _m2303_mod(c))],
-                ongoing=(5, DamageType.POISON),
-            )
-            _ = mod
-
-
-def _m2303_mod(c: Cast) -> Any:
-    from combat_engine.engine import Mod
-
-    return Mod(what="attack", value=-2, kind="untyped", label=c.ref)
+            # `#1326`. The `_m2303_mod` helper existed only to build the
+            # `Mod` this door now builds, so it is gone -- and with it the
+            # `_ = mod` line that silenced an unused assignment.
+            hold = c.ongoing(5, DamageType.POISON, on=victim,
+                             until=When.SAVE_ENDS,
+                             label=f"{c.ref} attack-2")
+            c.penalty("attack", 2, on=victim, onto=hold)
 
 
 # ==========================================================================

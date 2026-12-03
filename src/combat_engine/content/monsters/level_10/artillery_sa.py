@@ -76,7 +76,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Movement,
     Position,
     Ranged,
@@ -1043,13 +1042,10 @@ def m4010a2(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    mods = [
-        (victim, Mod(what="fort", value=-2, kind="untyped", label=c.ref)),
-        (victim, Mod(what="save", value=-2, kind="untyped", label=c.ref)),
-    ]
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref, mods=mods, ongoing=(5, DamageType.POISON),
-    )
+    # `#1326`: one hold for one printed sentence.
+    hold = c.ongoing(5, DamageType.POISON, on=victim, until=When.SAVE_ENDS)
+    for what in ("fort", "save"):
+        c.penalty(what, 2, on=victim, onto=hold)
 
 
 @power(

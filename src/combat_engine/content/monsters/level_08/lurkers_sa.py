@@ -1436,14 +1436,12 @@ def _one_save_two_mods(c: Cast, victim: int, amount: int, dtype: DamageType) -> 
     """"-2 to all defenses, and ongoing N damage (save ends both)" -- four
     mods and a burn, bundled under one roll the way a single mod-plus-burn
     already is elsewhere in this tree."""
-    from combat_engine.engine import Mod
-
-    which = [AC, REF, WILL, FORT]
-    mods = [(victim, Mod(what=w, value=-2, kind="untyped", label=c.ref)) for w in which]
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=f"{c.ref} defences+burn",
-        mods=mods, ongoing=(amount, dtype),
-    )
+    # `#1326`: every defence and the burn on one hold, so one saving
+    # throw governs the printed sentence.
+    hold = c.ongoing(amount, dtype, on=victim, until=When.SAVE_ENDS,
+                     label=f"{c.ref} defences+burn")
+    for w in (AC, REF, WILL, FORT):
+        c.penalty(w, 2, on=victim, onto=hold)
 
 
 @power(
