@@ -270,6 +270,11 @@ def main() -> int:
         # Last, for the same reason chargen is late: it navigates away.
         _check_story(page, check, problems)
 
+        # After story for the same reason again, and it tolerates being
+        # reached from any of the other pages -- it derives the base URL
+        # by stripping whichever leaf the browser is sitting on.
+        _check_party(page, check, problems)
+
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
             print(f"\n  screenshot: {args.shot}")
@@ -483,6 +488,145 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
 
     if len(problems) == before:
         print("  story page ok")
+
+
+PARTY_SAVE = "browser-swaps"
+
+
+def _make_party_save() -> int:
+    """A saved party whose first character really carries a swap. `#1445`.
+
+    **Its own fixture rather than whatever `saves/` happens to hold**, for
+    the reason `web/CLAUDE.md` gives about pinning a seed: a page checked
+    against a developer's own saves counts a different number of rows on
+    every machine, and a count that moves hides a failure as easily as a
+    skip. Seed 4 at level 10 is the sheet `api_smoke` uses, chosen because
+    it has one.
+
+    Returns how many swaps the sheet carries, so the assertions below can
+    be shown non-vacuous rather than assumed to be.
+    """
+    import combat_engine.content as _unused  # noqa: F401
+    from combat_engine import chargen
+    from combat_engine.engine.components import Build, Powers
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, Sheet, save
+
+    world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(4))
+    eid = chargen.spawn(world, chargen.Character("rogue", 10, []), (3, 3))
+    build = world.need(eid, Build)
+    known = world.need(eid, Powers)
+    sheet = Sheet(
+        cls="rogue", level=10, build=getattr(build, "leg", "") or "",
+        feats=[r for r in (known.all or ()) if r.startswith("f")],
+        powers=sorted(set(getattr(build, "hand", None) or ())),
+    )
+    save.save_party(Party(sheets=[sheet]), PARTY_SAVE)
+    return len(chargen.swaps_on_rest(
+        sheet.character, choices=build.choices or ()))
+
+
+def _drop_party_save() -> None:
+    from combat_engine.story import save
+
+    save.party_path(PARTY_SAVE).unlink(missing_ok=True)
+
+
+def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
+    """The saved-party page: the rest-time swap a human can finally make.
+
+    `#1445` step 4, and the last of its four. Camille's ruling on `#1441`
+    is that the AI never needs this and a human does, so this page is the
+    only consumer and `browser.py` is its only cover -- `web/CLAUDE.md`
+    says so in those terms.
+
+    **The sharp assertion is that the button CHANGES something that
+    survives a reload**, not that it is clickable. That is `#1707` seen
+    from the page: before `Sheet.choices` the re-tune was re-derived away,
+    so a button would have reported success and the next load would have
+    undone it. So this clicks, asserts the row's direction flipped, then
+    **navigates away and back** and asserts it is still flipped.
+
+    Its own page and its own class names, so none of this touches the
+    encounter page's selectors. Run last, because it navigates away.
+    """
+    before = len(problems)
+    carried = _make_party_save()
+    try:
+        if carried < 1:
+            check.skip(
+                "the party page's re-tune button",
+                "the fixture party carries no swap, so there is nothing to"
+                " click. A fixture fault rather than a page one -- seed 4"
+                " at level 10 is chosen BECAUSE it has one, so reaching"
+                " this means the draw moved",
+            )
+            return
+        base = page.url.split("/index.html")[0].rstrip("/")
+        for leaf in ("/chargen.html", "/story.html", "/replay.html"):
+            base = base.split(leaf)[0].rstrip("/")
+        page.goto(f"{base}/party.html")
+        page.wait_for_selector(".swap-row", timeout=20000)
+
+        rows = _settled(page, ".swap-row", carried, timeout=20000)
+        check.that(rows == carried,
+                   "the party page draws every swap the sheet carries",
+                   f"drew {rows}, sheet has {carried}")
+
+        # **Asked whether it is enabled before clicking**, per the house
+        # rule: Playwright retries a disabled button for thirty seconds
+        # and then raises, so a real regression would report itself as a
+        # harness timeout.
+        button = page.locator(".swap-apply").first
+        check.that(button.is_enabled(),
+                   "the re-tune button is enabled before it is clicked")
+
+        was = button.get_attribute("data-holding")
+        taking = button.get_attribute("data-taking")
+        check.that(bool(was) and bool(taking) and was != taking,
+                   "the button names BOTH refs it trades between, so this"
+                   " check reads the same in either naming mode -- a label"
+                   " is a printed name with `CE_NAMES=on`",
+                   f"holding={was} taking={taking}")
+
+        button.click()
+        # The page reads the whole party back from the apply route, so the
+        # button it redraws carries the new direction.
+        flipped = _became(
+            page,
+            lambda: (page.locator(".swap-apply").first
+                     .get_attribute("data-holding")) == taking,
+            timeout=15000,
+        )
+        check.that(flipped,
+                   "clicking it FLIPS the trade -- the printed rule is a"
+                   " toggle, and the page redraws from the route's answer"
+                   " rather than from its own copy",
+                   f"{was} -> "
+                   f"{page.locator('.swap-apply').first.get_attribute('data-holding')}")
+
+        # **The arm that is really `#1707`.** A fresh load goes through
+        # `load_party` and re-spawns, which is the path that used to undo
+        # the choice.
+        page.goto(f"{base}/party.html")
+        page.wait_for_selector(".swap-row", timeout=20000)
+        after = (page.locator(".swap-apply").first
+                 .get_attribute("data-holding"))
+        check.that(after == taking,
+                   "and it SURVIVES a reload. This is #1707 through the"
+                   " page: the re-tune used to be re-derived away, so the"
+                   " button would have worked and the next visit would"
+                   " have shown the old trade",
+                   f"reloaded holding={after}, expected {taking}")
+
+        check.that(len(problems) == before,
+                   "no script errors on the party page",
+                   "; ".join(problems[before:][:3]))
+    finally:
+        _drop_party_save()
 
 
 def _check_chargen(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001

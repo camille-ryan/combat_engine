@@ -56602,9 +56602,16 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
              " which replays the pair instead of redrawing it",
              f"{[(s.feat, s.holding_drawn) for s in in_memory]}")
 
+    # **Removed in a `finally`, because a leftover save is not inert.**
+    # `save.party_names` lists it and `#1445`'s picker reads that, so a
+    # rule that litters the directory puts a fixture in a human's save
+    # list. `api_smoke`'s `_drop_swap_party` is the same discipline.
     save.save_party(party, "drivers-1707")
-    back = save.load_party("drivers-1707")
-    after_trip = swaps(back.sheets[0])
+    try:
+        back = save.load_party("drivers-1707")
+        after_trip = swaps(back.sheets[0])
+    finally:
+        save.party_path("drivers-1707").unlink(missing_ok=True)
 
     out.that(len(after_trip) == 2,
              "GUARD, not evidence: both swaps are still LISTED after the"

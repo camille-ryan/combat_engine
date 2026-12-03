@@ -458,7 +458,7 @@ def load(name: str) -> Campaign:
 #: got to. Keeping them apart is what lets somebody build a group once and
 #: play several adventures with it.
 def party_path(name: str) -> Path:
-    return SAVES / f"{Path(name).name}.party.json"
+    return SAVES / f"{Path(name).name}{PARTY_SUFFIX}"
 
 
 def save_party(party: Party, name: str,
@@ -506,10 +506,45 @@ def load_party(name: str) -> Party:
     return Party(sheets=[_sheet(s) for s in raw.get("party", ())])
 
 
+#: What `save_party` appends, so the two listings below can tell a party
+#: file from a campaign one. Written once rather than spelled out at each
+#: site, because that is exactly how they came to disagree.
+PARTY_SUFFIX = ".party.json"
+
+
 def names() -> list[str]:
-    """Every saved campaign on this machine."""
+    """Every saved campaign on this machine.
+
+    **`*.json` matches `*.party.json` too**, so this reported a party as a
+    campaign and the name it gave was unloadable: `removesuffix(".json")`
+    leaves `my-party.party`, and `load(...)` on that looks for
+    `my-party.party.json` -- which exists, is a party, and fails the
+    version check with a message about a campaign. Measured on this
+    machine when `party_names` was written: **3 of 4 entries were party
+    files**, and only one was a campaign.
+
+    Nothing reported it because the two writers never shared a reader
+    until `#1445` wanted a save picker. A page listing these would have
+    offered three campaigns that cannot be opened.
+    """
     if not SAVES.exists():
         return []
     return sorted(
         p.name.removesuffix(".json") for p in SAVES.glob("*.json")
+        if not p.name.endswith(PARTY_SUFFIX)
+    )
+
+
+def party_names() -> list[str]:
+    """Every saved party on this machine, as `save_party` named them.
+
+    The sibling of `names` above and the reason its filter exists: these
+    two listings read one directory and had no way to tell each other's
+    files apart. `#1445`'s save picker is the first reader of either.
+    """
+    if not SAVES.exists():
+        return []
+    return sorted(
+        p.name.removesuffix(PARTY_SUFFIX)
+        for p in SAVES.glob(f"*{PARTY_SUFFIX}")
     )

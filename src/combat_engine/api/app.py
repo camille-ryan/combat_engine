@@ -371,6 +371,25 @@ def chargen_classes() -> list[dict[str, object]]:
     ]
 
 
+@app.get("/api/party")
+def saved_parties() -> dto.SavedPartiesDTO:
+    """Which saved parties exist, so a page can offer a picker. `#1445`.
+
+    **The prerequisite step 4 was missing.** `/api/party/{name}/swaps`
+    is keyed on a save name and no page knew one -- `story.js` has no
+    save-name concept and `chargen.js` never touches a saved party -- so
+    the swap surface could be read and written over HTTP and still not be
+    reachable by a human.
+
+    Reads `save.party_names`, which is **not** `save.names`. That one
+    lists campaigns and used to list parties as well, because `*.json`
+    matches `*.party.json`; see its docstring.
+    """
+    from combat_engine.story import save
+
+    return dto.SavedPartiesDTO(names=save.party_names())
+
+
 @app.get("/api/party/{name}/swaps")
 def party_swaps(name: str) -> dto.PartySwapsDTO:
     """Every swap a **saved** party could re-tune at its next extended rest.
@@ -452,6 +471,94 @@ def party_swaps(name: str) -> dto.PartySwapsDTO:
             ],
         ))
     return dto.PartySwapsDTO(name=name, party=out)
+
+
+class ApplySwap(BaseModel):
+    """Which character re-tunes which feat's trade.
+
+    `who` is an index into the saved party and not a name, for the reason
+    `PartySwapDTO.who` already gives: a sheet carries no name a human gave
+    it and two characters of a class are otherwise indistinguishable over
+    this wire.
+    """
+
+    who: int
+    feat: str
+
+
+@app.post("/api/party/{name}/swaps")
+def apply_party_swap(name: str, body: ApplySwap) -> dto.PartySwapsDTO:
+    """*"You can substitute the original power back in after another
+    extended rest."* -- the apply half of `#1445`.
+
+    **Blocked on `#1707` until `397fb7d6`**, and the reason is worth
+    keeping: a `Sheet` had no field for the `option:`/`swapped:` records,
+    so a re-tune was re-derived away on the next load. A button that
+    silently undoes itself is worse than no button, which is why the read
+    route shipped alone and said so.
+
+    Both halves of the sheet are written, because the hand alone cannot
+    say which way a trade sits -- `power_swap` takes the original out of
+    `powers` and the feat's body hands the drawn card over at board time,
+    so a sheet that recorded only `powers` loses the choice. `#1707` has
+    the measurement.
+
+    **The personas are read and handed back.** `save_party` takes them as
+    a separate argument and writes them into the same file, so saving
+    without them is a silent wipe of who the party are -- there is nothing
+    in the party half to notice it.
+
+    Returns the whole party's swaps rather than the one that changed, so
+    the page re-renders from one answer and cannot drift from the file.
+    """
+    import dataclasses
+
+    from combat_engine import chargen
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import save
+
+    if not save.party_path(name).exists():
+        raise HTTPException(404, f"no saved party: {name}")
+    party = save.load_party(name)
+    if not 0 <= body.who < len(party.sheets):
+        raise HTTPException(
+            404,
+            f"no character {body.who} in {name}: it has "
+            f"{len(party.sheets)}",
+        )
+    personas = save.load_personas(name)
+    sheet = party.sheets[body.who]
+
+    # **Spawned to recover the live records**, the same way the read route
+    # does and for the same reason: they are a component on an entity.
+    # Reading them from the sheet instead would answer `[]` for every
+    # party that has never re-tuned, and `retrain_on_rest` would then
+    # refuse a swap the character really has.
+    world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(sheet.level))
+    eid = chargen.spawn(world, sheet.character, (3, 3))
+    held = world.get(eid, Build)
+    said = sorted((held.choices if held else ()) or ())
+
+    try:
+        who, after = chargen.retrain_on_rest(
+            sheet.character, body.feat, choices=said)
+    except ValueError as exc:
+        # `retrain_on_rest` raises rather than returning the sheet
+        # unchanged, deliberately, so this is a real refusal and not a
+        # missing branch. The message quotes the printed reason.
+        raise HTTPException(400, str(exc)) from exc
+
+    party.sheets[body.who] = dataclasses.replace(
+        sheet,
+        powers=list(who.powers or []),
+        choices=sorted(after),
+    )
+    save.save_party(party, name, personas)
+    return party_swaps(name)
 
 
 class NewDay(BaseModel):

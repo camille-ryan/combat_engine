@@ -189,6 +189,25 @@ class Server:
         )
         return json.load(urllib.request.urlopen(req, timeout=20))
 
+    def post_status(self, path: str, body: dict | None = None) -> int:
+        """The status code of a POST whose refusal is the thing checked.
+
+        The `get_status` argument one verb over: `post` raises on a 4xx,
+        so asserting that a bad index or an unswappable feat is *refused*
+        needs the code rather than the body. Added for `#1445`'s apply
+        route, which has three distinct refusals and would otherwise be
+        gated only on its success path.
+        """
+        req = urllib.request.Request(
+            self.base + path,
+            data=json.dumps(body or {}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            return int(urllib.request.urlopen(req, timeout=20).status)
+        except urllib.error.HTTPError as err:
+            return int(err.code)
+
     def stream(self, path: str, limit: int = 6000) -> dict[str, list[dict]]:
         """Read the stream, keeping the frame kinds apart.
 
@@ -936,7 +955,14 @@ def _make_swap_party() -> int:
         feats=[r for r in (known.all or ()) if r.startswith("f")],
         powers=sorted(set(getattr(build, "hand", None) or ())),
     )
-    save.save_party(Party(sheets=[sheet]), SWAP_PARTY)
+    # **A persona goes in so a WIPE is detectable.** `save_party` takes
+    # them as a separate argument and writes them into the same file, so
+    # an apply route that saves without them erases who the party are and
+    # nothing in the party half would notice. The apply check asserts it
+    # survives.
+    save.save_party(Party(sheets=[sheet]), SWAP_PARTY,
+                    [save.Persona(name="Smoke", voice="flat",
+                                  wants="to prove the save kept me")])
     return len(chargen.swaps_on_rest(
         sheet.character, choices=build.choices or ()))
 
@@ -999,6 +1025,87 @@ def check_party_swaps(server: Server, check: Checks, *, names: bool) -> None:
                    "a party that does not exist is a 404 and not a dead"
                    " server -- save.load_party raises SystemExit",
                    f"{missing}")
+
+        # -- the APPLY route, #1445 step 3 ----------------------------
+        #
+        # **The FLIP arm is the `#1707` proof, not the re-get**, and that
+        # is the opposite of what the first draft of this block claimed.
+        # `apply_party_swap` returns `party_swaps(name)`, which re-reads
+        # the file and re-spawns -- so the POST's own answer has already
+        # been through the path that used to undo the re-tune. Planted by
+        # dropping the `choices=` write: the flip arm reds and the re-get
+        # arm **passes**, because both reads then agree on the pre-flip
+        # value. The re-get is a consistency check; the flip is the
+        # correctness one. Kept both, labelled as what each is.
+        from combat_engine.story import save as _save
+
+        feat = swaps[0]["feat"]
+        was = swaps[0]["holding_drawn"]
+        flipped = server.post(f"/api/party/{SWAP_PARTY}/swaps",
+                              {"who": 0, "feat": feat})
+        now = next(s for pc in flipped["party"] for s in pc["swaps"]
+                   if s["feat"] == feat)["holding_drawn"]
+        check.that(now is not was,
+                   "**the apply route FLIPS the trade, and this is #1707"
+                   " through the wire**: the answer comes from"
+                   " `party_swaps`, which re-reads the file and re-spawns,"
+                   " so a re-tune that did not persist reads back as the"
+                   " pre-flip value here. The printed rule is a toggle,"
+                   " not a one-way swap",
+                   f"{was} -> {now}")
+
+        again = server.get(f"/api/party/{SWAP_PARTY}/swaps")
+        reread = next(s for pc in again["party"] for s in pc["swaps"]
+                      if s["feat"] == feat)["holding_drawn"]
+        check.that(reread is now,
+                   "and a FRESH GET agrees with the POST's answer."
+                   " CONSISTENCY, not proof: dropping the `choices=`"
+                   " write reds the flip arm above and leaves this one"
+                   " green, because both reads then return the pre-flip"
+                   " value. It would catch a route that answered from"
+                   " memory and wrote something else",
+                   f"posted {now}, re-read {reread}")
+
+        check.that(len([s for pc in again["party"] for s in pc["swaps"]])
+                   == expected,
+                   "and no swap went missing across the write -- the"
+                   " count the sheet started with",
+                   f"{len([s for pc in again['party'] for s in pc['swaps']])}"
+                   f" of {expected}")
+
+        kept = _save.load_personas(SWAP_PARTY)
+        check.that([p.name for p in kept] == ["Smoke"],
+                   "the personas survive the apply route's save."
+                   " `save_party` takes them separately and writes them"
+                   " into the same file, so omitting them is a silent"
+                   " wipe that the party half cannot see",
+                   f"{[p.name for p in kept]}")
+
+        back = server.post(f"/api/party/{SWAP_PARTY}/swaps",
+                           {"who": 0, "feat": feat})
+        restored = next(s for pc in back["party"] for s in pc["swaps"]
+                        if s["feat"] == feat)["holding_drawn"]
+        check.that(restored is was,
+                   "a second rest puts it back where it started -- the"
+                   " toggle is symmetric, which the card requires and a"
+                   " one-way write would not give",
+                   f"{was} -> {now} -> {restored}")
+
+        # -- the three refusals ----------------------------------------
+        check.that(server.post_status(
+            f"/api/party/{SWAP_PARTY}/swaps", {"who": 99, "feat": feat})
+            == 404,
+            "a character index the party does not have is a 404")
+        check.that(server.post_status(
+            f"/api/party/{SWAP_PARTY}/swaps", {"who": 0, "feat": "f1"})
+            == 400,
+            "a feat that records no swap on this sheet is a 400 --"
+            " `retrain_on_rest` raises rather than returning the sheet"
+            " unchanged, so this is a real refusal")
+        check.that(server.post_status(
+            "/api/party/no-such-party/swaps", {"who": 0, "feat": feat})
+            == 404,
+            "and applying to a party that does not exist is a 404")
     finally:
         _drop_swap_party()
 

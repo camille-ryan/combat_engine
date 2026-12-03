@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>dnd4e — party</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body class="party-page">
+    <header>
+      <h1>dnd4e</h1>
+      <span id="status" class="turn">Loading…</span>
+
+      <!-- The save to read. A party is keyed on a name a human typed, and
+           nothing else on the wire identifies one -- see `SavedPartiesDTO`. -->
+      <form id="config" class="config" onsubmit="return false">
+        <label class="field">
+          party
+          <select id="party"></select>
+        </label>
+      </form>
+    </header>
+
+    <p class="party-note">
+      A feat that traded one of this character's powers for another can trade
+      it <strong>back at an extended rest</strong>, and swap again at the one
+      after that. The engine has always been able to; this is the only place a
+      person can ask for it.
+    </p>
+
+    <main id="sheets" class="party-sheets"></main>
+
+    <p id="empty" class="party-empty" hidden>
+      Nobody in this party carries a feat that trades a power. Four feats in
+      the whole corpus do, so most parties have nothing to show here.
+    </p>
+
+    <script type="module" src="./party.js"></script>
+  </body>
+</html>

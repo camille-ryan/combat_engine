@@ -468,6 +468,19 @@ class PartySwapDTO(BaseModel):
     swaps: list[SwapDTO] = Field(default_factory=list)
 
 
+class SavedPartiesDTO(BaseModel):
+    """Which saved parties this machine holds. `#1445`.
+
+    **Names a human chose, not refs, and that is safe**: a save name is
+    typed by the person playing, so it carries nothing printed and needs
+    no `Wire` pass. Every other label on this wire goes through one; this
+    is the exception and it is stated so the next field added here is not
+    waved through on the same reasoning.
+    """
+
+    names: list[str] = Field(default_factory=list)
+
+
 class PartySwapsDTO(BaseModel):
     """Every swap a saved party could make at its next extended rest.
 
