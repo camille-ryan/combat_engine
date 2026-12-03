@@ -6,7 +6,7 @@
     "background": "x6_320",
     "cls": "cleric",
     "feats": [
-     "f1363"
+     "f1333"
     ],
     "gear": [
      {
@@ -84,7 +84,7 @@
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
-     "f959"
+     "f981"
     ],
     "gear": [
      {
@@ -163,7 +163,7 @@
     "background": "x6_461",
     "cls": "cleric",
     "feats": [
-     "f140"
+     "f1398"
     ],
     "gear": [
      {
@@ -250,7 +250,7 @@
     "background": "x6_362",
     "cls": "fighter",
     "feats": [
-     "f1390"
+     "f1389"
     ],
     "gear": [
      {
@@ -328,7 +328,7 @@
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
-     "f3517"
+     "f3516"
     ],
     "gear": [
      {
@@ -410,7 +410,7 @@
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
-     "f2622"
+     "f2595"
     ],
     "gear": [
      {
@@ -489,8 +489,8 @@
     "background": "x6_311",
     "cls": "cleric",
     "feats": [
-     "f1393",
-     "f3176"
+     "f1392",
+     "f3175"
     ],
     "gear": [
      {
@@ -578,7 +578,7 @@
     "background": "x6_89",
     "cls": "fighter",
     "feats": [
-     "f1391"
+     "f139"
     ],
     "gear": [
      {
@@ -656,7 +656,7 @@
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
-     "f519"
+     "f517"
     ],
     "gear": [
      {
@@ -814,8 +814,8 @@
     "background": "x6_143",
     "cls": "cleric",
     "feats": [
-     "f3107",
-     "f943"
+     "f3106",
+     "f915"
     ],
     "gear": [
      {
@@ -894,6 +894,7 @@
      "arcana",
      "diplomacy",
      "heal",
+     "history",
      "insight",
      "religion"
     ],
@@ -980,7 +981,7 @@
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3629"
+     "f3628"
     ],
     "gear": [
      {
@@ -1051,6 +1052,7 @@
      "diplomacy",
      "heal",
      "insight",
+     "nature",
      "religion"
     ],
     "worships": "x1_56"
@@ -1060,7 +1062,7 @@
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
-     "f994"
+     "f942"
     ],
     "gear": [
      {
@@ -1140,7 +1142,7 @@
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
-     "f2628"
+     "f2627"
     ],
     "gear": [
      {
@@ -1209,7 +1211,6 @@
     "race2": "",
     "skills": [
      "arcana",
-     "diplomacy",
      "heal",
      "insight",
      "religion"
@@ -1221,7 +1222,7 @@
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
-     "f3559"
+     "f3528"
     ],
     "gear": [
      {
