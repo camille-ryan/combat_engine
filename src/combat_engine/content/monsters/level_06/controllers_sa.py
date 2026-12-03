@@ -79,7 +79,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Ranged,
     Target,
     UpTo,
@@ -236,11 +235,12 @@ def m1007a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        conditions=(Condition.WEAKENED,), mods=[(victim, mod)],
-    )
+    # **One hold, through the `Cast` doors.** `#1326`: the condition and
+    # the penalty are one printed sentence under one save, so they ride
+    # one effect -- `c.condition` lays it and `c.penalty(onto=)` hangs the
+    # modifier on the same hold rather than laying a second one.
+    hold = c.condition(Condition.WEAKENED, until=When.SAVE_ENDS, on=victim)
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(
@@ -2165,17 +2165,24 @@ def m3255a1(c: Cast) -> None:
     if victim is None:
         return
     me = c.me
-    mods = [
-        (
-            victim,
-            Mod(
-                what=d.value, value=-1, kind="untyped", label=c.ref,
-                when=lambda ctx, m=me: team(c.world, ctx.get("attacker")) is team(c.world, m),
-            ),
-        )
-        for d in DEFENCES
-    ]
-    c.world.effects.apply(victim, me, When.EONT, label=c.ref, mods=mods)
+    # **Four defences on ONE hold.** `#1326`, and the `onto=` chain is
+    # what keeps it one: the first call lays the effect and the rest hang
+    # on it, where four separate `c.penalty` calls would be four effects
+    # and four things to lift.
+    def _theirs(ctx: dict[str, Any], m: int = me) -> bool:
+        return team(c.world, ctx.get("attacker")) is team(c.world, m)
+
+    hold = None
+    for d in DEFENCES:
+        # **No `kind=`.** `c.penalty` refuses it outright -- *"penalties
+        # have no type in 4e, and what stops two of them stacking is
+        # coming from the same row"* -- and the `Mod(kind="untyped")`
+        # this replaced was passing the default. The engine raised on the
+        # first conversion attempt, which is the rewrite doing the job
+        # `#1326` says it does: making somebody read the row.
+        laid = c.penalty(d, 1, on=victim, until=When.EONT,
+                         when=_theirs, onto=hold)
+        hold = hold or laid
 
 
 @power(
@@ -3975,11 +3982,12 @@ def m6051a2(c: Cast) -> None:
         return
     c.hit()
     victim = c.target
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        mods=[(victim, mod)], ongoing=(5, DamageType.POISON),
-    )
+    # **The burn and the penalty under one save**, which is the shape
+    # `#1326` is named for: `c.ongoing` lays the hold and
+    # `c.penalty(onto=)` joins it, so the victim gets ONE saving throw
+    # against one printed sentence rather than two.
+    hold = c.ongoing(5, DamageType.POISON, on=victim, until=When.SAVE_ENDS)
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(
