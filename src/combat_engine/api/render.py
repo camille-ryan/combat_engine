@@ -750,6 +750,14 @@ def _traits(session: Session, eid: int) -> list[dto.PowerDTO]:
                 requirement_text=session.wire.in_text(
                     printed.get("requirement") or p.requires_text or ""
                 ) or None,
+                # **Through `in_text`, like `requirement_text` above.** A
+                # printed Trigger carries refs and names alike, and
+                # `CE_NAMES=off` must serve refs -- `api/CLAUDE.md`
+                # records that a trap label was added this way and *"only
+                # the check caught that it needed testing both ways"*.
+                # `#1715`.
+                trigger_text=session.wire.in_text(
+                    printed.get("trigger") or "") or None,
                 hit_text=printed.get("hit") or None,
                 miss_text=None,
                 effect_text=printed.get("effect") or None,
@@ -820,6 +828,14 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 requirement_text=session.wire.in_text(
                     printed.get("requirement") or p.requires_text or ""
                 ) or None,
+                # **Through `in_text`, like `requirement_text` above.** A
+                # printed Trigger carries refs and names alike, and
+                # `CE_NAMES=off` must serve refs -- `api/CLAUDE.md`
+                # records that a trap label was added this way and *"only
+                # the check caught that it needed testing both ways"*.
+                # `#1715`.
+                trigger_text=session.wire.in_text(
+                    printed.get("trigger") or "") or None,
                 hit_text=printed.get("hit") or None,
                 miss_text=printed.get("miss") or None,
                 effect_text=printed.get("effect") or None,

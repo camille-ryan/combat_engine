@@ -262,7 +262,10 @@ function traitsBlock(a) {
     // Only an aura has a range worth printing; a plain trait's is "—".
     if (t.usage === "aura") head.appendChild(div("trait-range", t.range_text || ""));
     row.appendChild(head);
-    const body = t.effect_text || t.hit_text || t.requirement_text;
+    // `trigger_text` last in the chain, not first: a trait with a
+    // real effect should show the effect, and a trait whose only
+    // printed line is its trigger showed NOTHING before #1715.
+    const body = t.effect_text || t.hit_text || t.requirement_text || t.trigger_text;
     if (body) row.appendChild(div("trait-text", body));
     box.appendChild(row);
   }
@@ -294,6 +297,10 @@ export function powerCard(p) {
   if (p.attack_text) card.appendChild(row("Attack", p.attack_text));
   else if (p.damage) card.appendChild(row("Damage", p.damage));
 
+  // **Trigger first, which is where a card prints it.** A printed
+  // Trigger precedes the Requirement and the Hit on paper, and 644
+  // refs print one that reached no field at all until #1715.
+  if (p.trigger_text) card.appendChild(prose("Trigger", p.trigger_text));
   if (p.requirement_text) card.appendChild(prose("Requirement", p.requirement_text));
   if (p.hit_text) card.appendChild(prose("Hit", p.hit_text));
   if (p.miss_text) card.appendChild(prose("Miss", p.miss_text));

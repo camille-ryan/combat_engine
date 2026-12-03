@@ -97,6 +97,20 @@ class PowerDTO(BaseModel):
     attack_text: str | None = None
     damage: str | None = None
     requirement_text: str | None = None
+    #: The printed `Trigger:` line, which reached the page nowhere. `#1715`.
+    #:
+    #: **644 refs print one and had no field to put it in**, measured
+    #: through `wire._spec_lines` over all 26,654 specs carrying one. They
+    #: read as *"shows neither a Hit nor an Effect"* in that issue's 52%,
+    #: so they looked like rows needing a synthetic card; they need a
+    #: field.
+    #:
+    #: It is **not** an alias of `effect_text`, which is the tempting fix
+    #: and the wrong one: a trigger says *when* a thing happens, so a card
+    #: reading "Effect: when the creature is first bloodied" presents a
+    #: condition as an outcome -- worse than the blank it replaces, and
+    #: invisible as a fault because the card would look full.
+    trigger_text: str | None = None
     hit_text: str | None = None
     miss_text: str | None = None
     effect_text: str | None = None

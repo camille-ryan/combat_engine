@@ -67336,6 +67336,108 @@ def a_benefit_line_is_the_effect_line_under_another_name(out: Result) -> None:
              f"{shown} of {len(refs)}")
 
 
+def a_printed_trigger_reaches_the_card(out: Result) -> None:
+    """`#1715`. A printed `Trigger:` line reached the page **nowhere**.
+
+    `PowerDTO` carried `attack_text`, `requirement_text`, `hit_text`,
+    `miss_text` and `effect_text`, and no `trigger_text`. So a row whose
+    printed mechanics are a trigger and nothing else showed an empty card,
+    and read as *"prose with nothing to read"* in that issue's 52%.
+
+    Measured through `wire._spec_lines` over all 26,654 refs carrying a
+    spec, asking what the 13,463 showing neither a Hit nor an Effect would
+    gain from each alias the issue nominated:
+
+        trigger             644
+        secondary attack      8
+        malfunction           6
+        sustain minor         4
+        aftereffect           3
+        the other three       0
+
+    So `trigger` is 97% of the whole group and the other five are 21 refs
+    between them.
+
+    **And it must NOT be an alias of `effect`**, which is the cheap fix and
+    the wrong one: a trigger says *when* a thing happens, so a card reading
+    *"Effect: when the creature is first bloodied"* presents a condition as
+    an outcome. Worse than the blank it replaces, and invisible as a fault
+    because the card would look full. `benefit_is_an_effect`'s own note
+    already says `trigger` is deliberately left out of that alias list;
+    this is the field it wanted instead.
+
+    **`api_smoke` cannot see any of this**, which is why the rule exists.
+    It passed the plant for the `benefit` alias -- 115 of 115 with the
+    alias deleted -- because the roster serves only *offered* powers and
+    most of these rows are traits. HTTP never reaches them.
+    """
+    from combat_engine.api import dto as _dto
+    from combat_engine.api import wire as W
+    from combat_engine.db import localisation as _loc
+
+    # -- the field exists on the DTO, which nothing else asserts ---------
+    out.that("trigger_text" in _dto.PowerDTO.model_fields,
+             "`PowerDTO` carries a `trigger_text` field -- a DTO field is"
+             " a contract with `web/` and there is no shared schema, so"
+             " its absence is only visible here",
+             f"{sorted(f for f in _dto.PowerDTO.model_fields if '_text' in f)}")
+
+    # -- the page reads it, both places ----------------------------------
+    card = (ROOT / "web" / "card.js").read_text()
+    # **Both USAGES asserted, not a count of mentions.** A `>= 2` count
+    # passed with the power-card line deleted, because the comment beside
+    # the trait row mentions the field too -- a threshold over a grep is
+    # the shape that lets half a fix pass.
+    on_card = 'prose("Trigger", p.trigger_text)' in card
+    on_trait = "t.trigger_text" in card
+    out.that(on_card and on_trait,
+             "and `web/card.js` reads it in BOTH places -- the power card"
+             " and the trait row. A field the server fills and the page"
+             " ignores is the same blank from the player's side",
+             f"power card {on_card}, trait row {on_trait}")
+    out.that('prose("Trigger"' in card,
+             "under its own heading and not folded into Effect -- a"
+             " trigger is when, not what",
+             f"{'prose(\"Trigger\"' in card}")
+
+    # -- the corpus count, which is the reason this is worth a field -----
+    #
+    # Asserted as a share rather than a literal, for the reason
+    # `benefit_is_an_effect`'s own count arm gives: every rebuild moves the
+    # corpus.
+    W._spec_lines.cache_clear()
+    loc = _loc()
+    refs = [r for r in loc if (loc.get(r) or {}).get("rules_text")]
+    blank = trigger = 0
+    for ref in refs:
+        lines = W._spec_lines(ref)
+        if "hit" in lines or "effect" in lines:
+            continue
+        blank += 1
+        if "trigger" in lines:
+            trigger += 1
+    out.that(len(refs) > 20000 and trigger > 400,
+             "and the refs this serves are real: those showing neither a"
+             " Hit nor an Effect, of which a substantial share print a"
+             " Trigger. 644 when the field was added",
+             f"{trigger} of {blank} blank, over {len(refs)} refs")
+
+    # -- THE CONTROL: a trigger is not promoted into the effect field ----
+    #
+    # The negative that keeps the arms above from passing on the cheap
+    # fix. If `_spec_lines` ever aliased `trigger` into `effect`, the
+    # count arm would still pass and the card would be wrong.
+    aliased = [r for r in refs[:4000]
+               if (lines := W._spec_lines(r)).get("effect")
+               and lines.get("effect") == lines.get("trigger")]
+    out.that(not aliased,
+             "and NO ref has its trigger standing in the effect field --"
+             " the control, since aliasing `trigger` to `effect` would"
+             " satisfy every arm above and put a condition under"
+             " 'Effect:'",
+             f"{len(aliased)} aliased: {aliased[:4]}")
+
+
 def a_weapon_prerequisite_reads_the_printed_bands(out: Result) -> None:
     """`#1730`. `meets`' `weapon_prof` atom read the chassis line's **1-3
     exemplar weapons** rather than its printed proficiency bands.
@@ -163055,6 +163157,11 @@ DRIVERS = {
         an_uncommanded_summon_runs_its_intrinsic_nature,
         "a summon left uncommanded at its owner's turn end runs the"
         " printed Intrinsic Nature, including the summoner's own half",
+    ),
+    "trigger_reaches_the_card": (
+        a_printed_trigger_reaches_the_card,
+        "a printed `Trigger:` line reaches the page's own trigger field,"
+        " under its own heading rather than folded into the effect one",
     ),
     "benefit_is_an_effect": (
         a_benefit_line_is_the_effect_line_under_another_name,
