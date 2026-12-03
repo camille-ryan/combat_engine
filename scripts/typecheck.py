@@ -2,9 +2,14 @@
 
 **Changed files only, and that is the whole design.** Pointed at `engine/`
 alone this reports **113** diagnostics, nearly all of them standing debt from
-before it existed; pointed at `scripts/drivers.py` it reports **441**. Fixing
+before it existed; pointed at `scripts/drivers.py` it reports **372**. Fixing
 that backlog is a project and suppressing it is noise, so neither is what this
 is for.
+
+**That drivers figure is a moving target by design** -- `#1398` is working it
+down in slices on Camille's *"carry on"*, and it also grows when the rule
+suite does, so it has read 166, 1,002, 455, 441, 434 and now 372 at different
+times. Do not quote it from here; the command is below and takes seconds.
 
 **The drivers figure said 40 until 2026-12-01, which is 11x out and was the
 most misleading number in this file** -- a reader pricing `#1398` off it would

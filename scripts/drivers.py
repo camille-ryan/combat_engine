@@ -22887,8 +22887,7 @@ def a_chosen_weapon_proficiency_opens_the_weapon(out: Result) -> None:
 
     military = {ref for ref, arm in chargen.PRINTED.items()
                 if getattr(arm, "category", "") == "military"}
-    pool = chargen.BUILD_OPTIONS["f1960"]
-    offered = set(pool() if callable(pool) else pool)
+    offered = set(chargen.options_for("f1960"))
     out.that(offered == military,
              "the pool is EVERY military weapon and nothing else -- a"
              " category, resolved at draw time, not a hand-written few"
@@ -61529,7 +61528,7 @@ def a_damage_type_chosen_at_creation(out: Result) -> None:
         picks.add(Cast(world=again, me=who, ref="p1448").chosen_option("p1448"))
     out.that(
         len(picks) == 1
-        and picks <= set(chargen.BUILD_OPTIONS.get("p1448") or ()),
+        and picks <= set(chargen.options_for("p1448")),
         "and the dealer's choice is REPRODUCIBLE and is one of the printed"
         " five -- three builds of the same board agree, so the arms below"
         " measure a board that does not move under them",
@@ -74026,7 +74025,7 @@ def a_build_time_sub_choice_is_recorded(out: Result) -> None:
     # planted both ways, `cold = True` and `cold = False`, each redding an
     # arm -- and the `record=` arms below pin both values explicitly, so
     # neither is left to the draw.
-    printed = chargen.BUILD_OPTIONS.get(REF) or ()
+    printed = chargen.options_for(REF)
     _, _, held = built()
     drawn = next((c.split(":")[-1] for c in held.choices
                   if c.startswith(f"option:{REF}:")), None)
@@ -83567,7 +83566,7 @@ def the_berserkers_fury_starts_on_a_primal_attack_and_costs_the_aura(
              f"{len(dice)}: {dice}")
 
     # -- the heartland fork, all three options, each with its gate -------
-    heart = chargen.BUILD_OPTIONS.get("cf:barbarian-berserker-f4", ())
+    heart = chargen.options_for("cf:barbarian-berserker-f4")
     out.that(len(heart) == 3,
              "the heartland is a three-way `BUILD_OPTIONS` fork -- the leg "
              "is spent on the chassis itself, so the fork inside it has "
@@ -84197,7 +84196,7 @@ def the_slayers_three_masteries_each_answer_their_own_weapon(
              f"{chargen.declared_chassis('fighter')}")
 
     # -- the fork is a BUILD_OPTIONS choice and the options are withheld --
-    fork = chargen.BUILD_OPTIONS.get("cf:fighter-slayer-f21", ())
+    fork = chargen.options_for("cf:fighter-slayer-f21")
     out.that(len(fork) == 3,
              "the mastery is a three-way `BUILD_OPTIONS` fork -- the "
              "fighter's six legs are the weaponmaster's and a slayer takes "
@@ -84634,7 +84633,7 @@ def the_knights_grants_are_measured_per_ref_and_its_watches_fire(
                  f"{got} in Powers.all: {got in known.all}")
 
     # -- f9: the three benefits, fired, each with a wrong weapon ----------
-    fork = chargen.BUILD_OPTIONS.get("cf:fighter-knight-f9", ())
+    fork = chargen.options_for("cf:fighter-knight-f9")
     out.that(len(fork) == 3 and not (hand & set(fork)),
              "the benefit is a three-way `BUILD_OPTIONS` fork and a dealt "
              "knight gets NEITHER option -- the parent chooses",
@@ -85899,7 +85898,8 @@ def the_hexblades_pact_forks_deal_one_option_without_knowing_which(
     # summon. `#1268`.
     PACTS = ("cf:warlock-hexblade-f1", "cf:warlock-hexblade-f2",
              "cf:warlock-hexblade-f7", "cf:warlock-hexblade-f10")
-    forks = {k: v for k, v in chargen.BUILD_OPTIONS.items() if k in PACTS}
+    forks = {k: chargen.options_for(k) for k in PACTS
+             if k in chargen.BUILD_OPTIONS}
     out.that(len(forks) == 4 and all(len(v) >= 5 for v in forks.values()),
              "all four pact parents carry their own `BUILD_OPTIONS` entry "
              "-- four entries where every other chassis in this wave "
@@ -87545,8 +87545,7 @@ def three_more_facilities_the_class_work_asked_for(out: Result) -> None:
     bad, pairs, sizes = [], {}, {}
     for ref in picks:
         want = chargen.OPTION_PICKS[ref]
-        pool = chargen.BUILD_OPTIONS.get(ref)
-        held = pool() if callable(pool) else tuple(pool or ())
+        held = chargen.options_for(ref)
         sizes[ref] = len(held)
         can = min(want, len(held))
         drawn = {chargen.deal_build_options(Random(s), ref) for s in range(30)}
@@ -94573,12 +94572,12 @@ def a_build_option_naming_rows_matches_the_rows(out: Result) -> None:
              " sixth flurry reddens here instead of being unreachable by"
              " the feat that chooses among them",
              f"table {_cg.BUILD_OPTIONS.get('f2694')} vs monk {FLURRIES}")
-    out.that(all(r in _REG for r in _cg.BUILD_OPTIONS.get("f2694", ())),
+    out.that(all(r in _REG for r in _cg.options_for("f2694")),
              "and every ref it names is a declared row, so the option"
              " `c.chosen_option` hands back is something `c.grant_row` can"
              " actually grant -- a value table holding a dead ref would"
              " read as a working choice",
-             f"{[r for r in _cg.BUILD_OPTIONS.get('f2694', ()) if r not in _REG]}")
+             f"{[r for r in _cg.options_for('f2694') if r not in _REG]}")
 
     # **The second row-naming entry, and the first on an ITEM power.**
     # `i1392p1`'s card names "the racial encounter power associated with
@@ -94595,10 +94594,10 @@ def a_build_option_naming_rows_matches_the_rows(out: Result) -> None:
              " being unreachable by the armour that chooses among them",
              f"table {_cg.BUILD_OPTIONS.get('i1392p1')}"
              f" vs races {MANIFESTATIONS}")
-    out.that(all(r in _REG for r in _cg.BUILD_OPTIONS.get("i1392p1", ())),
+    out.that(all(r in _REG for r in _cg.options_for("i1392p1")),
              "and every manifestation ref it names is a declared row, so"
              " `c.grant_row` has something to hand over",
-             f"{[r for r in _cg.BUILD_OPTIONS.get('i1392p1', ())
+             f"{[r for r in _cg.options_for('i1392p1')
                  if r not in _REG]}")
 
 
@@ -154691,8 +154690,7 @@ def a_superior_implement_is_transcribed_and_armed(out: Result) -> None:
              " which is what lets Gear and outfit treat it as one",
              f"{sorted({w.group for w in chargen.SUPERIOR.values()})}")
 
-    offered = chargen.BUILD_OPTIONS[ROW]
-    pool = offered() if callable(offered) else offered
+    pool = chargen.options_for(ROW)
     out.that(len(pool) == 35 and all(r in chargen.SUPERIOR for r in pool),
              "the draw offers exactly the armable ones, so a recorded"
              " choice can never be one that grants nothing",
@@ -161561,8 +161559,7 @@ def the_breath_type_comes_from_the_power_not_the_class_build(out: Result) -> Non
              " race at all",
              f"classes: {sorted({cls for cls, _ in bound})}")
 
-    printed: tuple[str, ...] = tuple(
-        chargen.BUILD_OPTIONS.get(REF, ()))
+    printed: tuple[str, ...] = chargen.options_for(REF)
     out.that(len(printed) > 1,
              "the real store is a `BUILD_OPTIONS` entry on the POWER, which"
              " is where the card attaches the choice",
