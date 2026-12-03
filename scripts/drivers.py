@@ -114420,7 +114420,7 @@ def a_resistance_lasts_an_extra_round(out: Result) -> None:
                 and " ignores " not in str(e.label)
                 and str(e.label) not in _dealt]
 
-    def bare() -> tuple:
+    def bare() -> tuple[World, int]:
         """The board with the ITEM'S OWN watch -- and the dealt
         character's own resistances -- taken off.
 
@@ -123265,7 +123265,7 @@ def the_printed_encounter_templates_can_be_fielded(out: Result) -> None:
     )
 
     # -- each printed template fields its printed shape --------------------
-    def roles_of(name: str, level: int = 5, seed: int = 7) -> dict:
+    def roles_of(name: str, level: int = 5, seed: int = 7) -> dict[str, int]:
         refs, _, _ = opposition(level, Random(seed), paradigm=name)
         return dict(collections.Counter(_role_of(r) for r in refs))
 
@@ -128669,7 +128669,7 @@ def the_party_stands_where_its_marching_order_says(out: Result) -> None:
     )
 
     # -- it reaches the board, which is the half a helper cannot show ------
-    def standing(bands: tuple[str, ...] = (), spread: int = 2) -> list:
+    def standing(bands: tuple[str, ...] = (), spread: int = 2) -> list[Square]:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4, "start": "r",
              "scenes": [{"id": "r", "kind": "combat", "name": "R",
@@ -135828,7 +135828,7 @@ def stepping_into_a_found_trap_costs_something(out: Result) -> None:
     from combat_engine.policy.doctrine import DOCTRINE
     from combat_engine.policy.threat import risked
 
-    def board() -> tuple:
+    def board() -> tuple[World, int, int]:
         world = World(Grid(24, 16), Rng(3), Bus())
         hero = loader.spawn(world, "m1000", (2, 8), team=Team.PC)
         loader.spawn(world, "m1000", (12, 8), team=Team.ENEMY)
@@ -153097,7 +153097,7 @@ def a_grabber_can_let_go_as_a_free_action(out: Result) -> None:
     c = Cast(world=world, me=me, ref="drivers:release")
     foes = query.enemies(world, me)
 
-    def offers() -> list:
+    def offers() -> list[Action]:
         return [a for a in _actions.legal(world, world.encounter, me)
                 if a.kind == "release_grab"]
 
