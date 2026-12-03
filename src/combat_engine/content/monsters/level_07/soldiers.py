@@ -60,7 +60,6 @@ from combat_engine.engine import (
     Initiative,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -531,14 +530,11 @@ def m249a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.SLOWED,),
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-    )
+    # One hold: the slow and the penalty are one printed sentence under
+    # one save, so `c.penalty(onto=)` joins the condition's own effect.
+    # `#1326`.
+    hold = c.condition(Condition.SLOWED, until=When.SAVE_ENDS, on=victim)
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(

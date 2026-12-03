@@ -79,7 +79,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     MoveEnd,
     Ranged,
     TurnEnd,
@@ -457,14 +456,10 @@ def _rattled(c: Cast, who: int) -> Effect | None:
     damage and no modifier, so the effect is applied directly -- which is
     the only way the victim gets one saving throw rather than two.
     """
-    return c.world.effects.apply(
-        who,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.DAZED,),
-        mods=[(who, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-    )
+    # `#1326`. The hold is returned, as it was before.
+    hold = c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=who)
+    c.penalty("attack", 2, on=who, onto=hold)
+    return hold
 
 
 @power(

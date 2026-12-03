@@ -1725,14 +1725,9 @@ def m657a3(c: Cast) -> None:
     victim = c.target
     if not c.strike() or victim is None:
         return
-    hold = c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.SLOWED],
-        mods=[(victim, Mod(what=WILL.value, value=-2, kind="untyped", label=c.ref))],
-    )
+    # `#1326`. The hold is still returned, which the lines below use.
+    hold = c.condition(Condition.SLOWED, until=When.SAVE_ENDS, on=victim)
+    c.penalty(WILL, 2, on=victim, onto=hold)
     mark = str(hold)
     _hands_the_use_back(
         c, SavingThrow, lambda ev: ev.saved and ev.actor == victim and ev.against == mark

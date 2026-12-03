@@ -107,7 +107,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     PowerRecharged,
     Ranged,
     Relation,
@@ -1301,14 +1300,9 @@ def m2012a0(c: Cast) -> None:
     if victim is None or not c.strike(on=victim):
         return
     c.hit(on=victim)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=[Condition.SLOWED],
-        mods=[(victim, Mod(what=WILL.value, value=-2, kind="untyped", label=c.ref))],
-    )
+    # `#1326`: one hold for one printed sentence.
+    hold = c.condition(Condition.SLOWED, until=When.SAVE_ENDS, on=victim)
+    c.penalty(WILL, 2, on=victim, onto=hold)
 
 
 @power(

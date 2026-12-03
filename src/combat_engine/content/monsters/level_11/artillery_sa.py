@@ -585,14 +585,9 @@ def m1574a1(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.SLOWED,),
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-    )
+    # `#1326`: one hold for one printed sentence.
+    hold = c.condition(Condition.SLOWED, until=When.SAVE_ENDS, on=victim)
+    c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(
