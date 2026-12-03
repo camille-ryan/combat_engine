@@ -2,7 +2,7 @@
  "parties": [
   {
    "ally": {
-    "_known_after_arming": 27,
+    "_known_after_arming": 26,
     "background": "x6_320",
     "cls": "cleric",
     "feats": [
@@ -20,13 +20,11 @@
      },
      {
       "base": [],
-      "crit": "1d8",
+      "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
-      "powers": [
-       "i3391x1"
-      ],
-      "ref": "i3391",
+      "powers": [],
+      "ref": "i1782",
       "slot": "implement"
      },
      {
@@ -82,7 +80,7 @@
     "worships": "x1_21"
    },
    "second": {
-    "_known_after_arming": 35,
+    "_known_after_arming": 34,
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
@@ -131,7 +129,6 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10469",
      "p10475",
      "p10481",
      "p12660",
@@ -249,7 +246,7 @@
     "worships": "x1_18"
    },
    "second": {
-    "_known_after_arming": 33,
+    "_known_after_arming": 32,
     "background": "x6_362",
     "cls": "fighter",
     "feats": [
@@ -297,7 +294,6 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10469",
      "p12660",
      "p12661",
      "p12662",
@@ -347,12 +343,14 @@
       "slot": "weapon"
      },
      {
-      "base": [],
+      "base": [
+       "holy symbol"
+      ],
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
       "powers": [],
-      "ref": "i1782",
+      "ref": "i1774",
       "slot": "implement"
      },
      {
@@ -408,7 +406,7 @@
     "worships": "x1_86"
    },
    "second": {
-    "_known_after_arming": 35,
+    "_known_after_arming": 34,
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
@@ -457,7 +455,6 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10469",
      "p10470",
      "p12190",
      "p12660",
@@ -577,7 +574,7 @@
     "worships": "x1_48"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 31,
     "background": "x6_89",
     "cls": "fighter",
     "feats": [
@@ -626,7 +623,6 @@
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
      "p10332",
-     "p10469",
      "p12660",
      "p12661",
      "p12662",
@@ -738,7 +734,7 @@
     "worships": "x1_99"
    },
    "second": {
-    "_known_after_arming": 33,
+    "_known_after_arming": 32,
     "background": "x6_87",
     "cls": "fighter",
     "feats": [
@@ -786,7 +782,6 @@
      "cf:fighter-knight-f7",
      "p1000",
      "p10332",
-     "p10469",
      "p12660",
      "p12661",
      "p12662",
@@ -841,12 +836,14 @@
       "slot": "weapon"
      },
      {
-      "base": [],
+      "base": [
+       "holy symbol"
+      ],
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
       "powers": [],
-      "ref": "i1782",
+      "ref": "i1774",
       "slot": "implement"
      },
      {
@@ -903,7 +900,7 @@
     "worships": "x1_139"
    },
    "second": {
-    "_known_after_arming": 33,
+    "_known_after_arming": 32,
     "background": "x6_93",
     "cls": "fighter",
     "feats": [
@@ -949,7 +946,6 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10469",
      "p12660",
      "p12661",
      "p12662",
@@ -997,12 +993,14 @@
       "slot": "weapon"
      },
      {
-      "base": [],
+      "base": [
+       "holy symbol"
+      ],
       "crit": "1d6",
       "enh_to": "attack_damage",
       "plus": 1,
       "powers": [],
-      "ref": "i1782",
+      "ref": "i1774",
       "slot": "implement"
      },
      {
@@ -1058,7 +1056,7 @@
     "worships": "x1_56"
    },
    "second": {
-    "_known_after_arming": 33,
+    "_known_after_arming": 32,
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
@@ -1109,7 +1107,6 @@
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
      "p1015",
-     "p10469",
      "p10471",
      "p12191",
      "p12660",
@@ -1220,7 +1217,7 @@
     "worships": "x1_13"
    },
    "second": {
-    "_known_after_arming": 35,
+    "_known_after_arming": 34,
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
@@ -1268,7 +1265,6 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10469",
      "p10478",
      "p12660",
      "p12661",
