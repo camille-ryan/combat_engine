@@ -4868,6 +4868,12 @@ def i698x1(c: Cast) -> None:
     me = c.me
 
     def crossed(ev: Any) -> None:
+        # **`ev.source`, matching the three siblings.** The `Hit` watch
+        # this replaced carried `on=me` instead, and that is a different
+        # question: `on=` filters which creature the watch belongs to,
+        # not who dealt the blow.
+        if getattr(ev, "source", None) != me:
+            return
         foe = getattr(ev, "target", None)
         if not isinstance(foe, int) or not _just_bloodied(c, ev):
             return
@@ -4875,7 +4881,19 @@ def i698x1(c: Cast) -> None:
             return
         c.use_power("cf:warlock-hexblade-f1")
 
-    c.watch(Hit, crossed, until=When.ENCOUNTER, on=me, label=c.ref)
+    # **`DamageApplied`, not `Hit`, and the old spelling RAISED.**
+    # `_just_bloodied` reads `ev.hp` and `ev.amount` -- fields of
+    # `DamageApplied` -- so handing it a `Hit` is
+    # `AttributeError: 'Hit' object has no attribute 'hp'`, which is what
+    # a wide sweep caught in `drivers.granted_rider`. The helper's own
+    # docstring says which event it wants: *"has to be read off the
+    # damage, which carries both the hit points left and how many came
+    # off"*, and this file's three other callers all watch
+    # `DamageApplied`. This one was the odd one out.
+    #
+    # Not a near-miss either: `Hit` carries no hit-point figure at all, so
+    # there was no reading of it that could have worked.
+    c.watch(DamageApplied, crossed, until=When.ENCOUNTER, label=c.ref)
 
 @power(
     "i719x1",
