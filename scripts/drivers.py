@@ -62506,13 +62506,42 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
         held = world.get(eid, Gear)
         return sorted(held.carried) if held is not None else []
 
+    def arms(cls: str, race: str = "") -> list[str]:
+        """The slugs a DEALT character actually holds, which is a
+        different question from `dealt` above: a symbol can arrive on the
+        printed arms line or as kit, and the ruling is about the outcome.
+        """
+        world = World(Grid(24, 16), Rng(3), Bus())
+        eid = spawn(world, Character(cls=cls, level=1, race=race), (2, 2))
+        held = world.get(eid, Gear)
+        return sorted(w.slug for w in held.weapons) if held is not None else []
+
     # ---- the holy symbol, and only where it is missing
+    #
+    # **The avenger is no longer the example, and that is `#1723` rather
+    # than this rule weakening.** This arm read *"the avenger carries a
+    # rod, which is an implement and not a symbol"*, and it stopped being
+    # true when `_arms` learnt all eight implements: the avenger's page
+    # prints a holy symbol, it now gets one, and so `kit_for` correctly
+    # deals it nothing. The arm below that asserted the *mechanism*
+    # through the real dealer went red on exactly that.
+    #
+    # Measured over all five divine classes, which is why the invoker is
+    # the example now:
+    #
+    #     avenger  cleric  paladin   a symbol on the printed line, kit ()
+    #     invoker  runepriest        no symbol, kit ('i192',)
+    #
+    # So the mechanism is covered by a class that still needs it, and the
+    # avenger keeps an arm of its own on the **outcome** -- it holds a
+    # symbol by the other route. Dropping it would have let a later
+    # change take the symbol away again with nothing to say so.
     out.that(
-        kit_for("avenger", "", ["longsword", "rod"]) == (
+        kit_for("invoker", "", ["mace", "crossbow", "staff"]) == (
             chargen.HOLY_SYMBOL_KIT,),
         "a divine character holding no holy symbol is dealt one -- the"
-        " avenger carries a rod, which is an implement and not a symbol",
-        f"avenger kit: {kit_for('avenger', '', ['longsword', 'rod'])}",
+        " invoker's printed implement is a staff, which is not a symbol",
+        f"invoker kit: {kit_for('invoker', '', ['mace', 'crossbow', 'staff'])}",
     )
     out.that(
         kit_for("cleric", "", ["mace", "holy-symbol"]) == (),
@@ -62529,11 +62558,26 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
         f"fighter kit: {kit_for('fighter', '', ['longsword'])}",
     )
     out.that(
-        chargen.HOLY_SYMBOL_KIT in dealt("avenger"),
-        "and it reaches a DEALT avenger, not just the table -- `spawn` is"
+        chargen.HOLY_SYMBOL_KIT in dealt("invoker"),
+        "and it reaches a DEALT invoker, not just the table -- `spawn` is"
         " where kit is laid and a mapping nothing reads is the failure"
         " this project calls a facility with no caller",
-        f"a dealt avenger carries {dealt('avenger')}",
+        f"a dealt invoker carries {dealt('invoker')}",
+    )
+    # **`HOLY_SYMBOL_KIT not in`, never `not dealt(...)`.** The first
+    # draft of this arm asserted the kit list was *empty* and went red: a
+    # dealt avenger carries two alchemical items that have nothing to do
+    # with symbols, so "took no kit" is a different and false claim from
+    # "took no kit for this".
+    out.that(
+        "holy-symbol" in arms("avenger")
+        and chargen.HOLY_SYMBOL_KIT not in dealt("avenger"),
+        "while a dealt AVENGER ends up with a symbol too and takes no"
+        " symbol kit for it -- the outcome the ruling is about, reached by"
+        " its own printed arms line since `#1723`. Both halves, because a"
+        " symbol arriving twice is the double-grant the cleric arm guards"
+        " and this is the class that moved",
+        f"avenger holds {arms('avenger')}, kit {dealt('avenger')}",
     )
 
     # ---- the instrument, and the row that asked for it
