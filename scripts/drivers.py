@@ -12500,7 +12500,7 @@ def a_barred_charge_leaves_the_walk_alone(out: Result) -> None:
             len([a for a in acts if a.kind == "shift"]),
         )
 
-    def staged() -> tuple:
+    def staged() -> tuple[World, Cast, int]:
         """A foe four squares back, so a run-up exists to be offered."""
         world, caster, _ = _board("p15984", 1)
         hand = Cast(world=world, me=caster, ref="drivers:no_charge")
@@ -37718,7 +37718,7 @@ def a_printed_region_reaches_the_floor(out: Result) -> None:
     from combat_engine.engine.types import DamageType, Team
     from combat_engine.engine.zones import Zone
 
-    def board(seed: int = 3) -> tuple:
+    def board(seed: int = 3) -> tuple[World, Encounter, int]:
         world = World(Grid(24, 16), Rng(seed), Bus())
         hero = loader.spawn(world, "m1000", (2, 8), team=Team.PC)
         enc = Encounter(world)
@@ -38224,7 +38224,9 @@ def a_destructible_thing_takes_no_turn(out: Result) -> None:
     )
     from combat_engine.engine.types import Size, Team
 
-    def board(*, hp: int = 20, solid: bool = True) -> tuple:
+    def board(
+        *, hp: int = 20, solid: bool = True
+    ) -> tuple[World, int, int, int]:
         """One PC, one enemy, and a crate standing in the room."""
         from combat_engine.content import loader
 
@@ -38386,7 +38388,7 @@ def a_charge_can_go_through_one_body(out: Result) -> None:
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Relation, Size, Team
 
-    def _straight(a: tuple, b: tuple) -> set:
+    def _straight(a: tuple, b: tuple) -> set[Square]:
         """The squares `movement.overrun` would walk between two points."""
         from combat_engine.engine.movement import _line
 
@@ -41479,7 +41481,7 @@ def a_conjuration_uses_the_casters_defences(out: Result) -> None:
 
     FOUR = (Defense.AC, Defense.FORT, Defense.REF, Defense.WILL)
 
-    def conjured(ref: str, seed: int = 1) -> tuple:
+    def conjured(ref: str, seed: int = 1) -> tuple[World, int, int]:
         world, caster, _ = _board(ref, seed, pose=True)
         use(world, caster, ref)
         made = [e for e, c in world.each(Conjuration) if c.ref == ref]
@@ -42176,7 +42178,7 @@ def a_summons_commands_are_rows(out: Result) -> None:
     from combat_engine.engine.dsl import get, use
     from combat_engine.engine.types import ActionType
 
-    def summoned(ref: str) -> tuple:
+    def summoned(ref: str) -> tuple[World, int, int]:
         world, me, _ = _board(ref, 1, pose=True)
         use(world, me, ref)
         mine = [e for e, cp in world.each(Companion) if cp.owner == me]
@@ -59144,7 +59146,7 @@ def a_stone_walker_teleports_only_between_stony_squares(out: Result) -> None:
              " named a field that was never going to answer this",
              f"{REGISTRY[ref].unfinished}")
 
-    def played(ground: str, beside: bool = False) -> tuple:
+    def played(ground: str, beside: bool = False) -> tuple[Square, Square]:
         world, me, _ = _board(ref, 1)
         world.grid.material.clear()
         world.grid.ground = ground
@@ -82858,7 +82860,7 @@ def a_compound_hold_is_edited_after_it_is_laid(out: Result) -> None:
     from combat_engine.engine.query import enemies
     from combat_engine.engine.types import Condition, DamageType
 
-    def staged(ref: str) -> tuple:
+    def staged(ref: str) -> tuple[World, int, Cast, int]:
         world, me, _ = _board(ref, 1)
         foe = sorted(enemies(world, me))[0]
         hp = must(world.get(foe, Health), f"{ref}'s victim has hit points")
@@ -83092,7 +83094,9 @@ def a_shift_out_of_the_blast_refuses_the_hit(out: Result) -> None:
 
     BURST = "p1166"
 
-    def staged(ref: str, *, aimed_here: bool) -> tuple:
+    def staged(
+        ref: str, *, aimed_here: bool
+    ) -> tuple[World, int, Hit, Square]:
         world, me, _ = _board(ref, 1)
         here = must(world.get(me, Position), f"{ref} stands somewhere").square
         foe = sorted(enemies(world, me))[0]
