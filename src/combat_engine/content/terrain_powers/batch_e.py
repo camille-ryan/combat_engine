@@ -259,7 +259,8 @@ def x2_145(c: Cast) -> None:
 @power("x2_147", level=1, usage=Usage.AT_WILL, action=ActionType.MOVE,
        reach=PERSONAL, target=SELF,
        check=Check("athletics", "moderate"),
-       dropped=("Zone.path", "c.jump(to=)"))
+       dropped=("Zone.path", "c.jump(to=)"),
+       declined_clause=("Zone.path", "c.jump(to=)"))
 def x2_147(c: Cast) -> None:
     """Swing across on it, from the near end of the region to the far one.
 
@@ -282,6 +283,19 @@ def x2_147(c: Cast) -> None:
     *"Failure: you do not move, and your move action ends"* is exactly what
     a failed `Check` already does -- `dsl.use` runs no body, reports the
     power used and spends the action. See `Check`.
+
+    **These clauses are DECLINED, not owed.** Camille, asked directly on
+    `#1393`, 2026-12-03, shown that the book hands the geometry to the
+    person running the game so there is nothing for a column to hold:
+
+      > *"option 1 is fine."*
+
+    The option was *"mark them as decided not to build"*. So `dropped=`
+    stays -- the clause really is missing -- and `declined_clause=` says
+    nobody is coming back for it, which is what stops `todo.py` announcing
+    this row ready the day anything named like a path lands for another
+    reason. Revisit it by writing the geometry a person would supply, which
+    is the one thing this project does not do.
 
     **Two clauses are dropped and neither is a guess.**
 

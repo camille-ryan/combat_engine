@@ -327,7 +327,8 @@ def x2_140(c: Cast) -> None:
 @power("x2_141", level=1, usage=Usage.AT_WILL, action=ActionType.MOVE,
        reach=PERSONAL, target=SELF,
        check=Check("athletics", "moderate"),
-       dropped=("Zone.path",))
+       dropped=("Zone.path",),
+       declined_clause=("Zone.path",))
 def x2_141(c: Cast) -> None:
     """Swing across on the hanging line, and jump off the far end of the arc.
 
@@ -348,6 +349,19 @@ def x2_141(c: Cast) -> None:
     is a running start, which is the whole of what a running start means --
     the same reading `p11208b` and `p11226b` carry, and the standing and
     running jumps differ by that halving and nothing else.
+
+    **These clauses are DECLINED, not owed.** Camille, asked directly on
+    `#1393`, 2026-12-03, shown that the book hands the geometry to the
+    person running the game so there is nothing for a column to hold:
+
+      > *"option 1 is fine."*
+
+    The option was *"mark them as decided not to build"*. So `dropped=`
+    stays -- the clause really is missing -- and `declined_clause=` says
+    nobody is coming back for it, which is what stops `todo.py` announcing
+    this row ready the day anything named like a path lands for another
+    reason. Revisit it by writing the geometry a person would supply, which
+    is the one thing this project does not do.
 
     **`dropped=("Zone.path",)`, and it is one gap rather than three.** The
     printed Effect hands the geometry to the DM: a starting square, a path,
@@ -389,7 +403,8 @@ def x2_141(c: Cast) -> None:
        check=Check("athletics", dc=17),
        attack=Attack(printed=11, vs=Defense.REF),
        damage=Damage("1d6", 4),
-       dropped=("Power.check_alt",))
+       dropped=("Power.check_alt",),
+       declined_clause=("Power.check_alt",))
 def x2_142(c: Cast) -> None:
     """Knock the heavy growth down off the trunk onto everybody under it.
 
@@ -411,6 +426,19 @@ def x2_142(c: Cast) -> None:
     It is reached only on the user's own iteration, which is the printed
     condition -- *"if the attacking creature is also a target"* -- and is
     reachable at all because `EACH_CREATURE` is the `"any"` pool.
+
+    **These clauses are DECLINED, not owed.** Camille, asked directly on
+    `#1393`, 2026-12-03, shown that the book hands the geometry to the
+    person running the game so there is nothing for a column to hold:
+
+      > *"option 1 is fine."*
+
+    The option was *"mark them as decided not to build"*. So `dropped=`
+    stays -- the clause really is missing -- and `declined_clause=` says
+    nobody is coming back for it, which is what stops `todo.py` announcing
+    this row ready the day anything named like a path lands for another
+    reason. Revisit it by writing the geometry a person would supply, which
+    is the one thing this project does not do.
 
     **`dropped=("Power.check_alt",)`.** The card offers two ways to bring
     the growth down: the Athletics check, or a melee attack roll against the

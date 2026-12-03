@@ -67156,6 +67156,38 @@ def a_declined_clause_is_not_work_owed(out: Result) -> None:
              "above are not simply refusing everything",
              ok[:70] or "accepted")
 
+    # -- the second ruling, and the half the first one could not show ----
+    #
+    # Camille on `#1393`, 2026-12-03: *"option 1 is fine"*, the option
+    # being *"mark them as decided not to build"* for three terrain rows
+    # whose printed geometry the book hands to the person running the game.
+    #
+    # **These are here because `rt:r2-t3` alone cannot show the per-ROW
+    # half.** Its clause is declined everywhere -- nothing else waits on
+    # `Gear.load` -- so the rule could not distinguish "this symbol is
+    # declined" from "this row declines it". `c.jump(to=)` is the case that
+    # can: `x2_147` declines it and `m5355a3` still owes it, which is the
+    # rule `content/CLAUDE.md` states as *"a marker names one gap"* seen
+    # from the other side.
+    for row, want in (("x2_141", ("Zone.path",)),
+                      ("x2_142", ("Power.check_alt",)),
+                      ("x2_147", ("Zone.path", "c.jump(to=)"))):
+        r = REGISTRY[row]
+        out.that(r.declined_clause == want and r.dropped == want
+                 and r.unfinished == (),
+                 f"{row} declines {want} and owes nothing -- `dropped=` kept"
+                 " beside it, so the row still admits the clause is missing",
+                 f"declined={r.declined_clause} dropped={r.dropped}"
+                 f" unfinished={r.unfinished}")
+
+    other = REGISTRY["m5355a3"]
+    out.that("c.jump(to=)" in other.unfinished,
+             "**and `m5355a3` still OWES `c.jump(to=)`**, which `x2_147`"
+             " declines -- so the decision is the row's and not the"
+             " symbol's. Without this arm the rule cannot tell those apart,"
+             " because `rt:r2-t3`'s own symbol is wanted by nobody else",
+             f"m5355a3 unfinished={other.unfinished}")
+
 
 def the_damage_context_says_which_hand_swung(out: Result) -> None:
     """A two-weapon card's damage half, which had no key to gate on.
