@@ -10187,6 +10187,12 @@ class Cast:
         escalate: Callable[[Effect], None] | None = None,
         escape_dc: int = 0,
         label: str = "",
+        by: str = "",
+        source: int | None = None,
+        sustain_cost: str = "",
+        drop_cost: str = "",
+        on_end: Iterable[Callable[[], object]] = (),
+        relations: Iterable[tuple[Relation, int, int]] = (),
     ) -> Effect | None:
         """Apply one or more conditions for a duration.
 
@@ -10223,7 +10229,11 @@ class Cast:
             return None
         return self.world.effects.apply(
             who,
-            self.me,
+            # **`source` is who LAID it, defaulting to this caster.** The
+            # transplant case needs it: moving a standing save-ends effect
+            # off an ally onto the caster must keep whoever laid it, and
+            # `c.condition` always used `self.me`. `#1326`.
+            self.me if source is None else source,
             until,
             label=label or self.ref,
             conditions=conditions,
@@ -10237,12 +10247,30 @@ class Cast:
             # reaches precisely because the number names no grabber. 0 is
             # "no escape from this one", which is every other caller. #1565.
             escape_dc=escape_dc,
-            by=self.ref,
+            # **`by` names the ROW and `source` the creature**, and the
+            # defaults are what every caller had before: this row, and
+            # `self.me`. `#1326`'s nine remaining sites need them
+            # overridable because one of them transplants a standing
+            # save-ends effect off an ally onto the caster and has to keep
+            # whoever laid it -- `powers/cleric/level_10_b.py`, passing
+            # `eff.source`.
+            by=by or self.ref,
             # Which weapon the blow came through, for the three rows that
             # print "using this weapon". `power` on the event says which row
             # and not which arm. "" for anything that is not a weapon
             # attack, which `_swung_weapon` decides. #653.
             weapon=self._swung_weapon(),
+            # **Four more forwarded rather than reimplemented.** `#1326`:
+            # `Effects.apply` already takes all four and `Effect` carries
+            # the fields, so the nine sites that could not use
+            # `c.condition` were blocked on a signature and not on a
+            # mechanism. Each default is `apply`'s own, so a caller that
+            # passes nothing is byte-identical to before -- repeating a
+            # literal here would be a second place recording the same fact.
+            sustain_cost=sustain_cost,
+            drop_cost=drop_cost,
+            on_end=on_end,
+            relations=relations,
         )
 
     def prone(

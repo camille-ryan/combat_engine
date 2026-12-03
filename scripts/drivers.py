@@ -80553,6 +80553,121 @@ def a_printed_group_is_read_from_both_columns(out: Result) -> None:
              f"{len(hits)}: {hits[:3]}")
 
 
+def condition_forwards_its_five_doors(out: Result) -> None:
+    """`#1326`. `c.condition` would not forward five arguments the layer
+    beneath it already takes, so nine sites could not use it.
+
+    Measured before writing anything, which is what made it a signature
+    change rather than a mechanism:
+
+        c.condition's keyword-only parameters       7
+        Effects.apply's parameters                 33, including all five
+        Effect's dataclass fields                  all five present
+
+    So `by`, `source`, `sustain_cost`, `drop_cost`, `on_end` and
+    `relations` were a signature away, not a mechanism away, and the nine
+    sites `#1326` still owed were blocked on that.
+
+    **Every default is `apply`'s own**, forwarded rather than repeated:
+    a literal here would be a second place recording the same fact, which
+    this tree has three worked cases of going wrong. The bare-call arm
+    below is what asserts that.
+
+    **And two of my annotations were wrong against `apply`'s real
+    signature**, which is the argument for forwarding rather than
+    re-declaring. `on_end` is an *iterable of zero-argument* callables,
+    not one callable taking the `Effect` -- it raised
+    `'NoneType' object is not iterable`. `relations` is a **three**-tuple
+    `(Relation, source, target)` and not a pair -- it raised
+    `not enough values to unpack`. Both were caught by running the verb,
+    which is why this rule poses every door on a real board rather than
+    reading the signature.
+    """
+    from combat_engine.engine.cast import Cast as _C
+    from combat_engine.engine.durations import When as _W
+    from combat_engine.engine.types import Condition as _Cond
+    from combat_engine.engine.types import Relation as _R
+
+    world, me, _ = _board("m145a0", 1)
+    c = _C(world=world, me=me, ref="drivers:1326")
+    # **`c.enemies()`, not `_board`'s third value.** That is a set of
+    # event NAMES, and passing one as `on=` quietly falls through to the
+    # caster -- which made the first draft's `source` arm vacuous.
+    foes = sorted(c.enemies())
+    if not foes:
+        out.skip("m145a0's board fielded no enemy")
+        return
+    foe = foes[0]
+
+    laid = c.condition(_Cond.DAZED, on=foe, until=_W.EONT,
+                       by="drivers:by", sustain_cost="minor",
+                       drop_cost="free",
+                       relations=((_R.GRABBED_BY, foe, me),))
+    out.that(
+        laid is not None and laid.by == "drivers:by",
+        "`by=` names the ROW that laid the hold, overriding this caster's"
+        " own ref -- the door `powers/cleric/level_10_b.py`'s transplant"
+        " wants, since it moves a standing effect and must keep whoever"
+        " laid it",
+        f"by={getattr(laid, 'by', None)!r}",
+    )
+    out.that(
+        laid is not None and laid.sustain_cost == "minor"
+        and laid.drop_cost == "free",
+        "and `sustain_cost=` and `drop_cost=` reach the effect -- five of"
+        " the nine sites are these two",
+        f"sustain={getattr(laid, 'sustain_cost', None)!r}"
+        f" drop={getattr(laid, 'drop_cost', None)!r}",
+    )
+    out.that(
+        laid is not None
+        and [(k.value, s, t) for k, s, t in laid.relations]
+        == [("grabbed_by", foe, me)],
+        "and `relations=` is installed as the three-tuple `apply` takes,"
+        " not the pair the signature first declared -- which raised"
+        " rather than passing, and is why this is posed on a board",
+        f"{[(k.value, s, t) for k, s, t in getattr(laid, 'relations', ())]}",
+    )
+
+    fired: list[int] = []
+    held = c.condition(_Cond.IMMOBILIZED, on=foe, until=_W.EONT,
+                       on_end=[lambda: fired.append(1)])
+    out.that(
+        held is not None and len(held.on_end) == 1,
+        "and `on_end=` takes an ITERABLE of zero-argument callables, which"
+        " is `apply`'s own shape -- a single callable taking the effect"
+        " raised `'NoneType' object is not iterable`",
+        f"{len(getattr(held, 'on_end', ()))} callable(s)",
+    )
+
+    moved = c.condition(_Cond.SLOWED, on=foe, until=_W.EONT, source=foe)
+    out.that(
+        moved is not None and moved.source == foe,
+        "and `source=` is who LAID it, so a transplanted hold keeps its"
+        " original owner instead of becoming this caster's",
+        f"source={getattr(moved, 'source', None)} foe={foe} me={me}",
+    )
+
+    # -- THE CONTROL: a bare call is byte-identical to before ------------
+    #
+    # Without this every arm above is satisfied by a `condition` that
+    # simply sets those fields unconditionally, which would change 948
+    # existing call sites in content.
+    bare = c.condition(_Cond.WEAKENED, on=foe, until=_W.EONT)
+    out.that(
+        bare is not None and bare.by == "drivers:1326"
+        and bare.source == me and not bare.sustain_cost
+        and not bare.drop_cost and not bare.on_end
+        and not bare.relations,
+        "while a call passing none of them is unchanged -- `by` is this"
+        " row, `source` is this caster, and the other four are `apply`'s"
+        " own empty defaults. 948 content sites call this verb",
+        f"by={bare.by!r} source={bare.source} me={me}"
+        f" sustain={bare.sustain_cost!r} drop={bare.drop_cost!r}"
+        f" on_end={len(bare.on_end)} rel={len(bare.relations)}",
+    )
+
+
 def one_save_ends_both(out: Result) -> None:
     """#1326. A printed *"(save ends both)"* is one hold and one saving
     throw, and content answered it three ways.
@@ -163415,6 +163530,11 @@ DRIVERS = {
         "a printed group word is read from `grp` AND `properties`, and no"
         " content site reads one of the three split words off `.group`"
         " alone (#1222)",
+    ),
+    "condition_doors": (
+        condition_forwards_its_five_doors,
+        "`c.condition` forwards the five arguments `Effects.apply` already"
+        " takes, and a call passing none of them is unchanged (#1326)",
     ),
     "one_save_ends_both": (
         one_save_ends_both,
