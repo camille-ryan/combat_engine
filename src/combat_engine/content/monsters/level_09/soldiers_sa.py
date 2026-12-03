@@ -1495,12 +1495,14 @@ def m3748a2(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    mods = [
-        (victim, Mod(what=d.value, value=-2, kind="untyped", label=c.ref)) for d in ALL_DEFENCES
-    ]
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=f"{c.ref} penalty", mods=mods,
-    )
+    # `#1326`: every defence on one hold under one saving throw.
+    hold = None
+    for d in ALL_DEFENCES:
+        if hold is None:
+            hold = c.penalty(d, 2, on=victim, until=When.SAVE_ENDS,
+                             hold_label=f"{c.ref} penalty")
+        else:
+            c.penalty(d, 2, on=victim, onto=hold)
 
 
 @power(
@@ -2227,10 +2229,9 @@ def m5604a3(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    dread = c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=f"{c.ref} dread", mods=[(victim, mod)]
-    )
+    # `#1326`. The hold is kept -- the lines below use it.
+    dread = c.penalty("attack", 2, on=victim, until=When.SAVE_ENDS,
+                      hold_label=f"{c.ref} dread")
     tether = c.leash(
         max(1, c.distance(victim)), to=c.me, on=victim, until=When.ENCOUNTER
     )

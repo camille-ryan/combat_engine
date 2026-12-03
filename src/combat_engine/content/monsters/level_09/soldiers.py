@@ -89,7 +89,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Relation,
     Usage,
@@ -781,16 +780,17 @@ def m4975a1(c: Cast) -> None:
     me, ref = c.me, c.ref
 
     def banner(who: int) -> Effect | None:
-        return c.world.effects.apply(
-            who,
-            me,
-            When.ENCOUNTER,
-            label=f"{ref} banner",
-            mods=[
-                (who, Mod(what=AC.value, value=2, kind="power", label=ref)),
-                (who, Mod(what=FORT.value, value=2, kind="power", label=ref)),
-            ],
-        )
+        # **`kind="power"` is KEPT here, and that is the difference from
+        # the penalties.** These are bonuses, and `Mods.total` buckets
+        # bonuses by type -- two of a kind do not add and the larger wins
+        # -- so the word is load-bearing. On a penalty it is inert and
+        # `c.penalty` refuses it outright; `c.bonus` takes it. The
+        # docstring above already says naming the kind is the point.
+        # `#1326`.
+        hold = c.bonus(AC, 2, kind="power", on=who, until=When.ENCOUNTER,
+                       hold_label=f"{ref} banner")
+        c.bonus(FORT, 2, kind="power", on=who, onto=hold)
+        return hold
 
     _aura(c, 1, lambda who: who != me and who in c.allies(), banner)
 

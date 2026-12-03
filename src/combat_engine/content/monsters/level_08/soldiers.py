@@ -1272,16 +1272,14 @@ def m673a0(c: Cast) -> None:
     c.mark(on=victim)
     if not c.attack(c.world.scaling.trim(10, c.level), WILL, on=victim):
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.ENCOUNTER,
-        label=f"{c.ref} shaken",
-        mods=[
-            (victim, Mod(what=d.value, value=-2, kind="untyped", label=c.ref))
-            for d in EVERY_DEFENCE
-        ],
-    )
+    # `#1326`. `hold_label=` keeps the effect's printed name.
+    hold = None
+    for d in EVERY_DEFENCE:
+        if hold is None:
+            hold = c.penalty(d, 2, on=victim, until=When.ENCOUNTER,
+                             hold_label=f"{c.ref} shaken")
+        else:
+            c.penalty(d, 2, on=victim, onto=hold)
 
 
 @power(
