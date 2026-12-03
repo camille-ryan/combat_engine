@@ -101,7 +101,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Ranged,
     Size,
     Square,
@@ -138,18 +137,16 @@ def _all_defences_down(c: Cast, victim: int, amount: int = 2) -> Effect | None:
     sentence, so the modifiers ride a single effect. Untyped, because the card
     prints no type word in front of "penalty" and penalties have none.
     """
-    return c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[
-            (victim, Mod(what=AC.value, value=-amount, kind="untyped", label=c.ref)),
-            (victim, Mod(what=FORT.value, value=-amount, kind="untyped", label=c.ref)),
-            (victim, Mod(what=REF.value, value=-amount, kind="untyped", label=c.ref)),
-            (victim, Mod(what=WILL.value, value=-amount, kind="untyped", label=c.ref)),
-        ],
-    )
+    # `#1326`, and the docstring above is the argument: four separate
+    # penalties would be four saving throws against one printed sentence,
+    # so `c.penalty(onto=)` keeps them on one hold.
+    hold = None
+    for d in (AC, FORT, REF, WILL):
+        if hold is None:
+            hold = c.penalty(d, amount, on=victim, until=When.SAVE_ENDS)
+        else:
+            c.penalty(d, amount, on=victim, onto=hold)
+    return hold
 
 
 def _enemies_near(c: Cast, of: int, radius: int) -> list[int]:

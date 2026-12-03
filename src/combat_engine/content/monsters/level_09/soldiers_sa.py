@@ -2171,13 +2171,13 @@ def m5604a0(c: Cast) -> None:
     me = c.me
 
     def banner(who: int) -> Effect | None:
-        return c.world.effects.apply(
-            who, me, When.ENCOUNTER, label=f"{c.ref} banner",
-            mods=[
-                (who, Mod(what="attack", value=1, kind="untyped", label=c.ref)),
-                (who, Mod(what="save", value=2, kind="untyped", label=c.ref)),
-            ],
-        )
+        # Bonuses, so `kind=` matters -- untyped here, which is what the
+        # card prints and which `Mods.total` lets add freely. `#1326`.
+        hold = c.bonus("attack", 1, kind="untyped", on=who,
+                       until=When.ENCOUNTER,
+                       hold_label=f"{c.ref} banner")
+        c.bonus("save", 2, kind="untyped", on=who, onto=hold)
+        return hold
 
     _aura(c, 5, lambda who: who != me and who in c.allies(), banner)
 

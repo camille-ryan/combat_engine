@@ -4388,10 +4388,14 @@ def m5981a1(c: Cast) -> None:
     def burned(ev: DamageApplied) -> None:
         if ev.target != me or DamageType.FIRE not in ev.types():
             return
-        mods = [
-            (me, Mod(what=d, value=-2, kind="untyped", label=c.ref)) for d in (AC, FORT, REF, WILL)
-        ]
-        c.world.effects.apply(me, me, When.SAVE_ENDS, label=f"{c.ref} brittle", mods=mods)
+        # `#1326`: one hold, laid on the creature itself.
+        hold = None
+        for d in (AC, FORT, REF, WILL):
+            if hold is None:
+                hold = c.penalty(d, 2, on=me, until=When.SAVE_ENDS,
+                                 hold_label=f"{c.ref} brittle")
+            else:
+                c.penalty(d, 2, on=me, onto=hold)
 
     c.watch(DamageApplied, burned, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -4450,10 +4454,15 @@ def m5986a0(c: Cast) -> None:
         return who in c.enemies()
 
     def hold(who: int) -> Effect | None:
-        mods = [
-            (who, Mod(what=d, value=-2, kind="untyped", label=c.ref)) for d in (AC, FORT, REF, WILL)
-        ]
-        return c.world.effects.apply(who, me, When.ENCOUNTER, label=f"{c.ref} weak", mods=mods)
+        # `#1326`.
+        hold = None
+        for d in (AC, FORT, REF, WILL):
+            if hold is None:
+                hold = c.penalty(d, 2, on=who, until=When.ENCOUNTER,
+                                 hold_label=f"{c.ref} weak")
+            else:
+                c.penalty(d, 2, on=who, onto=hold)
+        return hold
 
     zone = _aura(c, 1, eligible, hold)
 
