@@ -59688,8 +59688,24 @@ def the_wild_magic_clause(out: Result) -> None:
         if leg != "wild":
             c.set_build(leg, instead_of="wild")
         c.treat_roll_as(parity)
+        # **The die is loaded, which this never did.** The arm depended on
+        # an unloaded d20 hitting, and `#1716` taking the dealt +1 off a
+        # level-1 character flipped it to a MISS -- on which `p3162`
+        # shoves nothing at all, so both arms read the same thing and
+        # `wild_even` was never reached. Loading is safe precisely here:
+        # the parity is DECLARED by `treat_roll_as` above, so a natural 20
+        # does not decide it.
+        w.rng.loaded = 20
+        # **Only this row's own shoves**, which is a pre-existing weakness
+        # rather than a `#1716` one. The dealt sorcerer's wild-magic class
+        # feature `cf:sorcerer-f0s3` pushes EVERY enemy, so this list was
+        # seven of somebody else's shoves with the row's one among them --
+        # measured, `power='cf:sorcerer-f0s3'` on all seven. The assertion
+        # is about the ROW replacing its push with a slide, so it reads
+        # the row.
         how: list[str] = []
-        w.bus.on(ForcedMove, lambda ev: how.append(str(ev.how)))
+        w.bus.on(ForcedMove, lambda ev: how.append(str(ev.how))
+                 if ev.power == "p3162" else None)
         foes = enemies(w, me)
         use(w, me, "p3162", targets=foes[:1])
         return how
