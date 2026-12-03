@@ -3820,7 +3820,12 @@ def i857x1(c: Cast) -> None:
     usage=DAILY,
     action=STANDARD,
     reach=Melee(1),
-    target=ONE_CREATURE,
+    # **"One creature, or one unattended magic item or magical effect"**,
+    # with `loose=` the printed word -- the same declaration `p13128`
+    # carries and for the same reason. The pool unions `query.scenery` in,
+    # and `terrain.put(item_ref=)` lays the card's own Reflex of
+    # `10 + level` rather than the size table's. #1658.
+    target=Target("enemy", 1, objects=True, loose=True),
     attack=Attack(DEX, vs=REF),
 )
 def i1145p1(c: Cast) -> None:
@@ -3839,9 +3844,18 @@ def i1145p1(c: Cast) -> None:
     chosen item whose bonus goes to a defence keeps it. That narrowness is
     `c.decay`'s and was here before.
 
-    Dropped: an unattended object or a standing magical effect as the
-    target, with its Reflex of 10 + level. Neither is a thing a power can
-    be aimed at here -- only creatures and squares are.
+    **The unattended object is written now, and every paragraph below
+    this one reads in the past tense for that reason.** It used to say
+    *"neither is a thing a power can be aimed at here -- only creatures
+    and squares are"*, which was true when written and had stopped being
+    true in three separate steps: the pool, then the defence, then the
+    identity. #1658.
+
+    What the row does for an object is **only** `Magic.inert`, and the
+    body says why: the two creature-facing verbs have no holder to write
+    on. A standing magical **effect** as the target is still not written
+    -- `query.scenery` unions objects in and a zone is not one -- and that
+    is a separate half of the printed sentence rather than this one.
 
     **Both refusals this note used to name are gone, and the day it
     predicted has arrived.** It read *"two refusals, not one, and that is
@@ -3897,6 +3911,34 @@ def i1145p1(c: Cast) -> None:
     if not c.strike():
         return
     foe = c.target
+    # **The unattended object, which is the card's FIRST sentence and the
+    # half this row carried a note about for weeks.** #1658.
+    #
+    # Nothing creature-facing applies here and that is the point rather
+    # than a shortcut: `c.forbid` writes `Powers.forbidden` on a
+    # *creature* and `c.decay` reaches a *held* weapon's plus, and a thing
+    # on the floor has no holder for either. `Magic.inert` is on the
+    # record, so it is the whole of the clause -- and `equipment.equip`
+    # honours it, which is what makes the suppression survive somebody
+    # picking the item up.
+    #
+    # Proved on a board before being written: `terrain.put(item_ref=,
+    # hp=)` gives the thing a `Magic` carrying this very power, a Reflex
+    # of **20** against a plain crate's 5, and `c.condition(on=obj)` lays
+    # a hold whose `owner` is the object's own eid -- so the save that
+    # clears it is the object's and there is still only one.
+    from combat_engine.engine.components import Magic as _Magic
+    from combat_engine.engine.components import Scenery as _Scenery
+
+    if foe is not None and c.world.get(foe, _Scenery) is not None:
+        loose = c.world.get(foe, _Magic)
+        if loose is None:
+            return
+        loose.inert = True
+        c.condition(on=foe, until=When.SAVE_ENDS,
+                    label=f"{c.ref} inert",
+                    on_end=[lambda: setattr(loose, "inert", False)])
+        return
     gear = c.world.get(foe, Gear) if foe is not None else None
     worn = sorted(gear.worn) if gear is not None else []
     slot = worn[0] if len(worn) == 1 else c.choose(worn, f"{c.ref}: which item")

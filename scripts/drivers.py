@@ -115543,6 +115543,76 @@ def an_inert_item_stays_inert_when_it_changes_hands(out: Result) -> None:
              " satisfy every arm above",
              f"{'i512p1' in p2.known}")
 
+    # -- the card's FIRST sentence: an UNATTENDED magic item -------------
+    #
+    # *"one creature, or one unattended magic item or magical effect"*,
+    # and this half is reached by nothing in the default gate:
+    # `audit.board` stands up one Medium object with no `item_ref` and no
+    # `Magic`, so the row's object branch is never asked there. Hence the
+    # arms here rather than a verdict.
+    #
+    # Two layers, and only the second is what the probe in the issue
+    # tested -- `use(..., targets=[obj])` forces the aim, so it proves the
+    # body and says nothing about whether the row can be POINTED at the
+    # thing. The pool arm is the one the plant moves.
+    from combat_engine.content import terrain as _terrain
+    from combat_engine.engine import dsl as _dsl
+    from combat_engine.engine import use as _use
+    from combat_engine.engine.components import Position as _Position
+    from combat_engine.engine.types import Defense as _Defense
+
+    w3, me3, _ = _board("i1145p1", 1)
+    at3 = must(w3.get(me3, _Position), "the caster has a Position").square
+    loose = _terrain.put(w3, (at3[0] + 1, at3[1]), item_ref="i1145", hp=20)
+    row = must(_dsl.REGISTRY.get("i1145p1"), "i1145p1 is declared")
+
+    out.that(loose in _dsl.candidates(w3, me3, row),
+             "an unattended magic item is in the row's target POOL --"
+             " `Target(objects=True, loose=True)` unions `query.scenery`"
+             " in, and without it the row cannot be aimed at the thing"
+             " however well its body works",
+             f"pool={sorted(_dsl.candidates(w3, me3, row))}, obj={loose}")
+
+    from combat_engine.engine.query import defence as _defence
+
+    out.that(_defence(w3, loose, _Defense.REF) == 20,
+             "and it is attacked at the CARD's Reflex of 10 + level, not"
+             " the DMG size table's -- a plain Medium crate is 5, and"
+             " rolling against that would be the wrong number against"
+             " every magic item on a floor",
+             f"REF={_defence(w3, loose, _Defense.REF)}")
+
+    held3 = must(w3.get(loose, Magic), "the staged item carries a Magic")
+    out.that(not held3.inert,
+             "premise: the thing on the floor starts live",
+             f"{held3.inert}")
+    w3.rng.loaded = 20
+    _use(w3, me3, "i1145p1", targets=[loose])
+    out.that(held3.inert,
+             "a hit renders an UNATTENDED magic item inert -- on the"
+             " record, which is the same field the handover arms above"
+             " read, so one flag serves both printed sentences",
+             f"{held3.inert}")
+
+    # -- and the negative: a crate is not a magic item -------------------
+    #
+    # Without this the arm above is satisfied by a row that flips
+    # something on anything it hits. A plain object carries no `Magic`,
+    # so the row has to decline rather than raise.
+    w4, me4, _ = _board("i1145p1", 2)
+    at4 = must(w4.get(me4, _Position), "the caster has a Position").square
+    crate = _terrain.put(w4, (at4[0] + 1, at4[1]), hp=20)
+    out.that(w4.get(crate, Magic) is None,
+             "premise: a plain crate carries no Magic record",
+             f"{w4.get(crate, Magic)}")
+    w4.rng.loaded = 20
+    _use(w4, me4, "i1145p1", targets=[crate])
+    out.that(w4.get(crate, Magic) is None,
+             "and hitting one neither raises nor invents a Magic to"
+             " suppress -- the row declines, which is what 'magic item'"
+             " in the printed target line means",
+             f"{w4.get(crate, Magic)}")
+
 
 def a_mount_uses_its_riders_numbers(out: Result) -> None:
     """Two cards lend a creature its rider's numbers.
