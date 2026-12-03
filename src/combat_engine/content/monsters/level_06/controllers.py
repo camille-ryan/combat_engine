@@ -80,7 +80,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Movement,
     Position,
     Powers,
@@ -131,11 +130,16 @@ def _all_defences(
     who = c.target if on is None else on
     if who is None:
         return None
-    mods = [
-        (who, Mod(what=d.value, value=value, kind="untyped", label=c.ref))
-        for d in DEFENCES
-    ]
-    return c.world.effects.apply(who, c.me, until, label=c.ref, mods=mods)
+    # Every defence on ONE hold, through the `Cast` doors. `#1326`.
+    # `until=` on the laying call only -- `c.bonus(onto=)` refuses a
+    # duration, because the hold it pins onto already has one.
+    hold = None
+    for d in DEFENCES:
+        if hold is None:
+            hold = c.penalty(d, abs(value), on=who, until=until)
+        else:
+            c.penalty(d, abs(value), on=who, onto=hold)
+    return hold
 
 
 def _anchor(c: Cast, cost: ActionType = MINOR) -> Effect | None:

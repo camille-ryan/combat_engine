@@ -90,7 +90,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -716,16 +715,10 @@ def m3105a3(c: Cast) -> None:
     if not c.strike() or victim is None:
         return
     c.hit()
-    hold = c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[
-            (victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref)),
-            (victim, Mod(what="damage", value=-4, kind="untyped", label=c.ref)),
-        ],
-    )
+    # `#1326`: both penalties on one hold, so one saving throw ends
+    # both -- which is what the printed "(save ends)" says.
+    hold = c.penalty("attack", 2, on=victim, until=When.SAVE_ENDS)
+    c.penalty("damage", 4, on=victim, onto=hold)
 
     def afterwards() -> None:
         if alive(c.world, victim):

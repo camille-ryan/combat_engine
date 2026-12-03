@@ -92,7 +92,6 @@ from combat_engine.engine import (
     Health,
     Keyword,
     Melee,
-    Mod,
     Movement,
     Ranged,
     Relation,
@@ -2741,10 +2740,8 @@ def m5738a2(c: Cast) -> None:
 @power("m5829a0", level=7, usage=AT_WILL, action=ActionType.NONE, reach=PERSONAL, target=NO_TARGET)
 def m5829a0(c: Cast) -> None:
     def hold(who: int) -> Effect | None:
-        return c.world.effects.apply(
-            who, c.me, When.ENCOUNTER, label=c.ref,
-            mods=[(who, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-        )
+        # `#1326`: one penalty, one hold, through the door.
+        return c.penalty("attack", 2, on=who, until=When.ENCOUNTER)
 
     _aura(c, 1, lambda who: who in c.enemies(), hold)
 

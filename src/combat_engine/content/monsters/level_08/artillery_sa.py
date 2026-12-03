@@ -78,7 +78,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Position,
     Ranged,
     Usage,
@@ -184,13 +183,16 @@ def _recharge_on_miss(c: Cast) -> None:
 def _minus_all_defences(c: Cast, victim: int, amount: int) -> Effect | None:
     """"Takes a -N penalty to all defenses (save ends)" -- four mods bundled
     under one roll, the way `_one_save_for_both` bundles a mod with a burn."""
-    mods = [
-        (victim, Mod(what=which, value=-amount, kind="untyped", label=c.ref))
-        for which in ALL_DEFENCES
-    ]
-    return c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=f"{c.ref} defences", mods=mods
-    )
+    # `#1326`. `hold_label=` keeps the effect's own name, which
+    # `c.penalty` would otherwise auto-generate per defence.
+    hold = None
+    for which in ALL_DEFENCES:
+        if hold is None:
+            hold = c.penalty(which, amount, on=victim, until=When.SAVE_ENDS,
+                             hold_label=f"{c.ref} defences")
+        else:
+            c.penalty(which, amount, on=victim, onto=hold)
+    return hold
 
 
 def _enemy_save_in_sight(world: World, me: int, ev: SavingThrow) -> bool:

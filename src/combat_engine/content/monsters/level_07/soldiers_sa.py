@@ -93,7 +93,6 @@ from combat_engine.engine import (
     Health,
     Keyword,
     Melee,
-    Mod,
     Position,
     Powers,
     Ranged,
@@ -689,8 +688,14 @@ def m1760a3(c: Cast) -> None:
         return
     if c.strike():
         c.hit()
-        mods = [(victim, Mod(what=d, value=-2, kind="untyped", label=c.ref)) for d in ALL_DEFENCES]
-        c.world.effects.apply(victim, c.me, When.SAVE_ENDS, label=c.ref, mods=mods)
+        # Every defence on one hold, so one saving throw ends the lot.
+        # `#1326`.
+        hold = None
+        for d in ALL_DEFENCES:
+            if hold is None:
+                hold = c.penalty(d, 2, on=victim, until=When.SAVE_ENDS)
+            else:
+                c.penalty(d, 2, on=victim, onto=hold)
 
 
 # ==========================================================================
@@ -1861,10 +1866,13 @@ def m5576a2(c: Cast) -> None:
         victim = c.target
         if victim is None:
             return
-        mods = [(victim, Mod(what=d, value=-2, kind="untyped", label=c.ref))
-                for d in ALL_DEFENCES]
-        c.world.effects.apply(victim, c.me, When.SAVE_ENDS, label=c.ref,
-                              mods=mods)
+        # `#1326`: one hold for the printed "(save ends)".
+        hold = None
+        for d in ALL_DEFENCES:
+            if hold is None:
+                hold = c.penalty(d, 2, on=victim, until=When.SAVE_ENDS)
+            else:
+                c.penalty(d, 2, on=victim, onto=hold)
 
 
 @power(

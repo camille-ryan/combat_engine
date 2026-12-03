@@ -100,7 +100,6 @@ from combat_engine.engine import (
     Health,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Relation,
     Square,
@@ -205,16 +204,15 @@ def _sapping_aura(c: Cast, radius: int, amount: int) -> None:
     def sap(who: int) -> None:
         if who in held or who not in c.enemies():
             return
-        held[who] = c.world.effects.apply(
-            who,
-            me,
-            When.ENCOUNTER,
-            label=ref,
-            mods=[
-                (who, Mod(what=d.value, value=-amount, kind="untyped", label=ref))
-                for d in DEFENCES
-            ],
-        )
+        # `#1326`. The hold is kept per victim, which `held` needs.
+        hold = None
+        for d in DEFENCES:
+            if hold is None:
+                hold = c.penalty(d, amount, on=who, until=When.ENCOUNTER)
+            else:
+                c.penalty(d, amount, on=who, onto=hold)
+        if hold is not None:
+            held[who] = hold
 
     def entered(ev: ZoneEntered) -> None:
         if ev.zone == ring:
