@@ -73438,13 +73438,40 @@ def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
         # `drivers.orb_raise_narrows` is where the gate's own arms are
         # posed.
         gear = world.need(me, Gear)
+        # **The orb is attached unconditionally, not only to a weapon
+        # that already carries an item ref.** `#1716` deals a level-1
+        # character no magic item, so no dealt arm has an `item` at all
+        # and this `if swung is not None` left the orb off the board
+        # entirely -- both arms then read `-4` and the difference arm
+        # reported no difference.
+        #
+        # **Attached to the SWUNG arm, not to the implement**, which is
+        # the one thing the original got right and I broke on the first
+        # repair. The blow below is `mba` -- a melee basic attack -- so it
+        # goes through the weapon; attaching the orb to the implement
+        # leaves the printed *"an attack made through this implement"*
+        # unsatisfied and both arms read the same number again. Measured
+        # both ways.
         swung = next((i for i, w in enumerate(gear.weapons)
                       if w.item), None)
+        if swung is None:
+            swung = next((i for i, w in enumerate(gear.weapons)
+                          if w.group != "implement"), 0 if gear.weapons
+                         else None)
         if swung is not None:
+            # **The ENHANCEMENT is staged too, not only the item ref.**
+            # `#1716` deals a level-1 character no magic item, so the
+            # board's tome arrives at `enh=0` as well as `item=''` -- and
+            # `i1986p1` is an item power, which an unenchanted arm does
+            # not carry. Attaching the ref alone left both arms reading
+            # `-4`. Same repair, and same reason, as
+            # `enhancement_needs_a_keyword`'s premise arms.
             gear.weapons = [
-                replace(w, item="i1986") if i == swung else w
+                replace(w, item="i1986", enhancement=max(w.enhancement, 1))
+                if i == swung else w
                 for i, w in enumerate(gear.weapons)
             ]
+            gear.__post_init__()
         for _ in range(8):
             use(world, me, "mba", targets=[victim], spend=False)
             if any(isinstance(ev, Hit) and ev.attacker == me
@@ -75203,12 +75230,46 @@ def a_simple_weapon_is_a_category(out: Result) -> None:
     from combat_engine.content.powers.cleric.level_1_d import _simple
     from combat_engine.content.powers.cleric.level_7_b import _simple_weapon
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Gear
+    from combat_engine.engine.components import Gear, Weapon
     from combat_engine.engine.dsl import REGISTRY, usable
     from combat_engine.engine.query import enemies
 
-    simple = next(w for w in PRINTED.values() if w.category == "simple")
-    military = next(w for w in PRINTED.values() if w.category == "military")
+    # **The same damage die on both sides, which the rider arm needs.**
+    # `#1716` took the dealt enhancement off a level-1 character, and the
+    # rider arm below then read `simple 10 military 11` -- the military
+    # weapon paying MORE, which is the opposite of the printed sentence.
+    #
+    # The cause was never the rider. `next(...)` took the first simple and
+    # the first military in the table, which are different weapons with
+    # different dice, so the arm only ever passed because the dealt
+    # enhancement's damage bonus swamped the die difference. Take a pair
+    # that differ ONLY in category and the rider is the only variable
+    # left, which is what the assertion is about.
+    #
+    # Measured: four dice carry both a simple and a military melee weapon
+    # -- 1d6, 1d8, 1d10 and 2d4. `w3596`/`w3608` is the 1d8 pair.
+    simple = PRINTED["w3596"]
+    military = PRINTED["w3608"]
+
+    def _wielded(q):  # noqa: ANN001, ANN202
+        """A `Printed` row as the `Weapon` the engine holds. `#1716`.
+
+        **`Printed` is not `Weapon`** and putting one in `Gear.weapons`
+        raises the moment anything reaches `hands_free` --
+        `'Printed' object has no attribute 'natural'`. Both helpers below
+        did exactly that, and it only ever worked because nothing
+        recomputed `Gear.main`: the dealer's own enchanted weapon stayed
+        in `main`, so both arms of the rider comparison measured the SAME
+        weapon and differed only in what `_simple` answered.
+
+        `#1716` took the enchantment away and the numbers moved, which is
+        what exposed it. Converted field by field and `__post_init__`
+        re-run, which is the recipe this tree already records.
+        """
+        return Weapon(ref=q.ref, slug=q.slug, damage=q.damage,
+                      proficiency=q.proficiency, reach=q.reach,
+                      ranged=q.ranged, thrown=q.thrown, group=q.group,
+                      category=q.category)
     out.that("simple" not in simple.properties,
              "the simple weapon does not carry `simple` as a property --"
              " which is what both helpers used to ask for",
@@ -75226,8 +75287,9 @@ def a_simple_weapon_is_a_category(out: Result) -> None:
         """
         world, me, _ = _posed(ref, 1)
         gear = world.need(me, Gear)
-        gear.weapons[:] = [weapon]
+        gear.weapons[:] = [_wielded(weapon)]
         gear.stowed.clear()
+        gear.__post_init__()
         return world, me, Cast(world=world, me=me, ref="drivers:simple")
 
     world, me, c = armed("p14295", simple)
@@ -75276,8 +75338,9 @@ def a_simple_weapon_is_a_category(out: Result) -> None:
     def rider(ref: str, weapon) -> int:  # noqa: ANN001
         world, me, _ = _posed(ref, 1)
         gear = world.need(me, Gear)
-        gear.weapons[:] = [weapon]
+        gear.weapons[:] = [_wielded(weapon)]
         gear.stowed.clear()
+        gear.__post_init__()
         use = Cast(world=world, me=me, ref=ref)
         foe = sorted(enemies(world, me))[0]
         use.target = foe
@@ -109745,9 +109808,32 @@ def enhancement_needs_the_keyword_it_is_a_bonus_of(out: Result) -> None:
     from combat_engine.engine.types import Keyword
 
     def seen(ref: str) -> tuple[int, int, frozenset]:
-        """The row's enhancement, the best plus in hand, and its keywords."""
+        """The row's enhancement, the best plus in hand, and its keywords.
+
+        **The enchantment is STAGED, not hoped for.** `#1716`: a level-1
+        character is dealt no magic item, which is the whole of that
+        ruling, and `audit.board` deals a level-1 character -- so this
+        rule's four premise arms went red the day it landed, reporting
+        `best plus in hand 0`.
+
+        They were right to: they exist so the rule cannot pass on
+        nothing. But depending on the dealer to hand over an enchanted
+        weapon is what made them fragile, and this is the second time the
+        item ladder moving has emptied them. Raising the plus here says
+        *which* enchantment the printed sentence is about instead of
+        reading whatever the dealer happened to provide first.
+
+        Only the plus is touched -- not the gear -- so the character is
+        posed exactly as before. Adding an item would move the pose,
+        which is a known wrinkle and is why this does not.
+        """
         world, me, _ = _board(ref)
         gear = world.get(me, Gear)
+        for arm in (gear.weapons if gear else ()):
+            if not arm.enhancement:
+                arm.enhancement = 1
+        if gear is not None:
+            gear.__post_init__()
         best = max((w.enhancement for w in (gear.held if gear else ())),
                    default=0)
         c = Cast(world=world, me=me, ref=ref)
