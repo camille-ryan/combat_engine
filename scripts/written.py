@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
+from functools import cache
 
 from combat_engine.content import declared
 from combat_engine.db import game
@@ -305,6 +306,7 @@ def _features(db, args: argparse.Namespace) -> list:  # noqa: ANN001
     written = declared()
     out = []
     paid: list[str] = []
+    absorbed: list[str] = []
     for r in rows:
         twin = r["duplicate_of"]
         if twin and twin in written:
@@ -320,12 +322,102 @@ def _features(db, args: argparse.Namespace) -> list:  # noqa: ANN001
         if parent and parent in written:
             paid.append(r["ref"])
             continue
+        if not twin and r["ref"] not in written:
+            named = _absorbed_option(r["ref"], written)
+            if named:
+                absorbed.append(r["ref"])
+                continue
         out.append({"ref": r["ref"], "class": r["class"], "build": r["build"] or "-"})
     if paid and not args.cls:
         print(f"  {len(paid)} card(s) paid inline by a declared parent feature, "
               f"not counted as work: {', '.join(sorted(paid)[:4])}"
               + (" ..." if len(paid) > 4 else ""))
+    if absorbed and not args.cls:
+        print(f"  {len(absorbed)} sub-option(s) absorbed by a parent that NAMES"
+              f" the ref, not counted as work: {', '.join(sorted(absorbed))}")
     return out
+
+
+@cache
+def _module_source(ref: str) -> str:
+    """The whole source of the file that declares that row, or `""`.
+
+    Cached on the ref, not the module, because the caller has refs -- and
+    `inspect.getsource` on a 17,000-line module is not something to do 872
+    times.
+    """
+    import inspect
+
+    from combat_engine.engine.dsl import REGISTRY
+
+    row = REGISTRY.get(ref)
+    body = getattr(row, "body", None)
+    if body is None:
+        return ""
+    mod = inspect.getmodule(body)
+    try:
+        return inspect.getsource(mod) if mod is not None else ""
+    except OSError:
+        return ""
+
+
+def _absorbed_option(ref: str, written: dict) -> str:
+    """A sub-option whose declared parent NAMES it. `#1702`, `#416`.
+
+    `_parent_feature` above absorbs a **card** whose parent is written, and
+    deliberately not a sub-option -- *"a sub-option is a choice the
+    character makes and is its own row"*, `#416`. That distinction is right
+    for a sub-option the parent ignores and wrong for one the parent
+    reaches, and `#1702` measured seven of the second kind.
+
+    **Naming the ref is the evidence, and the scope is the parent's own
+    FILE rather than the tree.** That is the discriminating case:
+    `cf:rogue-scoundrel-f1s0` and `-f1s1` are named in
+    `features/arcanist.py` -- a *different* file, in a comment explaining
+    why they are **not** declared. Planted: a tree-wide search absorbs
+    **13** instead of 3, those two among them, on the strength of a note
+    saying the opposite.
+
+    **The file scope is NOT load-bearing against a body-only one, and the
+    plant says so.** Scoping to the parent's own body instead gives the
+    same 3 today -- the three refs happen to sit inside their parents'
+    bodies or docstrings. So the claim worth making is only file-vs-tree;
+    saying "a module constant is why the file scope is needed" would be
+    the shape `two-independent-guards-make-each-others-plants-pass` warns
+    about. The file is kept because it states the intention -- *the feature
+    reaches this option* -- and a dispatch table at module level is a real
+    way to do that even though nothing does today.
+
+    Measured, over the seven `#1702` names plus one it missed:
+
+        cf:ardent-f0s0                  its parent's docstring says
+                                        "this row carries its content"  ABSORBED
+        cf:warlock-f1c12s0, -f1c12s1    `_PRIMARY_REMNANTS` in the file ABSORBED
+        cf:rogue-scoundrel-f1s0, -f1s1  named in ANOTHER file           kept
+        cf:runepriest-f0s0, -f0s1, -f2s2   named nowhere                kept
+
+    **`cf:ardent-f0s0` is not in `#1702`'s list of seven**, which is the
+    rule being better than the enumeration: its parent's docstring reads
+    *"This row is the parent's ref carrying `cf:ardent-f0s0`'s content"*.
+
+    So this widens `#416`'s rule by exactly the two cases where the
+    evidence is the same kind `duplicate_of` represents for a card, and
+    leaves the five that rest on *"the parent reads a choice"* visible --
+    which is weaker, because reading a choice is not implementing every
+    branch of it.
+
+    `#416` is **closed**, checked rather than assumed, so the decision it
+    owned has no live owner and this is taken on the measurement.
+    """
+    import re
+
+    found = re.match(r"^(cf:.*?f\d+(?:c\d+)?)s\d+$", ref)
+    if not found:
+        return ""
+    parent = found.group(1)
+    if parent not in written:
+        return ""
+    return parent if ref in _module_source(parent) else ""
 
 
 def _parent_feature(ref: str) -> str:
