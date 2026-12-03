@@ -67,7 +67,6 @@ from combat_engine.content.monsters.level_07.controllers import _vanish
 from combat_engine.content.monsters.level_07.soldiers import _recharge_on
 from combat_engine.content.monsters.level_11.controllers import (
     _held_and_softened,
-    _softened,
 )
 from combat_engine.content.monsters.level_11.skirmishers import _release_earlier
 from combat_engine.engine import (
@@ -311,15 +310,10 @@ def m164a4(c: Cast) -> None:
 
     def weaken(eff: Effect) -> None:
         c.world.effects.end(eff, "the first save failed")
-        c.world.effects.apply(
-            eff.owner,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.WEAKENED,),
-            mods=[(eff.owner, m) for m in _softened(c, attack=2)],
-            escalate=collapse,
-        )
+        # `#1326`, through the shared helper, which takes all three.
+        _held_and_softened(c, eff.owner,
+                           conditions=(Condition.WEAKENED,), attack=2,
+                           escalate=collapse)
 
     # `#1326`, through the shared helper: `c.condition(escalate=)` lays
     # the hold and `c.penalty(onto=)` joins it, so one saving throw ends

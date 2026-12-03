@@ -80,7 +80,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Target,
     UpTo,
@@ -3172,11 +3171,14 @@ def m4400a4(c: Cast) -> None:
     )
     if c.strike():
         c.damage("2d8", 5, dtype=vulnerable_to or DamageType.UNTYPED)
-        hold = c.world.effects.apply(
-            victim, c.me, When.SAVE_ENDS, label=c.ref,
-            conditions=(Condition.SLOWED,), ongoing=(5, DamageType.UNTYPED),
-            mods=[(victim, Mod(what=AC, value=-2, kind="untyped", label=c.ref))],
-        )
+        # `#1326`: `c.condition` composes the condition and the burn in
+        # one call, and the AC penalty pins `onto=` the hold -- three
+        # printed halves, one saving throw.
+        hold = c.condition(
+            Condition.SLOWED, until=When.SAVE_ENDS, on=victim,
+            ongoing=(5, DamageType.UNTYPED), label=c.ref)
+        if hold is not None:
+            c.penalty(AC, 2, on=victim, onto=hold)
         _ = hold
 
 

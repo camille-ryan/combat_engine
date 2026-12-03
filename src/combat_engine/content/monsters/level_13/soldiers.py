@@ -81,7 +81,6 @@ from combat_engine.content.monsters.level_08.brutes import (
     _holding,
 )
 from combat_engine.content.monsters.level_09.brutes import _put_beside, _volley
-from combat_engine.content.monsters.level_11.controllers import _softened
 from combat_engine.engine import (
     AC,
     AT_WILL,
@@ -180,16 +179,20 @@ def _burn_and_hold(
         for eff in standing:
             c.world.effects.end(eff, "superseded by worse of the same type")
         burn = (amount, dtype)
-    return c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=conditions,
-        ongoing=burn,
-        mods=[(victim, m) for m in _softened(c, attack=attack)],
-        escalate=escalate,
-    )
+    # `#1326`: `c.condition` composes the conditions, the burn and the
+    # escalate, and `c.penalty(onto=)` joins the modifier -- so the whole
+    # printed sentence is one hold and one saving throw, which is this
+    # helper's own invariant.
+    #
+    # `ongoing=burn` takes `None` for the superseded case above, so one
+    # call serves both branches and the helper still returns the hold.
+    hold = c.condition(*conditions, until=When.SAVE_ENDS, on=victim,
+                       ongoing=burn, escalate=escalate, label=c.ref)
+    if hold is None:
+        return None
+    if attack:
+        c.penalty("attack", attack, on=victim, onto=hold)
+    return hold
 
 
 def _shift_beside(c: Cast, victim: int, squares_: int) -> bool:

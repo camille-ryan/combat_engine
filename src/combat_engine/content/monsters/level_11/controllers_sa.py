@@ -3698,15 +3698,13 @@ def m5922a2(c: Cast) -> None:
 
     def first(eff: Effect) -> None:
         c.world.effects.end(eff, "the whispering got louder")
-        c.world.effects.apply(
-            victim,
-            me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.DAZED,),
-            mods=[(victim, shy)],
-            escalate=second,
-        )
+        # `#1326`: the daze, the penalty and the next stage are one
+        # printed sentence, so `c.condition` lays all three keywords and
+        # the modifier pins `onto=` it.
+        worse = c.condition(Condition.DAZED, until=When.SAVE_ENDS,
+                            on=victim, escalate=second, label=c.ref)
+        if worse is not None:
+            c.penalty(shy.what, abs(shy.value), on=victim, onto=worse)
 
     # `#1326`. `shy` is built above and read back nowhere, so the
     # penalty is written out here rather than constructed and handed over.
