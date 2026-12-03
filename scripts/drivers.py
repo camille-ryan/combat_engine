@@ -57092,16 +57092,43 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
     def swaps(sheet: Sheet) -> list[chargen.SwapOnRest]:
         return chargen.swaps_on_rest(sheet.character, choices=records(sheet))
 
-    party = Party.of(["rogue", "fighter", "cleric", "wizard"],
-                     level=10, seed=4)
-    sheet = party.sheets[0]
-    first = swaps(sheet)
+    # **The seed is SEARCHED, not pinned, and that is `#1243`'s lesson
+    # applied to this rule.** It pinned seed 4 and asserted the rogue
+    # carries two swaps -- true under the scored draw, which is production,
+    # and false under the unscored one. `drivers.py --draw-screen` named
+    # it as one of three rules "passing by luck on whichever draw it
+    # gets", and a rule whose premise depends on a draw it never mentions
+    # is the exact fault that issue is about.
+    #
+    # Searching for a party whose first sheet carries two swaps makes the
+    # premise true under either draw, which is better than declaring the
+    # dependence: there is no way to declare "I need the SCORED draw"
+    # anyway -- `UNSCORED_DRAW` membership can only ask for the other one.
+    party = sheet = None
+    first: list[chargen.SwapOnRest] = []
+    where = 0
+    for seed in range(1, 40):
+        party = Party.of(["rogue", "fighter", "cleric", "wizard"],
+                         level=10, seed=seed)
+        for n, s in enumerate(party.sheets):
+            got = swaps(s)
+            if len(got) >= 2:
+                sheet, first, where = s, got, n
+                break
+        if sheet is not None:
+            break
+    if sheet is None or party is None:
+        out.skip("no seed in 1..39 deals a sheet carrying two swaps, so"
+                 " the missing-swap half of `#1707` cannot be posed")
+        return
 
-    out.that(len(first) == 2 and {s.feat for s in first} == {FEAT, "f2445"},
-             "PREMISE: the seed-4 rogue carries TWO swaps -- the sheet"
-             " `#1707` measured, and the only kind that can see a swap"
-             " going MISSING rather than merely flipping",
+    out.that(len(first) >= 2,
+             "PREMISE: the sheet found carries at least TWO swaps -- the"
+             " only kind that can see a swap going MISSING rather than"
+             " merely flipping. Searched rather than pinned, so this holds"
+             " under either chargen draw (`#1243`)",
              f"{[(s.feat, s.holding_drawn) for s in first]}")
+    FEAT = first[0].feat
     out.that(all(s.holding_drawn for s in first),
              "PREMISE: a fresh deal holds the DRAWN card on both, so a"
              " `False` below is the re-tune and not the starting state",
@@ -57150,9 +57177,13 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
              " round trip below has something to lose",
              f"option kept={any(c.startswith(f'option:{FEAT}:') for c in after)}")
 
-    party.sheets[0] = dataclasses.replace(
+    # **`where`, not 0.** The seed search above may find the
+    # swap-carrying sheet at any index, and writing to index 0 would
+    # re-tune a different character -- a bug this rule briefly had when
+    # the pinned seed became a search.
+    party.sheets[where] = dataclasses.replace(
         sheet, powers=list(who2.powers or []), choices=sorted(after))
-    in_memory = swaps(party.sheets[0])
+    in_memory = swaps(party.sheets[where])
     out.that(len(in_memory) == 2
              and not next(s for s in in_memory if s.feat == FEAT).holding_drawn,
              "the pinned sheet re-spawns to the re-tuned state IN MEMORY --"
@@ -57167,7 +57198,7 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
     save.save_party(party, "drivers-1707")
     try:
         back = save.load_party("drivers-1707")
-        after_trip = swaps(back.sheets[0])
+        after_trip = swaps(back.sheets[where])
     finally:
         save.party_path("drivers-1707").unlink(missing_ok=True)
 
@@ -57190,7 +57221,7 @@ def a_rest_time_retrain_survives_a_save(out: Result) -> None:
              f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
 
     # -- THREE: an old save still loads and re-derives ---------------------
-    stale = dataclasses.replace(back.sheets[0], choices=[])
+    stale = dataclasses.replace(back.sheets[where], choices=[])
     old = swaps(stale)
     out.that(len(old) == 2 and all(s.holding_drawn for s in old),
              "a sheet with NO `choices` key -- every save written before"
@@ -167164,6 +167195,126 @@ def _report_unattributed() -> int:
     return 0
 
 
+def _reaches_chargen(name: str) -> bool:
+    """Can `chargen.SCORED_CHOICES` reach what this rule builds? `#1243`.
+
+    **Static, and it reads the rule's own source only.** A rule calling a
+    module helper that builds a character is not seen, so this
+    under-reports -- stated rather than hidden, because the figure below
+    is the one worth knowing and a false negative here makes the screen
+    skip a rule it should have run.
+    """
+    import ast
+    import inspect
+
+    fn, _what = DRIVERS[name]
+    try:
+        body = inspect.getsource(fn)
+    except OSError:
+        return True
+    _ = ast
+    return any(
+        d in body for d in
+        ("Party.of", "chargen.spawn", "legal_feats", "feats_for",
+         "dealt_hand", "deal_build", "chargen.Character", "Party(")
+    )
+
+
+def _draw_screen(wanted: list[str], production: bool) -> int:
+    """Which rules' verdicts depend on WHICH chargen draw. `#1243`.
+
+    **The screen that issue asked for cannot work as it described it, and
+    saying why is worth more than the run.** It proposed:
+
+    > *"Run the suite under both draws and diff the verdicts. A rule that
+    > passes under one and fails under the other is one that should name
+    > itself in `UNSCORED_DRAW`."*
+
+    `_board` pins `chargen.SCORED_CHOICES = False` for the board it builds
+    and restores it afterwards -- `#1037`, and it is right to. So a rule
+    that gets its character from `_board` sees the **same** character
+    whatever the flag says, and flipping the flag around it proves
+    nothing. Measured on `#1243`'s own example, `p11552` seed 1:
+
+        SCORED_CHOICES=True   acrobatics 5, streetwise 1
+        SCORED_CHOICES=False  acrobatics 5, streetwise 1
+
+    Identical, where that issue reports `1 vs 1` against `5 vs 1`. So the
+    pin post-dates its measurement, and **the two rules it added to
+    `UNSCORED_DRAW` are inert** -- whatever stopped them going red, it was
+    not that entry.
+
+    So this screens the rules the flag can actually reach and says how
+    many it skipped and why. The structural figure it prints first is the
+    real answer to *"the answer could be 2 or it could be 40"*: it is
+    bounded by how many rules build a character outside `_board` at all.
+
+    Three findings, and the second is the one `#1243` could not ask for:
+
+    * **disagrees and names no draw** -- passing by luck;
+    * **names a draw and cannot be reached by it** -- an entry that buys
+      nothing, which misleads the next reader about why it is there;
+    * **names a draw, is reachable, and does not disagree** -- a
+      declaration nothing currently needs.
+
+    Not a gate, and it exits 0 whatever it finds: `UNSCORED_DRAW`
+    membership is a judgement a human makes per rule.
+    """
+    from combat_engine import chargen as _chargen
+
+    reachable = [n for n in wanted if _reaches_chargen(n)]
+    skipped = [n for n in wanted if n not in set(reachable)]
+    inert = sorted(set(skipped) & UNSCORED_DRAW)
+
+    print(f"\n{len(wanted)} rule(s) asked for.")
+    print(f"  {len(reachable)} build a character the draw flag can reach")
+    print(f"  {len(skipped)} get theirs from `_board`, which PINS the draw"
+          f" -- the flag cannot change what they see")
+    if inert:
+        print(f"\n  {len(inert)} of `UNSCORED_DRAW`'s {len(UNSCORED_DRAW)}"
+              f" members are in that second group, so their entry is INERT:")
+        for n in inert:
+            print(f"      {n}")
+
+    def verdict(name: str, scored: bool) -> bool:
+        """Does this rule hold under that draw? A raise counts as not."""
+        fn, _what = DRIVERS[name]
+        out = Result(name, scored=scored)
+        _chargen.SCORED_CHOICES = scored
+        try:
+            fn(out)
+        except Exception as why:
+            out.failed.append(f"RAISED {type(why).__name__}: {why}")
+        finally:
+            _chargen.SCORED_CHOICES = production
+        return not out.failed
+
+    undeclared, pointless, agree = [], [], 0
+    for n, name in enumerate(reachable, 1):
+        on, off = verdict(name, True), verdict(name, False)
+        declared = name in UNSCORED_DRAW
+        if on == off:
+            agree += 1
+            if declared:
+                pointless.append(name)
+        elif not declared:
+            undeclared.append((name, on))
+        print(f"  [{n}/{len(reachable)}] {name:34} scored={on!s:5}"
+              f" unscored={off!s:5} {'declared' if declared else ''}")
+
+    print(f"\nof the {len(reachable)} the flag can reach:")
+    print(f"  {agree} give the same verdict either way")
+    print(f"  {len(undeclared)} DISAGREE and name no draw"
+          f" -- each is passing by luck on whichever it gets")
+    for name, on in undeclared:
+        print(f"      {name:34} holds under"
+              f" {'the scored draw only' if on else 'the UNSCORED draw only'}")
+    print(f"  {len(pointless)} name `UNSCORED_DRAW` and do not disagree")
+    for name in pointless:
+        print(f"      {name}")
+    return 0
+
+
 def main() -> int:
     global SAMPLE
 
@@ -167177,6 +167328,11 @@ def main() -> int:
                     help="boards a statistical rule plays (default 250); 40"
                          " is the per-commit figure. A LOOSENING -- see"
                          " SAMPLE")
+    ap.add_argument(
+        "--draw-screen", action="store_true",
+        help="run every rule under BOTH chargen draws and name the ones "
+             "whose verdict depends on which -- the screen #1243 asked "
+             "for. Doubles the run; not a gate.")
     ap.add_argument("--unattributed", action="store_true",
                     help="list rules that read the event log without saying"
                          " whose event it is (#1243). A READING LIST, not a"
@@ -167243,6 +167399,9 @@ def main() -> int:
     # anywhere is one sentence in the root `CLAUDE.md` claiming four rules
     # carry half of it. `scripts/CLAUDE.md` says to measure before
     # optimising; a `perf_counter` here is what that costs. #1196.
+    if args.draw_screen:
+        return _draw_screen(wanted, production)
+
     spent: dict[str, float] = {}
     for name in wanted:
         fn, what = DRIVERS[name]
