@@ -982,7 +982,7 @@ def i1556x1(c: Cast) -> None:
     action=FREE,
     reach=PERSONAL,
     target=NO_TARGET,
-    once_per_round=True,
+    once_per_turn=True,
 )
 def i1556p1(c: Cast) -> None:
     """Draw or sheathe this weapon, once a turn.

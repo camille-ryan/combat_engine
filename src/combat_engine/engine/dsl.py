@@ -2127,6 +2127,27 @@ class Power:
     uses: int = 1
     #: True when those uses may not be spent on the same round.
     once_per_round: bool = False
+    #: True when they may not be spent on the same **turn**. `#1724`.
+    #:
+    #: **The sibling of the field above, and the two are not the same
+    #: rule.** Camille's ruling on `#1713`:
+    #:
+    #: > *"Once per turn is not once per round [...] if a character has an
+    #: > ability that can be used 'once per turn' and can trigger it
+    #: > somehow on another characters turn, it can use it more than once
+    #: > per round."*
+    #:
+    #: So a row printing *turn* declares this and a row printing *round*
+    #: declares that one. Nine rows print *"once per turn"* and were
+    #: declaring `once_per_round`, which refused a use the page grants --
+    #: measured over all 16 spec tables, and `m5543a4` is the clearest:
+    #: *"twice per encounter, but only once per turn"*.
+    #:
+    #: Read beside `Powers.once_per_turn` at the same two sites the
+    #: per-round pair uses -- the refusal in `usable` and the recording in
+    #: `use` -- so a row may declare it and a feature may lay it on a
+    #: character, exactly as `#1713` arranged for the other.
+    once_per_turn: bool = False
     #: Rows sharing a group share one budget. Several classes have a set of
     #: powers of which only one may be used per fight, and `uses` alone is
     #: per row and cannot say so.
@@ -3061,6 +3082,7 @@ def power(
     recharge_while: Callable[[World, int], bool] | None = None,
     uses: int = 1,
     once_per_round: bool = False,
+    once_per_turn: bool = False,
     group: str = "",
     no_provoke: bool = False,
     despite_cannot_act: bool = False,
@@ -3368,6 +3390,7 @@ def power(
             recharge_while=recharge_while,
             uses=uses,
             once_per_round=once_per_round,
+            once_per_turn=once_per_turn,
             group=group,
             no_provoke=no_provoke,
             despite_cannot_act=despite_cannot_act,
@@ -5692,7 +5715,10 @@ def usable(
             # may be used again on somebody else's turn, and keying it on
             # the round refuses that. Keyed on the initiative slot, so
             # the two limits can disagree -- which is the whole point.
-            if (p.ref in powers.once_per_turn
+            # `p.once_per_turn` is the row's own header and
+            # `powers.once_per_turn` is a character-level grant, exactly
+            # as the per-round pair above. `#1724` added the first.
+            if ((p.once_per_turn or p.ref in powers.once_per_turn)
                     and powers.last_turn.get(p.ref) == turn_window(world)):
                 return False, "already used this turn"
             if p.usage is not Usage.AT_WILL:
@@ -6784,7 +6810,7 @@ def use(
     if spend:
         powers = world.get(actor, Powers)
         if powers is not None:
-            if ref in powers.once_per_turn:
+            if p.once_per_turn or ref in powers.once_per_turn:
                 # Beside the two below rather than instead of them: a row
                 # can be once-per-turn **and** have uses to count down,
                 # which `cf:vampire-f13` is exactly -- two uses an

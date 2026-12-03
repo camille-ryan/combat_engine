@@ -123316,6 +123316,60 @@ def a_per_turn_cap_is_not_a_per_round_cap(out: Result) -> None:
              " READ rather than a row nothing capped at all",
              f"{answers['once_per_round']}")
 
+    # -- the HEADER field, which is `#1724` -------------------------------
+    #
+    # Everything above is `Powers.once_per_turn` -- a cap a FEATURE lays on
+    # a character. `Power.once_per_turn` is the other half: a cap the row
+    # prints on itself. Nine rows print *"once per turn"* and were
+    # declaring `once_per_round`, so each was refused a use the page
+    # grants.
+    #
+    # `m5543a4` is the sharpest of the nine because it is BOTH: *"twice
+    # per encounter, but only once per turn"*. So a per-turn refusal must
+    # not be confused with running out of uses, and the arms below check
+    # the two separately.
+    HEADER = "m5543a4"
+    printed = must(REGISTRY.get(HEADER), HEADER)
+    out.that(printed.once_per_turn and not printed.once_per_round,
+             f"PREMISE: {HEADER} declares the per-TURN header field and"
+             f" not the per-round one -- the switch `#1724` made",
+             f"turn={printed.once_per_turn} round={printed.once_per_round}")
+    out.that(printed.uses == 2,
+             "PREMISE: and it has TWO uses, so a refusal below is the"
+             " per-turn cap rather than an exhausted row -- which is the"
+             " confusion this card is printed to create",
+             f"{printed.uses}")
+
+    w5, m5, _e5 = _board(HEADER, 1)
+    out.that(usable(w5, m5, printed)[0],
+             f"PREMISE: {HEADER} is usable to begin with")
+    A.use(w5, m5, HEADER, origin=None)
+    same = usable(w5, m5, printed)
+    out.that(not same[0] and "this turn" in str(same[1]),
+             "a second use in the SAME turn is refused, naming the TURN --"
+             " the header field reaching the same refusal the"
+             " character-level set does",
+             f"{same}")
+    fight5 = must(getattr(w5, "encounter", None), "an encounter")
+    was5 = w5.round
+    fight5.index += 1
+    out.that(w5.round == was5,
+             "PREMISE: the initiative slot moved and the round did not",
+             f"round {was5} -> {w5.round}")
+    later = usable(w5, m5, printed)
+    out.that(later[0],
+             "**THE HEADER FINDING**: and on the next turn of the SAME"
+             " round it is usable again -- its second printed use. As"
+             " `once_per_round` this was refused until the round turned,"
+             " which is a use the page grants",
+             f"{later}")
+
+    out.that(len([r for r, u in REGISTRY.items() if u.once_per_turn]) == 9,
+             "nine rows declare the per-turn header and no more -- the"
+             " census `#1724` measured over all 16 spec tables, so a tenth"
+             " appearing means a row was switched without reading its card",
+             f"{sorted(r for r, u in REGISTRY.items() if u.once_per_turn)}")
+
     # -- and the row the ruling is about carries the new cap --------------
     #
     # **Walked as an AST, not grepped**, and the first draft of this arm

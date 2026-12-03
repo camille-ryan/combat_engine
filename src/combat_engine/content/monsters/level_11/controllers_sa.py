@@ -742,7 +742,7 @@ def m1565a1(c: Cast) -> None:
     level=11,
     usage=AT_WILL,
     action=MINOR,
-    once_per_round=True,
+    once_per_turn=True,
     reach=PERSONAL,
     target=NO_TARGET,
     attack=Attack(vs=REF, printed=14),

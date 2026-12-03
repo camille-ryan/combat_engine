@@ -666,7 +666,7 @@ def ranger_style(c: Cast) -> None:
     reach=Ranged(10),
     target=NEAREST_ENEMY,
     keywords=[Keyword.MARTIAL],
-    once_per_round=True,
+    once_per_turn=True,
 )
 def ranger_quarry(c: Cast) -> None:
     """Name the nearest enemy as your quarry; hitting it pays once a round.
@@ -801,7 +801,7 @@ def ranger_running(c: Cast) -> None:
     reach=Ranged(10),
     target=ONE_CREATURE,
     keywords=[Keyword.ARCANE],
-    once_per_round=True,
+    once_per_turn=True,
 )
 def warlock_curse(c: Cast) -> None:
     """Curse an enemy; hitting it pays once a round, for the rest of the fight.

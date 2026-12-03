@@ -112,7 +112,7 @@ def p10438(c: Cast) -> None:
     reach=PERSONAL,
     target=SELF,
     keywords=PSIONIC,
-    once_per_round=True,
+    once_per_turn=True,
     trigger="an adjacent enemy marked by you shifts",
     on=Trigger(MoveStart, _marked_shifts, "an adjacent enemy marked by you shifts"),
 )

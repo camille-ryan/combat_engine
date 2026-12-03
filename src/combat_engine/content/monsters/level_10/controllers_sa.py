@@ -4629,7 +4629,7 @@ def m6109a3(c: Cast) -> None:
     "m6109a4",
     level=10,
     usage=AT_WILL,
-    once_per_round=True,
+    once_per_turn=True,
     action=MINOR,
     reach=Melee(3),
     target=ONE_CREATURE,

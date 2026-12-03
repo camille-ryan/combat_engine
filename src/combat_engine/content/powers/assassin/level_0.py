@@ -157,7 +157,7 @@ def _killed_beside_me(world: World, me: int, ev: Event) -> bool:
     reach=CloseBurst(10),
     target=ONE_CREATURE,
     keywords=[Keyword.SHADOW],
-    once_per_round=True,
+    once_per_turn=True,
 )
 def p9400(c: Cast) -> None:
     """Invoking is armed once as a watch on my own attacks against whoever

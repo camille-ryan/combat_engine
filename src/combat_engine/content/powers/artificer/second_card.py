@@ -68,7 +68,7 @@ def _conjured(ref: str):  # noqa: ANN202
     reach=CloseBurst(1),
     target=NO_TARGET,
     keywords=[Keyword.ARCANE, Keyword.IMPLEMENT, Keyword.FIRE],
-    once_per_round=True,
+    once_per_turn=True,
     requires=_infusion_up("p10191"),
     requires_text="the p10191 infusion must be up, on an ally within 5 squares",
 )

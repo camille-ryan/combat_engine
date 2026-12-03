@@ -408,7 +408,7 @@ def m5543a3(c: Cast) -> None:
     level=10,
     usage=ENCOUNTER,
     uses=2,
-    once_per_round=True,
+    once_per_turn=True,
     action=MINOR,
     reach=Ranged(5),
     target=ONE_ALLY,
