@@ -57801,6 +57801,35 @@ def a_prerequisite_term_resolves(out: Result) -> None:
             return Character(cls="fighter", level=10, race=leaf["race"]), []
         if "class" in leaf:
             return Character(cls=leaf["class"], level=10, race="r2"), []
+        # **A `source` leaf, which this builder did not know** -- so every
+        # posing for `q36` came back `None` and the arm below reported it
+        # *never satisfiable*. It is satisfiable: `meets` answers True for
+        # an assassin and False for a rogue and a wizard, measured
+        # directly, so the entry and the atom were both right and the rule
+        # could not pose the question.
+        #
+        # Read off `class.power` rather than listed, for `role`'s reason
+        # just above: a source added to a class line later cannot make
+        # this builder silently wrong. Two classes carry `shadow`, and
+        # only one of them is dealable, which is why this filters on
+        # `chargen.CLASSES` rather than taking the first row -- the other
+        # would pose a character the dealer cannot make, and a posing the
+        # dealer cannot make is the thing this whole rule is checking
+        # against. `#1537`.
+        if "source" in leaf:
+            from combat_engine.db import game as _game
+            dealable = set(chargen.CLASSES)
+            return next(
+                ((Character(cls=slug, level=10, race="r2"), [])
+                 # `sorted` over the TUPLES, not over `sqlite3.Row`
+                 # objects -- `db.game()` sets a row factory and two Rows
+                 # do not compare, so sorting the cursor raises a
+                 # TypeError about itself rather than ordering anything.
+                 for _ref, name, power in sorted(
+                     tuple(r) for r in _game().execute(
+                         "SELECT ref, name, power FROM class"))
+                 if power == leaf["source"]
+                 and (slug := (name or "").lower()) in dealable), None)
         if "level" in leaf:
             return Character(cls="fighter", level=max(1, int(leaf["level"])),
                               race="r2"), []
@@ -58209,19 +58238,92 @@ def a_prerequisite_term_resolves(out: Result) -> None:
     )
 
     # -- the deliberate absences -------------------------------------------
-    # Seven, in two families. Four `racial` terms match no trait name, and
-    # two of those name a choice made WITHIN a trait. Three `multiclass`
-    # terms read "any class-specific multiclass feat **for a class that
-    # ...**" -- a narrowing on the class's own properties that no atom can
-    # read, so admitting them as the generic `"*"` would widen the card.
-    ABSENT = ("q72", "q119", "q228", "q229", "q7", "q10", "q11")
+    # **Two, and this list held seven until 2026-12-03.** Five of the
+    # seven have since been listed, each correctly and each with its own
+    # note in `TERM_MEANS`, so this arm was asserting the absence of
+    # entries that are in the table and working:
+    #
+    #     q72    {"race": "r67"}    an r67 racial power
+    #     q119   {"race": "r7"}     rt:r7-t4, granted to every human
+    #     q7, q10, q11             the psionic multiclass split
+    #
+    # Not one of the five was wrong when written and not one was wrong to
+    # land, which is exactly why no narrow gate could see this: each
+    # commit was individually right and this rule's premise decayed under
+    # them. The root `CLAUDE.md`'s whole argument for running the suite
+    # per BATCH rather than per push is this shape, and here it is again.
+    #
+    # **The claim is narrowed, not dropped.** `q228` and `q229` are the
+    # two that remain and the reason is still the one the old note gave
+    # for its `racial` family: both name a choice made *within* a trait,
+    # so there is no trait name to pair on and no atom that can read the
+    # choice. Admitting either as the generic `"*"` would widen the card.
+    #
+    # The three `multiclass` terms the old note describes -- "any
+    # class-specific multiclass feat **for a class that ...**" -- are
+    # `q7`, `q10` and `q11`, and they are listed now because the
+    # narrowing turned out to be readable after all: it is the `PSIONIC`
+    # list, which is a closed set of three classes rather than a property
+    # nothing reads. `known_term_reaches` asserts the monk is on the
+    # right side of it.
+    ABSENT = ("q228", "q229")
     out.that(
         not any(t in TERM_MEANS for t in ABSENT),
-        "seven terms stay unlisted on purpose -- four name a choice made"
-        " inside a trait or no trait at all, three narrow on a property of"
-        " the class that nothing reads -- so a later pass does not fill"
-        " them in without knowing why",
+        "two terms stay unlisted on purpose -- both name a choice made"
+        " inside a trait, so there is no trait name to pair on and no"
+        " atom that can read the choice -- which keeps a later pass from"
+        " filling them in without knowing why",
         f"listed of {ABSENT}: {[t for t in ABSENT if t in TERM_MEANS]}",
+    )
+
+    # -- a `ref` term against a DEALT hand, because the arm above cannot --
+    #
+    # **The satisfiability arm is vacuous for every `ref` entry and this
+    # is the arm that is not.** `posed`'s `ref` branch builds the hand by
+    # *handing over the row the term names*, so `meets` is then asked
+    # whether a character given `X` holds `X`. It does. Planted twice on
+    # `q44`: pointed at `p1`, a real power no theme grants, the arm stays
+    # green; pointed at `p999999`, a ref that does not exist anywhere,
+    # it stays green.
+    #
+    # That is `audit.board` granting the row under test, in a different
+    # instrument -- and worse than merely weak, because the arm's own note
+    # records six `ref` entries that read *"never satisfiable"* until it
+    # existed. They did, for the right reason (an unknown leaf is
+    # unposable), and the arm turned a false alarm into a vacuous pass
+    # rather than into a measurement.
+    #
+    # So the ten theme terms are checked against a hand the DEALER makes.
+    # Each theme's referent is its level-0 row, and `loadout(theme=)` is
+    # the only thing that puts one in a hand -- so the control is the same
+    # class and level with no theme, which must NOT hold it. The general
+    # fix to `posed` is filed; this arm is what makes the ten entries
+    # evidence today. `#1537`, `#1741`.
+    THEMES = {"q44": "x7_642", "q91": "x7_643", "q96": "x7_654",
+              "q109": "x7_655", "q153": "x7_658", "q178": "x7_661",
+              "q212": "x7_664", "q219": "x7_670", "q221": "x7_673",
+              "q223": "x7_676"}
+    wrong: list[str] = []
+    for term, theme in sorted(THEMES.items()):
+        if term not in TERM_MEANS:
+            wrong.append(f"{term} unlisted")
+            continue
+        with_it = chargen.loadout("fighter", level=10, theme=theme)
+        without = chargen.loadout("fighter", level=10)
+        yes = meets({"term": term},
+                    Character(cls="fighter", level=10, race="r2",
+                              theme=theme), with_it)
+        no = meets({"term": term},
+                   Character(cls="fighter", level=10, race="r2"), without)
+        if not yes or no:
+            wrong.append(f"{term}->{theme} dealt={yes} control={no}")
+    out.that(
+        not wrong,
+        "and each of the ten THEME terms answers True for a hand the"
+        " dealer makes with that theme and False for the same character"
+        " without it -- the arm above cannot see this, because its `ref`"
+        " posing hands over the very row it then looks for",
+        f"{len(THEMES)} checked; wrong: {wrong}",
     )
 
 

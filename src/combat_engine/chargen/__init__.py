@@ -5649,6 +5649,53 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # chosen.
     "q119": {"race": "r7"},         # rt:r7-t4, granted to every human
     "q72": {"race": "r67"},         # p16654, an r67 racial power
+    # -- themes, via each theme's own level-0 row -------------------------
+    #
+    # **Ten terms, 32 feat uses, and no new atom.** `#1537` recorded these
+    # as blocked on `#1282`, which has landed: `Character.theme` holds the
+    # `x7_` ref and `loadout(theme=)` hands over that theme's rows,
+    # filtered on each row's own printed level.
+    #
+    # So a theme term is answerable through the `ref` atom already here,
+    # and the referent is the theme's **level-0 row** -- the one thing
+    # every character with that theme holds at every level, since the
+    # filter is `row.level <= level`. Measured: all ten themes carry
+    # exactly one level-0 row and none of the ten is marked.
+    #
+    # Proved end to end before being written, positive and negative:
+    #
+    #     loadout("fighter", 1, theme="x7_642")   p11749 in hand   True
+    #     loadout("fighter", 1)                                    False
+    #     meets({"ref": "p11749"}, with the theme)                 True
+    #     meets({"ref": "p11749"}, without it)                     False
+    #
+    # **Resolved longest-name-first, which is not a formality here.** Two
+    # of the ten (`q153`, `q178`) matched two themes on a plain substring
+    # test, and in both cases the second theme's printed name sits
+    # *inside* the first's -- the same trap `_weapon_list` and
+    # `build._creature_reprints` both carry a note about. Longest-first
+    # gives `x7_658` and `x7_661`, and the one-word themes those shorter
+    # matches named are different themes entirely.
+    #
+    # **What this does NOT do**, said here because the count invites the
+    # wrong reading: it does not make 32 feats dealable today.
+    # `choices._legal_feats` builds its own `Character` with no `theme=`
+    # and is memoised on a key that does not include one, so on the
+    # dealing path these answer False exactly as an unlisted term does.
+    # What changes is that the atom is now *correct* for any caller that
+    # passes a theme -- the campaign, once `#1740` deals one -- where
+    # before it was false by omission. A reader checking the dealer and
+    # finding no movement is seeing the right answer, not a dead entry.
+    "q44": {"ref": "p11749"},
+    "q91": {"ref": "p11778"},
+    "q96": {"ref": "p11804"},
+    "q109": {"ref": "p11868"},
+    "q153": {"ref": "p12244"},
+    "q178": {"ref": "p12258"},
+    "q212": {"ref": "p12315"},
+    "q219": {"ref": "p12338"},
+    "q221": {"ref": "p12360"},
+    "q223": {"ref": "p12375"},
     # -- source and class, where a printed word names a whole family -----
     "q36": {"source": "shadow"},
     # **The psionic-augmentation split, and `PSIONIC` is the right list
