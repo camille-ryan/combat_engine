@@ -117,7 +117,6 @@ from combat_engine.engine import (
     Initiative,
     Keyword,
     Melee,
-    Mod,
     Movement,
     Powers,
     Ranged,
@@ -157,13 +156,24 @@ def _braced(c: Cast, who: int, amount: int, *, label: str) -> Effect:
     walks out of the aura that gave them, and `Mods.total` reads the mods off
     whichever effects are live either way.
     """
-    mods = [
-        Mod(what=defended.value, value=amount, kind="power", label=label)
-        for defended in EVERY_DEFENCE
-    ]
-    return c.world.effects.apply(
-        who, c.me, When.ENCOUNTER, label=label, mods=[(who, m) for m in mods]
-    )
+    # **A BONUS, so `kind="power"` is kept.** `Mods.total` buckets bonuses
+    # by type -- two of a kind do not add and the larger wins -- so the
+    # word decides whether this stacks beside somebody else's. A penalty
+    # has no type and `c.penalty` refuses the keyword; only the card says
+    # which a row is. `#1326`.
+    #
+    # `hold_label=` keeps the caller's own label, which `_ring_of` below
+    # reads an aura back by.
+    hold = None
+    for defended in EVERY_DEFENCE:
+        if hold is None:
+            hold = c.bonus(defended, amount, kind="power", on=who,
+                           until=When.ENCOUNTER, label=label,
+                           hold_label=label)
+        else:
+            c.bonus(defended, amount, kind="power", on=who, label=label,
+                    onto=hold)
+    return hold
 
 
 def _ring_of(world: World, eid: int, label: str) -> tuple[int, Zone] | None:

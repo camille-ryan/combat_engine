@@ -1336,13 +1336,11 @@ def _m1609_venom(c: Cast, victim: int) -> Effect | None:
             c.world.effects.end(eff, "the venom finishes its work")
             c.condition(Condition.UNCONSCIOUS, until=When.ENCOUNTER, on=victim)
 
-    hold = c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=_M1609_VENOM,
-        mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=_M1609_VENOM))],
-    )
+    # `#1326`. `_M1609_VENOM` is a module constant this file reads back,
+    # so `hold_label=` keeps the effect's name and `label=` keeps the
+    # modifier's.
+    hold = c.penalty("attack", 2, on=victim, until=When.SAVE_ENDS,
+                     label=_M1609_VENOM, hold_label=_M1609_VENOM)
     if hold is not None:
         hold.escalate = worse
     return hold

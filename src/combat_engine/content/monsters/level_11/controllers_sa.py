@@ -2788,16 +2788,9 @@ def m4603a2(c: Cast) -> None:
     elif rolled == 5:
         c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=victim)
     else:
-        c.world.effects.apply(
-            victim,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            mods=[
-                (victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref)),
-                (victim, Mod(what="skill", value=-2, kind="untyped", label=c.ref)),
-            ],
-        )
+        # `#1326`: both penalties on one hold, one saving throw.
+        hold = c.penalty("attack", 2, on=victim, until=When.SAVE_ENDS)
+        c.penalty("skill", 2, on=victim, onto=hold)
 
 
 @power(

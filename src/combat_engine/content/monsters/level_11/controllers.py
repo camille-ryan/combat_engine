@@ -1433,13 +1433,14 @@ def m5051a3(c: Cast) -> None:
     def cow(who: int) -> None:
         if who in held or who not in c.enemies():
             return
-        held[who] = c.world.effects.apply(
-            who,
-            me,
-            When.ENCOUNTER,
-            label=_M5051_MURK,
-            mods=[(who, m) for m in _softened(c, attack=2, defences=2)],
-        )
+        # `#1326`. `_M5051_MURK` is read by this module, so `hold_label=`
+        # keeps it -- `c.penalty` would otherwise name the effect itself.
+        hold = c.penalty("attack", 2, on=who, until=When.ENCOUNTER,
+                         hold_label=_M5051_MURK)
+        for defended in EVERY_DEFENCE:
+            c.penalty(defended, 2, on=who, onto=hold)
+        if hold is not None:
+            held[who] = hold
 
     def entered(ev: ZoneEntered) -> None:
         if ev.zone == zone_id:
