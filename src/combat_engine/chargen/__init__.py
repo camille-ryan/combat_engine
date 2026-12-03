@@ -912,12 +912,52 @@ def _arms(weapons: str, implements: str) -> tuple[Weapon, ...]:
         held.append(LONGBOW)
     elif "simple ranged" in text:
         held.append(CROSSBOW)
-    if "staff" in implements.lower():
+    # **All eight implements, not two.** `#1723`: this recognised `staff`
+    # and `totem` and sent *everything else* to `ROD`, so seven classes
+    # cast through a rod their page does not print. That stopped being
+    # cosmetic with `#1718`: `_fits_base` now honours `Weapon.slug`, so
+    # the implement a class carries decides which items it can be dealt
+    # -- 44 to 80 of them per implement.
+    #
+    # **Staff and totem keep priority deliberately**, which is the shape
+    # `#1723` suggested and the reason this moves seven classes rather
+    # than twelve. Taking the *first printed* word instead would move the
+    # artificer, invoker, psion and wizard off `staff` -- their columns
+    # read "Rods, staffs, wands", "Rods, staffs", "Orbs, Staffs" and
+    # "Orbs, staffs, wands, tomes" -- and "first in the column" is a fact
+    # about how the page was typeset rather than a rule. Those four are
+    # already defensible and are left alone.
+    #
+    # So: the printed word only where today's answer is the fallback.
+    # Measured, it moves exactly these seven and no others:
+    #
+    #     assassin  monk            -> ki focus
+    #     avenger  cleric  paladin
+    #     vampire                   -> holy symbol
+    #     bard                      -> wand
+    #
+    # **Two of `#1723`'s own eight are NOT among them**, and its table was
+    # wrong about both. The warlock prints *"Rods, wands"* -- rod first --
+    # so its rod is already right. The swordmage prints *"Any light blade
+    # or heavy blade"*, not nothing: no implement word at all, so the
+    # fallback is the honest answer and its real gap is that it ought to
+    # cast through the blade it already holds, which is a different
+    # question.
+    #
+    # Longest-first among the multi-word names, so `holy symbol` is not
+    # missed by a search for a shorter word sitting inside it, and
+    # EARLIEST-in-the-column among the rest for the one class that prints
+    # two of them.
+    low = implements.lower()
+    if "staff" in low:
         held.append(STAFF)
-    elif "totem" in implements.lower():
+    elif "totem" in low:
         held.append(TOTEM)
     elif implements.strip():
-        held.append(ROD)
+        rest = (("ki focus", KI_FOCUS), ("holy symbol", HOLY_SYMBOL),
+                ("tome", TOME), ("wand", WAND), ("orb", ORB), ("rod", ROD))
+        found = [(low.index(word), arm) for word, arm in rest if word in low]
+        held.append(min(found)[1] if found else ROD)
     return tuple(held)
 
 
@@ -9367,14 +9407,37 @@ def _fits_base(printed: str, arm: Weapon | None, armour: str) -> bool:
         #
         # So 301 implement items were unreachable rather than 18.
         #
+        # **And that `+0` had a cause, which the measurement recorded and
+        # did not explain.** `#1723`: the two-word implements are
+        # hyphenated in their slug and SPACED on the page --
+        # `w:holy-symbol` against a base line reading `["holy symbol"]`,
+        # `w:ki-focus` against `["ki focus"]` -- so the exact match could
+        # never land for either, where every single-word implement matched
+        # at once. That is why those two are the only zeroes in the table.
+        #
+        # Normalised both ways, which turns the zeroes into
+        #
+        #     w:holy-symbol  +73    w:ki-focus  +46
+        #
+        # and reaches no other arm: nothing else in the vocabulary differs
+        # only by a separator, so this widens exactly the two it is for.
+        # Found by `#1723`'s own payoff failing to appear -- six of the
+        # seven classes it corrects point at one of these two, and a
+        # dealt cleric still carried no holy symbol.
+        #
         # The weapon side widens too and correctly: 10 of 400 sampled,
         # each by items naming that weapon's own slug -- a dagger gains
         # the 12 that print `["dagger"]`. That is this docstring's own
         # sentence working, *"the item says which longswords it may
         # be"*, which `group` and `category` could only answer for a
         # whole family.
-        mine = {arm.group, arm.category, arm.slug, *arm.properties}
-        return any(n in mine for n in named)
+        def plain(word: str) -> str:
+            """A separator-insensitive key: `ki-focus` and `ki focus`."""
+            return word.replace("-", " ").replace("_", " ").strip()
+
+        mine = {plain(w) for w in
+                (arm.group, arm.category, arm.slug, *arm.properties) if w}
+        return any(plain(n) in mine for n in named)
     return armour.lower() in named or any(armour.lower() in n for n in named)
 
 
