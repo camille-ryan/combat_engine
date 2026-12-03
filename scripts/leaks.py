@@ -1980,9 +1980,27 @@ UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     #
     # Hidden until now by two different filters. These eight by the
     # monster-reprint ambiguity:
-    ("feat", "f3291", "p2473"),
-    ("feat", "f3507", "rt:r2-t4"),
-    ("item_block", "i1821x1", "p1164"),
+    #
+    # **And the last three are now GONE, earned rather than deleted,
+    # which closes `#1660` entirely.** `f3291`, `f3507` and `i1821x1`
+    # were the residue after `_weapon_list` took the other four, and
+    # `#1660` read them as needing a citing *position*. They did not:
+    # `#1732` measured that a position matches and the resolver then
+    # declines, because each phrase carries 5 to 23 candidates -- a
+    # crowd of monster abilities, exactly one character-side ref, and an
+    # alias.
+    #
+    # `build._creature_reprints` collapses that shape: a feat, a racial
+    # trait, an item block or a power cannot be citing one particular
+    # monster's ability, so in a spec from a non-stat-block table the
+    # crowd drops and the one row wins. This gate named all three as
+    # "no longer leaking" on the first rebuild after it.
+    #
+    # The size of that change is the part worth keeping. `#1732` priced
+    # it at **289 specs across 8 tables**; it is **4**, because the
+    # `> 2`-word threshold `_uniquely_owned` already uses excludes the
+    # one- and two-word category nouns that make up the rest. Planted at
+    # every loosening: 4 specs at `> 2`, 34 at `>= 2`, 346 at `>= 1`.
     # **The weapon list is GONE, and the four entries are earned off
     # rather than deleted.** They were `f2352`-`f2355`, attributed to
     # `m3310a1` because `weapon` is not a spec table so `_one_real_owner`
