@@ -21,6 +21,7 @@ board catches nobody.
 
 from __future__ import annotations
 
+from combat_engine.content.powers.druid.summons import walk_beside
 from combat_engine.content.powers.wizard.level_1_c import (
     _on_zone,
 )
@@ -67,9 +68,83 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Conjuration, Position, Powers
 from combat_engine.engine.events import LeaveSquare, MoveStart
-from combat_engine.engine.query import alive
+from combat_engine.engine.query import alive, nearest_creature
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
+
+
+# ==========================================================================
+# Intrinsic Nature -- `#1728`
+# ==========================================================================
+#
+# **`Summon.instinctive` is the slot and `turns._uncommanded` is the
+# trigger.** `#1728` measured that the word *intrinsic* appears nowhere in
+# the tree and read that as the mechanism being absent. It is not: that
+# function runs at the owner's turn end for every `Companion` whose
+# `commanded` is not this round, and calls `Cast.instinctive` -- which is
+# the printed condition word for word, *"if you haven't given it any
+# commands by the end of your turn"*. So the clause wanted a body and not
+# a facility.
+#
+# **The slot is free on all six of these rows**, measured: each prints
+# `Intrinsic Nature` and **none** prints an `Instinctive Effect`, so there
+# is nothing here to collide with. A block printing both would need the
+# two told apart, and none of these does.
+#
+# **`nearest_creature` and not `nearest_enemy`**, because four of the six
+# say *creature* -- the summoner's own allies are creatures, and the
+# narrower reader would have made these politely avoid them. That reader's
+# own docstring is about exactly this family. The two that say *enemy* use
+# `c.within(side="enemy")`, and `p11843` prints both in one clause.
+#
+# **Defined above the headers that name them**, because `instinctive=` is
+# evaluated when the decorator runs: the first draft put the whole block at
+# the end of the file and every one of the six raised `F821` at import.
+
+
+def _p11840_nature(c: Cast, who: int) -> None:
+    """"It attacks or charges the nearest creature and makes its listed
+    attack in place of a melee basic attack. If it cannot attack or charge,
+    it moves 5 squares toward the nearest creature."
+
+    `c.command(charge=True)` is the charge, and *"in place of a melee basic
+    attack"* is what `c.command` already means -- it rolls the block's own
+    `attack` line rather than a basic.
+
+    **The summoner's half is dropped and named.** *"You take 1d6 damage
+    each time you take a standard or move action before the end of your
+    next turn"* is a per-action rider, and nothing announces an action
+    being spent in a way a watch can count -- `Budget` records what is
+    left rather than emitting when it is taken, so there is no event to
+    hang a per-action toll on. It is the one of the six that is not
+    expressible today, and `dropped=("Budget.spent_announced",)` on the
+    header says so.
+    """
+    near = nearest_creature(c.world, of=who)
+    beside = [f for f in near if f in c.within(1, of=who)]
+    if beside and c.command(who, on=beside[0]):
+        return
+    if near and c.command(who, on=near[0], charge=True):
+        return
+    if near:
+        walk_beside(c, who, near[0])
+
+
+
+def _p11841_nature(c: Cast, who: int) -> None:
+    """"It attacks an adjacent creature. If it can't do that, it moves its
+    speed toward the nearest creature. In addition, you fall prone."
+
+    The summoner falls prone whether or not the creature found anything to
+    hit: the printed sentence is an *addition* to the clause rather than a
+    consequence of it, so the call sits outside the branch.
+    """
+    near = nearest_creature(c.world, of=who)
+    beside = [f for f in near if f in c.within(1, of=who)]
+    if near and not (beside and c.command(who, on=beside[0])):
+        walk_beside(c, who, near[0])
+    c.prone(on=c.me)
+
 
 
 @power(
@@ -570,9 +645,11 @@ def _commands_on_opportunity(c: Cast, made: int, *, mark: bool = False) -> None:
     target=NO_TARGET,
     keywords=[*ARCANE_IMPLEMENT, Keyword.SUMMONING],
     summon=Summon(
+        instinctive=_p11840_nature,
         speed=5, attack=Attack(INT, vs=REF), damage=Damage("2d6", "int"),
         commands=((STANDARD, "p11840c1"),),
     ),
+    dropped=("Budget.spent_announced",),
 )
 def p11840(c: Cast) -> None:
     """**The special command is a row now and "one or two creatures" is its
@@ -621,7 +698,11 @@ def p11840(c: Cast) -> None:
     reach=Ranged(10),
     target=NO_TARGET,
     keywords=[*ARCANE_IMPLEMENT, Keyword.SUMMONING],
-    summon=Summon(speed=8, attack=Attack(INT, vs=REF), damage=Damage("1d10", "int")),
+    summon=Summon(
+        instinctive=_p11841_nature,
+        speed=8, attack=Attack(INT, vs=REF),
+        damage=Damage("1d10", "int"),
+    ),
 )
 def p11841(c: Cast) -> None:
     """`Summon` carries one attack line and no shape, so the command's close

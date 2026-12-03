@@ -31,6 +31,7 @@ nothing about the row.
 
 from __future__ import annotations
 
+from combat_engine.content.powers.druid.summons import close_on
 from combat_engine.content.powers.wizard.level_1_d import (
     _at_will_or_basic,
     _commands_on_opportunity,
@@ -86,10 +87,83 @@ from combat_engine.engine.events import (
     RelationSet,
     ZoneEntered,
 )
-from combat_engine.engine.query import alive
+from combat_engine.engine.query import alive, has_combat_advantage, nearest_creature
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
+
+
+# ==========================================================================
+# Intrinsic Nature -- `#1728`
+# ==========================================================================
+#
+# **`Summon.instinctive` is the slot and `turns._uncommanded` is the
+# trigger.** `#1728` measured that the word *intrinsic* appears nowhere in
+# the tree and read that as the mechanism being absent. It is not: that
+# function runs at the owner's turn end for every `Companion` whose
+# `commanded` is not this round, and calls `Cast.instinctive` -- which is
+# the printed condition word for word, *"if you haven't given it any
+# commands by the end of your turn"*. So the clause wanted a body and not
+# a facility.
+#
+# **The slot is free on all six of these rows**, measured: each prints
+# `Intrinsic Nature` and **none** prints an `Instinctive Effect`, so there
+# is nothing here to collide with. A block printing both would need the
+# two told apart, and none of these does.
+#
+# **`nearest_creature` and not `nearest_enemy`**, because four of the six
+# say *creature* -- the summoner's own allies are creatures, and the
+# narrower reader would have made these politely avoid them. That reader's
+# own docstring is about exactly this family. The two that say *enemy* use
+# `c.within(side="enemy")`, and `p11843` prints both in one clause.
+#
+# **Defined above the headers that name them**, because `instinctive=` is
+# evaluated when the decorator runs: the first draft put the whole block at
+# the end of the file and every one of the six raised `F821` at import.
+
+
+def _p11842_nature(c: Cast, who: int) -> None:
+    """"It attacks an adjacent enemy that grants it combat advantage. If it
+    can't do that, it turns invisible and moves its speed to a square
+    adjacent to an enemy. In addition, you grant combat advantage to all
+    enemies until the end of your next turn."
+
+    **The gate is the CREATURE's advantage, not the summoner's.**
+    `has_combat_advantage(world, who, foe)` asks it of the thing swinging;
+    `c.advantage` would ask it of the caster, who is not swinging.
+
+    **`to="enemies"` and not `to="team"`**, which is the printed direction:
+    the summoner takes the drawback and *its* enemies gain.
+    `c.grants_advantage`'s own note records rows written `to="team"` for
+    want of that word, handing the benefit to their own side.
+    """
+    able = [f for f in c.within(1, of=who, side="enemy")
+            if has_combat_advantage(c.world, who, f)]
+    if not (able and c.command(who, on=able[0])):
+        c.invisible(on=who, until=When.SONT)
+        close_on(c, who)
+    c.grants_advantage(on=c.me, to="enemies", until=When.EONT)
+
+
+
+def _p11843_nature(c: Cast, who: int) -> None:
+    """"It attacks an adjacent creature or charges the nearest creature it
+    can charge and makes its listed attack in place of a melee basic
+    attack. Otherwise, it moves its speed toward the nearest enemy. In
+    addition, you are slowed until the end of your next turn."
+
+    **The two halves narrow differently and the card says so**: it attacks
+    or charges the nearest *creature*, and when it can do neither it walks
+    toward the nearest *enemy*. Two readers, because one of them would have
+    erased a distinction the printed line draws.
+    """
+    near = nearest_creature(c.world, of=who)
+    beside = [f for f in near if f in c.within(1, of=who)]
+    if (not (beside and c.command(who, on=beside[0]))
+            and not (near and c.command(who, on=near[0], charge=True))):
+        close_on(c, who)
+    c.slowed(on=c.me, until=When.EONT)
+
 
 
 def _staff(world: World, eid: int) -> bool:
@@ -748,6 +822,7 @@ def p6958(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[*ARCANE_IMPLEMENT, Keyword.POISON, Keyword.SUMMONING],
     summon=Summon(
+        instinctive=_p11842_nature,
         speed=4, modes=("fly",),
         attack=Attack(INT, vs=REF), damage=Damage("1d8", "int"),
         commands=((STANDARD, "p11842c1"),),
@@ -796,6 +871,7 @@ def p11842(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FIRE, Keyword.SUMMONING],
     summon=Summon(
+        instinctive=_p11843_nature,
         speed=4, attack=Attack(INT, vs=REF),
         damage=Damage("1d10", "int", dtype=DamageType.FIRE),
     ),

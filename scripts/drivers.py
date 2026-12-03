@@ -67205,6 +67205,111 @@ def a_weapon_prerequisite_reads_the_printed_bands(out: Result) -> None:
              f"one-handed {sorted(picks)} two-handed {sorted(two)}")
 
 
+def an_uncommanded_summon_runs_its_intrinsic_nature(out: Result) -> None:
+    """`#1728`. Six wizard summoning dailies print an `Intrinsic Nature`
+    paragraph, and that issue measured the word *intrinsic* appearing
+    nowhere in the tree and read it as the mechanism being absent.
+
+    **It is not absent.** `turns._uncommanded` runs at the owner's turn end
+    for every `Companion` whose `commanded` is not this round and calls
+    `Cast.instinctive`, which is the printed condition word for word --
+    *"if you haven't given it any commands by the end of your turn"*. The
+    slot is `Summon.instinctive`, and it was free on all six: each prints
+    `Intrinsic Nature` and **none** prints an `Instinctive Effect`.
+
+    So the finding was a vocabulary gap rather than a facility gap, which
+    is the shape `content/CLAUDE.md` warns about -- *"most gaps filed here
+    have turned out to exist under another name"*.
+    """
+    import audit as A
+    from combat_engine.engine.components import Companion, Conditions, Health
+    from combat_engine.engine.query import allies, enemies
+    from combat_engine.engine.relations import Relation
+    from combat_engine.engine.turns import _uncommanded
+
+    def left_alone(
+        ref: str,
+    ) -> tuple[World, int, list[int], list[Any], int, list[str]]:
+        """Field the block, give the creature no command, end the turn.
+
+        **`_board`, not `A.board`.** `#1037`'s draw-flag pin lives in the
+        helper and `drivers.board_helper_only` asserts that no rule reaches
+        past it -- the first draft of this one called `A.board` and would
+        have tripped that rule on the next full run.
+        """
+        world, me, _ = _board(ref, 1)
+        A.use(world, me, ref, origin=None)
+        pets = [e for e in sorted(world.having(Companion))
+                if (world.get(e, Companion) or Companion(owner=-1)).owner == me]
+        before = len(world.bus.log)
+        mine = world.get(me, Health)
+        hp = mine.hp if mine is not None else 0
+        _uncommanded(world, me)
+        held = world.get(me, Conditions)
+        return (world, me, pets, world.bus.log[before:], hp,
+                sorted(c.name for c in (held.active if held else ())))
+
+    # -- the premise: a creature arrives and nothing commanded it --------
+    world, me, pets, fired, _hp, _held = left_alone("p11841")
+    out.that(len(pets) >= 1 and len(fired) > 0,
+             "a summoning block left alone fields its creature and the"
+             " turn-end pass runs something -- the premise, since an empty"
+             " board would make every arm below pass by doing nothing."
+             " **At least one and not exactly one**: the board arms the"
+             " caster's traits before the row is used, so a class that"
+             " brings a companion of its own has two, and the first draft"
+             " asserted `== 1` and red on that",
+             f"{len(pets)} companion(s), {len(fired)} event(s)")
+
+    # -- the summoner's half, which is a different condition on each -----
+    for ref, want in (("p11841", "PRONE"), ("p11843", "SLOWED"),
+                      ("p11845", "DAZED")):
+        _w, _me, _p, _f, _hp, held = left_alone(ref)
+        out.that(want in held,
+                 f"{ref}'s summoner is {want.lower()} -- the *In addition*"
+                 " half, which is printed as an addition to the clause"
+                 " rather than a consequence of it and so lands whether or"
+                 " not the creature found a target",
+                 f"holds {held}")
+
+    # **Three different conditions, which is what stops one arm standing
+    # for the family.** A fix that applied the wrong one to all three would
+    # pass any single arm above.
+    conditions = {ref: left_alone(ref)[5]
+                  for ref in ("p11841", "p11843", "p11845")}
+    out.that(len({tuple(v) for v in conditions.values()}) == 3,
+             "and the three are DIFFERENT conditions, so no single wrong"
+             " answer passes all three",
+             f"{conditions}")
+
+    # -- p11844 pays damage rather than a condition ----------------------
+    world, me, _p, fired, _hp, _held = left_alone("p11844")
+    mine = [e for e in fired if type(e).__name__ == "DamageApplied"
+            and getattr(e, "target", None) == me]
+    out.that(len(mine) == 1 and mine[0].amount == 5
+             and mine[0].dtype.value == "fire",
+             "p11844's summoner takes exactly 5 FIRE damage -- a number and"
+             " a type rather than a condition, and the type is what a fire"
+             " resistance would meet",
+             f"{[(e.amount, e.dtype.value) for e in mine]}")
+
+    # -- p11842 grants the advantage to the ENEMIES ----------------------
+    world, me, _p, _f, _hp, _h = left_alone("p11842")
+    foes = sorted(enemies(world, me))
+    mates = sorted(a for a in allies(world, me) if a != me)
+    gives = [f for f in foes
+             if world.relations.holds(Relation.GRANTS_CA_TO, me, f)]
+    wrong = [a for a in mates
+             if world.relations.holds(Relation.GRANTS_CA_TO, me, a)]
+    out.that(foes and len(gives) == len(foes) and not wrong,
+             "p11842's summoner grants combat advantage to every ENEMY and"
+             " to no ally -- `to=\"enemies\"`, the direction the card"
+             " prints. `to=\"team\"` is the plausible wrong word and"
+             " hands the benefit to its own side, which this arm is the"
+             " control for",
+             f"{len(gives)} of {len(foes)} enemies, {len(wrong)} allies")
+
+
 def a_declined_clause_is_not_work_owed(out: Result) -> None:
     """`declined_clause=`: the row says a missing clause is a decision.
 
@@ -162483,6 +162588,11 @@ DRIVERS = {
         "a `weapon_prof` prerequisite reads the chassis line's printed"
         " proficiency BANDS rather than its one-to-three exemplar weapons,"
         " and resolves the four printed phrase shapes",
+    ),
+    "intrinsic_nature": (
+        an_uncommanded_summon_runs_its_intrinsic_nature,
+        "a summon left uncommanded at its owner's turn end runs the"
+        " printed Intrinsic Nature, including the summoner's own half",
     ),
     "benefit_is_an_effect": (
         a_benefit_line_is_the_effect_line_under_another_name,

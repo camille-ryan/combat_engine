@@ -37,6 +37,7 @@ names -- an adjacent enemy walking.
 
 from __future__ import annotations
 
+from combat_engine.content.powers.druid.summons import close_on
 from combat_engine.content.powers.wizard.level_1_d import (
     _at_will_or_basic,
     _commands_on_opportunity,
@@ -80,6 +81,7 @@ from combat_engine.engine import (
     power,
     spread,
 )
+from combat_engine.engine.components import Conditions
 from combat_engine.engine.events import (
     DamageApplied,
     MoveStart,
@@ -87,9 +89,92 @@ from combat_engine.engine.events import (
     ZoneEntered,
     ZoneExited,
 )
+from combat_engine.engine.query import nearest_creature
 from combat_engine.engine.zones import Zone
 
 ARCANE_IMPLEMENT = [Keyword.ARCANE, Keyword.IMPLEMENT]
+
+
+# ==========================================================================
+# Intrinsic Nature -- `#1728`
+# ==========================================================================
+#
+# **`Summon.instinctive` is the slot and `turns._uncommanded` is the
+# trigger.** `#1728` measured that the word *intrinsic* appears nowhere in
+# the tree and read that as the mechanism being absent. It is not: that
+# function runs at the owner's turn end for every `Companion` whose
+# `commanded` is not this round, and calls `Cast.instinctive` -- which is
+# the printed condition word for word, *"if you haven't given it any
+# commands by the end of your turn"*. So the clause wanted a body and not
+# a facility.
+#
+# **The slot is free on all six of these rows**, measured: each prints
+# `Intrinsic Nature` and **none** prints an `Instinctive Effect`, so there
+# is nothing here to collide with. A block printing both would need the
+# two told apart, and none of these does.
+#
+# **`nearest_creature` and not `nearest_enemy`**, because four of the six
+# say *creature* -- the summoner's own allies are creatures, and the
+# narrower reader would have made these politely avoid them. That reader's
+# own docstring is about exactly this family. The two that say *enemy* use
+# `c.within(side="enemy")`, and `p11843` prints both in one clause.
+#
+# **Defined above the headers that name them**, because `instinctive=` is
+# evaluated when the decorator runs: the first draft put the whole block at
+# the end of the file and every one of the six raised `F821` at import.
+
+
+def _p11844_nature(c: Cast, who: int) -> None:
+    """"It makes its attack against at least one enemy, targeting as many
+    creatures as possible. If it can't target any enemies, it moves its
+    speed toward the nearest enemy. In addition, you take 5 fire damage."
+
+    The block's attack is a close blast 3, so *"as many creatures as
+    possible"* is where it is aimed rather than a count this body chooses.
+    The approximation is the one `_p5371_instinct` makes for the druid's
+    blast and for the same reason -- `Summon` carries an attack line with
+    no shape to place.
+    """
+    foes = c.within(3, of=who, side="enemy")
+    if foes:
+        for foe in foes:
+            c.command(who, on=foe)
+    else:
+        close_on(c, who)
+    c.flat(5, dtype=DamageType.FIRE, on=c.me)
+
+
+
+def _p11845_nature(c: Cast, who: int) -> None:
+    """"It shifts 1 square and attacks the nearest enemy within range that
+    is not dominated. In addition, you are dazed until the end of your next
+    turn."
+
+    **"that is not dominated" is the card's own once-a-creature limit seen
+    from the other side**: the standard action's rider says *"once a
+    creature has been dominated"*, so the pool here leaves out anybody
+    already under it rather than re-rolling the domination.
+
+    The shift happens whether or not a target is found -- it is printed
+    before the attack and joined by *and*, not conditioned on it.
+    """
+    c.shift(1, who=who)
+    # **`Conditions.has` off the component, because there is no `c.<verb>`
+    # for one condition by name.** `c.suffering` answers *"everyone
+    # carrying an effect I applied"*, which is a different question --
+    # a creature dominated by somebody else is still dominated -- and
+    # `c.held` is the one `c.<past participle>` that reads hands rather
+    # than a state, as its own docstring says. The first draft reached for
+    # a `c.has` that does not exist.
+    held = {f for f in c.within(5, of=who, side="enemy")
+            if (c.world.get(f, Conditions) or Conditions()).has(
+                Condition.DOMINATED)}
+    pool = [f for f in nearest_creature(c.world, of=who)
+            if f in c.within(5, of=who, side="enemy") and f not in held]
+    if pool:
+        c.command(who, on=pool[0])
+    c.dazed(on=c.me, until=When.EONT)
+
 
 
 def _tome(world: World, eid: int) -> bool:
@@ -797,6 +882,7 @@ def p5807(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[*ARCANE_IMPLEMENT, Keyword.FIRE, Keyword.SUMMONING],
     summon=Summon(
+        instinctive=_p11844_nature,
         speed=7, attack=Attack(INT, vs=REF),
         damage=Damage("2d6", "int", dtype=DamageType.FIRE),
     ),
@@ -831,6 +917,7 @@ def p11844(c: Cast) -> None:
     target=NO_TARGET,
     keywords=[*ARCANE_IMPLEMENT, Keyword.CHARM, Keyword.SUMMONING],
     summon=Summon(
+        instinctive=_p11845_nature,
         speed=6, modes=("fly",),
         attack=Attack(INT, vs=WILL), damage=Damage("1d10", "int"),
     ),
