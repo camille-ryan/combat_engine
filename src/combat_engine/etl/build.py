@@ -20,6 +20,7 @@ holds them to it.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -1427,6 +1428,13 @@ class Report:
     #: `monster.equipment`. 2,531 entries print one; this counts the ones
     #: that yielded at least one thing our own vocabulary names. #1220.
     equipment: int = 0
+    #: Tokens in `monster.immune` that were a printed NAME and are now a
+    #: ref. A vocabulary column with prose in it, which every leak gate
+    #: reported clean over -- the tree-wide walk reads source, `--specs`
+    #: reads the 16 spec columns, and `--ingest` reads this one with a
+    #: capitalisation-shaped matcher over a column the importer has
+    #: already lower-cased. #1736.
+    immune_refs: int = 0
     #: How many trap blocks print an initiative **modifier**. Reported
     #: separately from `traps` because the gap between them is the number
     #: that matters: a NULL in that column covers both "names no
@@ -1562,6 +1570,8 @@ class Report:
             f"traps         {self.traps:6d}  (with a printed Perception DC where one is given)",
             f"equipment     {self.equipment:6d}  "
             f"(stat blocks whose printed Equipment line was classified; #1220)",
+            f"immune refs   {self.immune_refs:6d}  "
+            f"(names in monster.immune now written as a ref; #1736)",
             f"trap init     {self.trap_initiative:6d}  "
             f"(print a modifier; the rest state one in words or not at all)",
             f"counter-meas  {self.countermeasures:6d}  "
@@ -1855,6 +1865,11 @@ def build() -> Report:
     # `_trap_riders` sit here. The text it reads is the compendium's own
     # `Monster.Txt`, not a spec, so it reopens the source. #1220.
     report.equipment = _monster_equipment(out)
+    # **Last, and for the same reason as the three passes above it**: the
+    # vocabulary is `names` complete and the `disease` table finished, and
+    # the text is a column `_monster` wrote long before either existed.
+    # `#1736`.
+    report.immune_refs = _immune_names(out, names)
 
     out.execute(
         "INSERT INTO meta (key, value) VALUES (?, ?)",
@@ -6657,6 +6672,150 @@ _EQUIPMENT = re.compile(
     r"Equipment\s*:\s*(.{1,240}?)(?:\s*\.?\s*Published|$)", re.I | re.S)
 
 
+def _immune_names(
+    out: sqlite3.Connection, names: dict[str, dict[str, str]]
+) -> int:
+    """Swap a printed name in `monster.immune` for the ref it resolves to.
+
+    `#1736`. This is the one vocabulary column the printed-name scrub never
+    ran over, and it held **12 resolvable names across ~24 occurrences** --
+    ten of them a row in this build's own `disease` table.
+
+    Measured over all 3,142 rows carrying the column:
+
+        46 distinct tokens
+          23  the reader uses -- DamageType, Keyword or Condition
+          23  the reader already ignores:
+               12  a printed name that resolves to exactly one ref
+                4  a vocabulary head behind a parenthesis   -- #1737
+                5  a real immunity the vocabulary has no word for
+                2  prose resolving to nothing              -- #1735
+
+    **Why no gate saw it.** The tree-wide walk reads tracked *source*, not
+    a database column. `--specs` reads the 16 `spec` columns and this is
+    not one. `--ingest` **does** read this column, and its matcher is
+    capitalisation-shaped while `_monster` lower-cases the clause before
+    splitting it -- so the check asks for evidence the importer has
+    already destroyed. That is the shape
+    `scripts/CLAUDE.md` calls *"a check that passes over its own subject
+    matter"*, arriving through the data rather than through the matcher.
+
+    **Exactly one candidate, and the whole token.** A vocabulary column
+    has no prose for a name to hide inside, so none of the positional
+    arguments the `_cross_reference_rest` passes need apply here -- the
+    token either *is* a printed name or is not. That also makes the test
+    strictly safer than those passes: a phrase matching several refs is
+    left alone rather than guessed at, which is the rule
+    `leaks._one_real_owner`'s docstring says does **not** transfer to a
+    scrub when the preference is a heuristic. Here there is no preference.
+
+    **The engine loses nothing**, which is what makes this tier 2 and
+    cheap. `content/loader.py` matches each token against three closed
+    vocabularies and its own note reads *"a token this does not understand
+    is ignored, never invented"* -- so all 24 occurrences were already
+    dropped at read time. Writing a ref instead of a name changes no
+    behaviour and makes the printed immunity *recoverable*, where prose
+    never was.
+
+    Two of the 12 resolve to a monster ability rather than a disease
+    (`m993a2`, `m999a2`). Both are kept: the argument is that the token is
+    a name, not that it is a disease, and narrowing to `x5_` would leave
+    two names in the column for no reason the column can state.
+
+    **The vocabulary wins over a name, and this guard is load-bearing
+    rather than defensive.** `sleep` is an ordinary immunity word, it is
+    also a printed power name, and it appears **37 times** in this column
+    -- more than every real leak here put together. It survived the first
+    draft only by accident, because it happens to carry three candidates
+    and the uniqueness test declined it; a printing with one candidate
+    would have turned 37 printed immunities into a ref the reader cannot
+    use. So a token the reader's own three vocabularies recognise is never
+    a name here, whatever the index says, and that is checked before
+    uniqueness rather than after.
+
+    Same shape as `#1732`'s category words and the same lesson -- a short
+    ordinary word in a crowd of refs is a coincidence -- except that here
+    it is live and measured rather than latent.
+
+    **And the guard has no plant of its own today, which is said here
+    rather than left for the next reader to rediscover.** Planted both
+    ways against the harness over a copy of `game.db`:
+
+        live                                20 swapped,  0 vocabulary lost
+        guard removed                       20 swapped,  0 vocabulary lost
+        guard removed AND uniqueness >= 1   63 swapped, 37 vocabulary lost
+
+    So removing the guard alone changes nothing -- `sleep` is saved by the
+    uniqueness test, not by this -- which is the *"a passing plant may be
+    unreachable, not a weak assertion"* case and is why the paragraph
+    above says "by accident". The second row is what the guard is for: it
+    is the thing that still holds when uniqueness stops covering the word,
+    and 37 is what that is worth.
+
+    **What is left afterwards: one phrase, 6 occurrences**, declined for
+    genuine ambiguity between an `x5_` disease row and an `x10_`
+    cross-reference id. Left alone deliberately: the two ids differ in
+    *number*, so the same-number alias collapse `leaks._one_real_owner`
+    makes does not apply, and preferring one would be the heuristic this
+    pass is built to avoid.
+    """
+    from combat_engine.engine.components import (
+        Condition,
+        DamageType,
+        Keyword,
+    )
+
+    #: What the reader actually uses, so a token it understands is never
+    #: treated as a name. Read from the engine's own enums rather than
+    #: listed, because `content/loader.py` matches against exactly these
+    #: three and a second copy of the list would drift from them.
+    vocabulary = (set(DamageType._value2member_map_)
+                  | set(Keyword._value2member_map_)
+                  | set(Condition._value2member_map_))
+    by_low: dict[str, list[str]] = {}
+    for ref, entry in names.items():
+        low = ((entry.get("name") or "").strip()).lower()
+        if len(low) >= 3:
+            by_low.setdefault(low, []).append(ref)
+    swapped = 0
+    for row_ref, raw in out.execute(
+        "SELECT ref, immune FROM monster "
+        "WHERE immune IS NOT NULL AND immune != ''"
+    ).fetchall():
+        try:
+            tokens = json.loads(raw)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(tokens, list):
+            continue
+        out_tokens: list[str] = []
+        moved = False
+        for token in tokens:
+            low = str(token).strip().lower()
+            if low in vocabulary:
+                out_tokens.append(str(token))
+                continue
+            # Normalised the way the names index is keyed -- the pages set
+            # a curly apostrophe and half the lookups here use a straight
+            # one. `holders`' own note in `_cross_reference_rest` records
+            # what a single-spelling key cost there.
+            candidates = (by_low.get(low)
+                          or by_low.get(low.replace("\u2019", "'"))
+                          or [])
+            if len(candidates) == 1:
+                out_tokens.append(candidates[0])
+                swapped += 1
+                moved = True
+            else:
+                out_tokens.append(str(token))
+        if moved:
+            out.execute(
+                "UPDATE monster SET immune = ? WHERE ref = ?",
+                (json.dumps(out_tokens), row_ref),
+            )
+    return swapped
+
+
 def _monster_equipment(out: sqlite3.Connection) -> int:
     """Classify each stat block's printed `Equipment :` line. #1220.
 
@@ -7175,6 +7334,14 @@ def _cross_reference_rest(
     # ceiling" moved three of `f2712`'s usable members into its trimmed tail.
     # Asked of the table instead, so the answer cannot drift from what imported.
     imported = {r for (r,) in out.execute("SELECT ref FROM power")}
+    #: Every ref that is a row in a spec-bearing table, for
+    #: `_creature_reprints` below. Asked of `SPEC_TABLES` rather than
+    #: listed again, for the reason the root `CLAUDE.md` gives about the
+    #: table count: a second copy of that list has gone stale twice.
+    rowed: set[str] = set()
+    for _table in SPEC_TABLES:
+        with contextlib.suppress(sqlite3.OperationalError):
+            rowed |= {r for (r,) in out.execute(f"SELECT ref FROM {_table}")}
 
     by_name: dict[str, str] = {}
     by_feature: dict[str, str] = {}
@@ -7198,6 +7365,7 @@ def _cross_reference_rest(
         # them. The main loop below has always used a set for these keys.
         for key in {low, low.replace("\u2019", "'")}:
             holders[key] = holders.get(key, 0) + 1
+    reprints = _creature_reprint_index(names, rowed)
     for ref, entry in names.items():
         name = (entry.get("name") or "").strip()
         low = name.lower()
@@ -7835,6 +8003,14 @@ def _cross_reference_rest(
             # **Last, and for every table.** A labelled clause is a ref by
             # now whichever pass resolved it, and this is the only pass that
             # looks *inside* one. See `_self_named_clauses`.
+            # **A crowd of monster abilities beside exactly one
+            # character-side row, in a spec that is not a stat block.**
+            # `#1732`, which closes `#1660`'s last three. Before
+            # `_self_named_clauses` so a resolved ref can still be read as
+            # a clause's own label, and after every position above so this
+            # only ever sees what nothing else could resolve.
+            if table not in _STAT_BLOCK_SPECS:
+                fixed = _creature_reprints(fixed, reprints, ref)
             fixed = _self_named_clauses(fixed, owns)
             # **And the row's own title where a slot proves it is one.**
             # Narrower than `_self_named_clauses` above, which owns a
@@ -8382,6 +8558,126 @@ _SUMMONS = re.compile(
     r"|from|at|instead)\b|$)",
     re.I,
 )
+
+
+#: The spec tables whose text **is** a stat block, so a printed ability
+#: name in one of them may genuinely be the creature's own.
+#:
+#: `monster_power` is the obvious one. `associate` and `companion` are the
+#: two that are easy to get wrong and `#1732` found both by measuring:
+#: their specs carry the creature's own ability headings, so they belong
+#: on this side despite being character-side tables by every other
+#: reading. `companion_power` is here for the same reason it is in
+#: `_STAT_BLOCK_SPECS`'s own sibling list in `leaks.py`.
+_STAT_BLOCK_SPECS = frozenset({"monster_power", "associate", "companion",
+                               "companion_power"})
+
+#: A creature ref. Deliberately the same shape `leaks._CREATURE_REF` uses,
+#: because the two halves of this arrangement answer the same question and
+#: `_cross_reference_rest`'s own docstring records what it cost when they
+#: drifted apart.
+_CREATURE_REF = re.compile(r"^m\d+")
+
+
+def _creature_reprint_index(
+    names: dict[str, dict[str, str]], rowed: set[str]
+) -> dict[str, str]:
+    """Printed names that are a crowd of monster abilities plus one row.
+
+    A creature's ability is routinely named for the character card it
+    echoes, so one printed phrase can carry twenty-odd refs of which
+    exactly one is a thing a character could own. `#1732` measured the
+    shape on `#1660`'s last three unresolved specs:
+
+        3 words, 23 refs   22 monster abilities + p2473      + 1 alias
+        3 words,  5 refs    3 monster abilities + p1164      + 1 alias
+        3 words, 23 refs   21 monster abilities + rt:r2-t4   + 1 alias
+
+    Neither general test can reach these. `identifies` waives the phrase
+    because every word is ordinary English, and `_uniquely_owned` counts
+    whole names, so 23 holders is 23 however many of them are the same
+    card reprinted.
+
+    **`> 2` words, and that threshold is the whole of why this is small.**
+    Measured by planting each loosening and counting the specs the pass
+    rewrites, against a control that is this same harness on the committed
+    code (74 specs either way -- the pass is not idempotent on an
+    already-scrubbed build, so the control is not zero and a raw count here
+    means nothing):
+
+        > 2 words   -- live     4 specs
+        >= 2 words              34
+        >= 1 word              346
+        crowd test made dead     0
+
+    So each step down is an order of magnitude, and the one-word step is
+    the error `#1732` predicted from the other end: it lists *"longest
+    match first, or a shorter name inside a longer one gets substituted"*
+    as a thing to get right, and a one-word weapon noun is a **category
+    word** whose crowd of monster abilities is a coincidence.
+
+    The threshold is therefore not a tuning knob, and it is the same one
+    `_uniquely_owned` picked for the same stated reason -- *"two ordinary
+    words in a row is chance"*. At `> 2` the admitted population is **22
+    names**, no one of which is a substring of another, so the
+    longest-first ordering in `_creature_reprints` is belt-and-braces
+    today rather than load-bearing.
+
+    **`leaks._one_real_owner` makes a similar collapse and its docstring
+    says the reasoning does not transfer to a scrub.** It is right about
+    its own argument and this is a different one. That collapse *prefers*
+    the rowed candidate, which is a heuristic it can afford because it only
+    reports -- *"the finding is still true and only the attributed ref is
+    off"*. This requires the crowd to be creatures and the survivor to be a
+    row, so the warrant is semantic rather than preferential: a feat, a
+    racial trait, an item block or a power cannot be citing one particular
+    monster's ability, and `_STAT_BLOCK_SPECS` holds the tables where it
+    could.
+    """
+    by_phrase: dict[str, list[str]] = {}
+    for ref, entry in names.items():
+        low = ((entry.get("name") or "").strip()).lower()
+        if len(low.split()) <= 2 or ref.startswith("x12_"):
+            continue
+        by_phrase.setdefault(low, []).append(ref)
+    out: dict[str, str] = {}
+    for phrase, refs in by_phrase.items():
+        creatures = [r for r in refs if _CREATURE_REF.match(r)]
+        # **A `comp:` ref is a stat-block ability wearing another prefix**,
+        # so it is excluded as a *target* and not only as a table. Latent
+        # rather than live -- measured, 22 names admitted and their targets
+        # are 16 `p`, 3 `f`, 2 `i` and 1 `rt` -- but the whole warrant here
+        # is that the survivor is a thing a character owns, and a
+        # companion's ability is not.
+        character = [r for r in refs
+                     if not _CREATURE_REF.match(r)
+                     and not r.startswith(("x_", "comp:"))
+                     and r in rowed]
+        # **Two or more creatures, not one.** A single creature beside a
+        # single character card is the ordinary ambiguous pair, and nothing
+        # here says which an author meant. The warrant is that a *crowd* of
+        # monster abilities cannot be what a feat is citing.
+        if len(creatures) >= 2 and len(character) == 1:
+            out[phrase] = character[0]
+    return out
+
+
+def _creature_reprints(spec: str, reprints: dict[str, str], ref: str) -> str:
+    """Swap a reprinted phrase for the one row that could own it.
+
+    Longest phrase first, which costs nothing at the measured population
+    of 21 and is the ordering every other pass here uses -- see
+    `_weapon_list` and `_clause_self_ref`, both of which carry a comment
+    about a shorter name matching inside a longer one.
+    """
+    for phrase in sorted(reprints, key=len, reverse=True):
+        target = reprints[phrase]
+        # Its own name is its own business, the same exemption
+        # `leaks._unswapped_names` makes.
+        if target.startswith(ref) or ref.startswith(target):
+            continue
+        spec = re.sub(rf"\b{re.escape(phrase)}\b", target, spec, flags=re.I)
+    return spec
 
 
 def _cited_tails(spec: str, names: dict[str, dict[str, str]]) -> str:

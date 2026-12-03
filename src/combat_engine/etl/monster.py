@@ -730,11 +730,17 @@ def _numbers(m: Monster, blob: str) -> None:
         # **A printed "Immune to X" keeps the preposition**, and four rows
         # print it that way. `#1659`.
         immune_clause = re.sub(r"^\s*to\s+", "", immune_clause, flags=re.I)
+        # `_immune_head` is applied **after** `_is_a_sentence` and not
+        # before it: that check's discriminator is a full stop *outside*
+        # brackets, so handing it a token whose bracket has already been
+        # removed changes the question it answers. `#1737`.
         m.immune = tuple(
-            _IMMUNE_SPELLINGS.get(low, low)
+            _IMMUNE_SPELLINGS.get(head, head)
             for w in _split_immune(immune_clause)
             if (low := w.strip().strip(".").lower())
             and not _is_a_sentence(low)
+            and not _is_a_clause(low)
+            and (head := _immune_head(low))
         )
     senses = re.search(r"\bSenses\b\s*(.+)", flat, re.I)
     if senses:
@@ -778,6 +784,95 @@ _STAT_LABELS = (
 )
 
 
+#: The subordinating conjunctions, which is a closed grammatical class and
+#: the whole point of using them. `#1735`.
+_SUBORDINATOR = re.compile(
+    r"\b(?:while|during|when|whenever|if|unless|until|after|before|except)\b",
+    re.I)
+
+
+def _is_a_clause(token: str) -> bool:
+    """Is this Immune token a subordinate clause, and so not an immunity?
+
+    `#1735`. Two of the 46 tokens in this column are whole printed
+    sentences rather than immunities, and one of them names a published
+    adventure's character twice -- a name in a tracked column, which every
+    leak gate reported clean over. `_is_a_sentence` beside this cannot
+    reach them: its discriminator is a full stop and neither holds one.
+
+    **An immunity is a noun phrase, and a noun phrase cannot contain a
+    subordinating conjunction.** That is a grammatical fact rather than a
+    property of this corpus, which is why it needs no threshold -- and the
+    threshold is exactly what `_is_a_sentence`'s own docstring refuses:
+
+        "a length bound would have had to separate 93 from 228 by a
+         threshold tuned to today's corpus"
+
+    It is also the sharpest thing in this file about reading a measurement
+    too kindly. That sentence calls the 93-character value a *"real
+    conditional immunity"* and uses it as the reason **not** to add a
+    bound -- so the argument against the only gate that would have caught
+    this leak rested on calling the leaking value legitimate.
+
+    Measured over all 46 tokens and 1,336 occurrences:
+
+        this test catches                       2 tokens, 2 occurrences
+        vocabulary tokens it loses              0
+        real immunities it loses                0
+
+    **And it is strictly better than the length bound `#1735` asked
+    for.** A 40-character lower-case bound catches these two *and*
+    `poison (and <three forced-movement words> when chained)`, which is a
+    real printed immunity with a qualifier -- so that version would close
+    the leak and drop an immunity in the same change.
+
+    Outside brackets, like `_is_a_sentence` and `_split_immune`, because
+    the qualifier in a legitimate token is full of these words -- *"(while
+    flying)"*, *"(when chained)"*. `_immune_head` cuts at the bracket for
+    its own reasons and this must not depend on running after it, so it
+    does the cut itself.
+    """
+    head, _, _ = token.partition("(")
+    return bool(_SUBORDINATOR.search(head))
+
+
+def _immune_head(token: str) -> str:
+    """An Immune token's vocabulary word, with a printed qualifier dropped.
+
+    `#1737`. A printed immunity qualifies itself in brackets and the reader
+    in `content/loader.py` matches the **whole** token against
+    `DamageType`, `Keyword` and `Condition` -- so four tokens held an
+    ordinary vocabulary word behind a parenthesis and all five of their
+    occurrences were dropped at read time. The creature is printed immune
+    and plays as not immune.
+
+    Measured over all 3,142 rows carrying the column: 4 tokens, 5
+    occurrences, and the heads are `fear`, `fear`, `poison` and `fire` --
+    every one of them already in the vocabulary. Nothing else in the
+    column holds a bracket.
+
+    **The qualifier's own words are discarded, deliberately.** One of the
+    four reads *"poison (and <three forced-movement words> when
+    chained)"*, and hoisting those would grant an unconditional immunity
+    where the page prints a conditional one -- the root `CLAUDE.md`'s
+    *"the printed row wins"* read from the losing side. A condition the
+    engine does not model stays unmodelled rather than being rounded up.
+
+    **Two of the four are truncated mid-bracket** -- `m253` and `m4312`
+    carry eleven characters ending at `(while` -- which is why this cuts
+    at the bracket rather than requiring a balanced pair. `_split_immune`
+    tracks depth correctly, so the truncation happened in the capture
+    above it: the printed text continues past a newline
+    `_until_next_label` stops at, which is the same assumption its own
+    docstring and `_is_a_sentence`'s both record failing. Cutting at the
+    opening bracket recovers `fear` from both; requiring balance would
+    have left the one token in the column that is syntactically broken as
+    the only one still unmatched.
+    """
+    head, _, _ = token.partition("(")
+    return head.strip() or token.strip()
+
+
 def _is_a_sentence(token: str) -> bool:
     """Does this Immune token hold a sentence end, and so not be one?
 
@@ -805,10 +900,23 @@ def _is_a_sentence(token: str) -> bool:
         tokens with a full stop outside brackets   1
         immunities that refusal loses              0
 
-    The nearest *legitimate* long tokens are 93 and 45 characters -- real
-    conditional immunities, printed as prose -- and neither holds a
+    The nearest long tokens are 93 and 45 characters and neither holds a
     sentence end, so a length bound would have had to separate 93 from
     228 by a threshold tuned to today's corpus. This does not.
+
+    **This paragraph called those two "real conditional immunities" and
+    both halves of that were wrong, which makes it the sharpest case in
+    this file of reading a measurement too kindly.** They are not
+    immunities -- they are subordinate clauses, and `_is_a_clause` below
+    refuses them. And the 93-character one **names a published
+    adventure's character, twice**, so for as long as this sentence stood
+    it was offering a tier-2 name leak as the evidence that the gate
+    which would catch it was not worth adding. `#1735`.
+
+    The conclusion it reaches is still right, and for the reason it
+    gives: a length bound is tuned to today's corpus and this is not.
+    What was wrong was the claim about what it was declining to catch --
+    and the answer needed no bound either. See `_is_a_clause`.
     """
     depth = 0
     for i, char in enumerate(token):
