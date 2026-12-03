@@ -99603,16 +99603,71 @@ def a_beat_rolls_once_per_affordance_and_leaves_when_told(out: Result) -> None:
 
     rolls = [after_a_roll(s) for s in range(40, 72)]
     passed = [names for won, names in rolls if won]
-    failed = [names for won, names in rolls if not won]
     out.that(
         bool(passed) and all("the watcher" in n for n in passed),
         "a beat that wins the roll puts them in the cast",
         f"{len(passed)} passing roll(s) of {len(rolls)}",
     )
+
+    # **The failing arm is posed with an UNREACHABLE DC, not by hunting
+    # for a seed that happens to fail.** It walked seeds 40-71 and
+    # asserted `bool(failed)`, which held until the party got better at
+    # Perception -- `#1727` pinned the build options and `#1730` widened
+    # `weapon_prof`, both of which move what the dealer deals, and all 32
+    # seeds started passing. The arm then reported "0 failing roll(s), 0
+    # revealed anyway" and went red on a premise rather than a behaviour.
+    #
+    # That is the shape this repo keeps paying for: a rule that was
+    # correct when written, invalidated by a later commit that was also
+    # correct, and invisible to every narrow gate because each change was
+    # individually right. An easy check at level 2 is passed by somebody
+    # in a party of three nearly always -- this component's own notes
+    # measure an easy band at 100% -- so the seed hunt was always living
+    # on the tail.
+    #
+    # A `dc` the party cannot reach cannot drift with the draw. 99 is
+    # arbitrary and says so; what matters is that no d20 plus any level-2
+    # modifier reaches it, so the roll is *made* and *lost* every time,
+    # which is the state the arm is about. `Lore`'s own tests use an
+    # unreachable DC for the same reason.
+    out_of_reach = mod.parse({
+        "id": "probe", "party_level": 2, "party_size": 3, "start": "bar",
+        "scenes": [{
+            "id": "bar", "kind": "roleplay", "name": "Bar", "sets": "A bar.",
+            "exits": [], "max_beats": 1,
+            "npcs": [
+                {"name": "the barkeep", "wants": "to pour"},
+                {"name": "the watcher", "wants": "not to be seen",
+                 "unseen": "look-around"},
+            ],
+            "affordances": [
+                {"id": "look-around", "what": "look around the room",
+                 "skill": "perception", "dc": 99,
+                 "win": "somebody by the door is listening",
+                 "lose": "nothing"},
+            ]}]}, Path("<driver>")).scene("bar")
+
+    def after_a_loss(seed: int) -> tuple[bool, list[str]]:
+        board = tbl.lay(party, seed=seed)
+        try:
+            live = bt.Playing(scene=out_of_reach)
+            made = bt.one_beat(live, board, actors, Looks(scripted=True),
+                               ask_human=bt.silent, party_level=2)
+            rolled = any(r.affordance for r in made.rulings)
+            won = any(r.won for r in made.rulings if r.affordance)
+            return rolled and not won, [n.name for n in live.cast()]
+        finally:
+            board.strike()
+
+    lost = [after_a_loss(s) for s in range(40, 48)]
+    failed = [names for really_lost, names in lost if really_lost]
     out.that(
-        bool(failed) and all("the watcher" not in n for n in failed),
-        "while a beat that rolls and fails leaves them out",
-        f"{len(failed)} failing roll(s), "
+        len(failed) == len(lost) and all("the watcher" not in n
+                                         for n in failed),
+        "while a beat that rolls and fails leaves them out -- posed with a"
+        " DC the party cannot reach, so the roll is made and lost every"
+        " time rather than on whichever seed happens to fail",
+        f"{len(failed)} of {len(lost)} rolled and lost, "
         f"{sum('the watcher' in n for n in failed)} revealed anyway",
     )
 
