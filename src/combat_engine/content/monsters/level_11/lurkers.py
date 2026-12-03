@@ -322,14 +322,10 @@ def m164a4(c: Cast) -> None:
             escalate=collapse,
         )
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[(victim, m) for m in _softened(c, attack=2)],
-        escalate=weaken,
-    )
+    # `#1326`, through the shared helper: `c.condition(escalate=)` lays
+    # the hold and `c.penalty(onto=)` joins it, so one saving throw ends
+    # the whole printed clause.
+    _held_and_softened(c, victim, attack=2, escalate=weaken)
 
 
 # ==========================================================================

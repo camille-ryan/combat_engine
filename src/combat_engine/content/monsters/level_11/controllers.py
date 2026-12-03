@@ -160,6 +160,7 @@ def _held_and_softened(
     ongoing: tuple[int, DamageType] | None = None,
     attack: int = 0,
     defences: int = 0,
+    escalate: Callable[[Effect], None] | None = None,
 ) -> Effect | None:
     """"Save ends both" is one effect, whatever the two halves are.
 
@@ -176,11 +177,24 @@ def _held_and_softened(
 
     `until=` goes on the laying call only: `c.bonus(onto=)` refuses a
     duration, because the hold it pins onto already owns one.
+
+    **`escalate` is a reason to lay the hold as a condition**, which is
+    why the first branch below tests it as well: *"and worsens"* is a
+    `c.condition` keyword and nothing else carries it, so a row printing
+    a penalty that worsens and no condition still wants that door.
     """
     hold: Effect | None = None
-    if conditions:
+    # **`escalate` lays the hold as a condition would, even with no
+    # condition to lay.** `#1326`'s last `escalate`-only group: seven
+    # sites print *"and worsens"* beside a modifier and nothing else, and
+    # `c.penalty` takes no `escalate` -- only `c.condition` does. Measured
+    # that a conditionless `c.condition(escalate=...)` returns the hold
+    # with `conditions=()` and the escalate set, which is exactly the
+    # shape those sites hand-built.
+    if conditions or escalate is not None:
         hold = c.condition(
-            *conditions, until=When.SAVE_ENDS, on=victim, ongoing=ongoing)
+            *conditions, until=When.SAVE_ENDS, on=victim, ongoing=ongoing,
+            escalate=escalate)
     elif ongoing:
         hold = c.ongoing(*ongoing, on=victim, until=When.SAVE_ENDS)
     if attack:

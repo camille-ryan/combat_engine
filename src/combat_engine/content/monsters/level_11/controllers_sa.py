@@ -88,7 +88,7 @@ from combat_engine.content.monsters.level_09.brutes import _volley
 from combat_engine.content.monsters.level_11.controllers import (
     EVERY_DEFENCE,
     _ends_its_turn_in,
-    _softened,
+    _held_and_softened,
 )
 from combat_engine.engine import (
     AC,
@@ -3218,14 +3218,10 @@ def m5550a1(c: Cast) -> None:
         c.world.effects.end(eff, "it went under")
         c.unconscious(until=When.SAVE_ENDS, on=victim)
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[(victim, m) for m in _softened(c, attack=2)],
-        escalate=worsen,
-    )
+    # `#1326`: one hold, laid by `c.condition(escalate=)` because the
+    # printed *"and worsens"* is that keyword and nothing else carries it,
+    # with the penalty pinned `onto=` it.
+    _held_and_softened(c, victim, attack=2, escalate=worsen)
 
 
 # ==========================================================================
@@ -3712,14 +3708,12 @@ def m5922a2(c: Cast) -> None:
             escalate=second,
         )
 
-    c.world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[(victim, shy)],
-        escalate=first,
-    )
+    # `#1326`. `shy` is built above and read back nowhere, so the
+    # penalty is written out here rather than constructed and handed over.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, escalate=first,
+                       label=c.ref)
+    if hold is not None:
+        c.penalty(shy.what, abs(shy.value), on=victim, onto=hold)
 
 
 @power(

@@ -2915,11 +2915,10 @@ def m2350a4(c: Cast) -> None:
             mods=[(eff.owner, m) for m in _softened(c, attack=2)],
         )
 
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref,
-        mods=[(victim, m) for m in _softened(c, attack=2, defences=2)],
-        escalate=worsen,
-    )
+    # `#1326`, through the shared helper. Five modifiers on one hold --
+    # the attack and all four defences -- and one saving throw, which is
+    # what `_pinned` keeps true.
+    _held_and_softened(c, victim, attack=2, defences=2, escalate=worsen)
 
 
 # ==========================================================================

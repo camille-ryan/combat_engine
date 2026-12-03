@@ -89,7 +89,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     OpportunityWindow,
     Ranged,
     Relation,
@@ -331,22 +330,14 @@ def m3042a1(c: Cast) -> None:
         eff.on_end.append(lambda: c.world.effects.end(veil, "the target can see again"))
         eff.on_end.append(lambda: c.world.effects.end(watcher, "the charm ended"))
 
-    c.world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[
-            (
-                victim,
-                Mod(
-                    what="attack", value=-2, kind="untyped",
-                    when=including_it, label=c.ref,
-                ),
-            )
-        ],
-        escalate=unseen,
-    )
+    # `#1326`. The `when=` gate rides the modifier exactly as it did in
+    # the `Mod(...)` construction -- `c.penalty` passes it straight
+    # through -- and `c.condition(escalate=)` is what lays the hold,
+    # because the printed *"and worsens"* is that keyword.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, escalate=unseen,
+                       label=c.ref)
+    if hold is not None:
+        c.penalty("attack", 2, on=victim, when=including_it, onto=hold)
 
 
 @power(

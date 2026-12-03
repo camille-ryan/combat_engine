@@ -73,7 +73,6 @@ from combat_engine.engine import (
     DamageType,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     UpTo,
     Usage,
@@ -1138,16 +1137,20 @@ def m4398a3(c: Cast) -> None:
     def stage2(eff: Any) -> None:
         c.world.effects.end(eff, "first failed save")
         c.sight_range(3, on=victim, until=When.SAVE_ENDS)
-        mod = Mod(what="attack", value=-2, kind="untyped", label=f"{c.ref} stage2")
-        c.world.effects.apply(
-            victim, c.me, When.SAVE_ENDS, label=f"{c.ref} stage2",
-            mods=[(victim, mod)], escalate=stage3,
-        )
+        # The second stage, same shape. `hold_label=` keeps the stage's
+        # own name, which the next stage reads back. `#1326`.
+        worse = c.condition(until=When.SAVE_ENDS, on=victim,
+                            escalate=stage3, label=f"{c.ref} stage2")
+        if worse is not None:
+            c.penalty("attack", 2, on=victim, onto=worse)
 
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref, mods=[(victim, mod)], escalate=stage2,
-    )
+    # `#1326`: `c.condition(escalate=)` lays the hold -- the printed
+    # *"and worsens"* is that keyword and nothing else carries it -- and
+    # the penalty is pinned `onto=` it, so one saving throw ends both.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, escalate=stage2,
+                       label=c.ref)
+    if hold is not None:
+        c.penalty("attack", 2, on=victim, onto=hold)
 
 
 _M4398_BLOODIED = "it is first bloodied"
