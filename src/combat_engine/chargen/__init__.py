@@ -4633,6 +4633,74 @@ _ATOM_KEYS = frozenset({
 })
 
 
+@cache
+def _weapons_called(word: str) -> tuple[Weapon, ...]:
+    """Every printed weapon a prerequisite's word names. `#1730`.
+
+    A `weapon_prof` atom holds the phrase the page prints, and the 41 feats
+    carrying one print **eighteen distinct** phrases in four shapes. Only
+    the first was ever resolved:
+
+        mace, quarterstaff        one column value -- a group or a slug
+        rapiers                   the PLURAL of a slug
+        one-handed pick           a handedness AND a group
+        superior weapon           a category and a word no column holds
+
+    So the match is against a weapon's own **vocabulary** -- its group, its
+    category, its slug, its handedness and its properties -- and a
+    two-part phrase matches when each part is a value of its own. That
+    resolves `one-handed pick` to the three one-handed picks and not to the
+    two-handed one, which a substring test would have got wrong in both
+    directions.
+
+    Measured over the eighteen: `one-handed pick` 3, `two-handed axe` 5,
+    `two-handed polearm` 8, `rapiers` 1, `mace` 6.
+
+    **Four phrases still resolve to nothing and are left alone**, because
+    each is a different question rather than a missing split:
+    `superior weapon` wants the feat that grants one (the `weapon` atom's
+    job), `shield` and `holy symbols` are not weapons at all and want
+    `shield_prof` and an implement reader, and `light` / `melee light
+    blade` / `light thrown weapon` are property vocabulary this tree does
+    not index. Named on the issue with their counts rather than guessed at.
+
+    Cached on the word: `PRINTED` does not change inside a process, and
+    `meets` is called once per candidate feat per draw.
+    """
+    want = (word or "").strip().lower()
+    if not want:
+        return ()
+
+    def vocabulary(arm: Weapon) -> set[str]:
+        slug = arm.slug.replace("-", " ").lower()
+        out = {
+            (arm.group or "").lower(),
+            (arm.category or "").lower(),
+            slug,
+            # **The plural, and only of the slug.** `f2076` prints
+            # *"rapiers"* where the column holds `rapier`. Not applied to
+            # the group or the category, where a plural could plausibly
+            # mean something wider.
+            slug + "s",
+            (getattr(arm, "hands", "") or "").lower(),
+        }
+        out |= {p.lower() for p in (arm.properties or ())}
+        return {w for w in out if w}
+
+    found: list[Weapon] = []
+    for arm in PRINTED.values():
+        words = vocabulary(arm)
+        if want in words:
+            found.append(arm)
+            continue
+        parts = want.split()
+        for i in range(1, len(parts)):
+            if " ".join(parts[:i]) in words and " ".join(parts[i:]) in words:
+                found.append(arm)
+                break
+    return tuple(found)
+
+
 def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     """Does this character satisfy a printed prerequisite?
 
@@ -4803,6 +4871,56 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         )
     if "weapon_prof" in node:
         wanted = node["weapon_prof"].lower()
+        # **The BANDS, because `line.weapons` is not the proficiency set.**
+        # `#1730`. `_arms`' own docstring says what that field is -- *"one
+        # representative weapon per proficiency line rather than the whole
+        # list: a character holds one thing"* -- so 26 class lines hold 58
+        # weapon refs between them against a table of 121, and two hold no
+        # weapon at all. Asking them what a class is *allowed* to hold is
+        # the wrong question, and it answered False for most of the table:
+        #
+        #     printed word    classes True on the exemplars    on the line
+        #     quarterstaff                 0                       24
+        #     spear                        0                       23
+        #     mace                         9                       23
+        #     axe                          0                        9
+        #
+        # Eleven of fifteen measured words answered True for **zero** of
+        # the 26 classes, and 33 of the 41 feats carrying this atom could
+        # be dealt to nobody. The sharpest case: a wizard's printed line is
+        # *"Dagger, quarterstaff"* and it answered False for both.
+        #
+        # `ClassLine.bands` is the printed line parsed into bands and
+        # `Gear.proficient_with` already decides coverage against
+        # `Weapon`'s own columns, honouring Camille's `#436` ruling that a
+        # band stays a band. So this is the existing reader asked the
+        # existing question; `#285` drew exactly this distinction and fixed
+        # it for the *bonus* reader, and this one was not moved with it.
+        named = _weapons_called(wanted)
+        if named:
+            # A throwaway `Gear` so the one coverage reader is used rather
+            # than a second copy of its three shapes -- which is the drift
+            # `_bands`' own note is about.
+            probe = Gear(bands=who.line.bands)
+            if any(probe.proficient_with(arm) for arm in named):
+                return True
+            # **And what a FEAT opened up**, which is how the `weapon` atom
+            # beside this one composes its two sources and is not
+            # belt-and-braces here either. A *superior* weapon is in no
+            # class's bands by design -- the page sells it for a feat --
+            # so 13 of the 41 feats on this atom name one and are
+            # correctly unreachable until that feat is held. Reading the
+            # bands alone left them unreachable for ever, which is the
+            # same fault one layer in.
+            opened = {a.ref for a in proficiency(list(powers))}
+            if opened & {a.ref for a in named}:
+                return True
+        # **The exemplar read is KEPT as the fallback**, for a printed word
+        # that names no weapon in the table at all -- *"superior weapon"*,
+        # *"light thrown weapon"*, *"melee light blade"* are among the 41
+        # and resolve to no `w` ref. So this is strictly more permissive
+        # than before and never less, which is the safe direction for an
+        # atom that was refusing feats the page grants.
         return any(
             # `slug`, not the ref -- see `Weapon.slug`. The ref is the
             # compendium id now and un-slugging it would match nothing. #339.

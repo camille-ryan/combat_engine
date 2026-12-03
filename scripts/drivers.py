@@ -67131,6 +67131,80 @@ def a_benefit_line_is_the_effect_line_under_another_name(out: Result) -> None:
              f"{shown} of {len(refs)}")
 
 
+def a_weapon_prerequisite_reads_the_printed_bands(out: Result) -> None:
+    """`#1730`. `meets`' `weapon_prof` atom read the chassis line's **1-3
+    exemplar weapons** rather than its printed proficiency bands.
+
+    `_arms`' own docstring says what that field is -- *"one representative
+    weapon per proficiency line rather than the whole list: a character
+    holds one thing"* -- so 26 class lines hold **58** weapon refs between
+    them against a table of 121, and two hold no weapon at all.
+
+    Measured before the fix, classes answering True against classes the
+    printed line really grants:
+
+        quarterstaff      0 of 26   ->  24
+        spear             0         ->  23
+        mace              9         ->  23
+        axe               0         ->   9
+
+    Eleven of fifteen words answered True for **zero** classes, and 33 of
+    the 41 feats carrying this atom could be dealt to nobody. The sharpest
+    case is the control below: a wizard's printed line is *"Dagger,
+    quarterstaff"* and it answered False for both.
+    """
+    from combat_engine import chargen as _cg
+
+    # -- the sharpest case, both directions ------------------------------
+    wiz = _cg.Character(cls="wizard", level=1, race="r7")
+    out.that(_cg.meets({"weapon_prof": "quarterstaff"}, wiz, []),
+             "a wizard is proficient with a quarterstaff -- its printed"
+             " line is exactly that weapon and a dagger, and the exemplar"
+             " read answered False because `_arms` hands a wizard an orb"
+             " and no weapon at all",
+             f"{_cg.meets({'weapon_prof': 'quarterstaff'}, wiz, [])}")
+    out.that(not _cg.meets({"weapon_prof": "greatsword"}, wiz, []),
+             "and NOT with a greatsword -- the control, since a fix that"
+             " answered True for everything would pass the arm above",
+             f"{_cg.meets({'weapon_prof': 'greatsword'}, wiz, [])}")
+    rogue = _cg.Character(cls="rogue", level=1, race="r7")
+    out.that(not _cg.meets({"weapon_prof": "mace"}, rogue, []),
+             "and a rogue is not proficient with a mace, whose own printed"
+             " line is five named weapons and no category -- the second"
+             " control, on a class whose bands are the narrow shape",
+             f"{_cg.meets({'weapon_prof': 'mace'}, rogue, [])}")
+    cleric = _cg.Character(cls="cleric", level=1, race="r7")
+    out.that(_cg.meets({"weapon_prof": "quarterstaff"}, cleric, [])
+             and not _cg.meets({"weapon_prof": "greatsword"}, cleric, []),
+             "while a cleric gets the quarterstaff through a BAND rather"
+             " than a named weapon -- *simple melee* -- and still not the"
+             " greatsword, which is military",
+             f"staff={_cg.meets({'weapon_prof': 'quarterstaff'}, cleric, [])}"
+             f" sword={_cg.meets({'weapon_prof': 'greatsword'}, cleric, [])}")
+
+    # -- the phrase shapes, which are four and not one -------------------
+    #
+    # **`one-handed pick` is the discriminating one.** A substring test
+    # would match the two-handed pick as well, and a whole-phrase test
+    # matches nothing at all; the split against a weapon's own vocabulary
+    # is what gets both directions right.
+    for word, want in (("mace", 6), ("quarterstaff", 1), ("rapiers", 1),
+                       ("one-handed pick", 3), ("two-handed axe", 5)):
+        got = _cg._weapons_called(word)
+        out.that(len(got) == want,
+                 f"the printed word {word!r} names {want} weapon(s) --"
+                 " a group, a slug, the PLURAL of a slug, or a handedness"
+                 " and a group, which are four shapes and were one",
+                 f"{len(got)}: {[a.slug for a in got][:6]}")
+    picks = {a.slug for a in _cg._weapons_called("one-handed pick")}
+    two = {a.slug for a in _cg._weapons_called("two-handed pick")}
+    out.that(picks and two and not (picks & two),
+             "and the one-handed picks and the two-handed ones do not"
+             " overlap -- the arm a substring match fails, and the reason"
+             " the split is against column VALUES rather than text",
+             f"one-handed {sorted(picks)} two-handed {sorted(two)}")
+
+
 def a_declined_clause_is_not_work_owed(out: Result) -> None:
     """`declined_clause=`: the row says a missing clause is a decision.
 
@@ -162404,6 +162478,12 @@ def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
 
 
 DRIVERS = {
+    "weapon_prereq_bands": (
+        a_weapon_prerequisite_reads_the_printed_bands,
+        "a `weapon_prof` prerequisite reads the chassis line's printed"
+        " proficiency BANDS rather than its one-to-three exemplar weapons,"
+        " and resolves the four printed phrase shapes",
+    ),
     "benefit_is_an_effect": (
         a_benefit_line_is_the_effect_line_under_another_name,
         "a card's `Benefit:` or `Make an attack:` line reaches the page's"
