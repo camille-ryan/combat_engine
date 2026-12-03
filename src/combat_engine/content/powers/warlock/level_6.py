@@ -250,14 +250,10 @@ def p10383(c: Cast) -> None:
 def p12893(c: Cast) -> None:
     """Both halves ride one sustained hold so that keeping the shape keeps
     the price with it. Slipping through a keyhole has no board to do it on."""
-    thin = c.world.effects.apply(
-        c.me,
-        c.me,
-        When.SUSTAIN,
-        label=c.ref,
-        sustain_cost=MINOR,
-        conditions=(Condition.INSUBSTANTIAL,),
-    )
+    thin = c.condition(Condition.INSUBSTANTIAL, on=c.me, until=When.SUSTAIN,
+                       sustain_cost=MINOR)
+    if thin is None:
+        return
     barred = c.cannot_attack(on=c.me, until=When.SUSTAIN)
     if barred is not None:
         thin.on_end.append(lambda: c.world.effects.end(barred, "the shape ended"))

@@ -842,17 +842,13 @@ def m2346a0(c: Cast) -> None:
         return
     if not c.attack(c.world.scaling.trim(13, c.level), FORT, on=victim):
         return
-    me, ref = c.me, c.ref
-
     def worse(condition: Condition, then: Any) -> Any:
         def step(eff: Effect) -> None:
             c.world.effects.end(eff, "the saving throw failed")
-            c.world.effects.apply(
-                eff.owner,
-                me,
-                When.SAVE_ENDS,
-                label=ref,
-                conditions=(condition,),
+            c.condition(
+                condition,
+                on=eff.owner,
+                until=When.SAVE_ENDS,
                 ongoing=(5, DamageType.POISON),
                 save_mod=-2,
                 escalate=then,
@@ -860,12 +856,10 @@ def m2346a0(c: Cast) -> None:
 
         return step
 
-    c.world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=ref,
-        conditions=(Condition.SLOWED,),
+    c.condition(
+        Condition.SLOWED,
+        on=victim,
+        until=When.SAVE_ENDS,
         ongoing=(5, DamageType.POISON),
         save_mod=-2,
         escalate=worse(Condition.IMMOBILIZED, worse(Condition.STUNNED, None)),

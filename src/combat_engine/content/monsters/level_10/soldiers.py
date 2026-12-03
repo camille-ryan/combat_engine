@@ -657,10 +657,11 @@ def m1578a2(c: Cast) -> None:
         if any(eff.label == down for eff in c.world.effects.of(me)):
             return
         c.prone(on=me)
-        hold = c.world.effects.apply(
-            me, me, When.SONT, label=down, conditions=(Condition.UNCONSCIOUS,)
-        )
-        hold.on_end.append(get_up)
+        # `label=` stays: the guard three lines up reads this hold by
+        # name, so dropping it to the ref would make that test ask about
+        # a label nothing lays.
+        c.condition(Condition.UNCONSCIOUS, on=me, until=When.SONT,
+                    label=down, on_end=[get_up])
 
     c.watch(Dropped, falls, until=When.ENCOUNTER, on=me, label=c.ref)
 
@@ -870,10 +871,12 @@ def m201a2(c: Cast) -> None:
     victim = c.choose(edible, "m201a2: which of them it swallows") if edible else None
     if victim is None or not c.strike(on=victim):
         return
-    inside = c.world.effects.apply(
-        victim, me, When.ENCOUNTER, label=_M201_INSIDE,
-        conditions=(Condition.DAZED, Condition.RESTRAINED),
+    inside = c.condition(
+        Condition.DAZED, Condition.RESTRAINED, on=victim,
+        until=When.ENCOUNTER, label=_M201_INSIDE,
     )
+    if inside is None:
+        return
 
     def digest(ev: TurnStart) -> None:
         if ev.ghost or ev.actor != me or inside.ended:

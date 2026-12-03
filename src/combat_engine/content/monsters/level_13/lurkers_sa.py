@@ -468,25 +468,12 @@ def m1077a1(c: Cast) -> None:
 
     def stiffens(eff: Any) -> None:
         c.world.effects.end(eff, "the first save failed")
-        c.world.effects.apply(
-            eff.owner,
-            c.me,
-            When.SAVE_ENDS,
-            label=c.ref,
-            conditions=(Condition.IMMOBILIZED,),
-            ongoing=(10, DamageType.POISON),
-            escalate=sleeps,
-        )
+        c.condition(Condition.IMMOBILIZED, on=eff.owner,
+                    until=When.SAVE_ENDS,
+                    ongoing=(10, DamageType.POISON), escalate=sleeps)
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.SLOWED,),
-        ongoing=(10, DamageType.POISON),
-        escalate=stiffens,
-    )
+    c.condition(Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
+                ongoing=(10, DamageType.POISON), escalate=stiffens)
 
 
 @power(
@@ -630,9 +617,9 @@ def m1577a1(c: Cast) -> None:
         return
     c.hit()
     me = c.me
-    held = c.world.effects.apply(
-        victim, me, When.SAVE_ENDS, label=c.ref, conditions=(Condition.RESTRAINED,)
-    )
+    held = c.condition(Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS)
+    if held is None:
+        return
     braced = [
         c.bonus(defended, 2, on=me, until=When.ENCOUNTER) for defended in EVERY_DEFENCE
     ]
@@ -758,14 +745,8 @@ def m1942a4(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.IMMOBILIZED,),
-        ongoing=(10, DamageType.NECROTIC),
-    )
+    c.condition(Condition.IMMOBILIZED, on=victim, until=When.SAVE_ENDS,
+                ongoing=(10, DamageType.NECROTIC))
 
 
 # ==========================================================================

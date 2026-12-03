@@ -453,20 +453,13 @@ def p4491(c: Cast) -> None:
         return
 
     def afterwards() -> None:
-        c.world.effects.apply(
-            victim, c.me, When.SAVE_ENDS,
-            label=f"{c.ref} aftereffect",
-            conditions=(Condition.SLOWED,),
-            ongoing=(5, DamageType.UNTYPED),
-        )
+        c.condition(Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
+                    label=f"{c.ref} aftereffect",
+                    ongoing=(5, DamageType.UNTYPED))
 
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS,
-        label=f"{c.ref} slowed and bleeding",
-        conditions=(Condition.SLOWED,),
-        ongoing=(10, DamageType.UNTYPED),
-        on_end=[afterwards],
-    )
+    c.condition(Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
+                label=f"{c.ref} slowed and bleeding",
+                ongoing=(10, DamageType.UNTYPED), on_end=[afterwards])
 
 
 @power(

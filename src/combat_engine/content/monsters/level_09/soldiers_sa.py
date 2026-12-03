@@ -1817,10 +1817,12 @@ def m4005a1(c: Cast) -> None:
         return
     c.hit()
     me = c.me
-    ongoing = c.world.effects.apply(
-        victim, me, When.ENCOUNTER, label=f"{c.ref} swallowed",
-        conditions=[Condition.RESTRAINED], ongoing=(10, DamageType.UNTYPED),
+    ongoing = c.condition(
+        Condition.RESTRAINED, on=victim, until=When.ENCOUNTER,
+        label=f"{c.ref} swallowed", ongoing=(10, DamageType.UNTYPED),
     )
+    if ongoing is None:
+        return
 
     def freed(ev: RelationCleared) -> None:
         if ev.kind_ is Relation.GRABBED_BY and ev.source == me and ev.target == victim:
@@ -2451,10 +2453,12 @@ def m5654a3(c: Cast) -> None:
         return
     c.hit()
     me = c.me
-    held_eff = c.world.effects.apply(
-        victim, me, When.SAVE_ENDS, label=f"{c.ref} swallow", conditions=[Condition.RESTRAINED],
-        ongoing=(10, DamageType.UNTYPED),
+    held_eff = c.condition(
+        Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS,
+        label=f"{c.ref} swallow", ongoing=(10, DamageType.UNTYPED),
     )
+    if held_eff is None:
+        return
 
     def freed() -> None:
         spot = _free_square_beside(c, me)
@@ -3105,10 +3109,12 @@ def m6113a3(c: Cast) -> None:
     c.hit()
     c.world.relations.clear(Relation.GRABBED_BY, c.me, victim, c.ref)
     me = c.me
-    swallowed = c.world.effects.apply(
-        victim, me, When.SAVE_ENDS, label=f"{c.ref} swallowed",
-        conditions=[Condition.REMOVED], ongoing=(10, DamageType.ACID),
+    swallowed = c.condition(
+        Condition.REMOVED, on=victim, until=When.SAVE_ENDS,
+        label=f"{c.ref} swallowed", ongoing=(10, DamageType.ACID),
     )
+    if swallowed is None:
+        return
 
     def freed() -> None:
         spot = _free_square_beside(c, me)

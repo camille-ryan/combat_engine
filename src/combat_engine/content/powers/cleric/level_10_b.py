@@ -315,14 +315,8 @@ def p13931(c: Cast) -> None:
     friend = c.target
     if friend is None:
         return
-    c.world.effects.apply(
-        friend,
-        c.me,
-        When.SUSTAIN,
-        label=c.ref,
-        conditions=(Condition.INSUBSTANTIAL, Condition.WEAKENED),
-        sustain_cost=MINOR,
-    )
+    c.condition(Condition.INSUBSTANTIAL, Condition.WEAKENED, on=friend,
+                until=When.SUSTAIN, sustain_cost=MINOR)
 
 
 @power(

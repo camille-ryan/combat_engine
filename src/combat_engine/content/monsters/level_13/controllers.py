@@ -709,10 +709,10 @@ def m2827a4(c: Cast) -> None:
 
     def caught(who: int) -> None:
         if who in c.enemies():
-            c.world.effects.apply(
-                who, me, When.SAVE_ENDS, label=_M2827_SNARE,
-                conditions=(Condition.IMMOBILIZED,),
-            )
+            # `label=` stays: `offer` below walks the victim's effects
+            # looking for this label by name.
+            c.condition(Condition.IMMOBILIZED, on=who,
+                        until=When.SAVE_ENDS, label=_M2827_SNARE)
 
     def offer(ev: TurnStart) -> None:
         if ev.ghost or ev.actor == me:
@@ -1045,14 +1045,9 @@ def m2936a3(c: Cast) -> None:
     def drop() -> None:
         c.fall(on=victim)
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} aloft",
-        conditions=(Condition.RESTRAINED,),
-        escalate=higher,
-        on_end=[drop],
+    c.condition(
+        Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS,
+        label=f"{c.ref} aloft", escalate=higher, on_end=[drop],
     )
 
 

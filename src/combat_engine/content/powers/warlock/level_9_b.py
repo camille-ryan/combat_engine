@@ -128,14 +128,8 @@ def p11305(c: Cast) -> None:
     def afterwards() -> None:
         c.immobilized(until=When.SAVE_ENDS, on=victim)
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} petrified",
-        conditions=(Condition.PETRIFIED,),
-        on_end=[afterwards],
-    )
+    c.condition(Condition.PETRIFIED, on=victim, until=When.SAVE_ENDS,
+                label=f"{c.ref} petrified", on_end=[afterwards])
 
 
 @power(
@@ -212,12 +206,9 @@ def p16494(c: Cast) -> None:
     def afterwards() -> None:
         c.dazed(until=When.SAVE_ENDS, on=victim)
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
+    c.condition(
+        Condition.DOMINATED, on=victim, until=When.SAVE_ENDS,
         label=f"{c.ref} dominated",
-        conditions=(Condition.DOMINATED,),
         save_mod=-2 if c.is_kind("aberrant", victim) else 0,
         on_end=[afterwards],
     )
@@ -349,14 +340,8 @@ def p4109(c: Cast) -> None:
         c.prone(on=victim)
         c.slide(2, on=victim)
 
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} hoisted",
-        conditions=(Condition.RESTRAINED,),
-        on_end=[falls],
-    )
+    c.condition(Condition.RESTRAINED, on=victim, until=When.SAVE_ENDS,
+                label=f"{c.ref} hoisted", on_end=[falls])
 
 
 @power(

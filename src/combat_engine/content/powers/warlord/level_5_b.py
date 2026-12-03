@@ -358,12 +358,9 @@ def p10928(c: Cast) -> None:
     hold: Effect | None = None
     if c.strike():
         c.damage(c.w(1), c.str_mod)
-        hold = c.world.effects.apply(
-            victim,
-            c.me,
-            When.SAVE_ENDS,
+        hold = c.condition(
+            Condition.WEAKENED, on=victim, until=When.SAVE_ENDS,
             label=f"{c.ref} undone",
-            conditions=[Condition.WEAKENED],
             relations=[(Relation.GRANTS_CA_TO, victim, who) for who in squad],
         )
         extra, until = 5, When.ENCOUNTER

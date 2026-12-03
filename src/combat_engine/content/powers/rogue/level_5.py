@@ -229,20 +229,20 @@ def p10171(c: Cast) -> None:
         return
     if not c.strike():
         c.half_damage(c.w(2), c.dex_mod)
-        c.world.effects.apply(
-            victim, c.me, When.EONT,
+        c.condition(
+            Condition.IMMOBILIZED, on=victim, until=When.EONT,
             label=f"{c.ref} pinned and open",
-            conditions=(Condition.IMMOBILIZED,),
             relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
         )
         return
     c.damage(c.w(2), c.dex_mod)
-    hold = c.world.effects.apply(
-        victim, c.me, When.ENCOUNTER,
+    hold = c.condition(
+        Condition.IMMOBILIZED, on=victim, until=When.ENCOUNTER,
         label=f"{c.ref} pinned and open",
-        conditions=(Condition.IMMOBILIZED,),
         relations=[(Relation.GRANTS_CA_TO, victim, c.me)],
     )
+    if hold is None:
+        return
 
     def slipped(ev: TurnEnd) -> None:
         if ev.actor == victim and not c.adjacent(victim):
@@ -358,10 +358,9 @@ def p10758(c: Cast) -> None:
             label=f"{c.ref} aftereffect",
         )
 
-    c.world.effects.apply(
-        victim, c.me, When.EONT,
+    c.condition(
+        Condition.BLINDED, Condition.CANNOT_SHIFT, on=victim, until=When.EONT,
         label=f"{c.ref} blinded and cannot shift",
-        conditions=(Condition.BLINDED, Condition.CANNOT_SHIFT),
         on_end=[afterwards],
     )
 
