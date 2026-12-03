@@ -302,6 +302,33 @@ def _board(ref: str = "m145a0", seed: int = 1,
         chargen.SCORED_CHOICES = was
 
 
+def _mod_shape(ref: str, side: str, seed: int = 1) -> list[tuple[str, int]]:
+    """`(effect label, how many modifiers hang on it)` for one row's own
+    holds, on whichever creature the card puts them on.
+
+    **`side` is the parameter and not a guess.** `c.bonus` defaults to
+    `c.target`, so a row's holds sit on an enemy, an ally or the caster
+    depending on what it printed -- and a helper that looked only at the
+    first enemy would read an empty list for the other two and pass. That
+    is the content file's own commonest mistake, pointed at an
+    instrument. #1326.
+    """
+    import audit as A
+    from combat_engine.engine.query import allies, enemies
+
+    world, me, _ev = _board(ref, seed)
+    if side == "enemy":
+        pool = sorted(enemies(world, me))
+    elif side == "ally":
+        pool = sorted(a for a in allies(world, me) if a != me)
+    else:
+        pool = [me]
+    who = pool[0] if pool else me
+    A.use(world, me, ref, origin=None)
+    return [(e.label, len(e.mods)) for e in world.effects.of(who)
+            if not e.ended and e.by == ref]
+
+
 def _hardiest(world: World, me: int) -> int:
     """The enemy with the most hit points, for a rule whose clause needs
     its target to survive the blow that triggers it.
@@ -79734,6 +79761,44 @@ def one_save_ends_both(out: Result) -> None:
              " so a conversion that renamed it would break any row saving"
              " against its own burn and nothing would say so",
              f"{labelled('m879a2')}")
+
+    # ---- a converted multi-mod row: ONE hold, and the mods counted -----
+    #
+    # `holds` above asserts `mods >= 1`, which is the right question for a
+    # burn carrying one penalty and **cannot tell 5 mods from 1**. These
+    # rows print one sentence naming several lines, so the number is the
+    # thing a bad `onto=` loop would move -- and it moves in *both*
+    # directions: a modifier laying its own hold raises the hold count,
+    # and a modifier never laid at all lowers the mod count while leaving
+    # exactly one hold standing.
+    #
+    # The three sides are separate entries because the victim is a
+    # different creature on each -- `c.bonus(on=who)` for an ally,
+    # `on=c.me` for the caster -- and a helper that guessed would be
+    # asking about an empty effect list and passing. See the content
+    # file's own first rule about `on=`.
+    # **`m115829a0` is here with TWO of its hold, which is not a fault of
+    # the conversion.** It is an `action=NONE` trait, so the board arms it
+    # at the start of the fight and the rule then uses it again -- two
+    # auras, two holds -- and the pre-change code measured identically.
+    # Written down rather than filtered out, because an expected 2 that
+    # silently becomes 1 is the aura failing to arm.
+    for ref, side, label, mods, count in (
+            ("p16120", "enemy", "p16120", 5, 1),
+            ("p1408", "enemy", "p1408 five fates", 2, 1),
+            ("p7091", "enemy", "p7091", 1, 1),
+            ("m115829a0", "ally", "m115829a0", 2, 2),
+            ("p13642", "self", "p13642", 2, 1),
+            ("p1231", "self", "p1231", 1, 1),
+    ):
+        got = _mod_shape(ref, side)
+        mine = [n for lab, n in got if lab == label]
+        out.that(mine == [mods] * count,
+                 f"{ref} ({side}) lays {count} hold(s) labelled"
+                 f" {label!r}, each carrying {mods} modifier(s) -- one"
+                 " hold per printed sentence, carrying every line that"
+                 " sentence names, which is what `onto=` buys",
+                 f"{got}")
 
 
 def a_worse_burn_supersedes_only_the_burn(out: Result) -> None:
