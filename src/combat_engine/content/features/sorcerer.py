@@ -59,7 +59,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Miss,
-    Mod,
     PowerResolved,
     PowerUsed,
     ShortRested,
@@ -274,9 +273,19 @@ def sorcerer_f0s0(c: Cast) -> None:
     carries the value it was laid with. `Mod.roll` is the half that note
     missed: it is "called once per time the modifier is read, which is once
     per roll", so a crowd that changes between swings is counted at each
-    one. `c.bonus` only reaches it through a `dice` string, but a body may
-    build its own `Mod` and hand it to `effects.apply(mods=)` -- 103 call
-    sites in 65 files here already do -- so no `Cast` door was in the way.
+    one.
+
+    **It goes through `c.bonus(roll=)` now, and this paragraph used to
+    argue for the layer breach.** It read: *"`c.bonus` only reaches it
+    through a `dice` string, but a body may build its own `Mod` and hand
+    it to `effects.apply(mods=)` -- 103 call sites in 65 files here
+    already do -- so no `Cast` door was in the way."* The breach being
+    common is not a reason for it, which is `#1326`'s whole subject, and
+    Camille's ruling there is *"Finish the job."* Measured over every such
+    site, `roll` was the ONE `Mod` field this verb did not take and it was
+    set at exactly one of them -- this one. So the door was in the way;
+    it just happened to be in the way of a single row.
+
     Untyped, because the card prints no type word in front of "bonus".
 
     `f2440` still names the symbol and is left alone: its other half is
@@ -344,24 +353,14 @@ def sorcerer_f0s0(c: Cast) -> None:
             if query.conscious(c.world, foe) and c.adjacent_to(me, foe)
         )
 
-    c.world.effects.apply(
-        me,
-        me,
-        When.ENCOUNTER,
-        label=f"{c.ref} moon AC",
-        mods=[
-            (
-                me,
-                Mod(
-                    what=AC.value,
-                    value=0,
-                    kind="untyped",
-                    label=c.ref,
-                    when=lambda ctx: phase_of(c) == "moon",
-                    roll=crowd,
-                ),
-            )
-        ],
+    # **Through `c.bonus`, not `effects.apply`.** `#1326`: a content row
+    # reaching `c.world.effects.apply` to hand-build a `Mod` is the layer
+    # breach that issue is about, and `roll=` was the one `Mod` field this
+    # verb did not take -- so this site is why it now does.
+    c.bonus(
+        AC, 0, kind="untyped", on=me, until=When.ENCOUNTER,
+        when=lambda ctx: phase_of(c) == "moon",
+        roll=crowd,
     )
 
     # The phase of the stars steps out of the way of a miss.

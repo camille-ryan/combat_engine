@@ -20552,6 +20552,7 @@ class Cast:
         label: str = "",
         onto: Effect | None = None,
         clip: bool = False,
+        roll: Callable[[], int] | None = None,
     ) -> Effect | None:
         """A numeric modifier with a duration.
 
@@ -20732,10 +20733,34 @@ class Cast:
         if isinstance(what, Defense) and value > 0 and not dice:
             value += self._defence_raise(key, kind, who)
         rng = self.world.rng
+        # **`roll=` is a value READ at the roll rather than laid now**, and
+        # it is the last `Mod` field content could not reach through this
+        # verb -- which is why `#1326`'s sweep could not finish. `#1326`:
+        #
+        # > *"Finish the job."*
+        #
+        # Measured over all 96 `effects.apply(mods=)` sites in content:
+        # every other `Mod` field they set -- `what`, `value`, `kind`,
+        # `label`, `when` -- this verb already took, and `roll` was set at
+        # exactly **one** of them. So the engine half of that ruling is
+        # one keyword, not the day of work I had priced it at.
+        #
+        # **Mutually exclusive with `dice`**, because both write this one
+        # field and `dice` is the commoner spelling of the same idea -- a
+        # number that is not known until it is asked for. Refused rather
+        # than silently preferring one, which is the house rule the `onto`
+        # branch below states: a parameter that cannot mean anything here
+        # should say so.
+        if roll is not None and dice:
+            raise ValueError(
+                f"{self.ref}: c.bonus takes `dice` or `roll`, not both --"
+                f" they are two spellings of the same field. `dice` rolls"
+                f" a die string; `roll` calls your own function."
+            )
         mod = Mod(
             what=key, value=value, kind=kind, when=when,
             label=f"{self.ref}:{label}" if label else self.ref,
-            roll=(lambda: rng.roll(dice).total) if dice else None,
+            roll=roll or ((lambda: rng.roll(dice).total) if dice else None),
             dtype=types,
         )
         if onto is not None:
