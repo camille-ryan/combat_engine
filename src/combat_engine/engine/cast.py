@@ -10176,6 +10176,7 @@ class Cast:
         ongoing: tuple[int, DamageType] | None = None,
         escalate: Callable[[Effect], None] | None = None,
         escape_dc: int = 0,
+        label: str = "",
     ) -> Effect | None:
         """Apply one or more conditions for a duration.
 
@@ -10183,6 +10184,23 @@ class Cast:
         printed line reads "slowed and takes ongoing 5 damage (save ends
         both)". Applying the two separately gives the victim two saving
         throws and lets it shake off half of a thing the book says is one.
+        
+        **`label=` so a converted site keeps the label it had.** `#1326`:
+        the sweep off `effects.apply(mods=)` lands here, and 38 of its 96
+        sites pass a label that is **not** the bare ref -- `f"{c.ref}
+        hold"`, `f"{c.ref} slow"`, module constants. This verb hard-coded
+        `label=self.ref`, so converting one of those would have renamed
+        its effect silently.
+
+        That is not cosmetic: a label is **read**. `c.suffering(label)`
+        answers *"each creature affected by your X"* off it, and
+        `monsters/level_07/controllers.py` compares `eff.label ==
+        _M3007_HEX` to find a creature's own hex. A rename there breaks a
+        lookup with nothing raising -- which is the *"label rename that
+        would have quietly changed about 25 effects"* `#1326` reports
+        catching on its own first conversion.
+
+        Empty keeps the ref, which is what every existing caller gets.
         """
         who = self._who(on)
         if who is None:
@@ -10191,7 +10209,7 @@ class Cast:
             who,
             self.me,
             until,
-            label=self.ref,
+            label=label or self.ref,
             conditions=conditions,
             save_mod=save_mod,
             ongoing=ongoing,

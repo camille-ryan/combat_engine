@@ -730,14 +730,15 @@ def m3291a2(c: Cast) -> None:
         victim = c.target
         if victim is None:
             return
-        from combat_engine.engine import Mod
-
-        c.world.effects.apply(
-            victim, c.me, When.SAVE_ENDS,
+        # One hold: the condition and the penalty are one printed
+        # sentence under one save. `#1326`, and `label=` keeps the name
+        # this effect already had -- `c.condition` would otherwise write
+        # the bare ref and rename it.
+        hold = c.condition(
+            Condition.SLOWED, until=When.SAVE_ENDS, on=victim,
             label=f"{c.ref} slow",
-            conditions=(Condition.SLOWED,),
-            mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
         )
+        c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(

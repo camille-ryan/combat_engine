@@ -73,7 +73,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Relation,
     Size,
@@ -559,11 +558,14 @@ def m1530a2(c: Cast) -> None:
         victim = c.target
         if victim is None:
             return
-        mods = [(victim, Mod(what=d, value=-2, kind="untyped", label=c.ref)) for d in ALL_DEFENCES]
-        c.world.effects.apply(
-            victim, c.me, When.SAVE_ENDS, label=f"{c.ref} hold",
-            conditions=[Condition.IMMOBILIZED], mods=mods,
+        # Every defence on the hold the immobilise lays, so one saving
+        # throw governs all of it. `#1326`.
+        hold = c.condition(
+            Condition.IMMOBILIZED, until=When.SAVE_ENDS, on=victim,
+            label=f"{c.ref} hold",
         )
+        for d in ALL_DEFENCES:
+            c.penalty(d, 2, on=victim, onto=hold)
 
 
 @power("m1530a3", level=6, usage=AT_WILL, action=MINOR, reach=PERSONAL, target=NO_TARGET)

@@ -2079,11 +2079,11 @@ def m5598a7(c: Cast) -> None:
         return
     if c.strike(on=foe):
         c.hit(on=foe)
-        c.world.effects.apply(
-            foe, c.me, When.SAVE_ENDS, label=c.ref,
-            conditions=(Condition.WEAKENED,),
-            mods=[(foe, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
-        )
+        # One hold for one printed sentence. `#1326`. No `label=` needed:
+        # the effect was already labelled with the bare ref, which is
+        # what `c.condition` writes.
+        hold = c.condition(Condition.WEAKENED, until=When.SAVE_ENDS, on=foe)
+        c.penalty("attack", 2, on=foe, onto=hold)
         c.flat(5, on=c.me)
 
 

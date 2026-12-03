@@ -3415,14 +3415,16 @@ def m5461a4(c: Cast) -> None:
     def against_me(ctx: dict[str, Any]) -> bool:
         return ctx.get("target") == me
 
-    c.world.effects.apply(
-        victim, me, When.EONT, label=_M5461_HEXED,
-        conditions=(Condition.SLOWED,),
-        mods=[
-            (victim, Mod(what=what, value=-2, kind="untyped", when=against_me, label=_M5461_HEXED))
-            for what in ("attack", "damage")
-        ],
+    # `label=_M5461_HEXED` is load-bearing and not decoration: this
+    # module looks the hex up by it. `c.condition` hard-coded the bare
+    # ref until `#1326` gave it `label=`, so converting this site before
+    # that would have broken the lookup with nothing raising.
+    hold = c.condition(
+        Condition.SLOWED, until=When.EONT, on=victim, label=_M5461_HEXED,
     )
+    for what in ("attack", "damage"):
+        c.penalty(what, 2, on=victim, when=against_me, onto=hold,
+                  label=_M5461_HEXED)
 
 
 # ==========================================================================
