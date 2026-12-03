@@ -56465,6 +56465,129 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
         f"temp {was2} -> {h2.temp}, added {sorted(added)}",
     )
 
+def a_build_option_narrows_what_a_feat_may_require(out: Result) -> None:
+    """An archer marshal could take a chainmail feat. `#1330`.
+
+    `chargen.meets`' `armour_prof` and `shield_prof` read the character's
+    class line, and they read the **unnarrowed** one -- so a marshal whose
+    own build option says hide and no shield could satisfy a prerequisite
+    reading *"proficient with chainmail"*. **27 feats** are gated that way
+    (19 on armour, 8 on a shield), measured off `choices.feat_gates`.
+
+    Camille's ruling:
+
+    > *"Feats should be selected after build options. Importantly, on level
+    > up, more feats are selected and should respect the character so far.
+    > Reorder."*
+
+    **And the reorder it asked for was already there**, which is why this
+    cost no draw movement where the issue priced it at re-dealing every
+    character. `#1330` said `spawn` *"chooses feats BEFORE it draws build
+    options ... so when this runs the archer option does not exist yet"*.
+    Not true any more: `spawn` runs a `from_hand` options pass over the
+    hand *before* `feats_for`, and the marshal's option is in it. The
+    ordering existed; nothing **read** it. So the fix is a field --
+    `Character.line_options` -- and `Character.line` narrowing itself from
+    it.
+
+    **The cache key is the trap, and this rule's plant is aimed at it.**
+    `choices._legal_feats` is `lru_cache`d and `meets` now consults
+    something new, so leaving `options` out of the key would freeze the
+    first caller's answer for the process -- the order-dependent bug
+    `skills` and `worships` are both in the key to avoid. The last two
+    arms ask the same question in both orders and require the same answer.
+    """
+    from combat_engine.chargen import Character, meets
+    from combat_engine.chargen.choices import feat_gates, legal_feats
+
+    ARCHER = "option:cf:warlord-marshal-f0:archer"
+    CLS, LEG = "warlord", "inspiring"
+
+    gates = feat_gates()
+
+    def gated(want: str) -> list[str]:
+        """Feats whose prerequisite names that atom, at any depth."""
+        found: list[str] = []
+
+        def walk(node: object) -> bool:
+            if not isinstance(node, dict):
+                return False
+            if want in node:
+                return True
+            return any(
+                walk(n) for key in ("all", "any")
+                for n in (node.get(key) or ())
+            )
+
+        for ref, node in gates.items():
+            if walk(node):
+                found.append(ref)
+        return sorted(found)
+
+    armour, shield = gated("armour_prof"), gated("shield_prof")
+    out.that(len(armour) + len(shield) == 27,
+             "PREMISE: 27 feats are gated on armour or shield proficiency,"
+             " which is the census `#1330` reports as too generous",
+             f"armour={len(armour)} shield={len(shield)}")
+
+    plain = Character(cls=CLS, level=10, build=LEG)
+    archer = Character(cls=CLS, level=10, build=LEG, line_options=(ARCHER,))
+
+    out.that(plain.line.armour != archer.line.armour
+             and int(plain.line.shield or 0) > int(archer.line.shield or 0),
+             "`Character.line` NARROWS itself from `line_options` -- the"
+             " archer option takes the marshal down the armour ladder and"
+             " off shields, where the printed class line says otherwise",
+             f"plain={plain.line.armour}/{plain.line.shield}"
+             f" archer={archer.line.armour}/{archer.line.shield}")
+
+    flipped = [
+        ref for ref in armour + shield
+        if meets(gates[ref], plain, []) and not meets(gates[ref], archer, [])
+    ]
+    out.that(flipped,
+             "**THE FINDING**: feats the unnarrowed marshal satisfies are"
+             " REFUSED to the archer -- the prerequisite now reads the"
+             " line its own option gave it",
+             f"{flipped}")
+    out.that(not [r for r in armour + shield
+                  if meets(gates[r], archer, [])
+                  and not meets(gates[r], plain, [])],
+             "and nothing is newly ALLOWED by narrowing -- a narrowing"
+             " that opened a feat would mean the ladder is read backwards",
+             "none")
+
+    # -- the pool, which is what the dealer draws from -------------------
+    free = set(legal_feats(CLS, 10, None, "", options=()))
+    narrowed = set(legal_feats(CLS, 10, None, "", options=(ARCHER,)))
+    out.that(free - narrowed == set(flipped),
+             "the legal-feat POOL loses exactly those, so the dealer"
+             " cannot hand one over either -- `legal_feats` is the one"
+             " pool the dealer and the advisor share",
+             f"pool loses {sorted(free - narrowed)}")
+
+    # -- THE CACHE KEY, asked in both orders -----------------------------
+    #
+    # `_legal_feats` is `lru_cache`d. The plant is to drop `options` from
+    # the key: both orders then answer with whichever ran first, so one of
+    # these two arms reds whichever way round the cache was warmed.
+    a_first = set(legal_feats(CLS, 1, None, "", options=()))
+    b_after = set(legal_feats(CLS, 1, None, "", options=(ARCHER,)))
+    out.that(a_first != b_after,
+             "asked unnarrowed THEN narrowed, the two answers differ --"
+             " the arm that reds if `options` is left out of the"
+             " `lru_cache` key, which is the order-dependent bug `skills`"
+             " and `worships` are both in the key to avoid",
+             f"{len(a_first)} vs {len(b_after)}")
+    b_first = set(legal_feats(CLS, 3, None, "", options=(ARCHER,)))
+    a_after = set(legal_feats(CLS, 3, None, "", options=()))
+    out.that(b_first != a_after and a_after - b_first,
+             "and asked the OTHER way round at a level neither has been"
+             " asked at, the same difference appears -- so the answer is"
+             " the options' and not the warming order's",
+             f"{len(b_first)} vs {len(a_after)}")
+
+
 def damaging_a_regions_thing_sets_the_region_off(out: Result) -> None:
     """Shoot the chain and the heavy thing falls. `#1393`.
 
@@ -164579,6 +164702,10 @@ DRIVERS = {
         a_species_buff_reaches_only_its_own_kind,
         "m5878a5 pays only allies of the species its card names, and the"
         " caster is not one of them -- #1692",
+    ),
+    "option_narrows_prereq": (
+        a_build_option_narrows_what_a_feat_may_require,
+        "a build option narrows what a feat may require (#1330)",
     ),
     "region_broken": (
         damaging_a_regions_thing_sets_the_region_off,

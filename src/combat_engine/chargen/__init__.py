@@ -3730,6 +3730,23 @@ class Character:
     #: before it: a choice a human made that a re-derivation would
     #: otherwise overwrite.
     choices_pinned: tuple[str, ...] = ()
+    #: The `option:` records drawn **before** the feats, which narrow what
+    #: this character is proficient with. `#1330`, and Camille's ruling:
+    #:
+    #: > *"Feats should be selected after build options. Importantly, on
+    #: > level up, more feats are selected and should respect the character
+    #: > so far. Reorder."*
+    #:
+    #: **A separate field from `choices_pinned` beside it, deliberately.**
+    #: That one holds a human's re-tune and is persisted; this one is a
+    #: drawn narrowing recomputed every spawn. Folding them would overload
+    #: one word with two meanings, which is the `#1358` mistake this tree
+    #: keeps recording.
+    #:
+    #: Empty means "not narrowed", which is every caller that does not know
+    #: its options yet -- the advisor, and a hand-built character. That
+    #: keeps the old answer exactly.
+    line_options: tuple[str, ...] = ()
 
     @property
     def chosen(self) -> Build:
@@ -3797,7 +3814,33 @@ class Character:
 
     @property
     def line(self) -> ClassLine:
-        return CLASSES[class_word(self.cls)]
+        """The printed class line, **narrowed by the build options**. `#1330`.
+
+        `chargen.meets`' `armour_prof` and `shield_prof` read this, and
+        they read the *unnarrowed* line until now -- so an archer marshal
+        could satisfy a prerequisite reading *"proficient with
+        chainmail"*, which its own build option says it is not. 27
+        requirements were that generous.
+
+        **And the reorder this needed was already there.** `#1330`'s own
+        diagnosis was that `spawn` *"chooses feats BEFORE it draws build
+        options ... so when this runs the archer option does not exist
+        yet"*, and that is no longer true: `spawn` draws a `from_hand`
+        pass over the hand before `feats_for`, and the marshal's option
+        is in it -- measured, `option:cf:warlord-marshal-f0:*` is drawn
+        pre-feat. So Camille's *"reorder"* describes an ordering the code
+        already has; what was missing was anything **reading** it.
+
+        That is why this costs no draw movement, where the issue priced it
+        at re-dealing every character in the game.
+
+        Narrowed only when `line_options` is set, so every caller that
+        does not know its options keeps the old answer.
+        """
+        printed = CLASSES[class_word(self.cls)]
+        if not self.line_options:
+            return printed
+        return narrowed_line(printed, self.line_options)
 
     @property
     def ref(self) -> str:
@@ -7544,6 +7587,7 @@ def feats_for(
     cls: str, level: int = 1, build: Build | None = None,
     rng: Random | None = None, powers: list[str] | None = None,
     race: str = "", skills: Sequence[str] = (), worships: str = "",
+    options: Sequence[str] = (),
 ) -> list[str]:
     """The feats this character has taken, drawn like its powers are.
 
@@ -7580,8 +7624,17 @@ def feats_for(
     # `feat_slots` by construction, checked at every level 1..30 for both
     # a human and everybody else.
     for at in _feat_levels(level, race_ref):
+        # **`options` through to the pool, which is what `#1330` came
+        # to.** The build options narrow `Character.line`, so a feat
+        # gated on heavy armour is refused to an archer marshal whose
+        # own option says hide. Empty keeps the old, generous answer.
+        #
+        # Inside the per-level loop deliberately: Camille's ruling says
+        # *"on level up, more feats are selected and should respect the
+        # character so far"*, and the options are part of "so far".
         legal = legal_feats(cls, at, build, race_ref, taken=held + taken,
-                            skills=skills, worships=worships)
+                            skills=skills, worships=worships,
+                            options=options)
         if not legal:
             break
         taken.append(_one_feat(legal, cls, build, pick))
@@ -10371,6 +10424,16 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         who.cls, who.level, build,
         Random(f"{world.rng.seed}:{who.cls}:{build.name}:feats"),
         [*powers, *forks], who.race,
+        # **The pre-feat options, so a prerequisite reads the NARROWED
+        # line.** `#1330`: `meets`' `armour_prof` and `shield_prof` read
+        # the printed class line, so an archer marshal satisfied
+        # *"proficient with chainmail"* which its own option denies -- 27
+        # requirements that generous.
+        #
+        # `from_hand` is the pass four lines up, and it already holds the
+        # marshal's option: that is why Camille's *"reorder"* needed no
+        # reorder. The ordering exists; nothing read it.
+        options=tuple(sorted(from_hand)),
         # **The pin when there is one, and the fresh draw otherwise.**
         # `#1113` answered this off a pinned set only, so a character dealt
         # from scratch passed nothing and 67 skill-gated feats could never

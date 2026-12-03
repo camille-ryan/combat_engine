@@ -627,6 +627,7 @@ def legal_feats(
     taken: Sequence[str] = (),
     skills: Sequence[str] = (),
     worships: str = "",
+    options: Sequence[str] = (),
 ) -> list[str]:
     """The feats this character could actually take.
 
@@ -696,9 +697,20 @@ def legal_feats(
     #: reads it, and a reader consulting something absent from the key
     #: freezes the first caller's answer for the process. 194 feats carry a
     #: worship prerequisite. `#454`.
+    #: **`options` is in the key for the reason `skills` and `worships`
+    #: are, and `#1330`'s plain version named this as the trap**: this is
+    #: memoised, and a reader consulting something absent from the key
+    #: freezes the first caller's answer for the process. `Character.line`
+    #: now narrows itself from these, so `armour_prof` and `shield_prof`
+    #: read a different line depending on them -- which is exactly a
+    #: reader outside the key.
+    #:
+    #: Sorted, so two callers naming the same options in a different order
+    #: share a key rather than splitting it. Empty is the old answer
+    #: exactly: an unnarrowed line.
     return list(_legal_feats(cls, level, (build or _build_of(cls)).name,
                              race, tuple(taken), tuple(sorted(skills)),
-                             worships))
+                             worships, tuple(sorted(options))))
 
 
 def _build_of(cls: str):  # noqa: ANN202
@@ -711,6 +723,7 @@ def _build_of(cls: str):  # noqa: ANN202
 def _legal_feats(
     cls: str, level: int, leg_name: str, race: str, taken: tuple[str, ...],
     skills: tuple[str, ...] = (), worships: str = "",
+    options: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """The cached body of `legal_feats`. See its docstring for the key.
 
@@ -735,7 +748,8 @@ def _legal_feats(
     second_block = re.compile(r"f\d+[a-z]+").fullmatch
     gates = feat_gates()
     who = Character(cls=cls, level=level, build=leg_name, race=race,
-                    skills=skills, worships=worships)
+                    skills=skills, worships=worships,
+                    line_options=options)
     held = list(taken)
     return tuple(
         ref
