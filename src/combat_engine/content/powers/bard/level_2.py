@@ -31,9 +31,10 @@ def _ward(c: Cast, mate: int) -> None:
     sustain cost, so a hold written with it would simply lapse after a round.
     """
     mods = [(mate, Mod(what=d.value, value=2, kind="power", label=c.ref)) for d in DEFENCES]
-    held = c.world.effects.apply(
-        mate, c.me, When.SUSTAIN, label=c.ref, mods=mods, sustain_cost=MINOR
-    )
+    held = c.condition(on=mate, until=When.SUSTAIN, mods=mods,
+                       sustain_cost=MINOR)
+    if held is None:
+        return
 
     def hand_on() -> None:
         others = [a for a in c.within(10, side="ally") if a != mate]

@@ -486,12 +486,8 @@ def p5802(c: Cast) -> None:
         c.penalty("attack", 2, until=When.EONT)
         return
     c.damage("1d6", c.int_mod, dtype=DamageType.PSYCHIC)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.SLOWED,),
+    c.condition(
+        Condition.SLOWED, on=victim, until=When.SAVE_ENDS,
         mods=[(victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref))],
         on_end=[lambda: c.prone(on=victim)],
     )

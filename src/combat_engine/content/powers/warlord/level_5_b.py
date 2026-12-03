@@ -179,11 +179,11 @@ def p10124(c: Cast) -> None:
     def against(ctx: dict) -> bool:
         return ctx.get("target") == foe
 
-    c.world.effects.apply(
-        foe,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} opening",
+    # The card's whole point and this issue's title: a relation on the
+    # victim and a damage modifier on the ally, both under ONE save, so
+    # the victim cannot shake off half of it.
+    c.condition(
+        on=foe, until=When.SAVE_ENDS, label=f"{c.ref} opening",
         relations=[(Relation.GRANTS_CA_TO, foe, friend)],
         mods=[
             (friend, Mod(what="damage", value=c.cha_mod, kind="untyped", when=against))

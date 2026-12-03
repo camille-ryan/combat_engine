@@ -325,11 +325,8 @@ def p13888(c: Cast) -> None:
         c.teleport(5)
         c.hide(until=When.EONT)
 
-    c.world.effects.apply(
-        c.me,
-        c.me,
-        When.ENCOUNTER,
-        label=c.ref,
+    c.condition(
+        on=c.me, until=When.ENCOUNTER,
         mods=[
             (c.me, Mod(what=d.value, value=2, kind="power", label=c.ref))
             for d in (AC, FORT, REF, WILL)

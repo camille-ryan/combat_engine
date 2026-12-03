@@ -5629,12 +5629,8 @@ def i1623p1(c: Cast) -> None:
     def crowd() -> int:
         return len(c.within(1, side="enemy"))
 
-    c.world.effects.apply(
-        me,
-        me,
-        When.EOT,
-        label=c.ref,
-        by=c.ref,
+    c.condition(
+        on=me, until=When.EOT,
         mods=[(me, Mod(what="damage", value=0, label=c.ref, roll=crowd))],
     )
 

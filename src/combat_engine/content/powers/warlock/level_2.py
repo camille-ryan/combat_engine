@@ -162,17 +162,15 @@ def p10351(c: Cast) -> None:
     def shroud() -> None:
         c.no_provoke(until=When.EONT)
 
-    hold = c.world.effects.apply(
-        c.me,
-        c.me,
-        When.SUSTAIN,
-        label=c.ref,
-        sustain_cost=MINOR,
+    hold = c.condition(
+        on=c.me, until=When.SUSTAIN, sustain_cost=MINOR,
         mods=[
             (c.me, Mod(what=d.value, value=2, kind="power", label=c.ref))
             for d in (AC, FORT, REF, WILL)
         ],
     )
+    if hold is None:
+        return
     shroud()
     c.on_sustain(hold, shroud)
 

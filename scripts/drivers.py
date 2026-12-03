@@ -80873,6 +80873,50 @@ def condition_forwards_its_five_doors(out: Result) -> None:
         f" on_end={len(bare.on_end)} rel={len(bare.relations)}",
     )
 
+    # -- the SIXTH door, and it is the one the issue's title names --------
+    #
+    # `mods=` was not among the five, so a site coupling a MODIFIER to a
+    # hold -- *"124 printed lines couple a modifier to a burn under one
+    # save"* -- could not use this verb at all. Measured while converting
+    # the sites: nine of them carried a `mods=` and not one was
+    # convertible, so the five doors could not express the sentence they
+    # were opened for.
+    #
+    # The pair is `(eid, Mod)` because a modifier names WHO it lands on:
+    # one hold puts a relation on the victim and a damage bonus on an
+    # ally, which is `p12919`'s card.
+    from combat_engine.engine.components import Mod as _Mod
+
+    hurt = foe
+    carried = c.condition(
+        _Cond.SLOWED, on=hurt, until=_W.SAVE_ENDS,
+        label="drivers:1326 mods",
+        mods=[(hurt, _Mod(what="attack", value=-2, kind="untyped",
+                          label="drivers:1326 mods"))],
+    )
+    out.that(
+        carried is not None and len(carried.mods) == 1
+        and carried.mods[0][0] == hurt
+        and carried.mods[0][1].value == -2,
+        "`mods=` reaches the hold, carrying the entity it lands on -- the"
+        " door the five did not include, and the one a printed 'modifier"
+        " under one save' needs",
+        f"mods={[(e, m.what, m.value) for e, m in (carried.mods if carried else ())]}",
+    )
+    out.that(
+        carried is not None and _Cond.SLOWED in carried.conditions,
+        "and the CONDITION is on the same hold, which is the whole point:"
+        " one saving throw ends both, where two calls would let the victim"
+        " shake off half of it",
+        f"conditions={sorted(c.value for c in (carried.conditions if carried else ()))}",
+    )
+    out.that(
+        bare is not None and not bare.mods,
+        "while a bare call lays none -- `apply`'s own empty default,"
+        " forwarded rather than repeated",
+        f"mods={len(bare.mods) if bare else 'n/a'}",
+    )
+
 
 def one_save_ends_both(out: Result) -> None:
     """#1326. A printed *"(save ends both)"* is one hold and one saving

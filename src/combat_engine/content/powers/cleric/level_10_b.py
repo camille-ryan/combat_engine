@@ -369,12 +369,16 @@ def p7101(c: Cast) -> None:
         if eff.when is not When.SAVE_ENDS:
             continue
         c.world.effects.end(eff, c.ref)
-        c.world.effects.apply(
-            c.me,
-            eff.source,
-            When.SAVE_ENDS,
+        # The transplant: a standing save-ends effect comes off the ally
+        # and goes onto the caster, keeping its label, its conditions, its
+        # burn and whoever laid it -- which is why `source=` exists on
+        # this verb at all, and the only site in the tree that passes it.
+        c.condition(
+            *eff.conditions,
+            on=c.me,
+            source=eff.source,
+            until=When.SAVE_ENDS,
             label=eff.label,
-            conditions=eff.conditions,
             mods=[(c.me if eid == friend else eid, mod) for eid, mod in eff.mods],
             ongoing=eff.ongoing,
             save_mod=eff.save_mod + 4,

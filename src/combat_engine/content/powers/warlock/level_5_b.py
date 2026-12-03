@@ -108,14 +108,13 @@ def p10382(c: Cast) -> None:
     friend = c.target
     if friend is None or not c.may("take the shape"):
         return
-    shape = c.world.effects.apply(
-        friend,
-        c.me,
-        When.ENCOUNTER,
-        label=c.ref,
+    shape = c.condition(
+        on=friend, until=When.ENCOUNTER,
         mods=[(friend, Mod(what="attack", value=2, kind="power", label=c.ref))],
         drop_cost=MINOR,
     )
+    if shape is None:
+        return
 
     def scorch(ev: Hit) -> None:
         if _melee_hit_by(c, friend, ev):

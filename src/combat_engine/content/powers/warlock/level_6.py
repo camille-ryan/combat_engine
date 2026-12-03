@@ -150,11 +150,8 @@ def p1368(c: Cast) -> None:
     keywords=ARCANE,
 )
 def p1402(c: Cast) -> None:
-    c.world.effects.apply(
-        c.me,
-        c.me,
-        When.ENCOUNTER,
-        label=c.ref,
+    c.condition(
+        on=c.me, until=When.ENCOUNTER,
         mods=[
             (c.me, Mod(what=AC.value, value=2, kind="power", label=c.ref)),
             (c.me, Mod(what=FORT.value, value=2, kind="power", label=c.ref)),

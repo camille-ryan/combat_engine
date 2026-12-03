@@ -10193,6 +10193,7 @@ class Cast:
         drop_cost: ActionType | None = None,
         on_end: Iterable[Callable[[], object]] = (),
         relations: Iterable[tuple[Relation, int, int]] = (),
+        mods: Iterable[tuple[int, Mod]] = (),
     ) -> Effect | None:
         """Apply one or more conditions for a duration.
 
@@ -10271,6 +10272,20 @@ class Cast:
             drop_cost=drop_cost,
             on_end=on_end,
             relations=relations,
+            # **The sixth door, and it is the one this issue's TITLE is
+            # about.** `#1326` opened five and `mods=` was not among them,
+            # so a site coupling a MODIFIER to a hold -- *"124 printed
+            # lines couple a modifier to a burn under one save"* -- still
+            # could not use this verb at all. Measured while converting:
+            # nine of the remaining sites carry a `mods=` and none of them
+            # was convertible, which made the five doors unable to express
+            # the sentence they were opened for.
+            #
+            # `list[tuple[int, Mod]]` because a modifier names WHO it
+            # lands on: one hold can put a penalty on its victim and a
+            # damage bonus on each of the caster's allies, which is
+            # `p12919`'s card and why the pair is not just a `Mod`.
+            mods=mods,
         )
 
     def prone(
