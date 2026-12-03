@@ -113,9 +113,15 @@ def x4_3(c: Cast) -> None:
        attack=Attack(vs=WILL, printed=13))
 def x4_4(c: Cast) -> None:
     """*"+13 vs. **Will**; the target is weakened (save ends). First Failed
-    Saving Throw: The target is also dominated (save ends both). Second
-    Failed Saving Throw: The target also takes ongoing 10 fire damage
-    (save ends all)."*
+    Saving Throw: The target is also dominated (save ends both). **It uses
+    its one action to attack the nearest creature during its turn
+    (determined randomly for multiple creatures).** Second Failed Saving
+    Throw: The target also takes ongoing 10 fire damage (save ends all)."*
+
+    **The bolded sentence was missing from this quote and from the row**,
+    and the row carried no marker -- so it reported finished while the
+    domination did nothing but apply a condition. `#1726`, found by a
+    census of the rows that print *"attacks the nearest"*.
 
     **Against Will, and the only dose here that is.** Six of the seven
     attack Fortitude, which is what a copied header would have given it.
@@ -141,6 +147,24 @@ def x4_4(c: Cast) -> None:
 
     def dominate(eff: Effect) -> None:
         c.worsen(eff, Condition.DOMINATED)
+        # *"It uses its one action to attack the nearest creature during
+        # its turn."* `#1726`, and `onto=eff` is what makes it one
+        # sentence: the compulsion lifts when the victim saves against
+        # the domination rather than on a clock of its own.
+        #
+        # `nearest_creature` -- the verb's default -- because the page
+        # says *creature*, not enemy, and that is the whole cruelty of
+        # the dose: the victim turns on whoever is closest, its own party
+        # included.
+        #
+        # *"Determined randomly for multiple creatures"* is NOT written.
+        # `query.nearest_creature` returns the whole tie set and
+        # `dsl.candidates` narrows the pool to it, so every tied creature
+        # is legal and which one is struck is the controller's pick
+        # rather than a roll. That is the narrowing the printed sentence
+        # needs; choosing among equals is `policy/`'s, and a row cannot
+        # reach it.
+        c.must_attack(on=eff.owner, onto=eff)
         eff.escalate = burn
 
     c.condition(Condition.WEAKENED, until=When.SAVE_ENDS, on=victim,

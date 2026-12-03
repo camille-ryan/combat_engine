@@ -3048,6 +3048,7 @@ class Cast:
         sight: bool = False,
         when: Callable[[dict[str, Any]], bool] | None = None,
         until: When = When.EONT,
+        onto: Effect | None = None,
     ) -> Effect | None:
         """*"He must attack the nearest foe."* `#1390`.
 
@@ -3137,12 +3138,21 @@ class Cast:
                     " means nothing against a named creature -- that"
                     " creature either is the target or the row is wrong."
                 )
-        return self.bonus(
-            label, 1,
-            on=who,
-            when=when,
-            until=until,
-        )
+        # **`onto=` puts the compulsion on a hold that already stands**,
+        # which is what a card printing it as part of a condition wants:
+        # `x4_4`'s domination and its *"uses its one action to attack the
+        # nearest creature"* are one printed sentence under one save, so
+        # the compulsion must lift when the victim saves against the
+        # domination rather than on a clock of its own. `#1726`.
+        #
+        # The hold owns the duration, so `until` means nothing beside it
+        # -- `c.bonus` refuses the pair, which is the right failure.
+        # Branched rather than splatted: a `**{...}` conditional defeats
+        # the type checker (11 diagnostics above baseline, measured) and
+        # reads worse than the two calls it stands for.
+        if onto is not None:
+            return self.bonus(label, 1, on=who, when=when, onto=onto)
+        return self.bonus(label, 1, on=who, when=when, until=until)
 
     def counts_as_nearest(
         self,
