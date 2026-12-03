@@ -3412,8 +3412,34 @@ def _feature_row(
     # is a member of a list and a plural could plausibly mean the
     # category rather than the row. Measured over the 19, exactly one
     # spec contains `name + "s"` and it is the survivor.
+    # **The POWER's ref, not this row's, when a power shares the printed
+    # name -- and `#1731` is why the first version of this was wrong in a
+    # way neither gate could see.** The note above calls this "the sharp
+    # case" and then substituted the feature's own ref into it, so
+    # `cf:fighter-knight-f1` -- printed *"Defender Aura"* -- came out
+    # saying *"You gain the cf:fighter-knight-f1 power"*. The sentence
+    # means `p12660`, which is the row printed under that name.
+    #
+    # Two readers were hurt and both failed quietly:
+    #
+    #   an author  is told the card grants itself, which is false prose
+    #              about every one of the 102 specs it reached
+    #   _granted_by  matches `p\d+` only, so it saw no grant at all and
+    #              `power.granted_by` went NULL for 27 level-0 powers --
+    #              which deals a chassis' rows to the whole class
+    #
+    # The leak is closed either way (a ref, not a name), and `_granted_by`
+    # is satisfied by finding nothing, so nothing in the gate set could
+    # tell this from a feature that grants no power. It took `drivers`.
+    #
+    # Measured over every self-citing spec: 102 of them, **zero
+    # ambiguous** -- 76 have exactly one power of the same printed name
+    # and 26 have none. So the unique-match guard costs nothing here and
+    # is kept because an ambiguous name must not be guessed at.
+    twin = _power_twin(names, name)
+    target = twin or ref
     forms = [name] if name.lower().endswith("s") else [name, f"{name}s"]
-    scrubbed = _clause_self_ref(ref, spec, {ref: forms})
+    scrubbed = _clause_self_ref(target, spec, {target: forms})
     out.execute(
         "INSERT OR REPLACE INTO class_feature VALUES (?,?,?,?,?,NULL)",
         (ref, cls, ord_, build, scrubbed),
@@ -6975,8 +7001,13 @@ def _granted_by(out: sqlite3.Connection) -> int:
     import json as _json
     import re as _re
 
+    # **`power\s+` is optional in the middle, because one phrasing puts
+    # it there**: `cf:fighter-weaponmaster-f0` reads *"You gain the power
+    # <ref>"* where every sibling reads *"You gain the <ref> power"*. One
+    # grant lost for a word order.
     grant = _re.compile(
-        r"(?:gains? the|you gain|summon (?:a|the))\s+(p\d+)\b", _re.I)
+        r"(?:gains? the|you gain|summon (?:a|the))\s+(?:the\s+)?"
+        r"(?:power\s+)?(p\d+)\b", _re.I)
     narrowed: dict[str, set[str]] = {}
     wide: set[str] = set()
     rows = out.execute(
@@ -9804,6 +9835,36 @@ def _self_named_clauses(spec: str, owns: dict[str, list[str]]) -> str:
 
 #: A labelled clause as every upstream pass leaves one: `<ref> : <sentence>`.
 _CLAUSE = re.compile(r"^([A-Za-z0-9:_.-]+) : (.*)$")
+
+
+def _power_twin(names: dict[str, dict[str, str]], name: str) -> str:
+    """The one `power` ref printed under this name, or `""`. `#1731`.
+
+    A class feature and the power it grants are two sides of one printed
+    card and share a name, so *"you gain the &lt;name&gt; power"* inside the
+    feature's spec denotes the **power**. This is how that sentence gets
+    the ref it means instead of the ref of the row it sits in.
+
+    **Off `names`, which is the localisation index being built, not the
+    `power` table.** `_powers` runs fifteen passes before `_features`, so
+    the index already holds every power's name -- where a `SELECT` here
+    would be a build-time read-back of a table this same build writes,
+    which is silently empty when the order is the other way round.
+
+    **Unique or nothing.** Measured over the 102 self-citing specs: 76
+    match exactly one power and 26 match none, and **zero match more than
+    one**. So the guard changes no answer today and is kept because the
+    alternative is guessing which of two cards a sentence meant.
+    """
+    import re as _re
+
+    want = (name or "").strip().lower()
+    if len(want) < 4:
+        return ""
+    hits = [ref for ref, entry in names.items()
+            if _re.fullmatch(r"p\d+", ref)
+            and (entry.get("name") or "").strip().lower() == want]
+    return hits[0] if len(hits) == 1 else ""
 
 
 def _clause_self_ref(ref: str, clause: str, owns: dict[str, list[str]]) -> str:
