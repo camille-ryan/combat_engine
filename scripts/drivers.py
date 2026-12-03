@@ -56465,6 +56465,177 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
         f"temp {was2} -> {h2.temp}, added {sorted(added)}",
     )
 
+def a_rest_time_retrain_survives_a_save(out: Result) -> None:
+    """A re-tune was lost on reload, and undone rather than unsaved. #1707.
+
+    Two faults, and the issue named only the second.
+
+    **One: `retrain_on_rest` read its DIRECTION from the hand**, and the
+    hand a caller actually has gives the opposite answer. `Sheet.powers`
+    is the hand *before* `power_swap` runs -- it runs inside `spawn` --
+    so a route handing over `sheet.character`, the only `Character` it
+    has, took the "the original is in hand" branch and returned records
+    **byte-identical** to the ones passed in. That is the silent no-op
+    the function's own docstring promises to raise on, reached by the one
+    call a caller can make. It now reads the `option:` record, which is
+    the authority `swaps_on_rest` already uses, so **both hands agree**
+    -- and that agreement is the first arm here, because it is what makes
+    an apply route buildable.
+
+    **Two: a `Sheet` had nowhere to put the records**, so a reload
+    re-derived them and `power_swap` traded the original away again.
+
+    `Sheet.choices` holds them and `Character.choices_pinned` carries
+    them back in. **`save.VERSION` is deliberately NOT bumped**: its own
+    note says adding a field does not need one, `save._sheet` defaults a
+    missing key, and `load_party` refuses a version mismatch outright --
+    so a bump would make every existing save unreadable to buy nothing.
+    The last arm is that compatibility, asserted rather than assumed.
+
+    **The seed and the feat are not chosen for convenience**, and one of
+    `#1707`'s two measurements does not reproduce. The seed-4 rogue is
+    the sheet it measured and it does carry TWO swaps, so a swap going
+    *missing* would be visible here. It does not go missing: the issue
+    reported *"f2443 gone from the list entirely"*, 2 becoming 1, and
+    re-measured today the old flow gives **2 swaps both reading `True`**
+    -- the re-tune undone, not a swap lost. This rogue carries `f2441`
+    and **`f2445`**, where the issue names `f2441` and `f2443`, so the
+    draw has moved underneath that measurement and it was about a sheet
+    that no longer exists in that shape.
+
+    Said here because the count arm below therefore **asserts a stability
+    none of this rule's three plants can red**. It is kept as a guard
+    rather than as evidence, and it is labelled that way: the damage this
+    rule really proves is the flip being undone, which every plant reds.
+    """
+    import dataclasses
+
+    from combat_engine import chargen
+    from combat_engine.engine.components import Build
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, Sheet, save
+
+    FEAT = "f2441"
+
+    # **Real types on both helpers.** `sheet: object` erases every
+    # attribute read below and put `drivers.py` 472 diagnostics above its
+    # typecheck baseline -- `sheet.level` on an `object` is an error, and
+    # so is every operator downstream of it.
+    def records(sheet: Sheet) -> list[str]:
+        """The spawn-time choices, the way `api/app.py` recovers them."""
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(sheet.level))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        held = world.get(eid, Build)
+        return sorted((held.choices if held else ()) or ())
+
+    def swaps(sheet: Sheet) -> list[chargen.SwapOnRest]:
+        return chargen.swaps_on_rest(sheet.character, choices=records(sheet))
+
+    party = Party.of(["rogue", "fighter", "cleric", "wizard"],
+                     level=10, seed=4)
+    sheet = party.sheets[0]
+    first = swaps(sheet)
+
+    out.that(len(first) == 2 and {s.feat for s in first} == {FEAT, "f2445"},
+             "PREMISE: the seed-4 rogue carries TWO swaps -- the sheet"
+             " `#1707` measured, and the only kind that can see a swap"
+             " going MISSING rather than merely flipping",
+             f"{[(s.feat, s.holding_drawn) for s in first]}")
+    out.that(all(s.holding_drawn for s in first),
+             "PREMISE: a fresh deal holds the DRAWN card on both, so a"
+             " `False` below is the re-tune and not the starting state",
+             f"{[(s.feat, s.holding_drawn) for s in first]}")
+
+    # -- ONE: the direction is hand-independent ---------------------------
+    #
+    # The two hands a caller could plausibly pass. Before #1707 these
+    # disagreed, and the one a route actually has was the wrong one.
+    live_hand = list(records(sheet))
+    del live_hand  # the records, not the hand -- read the entity below
+    world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(sheet.level))
+    eid = chargen.spawn(world, sheet.character, (3, 3))
+    from combat_engine.engine.components import Powers as _Powers
+
+    spawned = list(must(world.get(eid, _Powers), "the spawned hand").known)
+    said = records(sheet)
+
+    answers = {}
+    for label, who in (
+        ("sheet.character", sheet.character),
+        ("the live spawned hand",
+         dataclasses.replace(sheet.character, powers=spawned)),
+    ):
+        _got, after = chargen.retrain_on_rest(who, FEAT, choices=said)
+        answers[label] = chargen.swaps_on_rest(
+            who, choices=after)[0].holding_drawn
+
+    out.that(len(set(answers.values())) == 1,
+             "**THE FIRST FINDING**: `retrain_on_rest` gives the SAME"
+             " answer whichever hand it is handed -- it reads the"
+             " `option:` record, not `who.powers`. These disagreed"
+             " before, and the hand a route has (`sheet.character`, which"
+             " is the pre-swap hand) was the one that silently no-opped",
+             f"{answers}")
+    out.that(answers["sheet.character"] is False,
+             "and the answer is the RIGHT one: a sheet holding the drawn"
+             " card puts the original back, where the old hand test"
+             " concluded the opposite and returned the records unchanged",
+             f"{answers}")
+
+    # -- TWO: the records survive a save ----------------------------------
+    who2, after = chargen.retrain_on_rest(sheet.character, FEAT, choices=said)
+    out.that(sorted(after) != said,
+             "PREMISE: the re-tune actually MOVED the records, so the"
+             " round trip below has something to lose",
+             f"option kept={any(c.startswith(f'option:{FEAT}:') for c in after)}")
+
+    party.sheets[0] = dataclasses.replace(
+        sheet, powers=list(who2.powers or []), choices=sorted(after))
+    in_memory = swaps(party.sheets[0])
+    out.that(len(in_memory) == 2
+             and not next(s for s in in_memory if s.feat == FEAT).holding_drawn,
+             "the pinned sheet re-spawns to the re-tuned state IN MEMORY --"
+             " `Character.choices_pinned` reaches `power_swap(pinned=)`,"
+             " which replays the pair instead of redrawing it",
+             f"{[(s.feat, s.holding_drawn) for s in in_memory]}")
+
+    save.save_party(party, "drivers-1707")
+    back = save.load_party("drivers-1707")
+    after_trip = swaps(back.sheets[0])
+
+    out.that(len(after_trip) == 2,
+             "GUARD, not evidence: both swaps are still LISTED after the"
+             " round trip. `#1707` reported 2 becoming 1 and that half"
+             " does not reproduce -- re-measured, the old flow loses the"
+             " flip and keeps both rows -- so no plant here reds this and"
+             " it is a guard against a future regression rather than"
+             " proof of the fix. See the docstring",
+             f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
+    out.that(not next(s for s in after_trip if s.feat == FEAT).holding_drawn,
+             f"and {FEAT}'s re-tune survives save+load, which is the whole"
+             f" issue: it read back `True` before, so the choice was UNDONE"
+             f" rather than merely unsaved",
+             f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
+    out.that(next(s for s in after_trip if s.feat == "f2445").holding_drawn,
+             "and the swap that was NOT re-tuned is untouched -- the pin is"
+             " keyed per feat, so pinning one does not freeze the other",
+             f"{[(s.feat, s.holding_drawn) for s in after_trip]}")
+
+    # -- THREE: an old save still loads and re-derives ---------------------
+    stale = dataclasses.replace(back.sheets[0], choices=[])
+    old = swaps(stale)
+    out.that(len(old) == 2 and all(s.holding_drawn for s in old),
+             "a sheet with NO `choices` key -- every save written before"
+             " this field -- re-derives exactly as it used to. This is why"
+             " `save.VERSION` is not bumped: `load_party` refuses a"
+             " mismatch outright, so a bump would make every existing save"
+             " unreadable to buy nothing",
+             f"{[(s.feat, s.holding_drawn) for s in old]}")
+
+
 def a_sheet_can_be_asked_which_swaps_it_carries(out: Result) -> None:
     """`chargen.swaps_on_rest`: the surface half of `#1441`'s ruling.
 
@@ -122509,8 +122680,14 @@ def a_per_turn_cap_is_not_a_per_round_cap(out: Result) -> None:
              f" is the character's and not the row's",
              f"{row.once_per_round}")
 
-    def armed(cap: str) -> tuple[object, int, object]:
-        """A caster holding `p13853` twice over, capped the named way."""
+    def armed(cap: str) -> tuple[World, int, Powers]:
+        """A caster holding `p13853` twice over, capped the named way.
+
+        **Real types, not `tuple[object, ...]`.** The first draft returned
+        that and put this file 11 diagnostics above its typecheck
+        baseline: `object` erases `world.round`, `world.get` and every
+        operator downstream of them.
+        """
         world, me, _ev = _board(ROW, 1)
         c = Cast(world=world, me=me, ref="cf:vampire-f13")
         # The allowance first, in both arms: `p13853` is an encounter
@@ -163960,6 +164137,10 @@ DRIVERS = {
         a_species_buff_reaches_only_its_own_kind,
         "m5878a5 pays only allies of the species its card names, and the"
         " caster is not one of them -- #1692",
+    ),
+    "retrain_saved": (
+        a_rest_time_retrain_survives_a_save,
+        "a rest-time retrain survives a save (#1707)",
     ),
     "swaps_offered": (
         a_sheet_can_be_asked_which_swaps_it_carries,

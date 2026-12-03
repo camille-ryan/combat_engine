@@ -3708,6 +3708,28 @@ class Character:
     #: once -- one character being two sub-classes. #851, and #319 is the
     #: same fault at six rows. `legs.chassis_clash` is the gate.
     chassis: str = ""
+    #: The `option:`/`swapped:`/`points:` records a previous deal settled,
+    #: pinned so a **re-tune survives being reloaded**. `#1707`.
+    #:
+    #: Empty means "deal them", which is every character built from
+    #: scratch and every save written before `save.VERSION` 2 -- so the
+    #: default is the old behaviour exactly, and `spawn` re-derives as it
+    #: always did.
+    #:
+    #: **Why a pin is the only thing that can express a retrain.**
+    #: `power_swap` removes the original from the hand and records
+    #: `option:<feat>:<drawn>`; the feat's body hands the card over with
+    #: `c.grant_row` at board time. So the hand alone cannot say which way
+    #: a trade currently sits, and re-deriving from it undoes the choice:
+    #: `power_swap` sees the original back in hand and trades it away
+    #: again. Measured on the seed-4 rogue -- a flip to `holding_drawn
+    #: =False` read back as `True`, and a second swap vanished from the
+    #: list entirely, 2 swaps becoming 1.
+    #:
+    #: The same argument `skills` above makes, and `#1156`'s `background`
+    #: before it: a choice a human made that a re-derivation would
+    #: otherwise overwrite.
+    choices_pinned: tuple[str, ...] = ()
 
     @property
     def chosen(self) -> Build:
@@ -8259,6 +8281,7 @@ def power_swap(powers: list[str], feats: list[str], *,
                cls: str = "", level: int = 0,
                multiclass: str = "",
                record: set[str] | None = None,
+               pinned: Iterable[str] = (),
                keep: frozenset[str] = frozenset()) -> list[str]:
     """The hand that is left after the feats that trade a card for one.
 
@@ -8336,10 +8359,49 @@ def power_swap(powers: list[str], feats: list[str], *,
     #
     # Scoped to `cf:` rather than all of `powers`, so an ordinary power
     # growing a `swap=` header later does not silently start trading.
+    was = list(pinned)
     for ref in (*feats, *(p for p in powers if p.startswith("cf:"))):
         trade = getattr(REGISTRY.get(ref), "swap", None)
         if trade is None:
             continue
+        # **A pinned record wins over the draw, which is the whole of
+        # `#1707`.** A sheet that has been re-tuned carries its own
+        # answer for this feat; re-deriving would read the original back
+        # in the hand and trade it away again, undoing the choice a human
+        # made. So the pair is replayed rather than redrawn.
+        #
+        # Keyed per FEAT, not all-or-nothing: a sheet pinned for `f2441`
+        # and silent about `f2445` deals the second normally, which is
+        # what a save written before one of the two was ever offered
+        # needs.
+        held = next(
+            (c.split(":", 2)[2] for c in was
+             if c.startswith(f"swapped:{ref}:")),
+            "",
+        )
+        if held:
+            old_gone, _, old_took = held.partition("+")
+            if old_gone and old_took:
+                live = f"option:{ref}:{old_took}" in was
+                if record is not None:
+                    record.add(f"swapped:{ref}:{old_gone}+{old_took}")
+                    if live:
+                        record.add(f"option:{ref}:{old_took}")
+                    # The price rides with the grant: a trade put back is
+                    # not paid for. Replayed from the pin rather than
+                    # recomputed, so the band cannot move under a sheet.
+                    for c in was:
+                        if c.startswith(f"points:{ref}:") and live:
+                            record.add(c)
+                # The hand follows the record. `option:` present means the
+                # drawn card is live, so the original is not in the hand;
+                # absent means the player kept the original and nothing
+                # leaves.
+                if live and old_gone in out:
+                    out.remove(old_gone)
+                elif not live and old_gone not in out:
+                    out.append(old_gone)
+                continue
         pool = [
             p
             for p in out
@@ -8600,13 +8662,20 @@ def retrain_on_rest(
     what tomorrow's adventure needs -- is campaign knowledge the table
     cannot see.
 
-    **Both halves are PASSED IN, because a `Character` does not carry
-    them.** `power_swap` writes `option:<feat>:<in>` and
-    `swapped:<feat>:<out>` into the set that becomes the spawned
-    entity's `Build.choices` component -- `Character` has fifteen fields
-    and none of them is that set. So the caller hands over what it
-    recorded, which is what `story/save.py` persists and what a page
-    showing the sheet already has.
+    **Both halves are PASSED IN**, because the live records are a
+    component on a spawned entity rather than anything a `Character`
+    holds: `power_swap` writes `option:<feat>:<in>` and
+    `swapped:<feat>:<out>` into the set that becomes `Build.choices`.
+    So the caller hands over what it recorded.
+
+    **And the caller must write BOTH halves back, which is `#1707`.**
+    This said the records were *"what `story/save.py` persists"* and that
+    was false when written -- `Sheet` had no field for them, so a re-tune
+    was re-derived away on the next load. It is true now:
+    `Sheet.choices` holds them and `Character.choices_pinned` carries
+    them back into `power_swap(pinned=)`. A caller that writes only
+    `powers` still loses the choice, because the hand cannot express
+    which way a trade sits.
 
     Without the `swapped:` half the original is unrecoverable, which is
     why it is recorded beside the first rather than derived: the sheet's
@@ -8639,23 +8708,56 @@ def retrain_on_rest(
         )
     granted = f"option:{feat}:{took}"
     kept = frozenset(said)
-    if gone in who.powers:
-        # The original is in hand, so this rest takes the drawn card
-        # again: out it goes and the grant comes back.
-        return (
-            replace(who, powers=[p for p in who.powers if p != gone]),
-            kept | {granted},
-        )
-    if granted not in kept:
+    # **The DIRECTION comes from the `option:` record, not from the hand**,
+    # and this read `if gone in who.powers:` until `#1707`. That is the
+    # same authority `swaps_on_rest` already uses -- *"for reporting the
+    # `option:` record is the authority and is the one that survives a
+    # sheet being reloaded"* -- and the two disagreeing is what made an
+    # apply route unbuildable rather than merely unbuilt.
+    #
+    # The hand test gives the **opposite** answer for the hand a caller
+    # actually has. Measured on the seed-4 rogue, `f2441`:
+    #
+    #     sheet.character.powers    holds the original   -> "take the drawn"
+    #     the LIVE spawned hand     holds neither        -> "put it back"
+    #
+    # `Sheet.powers` is the hand *before* `power_swap` runs, because
+    # `power_swap` runs inside `spawn`; so a route handing over
+    # `sheet.character` -- the only `Character` it has -- took the first
+    # branch, removed a card already recorded as traded away, and returned
+    # records **byte-identical** to the ones passed in. That is the silent
+    # no-op this function's own docstring promises to raise on, reached by
+    # the one call a caller can make.
+    #
+    # The record cannot drift that way: `option:` is present exactly while
+    # the drawn card is the live one, which is what the player sees.
+    holding_drawn = granted in kept
+    if not holding_drawn and gone not in who.powers:
+        # Neither half is accounted for, which is the state the old
+        # second branch raised on. Kept, and still a raise: a sheet whose
+        # record says "holding the original" while the hand does not hold
+        # it is corrupt rather than re-tunable.
         raise ValueError(
             f"{feat} has neither its original nor its drawn power on "
             f"this sheet, so there is nothing to substitute"
         )
-    # The drawn card is in hand by grant, so this rest puts the original
-    # back and stops the grant.
+    if holding_drawn:
+        # The drawn card is live by grant, so this rest puts the original
+        # back and stops the grant. Idempotent on the hand: a sheet that
+        # already lists the original is left alone rather than given it
+        # twice, which the old shape could do once the branches were
+        # reachable from either hand.
+        return (
+            replace(who,
+                    powers=list(who.powers) if gone in who.powers
+                    else [*who.powers, gone]),
+            frozenset(c for c in kept if c != granted),
+        )
+    # The original is live, so this rest takes the drawn card again: out
+    # the original goes and the grant comes back.
     return (
-        replace(who, powers=[*who.powers, gone]),
-        frozenset(c for c in kept if c != granted),
+        replace(who, powers=[p for p in who.powers if p != gone]),
+        kept | {granted},
     )
 
 
@@ -10307,7 +10409,15 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     swapped_in: set[str] = set()
     powers = power_swap(list(powers), list(feats), cls=who.cls,
                         level=who.level, multiclass=who.multiclass,
-                        record=swapped_in, keep=keep)
+                        record=swapped_in,
+                        # **The sheet's own answer, when it has one.**
+                        # `#1707`: without this a re-tune is undone on the
+                        # next spawn, because the draw reads the original
+                        # back in the hand and trades it away again. Empty
+                        # for a character built from scratch, which is the
+                        # old behaviour exactly.
+                        pinned=who.choices_pinned,
+                        keep=keep)
     # **The build-time options, drawn ONCE here rather than inside the
     # component list.** Two readers want them -- `BuildState.choices`,
     # and the loadout, because the hexblade's pact weapon is one of these

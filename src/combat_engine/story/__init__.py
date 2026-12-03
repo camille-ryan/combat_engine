@@ -314,6 +314,29 @@ class Sheet:
     #: has its encounter powers still spent, and that is the whole point of
     #: the distinction. `rest` is what sorts them.
     spent: dict[str, int] = field(default_factory=dict)
+
+    #: The `option:`/`swapped:`/`points:` records the draw settled, so a
+    #: **rest-time re-tune survives a save**. `#1707`.
+    #:
+    #: Empty means "let the board deal them", which is every sheet written
+    #: before this field existed -- `save._sheet` defaults a missing key,
+    #: so an old save loads and re-derives exactly as it used to. That is
+    #: why `save.VERSION` is **not** bumped: its own note says adding a
+    #: field does not need one, and `load_party` refuses a version
+    #: mismatch outright, so a bump would make every existing save
+    #: unreadable to buy nothing.
+    #:
+    #: **Why the hand cannot carry this.** `chargen.power_swap` takes the
+    #: original out of the hand and records `option:<feat>:<drawn>`; the
+    #: feat's body hands the drawn card over at board time with
+    #: `c.grant_row`, so neither card need be in `powers`. A reloaded
+    #: sheet therefore re-derived the trade from the hand and undid the
+    #: choice -- measured on the seed-4 rogue, a flip to `holding_drawn
+    #: =False` read back `True` and a second swap vanished, 2 becoming 1.
+    #:
+    #: Written by `Party.of` and by whatever applies a re-tune; read by
+    #: `Sheet.character` into `Character.choices_pinned`.
+    choices: list[str] = field(default_factory=list)
     #: "A number of times per day", counted here because there is nowhere else.
     #: `Powers.used` is per encounter and `extended_rest` clears it, so the
     #: paladin's Wisdom-modifier-times-per-day heal had nothing to count
@@ -528,6 +551,10 @@ class Sheet:
             # dealing its own off the fight's seed, and it only stops if
             # the request carries it.
             background=self.background,
+            # **The pin, for the same reason `background` above is one**:
+            # the field exists so the board stops re-deriving its own, and
+            # it only stops if the request carries it. `#1707`.
+            choices_pinned=tuple(self.choices),
             # **Rebuilt from the stored dicts, not re-dealt.** `Magic` takes
             # tuples where JSON gives lists, so every tuple field is
             # coerced back -- without that an item compares unequal to the
