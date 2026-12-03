@@ -94130,7 +94130,9 @@ def the_hexblade_boon_taken_from_a_new_moment(out: Result) -> None:
              " while nothing fired it",
              f"{BOON in BOONS}")
 
-    def staged(ref: str, *, cursed: bool = True, restore: bool = True) -> tuple:
+    def staged(
+        ref: str, *, cursed: bool = True, restore: bool = True
+    ) -> tuple[World, int, Cast, int]:
         world, me, _ = _board(ref, 1)
         known = must(world.get(me, Powers), "the character has powers")
         if BOON not in known.all:
@@ -94366,7 +94368,7 @@ def a_dose_of_poison_goes_on_a_weapon(out: Result) -> None:
              "and none of the seven carries a marker",
              f"{[(r, REGISTRY[r].unfinished) for r in DECLARED if REGISTRY[r].unfinished]}")
 
-    def bitten(dose: str) -> tuple:
+    def bitten(dose: str) -> tuple[World, int]:
         """Run one dose against a victim that survives the blow."""
         world, me, _ = _board("i2061p2", 1)
         cast = Cast(world=world, me=me, ref="drv")
@@ -94572,7 +94574,9 @@ def the_spiked_chain_feats_four_clauses(out: Result) -> None:
 
     CHAIN = "w3623"
 
-    def armed(ref: str, *, feat: bool = True, chain: bool = True) -> tuple:
+    def armed(
+        ref: str, *, feat: bool = True, chain: bool = True
+    ) -> tuple[World, int]:
         """The row's board, with the chain in hand and the feat taken."""
         world, me, _ = _board(ref, 1)
         gear = must(world.get(me, Gear), "the character has gear")
@@ -99411,7 +99415,7 @@ def a_beat_rolls_once_per_affordance_and_leaves_when_told(out: Result) -> None:
             return bt.Intent(actor.slot, actor.name, played=True,
                              doing="looks around")
 
-    def handed(said: tuple[str, str]) -> list:
+    def handed(said: tuple[str, str]) -> list[str]:
         board = tbl.lay(party, seed=31)
         seen: list = []
         try:
@@ -114620,7 +114624,7 @@ def one_creature_counts_as_nearer(out: Result) -> None:
 
     ROW, SHOT = "i1949p1", "p10189"
 
-    def staged() -> tuple:
+    def staged() -> tuple[World, int, int, int]:
         """Two enemies, both 14 squares off -- past a ranged 10."""
         world, me, _ = _board(ROW, 1)
         for eff in list(world.effects.of(me)):
@@ -115461,7 +115465,7 @@ def a_square_is_left_out_of_a_blast(out: Result) -> None:
     ARCANE_BURST, PLAIN_BURST = "p10187", "p9400"
     ARCANE_RANGED, PSIONIC_BURST = "p10189", "p10272"
 
-    def staged(ref: str) -> tuple:
+    def staged(ref: str) -> tuple[World, int, Square, list[int]]:
         """The caster, an ally beside it, and a second ally two away.
 
         **The row's own effect is stripped first.** Both of these are
