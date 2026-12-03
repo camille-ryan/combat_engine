@@ -80,7 +80,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Moved,
     Powers,
     Ranged,
@@ -764,17 +763,21 @@ def m3007a2(c: Cast) -> None:
     def against_the_hexer(ctx: dict[str, Any]) -> bool:
         return ctx.get("target") == owner
 
-    c.world.effects.apply(
-        victim,
-        owner,
-        When.SAVE_ENDS,
-        label=_M3007_HEX,
-        mods=[
-            (victim, Mod(what=what, value=-2, kind="untyped",
-                         when=against_the_hexer, label=_M3007_HEX))
-            for what in ("attack", "damage")
-        ],
-    )
+    # **`_M3007_HEX` is read, not decoration**: this module compares
+    # `eff.label == _M3007_HEX` and calls `c.suffering(_M3007_HEX)`, so
+    # the hold's name is a lookup key. `#1326` gave `c.penalty` a
+    # `hold_label=` for exactly this -- without it the conversion would
+    # have renamed the effect and broken both readers silently.
+    hold = None
+    for what in ("attack", "damage"):
+        if hold is None:
+            hold = c.penalty(
+                what, 2, on=victim, until=When.SAVE_ENDS,
+                when=against_the_hexer, label=_M3007_HEX,
+                hold_label=_M3007_HEX)
+        else:
+            c.penalty(what, 2, on=victim, when=against_the_hexer,
+                      label=_M3007_HEX, onto=hold)
 
 
 @power(

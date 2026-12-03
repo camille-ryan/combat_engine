@@ -57,7 +57,6 @@ from combat_engine.engine import (
     Health,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -186,16 +185,19 @@ def _melee_ctx(ctx: dict[str, Any]) -> bool:
 
 def _defences_down(c: Cast, who: int, amount: int, until: When) -> Effect:
     """A printed "-N to all defences", which is four modifiers on one hold."""
-    return c.world.effects.apply(
-        who,
-        c.me,
-        until,
-        label=f"{c.ref} defences",
-        mods=[
-            (who, Mod(what=d.value, value=-amount, kind="untyped", label=c.ref))
-            for d in DEFENCES
-        ],
-    )
+    # `#1326`. `hold_label=` preserves the effect's name and the
+    # modifiers keep the bare ref, which is what `c.penalty` writes with
+    # no `label=`.
+    # `until=` and `hold_label=` on the laying call only -- the hold
+    # owns its duration and `c.bonus(onto=)` refuses a second claim on it.
+    hold = None
+    for d in DEFENCES:
+        if hold is None:
+            hold = c.penalty(d, amount, on=who, until=until,
+                             hold_label=f"{c.ref} defences")
+        else:
+            c.penalty(d, amount, on=who, onto=hold)
+    return hold
 
 
 def _free_beside(c: Cast, who: int, *, near: int | None = None) -> tuple[int, int] | None:

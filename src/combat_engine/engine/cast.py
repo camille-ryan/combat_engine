@@ -10201,6 +10201,12 @@ class Cast:
         catching on its own first conversion.
 
         Empty keeps the ref, which is what every existing caller gets.
+
+        **`label` here is the HOLD's**, because this verb lays no modifier
+        of its own. On `c.bonus` and `c.penalty` it is the **modifier's**
+        and the hold's is `hold_label=` -- those verbs lay both, so one
+        word could not serve. Said at both ends because the asymmetry is
+        otherwise something a reader finds out by being wrong.
         """
         who = self._who(on)
         if who is None:
@@ -20571,6 +20577,7 @@ class Cast:
         onto: Effect | None = None,
         clip: bool = False,
         roll: Callable[[], int] | None = None,
+        hold_label: str = "",
     ) -> Effect | None:
         """A numeric modifier with a duration.
 
@@ -20769,6 +20776,28 @@ class Cast:
         # than silently preferring one, which is the house rule the `onto`
         # branch below states: a parameter that cannot mean anything here
         # should say so.
+        # **`hold_label` names the EFFECT; `label` names the MODIFIER**,
+        # and the two are different objects. `#1326`.
+        #
+        # This verb lays both -- a `Mod` and an `Effect` to hang it on --
+        # so one word cannot serve. `label` has always been the modifier's
+        # (written `"<ref>:<label>"`, which `c.unpin` selects on) and the
+        # effect's was auto-generated as `"<ref> <what><+n>"` with no way
+        # to set it.
+        #
+        # That blocked 21 of the sweep's mods-only sites, whose effects
+        # carry a bespoke label -- and **five of those labels are module
+        # constants another row reads**: `_M3007_HEX`, `_M5051_MURK`,
+        # `_M1609_VENOM`, `_M4641_SET`, `_M4939_CURSE`. Converting one of
+        # those without this would break a lookup silently, the same way
+        # `c.condition` would have before `#1326` gave it a label.
+        #
+        # **And note `c.condition(label=)` means the EFFECT's**, because
+        # that verb lays no modifier of its own and so has only one thing
+        # to name. The asymmetry is real and is stated at both ends rather
+        # than left for a reader to discover: on `c.condition` there is
+        # one label and it is the hold's; here there are two and they are
+        # named apart.
         if roll is not None and dice:
             raise ValueError(
                 f"{self.ref}: c.bonus takes `dice` or `roll`, not both --"
@@ -20789,7 +20818,9 @@ class Cast:
             return onto
         shown = f"+{dice}" if dice else f"{value:+d}"
         effect = self.world.effects.apply(
-            who, self.me, until, label=f"{self.ref} {key}{shown}", mods=[(who, mod)],
+            who, self.me, until,
+            label=hold_label or f"{self.ref} {key}{shown}",
+            mods=[(who, mod)],
             by=self.ref,
         )
         if once and effect is not None:

@@ -77,7 +77,6 @@ from combat_engine.engine import (
     Initiative,
     Keyword,
     Melee,
-    Mod,
     Movement,
     Powers,
     Ranged,
@@ -1454,13 +1453,17 @@ def m382a0(c: Cast) -> None:
     def chill(who: int) -> None:
         if who in held or who not in c.enemies():
             return
-        held[who] = c.world.effects.apply(
-            who, c.me, When.ENCOUNTER, label=c.ref,
-            mods=[
-                (who, Mod(what=d.value, value=-2, kind="untyped", label=c.ref))
-                for d in (AC, FORT, REF, WILL)
-            ],
-        )
+        # `#1326`. The hold is kept, which `held` needs; the label was
+        # already the bare ref, so nothing names it here.
+        # `until=` on the laying call only: `c.bonus(onto=)` refuses a
+        # duration, because the hold it pins onto already has one.
+        hold = None
+        for d in (AC, FORT, REF, WILL):
+            if hold is None:
+                hold = c.penalty(d, 2, on=who, until=When.ENCOUNTER)
+            else:
+                c.penalty(d, 2, on=who, onto=hold)
+        held[who] = hold
 
     def entered(ev: ZoneEntered) -> None:
         if ev.zone == ring:

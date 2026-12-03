@@ -2180,9 +2180,18 @@ def m3255a1(c: Cast) -> None:
         # this replaced was passing the default. The engine raised on the
         # first conversion attempt, which is the rewrite doing the job
         # `#1326` says it does: making somebody read the row.
-        laid = c.penalty(d, 1, on=victim, until=When.EONT,
-                         when=_theirs, onto=hold)
-        hold = hold or laid
+        # **`until=` on the laying call only.** This passed it on every
+        # pass and survived -- because `When.EONT` IS `c.bonus`'s default,
+        # so the guard that refuses a duration beside `onto=` could not
+        # see it. A sibling site with `When.ENCOUNTER` raised outright,
+        # which is how this one was found. Surviving by default-matching
+        # is worse than raising: the code reads as setting a duration on
+        # a pinned modifier, which is not a thing.
+        if hold is None:
+            hold = c.penalty(d, 1, on=victim, until=When.EONT,
+                             when=_theirs)
+        else:
+            c.penalty(d, 1, on=victim, when=_theirs, onto=hold)
 
 
 @power(

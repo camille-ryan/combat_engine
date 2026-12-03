@@ -88,7 +88,6 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -3175,10 +3174,16 @@ def m6639a1(c: Cast) -> None:
 )
 def m6644a0(c: Cast) -> None:
     def hold(who: int) -> Effect | None:
-        return c.world.effects.apply(
-            who, c.me, When.ENCOUNTER, label=f"{c.ref} {who}",
-            mods=[(who, Mod(what=d, value=-2, kind="untyped", label=c.ref)) for d in DEFENCES],
-        )
+        # `#1326`. The label carries the victim's id, so one hold per
+        # victim rather than one per row -- kept exactly.
+        hold = None
+        for d in DEFENCES:
+            if hold is None:
+                hold = c.penalty(d, 2, on=who, until=When.ENCOUNTER,
+                                 hold_label=f"{c.ref} {who}")
+            else:
+                c.penalty(d, 2, on=who, onto=hold)
+        return hold
 
     _aura(c, 10, lambda w: w in c.enemies(), hold)
 

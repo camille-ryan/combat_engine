@@ -65,7 +65,6 @@ from combat_engine.engine import (
     Cast,
     DamageType,
     Keyword,
-    Mod,
     Trigger,
     Usage,
     When,
@@ -180,18 +179,23 @@ def _f3244_rider(c: Cast, power: str) -> None:
             if not getattr(res, "hit", False) or not res.target:
                 continue
             with c.credit("f3244"):
-                c.world.effects.apply(
-                    res.target,
-                    me,
-                    When.SAVE_ENDS,
-                    label="f3244 defences-2",
-                    mods=[
-                        (res.target,
-                         Mod(what=d.value, value=-2, kind="untyped",
-                             label="f3244"))
-                        for d in DEFENCES
-                    ],
-                )
+                # Every defence on ONE hold, so one saving throw
+                # governs the lot. `#1326`: `hold_label=` keeps the
+                # effect's own name, which `c.penalty` would otherwise
+                # auto-generate per defence.
+                # **`until=` and `hold_label=` go on the LAYING call
+                # only.** `c.bonus(onto=)` refuses a duration -- the hold
+                # already has one -- so passing it on every pass of the
+                # loop raises. It survives when the value happens to be
+                # the verb's own default, which is worse than raising.
+                hold = None
+                for d in DEFENCES:
+                    if hold is None:
+                        hold = c.penalty(
+                            d, 2, on=res.target, until=When.SAVE_ENDS,
+                            hold_label="f3244 defences-2")
+                    else:
+                        c.penalty(d, 2, on=res.target, onto=hold)
 
     c.watch(PowerResolved, done, until=When.EOT, on=me, label="f3244")
 
