@@ -3416,9 +3416,12 @@ def _feature_row(
     # name -- and `#1731` is why the first version of this was wrong in a
     # way neither gate could see.** The note above calls this "the sharp
     # case" and then substituted the feature's own ref into it, so
-    # `cf:fighter-knight-f1` -- printed *"Defender Aura"* -- came out
-    # saying *"You gain the cf:fighter-knight-f1 power"*. The sentence
-    # means `p12660`, which is the row printed under that name.
+    # `cf:fighter-knight-f1` came out saying *"You gain the
+    # cf:fighter-knight-f1 power"*. The sentence means `p12660`, which is
+    # the row printed under the same name -- and naming that name here is
+    # the tier-2 leak `leaks.py --cited` caught in this very comment on the
+    # first run after it was written, which is `prose-explaining-the-names
+    # -rule-is-where-i-break-it` once more.
     #
     # Two readers were hurt and both failed quietly:
     #

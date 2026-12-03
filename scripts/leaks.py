@@ -1983,18 +1983,23 @@ UNSWAPPED_BASELINE: frozenset[tuple[str, str, str]] = frozenset({
     ("feat", "f3291", "p2473"),
     ("feat", "f3507", "rt:r2-t4"),
     ("item_block", "i1821x1", "p1164"),
-    # And these five by the two-word threshold -- one weapon list, the
-    # same miss five times. **Attributed to a monster ability rather than
-    # to the weapon**, because `weapon` is not a spec table so
-    # `_one_real_owner` prefers the creature's card; the referent is
-    # `w3667` on the first and `w3657` on the other four. The leak is
-    # real either way, which is the slack `_one_real_owner`'s docstring
-    # argues for -- and making `weapon` rowed would leave two real
-    # candidates and lose the finding altogether, which was measured.
-    ("feat", "f2352", "m3310a1"),
-    ("feat", "f2353", "m3310a1"),
-    ("feat", "f2354", "m3310a1"),
-    ("feat", "f2355", "m3310a1"),
+    # **The weapon list is GONE, and the four entries are earned off
+    # rather than deleted.** They were `f2352`-`f2355`, attributed to
+    # `m3310a1` because `weapon` is not a spec table so `_one_real_owner`
+    # prefers the creature's card -- the referent was always `w3657`.
+    # `732dc3a8`'s `_weapon_list` resolves them: three adjacent members of
+    # a printed comma list each naming exactly one weapon makes the list a
+    # weapon list, which is the one thing that separates it from the
+    # 14-to-38 monster abilities every member also names. This gate
+    # reported all four as "no longer leaking" on the first rebuild after
+    # it, which is the baseline doing its job in the direction that is
+    # easy to get wrong.
+    #
+    # `f1411` was a fifth and came off earlier, by a different fix.
+    #
+    # Left as a comment because the next reader's question is whether the
+    # entries were deleted or earned, and a removed line cannot say.
+    # #1660.
 })
 
 
