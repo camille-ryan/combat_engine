@@ -664,11 +664,32 @@ git status --porcelain scripts/fixtures/ | head
             print(f"    {r.get('name', '?'):14} {r.get('seconds', 0):8.1f}s"
                   f" {mark}")
 
-    if "STILL RUNNING" in out:
-        return
-    print("# a baseline listed above is the desktop's file. Bring it back\n"
-          "# with --baseline and read the per-field diff HERE before\n"
-          "# committing it -- the remote is not an owner.")
+    # **The state, repeated LAST.** It is printed first, above a 40-line
+    # log tail, and this is the only output in the suite shaped that way --
+    # `check.py`, `leaks.py`, `drivers.py` and `audit.py` all put their
+    # verdict at the end, so `| tail` is the habit the rest of the tools
+    # train and it drops exactly this line here.
+    #
+    # It cost an hour. A remote sweep died after 7 of 31 instruments and
+    # every `--collect` was read through `tail -12`, so it kept printing
+    # `7 instrument(s) recorded / red so far: types` -- identical to a run
+    # in progress -- while three commits landed believing the owed sweep
+    # was in hand. The detection above had been right the whole time.
+    #
+    # One line rather than a reordering, because the state belongs at the
+    # top too: somebody running this interactively wants it before the log
+    # tail scrolls past. #1739.
+    state = next((line for line in out.splitlines()
+                  if line.startswith(("EXIT ", "STILL RUNNING",
+                                      "NO RC AND NO"))), "state unreadable")
+    if "STILL RUNNING" not in out:
+        print("# a baseline listed above is the desktop's file. Bring it"
+              " back\n# with --baseline and read the per-field diff HERE"
+              " before\n# committing it -- the remote is not an owner.")
+    # **Genuinely last, after the baseline note**, so `tail -1` carries
+    # it. Printing it above that note left it third from the end, which
+    # is the same bug with a smaller number.
+    print(f"  state: {state}")
 
 
 def baseline(name: str) -> None:
