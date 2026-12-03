@@ -8480,13 +8480,22 @@ def _flanked_lists(
         if {"ref", "spec"}
         <= {r[1] for r in out.execute(f"PRAGMA table_info({t})")}
     )
+    # **The weapon index is built once, not per spec.** 26,654 specs
+    # carry text, and rebuilding a 117-entry index inside the loop is the
+    # quadratic shape this file has paid for three times.
+    one_weapon: dict[str, list[str]] = {}
+    for ref, row in names.items():
+        nm = ((row or {}).get("name") or "").strip().lower()
+        if nm and re.fullmatch(r"w\d+", ref):
+            one_weapon.setdefault(nm, []).append(ref)
+    weapons = {nm: refs[0] for nm, refs in one_weapon.items() if len(refs) == 1}
     moved = 0
     for table in tables:
         rows = list(
             out.execute(f"SELECT ref, spec FROM {table} WHERE spec IS NOT NULL")
         )
         for ref, spec in rows:
-            fixed = _flanked_list(spec, names)
+            fixed = _weapon_list(_flanked_list(spec, names), weapons)
             if fixed != spec:
                 out.execute(
                     f"UPDATE {table} SET spec=? WHERE ref=?", (fixed, ref)
@@ -8721,6 +8730,165 @@ def _flanked_list(spec: str, names: dict[str, dict[str, str]]) -> str:
         return m.group(0).replace(element, found, 1)
 
     return _FLANKED.sub(swap, spec)
+
+
+#: The comma that separates two members of a printed list, with the
+#: conjunction the last one carries. `#1660`.
+#:
+#: **Commas only, and a bare *"or"* is deliberately NOT a separator.**
+#: Splitting on the conjunction too takes `_weapon_list` from 22 specs to
+#: 54, and the extra 32 are two-member phrases -- *"a thrown weapon such as
+#: a dagger or a javelin"*. Every one is a real printed cross-reference and
+#: so a real leak; none of them is a *list*, and three-or-more membership is
+#: the entire evidence this pass rests on. Widening the separator keeps the
+#: substitution and throws away the argument for it.
+_LIST_COMMA = re.compile(r",\s*(?:and\s+|or\s+)?")
+
+#: The determiner a printed list member carries, which is not part of the
+#: name -- `a`, `an`, `the`, `your`, and the conjunction the final member
+#: of a list begins with.
+_MEMBER_DET = re.compile(r"^(?:and\s+|or\s+)?(?:an?|the|your)\s+", re.I)
+
+
+def _weapon_list(spec: str, one_weapon: dict[str, str]) -> str:
+    """A printed list of weapons makes each of its members a weapon. `#1660`.
+
+    `_flanked_list` beside this resolves an element between two **already
+    resolved** refs. These four feats have no such anchor: *"If you are
+    attacking with a hand crossbow, a repeating crossbow, a shortbow, a
+    shuriken, or a sling"* is five printed names and the general
+    substitution resolved none of them, because **every one is ambiguous
+    the same way** -- each names one weapon and also between 13 and 60
+    monster abilities, since a creature's ranged attack is named for the
+    weapon it holds.
+
+    So the family of the neighbours cannot narrow anything: all five share
+    the identical two-family ambiguity. What settles it is that each member
+    has exactly **one** weapon candidate, and that two or more *adjacent*
+    members do, which no list of monster abilities would.
+
+    A member with no unique weapon candidate is left exactly alone --
+    *"one-handed weapon"* and *"light blade"* are groups rather than
+    weapons and resolve to no `w` ref at all, which is the right answer and
+    is why the pass does not need to know what a group is.
+
+    **Spans, and the version that substituted by name was wrong.** The
+    licence is earned by a *run* of adjacent members; the substitution has
+    to be confined to that run. Replacing the name everywhere in the spec
+    instead rewrote text the run says nothing about -- `race.r58` reads
+    *"though r3 might devote themselves to the longsword, wild elves have
+    for millennia relied on the spears"*, where the comma is a clause
+    boundary and not a list, and it was being rewritten on the strength of
+    a genuine list elsewhere in the same paragraph. Two specs and one power
+    came out that way and all three looked plausible.
+
+    **A member's name sits at either END of its segment, not across it.**
+    The first member's segment is the whole lead-in -- *"If you are
+    attacking with a hand crossbow"* -- so the name is its tail; the last
+    member's segment runs on into the rest of the sentence -- *"or a sling
+    and you have proficiency with that weapon"* -- so the name is its head.
+    Checking only the tail left every list's final member a printed name
+    while the rest resolved, which reads as the pass working.
+    """
+    cuts = [(m.start(), m.end()) for m in _LIST_COMMA.finditer(spec)]
+    if len(cuts) < 2:
+        return spec
+    bounds = []
+    at = 0
+    for a, b in cuts:
+        bounds.append((at, a))
+        at = b
+    bounds.append((at, len(spec)))
+    # The weapon each segment names, as an absolute span, or nothing.
+    hit: dict[int, tuple[int, int, str]] = {}
+    for i, (a, b) in enumerate(bounds):
+        seg = spec[a:b]
+        lead = len(seg) - len(_MEMBER_DET.sub("", seg.lstrip()))
+        lead += len(seg) - len(seg.lstrip())
+        words = _MEMBER_DET.sub("", seg.strip()).split()
+        for size in range(min(4, len(words)), 0, -1):
+            for tail in (True, False):
+                phrase = " ".join(words[-size:] if tail else words[:size])
+                # **Trailing punctuation off, which cost the final member
+                # of five lists.** The last member runs into the sentence
+                # end -- `"and throwing hammer."`, `"and falchion."` --
+                # so a head-anchored phrase carries the stop and matched
+                # nothing, leaving one printed name in a list whose other
+                # members all resolved. `rstrip` of a character SET, which
+                # is right here and is the trap the memo on `str.strip`
+                # records for a suffix.
+                phrase = phrase.rstrip(".,;:)")
+                ref = one_weapon.get(phrase.lower())
+                if not ref:
+                    continue
+                found = (seg.lower().rfind(phrase.lower()) if tail
+                         else seg.lower().find(phrase.lower()))
+                if found < 0:
+                    continue
+                hit[i] = (a + found, a + found + len(phrase), ref)
+                break
+            if i in hit:
+                break
+    # **Two ADJACENT members, and adjacency stops at a sentence end.** A
+    # paragraph has plenty of commas, and the comma test alone read three
+    # pairs of separate sentences as lists: `cf:druid-sentinel-f0s1` says
+    # *"When wielding a one-handed mace ... When wielding a staff or a
+    # two-handed mace"* -- two sentences, and *mace* there is the weapon
+    # GROUP rather than the weapon, so the substitution was wrong on both
+    # counts. A full stop or a line break between two members means they
+    # are not members of one list.
+    # **Measured between the two NAMES, not between the two segments.**
+    # Looking at the separator alone passes a pair whose sentence break
+    # sits *inside* a segment, which is `race.r58`: its segments are
+    # `"...devote themselves to the longsword"` and `"...relied on the
+    # spears ... .\nBenefits: You gain proficiency with the javelin"`, so
+    # the gap between the segments is the comma and the gap between the
+    # two weapon names holds a full stop. One real list later in the same
+    # paragraph was licensing a clause boundary two sentences earlier.
+    def joined(i: int, j: int) -> bool:
+        gap = spec[hit[i][1]:hit[j][0]]
+        return not any(c in gap for c in ".;\n")
+
+    # **A RUN of three, not a pair** -- and this guard and `joined` above
+    # are **mutually redundant, which the plant says and neither docstring
+    # would have.** Measured as a 2x2:
+    #
+    #     run>=3  gap kept    21 specs
+    #     run>=3  gap dropped 21        the gap test adds nothing here
+    #     run>=2  gap kept    22        the run test saves one here
+    #     run>=2  gap dropped 26        neither: five wrong specs
+    #
+    # So planting either alone proves almost nothing and the plant that
+    # matters removes **both** -- `two-independent-guards-make-each-others
+    # -plants-pass`, arriving in an ETL pass. The five the pair excludes:
+    #
+    #     cf:druid-sentinel-f0s1  two sentences, and `mace` is the GROUP
+    #     cf:assassin-executioner-f2s2
+    #     feat.f1237              the same weapon in two separate clauses
+    #     monster_power.m2647a2   a header fragment, not a list
+    #     power.p634              `a light blade or a spear` -- two, and
+    #                             one of them is a group
+    #
+    # Both are kept rather than one: they exclude for different reasons --
+    # how many members resolve, and whether a sentence ends between them --
+    # and a corpus that grows will stop making them interchangeable.
+    keep: set[int] = set()
+    run: list[int] = []
+    for i in sorted(hit):
+        if run and (i - run[-1] != 1 or not joined(run[-1], i)):
+            if len(run) >= 3:
+                keep |= set(run)
+            run = []
+        run.append(i)
+    if len(run) >= 3:
+        keep |= set(run)
+    if not keep:
+        return spec
+    out = spec
+    for i in sorted(keep, reverse=True):
+        a, b, ref = hit[i]
+        out = out[:a] + ref + out[b:]
+    return out
 
 
 #: `<ref>, the <element>, and|or the <ref>` -- a comma list whose outer two
