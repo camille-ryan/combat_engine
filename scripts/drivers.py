@@ -86,6 +86,14 @@ import combat_engine.content  # noqa: E402, F401
 # annotations instead of `-> tuple`, which `types.py` reds and `ruff` does
 # not.
 if TYPE_CHECKING:
+    # **A bare `-> tuple` or `-> list` erases every read of what comes
+    # back**, which is 88 of this file's 399 diagnostics -- the largest
+    # identifiable *cause* in a debt that is otherwise flat across 167
+    # functions. Naming the element types needs these three here beside
+    # `World`, and `from __future__ import annotations` above means none
+    # of it costs an import at runtime. `#1398`.
+    from combat_engine.engine.actions import Action
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.ecs import World
     from combat_engine.engine.grid import Square
     from combat_engine.engine.turns import Encounter
@@ -852,7 +860,7 @@ def suspension(out: Result) -> None:
     world, caster, _ = _board()
     c = Cast(world=world, me=caster, ref="drivers:suspension")
 
-    def ignores() -> set:
+    def ignores() -> set[str]:
         held = world.need(caster, Movement)
         return set(held.ignores) if held else set()
 
@@ -11859,7 +11867,7 @@ def a_dead_familiar_is_not_an_active_one(out: Result) -> None:
 
     ref = "cf:wizard-sha-ir-f1"
 
-    def with_familiar() -> tuple:
+    def with_familiar() -> tuple[World, int, Cast, int | None]:
         world, me, _ = _posed(ref, 1)
         c = Cast(world=world, me=me, ref=ref)
         c.call_companion(kind="familiar")
@@ -20907,7 +20915,7 @@ def a_free_hop_inside_the_zone(out: Result) -> None:
     if not mine:
         return
 
-    def hops() -> list:
+    def hops() -> list[Action]:
         return [a for a in actions.legal(world, enc, me)
                 if a.kind == "move_in_zone"]
 
@@ -23123,7 +23131,8 @@ def a_feat_pays_for_a_power_with_an_extra_use(out: Result) -> None:
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.rng import Rng
 
-    def tally(cls: str, level: int, feats: list[str], build: str = "") -> dict:
+    def tally(cls: str, level: int, feats: list[str],
+              build: str = "") -> dict[str, int]:
         world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
         eid = chargen.spawn(world, chargen.Character(
             cls=cls, level=level, build=build, feats=list(feats)), (3, 3))
@@ -23287,7 +23296,7 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
     # control for free -- and that is the pair worth asserting, because a
     # climb speed granted to a 1st-level vampire is the level map failing
     # rather than the row.
-    def climbs(level: int) -> dict:
+    def climbs(level: int) -> dict[str, int]:
         world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
         eid = chargen.spawn(
             world, chargen.Character(cls="vampire", level=level), (3, 3))
@@ -23377,7 +23386,7 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
     # limit of its own and the limit is on the FEATURE. Pinning the header
     # value means the day somebody sets it, this arm reds and the row's
     # marker can come off.
-    def extra_uses(level: int) -> dict:
+    def extra_uses(level: int) -> dict[str, int]:
         world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(0))
         eid = chargen.spawn(
             world, chargen.Character(cls="vampire", level=level), (3, 3))
@@ -23644,7 +23653,7 @@ def a_malus_follows_the_weapon_the_target_is_using(out: Result) -> None:
                  f"{ac_after(block)}")
 
 
-def holding_now(world: World, eid: int) -> list:
+def holding_now(world: World, eid: int) -> list[object]:
     """What `eid` has in hand, for a rule that has just emptied them."""
     from combat_engine.engine.query import holding
 
@@ -28136,7 +28145,7 @@ def a_flier_hops_over_the_ground_it_crosses(out: Result) -> None:
     # beside the middle of the lane, one beside the landing.
     PARK = [(2, 2), (6, 2), (10, 2)]
 
-    def windows(fly: bool) -> list:
+    def windows(fly: bool) -> list[str]:
         w, me, tags = world(fly, park=PARK)
         seen: list = []
         w.bus.on(OpportunityWindow, lambda ev: seen.append(tags.get(ev.actor)))
@@ -28292,7 +28301,7 @@ def a_bloodied_enemy_can_be_cowed_into_surrender(out: Result) -> None:
     if hurt is None:
         return
 
-    def cows(who: int) -> list:
+    def cows(who: int) -> list[Action]:
         return [a for a in actions.legal(world, enc, who)
                 if a.kind == "cow" and a.targets == (foe,)]
 
@@ -37881,7 +37890,6 @@ def a_terrain_power_is_offered_to_whoever_stands_by_it(out: Result) -> None:
     from combat_engine.engine import actions as A
     from combat_engine.engine import dsl as _DSL
     from combat_engine.engine import movement as M
-    from combat_engine.engine.actions import Action
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Budget as _BUDGET
     from combat_engine.engine.components import Position
@@ -42951,7 +42959,9 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
         place(world, live[0], (here[0] + 1, here[1]))
         return world, me, live[0], here
 
-    def openings(world: World, fn: object) -> list:
+    def openings(
+        world: World, fn: Callable[[], object]
+    ) -> list[_ev.OpportunityWindow]:
         mark = len(world.bus.log)
         fn()
         return [e for e in world.bus.log[mark:]
@@ -45310,7 +45320,7 @@ def one_effect_two_enders(out: Result) -> None:
     board.round += 1
     budget = board.get(caster, Budget)
 
-    def offered() -> list:
+    def offered() -> list[str]:
         if budget is not None:
             budget.refresh()
         board.turn = caster
@@ -47691,7 +47701,6 @@ def first_aid_beyond_stabilising(out: Result) -> None:
     from combat_engine.engine.actions import (
         FIRST_AID_SAVE_DC,
         FIRST_AID_WIND_DC,
-        Action,
         legal,
         perform,
     )
@@ -53153,7 +53162,7 @@ def a_granted_action_that_walks_a_zone(out: Result) -> None:
         [(x + 6, y)], label="driver:theirs", until=When.ENCOUNTER
     )
 
-    def entries() -> list:
+    def entries() -> list[Action]:
         return [a for a in legal(world, enc, caster)
                 if a.kind == "move_zone"]
 
@@ -61726,7 +61735,14 @@ def a_wooden_thing_beside_you(out: Result) -> None:
 
     row = get("p15831")
 
-    def beside(**put: object) -> tuple[bool, str]:
+    # `**put: Any` and not `object`, which is the #1398 shape: these
+    # kwargs are heterogeneous by design -- a `str` kind, a `str`
+    # material, a `Size`, an `int` distance -- and every one is forwarded
+    # to `terrain.put`. `object` claimed *less* than is true about them,
+    # so `put.pop("away", 1)` could not be given to `int()` and each
+    # later read failed in turn: **16 diagnostics on correct code**, the
+    # largest single cluster in this file.
+    def beside(**put: Any) -> tuple[bool, str]:
         world, me, _ = _board("p15831")
         here = world.need(me, Position).square
         if put:
@@ -67457,7 +67473,6 @@ def a_granted_action_reaches_a_conjuration(out: Result) -> None:
     import audit as A
     from combat_engine.engine.actions import (
         GRANTABLE,
-        Action,
         legal,
         perform,
     )
@@ -67586,7 +67601,6 @@ def a_declined_clause_is_not_work_owed(out: Result) -> None:
     """
     from combat_engine.content import declared  # noqa: F401
     from combat_engine.engine import AT_WILL, PERSONAL, SELF, ActionType, power
-    from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
 
     # `content` imported first, deliberately: reading `REGISTRY` before
@@ -68696,7 +68710,7 @@ def run_only_bar(out: Result) -> None:
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import can_run, can_walk
 
-    def kinds(lay: str = "") -> tuple:
+    def kinds(lay: str = "") -> tuple[set[str], bool, bool]:
         world, me, _ = audit_board("m145a0", 1)
         c = Cast(world=world, me=me, ref="drivers:norun")
         if lay == "run":
@@ -82423,7 +82437,7 @@ def a_consequence_clause_is_narrowed_to_its_implement(out: Result) -> None:
     #: An implement power and one that is not, so every arm has a control.
     THROUGH, NOT_THROUGH = "p259", "p1"
 
-    def staged(ref: str, item: str) -> tuple:
+    def staged(ref: str, item: str) -> tuple[World, int, Cast, int]:
         """That row's board, with `item` in hand as the implement.
 
         A fresh `Weapon` rather than re-pointing what is held: these
@@ -91603,7 +91617,7 @@ def a_lit_item_put_down_goes_on_lighting(out: Result) -> None:
 
     ROW, LANTERN = "i1321x1", "i1321"
 
-    def dark() -> tuple:
+    def dark() -> tuple[World, int]:
         """A pitch-dark board, and the wearer's own light taken off.
 
         **The board arms every `action=NONE` row, this one included**, so
@@ -95206,7 +95220,6 @@ def a_carried_disease_arms_its_stage_on_the_next_board(out: Result) -> None:
     from combat_engine.engine import (
         NO_TARGET,
         ActionType,
-        Cast,
         Melee,
         power,
     )
@@ -131499,7 +131512,6 @@ def a_dying_ally_can_be_stabilised_with_a_heal_check(out: Result) -> None:
     from combat_engine.engine import Ident
     from combat_engine.engine.actions import (
         STABILISE_DC,
-        Action,
         legal,
         perform,
     )
@@ -139138,7 +139150,7 @@ def the_search_action_is_named(out: Result) -> None:
     """
     from combat_engine import story
     from combat_engine.engine import Encounter
-    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.actions import legal
     from combat_engine.engine.components import Side
     from combat_engine.engine.query import alive, creatures
     from combat_engine.engine.types import Team
