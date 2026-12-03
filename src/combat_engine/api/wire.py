@@ -484,6 +484,35 @@ def _spec_lines(ref: str) -> dict[str, str]:
         if sep and len(label) < 32:
             key = label.strip().lower()
             out[key] = f"{out[key]} {rest.strip()}" if key in out else rest.strip()
+    # **Two labels that ARE the effect line under another name.** `#1715`
+    # measured that 64% of cards show nothing on the page, and the biggest
+    # cause is not prose -- it is a labelled line whose label is not one of
+    # the two the page renders:
+    #
+    #     feat rows with no Hit:/Effect:            3,271
+    #       carrying NO label at all                    0
+    #       carrying a `Benefit:` line             3,270
+    #
+    # So the text was always there and in the right shape. `render.py`
+    # reads `effect` at two sites and this puts the alias in one place
+    # instead, which is also what `web/card.js` reads.
+    #
+    # **`make an attack` is `i472p1`, the row `#1715` was filed on.** Its
+    # card reads *"Make an attack: Ranged 5/10; +4 vs. Reflex; on a hit
+    # ..."*, which parses perfectly and lands under a key nothing renders.
+    # 26 item blocks print it.
+    #
+    # **Only where there is no `effect` already**, so a card that prints
+    # both keeps its printed one -- and only these two, measured. The other
+    # labels in the residue are different things rather than synonyms:
+    # `trigger` is a condition, `sustain minor` is a cost, `aftereffect` is
+    # a later clause, `level 18` is a ladder rung. Aliasing those would put
+    # the wrong sentence under "Effect".
+    if "effect" not in out:
+        for alias in ("benefit", "make an attack"):
+            if alias in out:
+                out["effect"] = out[alias]
+                break
     return out
 
 

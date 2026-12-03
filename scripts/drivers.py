@@ -67061,6 +67061,76 @@ def a_curse_already_placed_pays_its_damage_instead(out: Result) -> None:
              f"declined {declined}, plain {plain}")
 
 
+def a_benefit_line_is_the_effect_line_under_another_name(out: Result) -> None:
+    """`#1715`. 64% of cards showed nothing on the page, and the biggest
+    cause was never prose -- it was a labelled line whose label is not one
+    of the two the page renders.
+
+    Measured over every ref whose `rules_text` exists:
+
+        feat rows with no Hit:/Effect:            3,271
+          carrying NO label at all                    0
+          carrying a `Benefit:` line             3,270
+
+    So the text was always there and in the right shape. `wire._spec_lines`
+    aliases two labels into `effect` when there is no printed one.
+
+    **Only two, and the other labels in the residue are deliberately left
+    alone** -- `trigger` is a condition, `sustain minor` is a cost,
+    `aftereffect` is a later clause, `level 18` is a ladder rung. Putting
+    any of those under "Effect" would show the wrong sentence.
+
+    Camille's own framing on the issue was that these cards are prose with
+    nothing to read, and for feats that is false -- which is the finding
+    rather than the fix.
+    """
+    import combat_engine.api.wire as W
+    from combat_engine.db import localisation
+
+    W._spec_lines.cache_clear()
+    out.that(W._spec_lines("f3625").get("effect")
+             == W._spec_lines("f3625").get("benefit"),
+             "a feat's `Benefit:` line reaches the effect field -- 3,270 of"
+             " the 3,271 feats that show nothing carry one, so this is"
+             " almost the whole of the headline",
+             f"effect={(W._spec_lines('f3625').get('effect') or '')[:48]!r}")
+
+    out.that(W._spec_lines("i472p1").get("effect")
+             == W._spec_lines("i472p1").get("make an attack"),
+             "and `i472p1` -- the row `#1715` was filed on -- reaches it"
+             " through `make an attack`, which its card prints and which"
+             " parsed perfectly into a key nothing rendered",
+             f"effect={(W._spec_lines('i472p1').get('effect') or '')[:48]!r}")
+
+    # **The control, and it is the one ref in the corpus that can be it.**
+    # `i1311p1` prints a real `Effect:` line AND `Make an attack:`; the
+    # printed one has to win, or the alias is not a fallback but an
+    # override. Measured: 1 of 27,535 refs prints both, so this arm is the
+    # only place the distinction is observable.
+    both = W._spec_lines("i1311p1")
+    out.that(both.get("effect") and both.get("make an attack")
+             and both["effect"] != both["make an attack"],
+             "while a card printing BOTH keeps its printed `Effect:` -- the"
+             " alias is a fallback and not an override, and `i1311p1` is"
+             " the only ref of 27,535 where that is observable",
+             f"effect={(both.get('effect') or '')[:40]!r}")
+
+    # -- the corpus count, both directions -------------------------------
+    loc = localisation()
+    refs = [r for r in loc if (loc.get(r) or {}).get("rules_text")]
+    shown = 0
+    for r in refs:
+        d = W._spec_lines(r)
+        if d.get("hit") or d.get("effect"):
+            shown += 1
+    out.that(len(refs) > 20000 and shown > len(refs) * 0.45,
+             f"and {shown} of {len(refs)} refs now show a Hit or an Effect"
+             " -- 9,895 before the alias, which is this issue's own"
+             " measured 36%. Asserted as a share rather than a literal"
+             " because every rebuild moves the corpus",
+             f"{shown} of {len(refs)}")
+
+
 def a_declined_clause_is_not_work_owed(out: Result) -> None:
     """`declined_clause=`: the row says a missing clause is a decision.
 
@@ -162334,6 +162404,12 @@ def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
 
 
 DRIVERS = {
+    "benefit_is_an_effect": (
+        a_benefit_line_is_the_effect_line_under_another_name,
+        "a card's `Benefit:` or `Make an attack:` line reaches the page's"
+        " effect field when it prints no `Effect:` of its own, and a card"
+        " printing both keeps the printed one",
+    ),
     "bill_an_action": (
         an_action_can_be_billed_to_somebody_else,
         "c.spend_action bills a creature other than the caster, honours the"
