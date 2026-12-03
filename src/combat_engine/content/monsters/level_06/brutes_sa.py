@@ -100,7 +100,6 @@ from combat_engine.engine import (
     Ident,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Relation,
     Target,
@@ -3233,15 +3232,15 @@ def m5851a3(c: Cast) -> None:
         if c.landed:
             landed += 1
     if landed == 2:
-        mods = [(victim, Mod(what=d, value=-2, kind="power", label=c.ref)) for d in DEFENCES]
-        c.world.effects.apply(
-            victim,
-            c.me,
-            When.SAVE_ENDS,
-            label=f"{c.ref}",
-            mods=mods,
-            ongoing=(5, DamageType.UNTYPED),
-        )
+        # `kind="power"` is dropped and nothing moves: `Mods.total`
+        # buckets penalties by `label` and not by type, so the field was
+        # inert on a negative modifier -- its own note says the rows
+        # passing it "were writing something that `value < 0`
+        # short-circuited past before it could mean anything". `#1326`.
+        hold = c.ongoing(5, DamageType.UNTYPED, on=victim,
+                         until=When.SAVE_ENDS, label=c.ref)
+        for d in DEFENCES:
+            c.penalty(d, 2, on=victim, onto=hold)
 
 
 @power(

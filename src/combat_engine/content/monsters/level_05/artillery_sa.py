@@ -88,7 +88,6 @@ from combat_engine.engine import (
     Effect,
     Keyword,
     Melee,
-    Mod,
     Ranged,
     Target,
     UpTo,
@@ -140,15 +139,18 @@ def _one_save_for_both(
     victim = on if on is not None else c.target
     if victim is None:
         return None
-    mod = Mod(what=what, value=-value, kind="untyped", label=c.ref)
-    return c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} {what}-{value}",
-        mods=[(victim, mod)],
-        ongoing=(amount, dtype),
-    )
+    # **The burn and the penalty on ONE hold**, which is the whole point
+    # of this helper and is now said through the `Cast` doors rather than
+    # `effects.apply`. `#1326`.
+    #
+    # No `kind=`: `c.penalty` refuses it, and `Mods.total` says why --
+    # penalties bucket by `label`, not by type, so `kind` on a negative
+    # modifier is inert. The `Mod(kind="untyped")` this replaced was
+    # writing a field `value < 0` short-circuited past.
+    hold = c.ongoing(amount, dtype, on=victim, until=When.SAVE_ENDS,
+                     label=f"{c.ref} {what}-{value}")
+    c.penalty(what, value, on=victim, onto=hold)
+    return hold
 
 
 def _spot_for_an_ally(c: Cast, victim: int | None, bonus: int, radius: int) -> None:

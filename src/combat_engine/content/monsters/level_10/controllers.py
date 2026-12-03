@@ -142,14 +142,12 @@ def _burning_and_softened(
     separately the victim gets two saving throws and can shake off half of
     what the card prints as one.
     """
-    return c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        ongoing=(amount, dtype),
-        mods=[(victim, Mod(what=defended.value, value=-2, kind="untyped", label=c.ref))],
-    )
+    # Through the `Cast` doors, which is `#1326`. The docstring above
+    # already states the correctness argument for one effect; `onto=` is
+    # what expresses it without reaching past `Cast`.
+    hold = c.ongoing(amount, dtype, on=victim, until=When.SAVE_ENDS)
+    c.penalty(defended, 2, on=victim, onto=hold)
+    return hold
 
 
 # ==========================================================================
