@@ -83,7 +83,6 @@ from combat_engine.content.monsters.level_11.controllers import (
     EVERY_DEFENCE,
     _ends_its_turn_in,
     _held_and_softened,
-    _softened,
 )
 from combat_engine.content.monsters.level_12.controllers import _is_charm, _stood_still
 from combat_engine.engine import (
@@ -3819,13 +3818,13 @@ def m2597a1(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.EONT,
-        label=c.ref,
-        mods=[(victim, m) for m in _softened(c, defences=2)],
-    )
+    # `#1326`: every defence on one hold.
+    hold = None
+    for defended in EVERY_DEFENCE:
+        if hold is None:
+            hold = c.penalty(defended, 2, on=victim, until=When.EONT)
+        else:
+            c.penalty(defended, 2, on=victim, onto=hold)
 
 
 @power(
@@ -5346,16 +5345,16 @@ def m4641a5(c: Cast) -> None:
     notice it. Three defences, not four, so three modifiers on one effect --
     and the card prints no type word, so they are untyped."""
     me = c.me
-    guard = c.world.effects.apply(
-        me,
-        me,
-        When.ENCOUNTER,
-        label=_M4641_SET,
-        mods=[
-            (me, Mod(what=defended.value, value=2, kind="untyped", label=c.ref))
-            for defended in (AC, FORT, REF)
-        ],
-    )
+    # Bonuses, untyped, which the docstring above says the card prints.
+    # `hold_label=_M4641_SET` because this module reads the guard back by
+    # that name. `#1326`.
+    guard = None
+    for defended in (AC, FORT, REF):
+        if guard is None:
+            guard = c.bonus(defended, 2, kind="untyped", on=me,
+                            until=When.ENCOUNTER, hold_label=_M4641_SET)
+        else:
+            c.bonus(defended, 2, kind="untyped", on=me, onto=guard)
 
     def moved(ev: Any) -> None:
         if getattr(ev, "actor", None) == me and not guard.ended:
@@ -5824,16 +5823,13 @@ def m5641a5(c: Cast) -> None:
     elif chosen == _M5641_SECOND:
         beside = [a for a in c.allies() if distance_between(c.world, a, victim) <= 1]
         who = beside[0] if beside else c.me
-        c.world.effects.apply(
-            who,
-            c.me,
-            When.EONT,
-            label=c.ref,
-            mods=[
-                (who, Mod(what=d.value, value=2, kind="power", label=c.ref))
-                for d in EVERY_DEFENCE
-            ],
-        )
+        # A bonus, so `kind="power"` is kept. `#1326`.
+        hold = None
+        for d in EVERY_DEFENCE:
+            if hold is None:
+                hold = c.bonus(d, 2, kind="power", on=who, until=When.EONT)
+            else:
+                c.bonus(d, 2, kind="power", on=who, onto=hold)
 
 
 @power(

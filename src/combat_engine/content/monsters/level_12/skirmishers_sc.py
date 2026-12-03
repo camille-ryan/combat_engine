@@ -144,7 +144,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Miss,
-    Mod,
     Moved,
     MoveStart,
     Powers,
@@ -245,9 +244,22 @@ def _pair_penalty(
     card prints one -- and a victim that shook off its Reflex penalty while
     keeping its AC one. `_all_defences` is the same argument for all four.
     """
-    mods = [(on, Mod(what=d.value, value=value, kind="untyped", label=c.ref))
-            for d in defences]
-    return c.world.effects.apply(on, c.me, until, label=c.ref, mods=mods)
+    # `#1326`. The caller's `value` is already signed, so the sign
+    # decides which door: a negative one is a penalty, which takes no
+    # `kind`, and a positive one is a bonus, where untyped is what the
+    # cards print and lets them add freely.
+    hold = None
+    for d in defences:
+        if value < 0:
+            laid = (c.penalty(d, abs(value), on=on, until=until)
+                    if hold is None else
+                    c.penalty(d, abs(value), on=on, onto=hold))
+        else:
+            laid = (c.bonus(d, value, kind="untyped", on=on, until=until)
+                    if hold is None else
+                    c.bonus(d, value, kind="untyped", on=on, onto=hold))
+        hold = hold or laid
+    return hold
 
 
 def _burning(world: World, who: int) -> bool:
