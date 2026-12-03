@@ -43,7 +43,6 @@ from combat_engine.engine import (
     Hit,
     Keyword,
     Melee,
-    Mod,
     Position,
     PowerUsed,
     Ranged,
@@ -358,14 +357,13 @@ def p7090(c: Cast) -> None:
     if not c.strike():
         return
     victim = c.target
-    hold = c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        mods=[(victim, Mod(what="attack", value=-4, kind="untyped", label=c.ref))],
-        save_mod=-2,
-    )
+    # `#1326`: `c.condition(save_mod=)` is the printed penalty to the
+    # saving throw itself, and the attack penalty pins `onto=` the hold it
+    # returns.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, save_mod=-2,
+                       label=c.ref)
+    if hold is not None:
+        c.penalty("attack", 4, on=victim, onto=hold)
 
     def reels(ev: AttackRolled) -> None:
         if ev.attacker != victim or hold.ended:

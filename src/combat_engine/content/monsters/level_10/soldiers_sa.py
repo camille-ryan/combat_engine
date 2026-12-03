@@ -126,7 +126,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     Powers,
     Ranged,
     Relation,
@@ -3562,15 +3561,13 @@ def m5676a4(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=f"{c.ref} hex",
-        ongoing=(5, DamageType.POISON),
-        mods=[(victim, mod)],
-    )
+    # `#1326`: the burn and the penalty are one printed sentence, so
+    # `c.condition(ongoing=)` lays one hold and `c.penalty(onto=)` joins
+    # it -- two effects would be two saving throws.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim,
+                       ongoing=(5, DamageType.POISON), label=f"{c.ref} hex")
+    if hold is not None:
+        c.penalty("attack", 2, on=victim, onto=hold)
 
 
 # ==========================================================================

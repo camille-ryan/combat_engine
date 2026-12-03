@@ -189,15 +189,12 @@ def _acid_pool(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    sagging = Mod(what=AC.value, value=-4, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        ongoing=(5, DamageType.ACID),
-        mods=[(victim, sagging)],
-    )
+    # `#1326`: one hold, one saving throw -- the same card as
+    # `level_11/lurkers.py`'s, printed in a second stat block.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim,
+                       ongoing=(5, DamageType.ACID), label=c.ref)
+    if hold is not None:
+        c.penalty(AC, 4, on=victim, onto=hold)
 
 
 def _darkness(c: Cast) -> None:
@@ -1279,14 +1276,15 @@ def m4770a2(c: Cast) -> None:
         label=c.ref,
         when=lambda ctx: ctx.get("target") == me,
     )
-    c.world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        conditions=(Condition.DAZED,),
-        mods=[(victim, hidden)] if unseen else (),
-    )
+    # `#1326`. The modifier is conditional on the row's own `unseen`
+    # branch, so the hold is laid either way and the penalty joins it only
+    # when the printed clause applies -- which is what the `if unseen`
+    # inside `mods=` was saying.
+    hold = c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=victim,
+                       label=c.ref)
+    if hold is not None and unseen:
+        c.penalty(hidden.what, abs(hidden.value), on=victim,
+                  when=hidden.when, onto=hold)
 
 
 @power(

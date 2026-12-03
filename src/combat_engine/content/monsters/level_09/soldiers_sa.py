@@ -103,7 +103,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     MeleeOrRanged,
-    Mod,
     OpportunityWindow,
     Ranged,
     Relation,
@@ -1031,11 +1030,13 @@ def m2078a0(c: Cast) -> None:
     if victim is None or not c.strike():
         return
     c.hit()
-    mod = Mod(what="attack", value=-2, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=f"{c.ref} hex",
-        conditions=[Condition.SLOWED], mods=[(victim, mod)],
-    )
+    # `#1326`: one hold for the printed *"slowed and takes a -2 penalty
+    # ... (save ends both)"*, laid by `c.condition` and joined by
+    # `c.penalty(onto=)`.
+    hold = c.condition(Condition.SLOWED, until=When.SAVE_ENDS, on=victim,
+                       label=f"{c.ref} hex")
+    if hold is not None:
+        c.penalty("attack", 2, on=victim, onto=hold)
 
 
 @power(

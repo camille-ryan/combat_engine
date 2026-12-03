@@ -168,14 +168,18 @@ def _one_hold(
         burn = ongoing
         for e in standing:
             c.world.effects.end(e, "superseded by worse of the same type")
-    return c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        ongoing=burn,
-        mods=[(victim, m) for m in mods],
-    )
+    # `#1326`: `c.condition(ongoing=)` takes `None` for the superseded
+    # case above, so the one call serves both branches -- and the mods pin
+    # `onto=` the hold it returns, keeping the printed sentence to one
+    # saving throw.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, ongoing=burn,
+                       label=c.ref)
+    if hold is None:
+        return None
+    for mod in mods:
+        c.penalty(mod.what, abs(mod.value), on=victim, when=mod.when,
+                  onto=hold)
+    return hold
 
 
 def _free_square_outside(c: Cast, who: int, area: frozenset[Square]) -> Square | None:

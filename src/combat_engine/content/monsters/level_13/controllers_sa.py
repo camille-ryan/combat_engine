@@ -107,7 +107,6 @@ from combat_engine.content.monsters.level_11.controllers import (
     EVERY_DEFENCE,
     _ends_its_turn_in,
     _held_and_softened,
-    _softened,
 )
 from combat_engine.content.monsters.level_13.controllers import _reach_of
 from combat_engine.engine import (
@@ -2909,11 +2908,11 @@ def m2350a4(c: Cast) -> None:
 
     def worsen(eff: Effect) -> None:
         c.world.effects.end(eff, "worsened")
-        c.world.effects.apply(
-            eff.owner, c.me, When.SAVE_ENDS, label=f"{c.ref} worse",
-            conditions=(Condition.DAZED,),
-            mods=[(eff.owner, m) for m in _softened(c, attack=2)],
-        )
+        # `#1326`, through the shared helper: one hold carrying the daze
+        # and the penalty, so the worsened clause is still one saving
+        # throw.
+        _held_and_softened(c, eff.owner, conditions=(Condition.DAZED,),
+                           attack=2)
 
     # `#1326`, through the shared helper. Five modifiers on one hold --
     # the attack and all four defences -- and one saving throw, which is

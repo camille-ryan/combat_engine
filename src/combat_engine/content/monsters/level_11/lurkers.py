@@ -107,7 +107,6 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Miss,
-    Mod,
     Powers,
     Ranged,
     TurnEnd,
@@ -1053,15 +1052,12 @@ def m43a4(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    sagging = Mod(what=AC.value, value=-4, kind="untyped", label=c.ref)
-    c.world.effects.apply(
-        victim,
-        c.me,
-        When.SAVE_ENDS,
-        label=c.ref,
-        ongoing=(5, DamageType.ACID),
-        mods=[(victim, sagging)],
-    )
+    # `#1326`: one hold, one saving throw, for the printed burn and the
+    # AC penalty that come under the same *(save ends both)*.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim,
+                       ongoing=(5, DamageType.ACID), label=c.ref)
+    if hold is not None:
+        c.penalty(AC, 4, on=victim, onto=hold)
 
 
 _M43_BLED = "the m43 is first bloodied"

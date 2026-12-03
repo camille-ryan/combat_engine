@@ -5476,14 +5476,15 @@ def m5189a3(c: Cast) -> None:
         when=lambda ctx: ctx.get("label") == ref
         and distance_between(world, me, victim) <= 5,
     )
-    world.effects.apply(
-        victim,
-        me,
-        When.SAVE_ENDS,
-        label=ref,
-        ongoing=(10, DamageType.UNTYPED),
-        mods=[(victim, near)],
-    )
+    hold = c.condition(until=When.SAVE_ENDS, on=victim,
+                       ongoing=(10, DamageType.UNTYPED), label=ref)
+    if hold is not None:
+        # `#1326`. The gate rides the modifier exactly as it did in the
+        # `Mod(...)` construction above -- `c.penalty` passes `when=`
+        # through untouched -- so there is still one effect and one
+        # saving throw per printed sentence.
+        c.penalty(near.what, abs(near.value), on=victim, when=near.when,
+                  onto=hold)
 
 
 @power(

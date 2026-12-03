@@ -94,7 +94,6 @@ from combat_engine.engine import (
     Initiative,
     Keyword,
     Melee,
-    Mod,
     Position,
     Relation,
     Size,
@@ -640,17 +639,23 @@ def m3115a2(c: Cast) -> None:
     victim = c.target
     if victim is None:
         return
-    mods = [
-        (victim, Mod(what="attack", value=-2, kind="untyped", label=c.ref)),
-        (victim, Mod(what="save", value=-2, kind="untyped", label=c.ref)),
-    ]
-    mods += [
-        (victim, Mod(what=d.value, value=-2, kind="untyped", label=c.ref))
-        for d in EVERY_DEFENCE
-    ]
-    c.world.effects.apply(
-        victim, c.me, When.SAVE_ENDS, label=c.ref, mods=mods, save_mod=-5
-    )
+    # `#1326`: `c.condition(save_mod=)` lays the hold -- the printed
+    # *"-5 penalty to the saving throw"* is that keyword, a number set
+    # once on the effect -- and the six penalties pin `onto=` it, so one
+    # saving throw ends them all.
+    #
+    # **Six, not four.** The first draft of this conversion looped
+    # `EVERY_DEFENCE` and lost the `attack` and `save` modifiers that sat
+    # above the comprehension; the before/after shape control caught it as
+    # 6 mods becoming 4. The `save` MODIFIER and the effect's `save_mod`
+    # are two different printed things and both are here.
+    hold = c.condition(until=When.SAVE_ENDS, on=victim, save_mod=-5,
+                       label=c.ref)
+    if hold is not None:
+        c.penalty("attack", 2, on=victim, onto=hold)
+        c.penalty("save", 2, on=victim, onto=hold)
+        for defended in EVERY_DEFENCE:
+            c.penalty(defended, 2, on=victim, onto=hold)
     c.note("m3115a2: a DC 20 Nature check as a minor action lifts the -5 to saves")
 
 
