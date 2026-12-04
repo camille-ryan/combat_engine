@@ -44604,7 +44604,10 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
         ]
 
     # ---- p12423c0: speed + 1d4, and odd rolls do not provoke -----------
-    def ride(seed: int) -> tuple[int, int, bool]:
+    # **Four, not three.** The annotation said three while the `return`
+    # hands back four, so every caller's unpack read as "not enough
+    # values" and the subscript on `o` below read off `object`. `#1398`.
+    def ride(seed: int) -> tuple[int, int, bool, bool]:
         world, me, _ = _board("p12423", seed)
         foe = enemies(world, me)[0]
         use(world, me, "p12423", targets=[foe], spend=False)
@@ -44614,10 +44617,20 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
         # all: `c.move` hands its destinations to the decider and the
         # default takes the first in sorted order, which is usually one
         # step. Which square the AI would pick is a policy question.
-        def decide(_a: object, _k: str, options: list, _p: str = "") -> object:
+        # **The key reads a SQUARE, and saying so is the whole fix.**
+        # `list[Any]` on the parameter was not enough -- `max`'s `key`
+        # gets its own inference and the lambda's `o` came out `object`,
+        # so both `o[0]` reads were diagnostics. A named helper that
+        # declares `Square` carries the type through, and the `try` is
+        # still what makes it safe for an option list of something else.
+        # `#1398`.
+        def _how_far(o: Square) -> int:
+            return max(abs(o[0] - here[0]), abs(o[1] - here[1]))
+
+        def decide(_a: object, _k: str, options: list[Any],
+                   _p: str = "") -> object:
             try:
-                return max(options, key=lambda o: max(
-                    abs(o[0] - here[0]), abs(o[1] - here[1])))
+                return max(options, key=_how_far)
             except (TypeError, IndexError):
                 return options[0]
 
@@ -137191,18 +137204,18 @@ def swimming_without_a_swim_speed(out: Result) -> None:
              f"keyed on but not stateable: {unstateable}")
 
     sea, _me2, _ = _board("m145a0", 1)
-    sea.terrain = frozenset({"aquatic"})
+    sea.terrain = set({"aquatic"})
     out.that(swim_dc(sea) == SWIM_DC["calm"] == 10,
              "unannounced water is calm, DC 10")
-    sea.terrain = frozenset({"aquatic", "rough"})
+    sea.terrain = set({"aquatic", "rough"})
     out.that(swim_dc(sea) == 15, "rough water is DC 15")
-    sea.terrain = frozenset({"aquatic", "stormy"})
+    sea.terrain = set({"aquatic", "stormy"})
     out.that(swim_dc(sea) == 20, "stormy water is DC 20")
-    sea.terrain = frozenset({"aquatic"})
+    sea.terrain = set({"aquatic"})
 
     # -- a creature WITH a swim speed is exempt, by the printed sentence --
     swimmer, me3, _ = _board("m145a0", 1)
-    swimmer.terrain = frozenset({"aquatic"})
+    swimmer.terrain = set({"aquatic"})
     mv3 = swimmer.need(me3, Movement)
     mv3.modes["swim"] = 6
     out.that(mv3.modes.get("swim") == 6, "the swimmer actually has a swim speed")
@@ -137215,7 +137228,7 @@ def swimming_without_a_swim_speed(out: Result) -> None:
 
     # -- success: half speed ----------------------------------------------
     win, me4, _ = _board("m145a0", 1)
-    win.terrain = frozenset({"aquatic"})
+    win.terrain = set({"aquatic"})
     win.rng.loaded = 20
     mv4 = win.need(me4, Movement)
     out.that(not mv4.modes.get("swim"), "this one has no swim speed")
@@ -137242,7 +137255,7 @@ def swimming_without_a_swim_speed(out: Result) -> None:
 
     # -- failure: it stays where it is ------------------------------------
     lose, me5, _ = _board("m145a0", 1)
-    lose.terrain = frozenset({"aquatic"})
+    lose.terrain = set({"aquatic"})
     lose.rng.loaded = 1
     mv5 = lose.need(me5, Movement)
     out.that(not mv5.modes.get("swim"), "the failing one has no swim speed either")
