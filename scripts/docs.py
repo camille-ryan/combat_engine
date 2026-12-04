@@ -83,18 +83,20 @@ NARRATIVE = re.compile(
 #: path -> the most lines it may hold. Above today's count, deliberately:
 #: see the module docstring on why an exact mark is the wrong shape.
 #:
-#: `story/` is the one that was trimmed -- 3,249 lines to 490 -- so its
-#: budget is the only one set from a *post-trim* measurement. The other
-#: eight are their arrival sizes and come down as each is trimmed (#1748
-#: passes 2 and 3).
+#: **Every one is now a post-trim measurement.** `#1748` distilled all nine
+#: files: 6,433 lines of rules-and-reasoning became 2,392 of rules, with the
+#: reasoning in five sibling `NOTES.md` files. So these are no longer
+#: arrival sizes to be worked down -- they are what the rules actually need,
+#: plus headroom for the next few. Coming down further is welcome; going up
+#: wants a reason in the commit.
 BUDGETS: dict[str, int] = {
-    "CLAUDE.md": 1300,
-    "scripts/CLAUDE.md": 700,
+    "CLAUDE.md": 650,
+    "scripts/CLAUDE.md": 450,
     "src/combat_engine/api/CLAUDE.md": 125,
-    "src/combat_engine/content/CLAUDE.md": 700,
-    "src/combat_engine/engine/CLAUDE.md": 200,
+    "src/combat_engine/content/CLAUDE.md": 400,
+    "src/combat_engine/engine/CLAUDE.md": 175,
     "src/combat_engine/etl/CLAUDE.md": 175,
-    "src/combat_engine/policy/CLAUDE.md": 250,
+    "src/combat_engine/policy/CLAUDE.md": 175,
     "src/combat_engine/story/CLAUDE.md": 550,
     "web/CLAUDE.md": 75,
 }

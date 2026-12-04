@@ -124,7 +124,7 @@ CHECKS = (
     # contract went BROKEN naming the file and line.
     Instrument("seams", ("uv", "run", "--group", "dev", "lint-imports",
                          "--config", ".importlinter"),
-               "the five component seams CLAUDE.md claims in prose"),
+               "the component seams CLAUDE.md claims in prose"),
     Instrument("rules", ("uv", "run", "scripts/rules.py"),
                "the two hand-copied rules tables still match the printed ones"),
     # **The instruction files only ever grew, and nothing watched them.**
