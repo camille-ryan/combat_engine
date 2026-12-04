@@ -6028,7 +6028,7 @@ def a_vampires_weaknesses_and_the_feat_that_lifts_them(out: Result) -> None:
 
         world2, me2, _ = _board("f3621" if feat else FEATURE, 1)
         if sunlit:
-            world2.terrain = frozenset({"sunlight"})
+            world2.terrain = set(frozenset({"sunlight"}))
         if not covered:
             _Cast(world=world2, me=me2, ref="drivers:vamp").uncover(on=me2)
         hp = world2.need(me2, Health)
@@ -6460,7 +6460,7 @@ def a_weapon_keyed_clause_is_offered_as_a_variant(out: Result) -> None:
         # The bola comes STOWED on this board -- measured -- so nothing
         # swings it until it is drawn, and the clause correctly did
         # nothing. Drawing it is the staging, said outright.
-        gear.stowed = [w.ref for w in gear.weapons if w.ref != "w3661"]
+        gear.stowed = set([w.ref for w in gear.weapons if w.ref != "w3661"])
         _dsl.use(world, me, REF, spend=False)
         return world, me, sorted(
             Cast(world=world, me=me, ref="drv").enemies())[0]
@@ -30307,14 +30307,14 @@ def fell_might(out: Result) -> None:
     def warlock(seed: int = 1):  # noqa: ANN202
         world, me, _ = _board(seed=seed)
         known = world.get(me, Powers) or world.add(me, Powers())
-        known.known = (*tuple(known.known), BOON, "p12887")
+        known.known = list((*tuple(known.known), BOON, "p12887"))
         # **The leg, or the row gates itself out.** `cf:warlock-f1s4` opens
         # with `c.build("sorcerer-king")` and now carries
         # `requires=on_leg(...)` as well, so a character without the leg is
         # not even armed -- which is the point of the gate and would make
         # this rule measure nothing.
         held = world.get(me, Build) or world.add(me, Build())
-        held.choices = (*tuple(held.choices), "sorcerer-king")
+        held.choices = set((*tuple(held.choices), "sorcerer-king"))
         # **Charisma, or the row never hits.** p12887 rolls Cha against
         # Fortitude and the board's creature is a monster with a default
         # ability line, so at +0 every attempt missed and both halves of
@@ -32690,7 +32690,7 @@ def a_reentrant_repeat_passes_a_spent_grant(out: Result) -> None:
             # this rule did: the grant never armed, so nothing was ever
             # exhausted and three cells failed for the harness rather than
             # for the code.
-            known.known = (*tuple(known.known), REF)
+            known.known = list((*tuple(known.known), REF))
             # A genuine prohibition, the sentence `c.forbid` is for.
             c.forbid(REF, on=me, until=When.ENCOUNTER)
         else:
@@ -33361,9 +33361,9 @@ def boon_traded(out: Result) -> None:
         world, me, _ = _board(seed=1)
         known = world.get(me, Powers) or world.add(me, Powers())
         refs = [BOON, "p12887", *(["f3232"] if with_feat else [])]
-        known.known = (*tuple(known.known), *refs)
+        known.known = list((*tuple(known.known), *refs))
         held = world.get(me, Build) or world.add(me, Build())
-        held.choices = (*tuple(held.choices), "sorcerer-king")
+        held.choices = set((*tuple(held.choices), "sorcerer-king"))
         # A pool with room in it, or `c.regain_points` correctly returns 0
         # for a full one and the trade would read as not happening.
         pool = world.get(me, PowerPoints) or world.add(me, PowerPoints())
@@ -33444,11 +33444,11 @@ def boon_offered_where_it_is_paid(out: Result) -> None:
         """(temp hp the printed payout gave, times the substitute ran)."""
         world, me, _ = _board(seed=1)
         known = world.get(me, Powers) or world.add(me, Powers())
-        known.known = (*tuple(known.known), REF)
+        known.known = list((*tuple(known.known), REF))
         held = world.get(me, Build) or world.add(me, Build())
         # The infernal leg, whose payout is temporary hit points -- the one
         # of the three with a number to read rather than a position change.
-        held.choices = (*tuple(held.choices), "infernal")
+        held.choices = set((*tuple(held.choices), "infernal"))
         arm_traits(world, me)
 
         ran: list[int] = []
@@ -33526,7 +33526,7 @@ def lent_augments(out: Result) -> None:
         world, me, _ = _board()
         world.add(me, PowerPoints(points=4))
         known = world.get(me, Powers) or world.add(me, Powers())
-        known.known = (*tuple(known.known), "p1450")
+        known.known = list((*tuple(known.known), "p1450"))
         c = Cast(world=world, me=me, ref="drivers:lent")
         ran = []
         if lend:
@@ -33595,7 +33595,7 @@ def counts_as_basic(out: Result) -> None:
              f" without running anything ({REGISTRY['p1333'].basic!r})")
 
     # **The designation.** Held, so it is a basic attack for this creature.
-    known.known = (*tuple(known.known), "p1333")
+    known.known = list((*tuple(known.known), "p1333"))
     designated = basics_of(world, me, "ranged")
     out.that("p1333" in designated,
              "holding it makes it one of this creature's ranged basic"
@@ -33612,7 +33612,7 @@ def counts_as_basic(out: Result) -> None:
     # line first, and the control then failed for the wrong reason -- which
     # would have read as the engine refusing a stand-in rather than as the
     # harness never offering one.
-    known.known = (*tuple(known.known), "p1341")
+    known.known = list((*tuple(known.known), "p1341"))
     c = Cast(world=world, me=me, ref="drivers:counts-as")
     c.as_basic("p1341", window="ranged")
     stands_in = basic_options(world, me, "ranged")
@@ -33706,7 +33706,7 @@ def empowerment_pool(out: Result) -> None:
     # audited green because the audit board arms first and then provokes.
     world4, me4, _ = _board()
     known4 = world4.get(me4, Powers) or world4.add(me4, Powers())
-    known4.known = (*tuple(known4.known), "cf:artificer-f0s0")
+    known4.known = list((*tuple(known4.known), "cf:artificer-f0s0"))
     enc = world4.encounter
     assert enc is not None
     enc.arm_traits_of(me4)
@@ -33733,7 +33733,7 @@ def empowerment_pool(out: Result) -> None:
     # allowance and the two cases look identical.
     world5, me5, _ = _board()
     known5 = world5.get(me5, Powers) or world5.add(me5, Powers())
-    known5.known = (*tuple(known5.known), "cf:artificer-f0s0")
+    known5.known = list((*tuple(known5.known), "cf:artificer-f0s0"))
     enc5 = world5.encounter
     assert enc5 is not None
     enc5.arm_traits_of(me5)
@@ -33887,7 +33887,7 @@ def bull_rush_riders(out: Result) -> None:
         stats.scores[Ability.STR] = 24       # land the Fortitude attack
         known = world.get(me, Powers) or world.add(me, Powers())
         if rider:
-            known.known = (*tuple(known.known), "p14383")
+            known.known = list((*tuple(known.known), "p14383"))
         place(world, me, (2, 7))
         place(world, foe, (3, 7))
         seen = [0]
@@ -55096,7 +55096,7 @@ def a_vampire_burns_only_uncovered(out: Result) -> None:
         # The premise of the control, asserted rather than assumed: the
         # sunproof board really does hand the vampire the feat.
         assert ("f3621" in known.all) is sunproof, known.all
-        world.terrain = frozenset({"sunlight"})
+        world.terrain = set(frozenset({"sunlight"}))
         if uncover:
             c.uncover(on=me)
         hurt = world.need(me, Health)
@@ -80878,7 +80878,7 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     #: `p4935` prints an **enemy** target and heals: a drain, which puts
     #: hit points into its *caster*. It cannot answer a dying ally, and the
     #: deny-list counted it as if it could.
-    held.known = ("p4935",)
+    held.known = list(("p4935",))
     held.used = {}
     out.that(not SC._could_be_saved(world, me),
              "an ally holding ONLY a heal that targets an **enemy** cannot"
@@ -80892,7 +80892,7 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     #: all: `p10274` inherits `dsl.ONE_CREATURE`, so it reads `enemy` by
     #: default. Uncounted for the same reason, by the same code path, and
     #: worth its own assertion because it is 122 rows against 17.
-    held.known = ("p10274",)
+    held.known = list(("p10274",))
     held.used = {}
     out.that(not SC._could_be_saved(world, me),
              "nor one holding only `p10274`, which declares no target line"
@@ -80904,7 +80904,7 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     #: The positive control, same board, same ally, one row changed. A pair
     #: whose negative half can be satisfied by a broken board proves
     #: nothing -- this is what says the board can still answer True.
-    held.known = ("p10273",)
+    held.known = list(("p10273",))
     held.used = {}
     out.that(SC._could_be_saved(world, me),
              "and the SAME ally holding `p10273` instead -- a heal that"
@@ -81846,9 +81846,10 @@ def a_feat_with_its_own_printed_choice_records_one(out: Result) -> None:
         return
     kept = list(build.choices)
     try:
-        build.choices = [
-            x for x in kept if not str(x).startswith("option:f1646:")
-        ] + ["option:p1448:cold"]
+        build.choices = set(
+            [x for x in kept if not str(x).startswith("option:f1646:")]
+            + ["option:p1448:cold"]
+        )
         out.that(breath_type(hand, chosen_for="f1646") is not None,
                  "with nothing recorded for the FEAT it falls through to"
                  " the breath's entry -- the eight siblings' reading, and"
@@ -81856,7 +81857,7 @@ def a_feat_with_its_own_printed_choice_records_one(out: Result) -> None:
                  " pick",
                  f"{breath_type(hand, chosen_for='f1646')}")
     finally:
-        build.choices = kept
+        build.choices = set(kept)
 
     # ---- and the row still plays -------------------------------------
     got = A.audit("f1646")
@@ -115009,10 +115010,10 @@ def a_tome_contains_two_chosen_dailies(out: Result) -> None:
     # Guarded, not `fire[0]`/`fire[1]`: under a plant that deals one
     # pick a bare index raises `IndexError` here and kills the rule
     # instead of failing it -- no FAIL line on the arms below.
-    said.choices = frozenset({
+    said.choices = {
         *said.choices,
         *(f"option:{FIRE}:{got}" for got in fire),
-    })
+    }
     known = must(world.get(me, Powers), "the character has powers")
     before = set(known.known)
     REGISTRY[FIRE].body(Cast(world=world, me=me, ref=FIRE))
@@ -115026,8 +115027,9 @@ def a_tome_contains_two_chosen_dailies(out: Result) -> None:
     # -- and nothing when the tome recorded nothing --------------------------
     w2, me2, _ = _board(FIRE, 1)
     bare = must(w2.get(me2, Build), "the character has a build")
-    bare.choices = frozenset(
-        c for c in bare.choices if not c.startswith(f"option:{FIRE}:"))
+    bare.choices = {
+        c for c in bare.choices if not c.startswith(f"option:{FIRE}:")
+    }
     known2 = must(w2.get(me2, Powers), "the character has powers")
     was = set(known2.known)
     REGISTRY[FIRE].body(Cast(world=w2, me=me2, ref=FIRE))
