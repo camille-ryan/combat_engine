@@ -8169,12 +8169,63 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     # with this call placed before the loop, and `dark` after it.
     _pose_lamp_and_spirit(world, caster, declared)
     _pose_own_shadow(world, caster, declared)
+    _pose_beast_form(world, caster, declared)
     # **After every other pose**, because the parent power is *used* rather
     # than painted on: it swings, lays effects and spends an action, so a
     # pose running after it would be dressing a board the parent has
     # already moved. The light poses above are the clearest case -- a
     # parent that conjures something would relight a darkened square.
     _pose_the_parent_power(world, caster, declared)
+
+
+def _pose_beast_form(world, caster: int, declared) -> None:  # noqa: ANN001
+    """Put the caster in beast form, for a row whose Requirement is being in it.
+
+    **68 rows carry the `beast form` keyword and three could not be used at
+    all**, each refused `requirement not met` -- `content.powers.druid
+    .forms.in_beast_form` tests for an effect labelled `druid beast form`
+    and nothing on this board ever laid one. #1744.
+
+    **Gated twice -- on the keyword and then on the refusal -- and only
+    the first is load-bearing.** The keyword gate is what keeps this away
+    from the rest of the tree: the printed rule bars *"attack, utility, or
+    feat powers that lack the beast form keyword"*, so a form laid on an
+    unrelated caster would refuse most of its hand.
+
+    The `usable` gate is **defensive and a plant proved it so.** Removing
+    it left 16 of the 62 already-usable beast rows green, and the reason is
+    by construction: every row that reaches here carries the keyword, so
+    the restriction it would trip cannot apply to it. Recorded rather than
+    adjusted, because a plant that stays green is a finding either way --
+    the gate buys not dressing a board that does not need it, and would
+    matter the moment the keyword gate above it widened.
+
+    Measured, all three:
+
+        i1586p1   (False, 'requirement not met') -> (True, '')
+        i2089p1   (False, 'requirement not met') -> (True, '')
+        i2094p1   (False, 'requirement not met') -> (True, '')
+
+    A plain labelled hold rather than using a shape-assuming power: the
+    Requirement reads the label and nothing else, and a real polymorph
+    would also swap the creature's attacks, which is a change to the board
+    this pose has no business making.
+    """
+    if declared is None:
+        return
+    if not any(getattr(k, "value", "") == "beast form"
+               for k in (getattr(declared, "keywords", None) or ())):
+        return
+    from combat_engine.engine.dsl import usable as _usable
+
+    if _usable(world, caster, declared)[0]:
+        return
+    from combat_engine.content.powers.druid.forms import BEAST
+    from combat_engine.engine.cast import Cast as _Cast
+
+    with contextlib.suppress(Exception):
+        _Cast(world=world, me=caster, ref="audit:beast").effect(
+            BEAST, until=When.ENCOUNTER, on=caster)
 
 
 #: What starting a fight emits no matter who is in it. Subtracted from what
