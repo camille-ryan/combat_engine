@@ -121,6 +121,31 @@ class Zone:
     #: Written by `Cast.suppress_aura`, cleared when that effect ends.
     #: #1516.
     asleep: bool = False
+    #: **The Perception DC to notice this region at all**, 0 for a zone
+    #: everybody can see -- which is every zone but one.
+    #:
+    #: `p13611` is the card: *"Without a Perception check (DC 10 + your
+    #: level + your Wisdom modifier), your enemies notice neither the zone
+    #: nor your use of this power."*
+    #:
+    #: **Per creature, which is why `Trap.found` is the wrong shape even
+    #: though it is the nearest thing.** That field is one bit for the
+    #: whole board -- the trap is found or it is not -- and this card
+    #: wants the snare unnoticed by *this* creature until *it* notices.
+    #: `noticed` below is the set that makes it per creature. #1382.
+    perception_dc: int = 0
+    #: Who has noticed it. Resolved **once per creature, on the first ask**
+    #: -- see `query.notices`, which is the only writer.
+    #:
+    #: **Lazily rather than at a moment, and that is the design question
+    #: `#1382` parked.** The card prints a DC and no trigger: there is no
+    #: "when a creature could first see it" event on the bus, and
+    #: inventing one would be a rule the page does not print. Asking on
+    #: the first ask makes the moment *"the first time it matters"*, which
+    #: needs no event and cannot be missed. PHB p186 is the rule behind
+    #: using passive Perception for it: an active check *"needs a minor
+    #: action"*, so a creature that has spent none is noticing passively.
+    noticed: set[int] = field(default_factory=set)
     #: False, True, or what sort of going it is -- see `Grid.difficult`.
     difficult: bool | str = False
     blocks_sight: bool = False
@@ -673,6 +698,7 @@ class Zones:
         extra_cost_for: str = "",
         extra_cost_if_difficult: bool = False,
         difficult_in_flight: bool = False,
+        unnoticed: int = 0,
         closed_to: frozenset[str] | set[str] | None = None,
         closed_to_for: str = "",
     ) -> int:
@@ -780,6 +806,7 @@ class Zones:
             extra_cost_if_difficult=extra_cost_if_difficult,
             difficult_in_flight=difficult_in_flight,
             closed_to=bars,
+            perception_dc=unnoticed,
             closed_to_for=closed_to_for,
         )
         made = self._spawn(zone, when, sustain, sustain_inside)

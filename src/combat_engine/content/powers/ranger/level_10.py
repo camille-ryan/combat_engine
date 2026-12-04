@@ -324,7 +324,6 @@ def p13610(c: Cast) -> None:
 
 @power(
     "p13611",
-    dropped=("c.zone(unnoticed=)",),
     level=10,
     cls="ranger",
     usage=ENCOUNTER,
@@ -340,14 +339,38 @@ def p13611(c: Cast) -> None:
     as well as on entry, and it keeps biting. The printed line fires once and
     the zone is gone.
 
-    Going unnoticed without a Perception check is not written -- a zone is
-    visible to everyone or to no one, with no check between.
+    **Going unnoticed is written now**, and the old note here said *"a zone
+    is visible to everyone or to no one, with no check between"*, which was
+    true of the engine and is no longer. `unnoticed=` is the DC the card
+    prints, and `query.notices` is the reader:
+
+      > *"Without a Perception check (DC 10 + your level + your Wisdom
+      > modifier), your enemies notice neither the zone nor your use of
+      > this power."*
+
+    **`10 + c.level + c.wis_mod`, read off the card and not derived.** The
+    card prints the whole formula, which is unusual -- most cards defer to
+    a level band -- so there is nothing to look up in `dc.py` and nothing
+    to approximate.
+
+    **Per creature, which `Trap.found` could not do.** That field is one
+    bit for the board; this card wants the snare unnoticed by *this*
+    enemy until *it* notices. `Zone.noticed` is the set.
+
+    **And the thing that reads it is not here yet**, which is worth
+    stating rather than leaving to be discovered: nothing in
+    `policy/` avoids a hazardous zone today, so an enemy walks into this
+    snare whether it has noticed it or not. That half is `#1388` and is
+    AI policy. What is written is the fact and its reader -- the DC, the
+    per-creature answer, and `query.notices` -- so the clause is no longer
+    missing from the row.
     """
     room = sorted(sq for sq in c.area() if not c.in_squares([sq]))
     spot = c.choose(room, f"{c.ref}: where the snare is laid") if room else None
     if spot is None:
         return
-    zone = c.zone({spot}, until=When.ENCOUNTER, label=c.ref)
+    zone = c.zone({spot}, until=When.ENCOUNTER, label=c.ref,
+                  unnoticed=10 + c.level + c.wis_mod)
     me = c.me
 
     def spring(ev: ZoneEntered) -> None:

@@ -22104,6 +22104,17 @@ class Cast:
         extra_cost_if_difficult: bool = False,
         difficult_in_flight: bool = False,
         closed_to: frozenset[str] | set[str] | None = None,
+        #: **The Perception DC to notice this region at all.** One card
+        #: prints it -- `p13611`: *"Without a Perception check (DC 10 +
+        #: your level + your Wisdom modifier), your enemies notice neither
+        #: the zone nor your use of this power."* 0 is every other zone in
+        #: the game, visible to everybody, and `query.notices` answers
+        #: True for those in one comparison.
+        #:
+        #: Named for the sentence rather than for the field: the card says
+        #: the thing goes UNNOTICED, and the number is what it takes to
+        #: notice it. `#1382`.
+        unnoticed: int = 0,
         closed_to_for: str = "",
     ) -> int:
         """`obscured=Light.DIM` is "lightly obscured", `Light.DARK` is
@@ -22217,6 +22228,7 @@ class Cast:
             extra_cost_for=extra_cost_for,
             extra_cost_if_difficult=extra_cost_if_difficult,
             difficult_in_flight=difficult_in_flight,
+            unnoticed=unnoticed,
             closed_to=closed_to, closed_to_for=closed_to_for,
         )
 

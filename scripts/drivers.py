@@ -73683,6 +73683,123 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
              " claws would never get them back")
 
 
+def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
+    """`p13611`'s snare, and the DC it prints for noticing it.
+
+      > *"The target becomes a zone ... Without a Perception check (DC 10
+      > + your level + your Wisdom modifier), your enemies notice neither
+      > the zone nor your use of this power."*
+
+    **The old note on the row said this could not be written** -- *"a zone
+    is visible to everyone or to no one, with no check between"* -- and
+    that was true of the engine rather than of the card.
+
+    **`Trap.found` is the nearest thing and the wrong shape.** It is one
+    bit for the whole board; this card wants the snare unnoticed by *this*
+    enemy until *it* notices, so the answer has to be per creature.
+    `Zone.noticed` is the set and `Zone.perception_dc` is the number.
+
+    **Resolved on the FIRST ASK, which is the design question `#1382`
+    parked.** The card prints a DC and no trigger, and there is no "a
+    creature could now see this" event on the bus -- inventing one would
+    be a rule the page does not print. The first ask is the first time the
+    answer matters.
+
+    **Passive Perception, because PHB p186 says an active check costs a
+    minor action**: a creature that has spent none is noticing passively,
+    which is `skills.passive`.
+
+    **And the consumer is NOT here**, which these assertions do not
+    pretend otherwise about: nothing in `policy/` avoids a hazardous zone,
+    so an enemy walks into the snare whether it has noticed it or not.
+    That is `#1388`. What is asserted here is the fact and its reader.
+    """
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.query import allies, enemies, notices
+    from combat_engine.engine.skills import passive
+    from combat_engine.engine.zones import Zone
+
+    world, caster, _ = _board("p13611", 1)
+    out.that(use(world, caster, "p13611"), "the row fires")
+    mine = [z for z, _r in world.each(Zone)
+            if must(world.get(z, Zone), "a zone").label == "p13611"]
+    out.that(len(mine) == 1, "and lays one zone", f"{mine}")
+    if not mine:
+        return
+    snare = must(world.get(mine[0], Zone), "the snare")
+
+    want = 10 + 10 + 3
+    out.that(snare.perception_dc == want,
+             f"**the DC is the printed formula** -- 10 + the level + the"
+             f" Wisdom modifier, which this card spells out rather than"
+             f" deferring to a band, so there is nothing in `dc.py` to"
+             f" look up and nothing to approximate. Expected {want}",
+             f"{snare.perception_dc}")
+
+    out.that(notices(world, caster, mine[0]),
+             "**the ranger who laid it notices it** -- the card divides the"
+             " world into the ranger and \"your enemies\", and nothing"
+             " about laying a snare hides it from whoever laid it")
+    mate = next(iter(sorted(allies(world, caster))), None)
+    out.that(mate is None or notices(world, mate, mine[0]),
+             "and so does an ally, for the same sentence -- which is also"
+             " what keeps `api/wire.py` honest, since it renders one view"
+             " and that view is the party's",
+             f"ally={mate}")
+
+    foes = sorted(enemies(world, caster))
+    out.that(bool(foes), "there are enemies to not notice it", f"{foes}")
+    unaware = [f for f in foes if not notices(world, f, mine[0])]
+    out.that(len(unaware) == len(foes)
+             and all(passive(world, f, "perception") < snare.perception_dc
+                     for f in foes),
+             "**and NO enemy notices it** -- every one of their passive"
+             " Perception totals is under the printed DC, which is the"
+             " premise as well as the result: an arm that passed because"
+             " nothing was asked would look the same",
+             f"{[(f, passive(world, f, 'perception')) for f in foes]}"
+             f" vs DC {snare.perception_dc}")
+    out.that(not snare.noticed,
+             "and nothing is recorded, because nobody passed",
+             f"{sorted(snare.noticed)}")
+
+    # -- the other two branches, on zones built for them -----------------
+    #
+    # **Built rather than found, because no printed card has a beatable
+    # DC.** `p13611` is the only row in the game that sets one and its
+    # formula puts it out of reach of every passive total on this board --
+    # so the pass branch and the fast path have no printed subject and
+    # would go untested. That is a statement about the corpus, not a
+    # shortcut: the thing under test is `query.notices`, and these are its
+    # other two answers.
+    foe = foes[0] if foes else caster
+    seen = passive(world, foe, "perception")
+    easy = world.zones.create(caster, "drivers:easy", {(1, 1)},
+                              When.ENCOUNTER, unnoticed=max(1, seen - 5))
+    plain = world.zones.create(caster, "drivers:plain", {(3, 3)},
+                               When.ENCOUNTER)
+    out.that(notices(world, foe, easy)
+             and foe in must(world.get(easy, Zone), "easy").noticed,
+             "**a DC the creature's passive total beats is noticed AND"
+             " RECORDED** -- recorded is the half that stops the same"
+             " creature being asked twice and getting two answers",
+             f"passive {seen} vs {must(world.get(easy, Zone), 'easy').perception_dc},"
+             f" noticed={sorted(must(world.get(easy, Zone), 'easy').noticed)}")
+    out.that(notices(world, foe, plain)
+             and not must(world.get(plain, Zone), "plain").noticed,
+             "**and a zone with no DC is noticed by everybody and records"
+             " NOBODY** -- which is every other zone in the game, answered"
+             " in one comparison before any skill is read",
+             f"dc={must(world.get(plain, Zone), 'plain').perception_dc},"
+             f" noticed={sorted(must(world.get(plain, Zone), 'plain').noticed)}")
+
+    out.that(not REGISTRY["p13611"].unfinished,
+             "and p13611 carries no marker: it said `c.zone(unnoticed=)`,"
+             " which is the parameter that now exists",
+             f"{REGISTRY['p13611'].unfinished}")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -166311,6 +166428,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "unnoticed_zone": (
+        a_zone_may_go_unnoticed_until_a_creature_perceives_it,
+        "a zone may carry a Perception DC and go unnoticed per creature,"
+        " resolved on the first ask (#1382)",
     ),
     "monster_draws": (
         a_monster_can_draw_and_sheathe_its_printed_line,

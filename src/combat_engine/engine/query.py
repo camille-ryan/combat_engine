@@ -4371,6 +4371,63 @@ def held_by(world: World, eid: int) -> list[int]:
     return holders(world, eid)
 
 
+def notices(world: World, watcher: int, zone: int) -> bool:
+    """Has this creature noticed that zone? Resolved once, on the first ask.
+
+    **Every zone in the game answers True in one comparison**, because
+    `Zone.perception_dc` is 0 for all but one card. `p13611`:
+
+      > *"Without a Perception check (DC 10 + your level + your Wisdom
+      > modifier), your enemies notice neither the zone nor your use of
+      > this power."*
+
+    **The owner's own side always notices it.** The card divides the world
+    into the ranger and "your enemies", and nothing about laying a snare
+    hides it from the person who laid it -- which is also what keeps the
+    page honest, since `api/wire.py` renders one view and that view is the
+    party's.
+
+    **Passive Perception, and the printed rule is why.** PHB p186: *"If
+    you want to use the skill actively, you need to take a minor action or
+    spend 1 minute listening or searching."* A creature that has spent
+    neither is noticing passively, which is `skills.passive` -- 10 plus
+    the modifier. An active look is `actions._spotting`'s minor and is a
+    different door; this one costs nothing and is what "notices" means
+    when nobody is looking.
+
+    **Resolved on the FIRST ASK and recorded, which is the design question
+    `#1382` parked.** The card prints a DC and no trigger, and there is no
+    "a creature could now see this" event on the bus -- inventing one
+    would be a rule the page does not print. The first ask is the first
+    time the answer matters, so it cannot be missed and it cannot fire
+    early. Recording it in `Zone.noticed` is what stops the same creature
+    being asked twice and getting two answers.
+
+    **A failure is recorded too -- by absence, and that is a real
+    limitation rather than an oversight.** `noticed` holds only the
+    creatures that passed, so a creature whose passive total loses is
+    asked again on the next ask and loses again: `passive` is
+    deterministic, so the answer is stable for as long as nothing modifies
+    the creature's Perception. A bonus arriving mid-fight therefore lets
+    it notice, which is the behaviour a reader would want and is not
+    something the card speaks to either way.
+    """
+    from .skills import passive
+    from .zones import Zone
+
+    region = world.get(zone, Zone)
+    if region is None or not region.perception_dc:
+        return True
+    if watcher == region.owner or watcher in allies(world, region.owner):
+        return True
+    if watcher in region.noticed:
+        return True
+    if passive(world, watcher, "perception") >= region.perception_dc:
+        region.noticed.add(watcher)
+        return True
+    return False
+
+
 def sees_invisible(world: World, eid: int) -> bool:
     """Does this creature see what is hidden from everybody else?
 
