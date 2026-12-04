@@ -2411,7 +2411,7 @@ class RaceLine:
         )
 
     def granted(self, pick: Random | None = None,
-                extra: int = 0) -> list[str]:
+                extra: int = 0, pinned: Iterable[str] = ()) -> list[str]:
         """The rows a character of this race carries into a fight.
 
         Its traits, and its racial powers -- or **one** of them where the
@@ -2436,6 +2436,26 @@ class RaceLine:
         `etl.item.sub_options` identifies the family *by*, "the power each
         one grants, not a list of headings" -- so there is nothing to
         record and no second decision to get out of step.
+
+        **`pinned` is the sheet's own answer and overrides the draw**, in
+        exactly the shape `power_swap(pinned=)` already has and for the
+        same reason `#1707` gives there: without it a re-tune is undone on
+        the next spawn, because the draw picks again and the choice a
+        person made is gone. The records are `manifest:<race>:<ref>` and
+        `spawn` writes them.
+
+        **It TOPS UP rather than replacing, which is the half that would be
+        easy to get wrong.** `f604` can be held more than once, so a sheet
+        may pin one manifestation while the feat count says two: the pins
+        come first, in their recorded order, and the draw fills whatever
+        is left. Pinning more than the character may carry takes the first
+        `want` of them rather than raising, which is the same clamp the
+        `extra` cap above applies.
+
+        Only a pin naming a row in this race's own `one_of` counts, so a
+        sheet carrying another race's manifestation -- a hybrid reloaded
+        against one of its two lines -- is ignored rather than granted
+        something this race does not have. `#1446`.
         """
         from combat_engine.engine.dsl import REGISTRY
 
@@ -2473,10 +2493,15 @@ class RaceLine:
         if not options:
             return [*self.traits, *written]
         want = min(1 + max(extra, 0), len(options))
-        chosen = (
-            options[:want] if pick is None
-            else sorted(pick.sample(options, want))
-        )
+        # **The pins first, then the draw fills the rest.** The draw is
+        # taken either way, so `pick` advances identically whether or not
+        # a sheet carries pins -- the rule every dealer here follows, and
+        # what keeps a pinned character on the same stream as a fresh one.
+        keep = [r for r in options if f"manifest:{self.ref}:{r}" in set(pinned)]
+        drawn = (options[:want] if pick is None
+                 else sorted(pick.sample(options, want)))
+        chosen = [*keep[:want],
+                  *(r for r in drawn if r not in keep)][:want]
         # **And the legs not taken come off.** A trait leg is in `traits`
         # and would otherwise be handed over beside the power that was
         # chosen instead -- which is what the tree works around today, with
@@ -9142,6 +9167,97 @@ def swaps_on_rest(
     return sorted(out, key=lambda s: s.feat)
 
 
+def manifest_on_rest(
+    who: Character, *, choices: Iterable[str], out: str, into: str,
+) -> tuple[Character, frozenset[str]]:
+    """*"When you take a short rest or an extended rest, you can adopt this
+    new elemental manifestation instead of the one you had been
+    exhibiting."* -- `f604`.
+
+    The sentence `#1446` was filed for. The feat's *other* sentence --
+    selecting a new manifestation at all -- landed with
+    `MORE_MANIFESTATIONS` and `RaceLine.granted(extra=)`; this is the one
+    that lets a rest change which of them the character exhibits.
+
+    **`retrain_on_rest` beside this is the wrong shape and the issue said
+    so**, which is why this is its own verb rather than a branch in that
+    one. That function flips a **feat's** `Swap.pool` trade off two
+    records -- `option:<feat>:<in>` and `swapped:<feat>:<out>+<in>` -- and
+    a manifestation is not a trade: there is no original to put back and
+    no card the feat grants. It is one of a list of thirteen, and which
+    one is a single record.
+
+    **So the record is `manifest:<race>:<ref>`**, written by `spawn` and
+    read by `RaceLine.granted(pinned=)`. The issue measured the absence of
+    exactly that: *"`RaceLine.granted` returns the picked rows and records
+    no pair"*, and *"`Character` carries `race` and `race2` and no field
+    for which 'choose one' rows were picked, so a re-tune has nothing to
+    read or rewrite."* Both halves exist now.
+
+    **Returns the sheet AND the choices that go with it**, the same
+    arrangement `retrain_on_rest` has and for the same reason: the pin
+    lives on the `Character` and the record lives in the set that becomes
+    `Build.choices`, so a caller that writes one and not the other loses
+    the change on the next load.
+
+    **A SHORT rest counts, which is the clause nothing else in the tree
+    distinguishes.** The issue names that as a third gap -- *"the card is
+    about a short rest as well as an extended one, and nothing in the tree
+    distinguishes the two for a build-time pick"* -- and the honest
+    resolution is that this function does not need to: it is a pure
+    rewrite of a sheet, so **the caller's rest is the rest**. Naming a
+    duration here would invent a distinction the card does not ask for,
+    since `f604` permits both. `retrain_on_rest` is extended-only because
+    its four cards say so, and that difference is in the cards rather than
+    in the mechanism.
+
+    **Raises rather than returning the sheet unchanged**, exactly as
+    `retrain` and `retrain_on_rest` do and for their stated reason: a
+    silent no-op hands back a character that looks re-tuned and is not.
+    """
+    line = RACES.get(who.race)
+    if line is None:
+        raise ValueError(f"{who.race or 'a raceless character'} has no race line")
+    options = set(line.one_of)
+    if out not in options or into not in options:
+        raise ValueError(
+            f"{out!r} and {into!r} are not both 'choose one' rows of "
+            f"{who.race}, which offers {sorted(options)}"
+        )
+    said = set(choices)
+    gone = f"manifest:{line.ref}:{out}"
+    if gone not in said:
+        raise ValueError(
+            f"this sheet does not record exhibiting {out}, so there is "
+            f"nothing to adopt {into} instead of"
+        )
+    if into == out:
+        raise ValueError(f"{into} is already what this character exhibits")
+    kept = frozenset({*(said - {gone}), f"manifest:{line.ref}:{into}"})
+    # **EVERY manifestation this sheet records is pinned, not only the new
+    # one, and getting that wrong is what the first version of this did.**
+    # `granted` tops the pins up from the draw, and the draw is the same
+    # stream it always was -- so pinning one of two left the second slot
+    # to be refilled, and it refilled with **the manifestation just
+    # given up**. Measured: an `r33` exhibiting `p14076` and `p1766`
+    # adopted `p1767` and came back exhibiting `p1767` and `p14076`, which
+    # is the opposite of the clause.
+    #
+    # The sheet's records are the authority rather than
+    # `who.choices_pinned`, which is empty for every character built from
+    # scratch -- so reading the pin would carry nothing forward. That is
+    # the same choice `retrain_on_rest` makes for the same reason: *"for
+    # reporting the `option:` record is the authority and is the one that
+    # survives a sheet being reloaded."*
+    mine = f"manifest:{line.ref}:"
+    now = sorted(
+        f"{mine}{into}" if c == gone else c
+        for c in said if c.startswith(mine)
+    )
+    pins = [c for c in who.choices_pinned if not c.startswith(mine)]
+    return replace(who, choices_pinned=(*pins, *now)), kept
+
+
 def retrain_on_rest(
     who: Character, feat: str, *, choices: Iterable[str],
 ) -> tuple[Character, frozenset[str]]:
@@ -11167,7 +11283,24 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     racial = race.granted(
         Random(f"{world.rng.seed}:{who.race}:racial"),
         extra=sum(1 for f in who.feats if f in MORE_MANIFESTATIONS),
+        # **The sheet's own answer, when it has one**, for the reason
+        # `#1707` gives at the two `power_swap(pinned=)` calls above:
+        # without it a person's re-tune is undone on the next spawn,
+        # because this draw picks again. `#1446`.
+        pinned=who.choices_pinned,
     ) if race is not None else []
+    # **And what it chose is RECORDED, which is what `#1446` was really
+    # missing.** The issue measured it as *"`Character` carries `race` and
+    # `race2` and no field for which 'choose one' rows were picked, so a
+    # re-tune has nothing to read or rewrite"*. `choices_pinned` is the
+    # field now and these are the records that fill it -- derived by
+    # intersecting what `granted` returned with the race's own `one_of`
+    # rather than by drawing a second time, which would be a different
+    # answer on the same stream.
+    manifests = (
+        [f"manifest:{race.ref}:{r}" for r in racial if r in set(race.one_of)]
+        if race is not None else []
+    )
     # Proficiency is the same kind of sentence, and it has to be settled
     # before the shield is, because what is in the other hand decides
     # whether there is room for one. A race trains a character in weapons
@@ -11338,6 +11471,12 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # The pool draw above, under the same `option:` key, so
                 # one reader (`Cast.chosen_option`) answers both. #1114.
                 *swapped_in,
+                # **Which "choose one" racial rows this character carries.**
+                # `manifest:<race>:<ref>`, so `Sheet.choices` persists them
+                # and `RaceLine.granted(pinned=)` reads them back --
+                # the two halves `#1446` needed in order for a rest to
+                # change one.
+                *manifests,
             }
         ),
         # **Training, which nothing recorded until #565.** Its own stream,

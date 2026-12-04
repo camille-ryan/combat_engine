@@ -73920,6 +73920,138 @@ def a_person_may_choose_their_own_equipment(out: Result) -> None:
              f"{[(m.ref, type(m.powers).__name__) for m in back.gear]}")
 
 
+def a_rest_may_adopt_a_different_manifestation(out: Result) -> None:
+    """`f604`'s second sentence, which `#1446` was filed for.
+
+      > *"When you take a short rest or an extended rest, you can adopt
+      > this new elemental manifestation instead of the one you had been
+      > exhibiting."*
+
+    The feat's FIRST sentence -- selecting a new manifestation at all --
+    landed with `MORE_MANIFESTATIONS` and `RaceLine.granted(extra=)`. This
+    is the one that lets a rest change which of them is exhibited, and the
+    issue measured three things missing:
+
+    ```
+    retrain_on_rest        flips a FEAT's Swap.pool trade off two records;
+                           a manifestation is not a trade
+    no field for the pick  "RaceLine.granted returns the picked rows and
+                           records no pair"
+    short vs extended      nothing distinguishes them for a build-time pick
+    ```
+
+    **The first two are built and the third dissolves.**
+    `manifest:<race>:<ref>` is the record, `spawn` writes it,
+    `RaceLine.granted(pinned=)` reads it back, and
+    `chargen.manifest_on_rest` rewrites it. The short/extended question
+    needs no answer because the function is a pure rewrite of a sheet --
+    the caller's rest is the rest, and `f604` permits both, so naming a
+    duration would invent a distinction the card does not ask for.
+
+    **EVERY manifestation on the sheet is re-pinned, not only the new
+    one**, and the first version of this got that wrong in the direction
+    that matters. `granted` tops the pins up from the draw, so pinning one
+    of two left the second slot to be refilled -- and it refilled with the
+    manifestation just given up. Measured: an `r33` exhibiting `p14076`
+    and `p1766` adopted `p1767` and came back exhibiting `p1767` and
+    `p14076`. That is the clause inverted, and it passed every assertion
+    about the new manifestation being present.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import Build as BuildState
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+
+    line = chargen.RACES.get("r33")
+    out.that(line is not None and len([r for r in line.one_of if r in REGISTRY])
+             >= 3,
+             "r33 prints a long `choose one` list, which is what makes a"
+             " swap a real choice rather than a coin",
+             f"{len([r for r in line.one_of if r in REGISTRY]) if line else 0}")
+    if line is None:
+        return
+
+    world, _me, _ = _board("f604", 1)
+    who = chargen.Character("c3", 5, race="r33", feats=["f604"])
+    first = chargen.spawn(world, who, (3, 3))
+    state = must(world.get(first, BuildState), "the character has a build")
+    worn = sorted(c for c in state.choices if c.startswith("manifest:r33:"))
+    out.that(len(worn) == 2,
+             "**the character exhibits TWO manifestations and the sheet"
+             " RECORDS both** -- one for the race and one for `f604`. The"
+             " recording is what `#1446` found missing: *\"granted returns"
+             " the picked rows and records no pair\"*",
+             f"{worn}")
+    if len(worn) != 2:
+        return
+    gave_up = worn[0].split(":")[2]
+    adopt = next((r for r in line.one_of
+                  if r in REGISTRY and f"manifest:r33:{r}" not in worn), "")
+    out.that(bool(adopt),
+             "and there is a third manifestation to adopt", f"{adopt!r}")
+    if not adopt:
+        return
+
+    after, kept = chargen.manifest_on_rest(
+        who, choices=state.choices, out=gave_up, into=adopt)
+    out.that(sorted(c for c in kept if c.startswith("manifest:"))
+             == sorted([worn[1], f"manifest:r33:{adopt}"]),
+             "**the returned CHOICES swap one record for the other and"
+             " leave the second alone** -- both halves are returned"
+             " because the pin lives on the `Character` and the record in"
+             " the set that becomes `Build.choices`, and a caller writing"
+             " one loses the change on the next load",
+             f"{sorted(c for c in kept if c.startswith('manifest:'))}")
+    out.that(sorted(after.choices_pinned)
+             == sorted([worn[1], f"manifest:r33:{adopt}"]),
+             "**and the PIN carries BOTH, which is the arm the first"
+             " version of this failed** -- pinning only the new one left"
+             " the other slot to be refilled from the draw, and it"
+             " refilled with the manifestation just given up",
+             f"{after.choices_pinned}")
+
+    # -- and it survives the respawn, which is the whole point -----------
+    world2, _me2, _ = _board("f604", 1)
+    second = chargen.spawn(world2, after, (3, 3))
+    state2 = must(world2.get(second, BuildState), "the re-tuned character")
+    now = sorted(c for c in state2.choices if c.startswith("manifest:r33:"))
+    out.that(now == sorted([worn[1], f"manifest:r33:{adopt}"]),
+             "**a fresh spawn of the re-tuned sheet exhibits the adopted"
+             " manifestation and not the old one** -- without"
+             " `granted(pinned=)` the draw picks again and the person's"
+             " choice is gone, which is `#1707`'s lesson applied to a"
+             " racial pick",
+             f"{now}")
+    known = must(world2.get(second, Powers), "the character knows rows")
+    out.that(adopt in known.known,
+             f"and {adopt} is really in the hand, not only in the record",
+             f"{adopt in known.known}")
+    out.that(gave_up not in known.known,
+             f"**and {gave_up} is GONE from the hand** -- \"instead of the"
+             " one you had been exhibiting\", which is the half an"
+             " assertion about the new row passing cannot see",
+             f"{gave_up in known.known}")
+
+    # -- the refusals, because a silent no-op is the failure mode --------
+    for why, kw in (
+        ("a row this race does not print", {"out": gave_up, "into": "p1"}),
+        ("a manifestation the sheet does not record",
+         {"out": adopt, "into": gave_up}),
+        ("adopting what it already exhibits",
+         {"out": gave_up, "into": gave_up}),
+    ):
+        raised = ""
+        try:
+            chargen.manifest_on_rest(who, choices=state.choices, **kw)
+        except ValueError as exc:
+            raised = str(exc)
+        out.that(bool(raised),
+                 f"**{why} RAISES** rather than handing back a character"
+                 " that looks re-tuned and is not -- the reason `retrain`"
+                 " and `retrain_on_rest` both raise",
+                 f"{raised[:70]!r}")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -166548,6 +166680,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "manifest_swap": (
+        a_rest_may_adopt_a_different_manifestation,
+        "a rest adopts one elemental manifestation instead of another, and"
+        " it survives the respawn (#1446)",
     ),
     "kit_choice": (
         a_person_may_choose_their_own_equipment,
