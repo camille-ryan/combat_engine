@@ -74313,6 +74313,116 @@ def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
                  f"{mine.granted_by.get(lent)!r}")
 
 
+def a_powers_prerequisite_is_level_blind_and_that_is_measured(out: Result) -> None:
+    """`#1148`'s second half, and the finding is that it cannot move.
+
+    The issue says the feats half and the powers half are the same fault:
+
+      > *"the same applies to `powers`: `dealt_hand` is handed the final
+      > level."*
+
+    The feats half landed -- `_feat_levels` is the slot-to-level map and
+    `feats_for` judges each slot at the level it was taken. This rule is
+    about the other half, and it pins a measurement rather than a fix:
+    **passing the final level instead of a per-level one changes no
+    refusal, for any class, at any level.**
+
+    Why, which is the part worth keeping: `power.prereq` carries four
+    kinds of atom and `_gate_met` reads only two of them.
+
+    ```
+    skill   77   set at level 1 and by feats, not by level
+    ref     38   WAIVED -- not in `_READABLE_ATOMS`
+    term    20   WAIVED
+    race     5   does not move with level
+    ```
+
+    So `level` reaches `Character(level=...)` and nothing in the readable
+    set consults it. Measured over every class crossed with four races and
+    levels 1..10: **0 of 104 combinations** move.
+
+    **This is not an argument that the issue was wrong**, and the FIRST
+    plant for it was wrong in a way worth recording. I planted
+    `_READABLE_ATOMS` growing an atom and the arm stayed **green**, which
+    looked like a weak assertion and is not: `_gate_met` calls
+    `meets(node, who, [])` with an **empty powers list**, so a `ref` atom
+    is False for every character at every level and the refusal set grows
+    *identically* at all of them.
+
+    So the level-blindness is **structural in `_gate_met`** rather than a
+    property of the atom set, and the powers half needs that function
+    handed the hand-so-far before a per-level pass could differ at all.
+    That is a bigger change than the issue's wording suggests and it is
+    the honest next step.
+
+    The arm below reds on a refusal set that really moves with level --
+    planted and confirmed -- which is the condition that matters whatever
+    makes it move.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen.choices import power_gates
+    from combat_engine.content import loader  # noqa: F401
+
+    gates = power_gates()
+    out.that(len(gates) > 100,
+             "the corpus really carries power prerequisites, or everything"
+             " below is vacuous",
+             f"{len(gates)}")
+
+    kinds: dict[str, int] = {}
+
+    def walk(node: object) -> None:
+        if not isinstance(node, dict):
+            return
+        for key, value in node.items():
+            if key in ("all", "any"):
+                for child in value:
+                    walk(child)
+            else:
+                kinds[key] = kinds.get(key, 0) + 1
+
+    for node in gates.values():
+        walk(node)
+    out.that(set(kinds) and not set(kinds) - {"skill", "ref", "term", "race",
+                                              "ability", "min", "level",
+                                              "class", "build"},
+             "**the atoms on a power prerequisite are a known set** -- if a"
+             " new one appears this rule is the thing that noticed",
+             f"{dict(sorted(kinds.items()))}")
+
+    moved = []
+    for cls in sorted(chargen.CLASSES):
+        for race in ("", "r2", "r3", "r6"):
+            seen = {
+                lvl: chargen._refused_by_prereq(
+                    cls, lvl, "", race, {"arcana", "athletics"})
+                for lvl in range(1, 11)
+            }
+            if len({frozenset(v) for v in seen.values()}) != 1:
+                moved.append((cls, race))
+    out.that(not moved,
+             "**no class and no race refuses a different set of powers at"
+             " level 10 than at level 1** -- so `#1148`'s powers half is"
+             " inert today, and this arm is what goes red the day"
+             " `_READABLE_ATOMS` grows `ref` and a per-level pass starts"
+             " mattering",
+             f"{len(chargen.CLASSES) * 4} combinations, {len(moved)} moved:"
+             f" {moved[:4]}")
+
+    # -- and the FEATS half really is per level, which is the contrast ----
+    out.that(len(chargen._feat_levels(10)) == chargen.feat_slots(10),
+             "**the feats half has a slot-to-level map and its length is"
+             " the slot count by construction** -- which is what `#1013`"
+             " needs from this issue and what the powers half has no"
+             " equivalent of",
+             f"{chargen._feat_levels(10)} vs {chargen.feat_slots(10)}")
+    out.that(chargen._feat_levels(10) == sorted(chargen._feat_levels(10))
+             and chargen._feat_levels(10)[0] == 1,
+             "and it is in level order starting at 1, so an advancer can"
+             " append to it rather than re-deal",
+             f"{chargen._feat_levels(10)}")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -166941,6 +167051,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "level_blind_powers": (
+        a_powers_prerequisite_is_level_blind_and_that_is_measured,
+        "a power's printed prerequisite refuses the same set at level 1 and"
+        " level 10, so #1148's powers half is inert -- measured (#1148)",
     ),
     "grant_provenance": (
         a_grant_records_which_row_handed_the_card_over,
