@@ -57906,6 +57906,22 @@ def a_prerequisite_term_resolves(out: Result) -> None:
                  if chargen.class_role(c) == leaf["role"]), None)
         if "race" in leaf:
             return Character(cls="fighter", level=10, race=leaf["race"]), []
+        if "background" in leaf:
+            # **A `background` leaf, which this builder did not know** --
+            # the same gap the `source` note below records, found the same
+            # way: `#1537`'s eleven background entries came back
+            # `None` from here and the arm reported all eleven *never
+            # satisfiable*.
+            #
+            # And my first diagnosis of that was wrong in a way worth
+            # recording: I read it as "no character the dealer produces
+            # carries a background" and went and fixed `chargen.spawn`
+            # (`#1745`, worth having on its own merits). This arm never
+            # asks the dealer. It asks whether a `Character` CAN be built
+            # that satisfies the leaf, and the answer was no only because
+            # nothing here knew how to set the field.
+            return Character(cls="fighter", level=10, race="r2",
+                             background=leaf["background"]), []
         if "class" in leaf:
             return Character(cls=leaf["class"], level=10, race="r2"), []
         # **A `source` leaf, which this builder did not know** -- so every

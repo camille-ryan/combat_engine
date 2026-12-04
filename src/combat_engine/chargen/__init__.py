@@ -4625,7 +4625,8 @@ def feature_alias() -> dict[str, str]:
 #: one it recognises. Four nodes in the database carry two, and all four
 #: were answered on `class` alone. #1537.
 _ATOM_KEYS = frozenset({
-    "ability", "armour_prof", "build", "class", "deity", "deity_domain",
+    "ability", "armour_prof", "background", "build", "class", "deity",
+    "deity_domain",
     "leg", "level", "multiclass", "paragon_multiclass", "race", "ref",
     "role", "shield_prof",
     "size",
@@ -4809,6 +4810,19 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # never equals a prerequisite's named ref, so this costs nothing
         # for the other 45 races.
         return node["race"] in (who.race, who.race2)
+    if "background" in node:
+        # **Eleven printed prerequisites name a region**, and the
+        # background table holds all 817 of them keyed `x6_`. `#1537`.
+        # `Character.background` has carried the ref since `#1078`, so
+        # this is one comparison and no new state.
+        #
+        # **Satisfiable only since `#1745`.** `spawn` used to deal a
+        # background into a `replace`d local, so the caller's
+        # `Character` never learned it -- 40 spawns, 40 blank -- and
+        # `drivers.prereq_term` refused all eleven entries as *never
+        # satisfiable*. That arm was right and the entries waited for the
+        # write-back rather than the rule being loosened.
+        return bool(who.background) and node["background"] == who.background
     if "ref" in node:
         # **A ref the hand holds under its other name.** `duplicate_of`
         # marks a `cf:` row that is the same printed card as a `p` row --
@@ -5768,6 +5782,36 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     # `r2`.
     "q241": {"race": "r16"},        # p2473, an r16 racial power
     "q245": {"race": "r3"},         # p1449, an r3 racial power
+    # -- backgrounds, each a region the page names ----------------------
+    #
+    # **Eleven terms, 24 heroic feats, and all eleven resolve to exactly
+    # one row.** `#1537`. Each term's printed phrase is a region plus one
+    # of `regional background`, `regional benefit` or `background`;
+    # stripping that suffix and matching the remainder against the
+    # `background` table's 817 names gives a single **exact** hit apiece.
+    #
+    # **Exact, not longest-prefix**, and that is not a formality:
+    # `q145`'s region also prefixes a second background's name, so a
+    # `startswith` test resolves it two ways. The themes block above hit
+    # that trap twice, and `_weapon_list` and `build._creature_reprints`
+    # both carry a note about it.
+    #
+    # Each verified three ways rather than one: the named background
+    # True, a DIFFERENT background False, and no background False, 11 of
+    # 11. The atom needs no separate plant, because `meets` answers False
+    # for any atom it does not know -- so eleven Trues can only mean the
+    # branch ran.
+    "q209": {"background": "x6_272"},
+    "q224": {"background": "x6_276"},
+    "q4": {"background": "x6_2"},
+    "q123": {"background": "x6_17"},
+    "q145": {"background": "x6_20"},
+    "q3": {"background": "x6_251"},
+    "q5": {"background": "x6_3"},
+    "q94": {"background": "x6_12"},
+    "q217": {"background": "x6_26"},
+    "q147": {"background": "x6_245"},
+    "q208": {"background": "x6_248"},
     # -- source and class, where a printed word names a whole family -----
     "q36": {"source": "shadow"},
     # **The psionic-augmentation split, and `PSIONIC` is the right list
@@ -10667,6 +10711,11 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     """
     from combat_engine.engine.types import modifier
 
+    # **The object the caller handed us**, kept because every deal below
+    # rebinds `who` with `replace` and the caller would otherwise learn
+    # none of them. `#1745`. Written back at the end of the dealing, not
+    # here.
+    asked = who
     line = who.line
     build = who.chosen
     # Its own stream, like the loadout's and the feats', and settled first
@@ -10905,6 +10954,36 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # given, like `who.feats` and `who.powers` above.
     if not who.multiclass:
         who = replace(who, multiclass=multiclass_from(feats))
+    # **And now the caller learns what was dealt.** `#1745`. Every deal
+    # above binds a NEW `Character` through `replace`, so the object the
+    # caller passed in kept its blanks -- measured before this, 40 spawns
+    # and 40 blank backgrounds, and not one field changed on the caller's
+    # object.
+    #
+    # That is not cosmetic. It makes a whole class of printed
+    # prerequisite unanswerable in practice: `#1537`'s eleven background
+    # terms resolve to one row apiece and `drivers.prereq_term` refused
+    # all eleven as *never satisfiable*, because no character the dealer
+    # produces says where it is from.
+    #
+    # **Assignment rather than a returned copy**, because `Character` is
+    # not frozen and `replace` was never needed to set these -- and
+    # because the alternative changes a signature every caller reads.
+    #
+    # **Only what was blank**, which is automatic: each deal above is
+    # already gated on `not who.<field>`, so a hand-built character keeps
+    # what it was given and this copies back only what the dealer chose.
+    #
+    # The consequence worth stating: a `Character` reused across two
+    # spawns now carries the first spawn's answers into the second rather
+    # than being re-dealt. That is `#1727`'s argument -- a drawn answer
+    # should survive, since 12 of 32 pinned characters came out of each
+    # fight different before it -- applied to the five fields that ruling
+    # did not reach.
+    for _field in ("race", "race2", "race2_power", "worships",
+                   "background", "multiclass"):
+        if not getattr(asked, _field, "") and getattr(who, _field, ""):
+            setattr(asked, _field, getattr(who, _field))
     # A feat that hands over a card takes one back, and both halves happen
     # here: a `Cast` opens on a board with the hand already dealt.
     #
