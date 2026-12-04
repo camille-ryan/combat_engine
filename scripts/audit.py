@@ -5549,6 +5549,7 @@ def _board(ref: str, seed: int, pose: bool = False,
     # before the spend and was overwritten by it; measured, `times` was
     # still 1 at the handler with two `PowerUsed` for the ref in the log.
     _refund_a_price(world, caster, ref)
+    _hand_it_a_shooter(world, caster, declared)
     Encounter(world).start()
     # And again once every trait on the board is armed. Two snapshots,
     # because the two branches need different baselines: an ordinary row is
@@ -6030,7 +6031,10 @@ def _hand_it_a_shooter(world, caster: int, declared) -> None:  # noqa: ANN001
         return
     reach = getattr(declared, "reach", None)
     if not (getattr(reach, "by_weapon", False)
-            and getattr(reach, "kind", "") == "ranged"):
+            and getattr(reach, "kind", "") == "ranged") \
+            and "gear.ranged" not in (
+                _source_of(getattr(declared, "body", None),
+                           getattr(declared, "ref", "")) or ""):
         return
 
     from combat_engine.engine.components import Gear, Weapon
@@ -6061,8 +6065,7 @@ def _hand_it_a_shooter(world, caster: int, declared) -> None:  # noqa: ANN001
     # So the grip is rebuilt the way `loader._in_hand` builds one: one
     # melee weapon and one shooter, which `#1696` made legal, with
     # `stowed` cleared so nothing the board put away keeps a hand shut.
-    melee = [w for w in gear.weapons if not getattr(w, "ranged", None)][:1]
-    gear.weapons = [*melee, bow]
+    gear.weapons = [*gear.weapons, bow]
     gear.stowed = set()
 
 
