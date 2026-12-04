@@ -27762,14 +27762,26 @@ def a_declared_check_may_name_an_ability_or_a_choice(out: Result) -> None:
     # --- the declaration gate. Exactly one source, refused at import.
     from combat_engine.engine.dsl import Check as _Check
 
+    # **Each bad `Check` built, not splatted from a dict.** The dict form
+    # -- `_Check(**bad)` over a heterogeneous mapping -- erases which
+    # field is being set, so `ty` reported one diagnostic per candidate
+    # keyword and the whole loop cost five. A tuple of ready-made
+    # `_Check`s says the same thing and each one is checked where it is
+    # written.
+    #
+    # **The malformed values are deliberate and stay malformed**:
+    # `"strength!"` is not an ability and `"not-a-skill"` is not a skill,
+    # which is the whole subject of this loop -- `dsl.power` must refuse
+    # them at import. They are typed as what the field takes, because the
+    # point is that a *value* is wrong rather than a type. `#1398`.
     for bad, why in (
-        ({"skill": "arcana", "ability": "str"}, "two sources"),
-        ({}, "no source"),
-        ({"ability": "strength!"}, "an ability that is not one"),
-        ({"skills": ("arcana", "not-a-skill")}, "a skill that is not one"),
+        (_Check(skill="arcana", ability="str"), "two sources"),
+        (_Check(), "no source"),
+        (_Check(ability="strength!"), "an ability that is not one"),
+        (_Check(skills=("arcana", "not-a-skill")), "a skill that is not one"),
     ):
         try:
-            dsl.power("x2_probe", level=1, check=_Check(**bad))(lambda c: None)
+            dsl.power("x2_probe", level=1, check=bad)(lambda c: None)
         except ValueError:
             refused = True
         except Exception:
@@ -161369,8 +161381,15 @@ def the_surrender_check_is_keyed_on_the_bare_skill(out: Result) -> None:
     rolled: list[tuple[str, int]] = []
     real = Cast.check
 
-    def spy(self, skill, dc=0, **kw: object):  # noqa: ANN001, ANN202
-        got = real(self, skill, dc, **kw)
+    # **The real signature, for slice seven's reason.** `**kw: object`
+    # satisfies any call and erases every argument, so forwarding into
+    # `Cast.check` cost three diagnostics from one `return`. The four
+    # keywords `check` takes are named, so a call passing a fifth is a
+    # `TypeError` here rather than an erased forward. `#1398`.
+    def spy(self: Cast, skill: str, dc: int = 0, *,
+            who: int | None = None, bonus: int = 0,
+            against: int | None = None) -> Any:
+        got = real(self, skill, dc, who=who, bonus=bonus, against=against)
         rolled.append((skill, got.bonus))
         return got
 
