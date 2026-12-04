@@ -345,7 +345,13 @@ def m1003a1(c: Cast) -> None:
     # granted word of its own. Named to sit beside
     # `c.grant_action(conjuration_attack)`, which is the same shape and
     # already groups two rows.
-    dropped=("c.grant_action(close_conjuration)",),
+    #
+    # **Landed, and the marker is gone.** `#1396`: `close_conjuration` is
+    # a `GRANTABLE` word now, with its own offer and executor in
+    # `engine/actions.py` and a policy term beside `is_move_conjuration`.
+    # The marker was right about the shape -- a `drop_cost` on the hold
+    # would have made it endable for a price rather than a thing the
+    # creature chooses, which reaches no menu and no weighing.
 )
 def m1003a2(c: Cast) -> None:
     """A conjuration it shoots through, and it may hold three of them.
@@ -390,6 +396,16 @@ def m1003a2(c: Cast) -> None:
     c.grant_action(
         "move_conjuration", MINOR, squares_=4, on=c.me, until=When.ENCOUNTER
     )
+    # **"It can close as many as it wishes with a free action."** `#1396`.
+    # A `GRANTABLE` word with its own offer and executor rather than a
+    # `drop_cost` on the hold: closing is a thing the creature CHOOSES,
+    # so it has to reach the action menu and be weighed, and a cost on an
+    # effect reaches neither.
+    #
+    # No count and no latch -- `actions.py` emits one offer per standing
+    # portal, so *"as many as it wishes"* is the number of them rather
+    # than a limit written here.
+    c.grant_action("close_conjuration", FREE, on=c.me, until=When.ENCOUNTER)
 
 
 @power(

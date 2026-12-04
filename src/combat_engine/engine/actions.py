@@ -2190,6 +2190,29 @@ def _movement(world: World, encounter: Encounter, actor: int) -> list[Action]:
                                   targets=(subject,), dest=dest,
                                   path=(dest,)))
 
+    # **A granted close for the caster's own conjuration.** `#1396`. The
+    # subject is found by `Conjuration.by == actor` for the reason the
+    # move loop above gives: `c.conjurations()` returns everybody's, and
+    # the grant is about the caster's own.
+    #
+    # One offer per standing conjuration rather than one for all of them,
+    # which is the printed *"as many as it wishes"* -- the creature pays
+    # the free action per portal and the card states no other limit.
+    for (what, cost), _far in _granted(world, actor).items():
+        if what != "close_conjuration":
+            continue
+        if not encounter.can_spend(actor, cost):
+            continue
+        from .components import Conjuration as _ConjClose
+
+        for subject in [
+            eid for eid in world.having(_ConjClose)
+            if (got := world.get(eid, _ConjClose)) is not None
+            and got.by == actor
+        ]:
+            out.append(Action(kind="close_conjuration", cost=cost,
+                              targets=(subject,)))
+
     # **A granted attack for the caster's own conjuration.** `#1396`, the
     # other half of the same gap. Two rows print it.
     #
@@ -2436,6 +2459,22 @@ GRANTABLE = frozenset({
     # component and a `Movement` of its own. The offer and the `execute`
     # branch are both in this file.
     "move_conjuration",
+    # **`close_conjuration` arrived with its reader**, the same rule.
+    # `#1396`: `m1003a2` prints *"it can close as many as it wishes with
+    # a free action"* and nothing offered closing one, so a creature that
+    # may hold three portals could never put one away.
+    #
+    # **A GRANTABLE word rather than `drop_cost` on the hold**, and the
+    # distinction is the one `Effect.drop_cost`'s own note draws: a drop
+    # cost makes a hold *endable for a price*, where this has to be a
+    # thing the creature CHOOSES -- it reaches the action menu, the AI
+    # weighs it, and `perform` charges for it. A cost alone reaches
+    # none of that.
+    #
+    # *"As many as it wishes"* is why there is no latch: the offer is
+    # emitted per standing conjuration, so closing two costs two free
+    # actions and the card's own sentence is the limit.
+    "close_conjuration",
     # **`conjuration_attack` arrived with its reader**, the same rule.
     # `#1396`: two rows print *"it can make another attack with the
     # sphere by spending a standard action"* and nothing offered one.
@@ -4950,6 +4989,29 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         if subject is None or action.dest is None:
             return False
         return bool(_walk_conj(world, subject, [action.dest]))
+
+    if action.kind == "close_conjuration":
+        # **Through the hold rather than by despawning.** `Cast.conjure`
+        # hangs `on_end=[lambda: self._banish(eid)]` on the effect it
+        # applies and stamps the id onto `Conjuration.effect`, so ending
+        # that effect is what takes the thing off the board *and* its
+        # aura, its flanking mark and its threat ring with it. A direct
+        # `despawn` would leave every one of those modifiers behind --
+        # which is the half `c.conjure`'s own notes say the duration is
+        # there to carry.
+        subject = action.targets[0] if action.targets else None
+        if subject is None:
+            return False
+        from .components import Conjuration as _ConjEnd
+
+        conj = world.get(subject, _ConjEnd)
+        if conj is None:
+            return False
+        held = world.effects.live.get(getattr(conj, "effect", None))
+        if held is None or held.ended:
+            return False
+        world.effects.end(held, "closed")
+        return True
 
     if action.kind == "conjuration_attack":
         # **`source=` the conjuration's squares, so the swing is measured

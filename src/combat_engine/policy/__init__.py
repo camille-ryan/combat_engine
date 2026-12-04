@@ -192,6 +192,7 @@ def features(
     f["is_open_lock"] = float(action.kind == "open_lock")
     f["is_move_zone"] = float(action.kind == "move_zone")
     f["is_move_conjuration"] = float(action.kind == "move_conjuration")
+    f["is_close_conjuration"] = float(action.kind == "close_conjuration")
     f["is_conjuration_attack"] = float(
         action.kind == "conjuration_attack")
     f["is_crawl"] = float(action.kind == "crawl")
@@ -844,6 +845,18 @@ WEIGHTS: dict[str, float] = {
     # Zero keeps it offered and unpreferred, which is what the three above
     # do.
     "is_move_conjuration": 0.0,
+    # **Zero for the reason the move above is zero, and NOT negative.**
+    # `#1396`. Closing a conjuration is almost always worth nothing and
+    # occasionally worth a great deal -- `m1003a2`'s portals are what its
+    # own attacks are fired through, so putting one away denies a line of
+    # fire the AI cannot see from here. A negative weight would make it
+    # unreachable rather than unpreferred, and a positive one would have
+    # the creature dismantle its own apparatus.
+    #
+    # Zero keeps it offered and unpreferred, which is the same call
+    # `is_move_zone`, `is_move_companion` and `is_move_conjuration` all
+    # carry. What it SHOULD be priced at is `#1098`'s territory.
+    "is_close_conjuration": 0.0,
     # **A conjuration's attack is NOT a declared zero and the distinction
     # matters.** `#1396` added the kind (`engine.actions.conjuration_
     # attack`); it is an *attack*, so the terms that price an attack --
