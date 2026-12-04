@@ -1324,15 +1324,38 @@ class Conjuration:
     with their numbers -- a conjuration rolls the caster's attack, not one
     of its own.
 
-    Un-attackable, deliberately: neither printed row that needs a
-    conjuration gives the thing hit points. A `Companion` is the case that
-    does, and the split this docstring used to defer now lives there.
+    **The two paragraphs above are the general case and no longer the
+    only one.** This used to end *"un-attackable, deliberately: neither
+    printed row that needs a conjuration gives the thing hit points"*,
+    and that was true when it was written. `c.conjure` now takes
+    `defences`, `defences_of`, `defences_plus`, `defences_each` and `hp`,
+    and a conjuration given any of them is spawned with `Defenses`,
+    `Side` **and** `Health` -- so it is targetable, it is attackable, and
+    it dies through the ordinary damage path. PHB2 page 221 is the rule
+    and `c.conjure`'s docstring quotes it in full.
+
+    So read this as: a conjuration has no hit points **unless its card
+    says it can be attacked**, which a handful do.
     """
 
     ref: str = ""
     by: int = 0
     #: The effect it lives on. Ending that despawns it.
     effect: int = 0
+    #: **A single blow of at least this much destroys it, and anything
+    #: less does nothing at all.** Not a hit point total: *"if the viper
+    #: takes 10 damage or more from a single attack, it is destroyed ...
+    #: the viper is otherwise unaffected by attacks"* keys on the size of
+    #: one blow, so nine three times must leave it standing. A pool
+    #: cannot say that and this can. `0` means the ordinary hit-point
+    #: path. `resolve.deal_damage` is the reader. #1396.
+    destroyed_at: int = 0
+    #: What `by` takes when the threshold above destroys it -- *"it is
+    #: destroyed **and m5602 takes 10 damage**"*. Its own field rather
+    #: than a second meaning on `destroyed_at`, because a card could
+    #: print a threshold with no echo and this one prints equal numbers
+    #: by coincidence rather than by rule.
+    echoes: int = 0
 
 
 @dataclass

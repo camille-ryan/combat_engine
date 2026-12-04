@@ -1837,12 +1837,33 @@ def m5602a2(c: Cast) -> None:
     reach=Melee(1),
     target=NO_TARGET,
     keywords=[Keyword.CONJURATION, Keyword.IMPLEMENT, Keyword.NECROTIC, Keyword.POISON],
-    dropped=("c.conjuration_hp()",),
 )
 def m5602a3(c: Cast) -> None:
     """Conjures the viper, retiring an older one first -- "can have only one
-    at a time." The ten-damage destruction that pays ten back to m5602 has
-    no verb. The opportunity bite when an enemy leaves its side is real.
+    at a time." The opportunity bite when an enemy leaves its side is real.
+
+    **The ten-damage destruction is written, and the marker that said it
+    had no verb named the wrong thing.** It was `dropped=("c.conjuration_hp()",)`
+    -- a name `c.conjure` already carries as `hp=`, meaning something else
+    entirely, so `todo.py` could never have reported this ready. The clause
+    is `destroyed_at=10, echoes=10`:
+
+      > *"If the viper takes 10 damage or more from a single attack, it is
+      > destroyed and m5602 takes 10 damage; the viper is otherwise
+      > unaffected by attacks."*
+
+    **A threshold and not a hit point total**, which is why `hp=` was never
+    the answer: a pool cannot say that three blows of nine leave the thing
+    standing. `resolve.deal_damage` reads the size of **one blow** and
+    leaves before `health.hp` moves.
+
+    **`defences_of=me` is PHB2 page 221 and not an invention.** The card
+    says the viper can be affected by attacks and prints no defences for
+    it, and the Appendix's rule is *"if a conjuration can be attacked or
+    physically affected, it uses your defenses"* -- so the unprinted half
+    is covered by the general rule rather than by a guess. Without it the
+    viper has no `Defenses` and no `Health` at all, so nothing could aim at
+    it and the threshold would never be reached. `#1396`.
 
     **"She can also move the viper up to 6 squares" is `speed=`**, which
     `c.conjure` already takes -- its docstring says so in as many words. An
@@ -1870,7 +1891,8 @@ def m5602a3(c: Cast) -> None:
     for old in c.conjurations():
         c.world.despawn(old)
     viper = c.conjure(until=When.ENCOUNTER, sustain=None, solid=True,
-                      speed=6, label=c.ref)
+                      speed=6, label=c.ref, defences_of=me,
+                      destroyed_at=10, echoes=10)
     if not viper:
         return
 

@@ -73237,7 +73237,7 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
         enemies,
         targetable,
     )
-    from combat_engine.engine.types import DEFENCES
+    from combat_engine.engine.types import DEFENCES, Defense
 
     world, me, _ = _posed("i2437p1", 1)
     c = Cast(world=world, me=me, ref="drivers:conjure")
@@ -73435,6 +73435,75 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
              "and `c.wall(hp=)` does not either -- the site the crash was"
              " first reproduced on",
              f"{raised or built_wall}")
+
+    # ---- the SECOND printed shape: a destruction THRESHOLD -------------
+    # **`destroyed_at=` is not `hp=`, and that is the whole arm.** `#1396`:
+    #
+    #   > *"If the viper takes 10 damage or more from a single attack, it
+    #   > is destroyed and m5602 takes 10 damage; the viper is otherwise
+    #   > unaffected by attacks."*
+    #
+    # A hit point pool cannot say that three blows of nine leave the thing
+    # standing, so the number is read off ONE blow. The accumulation arm
+    # is the one no `hp=` version could pass and is why it is here.
+    #
+    # Asserted through `m5602a3`'s OWN BODY, which is this rule's own
+    # recorded lesson two blocks up: reverting the two rows above to
+    # conjure without defences reddened nothing, because the block was
+    # asserting their markers rather than running them.
+    from combat_engine.engine.resolve import deal_damage as _deal
+
+    def _viper() -> tuple[World, int, int]:
+        w, caster, _ = _posed("m5602a3", 1)
+        body = Cast(world=w, me=caster, ref="m5602a3")
+        before = set(w.having(Conjuration))
+        REGISTRY["m5602a3"].body(body)
+        made = sorted(set(w.having(Conjuration)) - before)
+        return w, caster, (made[0] if made else 0)
+
+    world, caster, viper = _viper()
+    out.that(bool(viper), "m5602a3's own body conjures the viper", f"{viper}")
+    out.that(bool(viper) and targetable(world, viper)
+             and defence(world, viper, Defense.AC)
+             == defence(world, caster, Defense.AC),
+             "and it is aimable at ITS CREATOR'S defences -- the card prints"
+             " none for it, and PHB2 p221 says a conjuration that can be"
+             " attacked \"uses your defenses\", so the unprinted half is"
+             " the general rule rather than a guess",
+             f"viper={defence(world, viper, Defense.AC) if viper else '-'}"
+             f" caster={defence(world, caster, Defense.AC)}")
+
+    # Each arm on its own freshly built board: two measurements of one
+    # world are not comparable once the first has destroyed the subject.
+    for label, blows, by_attack, standing, paid in (
+        ("one blow of 9", [9], True, True, 0),
+        ("nine, three times", [9, 9, 9], True, True, 0),
+        ("one blow of 10", [10], True, False, 10),
+        ("one blow of 40", [40], True, False, 10),
+        ("an ongoing tick of 40", [40], False, True, 0),
+    ):
+        world, caster, viper = _viper()
+        if not viper:
+            out.skip(f"{label}: no viper to measure")
+            continue
+        was = (world.get(caster, Health) or Health(0)).hp
+        for blow in blows:
+            _deal(world, caster, viper, blow, by_attack=by_attack,
+                  detail="drivers:threshold")
+        now = (world.get(caster, Health) or Health(0)).hp
+        left = world.get(viper, Conjuration) is not None
+        out.that(left is standing and (was - now) == paid,
+                 f"{label}: the viper is"
+                 f" {'still there' if standing else 'destroyed'} and its"
+                 f" creator pays {paid}",
+                 f"standing={left} caster {was}->{now}")
+
+    out.that(not REGISTRY["m5602a3"].unfinished,
+             "and m5602a3 carries no marker: it said"
+             " `c.conjuration_hp()`, which named `c.conjure(hp=)` -- a"
+             " parameter that already existed and means a POOL, so"
+             " `todo.py` could never have reported this ready",
+             f"{REGISTRY['m5602a3'].unfinished}")
 
 
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:

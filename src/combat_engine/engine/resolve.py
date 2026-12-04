@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .ammunition import hurl, nock, spend_load
-from .components import Defences, Health, Mods
+from .components import Conjuration, Defences, Health, Mods
 from .conditions import DROPPED
 from .durations import When
 from .events import (
@@ -1764,6 +1764,41 @@ def retract_miss(world: World, actor: int, power: str) -> int:
 
 
 
+def _destroy_conjuration(
+    world: World, eid: int, conj: Conjuration, source: int
+) -> None:
+    """A blow at or above the threshold destroys it, and its creator pays.
+
+    **Through the hold rather than by despawning**, which is the same
+    argument `actions.py`'s `close_conjuration` branch makes at length:
+    `Cast.conjure` hangs `on_end=[lambda: self._banish(eid)]` on the
+    effect and stamps its id onto `Conjuration.effect`, so ending that
+    effect takes the thing off the board **and** its aura, its flanking
+    mark, its threat ring and the entry permissions laid beside it. A
+    direct `despawn` leaves every one of those behind.
+
+    **The echo is `by_attack=False`**, because the creator was not
+    attacked -- *"m5602 takes 10 damage"* is a consequence of her
+    conjuration breaking, so a trigger reading "when an enemy hits you
+    with a melee attack" must not fire on it. `source` is still the
+    attacker, which is who the damage is *from*.
+
+    No guard against recursion is needed and none is written: the echo
+    lands on a creature, and the branch above fires only for an entity
+    carrying `Conjuration`.
+    """
+    held = world.effects.live.get(conj.effect)
+    if held is not None and not held.ended:
+        world.effects.end(held, "destroyed")
+    else:
+        world.despawn(eid)
+    if conj.echoes and conj.by:
+        deal_damage(
+            world, source, conj.by, conj.echoes,
+            detail=conj.ref, by_attack=False,
+        )
+
+
 def deal_damage(
     world: World,
     source: int,
@@ -2425,6 +2460,30 @@ def deal_damage(
         {"power": detail, "source": source},
     ):
         amount //= 2
+
+    # **A conjuration whose card prints a destruction threshold leaves the
+    # hit-point path here**, before temp hp and before `health.hp` moves.
+    # `Conjuration.destroyed_at` is the size of one blow and not a pool:
+    # *"if the viper takes 10 damage or more from a single attack, it is
+    # destroyed and m5602 takes 10 damage; the viper is otherwise
+    # unaffected by attacks."*
+    #
+    # **REFUSED, not healed back**, which is the question `#1396` left open
+    # and which the printed words settle: *"otherwise unaffected"* means a
+    # nine-damage blow affects it in no way at all. Healing it back would
+    # make it affected and then restored, which is observably different --
+    # `DamageApplied` would fire, a bloodied threshold could cross, and a
+    # rider reading "when you damage a creature" would pay.
+    #
+    # **`by_attack`, not `from_attack`.** The second means "offered damage
+    # modifiers" and is True for an ongoing tick (see its note above), so
+    # gating on it would let ongoing damage destroy the thing -- which is
+    # the one clause of PHB2 p221 `c.conjure` writes down as unimplemented.
+    # Here it is implemented, for the rows carrying a threshold.
+    if (_conj := world.get(target, Conjuration)) is not None and _conj.destroyed_at:
+        if by_attack and amount >= _conj.destroyed_at:
+            _destroy_conjuration(world, target, _conj, source)
+        return 0
 
     absorbed = min(health.temp, amount)
     health.temp -= absorbed

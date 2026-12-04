@@ -11878,6 +11878,8 @@ class Cast:
         defences_plus: int = 0,
         defences_each: Mapping[Defense, int] | None = None,
         hp: int = 0,
+        destroyed_at: int = 0,
+        echoes: int = 0,
         flanks: bool = False,
         grants_ca: bool = False,
         threatens: bool = False,
@@ -11946,6 +11948,23 @@ class Cast:
         to your healing surge value"* -- and defaults to the one hit point
         above, which is the commoner printed shape.
 
+        **`destroyed_at` is the third printed shape and it is not a total
+        at all.** *"If the viper takes 10 damage or more from a single
+        attack, it is destroyed and m5602 takes 10 damage; the viper is
+        otherwise unaffected by attacks."* A hit point pool cannot say
+        that three blows of nine leave it standing, so the number is read
+        off **one blow** in `resolve.deal_damage` and the hit-point path
+        is left before `health.hp` moves. `echoes` is what the creator
+        takes when it goes. Damage below the threshold is **refused**
+        rather than healed back -- see the reader's own note for why those
+        are observably different. `#1396`.
+
+        It implies attackability, below, because a card bothering to say
+        how its conjuration is destroyed has said it can be attacked;
+        what defences it uses is still the call of whichever `defences*`
+        argument the row passes, or PHB2's "it uses your defenses" by way
+        of `defences_of`.
+
         **One clause of that rule is not implemented and this is the
         honest note about it**: *"only the attack's damage (not including
         ongoing damage) affects the conjuration"*. The thing gets a real
@@ -11997,7 +12016,8 @@ class Cast:
             Ident(ref=f"c:{name}"),
             Position(square=where, size=Size.MEDIUM),
             Movement(speed=speed),
-            Conjuration(ref=name, by=self.me),
+            Conjuration(ref=name, by=self.me,
+                        destroyed_at=destroyed_at, echoes=echoes),
         ]
         # **`defences_of` copies a creature's four, where `defences` is one
         # number for all of them.** A card reading "its defences are the
@@ -12026,7 +12046,7 @@ class Cast:
         if defences_each:
             borrowed.update(defences_each)
         if (defences or defences_of is not None or defences_plus
-                or defences_each):
+                or defences_each or destroyed_at):
             parts += [
                 Defenses(values=borrowed, scale="none"),
                 # **`Team.NEUTRAL` and not `Team.ALLY`, which does not
