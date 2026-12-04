@@ -47,7 +47,7 @@
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
-     "f981"
+     "f980"
     ],
     "gear": [],
     "leg": "",
@@ -225,7 +225,7 @@
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
-     "f2595"
+     "f2594"
     ],
     "gear": [],
     "leg": "",
@@ -587,7 +587,7 @@
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
-     "f942"
+     "f919"
     ],
     "gear": [],
     "leg": "",
@@ -676,7 +676,7 @@
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
-     "f3528"
+     "f3527"
     ],
     "gear": [],
     "leg": "",
