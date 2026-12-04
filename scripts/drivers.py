@@ -74643,6 +74643,137 @@ def a_character_may_advance_a_level(out: Result) -> None:
              " ceiling rather than a block")
 
 
+def a_chosen_weapon_is_the_primary_loadouts_main_hand(out: Result) -> None:
+    """`#1538`, on Camille's ruling, and it dissolves the issue's second
+    open question rather than answering it.
+
+      > *"Characters should generally have a primary weapon loadout, and
+      > potentially a second one to cover some gap... In this situation,
+      > the expertise feat should only be for its primary loadout. In some
+      > situations, a character's primary loadout may be two one handed
+      > weapons... In this case, the expertise feat should be for the main
+      > hand weapon."*
+
+    **So the choice is DERIVED, not drawn.** `#1538` asked whether a drawn
+    weapon should be scored -- *"a uniform draw will often open something
+    the character cannot use"* -- and the ruling answers that there is no
+    draw: the weapon is the one already in the primary loadout's main
+    hand. No `BUILD_OPTIONS` entry, no pool, nothing to score.
+
+    `carried` arrives in loadout order, so the first member the feat's
+    category admits **is** the main hand -- `Gear.main` is "the first
+    weapon that can be swung" off the same list.
+
+    **And it opens nothing NEW, which is the finding this rule pins.**
+    Across every class and every leg, the main hand of a printed loadout
+    is **never a superior weapon** -- so the eight superior-weapon
+    prerequisite terms `#1538` is titled for gain no route from this. That
+    is a different gap and it has its own issue; asserted here so nobody
+    reads the ruling landing as those 20 feats becoming dealable.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.db import game
+
+    out.that(set(chargen.CHOOSES_A_WEAPON) == {"f178", "f1960"},
+             "**two feats print a weapon 'of your choice'** -- measured"
+             " over every printed feat; the third is a superior IMPLEMENT"
+             " and belongs to `SUPERIOR`",
+             f"{sorted(chargen.CHOOSES_A_WEAPON)}")
+
+    line = chargen.BUILDS["fighter"][0]
+    carried = list(line.weapons)
+    out.that(bool(carried),
+             "the fighter's first leg prints a loadout, or nothing below"
+             " measures a main hand",
+             f"{[w.ref for w in carried]}")
+    main = carried[0].ref
+
+    for feat, why in (("f178", "any weapon"), ("f1960", "a military one")):
+        got = chargen.proficiency([feat], carried)
+        out.that([w.ref for w in got] == [main],
+                 f"**{feat} ({why}) opens the MAIN HAND and only it** --"
+                 " the first member of the loadout its category admits,"
+                 " which is the same weapon `Gear.main` answers",
+                 f"{[w.ref for w in got]} vs main {main}")
+        out.that(not chargen.proficiency([feat]),
+                 f"and {feat} with no loadout passed opens NOTHING -- the"
+                 " old answer exactly, which is what every caller but"
+                 " `spawn` still gets",
+                 f"{[w.ref for w in chargen.proficiency([feat])]}")
+
+    # **A loadout of TWO DIFFERENT weapons, because the fighter's is one
+    # and cannot tell "the first" from "the last".** A plant that reversed
+    # the search reddened NOTHING on the fighter -- the rule had no board
+    # where the two differ, which is
+    # `a-passing-plant-may-be-unreachable` on my own arm.
+    #
+    # **Searched rather than named**, because the rogue's FIRST leg prints
+    # two of one weapon and the leg that prints two different ones is
+    # `cutthroat`. Hard-coding a leg index is how this arm would go stale
+    # the next time a leg is added.
+    pair = next(
+        (list(leg.weapons) for cls in sorted(chargen.BUILDS)
+         for leg in chargen.BUILDS[cls]
+         if len(leg.weapons) >= 2
+         and leg.weapons[0].ref != leg.weapons[1].ref),
+        [],
+    )
+    out.that(len(pair) >= 2 and pair[0].ref != pair[1].ref,
+             "the rogue's leg prints two DIFFERENT weapons, which is what"
+             " makes 'the first' a testable claim",
+             f"{[w.ref for w in pair]}")
+    if len(pair) >= 2 and pair[0].ref != pair[1].ref:
+        out.that([w.ref for w in chargen.proficiency(["f178"], pair)]
+                 == [pair[0].ref],
+                 "**and the choice is the FIRST of them, not the last** --"
+                 " loadout order is main hand first, which is the same"
+                 " order `Gear.main` reads",
+                 f"{[w.ref for w in chargen.proficiency(['f178'], pair)]}"
+                 f" of {[w.ref for w in pair]}")
+
+    # **The category is enforced, not decorative.** `f1960` prints
+    # "military", so a loadout whose main hand is simple must not open it.
+    simple = {r[0] for r in game().execute(
+        "SELECT ref FROM weapon WHERE category = 'simple'")}
+    plain = [w for w in chargen.PRINTED.values() if w.ref in simple][:1]
+    out.that(bool(plain), "there is a simple weapon to pose with",
+             f"{[w.ref for w in plain]}")
+    if plain:
+        out.that(not chargen.proficiency(["f1960"], plain),
+                 "**f1960 refuses a simple weapon** -- its printed line"
+                 " says military, so the category is read rather than"
+                 " assumed",
+                 f"{[w.ref for w in chargen.proficiency(['f1960'], plain)]}")
+        out.that([w.ref for w in chargen.proficiency(["f178"], plain)]
+                 == [plain[0].ref],
+                 "and f178 takes it, because its line names no category at"
+                 " all -- the two feats differ and the table says how",
+                 f"{[w.ref for w in chargen.proficiency(['f178'], plain)]}")
+
+    # -- and the superior eight gain nothing, which is the honest half ---
+    superior = {r[0] for r in game().execute(
+        "SELECT ref FROM weapon WHERE category = 'superior'")}
+    reachable: set[str] = set()
+    for cls in sorted(chargen.BUILDS):
+        for leg in chargen.BUILDS[cls]:
+            arms = list(leg.weapons) or list(
+                chargen.Character(cls, 5, build=leg.name).line.weapons)
+            for feat in chargen.CHOOSES_A_WEAPON:
+                reachable |= {w.ref for w in chargen.proficiency([feat], arms)}
+    out.that(bool(reachable),
+             "some weapon really is reachable this way, or the arm below"
+             " passes by measuring nothing",
+             f"{len(reachable)} weapon(s)")
+    out.that(not reachable & superior,
+             "**and NO superior weapon is reachable** -- the main hand of"
+             " a printed loadout is never one, so `#1538`'s eight"
+             " superior-weapon terms gain no route from the ruling. A"
+             " different gap, and this arm is what stops the ruling"
+             " landing being read as those 20 feats becoming dealable",
+             f"{sorted(reachable & superior)}")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -167359,6 +167490,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "chosen_main_hand": (
+        a_chosen_weapon_is_the_primary_loadouts_main_hand,
+        "a feat's \"one weapon of your choice\" is the primary loadout's"
+        " main hand, and no superior weapon is reachable that way (#1538)",
     ),
     "level_up": (
         a_character_may_advance_a_level,

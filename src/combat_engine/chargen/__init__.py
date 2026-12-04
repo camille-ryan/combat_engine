@@ -8358,7 +8358,56 @@ def _one_feat(
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 
-def proficiency(feats: list[str]) -> list[Weapon]:
+#: The feats whose printed benefit is *"one weapon of your choice"*, and
+#: which CATEGORY each one admits. `""` admits any.
+#:
+#: **Camille's ruling on `#1538`, verbatim:**
+#:
+#:   > *"Characters should generally have a primary weapon loadout, and
+#:   > potentially a second one to cover some gap. This would be like a
+#:   > melee fighter having a greatsword and a backup longbow in case it
+#:   > can't close the distance. In this situation, the expertise feat
+#:   > should only be for its primary loadout. In some situations, a
+#:   > character's primary loadout may be two one handed weapons. If I
+#:   > recall correctly, there are some powers which require this. In this
+#:   > case, the expertise feat should be for the main hand weapon.
+#:   > Optionally, later on it could be for the offhand as well, but in
+#:   > most cases the feat is better spent elsewhere."*
+#:
+#: **So the choice is DERIVED and not drawn**, which is what dissolves
+#: `#1538`'s second open question. That issue asked whether a drawn weapon
+#: should be scored -- *"a uniform draw will often open something the
+#: character cannot use"* -- and the ruling answers that the choice is not
+#: a draw at all: it is the weapon already in the primary loadout's main
+#: hand. So there is no `BUILD_OPTIONS` entry, no pool and nothing to
+#: score.
+#:
+#: **Two feats, measured** -- searched for *"of your choice"* beside
+#: *"weapon"* across every printed feat. `f2624`'s is a superior
+#: *implement* and belongs to the `SUPERIOR` table instead; `f3545b` is a
+#: power and `f3664` chooses a skill.
+CHOOSES_A_WEAPON: dict[str, str] = {
+    #: *"You gain proficiency in a single weapon of your choice."*
+    "f178": "",
+    #: *"...light shields and with one military weapon of your choice."*
+    "f1960": "military",
+}
+
+
+@cache
+def _of_category(want: str) -> frozenset[str]:
+    """Every printed weapon ref of that category. `""` is all of them."""
+    from combat_engine.db import game
+
+    rows = game().execute(
+        "SELECT ref FROM weapon" + (" WHERE category = ?" if want else ""),
+        (want,) if want else (),
+    )
+    return frozenset(ref for (ref,) in rows)
+
+
+def proficiency(feats: list[str],
+                carried: Iterable[Weapon] = ()) -> list[Weapon]:
     """The arms a character's feats let it carry, beyond its chassis.
 
     "You gain proficiency with all spears" is a **build-time** sentence
@@ -8430,6 +8479,25 @@ def proficiency(feats: list[str]) -> list[Weapon]:
         chosen = SUPERIOR.get(ref) or PRINTED.get(ref)
         if chosen is not None:
             out.setdefault(chosen.ref, replace(chosen))
+        # **"One weapon of your choice" is the MAIN HAND of the primary
+        # loadout**, which is Camille's ruling on `#1538` -- see
+        # `CHOOSES_A_WEAPON`. Derived rather than drawn, so the same
+        # character always makes the same choice and nothing has to score
+        # a pool.
+        #
+        # `carried` arrives in loadout order, so the first member that the
+        # feat's category admits IS the main hand: `Gear.main` is "the
+        # first weapon that can be swung" off the same list. Asked of the
+        # list rather than of `Gear`, because this runs before a `Gear`
+        # exists.
+        #
+        # A caller that passes no `carried` gets exactly the old answer,
+        # which is every caller but `spawn`.
+        if (want := CHOOSES_A_WEAPON.get(ref)) is not None:
+            admits = _of_category(want)
+            took = next((w for w in carried if w.ref in admits), None)
+            if took is not None:
+                out.setdefault(took.ref, replace(took))
     return list(out.values())
 
 
@@ -11641,7 +11709,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # an `option:` key carry their own colons, so `rsplit(":", 1)` yields
     # a tail that matches no ref and grants nothing.
     from_options = [v for v in map(option_value, took_options) if v]
-    from_feats = proficiency([*feats, *waived])
+    from_feats = proficiency([*feats, *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
     belt = outfit(
         carried,
