@@ -24284,7 +24284,10 @@ def a_conjured_suit_comes_off_the_class_page(out: Result) -> None:
     def bare(level: int = 1) -> tuple[Any, int, Any, list[list[str]]]:
         world, me, _ = _board("p16411", 1)
         must(world.get(me, Stats), "Stats").level = level
-        gear = world.get(me, Gear)
+        gear = must(
+            world.get(me, Gear),
+            "the board deals the component gear reads",
+        )
         gear.armour = "cloth"          # the printed Requirement
         asked: list[list[str]] = []
         world.decider = (
@@ -24678,7 +24681,10 @@ def a_build_may_print_its_own_range(out: Result) -> None:
         foe = sorted(enemies(world, me))[0]
         here = next(iter(must(world.get(me, Position), "Position").squares))
         far = (here[0] + 7, here[1])
-        seat = world.get(foe, Position)
+        seat = must(
+            world.get(foe, Position),
+            "the board deals the component seat reads",
+        )
         world.grid.place(foe, frozenset({far}))
         seat.square = far
         seat.spans = frozenset({far})
@@ -24887,7 +24893,10 @@ def a_prohibition_may_lift_on_a_position(out: Result) -> None:
                    when=lambda ctx: c.adjacent_to(me, foe))
 
     here = next(iter(must(world.get(me, Position), "Position").squares))
-    seat = world.get(foe, Position)
+    seat = must(
+        world.get(foe, Position),
+        "the board deals the component seat reads",
+    )
 
     def put(square: tuple[int, int]) -> None:
         world.grid.place(foe, frozenset({square}))
@@ -25203,7 +25212,10 @@ def commanding_a_summon_needs_line_of_effect(out: Result) -> None:
         pet = made[0]
         here = next(iter(must(world.get(me, Position), "Position").squares))
         at = (here[0] + 4, here[1])
-        seat = world.get(pet, Position)
+        seat = must(
+            world.get(pet, Position),
+            "the board deals the component seat reads",
+        )
         world.grid.place(pet, frozenset({at}))
         seat.square = at
         seat.spans = frozenset({at})
@@ -25673,7 +25685,10 @@ def a_summon_may_carry_an_ally_and_set_it_down(out: Result) -> None:
         mate = sorted(a for a in allies(world, me) if a != angel)[-1]
         at = next(iter(must(world.get(angel, Position), "Position").squares))
         beside = (at[0] + 1, at[1])
-        seat = world.get(mate, Position)
+        seat = must(
+            world.get(mate, Position),
+            "the board deals the component seat reads",
+        )
         world.grid.place(mate, frozenset({beside}))
         seat.square = beside
         seat.spans = frozenset({beside})
@@ -25770,7 +25785,10 @@ def the_attacker_may_pick_a_new_target(out: Result) -> None:
         world, me, _ = _board("p16502", 1)
         shooter = sorted(enemies(world, me))[0]
         at = next(iter(must(world.get(shooter, Position), "Position").squares))
-        seat = world.get(me, Position)
+        seat = must(
+            world.get(me, Position),
+            "the board deals the component seat reads",
+        )
         spot = (at[0] + (9 if far else 1), at[1])
         world.grid.place(me, frozenset({spot}))
         seat.square = spot
@@ -25924,7 +25942,10 @@ def a_reroll_may_be_aimed_at_a_different_creature(out: Result) -> None:
     here = next(iter(must(world.get(me, Position), "Position").squares))
 
     def put(eid: int, square: tuple[int, int]) -> None:
-        seat = world.get(eid, Position)
+        seat = must(
+            world.get(eid, Position),
+            "the board deals the component seat reads",
+        )
         world.grid.place(eid, frozenset({square}))
         seat.square = square
         seat.spans = frozenset({square})
@@ -56541,7 +56562,7 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
     )
 
     # -- the payout, with an ally of the species staged -----------------
-    world.get(mate, Ident).ref = sorted(kin)[0]
+    world.need(mate, Ident).ref = sorted(kin)[0]
     health = world.get(mate, Health)
     was = health.temp
     before = {str(e) for e in world.effects.of(mate)}
@@ -79775,7 +79796,10 @@ def wasted_healing_is_counted_off_the_log_and_not_off_a_listener(out: Result) ->
     # So: strip the side down to one ally holding exactly one healing row,
     # and ask the predicate with each kind of row in its hands.
     only = allies[0]
-    held = world.get(only, _Powers)
+    held = must(
+        world.get(only, _Powers),
+        "the board deals the component held reads",
+    )
     for other in allies[1:]:
         gone = world.get(other, _Powers)
         if gone is not None:
@@ -90243,8 +90267,8 @@ def a_blast_spares_allies_and_still_pays_them(out: Result) -> None:
             return {}
         here = world.need(me, Position).square
         ally, foe = mates[0], foes[0]
-        world.get(ally, Position).square = (here[0] + 1, here[1])
-        world.get(foe, Position).square = (here[0] + 1, here[1] + 1)
+        world.need(ally, Position).square = (here[0] + 1, here[1])
+        world.need(foe, Position).square = (here[0] + 1, here[1] + 1)
         kn = world.need(me, Powers)
         for f in ("f1500", "f2176"):
             while f in kn.known:
@@ -91089,9 +91113,9 @@ def a_grab_may_reach_two_and_need_no_hand(out: Result) -> None:
         return
     here = world.need(me, Position).square
     far = foes[0]
-    world.get(far, Position).square = (here[0] + 2, here[1])
+    world.need(far, Position).square = (here[0] + 2, here[1])
     for other in foes[1:]:
-        world.get(other, Position).square = (here[0] + 9, here[1] + 9)
+        world.need(other, Position).square = (here[0] + 9, here[1] + 9)
     out.that(c.distance(far) == 2,
              "premise: the one live foe stands exactly two squares away",
              f"{c.distance(far)}")
@@ -91126,9 +91150,9 @@ def a_grab_may_reach_two_and_need_no_hand(out: Result) -> None:
     c2 = Cast(world=world2, me=me2, ref="drv")
     foes2 = sorted(c2.enemies())
     here2 = world2.need(me2, Position).square
-    world2.get(foes2[0], Position).square = (here2[0] + 2, here2[1])
+    world2.need(foes2[0], Position).square = (here2[0] + 2, here2[1])
     for other in foes2[1:]:
-        world2.get(other, Position).square = (here2[0] + 9, here2[1] + 9)
+        world2.need(other, Position).square = (here2[0] + 9, here2[1] + 9)
     kinds = {a.kind for a in actions.legal(world2, world2.encounter, me2)
              if a.targets and a.targets[0] == foes2[0]}
     out.that("grab" in kinds and "bull_rush" not in kinds,
@@ -91161,7 +91185,7 @@ def a_grab_may_reach_two_and_need_no_hand(out: Result) -> None:
              f"{len(gear.held)}")
     c3 = Cast(world=world3, me=me3, ref="drv")
     beside = sorted(c3.enemies())[0]
-    world3.get(beside, Position).square = (
+    world3.need(beside, Position).square = (
         world3.need(me3, Position).square[0] + 1,
         world3.need(me3, Position).square[1])
     # **Measured by whether it ROLLED, not by what it answered.**
@@ -91620,7 +91644,10 @@ def a_heal_can_report_its_ceiling(out: Result) -> None:
     seen: list[tuple[int, int]] = []
     world2, me2, _ = _board(ROW, 1)
     world2.bus.on(Healed, lambda e: seen.append((e.amount, e.most)))
-    hp = world2.get(me2, Health)
+    hp = must(
+        world2.get(me2, Health),
+        "the board deals the component hp reads",
+    )
     hp.hp = 1
     probe = Cast(world=world2, me=me2, ref="drv")
     probe.heal(7, on=me2)
@@ -91743,7 +91770,10 @@ def a_surge_buys_two_expiring_points(out: Result) -> None:
 
     # -- no surge, no offer ------------------------------------------------
     dry_world, dry_me, _ = _board(ROW, 1)
-    dry = dry_world.get(dry_me, Health)
+    dry = must(
+        dry_world.get(dry_me, Health),
+        "the board deals the component dry reads",
+    )
     dry.surges = 0
     out.that(not _menu(dry_world, dry_me),
              "a character with no surge left is not offered the trade, so"
@@ -107942,7 +107972,7 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
     foe4 = sorted(enemies(world4, me4))[0]
     other4 = sorted(enemies(world4, me4))[-1]
     mate4 = next((a for a in allies(world4, me4) if a != me4), me4)
-    world4.get(mate4, Health).hp = 5
+    world4.need(mate4, Health).hp = 5
     was4 = world4.need(me4, Health).hp
     _granted_augment(c4, foe4, "p6856")
     stray = DamageRolled(source=other4, target=mate4, amount=10,
@@ -107964,7 +107994,7 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
     c5 = Cast(world=world5, me=me5, ref="cf:warlock-f1c11")
     foe5 = sorted(enemies(world5, me5))[0]
     mate5 = next((a for a in allies(world5, me5) if a != me5), me5)
-    world5.get(mate5, Health).hp = 40
+    world5.need(mate5, Health).hp = 40
     was5 = world5.need(me5, Health).hp
     _granted_augment(c5, foe5, "p6856")
     safe = DamageRolled(source=foe5, target=mate5, amount=10,
@@ -109122,7 +109152,7 @@ def two_auras_narrow_to_a_species_by_ref(out: Result) -> None:
     kin2 = _loader.spawn(world2, sorted(_M5878_KIN)[0], free2[0], team=team2)
     stranger2 = _loader.spawn(world2, "m145", free2[1], team=team2)
     for who in (kin2, stranger2):
-        world2.get(who, Health).temp = 0
+        world2.need(who, Health).temp = 0
     out.that(world2.need(stranger2, Ident).ref not in _M5878_KIN,
              "the stranger is genuinely not of the species -- the premise,"
              " asserted because the board's own ally is a copy of the"
@@ -109195,7 +109225,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
              "the board stands an ally beside the caster -- the premise",
              f"{mates[:3]}")
     kin = mates[0]
-    world.get(kin, Ident).ref = sorted(_M1593_KIN)[0]
+    world.need(kin, Ident).ref = sorted(_M1593_KIN)[0]
     # **A second ally is spawned rather than the control skipped.** The
     # board stands only one, and a skip here would drop the arm that
     # separates "narrowed to its kin" from "grants to the whole side" --
@@ -109203,7 +109233,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
     # skip is not a pass, and an instrument must not skip itself quietly.
     stranger = loader.spawn(world, "m1593", (6, 6), team=world.need(
         kin, Side).team)
-    world.get(stranger, Ident).ref = "m1593"
+    world.need(stranger, Ident).ref = "m1593"
 
     def granted(who: int) -> int:
         held = world.get(who, Mods)
@@ -109263,7 +109293,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
              f"{kin2}")
     if kin2 is None:
         return
-    world2.get(kin2, Ident).ref = sorted(_M1593_KIN)[0]
+    world2.need(kin2, Ident).ref = sorted(_M1593_KIN)[0]
     before2 = world2.need(me2, Position).square
     _use(world2, me2, "m1593a4", spend=False)
     out.that(world2.need(me2, Position).square != before2,
@@ -109282,7 +109312,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
     kin3 = next((a for a in _allies(world3, me3)
                  if a != me3 and _adjacent(world3, me3, a)), None)
     if kin3 is not None:
-        world3.get(kin3, Ident).ref = "m1593"      # adjacent, not kin
+        world3.need(kin3, Ident).ref = "m1593"      # adjacent, not kin
     before3 = world3.need(me3, Position).square
     _use(world3, me3, "m1593a4", spend=False)
     out.that(world3.need(me3, Position).square == before3,
@@ -109329,7 +109359,7 @@ def a_rider_narrows_to_its_kin_by_ref(out: Result) -> None:
              " it vacates' is a footprint rather than a square",
              f"{held}")
     world4.grid.lift(caster4)
-    world4.get(caster4, Position).square = (20, 20)
+    world4.need(caster4, Position).square = (20, 20)
     moved = _Cst(world=world4, me=mate4,
                  ref="drivers:kin").shift(to=vacated)
     out.that(moved,
@@ -109388,7 +109418,10 @@ def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
 
     # -- the refusal, by emptying the hands rather than asking the gate --
     world2, me2, _ = _board("m2051a1")
-    gear2 = world2.get(me2, Gear)
+    gear2 = must(
+        world2.get(me2, Gear),
+        "the board deals the component gear2 reads",
+    )
     gear2.weapons = []
     gear2.stowed = set()
     ok2, why2 = usable(world2, me2, REGISTRY["m2051a1"])
@@ -151887,7 +151920,7 @@ def a_crystal_sets_off_the_item_beside_it(out: Result) -> None:
         of this rule read it as the crystal's payload in all four arms.
         """
         w, me, _ = _board("i3320p1", 1)
-        w.get(me, Gear).carried = list(carry)
+        w.need(me, Gear).carried = list(carry)
         foe = sorted(enemies(w, me))[0]
         mine = w.need(me, Position).square
         far = next(((x, y) for x in range(w.grid.width)
@@ -156904,7 +156937,10 @@ def a_lent_hand_reaches_from_the_object_and_the_object_is_commanded(
     seat = world.need(me, Position).square
 
     # ---- the hand is at the object, not on the body ---------------------
-    lent = world.get(me, HandsAt)
+    lent = must(
+        world.get(me, HandsAt),
+        "the board deals the component lent reads",
+    )
     out.that(lent is not None and lent.square == spot,
              "the hand is lent to the object's square -- `HandsAt`, which"
              " `query.hand_squares` reads",
@@ -157783,7 +157819,10 @@ def a_species_exclusion_is_gated_by_ref(out: Result) -> None:
     foes2 = query.enemies(w2, me2)
     seer, hidden = foes2[0], me2
     anchor = w2.need(hidden, Position)
-    spot = w2.get(seer, Position)
+    spot = must(
+        w2.get(seer, Position),
+        "the board deals the component spot reads",
+    )
     REACH = 4
     placed = False
     if anchor is not None and spot is not None:
