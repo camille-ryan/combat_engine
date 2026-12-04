@@ -2004,6 +2004,30 @@ class Powers:
     #: writes nothing here.
     granted_uses: dict[str, int] = field(default_factory=dict)
     granted_spent: dict[str, int] = field(default_factory=dict)
+    #: **Which row handed a power over**, power ref -> granting row ref.
+    #:
+    #: `#1614`, and the measurement behind it: four class features grant a
+    #: bonus at-will -- `cf:psion-f1`, `cf:ardent-f2`, `cf:battlemind-f0`
+    #: and `cf:battlemind-f0`'s sibling -- and a dealt psion carried that
+    #: card **indistinguishably from its class picks**. Every other
+    #: `granted_*` field here records what the grant is WORTH (an
+    #: allowance, a keyword); none of them records where it came from, and
+    #: `Weapon.granted_by` is a different thing entirely -- a weapon
+    #: property's source.
+    #:
+    #: The one reader is `chargen.Swap.select`: *"your **bonus** at-will
+    #: attack power"* names one specific card, and what makes it that card
+    #: is the feature that granted it. Without this `power_swap` falls
+    #: back to *"the lowest qualifying power"*, which is a different card
+    #: and a silently wrong trade.
+    #:
+    #: **Written at build time, not in a fight**, which is why it is a
+    #: plain dict and not a `Mods` entry: the four granting rows are class
+    #: features a character is dealt, so the record is as long-lived as
+    #: the hand. `Cast.grant_row` writes it for a mid-fight grant too,
+    #: where its `on_end` drops the entry beside the ref -- the same
+    #: lifetime `granted_uses` above has.
+    granted_by: dict[str, str] = field(default_factory=dict)
     #: Rows whose own `Cast.grant_row` calls do **nothing** for this
     #: creature, by ref.
     #:

@@ -9230,7 +9230,17 @@ def power_swap(powers: list[str], feats: list[str], *,
                  else row.level == want)
             and row.level <= (level or want)
             and (incoming is None or row.usage is incoming)
-            and (row.attack is None) is trade.utility
+            # **The INCOMING kind, which may differ from the outgoing
+            # one.** `#1614`: `f2580` takes an attack power out and brings
+            # a utility in, and this read `trade.utility` for both halves
+            # -- so no single value was right and declaring the row either
+            # way would have drawn the wrong kind of power in, quietly,
+            # since both halves are individually legal. Exactly the shape
+            # `incoming_usage` one line up already has, and `None` is
+            # every card but one.
+            and (row.attack is None) is (
+                trade.utility if trade.incoming_utility is None
+                else trade.incoming_utility)
         ]
         if not offer:
             # Nothing to draw is not a reason to lose the power as well:

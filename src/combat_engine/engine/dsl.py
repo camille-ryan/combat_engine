@@ -1799,6 +1799,21 @@ class Swap:
     #: declaring either would have drawn the wrong kind of power in --
     #: quietly, since both halves are individually legal.
     incoming_usage: Usage | None = None
+    #: Is the **incoming** power a utility, when the card trades across
+    #: kinds? `None` means "the same as `utility`", which is every card
+    #: but one and is what the exchange has always done.
+    #:
+    #: **`f2580` is the card and nothing could say it.** *"You can swap
+    #: your bonus at-will attack power for a skill power"*: an **attack**
+    #: power goes out and a **utility** comes in -- all 134 skill powers
+    #: have `attack is None`, measured -- and `power_swap` filtered both
+    #: halves through one `trade.utility`, so no single value is right.
+    #: Exactly the shape `incoming_usage` above has, for exactly the
+    #: reason that field records: both halves are individually legal, so
+    #: declaring the row either way would have drawn the wrong KIND of
+    #: power in and said nothing about it. `#1614`.
+    incoming_utility: bool | None = None
+
     #: **Power points the trade costs or pays, as a SIGN.** `+1` gains
     #: them, `-1` spends them, `0` is every other row.
     #:

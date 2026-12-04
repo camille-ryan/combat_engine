@@ -11595,6 +11595,13 @@ class Cast:
                 known.known.remove(ref)
             known.granted_uses.pop(ref, None)
             known.granted_spent.pop(ref, None)
+            # **The provenance goes with the grant.** `#1614`: the
+            # entry's lifetime is the grant's, exactly as the allowance
+            # above -- a card handed back is no longer a card this row
+            # granted, and a lapsed grant answering "this row granted it"
+            # for the rest of the fight is the bug a `select=` reader
+            # would then make.
+            known.granted_by.pop(ref, None)
 
         effect = self.world.effects.apply(
             who, self.me, until, label=f"{self.ref} grants {ref}",
@@ -11604,6 +11611,12 @@ class Cast:
         if effect is None:
             return None
         known.known.append(ref)
+        # **Who granted it, which nothing recorded.** `#1614`. Written
+        # for every grant rather than only the four class features that
+        # print a bonus at-will, because the question -- *"which row
+        # handed this card over"* -- has one answer and one writer, and a
+        # second writer is how two records of one fact drift apart.
+        known.granted_by[ref] = self.ref
         if uses > 0:
             # **The cap and the count live on `Powers`, not in this
             # closure.** Both numbers were right here and unreachable, so

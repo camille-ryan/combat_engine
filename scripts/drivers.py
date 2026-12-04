@@ -74198,6 +74198,121 @@ def a_ranger_is_dealt_one_of_eleven_beast_categories(out: Result) -> None:
              f"{chargen._companion_of(chargen.Character('ranger', 5, build='companion'))!r}")
 
 
+def a_grant_records_which_row_handed_the_card_over(out: Result) -> None:
+    """`Powers.granted_by`, the first of `#1614`'s three.
+
+    *"Your **bonus** at-will attack power"* names one specific card, and
+    what makes it that card is the feature that handed it over. The issue
+    measured the absence field by field:
+
+      > *"I checked `Powers` field by field: `granted_uses`,
+      > `granted_spent`, `granted_keywords` exist and none of them says
+      > **which row handed a power over**. The `granted_by` at
+      > `components.py:4086` is on `Weapon`, for weapon properties, and is
+      > not this."*
+
+    **One writer, `Cast.grant_row`**, rather than a field each granting
+    row fills: the question has one answer, and a second writer is how two
+    records of one fact drift apart. The entry's lifetime is the grant's
+    -- `grant_row`'s `on_end` drops it beside the ref it drops from
+    `known`, the same arrangement `granted_uses` has.
+
+    **And it does NOT reach the four rows the issue names, which is the
+    finding this rule exists to pin.** A dealt psion, ardent and
+    battlemind carry an at-will attack power and an EMPTY `granted_by`:
+    their bonus at-will comes from the class's own `ATTACK_GAINS` table
+    and is never *granted* at all. So `Swap.select` -- step two of the
+    chain -- has nothing to select on for exactly the three classes it was
+    written for, and the step before it is bigger than the issue says.
+
+    Asserted rather than left to be rediscovered: a reader who sees
+    `granted_by` land and assumes `select` is now buildable would write a
+    selector that matches nothing.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Usage
+
+    # -- it records, on a board that really grants -----------------------
+    world, me, _ = _board("f2575", 1)
+    known = must(world.get(me, Powers), "the character knows rows")
+    out.that(bool(known.granted_by),
+             "**a dealt character's granted rows name the row that granted"
+             " them** -- `Cast.grant_row` is the one writer and 84 content"
+             " files call it",
+             f"{dict(sorted(known.granted_by.items())[:3])}")
+    out.that(all(ref in known.known for ref in known.granted_by),
+             "and every ref it names is really in the hand, so the record"
+             " cannot outlive the card",
+             f"{sorted(set(known.granted_by) - set(known.known))}")
+    out.that(all(src in REGISTRY or src.startswith(("cf:", "rt:", "i"))
+                 for src in known.granted_by.values()),
+             "and every GRANTOR is a row ref rather than a label",
+             f"{sorted(set(known.granted_by.values()))[:4]}")
+
+    # -- the psionic three, which is the finding -------------------------
+    for cls in ("psion", "ardent", "battlemind"):
+        probe, _me2, _ = _board("f2580", 1)
+        eid = chargen.spawn(probe, chargen.Character(cls, 5), (4, 4))
+        theirs = must(probe.get(eid, Powers), f"a dealt {cls}")
+        at_wills = [
+            r for r in theirs.known
+            if (row := REGISTRY.get(r)) is not None
+            and row.usage is Usage.AT_WILL and row.attack is not None
+        ]
+        out.that(bool(at_wills),
+                 f"a dealt {cls} really holds at-will attack powers, or the"
+                 " arm below measures nothing",
+                 f"{at_wills}")
+        out.that(not theirs.granted_by,
+                 f"**and {cls}'s `granted_by` is EMPTY** -- its bonus"
+                 " at-will comes from `ATTACK_GAINS` and is never granted,"
+                 " so `Swap.select` has nothing to select on for the three"
+                 " classes it was written for. `#1614` step two is blocked"
+                 " on moving that gain onto the feature, which changes"
+                 " every psionic hand",
+                 f"{dict(theirs.granted_by)}")
+
+    # -- and the record ENDS with the grant ------------------------------
+    #
+    # **Driven rather than asserted on a board that happens to show it.**
+    # The first version of this arm read the record before and after a
+    # row fired and passed with the drop deleted -- nothing on that board
+    # ends a grant, so the assertion was about a case the board never
+    # reached. `a-passing-plant-may-be-unreachable` exactly. Granting and
+    # then ending the hold is what makes it a test.
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+
+    world2, me2, _ = _board("f1120", 1)
+    body = Cast(world=world2, me=me2, ref="drivers:grantor")
+    mine = must(world2.get(me2, Powers), "the character knows rows")
+    lent = next((r for r in sorted(REGISTRY) if r.startswith("p1")
+                 and r not in mine.known), "")
+    out.that(bool(lent), "there is a row to lend", f"{lent!r}")
+    if lent:
+        body.grant_row(lent, on=me2, until=When.ENCOUNTER)
+        out.that(mine.granted_by.get(lent) == "drivers:grantor",
+                 "**a fresh grant names ITS grantor** -- the writer is the"
+                 " `Cast.ref` that granted, so two rows granting two"
+                 " cards cannot overwrite each other",
+                 f"{mine.granted_by.get(lent)!r}")
+        # The hold is labelled `"<grantor> grants <ref>"`, so both halves
+        # are matched rather than the ref alone -- a board carrying another
+        # row's grant of the same card would otherwise be ended too.
+        for eff in list(world2.effects.of(me2)):
+            if (eff.label or "") == f"drivers:grantor grants {lent}":
+                world2.effects.end(eff, "drivers")
+        out.that(lent not in mine.granted_by,
+                 "**and ending the hold takes the record with it** -- the"
+                 " entry's lifetime is the grant's, which is what stops a"
+                 " lapsed grant answering \"this row granted it\" for the"
+                 " rest of the fight",
+                 f"{mine.granted_by.get(lent)!r}")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -166826,6 +166941,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "grant_provenance": (
+        a_grant_records_which_row_handed_the_card_over,
+        "a granted power records which row handed it over, and the three"
+        " psionic classes' bonus at-will is not a grant at all (#1614)",
     ),
     "beast_dealt": (
         a_ranger_is_dealt_one_of_eleven_beast_categories,
