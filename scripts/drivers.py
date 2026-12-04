@@ -73800,6 +73800,126 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
              f"{REGISTRY['p13611'].unfinished}")
 
 
+def a_person_may_choose_their_own_equipment(out: Result) -> None:
+    """`#793`'s item (4): the kit was dealt and never asked.
+
+    Three of the four items under `#793` landed earlier -- the ability
+    array, its `Sheet` field and the save round-trip. This is the last:
+
+      > *"Item (4) unchanged. Equipment choice, automatic off
+      > `band(level)`."*
+
+    **`chargen.treasure` takes a `choose=` callback rather than growing a
+    second pool builder**, and that is the whole design. The interview
+    hands it a function; `treasure` builds the slot's pool, draws its own
+    answer with `_pick_item`, and hands both over. Returning the row it
+    was given is the dealer's answer.
+
+    **One pool, not two**, because two is the exact fork
+    `chargen_defaults` exists to catch and has caught: `#1101` pinned the
+    kit in `Party.of` and left the maker dealing none, so all four classes
+    came back `kit: dealt [...] made []`. There is one rung ladder, one
+    `_fits_base`, one trait filter and one `_pick_item`, and a caller can
+    change only which candidate is taken.
+
+    **The dealer still draws first even when somebody is asked**, so `rng`
+    advances identically either way -- which is what keeps a
+    half-answered interview on the same stream as a dealt character.
+
+    **The offer is cut to `SHOW` and the DEALT row is kept in it whatever
+    its rating.** An armour slot is 61 candidates and a weapon slot up to
+    82; a list nobody reads is the reason `SHOW` exists. If the cut
+    dropped the dealt row the default would point at something else and
+    taking every default would stop reproducing the deal -- which is the
+    one property this whole interview is built around.
+    """
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.story import maker
+
+    asked: list[object] = []
+
+    def nosy(question: object) -> int:
+        asked.append(question)
+        return getattr(question, "default", 0)
+
+    sheet = maker.interview(nosy, level=5, seed=7, cls="c3")
+    items = [q for q in asked if getattr(q, "key", "") == "item"]
+    out.that(len(items) == 3,
+             "**a person is asked once per gear slot** -- a weapon or"
+             " implement, a suit of armour and something round the neck,"
+             " which is what `treasure` deals",
+             f"{[getattr(q, 'prompt', '') for q in items]}")
+    out.that(all(len(getattr(q, "options", [])) <= maker.SHOW
+                 for q in items),
+             f"and no question offers more than SHOW={maker.SHOW} items --"
+             " an armour slot is 61 candidates and a weapon slot up to 82",
+             f"{[len(getattr(q, 'options', [])) for q in items]}")
+    out.that(all(getattr(q, "dealt", "") for q in items),
+             "and every question's default names a real item, which is"
+             " what `take_default` takes",
+             f"{[getattr(q, 'dealt', '') for q in items]}")
+
+    control = maker.dealt("c3", level=5, seed=7)
+    out.that(sheet.kit == control.kit,
+             "**taking every default reproduces the DEALT kit** -- field"
+             " for field, including each item's own power rows, which is"
+             " the property the interview exists to keep and the one a"
+             " second pool builder would break",
+             f"{[i['ref'] for i in sheet.kit]} vs"
+             f" {[i['ref'] for i in control.kit]}")
+
+    def second(question: object) -> int:
+        opts = getattr(question, "options", [])
+        if getattr(question, "key", "") == "item" and len(opts) > 1:
+            return 1
+        return getattr(question, "default", 0)
+
+    other = maker.interview(second, level=5, seed=7, cls="c3")
+    out.that(other.kit != control.kit,
+             "**and answering differently really changes the kit** --"
+             " without this arm every assertion above passes with the"
+             " callback ignored",
+             f"{[i['ref'] for i in other.kit]} vs"
+             f" {[i['ref'] for i in control.kit]}")
+    out.that(len(other.kit) == len(control.kit),
+             "with the same number of items, so choosing cannot empty a"
+             " slot",
+             f"{len(other.kit)} vs {len(control.kit)}")
+    # **The powers, which is what `Character.gear`'s own docstring says a
+    # refs-only pin silently loses**: "a refs-only pin brings every item
+    # back with `powers=()` and an implement back as a `weapon`, so the
+    # character keeps the enhancement bonus and silently loses every item
+    # power." A chosen item goes through the same `magic_for(ref, plus=,
+    # powers=)` call the dealt one does, because it IS the dealt one's
+    # code path with a different row.
+    out.that(any(item["powers"] for item in other.kit),
+             "**and a CHOSEN item keeps its own power rows** -- the thing a"
+             " refs-only pin loses, and the reason the callback returns a"
+             " pool row rather than a ref",
+             f"{[(i['ref'], len(i['powers'])) for i in other.kit]}")
+    out.that(all(item["plus"] == dealt["plus"]
+                 for item, dealt in zip(other.kit, control.kit, strict=True)),
+             "and every chosen item sits on the SAME rung as the dealt one"
+             " -- the ladder is `treasure`'s and a person choosing cannot"
+             " move it",
+             f"{[i['plus'] for i in other.kit]} vs"
+             f" {[i['plus'] for i in control.kit]}")
+
+    # -- and the round trip, which is what a Sheet is for -----------------
+    back = other.character
+    out.that([m.ref for m in back.gear] == [i["ref"] for i in other.kit],
+             "**and the chosen kit survives `Sheet.character`** -- rebuilt"
+             " from the stored dicts rather than re-dealt, which is the"
+             " half `#1101` is about",
+             f"{[m.ref for m in back.gear]}")
+    out.that(all(isinstance(m.powers, tuple) for m in back.gear),
+             "and every rebuilt `Magic.powers` comes back a TUPLE -- `Magic`"
+             " takes tuples where JSON gives lists, and without the"
+             " coercion an item compares unequal to the one that was"
+             " stored and this rule would be asserting on a near-miss",
+             f"{[(m.ref, type(m.powers).__name__) for m in back.gear]}")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -166428,6 +166548,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "kit_choice": (
+        a_person_may_choose_their_own_equipment,
+        "a person is asked which item takes each gear slot, and taking"
+        " every default reproduces the dealt kit (#793 item 4)",
     ),
     "unnoticed_zone": (
         a_zone_may_go_unnoticed_until_a_creature_perceives_it,

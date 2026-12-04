@@ -9518,7 +9518,8 @@ def _has_trait(who: Character, wanted: str | None) -> bool:
 
 
 def treasure(who: Character, rng: Random, *,
-             implement: str = "") -> list:
+             implement: str = "",
+             choose: Callable[[list, dict], dict] | None = None) -> list:
     """The three items the maths assumes, as `Magic` records.
 
     A weapon or an implement depending on what the class attacks with, a
@@ -9530,6 +9531,25 @@ def treasure(who: Character, rng: Random, *,
     the owner's rule in force -- an item that says "Weapon: heavy blade
     or light blade" may only be laid on a heavy or light blade the
     character is actually carrying.
+
+    **`choose=` is how a HUMAN takes this slot instead**, and it is
+    `#793`'s item (4). Handed the slot's whole pool and the row this
+    function would have dealt, it returns the row to use; returning the
+    one it was given, or `None`, is the dealer's own answer.
+
+    **A callback rather than a second function that rebuilds the pool**,
+    which is the property the whole `maker.py` interview is built around:
+    *"the default is the dealer's own pick, slot by slot, so taking every
+    default reproduces `Party.of` field for field."* Two code paths
+    building the same pool is exactly the fork `drivers.chargen_defaults`
+    exists to catch, and the kit comment in `maker.interview` records it
+    catching one -- `#1101` pinned the kit in `Party.of` and left the
+    maker dealing none.
+
+    So there is one pool, one rung ladder, one `_fits_base`, one trait
+    filter and one `_pick_item`, and the only thing a caller can change
+    is which of the candidates is taken. With no callback this function
+    is byte-identical to what it was.
     """
     from combat_engine.db import game
 
@@ -9679,6 +9699,12 @@ def treasure(who: Character, rng: Random, *,
         row = _pick_item(pool, who.cls, rng)
         if row is None:
             continue
+        if choose is not None:
+            # **The dealer still draws first**, so `rng` is advanced
+            # identically whether or not anybody is asked -- which is what
+            # keeps a half-answered interview on the same stream as the
+            # dealt character, and what makes the default reproducible.
+            row = choose(pool, row) or row
         magic = magic_for(
             row["ref"], plus=row["plus"], powers=_blocks_of(row["ref"])
         )

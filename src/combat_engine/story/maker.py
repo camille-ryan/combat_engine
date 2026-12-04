@@ -283,12 +283,53 @@ def interview(
     # Keyed the same way, off the same stream, so the two agree by
     # construction rather than by being checked -- which is this function's
     # whole job, and why its docstring calls itself "the control".
+    # **And now the kit is ASKED, which is `#793`'s item (4) and the last
+    # of its four.** `chargen.treasure` takes a `choose=` callback: it
+    # builds the slot's pool, draws its own answer, and hands both over.
+    # Returning the row it was given is the dealer's answer, so
+    # `take_default` reproduces `Party.of` field for field -- the property
+    # `drivers.chargen_defaults` asserts.
+    #
+    # **One pool, not two.** A second function rebuilding the pool here is
+    # the exact fork that comment above records being caught once already.
+    #
+    # Ranked by what a guide thought of the item, which is the same
+    # judgement `_pick_item` weights its draw by, and cut to `SHOW` --
+    # a weapon slot is up to 82 candidates and that is a list nobody
+    # reads. **The dealt row is kept in the offer whatever its rating**,
+    # or the default would point at something else and taking it would
+    # not reproduce the deal.
+    def _pick_the_item(pool: list, dealt: dict) -> dict:
+        from combat_engine.ratings import UNRATED, rating
+
+        scored = sorted(
+            pool,
+            key=lambda r: (-(rating(r["ref"], cls) or UNRATED), r["ref"]),
+        )
+        shown = scored[:SHOW]
+        if all(r["ref"] != dealt["ref"] for r in shown):
+            shown = [dealt, *shown[:SHOW - 1]]
+        offer = [
+            Option(ref=r["ref"], score=rating(r["ref"], cls) or UNRATED)
+            for r in shown
+        ]
+        question = Question(
+            key="item",
+            prompt=f"Which {dealt['slot'] or 'item'}? "
+                   f"(+{dealt['plus']}, {len(pool)} would fit)",
+            options=offer,
+            default=_index_of(offer, dealt["ref"]),
+        )
+        want = offer[answer(question)].ref
+        return next((r for r in pool if r["ref"] == want), dealt)
+
     kit = [
         asdict(magic)
         for magic in chargen.treasure(
             chargen.Character(cls, level, build=build.name, race=race,
                               powers=list(kept), feats=list(taken)),
             Random(f"{seed}:{cls}:gear"),
+            choose=_pick_the_item,
         )
     ]
     # **The skills too, and this is the third thing this function has had
