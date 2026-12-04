@@ -112015,9 +112015,27 @@ def a_granted_shift_that_must_end_beside_somebody(out: Result) -> None:
             spot.square = (here[0] + away, here[1])
             world.grid.place(foe, spot.squares)
         cast = Cast(world=world, me=me, ref=ROW)
+        # **Named rather than splatted**, which is what `**({anchor: foe}
+        # if anchor else {})` was: a dict keyed on a runtime string erases
+        # which parameter is being set, so `grant_action` reported one
+        # diagnostic per candidate keyword.
+        #
+        # **TWO, not three, and the third was invented.** The first
+        # version of this named `away_from=` as well, on the assumption
+        # that an anchor family has one -- `grant_action` has `toward` and
+        # `beside` and no third, so the rule RAISED
+        # `TypeError: unexpected keyword argument 'away_from'`. The splat
+        # could never have raised that: `anchor` only ever holds `""`,
+        # `"beside"` or `"toward"`, so the bad key was unreachable through
+        # it and reachable the moment the keywords were written out.
+        #
+        # That is the trade this edit makes and it is the right way round:
+        # a wrong keyword is now a `TypeError` on this line instead of a
+        # silent miss, and the rule caught it on its first run. `#1398`.
         cast.grant_action(
             "shift", ActionType.MINOR, on=me, until=When.EOT,
-            **({anchor: foe} if anchor else {}),
+            beside=foe if anchor == "beside" else None,
+            toward=foe if anchor == "toward" else None,
         )
         world.turn = me
         menu = _shift_offers(world, world.encounter, me)
@@ -141777,13 +141795,19 @@ def the_draw_is_declared_not_inherited(out: Result) -> None:
     seen: list[bool] = []
     real = audit.board
 
-    # `*a, **kw` rather than the two arguments `audit.board` used to be
-    # called with: `#1265`'s conversion made `_board` mirror the real
-    # signature, so it forwards `pose` positionally too and a spy with a
-    # fixed arity raises instead of measuring.
-    def spy(ref: str, seed: int, *a: object, **kw: object) -> object:
+    # **The REAL signature, which is what `#1265`'s conversion asked for
+    # and what `*a, **kw` could not be.** That conversion made `_board`
+    # mirror `audit.board`, so a spy with a fixed arity would raise
+    # instead of measuring -- and the splat answered that by erasing every
+    # argument's type, five diagnostics from one `return`. Mirroring the
+    # four named parameters satisfies both: nothing raises and nothing is
+    # erased. `#1398`.
+    def spy(ref: str, seed: int, pose: bool = False, arm: str = "",
+            element: bool = False, terrain: str = "",
+            chassis: str = "") -> tuple[World, int, set[str]]:
         seen.append(chargen.SCORED_CHOICES)
-        return real(ref, seed, *a, **kw)
+        return real(ref, seed, pose, arm=arm, element=element,
+                    terrain=terrain, chassis=chassis)
 
     audit.board = spy  # ty: ignore[invalid-assignment]
     try:
