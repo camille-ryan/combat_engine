@@ -9358,6 +9358,107 @@ def swaps_on_rest(
     return sorted(out, key=lambda s: s.feat)
 
 
+#: The highest level this tree deals, and every piece of evidence for it
+#: points at the same number.
+#:
+#: * `ATTACK_GAINS`' own note says *"heroic tier only"* and its highest
+#:   entry is a 9th-level daily -- so no table here offers a power above
+#:   the heroic band;
+#: * `CEILING_GAINS` beside it says the same, in the same words;
+#: * `etl.item.MAX_ITEM_LEVEL` is 10 and is why the compendium import
+#:   stops there -- read as evidence rather than imported, because
+#:   `chargen` importing `etl` would be a new seam edge for a literal.
+#:
+#: **Not derived from the gains tables**, which would give 9: the tables
+#: say where the last *power* arrives, and a 10th-level character is one
+#: the corpus holds rows and items for. Named here so a reader who widens
+#: the corpus finds one place to change. `#1013`.
+HEROIC_TOP = 10
+
+
+def advance(who: Character, *, seed: int | str = 0) -> Character:
+    """One level up: what the next level brings, ADDED to what is held.
+
+    `#1013`. `story.xp.ready` has said a character has earned a level for
+    as long as it has existed and `story/run.py` narrated *"advancement is
+    not implemented"*. This is the function that was missing.
+
+    **Added, not re-dealt, and that is a measurement rather than a
+    preference.** `dealt_hand` is **not monotone**: measured over every
+    class crossed with levels 1..10, re-deriving the hand at the next
+    level takes cards AWAY from a character that already had them in
+    **93 of 234** steps, up to six at once.
+
+    ```
+    (added, lost, net) per level step, 234 cases
+      (6, 6, 0)   a step that swaps six cards for six
+      (8, 0, 8)   a step that only adds
+      (11, 4, 7)  the largest
+    ```
+
+    So an advancer that simply raised the level and re-dealt would take a
+    card out of a player's hand on two steps in five. The printed rule is
+    that you keep what you have -- a power is given up only by retraining,
+    which `retrain` and `retrain_on_rest` already do -- so this keeps the
+    whole hand and appends what the new level's draw brings.
+
+    **The feats half IS exact**, which is `#1148`'s landed work paying
+    off: the level-N feat set is contained in the level-N+1 set in **234
+    of 234** cases, so the gain is a set difference and nothing is
+    guessed. `_feat_levels` is the slot-to-level map that makes it so.
+
+    **The honest approximation, stated because it is real**: the cards the
+    new level adds are drawn from a stream that assumed the hand a fresh
+    character of that level would hold, not this character's history. So a
+    levelled character is not byte-identical to a dealt one of the same
+    level -- it holds what it kept plus what the step added. That is what
+    levelling *means* under the printed rules, and the alternative is a
+    dealer rebuilt around a per-level history, which is a far larger
+    change and is `#1148`'s own closing note.
+
+    Everything already chosen is carried forward untouched: the pinned
+    options, the ability array, the background, the kit and the training.
+    A **new** `Character` either way, the way `retrain` and
+    `retrain_on_rest` promise, so a caller can offer the level and keep
+    the old sheet if the player declines.
+
+    Raises on a character already at the ceiling rather than returning it
+    unchanged, for the reason its siblings do: a silent no-op hands back a
+    sheet that looks advanced and is not.
+    """
+    at = who.level + 1
+    # **The heroic ceiling, and the first version of this read it off
+    # `_feat_levels`, which does not stop.** That map is built for levels
+    # 1..30 by its own docstring, so `advance` from level 10 was accepted
+    # and would have dealt a paragon character out of a heroic corpus.
+    #
+    # `HEROIC_TOP` is the constant and its provenance is beside it.
+    if at > HEROIC_TOP:
+        raise ValueError(
+            f"level {who.level} is the highest this tree deals, so there "
+            f"is no level {at} to advance to"
+        )
+    build = who.chosen
+    key = f"{seed}:{who.cls}:{build.name}:feats"
+    had = feats_for(who.cls, who.level, build, Random(key),
+                    list(who.powers), who.race)
+    now = feats_for(who.cls, at, build, Random(key),
+                    list(who.powers), who.race)
+    gained_feats = [f for f in now if f not in set(had)]
+    before = dealt_hand(seed, who.cls, who.level, build,
+                        who.chassis, who.race, feats=who.feats)
+    after = dealt_hand(seed, who.cls, at, build,
+                       who.chassis, who.race, feats=who.feats)
+    held = set(who.powers) | set(before)
+    gained_rows = [p for p in after if p not in held]
+    return replace(
+        who,
+        level=at,
+        feats=[*who.feats, *gained_feats],
+        powers=[*who.powers, *gained_rows] if who.powers else list(after),
+    )
+
+
 def manifest_on_rest(
     who: Character, *, choices: Iterable[str], out: str, into: str,
 ) -> tuple[Character, frozenset[str]]:

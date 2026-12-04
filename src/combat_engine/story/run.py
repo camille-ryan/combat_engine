@@ -41,6 +41,7 @@ from pathlib import Path
 from random import Random
 from typing import Any, Protocol
 
+from combat_engine import chargen
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
@@ -2207,18 +2208,49 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
             "note",
         )
 
-    # **Said once, when it is crossed, and never applied.** A line every
-    # scene from here on would be noise, and applying a level is #1013 --
-    # re-dealing a pinned hand is `chargen`'s to own.
+    # **Applied now, which is `#1013`.** This said *"advancement is not
+    # implemented"* and narrated the threshold once -- `xp.ready` had been
+    # answering True for as long as it existed and nothing acted on it.
+    #
+    # `chargen.advance` is the mechanism and the division is unchanged:
+    # this decides WHEN (the threshold is crossed and this character has
+    # not already taken it) and `chargen` decides WHAT. The sheet's own
+    # fields are what carry the new level into the next fight, so the
+    # write is three of them and not a re-deal.
+    #
+    # **`advanced` still guards it**, for its original reason: a line
+    # every scene from here on would be noise, and the list is also what
+    # stops a character taking the same level twice when the threshold
+    # stays crossed.
     for i, sheet in enumerate(campaign.party.sheets):
         if not xp_mod.ready(sheet) or i in campaign.advanced:
             continue
         campaign.advanced.append(i)
+        want = sheet.level + 1
+        try:
+            up = chargen.advance(sheet.character, seed=campaign.seed)
+        except ValueError as refused:
+            # **The ceiling is a real answer and is said out loud.** A
+            # heroic corpus has nothing above 10, so a character that
+            # earns an 11th level keeps playing at 10 -- which is the old
+            # behaviour, now for a stated reason rather than for a missing
+            # function.
+            made.say(
+                f"{sheet.cls} has {sheet.xp} XP and has earned level "
+                f"{want}, and {refused}",
+                "note",
+            )
+            continue
+        gained_feats = [f for f in up.feats if f not in set(sheet.feats)]
+        gained_rows = [p for p in up.powers if p not in set(sheet.powers)]
+        sheet.level = up.level
+        sheet.feats = list(up.feats)
+        sheet.powers = list(up.powers)
         made.say(
-            f"{sheet.cls} has {sheet.xp} XP and needs "
-            f"{xp_mod.to_advance(sheet.level)} for level {sheet.level + 1} "
-            "-- advancement is not implemented (#1013), so the character "
-            "keeps playing at this level.",
+            f"{sheet.cls} reaches level {up.level}"
+            + (f", taking {len(gained_feats)} feat(s)" if gained_feats else "")
+            + (f" and {len(gained_rows)} new power(s)" if gained_rows else "")
+            + ".",
             "note",
         )
 

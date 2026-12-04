@@ -74423,6 +74423,137 @@ def a_powers_prerequisite_is_level_blind_and_that_is_measured(out: Result) -> No
              f"{chargen._feat_levels(10)}")
 
 
+def a_character_may_advance_a_level(out: Result) -> None:
+    """`#1013`: `xp.ready` said a character had earned a level and nothing
+    applied one.
+
+    `story/run.py` narrated it -- *"advancement is not implemented
+    (#1013), so the character keeps playing at this level"* -- for as long
+    as `xp.ready` has existed.
+
+    **ADDED, not re-dealt, and that is a measurement rather than a
+    preference.** `dealt_hand` is **not monotone**: re-deriving the hand
+    at the next level takes cards AWAY from a character that already had
+    them in **93 of 234** level steps, up to six at once. The printed rule
+    is that you keep what you have -- a power is given up by retraining,
+    which `retrain` and `retrain_on_rest` already do -- so `advance` keeps
+    the whole hand and appends what the step brings.
+
+    **The feats half is exact**, which is `#1148`'s landed work paying
+    off: the level-N feat set is contained in the level-N+1 set in **234
+    of 234** cases, so the gain is a set difference.
+
+    **The ceiling is real and the first version missed it.** `advance`
+    read it off `_feat_levels`, which is built for levels 1..30 by its own
+    docstring -- so advancing from level 10 was accepted and would have
+    dealt a paragon character out of a heroic corpus. `HEROIC_TOP` is the
+    constant now and the arm below is what caught it.
+    """
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.content import loader  # noqa: F401
+
+    # **A step that LOSES cards on a re-deal, chosen for that.** The
+    # first version of this rule used a fighter at level 3, where level 4
+    # adds no power at all -- so `after == before` and the
+    # "every power it held it still holds" arm passed with `advance`
+    # planted to re-deal outright. 93 of 234 steps lose cards and this is
+    # one of them: an artificer going 6 -> 7 loses four.
+    #
+    # `a-passing-plant-may-be-unreachable` again, and the fix is the same
+    # one: pick the case the assertion can see.
+    cls, leg, race = "artificer", "second-con", "r2"
+    build = chargen.BUILDS[cls][0]
+    at = 6
+    base = chargen.Character(cls, at, build=leg, race=race)
+    dealt = chargen.replace(
+        base,
+        powers=chargen.dealt_hand(7, cls, at, build, "", race),
+        feats=chargen.feats_for(cls, at, build,
+                                Random(f"7:{cls}:{build.name}:feats"),
+                                [], race),
+    )
+    would_lose = set(dealt.powers) - set(
+        chargen.dealt_hand(7, cls, at + 1, build, "", race))
+    out.that(len(would_lose) >= 2,
+             "**premise: re-dealing this character's hand at the next level"
+             " would LOSE cards** -- without this the arm below passes on a"
+             " step that happens to add only, which is how the first"
+             " version of this rule stayed green against a planted"
+             " re-deal",
+             f"{sorted(would_lose)}")
+    out.that(bool(dealt.powers) and bool(dealt.feats),
+             "the character starts with a hand and feats, or nothing below"
+             " measures a gain",
+             f"{len(dealt.powers)} powers, {len(dealt.feats)} feats")
+
+    up = chargen.advance(dealt, seed=7)
+    out.that(up.level == dealt.level + 1,
+             "**one level, not a jump** -- an advancer applied N times is"
+             " what `#1148` left this issue",
+             f"{dealt.level} -> {up.level}")
+    out.that(set(dealt.powers) <= set(up.powers),
+             "**every power it held it still holds** -- the printed rule,"
+             " and the reason this appends: re-deriving the hand loses up"
+             " to six cards on two level steps in five",
+             f"{sorted(set(dealt.powers) - set(up.powers))}")
+    out.that(set(dealt.feats) <= set(up.feats),
+             "and every feat, which is exact rather than kept -- the"
+             " level-N feat set is contained in level-N+1 in 234 of 234"
+             " cases",
+             f"{sorted(set(dealt.feats) - set(up.feats))}")
+    out.that(len(set(up.feats) - set(dealt.feats))
+             == len([x for x in chargen._feat_levels(at + 1, race)
+                     if x == at + 1]),
+             "**the step brings exactly the feats the printed table gives"
+             " that level** -- asserted against `_feat_levels` rather"
+             " than a literal, so a table correction cannot leave this"
+             " arm quietly wrong",
+             f"{sorted(set(up.feats) - set(dealt.feats))}")
+    out.that(up is not dealt and dealt.level == at,
+             "and the old sheet is untouched -- a NEW `Character`, the way"
+             " `retrain` and `retrain_on_rest` promise, so a caller can"
+             " offer the level and keep the old one if it is declined",
+             f"{dealt.level}")
+
+    # **The pins survive**, which is what makes a levelled campaign
+    # character the same person: everything already chosen is carried.
+    pinned = chargen.replace(dealt, background="x6_2",
+                             choices_pinned=("option:x:y",),
+                             scores={"str": 18})
+    kept = chargen.advance(pinned, seed=7)
+    out.that(kept.background == "x6_2"
+             and kept.choices_pinned == ("option:x:y",)
+             and kept.scores == {"str": 18},
+             "**the background, the pinned options and the ability array"
+             " are carried forward untouched** -- a level up is not a"
+             " re-roll, and every one of those three is a field a person"
+             " chose",
+             f"{kept.background!r} {kept.choices_pinned} {kept.scores}")
+
+    # -- the ceiling, which is the arm that caught the first version -----
+    at_top = chargen.Character(cls, chargen.HEROIC_TOP, build=leg, race=race)
+    raised = ""
+    try:
+        chargen.advance(at_top, seed=7)
+    except ValueError as exc:
+        raised = str(exc)
+    out.that(bool(raised),
+             f"**advancing past HEROIC_TOP={chargen.HEROIC_TOP} RAISES** --"
+             " the corpus has no paragon tier, and a silent no-op hands"
+             " back a sheet that looks advanced and is not. The first"
+             " version read the ceiling off `_feat_levels`, which is built"
+             " for 1..30, and accepted it",
+             f"{raised[:64]!r}")
+    out.that(chargen.advance(
+                 chargen.Character(cls, chargen.HEROIC_TOP - 1, build=leg,
+                                   race=race), seed=7).level
+             == chargen.HEROIC_TOP,
+             "and the level below it still advances, so the guard is a"
+             " ceiling rather than a block")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -128866,7 +128997,20 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         f"{fired} substantial, xp={idle_c.party.sheets[0].xp}",
     )
 
-    # -- ready, said once, and never applied ------------------------------
+    # -- ready, said once, and APPLIED ------------------------------------
+    #
+    # **These two arms asserted that nothing advances, and `#1013` made
+    # that false.** They read `"advancement is not implemented"` out of
+    # the notes and then checked `level` had NOT moved -- which is the
+    # shape `a-drivers-assertion-can-pin-a-bug-in-place` warns about: the
+    # second arm's own prose said *"which is the scope this issue drew and
+    # #1013 is the rest"*, so it was pinning an absence on purpose and the
+    # purpose has been served.
+    #
+    # Re-aimed at the thing that must now hold: told once each, and the
+    # level really moves. The "once each" half is unchanged and is still
+    # what five scenes are for.
+    #
     # Five scenes, so "said once" is distinguishable from "said every
     # scene" -- which one scene could not tell apart.
     deep = [{"id": f"s{i}", "kind": "roleplay", "name": "S",
@@ -128883,20 +129027,26 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         made = run_mod.step(camp, built, record=False)
         notes += [str(x) for x in made.lines
                   if getattr(x, "kind", "") == "note"]
-    ready_lines = [n for n in notes if "advancement is not implemented" in n]
+    ready_lines = [n for n in notes if "reaches level" in n]
     out.that(
         len(ready_lines) == len(camp.party.sheets),
-        "a character with enough XP is told once -- once each, not once a "
-        "scene for the rest of the module",
+        "a character that earns a level is told once -- once each, not "
+        "once a scene for the rest of the module",
         f"{len(ready_lines)} lines over 5 scenes for "
         f"{len(camp.party.sheets)} characters",
     )
     out.that(
-        [s.level for s in camp.party.sheets] == levels
-        and all(xp.ready(s) for s in camp.party.sheets),
-        "and nothing advances anybody: `ready` is true and `level` has not "
-        "moved, which is the scope this issue drew and #1013 is the rest",
+        [s.level for s in camp.party.sheets] == [n + 1 for n in levels],
+        "**and every one of them ADVANCES** -- `xp.ready` has answered "
+        "True for as long as it existed and `#1013` is what finally acts "
+        "on it. This arm asserted the opposite until then, deliberately",
         f"levels {levels} -> {[s.level for s in camp.party.sheets]}",
+    )
+    out.that(
+        all(s.feats for s in camp.party.sheets),
+        "and each of them carries feats afterwards, so the write reached "
+        "the sheet rather than only the level number",
+        f"{[len(s.feats) for s in camp.party.sheets]}",
     )
 
     # -- and it survives a save -------------------------------------------
@@ -167051,6 +167201,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "level_up": (
+        a_character_may_advance_a_level,
+        "a character advances one level, keeping every card it held and"
+        " taking the level's feat, and refuses past the heroic top (#1013)",
     ),
     "level_blind_powers": (
         a_powers_prerequisite_is_level_blind_and_that_is_measured,
