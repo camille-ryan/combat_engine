@@ -5629,6 +5629,23 @@ TERM_MEANS: dict[str, dict[str, Any]] = {
     "q55": {"companion": "comp:6"},
     "q56": {"companion": "comp:7"},
     "q57": {"companion": "comp:8"},
+    # -- feature: a class feature named by its printed title -------------
+    #
+    # **One term, one ref, and it is the only `feature`-kind term left.**
+    # `#1537`'s slice list called the remaining kinds *"entries plus a
+    # `posed()` branch apiece rather than mechanism"*, and this is the one
+    # that really is -- the `ref` atom has existed all along and the
+    # pairing is a title read off `class_feature`.
+    #
+    # **And it is INERT for the draw today, which is worth saying rather
+    # than counting as a win.** `q243` gates a *power* (`p15916`) and no
+    # feat, and a power draw goes through `_gate_met`, whose
+    # `_READABLE_ATOMS` is `{"skill", "race"}` -- so a `term` leaf is
+    # **waived** there. Both directions are correct through `meets`
+    # itself: True with `cf:assassin-executioner-f12` in the hand and
+    # False without. What this buys is that the mapping is exact when a
+    # strict reader asks, not a row that starts being dealt.
+    "q243": {"ref": "cf:assassin-executioner-f12"},
     # -- role: the class's printed role ----------------------------------
     "q73": {"role": "controller"},
     "q77": {"role": "defender"},
