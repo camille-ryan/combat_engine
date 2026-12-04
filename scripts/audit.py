@@ -8174,6 +8174,7 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     _pose_own_shadow(world, caster, declared)
     _pose_beast_form(world, caster, declared)
     _pose_a_dying_ally(world, caster, declared)
+    _grant_a_keyworded_power(world, caster, declared)
     # **After every other pose**, because the parent power is *used* rather
     # than painted on: it swings, lays effects and spends an action, so a
     # pose running after it would be dressing a board the parent has
@@ -8291,6 +8292,68 @@ def _pose_a_dying_ally(world, caster: int, declared) -> None:  # noqa: ANN001
             break
         _Cast(world=world, me=caster, ref="audit:dying").condition(
             _Cond.DYING, on=mate, until=When.ENCOUNTER)
+
+
+#: A printed trigger about USING a power with a named pair of keywords.
+#: One row tree-wide, and the pair is in its own printed sentence --
+#: *"you use a primal power with the polymorph keyword"*. #1744.
+_WANTS_A_KEYWORDED_USE = re.compile(
+    r"\byou use a (primal) power with the (polymorph) keyword", re.I
+)
+
+
+def _grant_a_keyworded_power(world, caster: int, declared) -> None:  # noqa: ANN001
+    """Put a power carrying both named keywords in hand, and use it.
+
+    **Nothing on this board ever used a primal polymorph power**, so
+    `i2101p1` sat in `never_refs` while being perfectly correct and
+    perfectly usable -- `dsl.usable` answers `(True, '')` for it. Its
+    trigger simply had nothing to watch. #1744.
+
+    The grant is `#1734`'s shape and its lesson: a ref that carries the
+    keywords is necessary and **not sufficient**, because the caster has
+    to be allowed to use it. So the search asks `usable` after the grant
+    and takes the grant back when the answer is no -- 58 rows carry the
+    pair and four of them are usable by this caster.
+
+    **Read out of the printed trigger rather than hard-coded**, so the
+    pass says what it is for: the regex names the two keywords the one
+    row prints, and a second row printing a different pair would need its
+    own alternative rather than silently getting this one's.
+
+    **The grant is the whole of it and a plant said so.** The first draft
+    also *used* the granted power here; removing that call left the row
+    firing, and disabling the grant took it back to `0 of 1, never
+    usable`. So an ordinary provocation already uses what is in hand, and
+    a second use here would spend an encounter power's one use for
+    nothing. Dropped rather than kept -- a duplicate action is worse than
+    a redundant guard, because it costs a resource.
+    """
+    if declared is None:
+        return
+    pair = _WANTS_A_KEYWORDED_USE.search(getattr(declared, "trigger", "") or "")
+    if pair is None:
+        return
+    from combat_engine.engine.components import Powers as _Powers
+    from combat_engine.engine.dsl import usable as _usable
+    from combat_engine.engine.types import Keyword as _Kw
+
+    try:
+        want = {_Kw(pair.group(1).lower()), _Kw(pair.group(2).lower())}
+    except ValueError:
+        return
+    known = world.get(caster, _Powers)
+    if known is None:
+        return
+    for cand, row in REGISTRY.items():
+        if not (want <= set(getattr(row, "keywords", None) or ())):
+            continue
+        if cand in known.known:
+            return
+        known.known.append(cand)
+        if _usable(world, caster, row)[0]:
+            return
+        known.known.remove(cand)
 
 
 #: What starting a fight emits no matter who is in it. Subtracted from what
