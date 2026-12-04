@@ -8170,6 +8170,7 @@ def _pose(world, caster: int, declared, foe_team) -> None:  # noqa: ANN001
     _pose_lamp_and_spirit(world, caster, declared)
     _pose_own_shadow(world, caster, declared)
     _pose_beast_form(world, caster, declared)
+    _pose_a_dying_ally(world, caster, declared)
     # **After every other pose**, because the parent power is *used* rather
     # than painted on: it swings, lays effects and spends an action, so a
     # pose running after it would be dressing a board the parent has
@@ -8226,6 +8227,67 @@ def _pose_beast_form(world, caster: int, declared) -> None:  # noqa: ANN001
     with contextlib.suppress(Exception):
         _Cast(world=world, me=caster, ref="audit:beast").effect(
             BEAST, until=When.ENCOUNTER, on=caster)
+
+
+def _pose_a_dying_ally(world, caster: int, declared) -> None:  # noqa: ANN001
+    """Lay a dying ally beside the caster, for a row whose clause reads one.
+
+    **Twenty rows read `Condition.DYING` in their bodies and nobody on this
+    board is ever dying.** `#1744`. Four of them are affected -- `p4951` in
+    `never_refs`, `i2273p1`, `i2784p1` and `m5490a3` in `silent_refs` -- and
+    `i2273p1` is the worked case: its trigger fires perfectly well, because
+    `_rolls_checks` already rolls a Heal check at DC 1 for the caster and
+    `_steadied_somebody` wants only `skill == "heal"`, `dc > 0` and
+    `success`. It is the **body** that returns, on
+
+        down = [ally that is adjacent AND dying AND not stable]
+
+    with nothing in it, 48 runs out of 48.
+
+    So the missing thing is the subject rather than the roll, which is why
+    this is a pose and not another pass.
+
+    **Moved adjacent, because `c.adjacent` is the first clause of that
+    test** and the board stands its allies wherever the formation put them.
+    Restored by nothing: the ally stays where it is put for the rest of this
+    board's life, which is what every other pose here does.
+
+    **`DYING` and not damage.** Dropping a creature to a negative total
+    would also spend its surges, rewrite its `Health` and emit a `Dropped`
+    the rest of the board would react to -- a change to the fight rather
+    than to the premise. The condition is what the clause reads.
+
+    Gated on the body naming the condition, so the 23,899 rows that do not
+    ask pay nothing and keep exactly the board they had.
+    """
+    if declared is None:
+        return
+    if "Condition.DYING" not in (
+            _source_of(getattr(declared, "body", None),
+                       getattr(declared, "ref", "")) or ""):
+        return
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.types import Condition as _Cond
+
+    mates = _allies_of(world, caster)
+    seat = world.get(caster, Position)
+    if not mates or seat is None or seat.square is None:
+        return
+    mate = mates[0]
+    cx, cy = seat.square
+    with contextlib.suppress(Exception):
+        for spot in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if not world.grid.inside(spot):
+                continue
+            if world.grid.occupant(spot) not in (None, mate):
+                continue
+            world.grid.lift(mate)
+            world.need(mate, Position).square = spot
+            world.grid.place(mate, spot)
+            break
+        _Cast(world=world, me=caster, ref="audit:dying").condition(
+            _Cond.DYING, on=mate, until=When.ENCOUNTER)
 
 
 #: What starting a fight emits no matter who is in it. Subtracted from what
