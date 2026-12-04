@@ -7097,6 +7097,22 @@ _PRIMARY_STOP = re.compile(
 _SECONDARY_LINE = re.compile(
     r"\+\s*(\d+)\s+vs\.?\s+(AC|Fortitude|Reflex|Will)", re.I)
 
+#: A secondary that is reached by its OWN action or trigger rather than by
+#: the primary hitting. `#1709`.
+#:
+#: **Two of the nineteen, and they are not read.** `t:477`'s secondary is
+#: an opportunity action with *"Trigger: An enemy enters the zone"* and
+#: `t:524`'s is a free action on a triggering square. The three columns
+#: here mean exactly one thing -- *the follow-up attack the primary's hit
+#: causes* -- and filling them for a self-triggering secondary would have
+#: `traps.fire` make an attack the page reaches another way entirely.
+#:
+#: Measured: 17 of 19 follow the primary. `#1709`'s own comment calls for
+#: *"a marker rather than a fourth column for one row"*; it is two rows,
+#: and leaving them NULL is that marker with nothing to go stale.
+_SECONDARY_OWN_MOMENT = re.compile(
+    r"Trigger\s*:|Opportunity Action|Free Action|Immediate", re.I)
+
 
 def _trap_secondaries(out: sqlite3.Connection) -> int:
     """Fill the three `secondary_*` columns from each block's printed
@@ -7152,6 +7168,8 @@ def _trap_secondaries(out: sqlite3.Connection) -> int:
         window = rest[:stop.start()] if stop else rest
         line = _SECONDARY_LINE.search(window)
         if line is None:
+            continue
+        if _SECONDARY_OWN_MOMENT.search(window[:line.start()]):
             continue
         rider = None
         for pattern in (tight, wide, bare):
