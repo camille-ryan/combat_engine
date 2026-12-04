@@ -127,6 +127,23 @@ CHECKS = (
                "the five component seams CLAUDE.md claims in prose"),
     Instrument("rules", ("uv", "run", "scripts/rules.py"),
                "the two hand-copied rules tables still match the printed ones"),
+    # **The instruction files only ever grew, and nothing watched them.**
+    # Counted for `#1748`: 187 commits across the four largest `CLAUDE.md`
+    # files and **zero net-negative** -- not one line ever removed on
+    # balance, `story/CLAUDE.md` at 290 lines to 3,249 in six weeks, and
+    # 62% of all nine files was reasoning rather than rules. They load into
+    # context on every task touching the component they govern, so that is
+    # a tax on all of it.
+    #
+    # A ratchet rather than a target: every budget sits above what its file
+    # holds today, so this is green on arrival and reds when one grows.
+    # Lowering a budget follows a trim and never the reverse. Proven by
+    # four plants -- 100 lines appended (OVER by 41, naming the file), the
+    # NOTES.md pointer stripped, a budget entry deleted, and a budgeted
+    # path renamed -- all red, with the tree byte-identical afterwards.
+    Instrument("docs", ("uv", "run", "scripts/docs.py"),
+               "an instruction file growing past its budget, and a rules "
+               "file that has stopped pointing at its reasoning"),
     Instrument("audit", ("uv", "run", "scripts/audit.py", "--changed"),
                "every declared row fires, and does something"),
     # **The instrument that says whether the one above means anything**, and it

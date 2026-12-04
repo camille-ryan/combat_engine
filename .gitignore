@@ -36,7 +36,20 @@ compendium.sqlite
 # always a code change. Ignoring the fixtures would leave a fresh clone with
 # nothing to verify against.
 
-.claude/
+# `.claude/*` and not `.claude/`: git does not descend into an excluded
+# *directory*, so a negation inside one can never re-include anything. The
+# bare form was here first and the `!` lines below silently did nothing.
+.claude/*
+# **Except the skills, which are instructions and belong under review.**
+# A skill tells a session how to do a thing here, so it is the same kind of
+# artefact as a `CLAUDE.md` -- and while it sat under the bare `.claude/`
+# above it was untracked, undiffable, and invisible to `leaks.py`, which
+# walks every tracked `.md`. That is the objection `hooks/commit-msg` was
+# written to avoid, and `work-issue` had been carrying it unexamined.
+# Settings and the worktree checkouts stay ignored: those are this
+# machine's, not the project's. #1748.
+!.claude/skills/
+!.claude/skills/**
 .DS_Store
 
 # A reference sheet of blocked rows, with printed names. Not for the tree.

@@ -1,8 +1,17 @@
 # CLAUDE.md
 
-Operative rules. `CONTRIBUTING.md` has the long form and the reasoning;
-this file is what must be obeyed. Component rules live in a `CLAUDE.md`
-inside each component directory — read the one you are working in.
+Operative rules, and this file is what must be obeyed. Component rules live
+in a `CLAUDE.md` inside each component directory — read the one you are
+working in.
+
+**Reasoning goes in a sibling `NOTES.md`, never in a `CLAUDE.md`.** Keep it —
+several rules in this tree exist *because* a short version got misread — but
+keep it there, where it is not auto-loaded. `src/combat_engine/story/` is the
+worked example and `scripts/docs.py` holds a line budget per file; lowering a
+budget follows a trim and never the reverse.
+
+**`CONTRIBUTING.md` is stale** and contradicts this file on the name rule.
+Do not work from it. #1748.
 
 ## Issues are the tracker
 
