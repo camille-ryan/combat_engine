@@ -57964,6 +57964,30 @@ def a_prerequisite_term_resolves(out: Result) -> None:
                  if chargen.class_role(c) == leaf["role"]), None)
         if "race" in leaf:
             return Character(cls="fighter", level=10, race=leaf["race"]), []
+        if "companion" in leaf:
+            # **A `companion` leaf, and this is the THIRD atom this
+            # builder has had to be taught rather than inherit** -- after
+            # `source` and `background`, both recorded below, and found
+            # the same way: `#1541`'s 23 entries would come back `None`
+            # from here and the arm would report every one of them *never
+            # satisfiable*, which is a statement about this dispatcher and
+            # not about the terms.
+            #
+            # **Posed through `line_options`, which is where the DRAW
+            # lands.** `Build("companion", ...)` hard-codes `comp:1`, so
+            # posing through the leg alone could satisfy exactly one of
+            # the eleven animals and the other ten would read as
+            # impossible. `chargen._companion_of` prefers the drawn option
+            # and the leg is its fallback, so this poses the way a dealt
+            # ranger is.
+            #
+            # Adding an atom owes a branch here. Said again because
+            # `#1537`'s note already says it and this is the next atom.
+            return Character(
+                cls="ranger", level=10, build="companion",
+                line_options=(
+                    f"option:{chargen.BEAST_CHOICE}:{leaf['companion']}",),
+            ), []
         if "background" in leaf:
             # **A `background` leaf, which this builder did not know** --
             # the same gap the `source` note below records, found the same
@@ -74050,6 +74074,128 @@ def a_rest_may_adopt_a_different_manifestation(out: Result) -> None:
                  " that looks re-tuned and is not -- the reason `retrain`"
                  " and `retrain_on_rest` both raise",
                  f"{raised[:70]!r}")
+
+
+def a_ranger_is_dealt_one_of_eleven_beast_categories(out: Result) -> None:
+    """`#1541`: the beast companion was one hard-coded ref where the page
+    prints eight, so nine feats were undealable.
+
+    Camille's ruling:
+
+      > *"inventing a name for it is fine. Use display name \"lizard
+      > companion\" instead of \"animal companion\" for example. But
+      > ensure that feats depending on having an animal companion are
+      > available for every choice."*
+
+    **It supersedes an earlier call** which the code quoted -- *"the bear,
+    and only the bear"* -- and the measurement behind that one stands: the
+    bear has 116 hit points and 2d12 at level 10 where the wolf has 94 and
+    2d8, so which animal a ranger has is not cosmetic. What moved is the
+    scope.
+
+    **An invented WORD, not a ref, and the ref version does not work.**
+    `BEAST_CHOICE` was first written as `cf:ranger-f0s1` -- the plain
+    ladder's own feature -- and a dealt ranger is on a chassis, so that
+    ref is never in its hand and `_build_options`, which iterates the
+    hand, drew nothing for six seeds running. The choice belongs to the
+    build **leg**, which is what the issue said all along, so `spawn`
+    hands the word to the draw when the leg carries a companion.
+
+    **Eleven and not the printed eight**, from `companion.kind` rather
+    than a hand-written list -- and the three extras are why: two of them
+    are named by terms of their own, so restricting the pool to the first
+    book's eight would leave those two unsatisfiable by construction.
+
+    **`beast:comp:N` is the single record and the draw rewrites it.**
+    `c.call_beast` reads it back and `loader.companion` reads the block
+    off it, so it is what decides which animal stands on the board -- and
+    two of them would stand up two animals.
+    """
+    import json
+
+    from combat_engine import chargen
+    from combat_engine.content import loader  # noqa: F401
+    from combat_engine.engine import Build as BuildState
+    from combat_engine.engine.dsl import REGISTRY
+
+    pool = chargen.options_for(chargen.BEAST_CHOICE)
+    out.that(len(pool) == 11 and all(r.startswith("comp:") for r in pool),
+             "**eleven beast categories are offered, read off"
+             " `companion.kind` rather than hand-written** -- so a twelfth"
+             " printed category appears the moment it is imported, where a"
+             " list of eight goes stale in silence",
+             f"{sorted(pool)}")
+
+    # -- the draw really varies, which is the whole of the issue ---------
+    seen = set()
+    for seed in range(1, 13):
+        world, _me, _ = _board("f604", seed)
+        world.rng.seed = seed
+        eid = chargen.spawn(
+            world, chargen.Character("ranger", 5, build="companion"), (5, 5))
+        state = must(world.get(eid, BuildState), "the ranger has a build")
+        beasts = sorted(c for c in state.choices if c.startswith("beast:"))
+        out.that(len(beasts) == 1,
+                 f"seed {seed}: exactly ONE `beast:` record -- two would"
+                 " stand up two animals, since `c.call_beast` and"
+                 " `loader.companion` both read it",
+                 f"{beasts}")
+        if beasts:
+            seen.add(beasts[0].split(":", 1)[1])
+    out.that(len(seen) >= 4,
+             "**and twelve seeds deal at least four DIFFERENT animals** --"
+             " before this every dealt ranger had the same one, which is"
+             " what `Build(companion=\"comp:1\")` hard-coded",
+             f"{sorted(seen)}")
+    out.that(seen <= set(pool),
+             "and every animal dealt is in the printed pool",
+             f"{sorted(seen - set(pool))}")
+
+    # -- the nine feats, each to the ranger that has its animal ----------
+    #
+    # **Asserted per animal, not merely "dealable"**, because the thing
+    # this issue warns against is the convenient equivalence: *"the day
+    # the choice becomes dealable, those aliases would hand a feat printed
+    # for one animal to a ranger that chose another. A wrongly dealt feat
+    # fires its clauses."*
+    from combat_engine.db import game
+
+    want = {"f2402": "comp:6", "f2422": "comp:2", "f2425": "comp:5",
+            "f2447": "comp:1", "f2453": "comp:3", "f2461": "comp:8",
+            "f2465": "comp:4", "f2474": "comp:7"}
+    for ref, animal in sorted(want.items()):
+        row = game().execute(
+            "SELECT prereq FROM feat WHERE ref = ?", (ref,)).fetchone()
+        tree = json.loads(row["prereq"]) if row and row["prereq"] else None
+        out.that(tree is not None and ref in REGISTRY,
+                 f"{ref} is declared and prints a prerequisite", f"{bool(tree)}")
+        if tree is None:
+            continue
+        met = [
+            comp for comp in sorted(pool)
+            if chargen.meets(tree, chargen.Character(
+                "ranger", 5, build="companion",
+                line_options=(f"option:{chargen.BEAST_CHOICE}:{comp}",)), [])
+        ]
+        out.that(met == [animal],
+                 f"**{ref} is dealable to a ranger with {animal} and to NO"
+                 " OTHER of the eleven** -- the per-animal half of the"
+                 " ruling, and the thing an \"any companion\" alias would"
+                 " have got wrong",
+                 f"{met}")
+
+    # -- and a ranger on another leg has no companion at all -------------
+    archer = chargen.Character("ranger", 5, build="archer")
+    out.that(not chargen._companion_of(archer),
+             "**a ranger on a leg that carries no companion has none** --"
+             " the control, since a reader that defaulted to `comp:1`"
+             " would deal eight feats to every ranger in the game",
+             f"{chargen._companion_of(archer)!r}")
+    out.that(chargen._companion_of(
+                 chargen.Character("ranger", 5, build="companion")) == "comp:1",
+             "and a hand-built character naming no options falls back to"
+             " the LEG, which is the old behaviour exactly",
+             f"{chargen._companion_of(chargen.Character('ranger', 5, build='companion'))!r}")
 
 
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
@@ -166680,6 +166826,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "beast_dealt": (
+        a_ranger_is_dealt_one_of_eleven_beast_categories,
+        "a ranger is dealt one of eleven beast categories and the eight"
+        " animal-gated feats reach the ranger that has theirs (#1541)",
     ),
     "manifest_swap": (
         a_rest_may_adopt_a_different_manifestation,

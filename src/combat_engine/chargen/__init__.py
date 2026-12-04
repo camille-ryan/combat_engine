@@ -4695,7 +4695,8 @@ def feature_alias() -> dict[str, str]:
 #: one it recognises. Four nodes in the database carry two, and all four
 #: were answered on `class` alone. #1537.
 _ATOM_KEYS = frozenset({
-    "ability", "armour_prof", "background", "build", "class", "deity",
+    "ability", "armour_prof", "background", "build", "class", "companion",
+    "deity",
     "deity_domain",
     "leg", "level", "multiclass", "paragon_multiclass", "race", "ref",
     "role", "shield_prof",
@@ -4810,6 +4811,82 @@ def _weapons_called(word: str) -> tuple[Weapon, ...]:
                 found.append(arm)
                 break
     return tuple(found)
+
+
+#: The one class feature whose sub-option row the beast category hangs off.
+#: `#1541`, on Camille's ruling: *"inventing a name for it is fine."*
+#:
+#: **A ref invented for the choice, which is what the ruling permits.** No
+#: ranger class feature names a `comp:` ref -- measured, 0 of them -- so
+#: there is nothing in the compendium to key the draw on, and the two
+#: routes were an invented key or teaching `Build.companion` to be a pool.
+#: The second is a second mechanism doing what `BUILD_OPTIONS` already
+#: does, which is how two things drift apart here.
+#
+#: **A WORD and not a ref**, which is the shape this dict already allows:
+#: `i2775x1`'s own entry notes that *"the values are kind words rather than
+#: refs ... nothing resolves a value to a row"*, and the same is true of a
+#: key -- `_eligible`'s sub-option guard reads only `cf:...s<N>` shapes, so
+#: a word cannot withhold a row.
+#:
+#: A ref was the first draft and it does not work: `cf:ranger-f0s1` is a
+#: **plain-ladder** feature and a dealt ranger is on a chassis, so that ref
+#: is never in its hand and `_build_options` -- which iterates the hand --
+#: drew nothing for six seeds running. The choice belongs to the BUILD LEG,
+#: which is what the issue says all along: *"it is a field on the build leg
+#: itself."* So `spawn` puts this word in the list it hands the draw when
+#: the leg carries a companion, and nothing else does.
+BEAST_CHOICE = "beast-category"
+
+
+def _companion_options() -> tuple[str, ...]:
+    """Every beast category a ranger may be dealt, by `comp:` ref.
+
+    **A column read and not a hand-written list**, which is `#1541`'s
+    second blocker dissolving on measurement: the issue says *"the
+    ranger's six are a printed list and want naming, not filtering by a
+    column that may not exist"*, and the column exists --
+    `companion.kind` is `'familiar'` for 94 rows and `'companion'` for 11.
+    A hand-written list goes stale the day a twelfth is imported; this
+    cannot.
+
+    **Eleven and not the printed eight, deliberately.** Pages 39-41 of the
+    class's own book hold eight blocks and the three extras come from
+    later sources -- and all three are real printed categories a ranger
+    may have, which is why `prereq_term` names two of them (a horse and a
+    simian) in terms of their own. Restricting the draw to the first
+    book's eight would make those two terms unsatisfiable by construction,
+    which is the state this issue exists to end.
+    """
+    from combat_engine.db import game
+
+    return tuple(
+        ref for (ref,) in game().execute(
+            "SELECT ref FROM companion WHERE kind = 'companion' ORDER BY ref"
+        )
+    )
+
+
+def _companion_of(who: Character) -> str:
+    """This character's beast category, by `comp:` ref, or `""`.
+
+    **The dealt option first and the build leg second.** `#1541`: the leg
+    carries `companion="comp:1"` as a hard-code, so every dealt ranger had
+    the same animal and the other ten were never dealt to anybody. The
+    draw is `BUILD_OPTIONS[BEAST_CHOICE]` and lands in `line_options` as
+    `option:<BEAST_CHOICE>:<comp ref>`.
+
+    Reading the leg **first** would make the draw inert, and pairing a
+    term to the leg at all is what the issue's own "did NOT do" section
+    forbids: *"the day the choice becomes dealable, those aliases would
+    hand a feat printed for one animal to a ranger that chose another. A
+    wrongly dealt feat fires its clauses."*
+    """
+    want = f"option:{BEAST_CHOICE}:"
+    for opt in who.line_options:
+        if opt.startswith(want):
+            return opt[len(want):]
+    return who.chosen.companion or ""
 
 
 def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
@@ -5107,6 +5184,25 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     # A character with no race answers False rather than defaulting to
     # medium: *"you must be Small"* is a real narrowing and guessing it
     # would deal a feat to somebody whose size nothing recorded.
+    # **Which beast companion this character has, by `comp:` ref.**
+    # `#1541`, and it is the atom 23 printed terms want: eleven name an
+    # animal outright and twelve name the class feature with one or two
+    # animals in brackets.
+    #
+    # **Read off the DEALT option first and the leg second**, which is the
+    # whole point of the issue: the leg hard-codes one ref, so pairing a
+    # term to the leg would hand a feat printed for one animal to a ranger
+    # that chose another, and the issue's own "did NOT do" section is a
+    # warning about exactly that. `line_options` carries the pre-feat draw
+    # -- `choices._legal_feats` sets it -- so by the time a prerequisite is
+    # asked the choice already exists.
+    #
+    # The leg remains the fallback for a hand-built `Character` that names
+    # no options, which is every caller that did not draw: `""` for a
+    # character with no companion at all, and False is then the answer
+    # rather than a guess.
+    if "companion" in node:
+        return str(node["companion"]) == _companion_of(who)
     if "size" in node:
         line = RACES.get(who.race)
         return line is not None and str(line.size.value).strip().lower() == \
@@ -5484,6 +5580,55 @@ def domains_of(deity: str) -> frozenset[str]:
 #: race that has the trait, which would hand a feat to a character who
 #: made the other choice.
 TERM_MEANS: dict[str, dict[str, Any]] = {
+    # -- companion: which beast category the ranger has ------------------
+    #
+    # **23 terms, and ALL of them name an animal** -- none says merely "an
+    # animal companion", which is worth knowing before reading Camille's
+    # ruling as a licence to alias them to the leg:
+    #
+    #   > *"inventing a name for it is fine. Use display name "lizard
+    #   > companion" instead of "animal companion" for example. But ensure
+    #   > that feats depending on having an animal companion are available
+    #   > for every choice."*
+    #
+    # "Available for every choice" is therefore satisfied by the *draw*
+    # existing -- `BUILD_OPTIONS[BEAST_CHOICE]` -- and not by widening a
+    # term: a feat printed for a spider is for a ranger with a spider, and
+    # the ruling's own example is a per-animal display name. `#1541`.
+    #
+    # The pairing is one column read away and is exact: the eight core
+    # categories are `comp:1`..`comp:8` in printed page order, and the two
+    # later ones the terms name are `comp:90` and `comp:91`. `comp:54` is
+    # a category no term names.
+    #
+    # **Two shapes, and the second is an `any`.** Eleven terms name one
+    # animal; twelve name the class feature with one or two in brackets,
+    # and a two-animal term is `{"any": [...]}` rather than two entries --
+    # `meets` has had that structure all along and a printed "bear or
+    # wolf" is one term either way.
+    "q226": {"companion": "comp:8"},
+    "q230": {"companion": "comp:1"},
+    "q231": {"companion": "comp:2"},
+    "q232": {"companion": "comp:3"},
+    "q233": {"companion": "comp:90"},
+    "q234": {"companion": "comp:4"},
+    "q235": {"companion": "comp:5"},
+    "q236": {"companion": "comp:6"},
+    "q237": {"companion": "comp:91"},
+    "q238": {"companion": "comp:7"},
+    "q239": {"companion": "comp:8"},
+    "q46": {"any": [{"companion": "comp:1"}, {"companion": "comp:8"}]},
+    "q47": {"companion": "comp:1"},
+    "q48": {"any": [{"companion": "comp:2"}, {"companion": "comp:4"}]},
+    "q49": {"companion": "comp:2"},
+    "q50": {"any": [{"companion": "comp:3"}, {"companion": "comp:5"}]},
+    "q51": {"companion": "comp:3"},
+    "q52": {"companion": "comp:4"},
+    "q53": {"companion": "comp:5"},
+    "q54": {"any": [{"companion": "comp:6"}, {"companion": "comp:7"}]},
+    "q55": {"companion": "comp:6"},
+    "q56": {"companion": "comp:7"},
+    "q57": {"companion": "comp:8"},
     # -- role: the class's printed role ----------------------------------
     "q73": {"role": "controller"},
     "q77": {"role": "defender"},
@@ -6268,6 +6413,25 @@ BUILD_OPTIONS: dict[
     # resolves a value to a row. `_eligible`'s sub-option guard reads only
     # `cf:...s<N>` shapes, so a word cannot collide with it.
     "i2775x1": ("angel", "demon", "devil", "dragon", "giant"),
+    # **The ranger's beast category, as `comp:` refs.** `#1541`, on
+    # Camille's ruling *"inventing a name for it is fine"* -- there is no
+    # printed key to hang this on, because no ranger class feature names a
+    # `comp:` ref and the category is one printed choice **with** the
+    # fighting style. `BEAST_CHOICE` is the invented key and this is the
+    # pool.
+    #
+    # A CALLABLE because the pool is a column read -- `companion.kind` --
+    # so a twelfth printed category appears here the moment it is
+    # imported. The alternative the issue weighed was a hand-written list
+    # of eight, which goes stale silently.
+    #
+    # **This is what makes the other ten animals exist at all.** Before
+    # it, `Build("companion", ..., companion="comp:1")` hard-coded one and
+    # every dealt ranger had the same beast -- 116 hit points and 2d12 at
+    # level 10 where the wolf has 94 and 2d8, so the choice is not
+    # cosmetic. `_companion_of` reads the draw and the leg is the
+    # fallback.
+    BEAST_CHOICE: _companion_options,
     # **The 21 class features whose sub-options nothing offered**, added for
     # `#1427`. Each is a fork a character really takes -- the rows are
     # declared and unmarked -- and 166 written, unmarked heroic feats print
@@ -11081,8 +11245,15 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     #
     # **The same stream as the full pass**, so a fork drawn here and drawn
     # again there is the same fork rather than two rolls of one choice.
+    # **The beast category is asked of the LEG, not of a row in the hand.**
+    # `#1541`: no ranger class feature names a `comp:` ref, so there is no
+    # ref to key the draw on -- `BEAST_CHOICE` is the invented word and the
+    # leg's own `companion` field is what says this character has the
+    # choice at all. Added to BOTH calls, for the reason the `pinned=`
+    # notes below give: the two draws must see the same question.
+    asks = [*powers, *([BEAST_CHOICE] if build.companion else [])]
     from_hand = _build_options(
-        list(powers),
+        list(asks),
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
@@ -11212,7 +11383,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # this character actually has rather than drawn uniformly across all
     # of them. `OPTION_PACT`. #1264.
     took_options = _build_options(
-        [*feats, *powers],
+        [*feats, *asks],
         Random(f"{world.rng.seed}:{who.cls}:build-option"),
         build.name,
         key=f"{world.rng.seed}:{who.cls}:build-option",
@@ -11228,6 +11399,16 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
         pinned=who.choices_pinned,
+    )
+    # **Which beast category the draw settled on.** `#1541`, and it is
+    # read off `took_options` rather than drawn again: the two
+    # `_build_options` calls share a key precisely so a fork asked twice
+    # gives one answer, and drawing here would be a third roll of one
+    # choice.
+    _beast_drawn = next(
+        (c[len(f"option:{BEAST_CHOICE}:"):] for c in sorted(took_options)
+         if c.startswith(f"option:{BEAST_CHOICE}:")),
+        "",
     )
     # **The implement the specialty names**, now that the option is
     # known. `carried` was built from `build.weapons or line.weapons`
@@ -11456,7 +11637,18 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # the character walked in. #758.
         BuildState(
             choices={
-                *who.choices,
+                # **The leg's `beast:` record is taken OUT and the drawn
+                # one put in.** `#1541`. `who.choices` is a property on the
+                # request and cannot see a draw that happens inside this
+                # function, so it contributes `beast:<leg.companion>` --
+                # the hard-code every dealt ranger used to get.
+                #
+                # One record either way: `beast:comp:N` is what
+                # `c.call_beast` and `loader.companion` both read, so two
+                # of them would put two animals on the board.
+                *(c for c in who.choices
+                  if not (_beast_drawn and c.startswith("beast:"))),
+                *([f"beast:{_beast_drawn}"] if _beast_drawn else []),
                 *(f"chose:{w.ref}" for w in carried),
                 # The hand as well as the feats: a class feature or an
                 # item power may ask a build-time question too, and
