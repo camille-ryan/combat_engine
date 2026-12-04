@@ -79987,7 +79987,23 @@ _RETRACTED = {
     "warlock/level_7_b.py:168":
         "`#1346`'s own retraction -- 'no leg to ask for' and the leg was "
         "always there",
-    "warlord/level_5_b.py:660":
+    # **660 until `cf6389c2`, and the move is the point rather than an
+    # inconvenience.** `#1326`'s conversion took three lines out of
+    # `p12919`'s body above this note -- `c.condition` says in four lines
+    # what `effects.apply` said in seven -- so a waiver keyed on a line
+    # number went stale on an edit that did not touch the note at all.
+    #
+    # It went red in BOTH directions at once, which is the design
+    # working: the claim at the new line was unwaived, and the recorded
+    # key matched nothing. Either arm alone would have been ambiguous;
+    # the pair says "it moved" rather than "a new claim appeared".
+    #
+    # A line number is the least durable key there is -- it decays
+    # whenever anybody edits above it. Kept anyway, because the
+    # alternative the docstring above records is worse: a +/-4 window
+    # PASSED a freshly planted claim, so a file that had ever been
+    # corrected went blind.
+    "warlord/level_5_b.py:657":
         "quotes the comment it replaces, across three lines",
 }
 

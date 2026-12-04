@@ -11788,6 +11788,46 @@ def _misses_every_target(world, caster: int, ref: str,  # noqa: ANN001
         if known.times(named) >= (row.uses or 1):
             continue
         candidates.append(named)
+    # **Granted when the hand has none, because the premise must be
+    # STAGED rather than hoped for.** `#1734`'s sibling fault, found the
+    # hard way: this pose searched the dealt hand, and the hand is a
+    # draw. `#1730` made three printed weapon phrases resolvable, which
+    # moved which feats are dealt, which moved the powers -- and
+    # `i1676p1`'s caster came out with **0** spendable attack powers on
+    # two of three seeds where it had one before. The pose then returned
+    # False, the basic-attack pass fired the row with `rba`, and
+    # `drivers.all_missed_real_power` went red on exactly the fault
+    # `#1143` exists to prevent.
+    #
+    # The row was never broken. The board stopped offering the thing the
+    # clause is about, which is the shape `audit`'s own notes call *"the
+    # board never asked"* -- and a pose that depends on a draw is a pose
+    # that goes quiet whenever anybody touches the dealer.
+    #
+    # Gated on `_restores_the_resolved`, so **2 rows** pay for the grant
+    # and nothing else sees it.
+    #
+    # **Asked of `usable`, not picked by name.** The first draft granted
+    # a fixed ref -- `p1004`, the one the sibling row is posed with --
+    # and it answered `(False, 'requirement not met')`: a fighter
+    # encounter power the caster could not use, so the grant changed
+    # nothing and the rule stayed red. A ref that is spendable and
+    # carries an attack is necessary and not sufficient; the caster has
+    # to be allowed to use it. So the search is over `REGISTRY` and the
+    # test is `usable` after the grant, with the grant taken back when
+    # the answer is no.
+    if not candidates:
+        from combat_engine.engine.dsl import usable as _usable
+
+        for _ref, _row in REGISTRY.items():
+            if (not _ref.startswith("p") or not _row.attack
+                    or _row.usage is _Usage.AT_WILL):
+                continue
+            known.known.append(_ref)
+            if _usable(world, caster, _row)[0]:
+                candidates.append(_ref)
+                break
+            known.known.remove(_ref)
     was = getattr(world.rng, "loaded", None)
     try:
         for named in candidates[:4]:
