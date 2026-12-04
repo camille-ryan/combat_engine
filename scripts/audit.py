@@ -11823,6 +11823,14 @@ def _misses_every_target(world, caster: int, ref: str,  # noqa: ANN001
             if (not _ref.startswith("p") or not _row.attack
                     or _row.usage is _Usage.AT_WILL):
                 continue
+            # **`not in` first, because this pass runs per pose on a
+            # world it may have granted on already.** The grant is kept
+            # on success and taken back on failure, so a second visit
+            # would append the same ref twice and `Powers.known` would
+            # carry a duplicate. Measured: 21 calls in one `audit(ref)`.
+            if _ref in known.known:
+                candidates.append(_ref)
+                break
             known.known.append(_ref)
             if _usable(world, caster, _row)[0]:
                 candidates.append(_ref)

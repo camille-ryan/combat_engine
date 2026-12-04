@@ -43445,11 +43445,17 @@ def an_allys_body_is_cover_for_hiding(out: Result) -> None:
                 cover_between(world, foe, me, ranged=True),
                 bool(offered))
 
-    bare = pose(None)
-    if not bare:
-        out.skip("the board fielded no ally to stand in the line")
-        return
-    melee, ranged, offered = bare
+    # **No skip for an absent ally, because `pose` RAISES on one** -- see
+    # its own `AssertionError` above, *"this board poses no ally and foe
+    # for `p14032`, so the rule reading them proves nothing"*. So it can
+    # only return a three-tuple, which is always truthy.
+    #
+    # This used to read `bare = pose(None)` / `if not bare: out.skip(...)`,
+    # a guard that could never fire and whose message named a premise
+    # nothing checked. `ty` found it as `redundant-condition`; the raise
+    # upstream is the real cover and is better, because it fails loudly
+    # rather than passing as a skip. `#1398`.
+    melee, ranged, offered = pose(None)
     out.that(melee < Cover.PARTIAL <= ranged,
              "**an ally in the line is cover for a ranged attack and not"
              " for anything else**, which is the rule this clause bends --"
@@ -80152,7 +80158,6 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
     refusals -- *"a Small character can't use a two-handed weapon"* and
     the larger-creature one -- is posed without staging a size.
     """
-    import audit as A
     from combat_engine.engine import actions as _actions
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Item, Position, Weapon
@@ -80226,7 +80231,12 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
              "taken")
 
     # ---- the MENU applies the same rule ------------------------------
-    huge = drop("w:probe-huge", Size.HUGE)
+    # **The call and not the binding.** `drop` puts the weapon on the
+    # board, which is what the arm below reads; its return value was used
+    # only by the vacuous `assert huge` deleted at the end of this rule,
+    # and the `import audit as A` likewise. Both were dead scaffolding
+    # that `ty` named. `#1398`.
+    drop("w:probe-huge", Size.HUGE)
     encounter = getattr(world, "encounter", None)
     out.that(encounter is not None,
              "the board has an encounter, or the menu arm below is"
@@ -80240,8 +80250,12 @@ def taking_a_weapon_off_the_floor_reads_the_size_rules(out: Result) -> None:
              " up, even with one category waived -- a creature that"
              " cannot use the thing has no reason to spend a minor on it",
              f"{sorted(offered)}")
-    assert huge
-    assert A
+    # **Two `assert`s deleted here, and both were vacuous.** `assert huge`
+    # on a `Weapon` and `assert A` on the `audit` MODULE -- a module
+    # object is always truthy, so neither could ever fail. Leftover debug
+    # scaffolding of the same genus `f7af0896` removed, found by `ty` as
+    # `redundant-condition`. A vacuous assertion is worse than a missing
+    # one, because it reads as a check. `#1398`.
 
 
 def no_file_claims_its_class_has_no_legs(out: Result) -> None:
