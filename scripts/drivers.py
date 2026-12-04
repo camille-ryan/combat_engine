@@ -94,6 +94,7 @@ if TYPE_CHECKING:
     # of it costs an import at runtime. `#1398`.
     from combat_engine.engine.actions import Action
     from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import Effect
     from combat_engine.engine.ecs import World
     from combat_engine.engine.grid import Square
     from combat_engine.engine.turns import Encounter
@@ -2386,7 +2387,10 @@ def counts_as(out: Result) -> None:
     out.that(not c.wielding("light blade"),
              "and a Requirement it does not meet still refuses")
 
-    held = c.counts_as("light blade", holding="warhammer")
+    held = must(
+        c.counts_as("light blade", holding="warhammer"),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "a waiver is laid as an effect")
     out.that(c.wielding("light blade"),
              "now the hammer satisfies a light-blade Requirement")
@@ -2531,7 +2535,10 @@ def instead_now(out: Result) -> None:
     out.that(c.instead_of_now("manifest", lambda: "printed") == "printed",
              "with nothing registered the printed clause runs")
 
-    held = c.pre_empt("drivers:now", "manifest", lambda using: "swapped")
+    held = must(
+        c.pre_empt("drivers:now", "manifest", lambda using: "swapped"),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "a registration is laid as an effect")
     out.that(c.instead_of_now("manifest", lambda: "printed") == "swapped",
              "registered, the substitute runs instead")
@@ -2636,7 +2643,10 @@ def granted_keywords(out: Result) -> None:
     out.that(keywords_of(world, caster, None) == frozenset(),
              "a basic attack has no declared row and answers empty")
 
-    held = c.counts_as_keyword("p11739", Keyword.RELIABLE)
+    held = must(
+        c.counts_as_keyword("p11739", Keyword.RELIABLE),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "a grant is laid as an effect")
     out.that(Keyword.RELIABLE in keywords_of(world, caster, row),
              "and the keyword is there for this creature")
@@ -10580,8 +10590,11 @@ def scoped_vulnerable(out: Result) -> None:
     out.that(_scoped_vuln(world, foe, ALL, mine) == 0,
              "with nothing recorded there is no scoped vulnerability")
 
-    held = c.vulnerable(10, on=foe, until=When.EONT,
-                        when=lambda ctx: ctx.get("source") == caster)
+    held = must(
+        c.vulnerable(10, on=foe, until=When.EONT,
+                        when=lambda ctx: ctx.get("source") == caster),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "a scoped vulnerability is laid as an effect")
     out.that(_scoped_vuln(world, foe, ALL, mine) == 10,
              "and counts for the attacker it names")
@@ -16003,7 +16016,10 @@ def leash(out: Result) -> None:
     free = reachable(world, caster, speed(world, caster))
     out.that(len(free) > 8, "untethered, it has a wide choice of squares")
 
-    held = c.leash(2, on=caster, until=When.ENCOUNTER)
+    held = must(
+        c.leash(2, on=caster, until=When.ENCOUNTER),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "a card tethers it")
     near = reachable(world, caster, speed(world, caster))
     out.that(near, "it can still MOVE -- the control, since a tether that"
@@ -16094,7 +16110,10 @@ def attacks_defence(out: Result) -> None:
 
     # The verb, which registers in the interrupt window.
     c = Cast(world=world, me=caster, ref="drivers:vs")
-    held = c.attacks_defence(Defense.REF, until=When.ENCOUNTER)
+    held = must(
+        c.attacks_defence(Defense.REF, until=When.ENCOUNTER),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "the verb lays a hold")
     _resolve.attack(world, caster, foe, 5, Defense.AC, power="drivers:vs")
     out.that(rolled[-1] is Defense.REF,
@@ -17782,7 +17801,10 @@ def keyword_ban(out: Result) -> None:
     out.that(ok, f"before any ban the row is usable ({why})")
 
     # ---- `lacking=`: only keyworded powers allowed --------------------
-    held = c.forbid(lacking=Keyword.BEAST_FORM, on=me, until=When.ENCOUNTER)
+    held = must(
+        c.forbid(lacking=Keyword.BEAST_FORM, on=me, until=When.ENCOUNTER),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "the restriction is laid as an effect")
     ok, why = usable(world, me, must(get(plain), "the row under test"))
     out.that(not ok, f"a row LACKING the keyword is refused ({why})")
@@ -33941,7 +33963,10 @@ def disease(out: Result) -> None:
     foe = sorted(enemies(world, me))[0]
 
     out.that(not c.exposed(on=foe), "nobody has caught anything yet")
-    held = c.contract("x5_23", on=foe)
+    held = must(
+        c.contract("x5_23", on=foe),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "contracting it is laid as an effect")
     out.that(c.exposed(on=foe), "and the creature is exposed")
     out.that(c.exposed("x5_23", on=foe), "to that disease by name")
@@ -44544,7 +44569,7 @@ def a_row_may_grant_a_second_action_row(out: Result) -> None:
     from combat_engine.engine.query import bloodied, distance_between, enemies
     from combat_engine.engine.types import ActionType
 
-    def offers(world: object, who: int, ref: str) -> list[str]:
+    def offers(world: World, who: int, ref: str) -> list[str]:
         return [
             str(a.cost) for a in
             _actions.legal(world, world.encounter, who) if a.ref == ref
@@ -46023,7 +46048,10 @@ def lost_mode(out: Result) -> None:
     c.mode("fly", 8, until=When.ENCOUNTER)
     out.that(mode_of(world, caster, None) == "fly",
              "a creature with a fly speed flies, which is what `mode_of` is")
-    held = c.lose_mode("fly", until=When.EONT)
+    held = must(
+        c.lose_mode("fly", until=When.EONT),
+        "the hold the rule is about",
+    )
     out.that(held is not None, "`c.lose_mode` lays a hold when there is a mode")
     out.that("fly" not in moves.modes,
              "the mode is POPPED rather than set to 0 -- see the docstring"
@@ -46042,7 +46070,10 @@ def lost_mode(out: Result) -> None:
     c = Cast(world=world, me=caster, ref="drivers:lose")
     c.phasing(until=When.ENCOUNTER)
     out.that(phasing(world, caster), "a phasing creature is phasing")
-    held = c.lose_mode("phasing", until=When.EONT)
+    held = must(
+        c.lose_mode("phasing", until=When.EONT),
+        "the hold the rule is about",
+    )
     out.that(not phasing(world, caster),
              "and stops being phasing when it loses the mode -- the assertion"
              " a 0 would have failed, because `query.phasing` asks whether"
@@ -53063,7 +53094,7 @@ def an_effects_keywords_come_from_the_row_that_laid_it(out: Result) -> None:
       transfer site is the one place `by` must not be `self.ref`.
     """
     from combat_engine.engine import Cast, DamageType, When
-    from combat_engine.engine.durations import Effect, keywords_of
+    from combat_engine.engine.durations import keywords_of
     from combat_engine.engine.query import allies
     from combat_engine.engine.types import Keyword
 
@@ -56134,7 +56165,7 @@ def a_spider_steps_between_its_webs(out: Result) -> None:
                     best = (far, (x, y))
         return None if best is None else best[1]
 
-    def board(webs: str) -> tuple[object, int, tuple, tuple | None]:
+    def board(webs: str) -> tuple[World, int, tuple, tuple | None]:
         """A board with `t:50` laid under the spider, elsewhere, or both."""
         world, me, _ = _board("m2105a3", 1)
         seat = must(world.get(me, Position), "the spider stands").square
@@ -56236,7 +56267,7 @@ def a_shaman_sets_off_its_own_hazard(out: Result) -> None:
         f" name in spec {bool(printed) and printed.lower() in spec.lower()}",
     )
 
-    def board(ref: str) -> tuple[object, int, list[TrapSprung]]:
+    def board(ref: str) -> tuple[World, int, list[TrapSprung]]:
         world, me, _ = _board("m1822a4", 1)
         at = must(world.get(me, Position), "the shaman stands").square
         world.spawn(
@@ -57469,7 +57500,7 @@ def an_instant_keyword_grant_is_lifted_again(out: Result) -> None:
 
     REF = "p14408"
 
-    def grant(when: When) -> tuple[object, dict, bool]:
+    def grant(when: When) -> tuple[Effect | None, dict, bool]:
         world, me, _ = _board(REF, 1)
         cast = Cast(world=world, me=me, ref="probe")
         eff = cast.counts_as_keyword(REF, Keyword.PRIMAL, until=when)
@@ -61623,7 +61654,7 @@ def a_power_that_fires_when_you_die(out: Result) -> None:
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import ActionType
 
-    def hurt(world: object, foes: list[int]) -> list[int]:
+    def hurt(world: World, foes: list[int]) -> list[int]:
         return [
             h.hp for h in (world.get(f, Health) for f in foes) if h is not None
         ]
@@ -62436,7 +62467,7 @@ def hiding_with_any_cover(out: Result) -> None:
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Cover
 
-    def state(world: object, me: int) -> tuple[int, list[int], list[str]]:
+    def state(world: World, me: int) -> tuple[int, list[int], list[str]]:
         """What `_hiding` ASKS and what it OFFERS, read off `_hiding`.
 
         **`hideable` is the action's own target list, not a re-derivation
@@ -62975,7 +63006,7 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
     )
 
     # ---- the deactivation, both ways
-    def aura_of(world: object, me: int) -> set[int]:
+    def aura_of(world: World, me: int) -> set[int]:
         was = {eid for eid, _z in world.zones.all()}
         use(world, me, "p15845")
         return {eid for eid, _z in world.zones.all()} - was
@@ -82186,7 +82217,7 @@ def five_more_riders_pay_out_through_their_host(out: Result) -> None:
     from combat_engine.engine.events import Dropped, Hit
     from combat_engine.engine.types import Condition
 
-    def credited(world: object, who: int, ref: str) -> int:
+    def credited(world: World, who: int, ref: str) -> int:
         return sum(1 for e in world.effects.of(who)
                    if getattr(e, "credit", "") == ref)
 
@@ -82513,8 +82544,11 @@ def a_dropped_object_can_be_picked_back_up_to_recharge(out: Result) -> None:
 
     # ---- and refused while the row still has something standing -------
     hurt = Cast(world=world, me=me, ref="m4620a2")
-    held = hurt.condition(Condition.IMMOBILIZED, on=foe,
-                          until=When.SAVE_ENDS)
+    held = must(
+        hurt.condition(Condition.IMMOBILIZED, on=foe,
+                          until=When.SAVE_ENDS),
+        "the hold the rule is about",
+    )
     out.that(held is not None
              and (world.get(foe, Conditions) is not None),
              "the premise of the next arm: this row really has an effect"
@@ -82569,7 +82603,7 @@ def a_dropped_object_can_be_picked_back_up_to_recharge(out: Result) -> None:
              f"spent={sorted(world.need(me, Powers).spent)}")
 
 
-def _lint_squares(world: object, eid: int) -> set[tuple[int, int]]:
+def _lint_squares(world: World, eid: int) -> set[tuple[int, int]]:
     """An empty square next to a creature, for the rule above.
 
     Named apart because the rule reads it twice and because `spread`
@@ -82859,7 +82893,10 @@ def removed_from_play_is_off_the_board(out: Result) -> None:
              f"targetable {targetable(world, foe)},"
              f" occupant {world.grid.occupant(seat)}")
 
-    held = c.condition(Condition.REMOVED, on=foe, until=When.SAVE_ENDS)
+    held = must(
+        c.condition(Condition.REMOVED, on=foe, until=When.SAVE_ENDS),
+        "the hold the rule is about",
+    )
     out.that(held is not None and off_the_board(world, foe),
              "removed from play, the reader says so -- through"
              " `Rules.off_the_board`, not by naming the condition",
@@ -82898,7 +82935,10 @@ def removed_from_play_is_off_the_board(out: Result) -> None:
     foes = sorted(enemies(world, me))
     away, other = foes[0], foes[1]
     seat = world.need(away, Position).square
-    held = c.condition(Condition.REMOVED, on=away, until=When.SAVE_ENDS)
+    held = must(
+        c.condition(Condition.REMOVED, on=away, until=When.SAVE_ENDS),
+        "the hold the rule is about",
+    )
     from combat_engine.engine.movement import place as _place
 
     world.grid.lift(other)
@@ -84216,9 +84256,22 @@ def a_trap_lands_its_printed_burn(out: Result) -> None:
     # Exact rather than `>=`, which is this file's convention and is right
     # here: the number moving is something to look at, and
     # `fixtures/trap_lays.json` is the separate floor that may only grow.
-    out.that(have == 132,
-             "132 traps carry one: the ongoing half, where the block prints "
-             "exactly one of them", f"{have}")
+    #
+    # **124 since `#1709`, and the eight it lost were never this column's.**
+    # `_trap_riders` read its window from the whole block, so a trap
+    # printing a Secondary Attack or a First/Second Failed Saving Throw had
+    # the LATER stage's ongoing damage stored as the primary's rider. Five
+    # of those are now `trap.secondary_rider`, three are NULL because the
+    # stage has its own moment, and `_PRIMARY_STOP` is what cuts the
+    # window. So the drop is the parser getting more exact, not a
+    # regression -- which is exactly why this assertion is a fixed number
+    # and the one that caught the move. The baselines were re-recorded in
+    # `33a6e743`, and this rule was the only reader of the old figure that
+    # the narrow gates could not see. `#1465`'s class, again.
+    out.that(have == 124,
+             "124 traps carry one: the ongoing half, where the block prints "
+             "exactly one of them, and the later stages' riders have their "
+             "own columns since `#1709`", f"{have}")
     t5 = game().execute(
         "SELECT rider FROM trap WHERE ref = 't:5'").fetchone()
     out.that(t5 is not None and t5["rider"] == '[5, "poison"]',
@@ -107720,7 +107773,7 @@ def two_granted_augments_hand_a_free_action_to_the_right_creature(
         Relation,
     )
 
-    def granted(who: int, world: object, word: str) -> int:
+    def granted(who: int, world: World, word: str) -> int:
         held = world.get(who, Mods)
         return int(held.total(f"{word} as free", {})) if held else 0
 
@@ -116808,6 +116861,21 @@ def a_shooter_that_fills_the_off_hand(out: Result) -> None:
         one = next(w for w in gear.weapons
                    if not w.two_handed and not w.ranged)
         gear.weapons.append(_replace(chargen.PRINTED[SHOOTER], ref=SHOOTER))
+        # **Put every OTHER weapon away before wielding, or the premise is
+        # decided by what the board happened to arm.** `Gear.wield` keeps
+        # the named weapon plus the FIRST other one-hander in `held`, and
+        # `audit.board` hands some rows a bow so a ranged row can fire at
+        # all -- so the pair in hand came out as blade-and-bow and the
+        # crossbow was stowed. Four assertions read False with the clause
+        # working perfectly, which is the shape
+        # `a-probe-that-stages-the-board-wrong-reads-as-a-broken-row`
+        # describes: nothing here was a weak assertion, the hand was wrong.
+        #
+        # Staged rather than worked around: the rule is about ONE named
+        # weapon in the off hand, so the hand under test is exactly two
+        # weapons and anything else is noise the board added.
+        gear.stowed |= {w.ref for w in gear.weapons
+                        if w.ref not in (one.ref, SHOOTER)}
         gear.wield(one)
         return world, me, gear, one.ref
 
@@ -125259,7 +125327,7 @@ def a_character_may_carry_a_once_a_round_cap(out: Result) -> None:
     # exhausts it whatever the cap says -- the first draft of this rule
     # omitted the allowance and its control failed for that reason rather
     # than for the cap. There is no second use to refuse until there are two.
-    def armed() -> tuple[object, int]:
+    def armed() -> tuple[World, int]:
         world, me, _ev = _board(ROW, 1)
         Cast(world=world, me=me, ref="cf:vampire-f13").more_uses(ROW, on=me)
         return world, me
@@ -136425,7 +136493,7 @@ def a_party_wears_the_same_kit_all_day(out: Result) -> None:
     from combat_engine.engine.components import Ident, Powers
     from combat_engine.story import Party, Sheet, field_encounter, harvest
 
-    def the_fighter(world: object) -> int:
+    def the_fighter(world: World) -> int:
         """The fighter's id, or an assertion rather than a `None` deref.
 
         Four sites read `world.need(e, Ident).ref` directly and `get` is
@@ -144137,7 +144205,7 @@ def the_last_two_pacts_field_their_own_creature(out: Result) -> None:
         return str(audit.ident_of(world, made[0])
                    if hasattr(audit, "ident_of") else _ident(world, made[0]))
 
-    def _ident(world: object, eid: int) -> str:
+    def _ident(world: World, eid: int) -> str:
         from combat_engine.engine.components import Ident
         got = world.get(eid, Ident)          # ty: ignore[missing-attribute]
         return getattr(got, "ref", "") or getattr(got, "slug", "") or "?"
@@ -145941,7 +146009,7 @@ def an_illusions_advantage_outlasts_the_turn_only_for_a_save_ends_hold(
     """
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.dsl import REGISTRY
-    from combat_engine.engine.durations import Effect, When
+    from combat_engine.engine.durations import When
     from combat_engine.engine.events import Hit, PowerResolved, SavingThrow
     from combat_engine.engine.query import enemies
 
@@ -149943,7 +150011,7 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
 
     far = 4
 
-    def lane(world: object, me: int) -> tuple[int, tuple[int, int]]:
+    def lane(world: World, me: int) -> tuple[int, tuple[int, int]]:
         """A direction with `far` clear squares, as a `1d8` face and a step."""
         from combat_engine.engine.components import Position as _Pos
 
@@ -149957,7 +150025,7 @@ def a_malfunctioning_pack_flies_its_wearer_into_whatever_is_there(
                 return i + 1, (dx, dy)
         return 0, (0, 0)
 
-    def spend_the_interrupt(world: object, me: int) -> list[bool]:
+    def spend_the_interrupt(world: World, me: int) -> list[bool]:
         """Announce three shoves and report which were refused.
 
         **The immediate action is handed back before each one**, so the
@@ -163722,7 +163790,7 @@ def a_dominate_is_findable_by_the_save_that_ends_it(out: Result) -> None:
     from combat_engine.engine.relations import Relation as _Rel
     from combat_engine.engine.types import Condition as _Cond
 
-    def lay(how: str) -> tuple[object, int, object]:
+    def lay(how: str) -> tuple[Effect | None, int, Cast | None]:
         w, me, _ = _board("p1163", 1)
         foes = sorted(_enemies(w, me))
         if not foes:
