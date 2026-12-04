@@ -43041,7 +43041,8 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
              f"{len(got)} window(s)")
 
     # -- the hold, on a fresh pose so the shift has somewhere to go -----
-    posed = board()
+    posed = must(board(),
+                 "the board fields a living, able enemy")
     world, me, foe, here = posed
     Cast(world=world, me=me, ref="drivers-provokes").provokes(
         "shift", "melee", on=foe, until=When.ENCOUNTER)
@@ -43056,7 +43057,8 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
              f" threatened_by {watchers}")
 
     # -- the reach-2 discrimination, which adjacency would miss ---------
-    posed = board()
+    posed = must(board(),
+                 "the board fields a living, able enemy")
     world, me, foe, here = posed
     far = [f for f in sorted(enemies(world, foe))
            if f != me and alive(world, f) and can_act(world, f)]
@@ -43075,7 +43077,8 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
                  f" reacher {reacher}")
 
     # -- an occasion no watcher looks for raises ------------------------
-    posed = board()
+    posed = must(board(),
+                 "the board fields a living, able enemy")
     world, me, foe, _ = posed
     raised = False
     try:
@@ -43095,7 +43098,8 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
     # call `c.provokes` directly, so deleting the row's own call left this
     # rule green -- the third time in this batch that the facility was
     # driven and the row was not.
-    posed = board()
+    posed = must(board(),
+                 "the board fields a living, able enemy")
     world, me, foe, _ = posed
     world.rng.loaded = 20
 
@@ -43125,7 +43129,8 @@ def a_creature_can_be_made_to_provoke(out: Result) -> None:
     # arm above cannot see a row that lays both: on the provoking branch
     # the guard is not laid in either version. A plant turning the `elif`
     # into an `if` passed until this arm existed.
-    posed = board()
+    posed = must(board(),
+                 "the board fields a living, able enemy")
     world, me, foe, _ = posed
     world.rng.loaded = 20
     world.decider = lambda _a, _k, options, _p="": options[0]
@@ -44951,8 +44956,13 @@ def an_aspect_lends_its_augment_to_a_whole_class(out: Result) -> None:
              f"blows {run['blows']}, wanted one of {wis}")
 
     # -- the control: no aspect, so no clause ----------------------------
-    bare = play("p11158", AT_WILL, up=False)
-    out.that(bare is not None and bare["spent"] == 1,
+    # **`must`, and the arm below loses its `bare is not None` half.** It
+    # asserted two things while the detail strings read `bare["temp_gained"]`
+    # unguarded -- a character without `Powers` or `PowerPoints` is a board
+    # fault in a rule about an augment, not a case to branch on.
+    bare = must(play("p11158", AT_WILL, up=False),
+                "the control board deals a character with power points")
+    out.that(bare["spent"] == 1,
              "the control pays the same point",
              f"spent {bare and bare['spent']}")
     out.that(bare["temp_gained"] == 0,
@@ -83579,7 +83589,11 @@ def a_dropped_object_can_be_picked_back_up_to_recharge(out: Result) -> None:
     for other in list(known.spent):
         known.restore(other)
 
-    def offers() -> list[object]:
+    # **`list[Action]`, not `list[object]`.** `legal` already answers
+    # `Action`s and the loose annotation erased every field the arms below
+    # read -- `kind`, `cost`, `targets` -- six diagnostics from one return
+    # type. `#1398`.
+    def offers() -> list[Action]:
         return [a for a in legal(world, encounter, me)
                 if a.kind == "take_object"]
 
