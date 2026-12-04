@@ -56563,7 +56563,10 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
 
     # -- the payout, with an ally of the species staged -----------------
     world.need(mate, Ident).ref = sorted(kin)[0]
-    health = world.get(mate, Health)
+    health = must(
+        world.get(mate, Health),
+        "the board deals what health reads",
+    )
     was = health.temp
     before = {str(e) for e in world.effects.of(mate)}
     REGISTRY["m5878a5"].body(
@@ -56587,7 +56590,10 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
     # -- CONTROL: an ally outside the set gets nothing ------------------
     other, me2, _ = _board("m5878a5", 1)
     mate2 = query.allies(other, me2)[0]
-    h2 = other.get(mate2, Health)
+    h2 = must(
+        other.get(mate2, Health),
+        "the board deals what h2 reads",
+    )
     was2 = h2.temp
     had = {str(e) for e in other.effects.of(mate2)}
     REGISTRY["m5878a5"].body(
@@ -57525,7 +57531,10 @@ def an_instant_keyword_grant_is_lifted_again(out: Result) -> None:
         world, me, _ = _board(REF, 1)
         cast = Cast(world=world, me=me, ref="probe")
         eff = cast.counts_as_keyword(REF, Keyword.PRIMAL, until=when)
-        known = world.get(me, Powers)
+        known = must(
+            world.get(me, Powers),
+            "the board deals what known reads",
+        )
         standing = eff is not None and eff in world.effects.of(me)
         return eff, dict(known.granted_keywords), standing
 
@@ -73623,7 +73632,9 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
     from combat_engine.engine.types import ActionType, Team
 
     world, _me, _ = _board("m934a1", 1)
-    enc = getattr(world, "encounter", None)
+    # `must`, because `legal` and `perform` both take an `Encounter` and a
+    # board with none is a board fault rather than a case to branch on.
+    enc = must(getattr(world, "encounter", None), "the board has an encounter")
     beast = loader.spawn(world, "m934", (4, 4), team=Team.ENEMY)
     world.turn = beast
     gear = must(world.get(beast, Gear), "m934 carries a printed line")
@@ -73663,7 +73674,7 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
 
     # -- sheathing, on its own board so the draw above cannot confound it --
     world2, _me2, _ = _board("m934a1", 1)
-    enc2 = getattr(world2, "encounter", None)
+    enc2 = must(getattr(world2, "encounter", None), "the board has an encounter")
     beast2 = loader.spawn(world2, "m934", (4, 4), team=Team.ENEMY)
     world2.turn = beast2
     gear2 = must(world2.get(beast2, Gear), "m934 carries a printed line")
