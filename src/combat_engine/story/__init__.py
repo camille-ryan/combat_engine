@@ -244,6 +244,24 @@ class Sheet:
     #: is what stops the board dealing its own. #1156, and `#1079` is what
     #: wants it stable.
     background: str = ""
+    #: **The ability array this character chose**, keyed on
+    #: `Ability.value`, or empty for one the dealer arranges. `#793`'s
+    #: item (3).
+    #:
+    #: Carried for exactly the reason `skills` and `background` above are:
+    #: a choice a person made has to survive the campaign, and anything
+    #: `spawn` decides afresh is keyed on the **fight's** seed. An array
+    #: that moved between fights would move every attack bonus, every
+    #: defence and every skill check the character has.
+    #:
+    #: The **base** assignment, before the race's +2s -- `chargen
+    #: .base_scores` is the one reader and its docstring says why: all
+    #: three users of it add the racial bonus on top, so a field holding
+    #: the final numbers would count the race twice.
+    #:
+    #: `dict[str, int]` because this round-trips through `asdict` and
+    #: JSON, like every other field here.
+    scores: dict[str, int] = field(default_factory=dict)
     #: Healing surges left. `None` is the full pool.
     surges: int | None = None
     #: What a fresh pool holds, read off the board the way `max_hp` is and
@@ -551,6 +569,12 @@ class Sheet:
             # dealing its own off the fight's seed, and it only stops if
             # the request carries it.
             background=self.background,
+            # **The chosen array, handed back for `background`'s reason.**
+            # `chargen.base_scores` prefers it over the class page's own
+            # arrangement, so a person who put the 16 somewhere else keeps
+            # it across every fight in the campaign. Empty means "arrange
+            # it", which is what every dealt character has. `#793`.
+            scores=dict(self.scores),
             # **The pin, for the same reason `background` above is one**:
             # the field exists so the board stops re-deriving its own, and
             # it only stops if the request carries it. `#1707`.
@@ -638,6 +662,7 @@ class Party:
             dealt_hand,
             feats_for,
             power_swap,
+            scores_for,
             treasure,
         )
 
@@ -794,11 +819,37 @@ class Party:
             picked = sorted(_build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option"))
+            # **And the ability array, which is the SEVENTH thing this
+            # dealer and `maker.interview` have had to be taught in step
+            # with each other.** `drivers.chargen_defaults` asserts the two
+            # produce the identical `Sheet`, and it caught this within a
+            # minute of the interview learning to ask: `scores: dealt {}
+            # made {'str': 16, ...}` on the cleric and the warlock.
+            #
+            # No stream and no draw: `scores_for` is a deterministic
+            # arrangement of `STANDARD_ARRAY` by the class page's own
+            # ranking, so recording it changes no value -- it records what
+            # `chargen.base_scores` would have computed anyway. What it
+            # buys is that a person who chose differently keeps the
+            # choice, because the field is then the thing both dealers
+            # write and `Sheet.character` hands back. `#793`.
+            # The class LINE, which this scope does not hold -- `Character
+            # .line` is the one reader of it, and the same construction the
+            # kit above uses.
+            scores = {
+                a.value: v
+                for a, v in scores_for(
+                    Character(key, level, build=build.name, race=race,
+                              chassis=chassis).line,
+                    build,
+                ).items()
+            }
             sheets.append(Sheet(
                 cls=key, level=level, build=build.name, chassis=chassis,
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
                 background=history, consumables=potions, choices=picked,
+                scores=scores,
             ))
         return cls(sheets=sheets)
 

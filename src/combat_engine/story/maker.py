@@ -374,10 +374,45 @@ def interview(
     picked = sorted(chargen._build_options(
         [*taken, *kept], None, build.name,
         key=f"{seed}:{cls}:build-option"))
+    # **And the ability array, which is `#793`'s item (3) and the SEVENTH
+    # thing this function has had to be taught rather than inherit.**
+    # `chargen.base_scores` prefers a chosen array over the class page's
+    # own arrangement, and `Sheet.scores` carries it -- so the only thing
+    # missing was a person being asked.
+    #
+    # One question per array VALUE, offering the abilities not yet
+    # assigned, and **defaulting to what the dealer chose for that
+    # value** -- so taking every default reproduces `Party.of` field for
+    # field, which is the property this whole function is built around
+    # and the one `drivers.chargen_defaults` asserts.
+    #
+    # The BASE array, before the race's +2s. `scores_for` returns the
+    # base and all three of its readers add the race on top, so asking
+    # about the final numbers would count the race twice.
+    dealt_scores = chargen.scores_for(
+        chargen.Character(cls=cls, level=level, build=build.name).line,
+        build)
+    order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
+    left = list(order)
+    chose: dict[str, int] = {}
+    for slot, ability in enumerate(order):
+        value = dealt_scores[ability]
+        offer = [Option(ref=a.value) for a in left]
+        question = Question(
+            key="ability",
+            prompt=f"Which ability takes the {value}? "
+                   f"({slot + 1} of {len(order)})",
+            options=offer,
+            default=_index_of(offer, ability.value),
+        )
+        took = offer[answer(question)].ref
+        chose[took] = value
+        left = [a for a in left if a.value != took]
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
         background=history, consumables=potions, choices=picked,
+        scores=chose,
     )
 
 

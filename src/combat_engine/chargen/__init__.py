@@ -2166,6 +2166,36 @@ def scores_for(line: ClassLine, build: Build) -> dict[Ability, int]:
     return out
 
 
+def base_scores(who: Character, line: ClassLine,
+                build: Build) -> dict[Ability, int]:
+    """The array this character CHOSE, or the one the dealer arranges.
+
+    `#793`'s item (3). `scores_for` reads the class page's ranking and
+    arranges `STANDARD_ARRAY` by it, which is the right answer for a
+    dealt character and the wrong one for a person who wants the 16
+    somewhere else.
+
+    **One door for all three readers**, because there are exactly three
+    and they must not drift: `meets`' ability atom, `spawn`, and the
+    sheet. A fourth would be the fault this file's own notes keep
+    recording -- two places deciding the same thing.
+
+    **The base array, before the race.** Every one of the three adds the
+    racial +2s to whatever this returns, so a field holding the final
+    numbers would count the race twice. What a person assigns is the
+    base, and the race still applies on top.
+
+    `who.scores` is keyed on `Ability.value` for the `Sheet` round-trip
+    -- see the field -- so the enum is rebuilt here rather than at each
+    site. An unknown key would raise `ValueError` from `Ability`, which
+    is the honest direction: a saved sheet naming an ability this build
+    does not know should not quietly read as a 10.
+    """
+    if who.scores:
+        return {Ability(k): v for k, v in who.scores.items()}
+    return scores_for(line, build)
+
+
 def _shores_up(line: ClassLine, placed: dict[Ability, int]) -> Ability | None:
     """Which unplaced ability most needs the second 14. `#992`.
 
@@ -3729,6 +3759,21 @@ class Character:
     #: Empty means none was dealt, which is what every pinned character
     #: and every monster has.
     background: str = ''
+    #: **The ability array this character chose**, keyed on
+    #: `Ability.value`, or empty for one the dealer should arrange.
+    #: `#793`'s item (3).
+    #:
+    #: The **base** assignment, before the race's +2s -- which is the one
+    #: thing here that is easy to get backwards. All three readers of
+    #: `scores_for` add the racial bonus on top of what it returns, so a
+    #: field holding the *final* numbers would have the race counted
+    #: twice. This is what a person assigns; the race still applies.
+    #:
+    #: `dict[str, int]` and not `dict[Ability, int]`, because `Sheet`
+    #: round-trips through `asdict` and JSON, and every other field there
+    #: is a plain type -- `skills` a list of str, `choices` a list of str.
+    #: The enum is rebuilt at the three read sites.
+    scores: dict[str, int] = field(default_factory=dict)
     #: Which **feature chassis** this character has, as the ref spells it --
     #: `arcanist`, `templar`, `warpriest`. Empty takes the class's first,
     #: which is `chassis_of`'s business and is the only chassis for 23 of
@@ -4790,7 +4835,9 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     if "level" in node:
         return who.level >= node["level"]
     if "ability" in node:
-        scores = scores_for(who.line, who.chosen)
+        # `base_scores`, so a character that chose its array is read by
+        # the prerequisite rather than by the dealer's arrangement. #793.
+        scores = base_scores(who, who.line, who.chosen)
         return scores.get(Ability(node["ability"]), 10) >= node["min"]
     if "race" in node:
         # **Either race answers, and only here.** #1029. `rt:r47-t1` is
@@ -10797,7 +10844,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # It is appended further down, once the options have been dealt --
     # see `_pact_weapons`, which reads the option actually recorded
     # rather than drawing a second answer that could disagree with it.
-    scores = scores_for(line, build)
+    scores = base_scores(who, line, build)
     if race is not None:
         for ability in race.taken(build):
             scores[ability] = scores.get(ability, 10) + 2
@@ -11612,7 +11659,7 @@ def sheet(who: Character) -> str:
     line = who.line
     build = build_of(who.cls, who.build)
     race = RACES.get(who.race) if who.race else None
-    scores = scores_for(line, build)
+    scores = base_scores(who, line, build)
     if race is not None:
         for ability in race.taken(build):
             scores[ability] = scores.get(ability, 10) + 2
