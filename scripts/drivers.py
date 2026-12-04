@@ -44195,8 +44195,15 @@ def power_points_can_be_given_back(out: Result) -> None:
     world.rng.loaded = 20
     mark = len(world.bus.log)
     use(world, me, "p2638", targets=[foe], spend=False)
+    # **`isinstance` rather than a name string**, which is what this was:
+    # `type(e).__name__ == "PointsRegained"` narrows nothing for a reader
+    # or for `ty`, so every `e.by`/`e.who`/`e.amount` below was a read off
+    # the base `Event`. The class is importable and the import also means
+    # a rename cannot leave this filter matching nothing in silence.
+    from combat_engine.engine.events import PointsRegained
+
     given = [e for e in world.bus.log[mark:]
-             if type(e).__name__ == "PointsRegained"]
+             if isinstance(e, PointsRegained)]
     out.that(pool.points > 0,
              "**p2638 puts points back into an emptied pool**",
              f"0 -> {pool.points} of {pool.maximum}")
@@ -44270,7 +44277,7 @@ def power_points_can_be_given_back(out: Result) -> None:
         -40, Defense.AC, on=me)
     kinds = [type(e).__name__ for e in world.bus.log[mark:]]
     fed = [e for e in world.bus.log[mark:]
-           if type(e).__name__ == "PointsRegained"]
+           if isinstance(e, PointsRegained)]
     out.that(not swung and "Miss" in kinds,
              "the target misses, which is p11118's trigger -- and a `Miss`"
              " is ASSERTED rather than inferred from `hit=False`, which a"
@@ -82013,7 +82020,14 @@ def condition_forwards_its_five_doors(out: Result) -> None:
     # Without this every arm above is satisfied by a `condition` that
     # simply sets those fields unconditionally, which would change 948
     # existing call sites in content.
-    bare = c.condition(_Cond.WEAKENED, on=foe, until=_W.EONT)
+    # **`must`, and the two arms below lose their `bare is not None`
+    # halves to it.** They asserted two things at once -- that the hold
+    # was laid, and what its fields hold -- while the detail strings read
+    # through it unguarded. A refused hold is a board fault here and not a
+    # case to branch on, so the first half belongs in the binding and the
+    # arms keep only the claim they are about.
+    bare = must(c.condition(_Cond.WEAKENED, on=foe, until=_W.EONT),
+                "the plain call lays a hold")
     # **The default is `None`, not `""`, and this arm is the one that
     # would have caught `cb825e58`.** That commit typed these two as
     # `str = ""` and forwarded the empty string, so
@@ -82028,8 +82042,7 @@ def condition_forwards_its_five_doors(out: Result) -> None:
     # had passed in -- a value assertion cannot see a type error it also
     # commits. Hence an arm about the TYPE.
     out.that(
-        bare is not None and bare.sustain_cost is None
-        and bare.drop_cost is None,
+        bare.sustain_cost is None and bare.drop_cost is None,
         "and their default is `None` rather than an empty string, which is"
         " the type `Effect` declares -- `\"\"` is falsy so a truthiness"
         " check cannot tell the two apart, and `apply`'s own readers test"
@@ -82038,7 +82051,7 @@ def condition_forwards_its_five_doors(out: Result) -> None:
     )
 
     out.that(
-        bare is not None and bare.by == "drivers:1326"
+        bare.by == "drivers:1326"
         and bare.source == me and not bare.sustain_cost
         and not bare.drop_cost and not bare.on_end
         and not bare.relations,
@@ -165011,12 +165024,17 @@ def a_dominate_is_findable_by_the_save_that_ends_it(out: Result) -> None:
     from combat_engine.engine.relations import Relation as _Rel
     from combat_engine.engine.types import Condition as _Cond
 
-    def lay(how: str) -> tuple[Effect | None, int, Cast | None]:
+    def lay(how: str) -> tuple[Effect | None, int, Cast]:
+        # **`must` rather than a `None, 0, None` early return**, which is
+        # what the old shape was: every caller unpacked it and read
+        # `c.is_` straight through, so the annotation said `Cast | None`
+        # and twelve diagnostics followed from one helper. A board with no
+        # enemy on it is a board fault here, not a case to branch on --
+        # the rule is about dominating one.
         w, me, _ = _board("p1163", 1)
         foes = sorted(_enemies(w, me))
-        if not foes:
-            return None, 0, None
-        foe = foes[0]
+        foe = must(foes[0] if foes else None,
+                   "the board stands up an enemy to dominate")
         c = Cast(world=w, me=me, ref="drivers:dominate", target=foe)
         if how == "dominate":
             eff = c.dominate(on=foe, until=_When.SAVE_ENDS)
