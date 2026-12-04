@@ -7759,13 +7759,18 @@ def a_damage_rider_reads_which_aiming_was_chosen(out: Result) -> None:
 
     c3.bonus("damage", 1, on=me3, until=When.ENCOUNTER, when=recorder)
     _dsl.use(world3, me3, "p1448", spend=False, branch=1)
+    # **Hoisted, and the `None`s dropped.** `ctx.get` answers `X | None`,
+    # so `sorted` over the raw set is a `TypeError` -- which turns a FAIL
+    # into a RAISE and loses the message, exactly when the rule is trying
+    # to report one. Built before the f-string because a generator cannot
+    # be split across two of them. `#1398`.
+    branches = sorted(b for h in handed if (b := h.get("branch")) is not None)
     out.that(handed and all(h.get("branch") == 1 for h in handed),
              "and the context `deal_damage` builds carries the aiming it"
              " was used on -- recorded off a real blow through a `when=`"
              " gate, because every arm above hands the ctx in itself and"
              " a plant on the engine half left them all green",
-             f"{len(handed)} blow(s), branches"
-             f" {sorted({h.get('branch') for h in handed})}")
+             f"{len(handed)} blow(s), branches {branches}")
 
     out.that(not REGISTRY[REF].unfinished,
              "and the row carries no marker",
@@ -8375,13 +8380,17 @@ def a_charge_knows_who_it_is_charging(out: Result) -> None:
              " making it re-use the base run left all five of them green",
              f"{len(seen)} charge measurements, {len(named)} naming a"
              f" victim")
+    # Hoisted and `None`-free, for the reason the `branches` line above
+    # gives.
+    named_targets = sorted(
+        t for ctx in named if (t := ctx.get("target")) is not None)
     out.that(any(ctx.get("target") == foe for foe in sorted(
                  Cast(world=world4, me=me4, ref='drv').enemies())
                  for ctx in named),
              "and it names the actual enemies rather than a placeholder,"
              " so the key the row gates on is the one the enumeration"
              " writes",
-             f"{sorted({ctx.get('target') for ctx in named})}")
+             f"{named_targets}")
 
     out.that(not REGISTRY["i1333x1"].unfinished,
              "and the row carries no marker",
@@ -112127,6 +112136,11 @@ def a_granted_shift_that_must_end_beside_somebody(out: Result) -> None:
     Cast(world=w5, me=me5, ref=ROW).grant_action(
         "shift", ActionType.MOVE, on=me5, until=When.EOT, beside=foe5)
     w5.turn = me5
+    # **`a.dest` is `Square | None`, so the `None`s come out here.** An
+    # `Action` with no destination is not a square this arm is about, and
+    # leaving it in made `sorted(at_move)` in the detail string below a
+    # `TypeError` -- which turns a FAIL into a RAISE and loses the
+    # message, exactly when the rule is trying to report one. `#1398`.
     at_move = {a.dest for a in _shift_offers(w5, w5.encounter, me5)
                if a.cost is ActionType.MOVE}
     theirs5 = must(w5.get(foe5, Position), "the enemy stands").squares
