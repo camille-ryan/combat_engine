@@ -848,7 +848,10 @@ def suspension(out: Result) -> None:
     first = Cast(world=world, me=caster, ref="drivers:suspension:a")
     second = Cast(world=world, me=caster, ref="drivers:suspension:b")
     one = must(first.insubstantial(on=caster, until=When.ENCOUNTER), "one")
-    two = second.insubstantial(on=caster, until=When.ENCOUNTER)
+    two = must(
+        second.insubstantial(on=caster, until=When.ENCOUNTER),
+        "the verb lays a hold",
+    )
     out.that(takes_half(world, caster), "two effects impose the one condition")
 
     world.effects.suspend(one)
@@ -987,8 +990,11 @@ def suspension(out: Result) -> None:
 
     out.that(struck(DamageType.COLD) == 20, "a plain creature takes it all",
              f"{struck(DamageType.COLD)}")
-    thin = c.insubstantial(
+    thin = must(
+        c.insubstantial(
         on=caster, until=When.ENCOUNTER, except_=(DamageType.FORCE,)
+    ),
+        "the verb lays a hold",
     )
     out.that(struck(DamageType.COLD) == 10, "insubstantial halves cold",
              f"{struck(DamageType.COLD)}")
@@ -1707,7 +1713,10 @@ def substitution(out: Result) -> None:
     out.that(_variants(world, caster, "p999") == [0],
              "and the row offers one option, as printed")
 
-    held = c.pre_empt("p999", "pull", lambda using: "slide")
+    held = must(
+        c.pre_empt("p999", "pull", lambda using: "slide"),
+        "the verb lays a hold",
+    )
     out.that(held is not None, "a substitution is laid as an effect")
     out.that(_variants(world, caster, "p999") == [0, 1],
              "and now the row offers two -- the printed one still first")
@@ -2733,8 +2742,11 @@ def item_as_weapon(out: Result) -> None:
     held_before = {w.ref for w in gear.held}
 
     c = Cast(world=world, me=caster, ref="drivers:asweapon")
-    eff = c.as_weapon(damage="1d6", group="pick", proficiency=2,
-                      properties=frozenset({"high crit", "off-hand"}))
+    eff = must(
+        c.as_weapon(damage="1d6", group="pick", proficiency=2,
+                      properties=frozenset({"high crit", "off-hand"})),
+        "the verb lays a hold",
+    )
     out.that(eff is not None, "a profile is laid as an effect")
     out.that(len(gear.weapons) == before + 1, "and the weapon list grows by one")
 
@@ -62911,7 +62923,7 @@ def replaying_a_resolved_outcome(out: Result) -> None:
         # reads off the header -- a made-up ref would fail the trigger for
         # the wrong reason.
         landed5 = PowerResolved(
-            actor=me5, power="p9435", targets=(foes5[0],), rolls=[whiffed],
+            actor=me5, power="p9435", targets=[foes5[0]], rolls=[whiffed],
         )
         spent_before = "p6186" in (held.used or set())
         # **Counted at `Powers.note_use`, because the audit board hands
@@ -84338,7 +84350,7 @@ def implement_off_a_consequence_event(out: Result) -> None:
         ("Healed", lambda ref: events.Healed(
             source=me, target=me, amount=1, hp=1, power=ref)),
         ("PowerUsed", lambda ref: events.PowerUsed(
-            actor=me, power=ref, targets=(me,))),
+            actor=me, power=ref, targets=[me])),
     )
     for name, build in CARRY:
         try:
@@ -84377,7 +84389,7 @@ def implement_off_a_consequence_event(out: Result) -> None:
     raised = False
     try:
         c.through_implement(item, ref="p259", ev=events.PowerUsed(
-            actor=me, power="p259", targets=(me,)))
+            actor=me, power="p259", targets=[me]))
     except ValueError:
         raised = True
     out.that(raised,
@@ -118041,14 +118053,14 @@ def a_borrowed_origin_reaches_the_lines_its_card_names(out: Result) -> None:
              f"{spot} beside {there}")
     # -- "the next", spent on one use --------------------------------------
     world2.bus.emit(PowerUsed(actor=me2, power=SORC_RANGED.ref,
-                              targets=(foe,)))
+                              targets=[foe]))
     out.that(measured_from(world2, me2, burst, SORC_BURST) == lent,
              "a power that could NOT have used the borrow does not spend"
              " it -- the watch asks `_lenders` rather than keeping a"
              " second copy of which rows qualify",
              f"{measured_from(world2, me2, burst, SORC_BURST)}")
     world2.bus.emit(PowerUsed(actor=me2, power=SORC_BURST.ref,
-                              targets=(foe,)))
+                              targets=[foe]))
     out.that(measured_from(world2, me2, burst, SORC_BURST) == me2,
              "and the NEXT sorcerer close power spends it: 'the next' is"
              " a window, where `until=` only bounds the other side at the"
@@ -152832,7 +152844,7 @@ def two_hands_under_one_power_buys_an_extra_attack(out: Result) -> None:
         world.bus.emit(landed)
 
     def declared() -> None:
-        world.bus.emit(PowerUsed(actor=me, power="p0", targets=(foe,)))
+        world.bus.emit(PowerUsed(actor=me, power="p0", targets=[foe]))
 
     def refused() -> tuple[bool, str]:
         return usable(world, me, row)
@@ -159300,7 +159312,10 @@ def the_holder_picks_the_first_square(out: Result) -> None:
     pick = legal[0]
 
     c = Cast(world=w, me=me, ref="i1839p1", target=foe)
-    eff = c.steer(pick, on=foe)
+    eff = must(
+        c.steer(pick, on=foe),
+        "the verb lays a hold",
+    )
     out.that(eff is not None and moves.first_square == pick,
              f"c.steer records the chosen square on the TARGET ({pick})",
              f"{(eff is not None, moves.first_square)}")
