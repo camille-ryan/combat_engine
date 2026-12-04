@@ -312,7 +312,27 @@ def _in_hand(stock: Stock, row) -> Gear:  # noqa: ANN001
     want_melee = bool(shapes & {"melee", "reach"})
     want_ranged = bool(shapes & {"ranged", "area_burst", "close_blast"})
     melee = [p for p in mine if p.melee][:1]
-    shot = [p for p in mine if p.ranged is not None][:1]
+    # **`thrown` as well as `ranged`, which is `#1747`.** `Weapon.ranged`
+    # is *"can this be fired"* and `Weapon.thrown` is *"how far does it go
+    # when thrown"* -- `Gear.thrown`'s docstring says the two are
+    # deliberately different questions, and they are, everywhere else. The
+    # question HERE is a third one: does this printed line cover the ranged
+    # shape? A javelin, a handaxe, a trident and a dagger cannot be fired
+    # and are a perfectly good ranged attack, so for this question they do.
+    #
+    # Measured: of the 413 heroic blocks the both-shapes rule empties,
+    # **191** carry a throwable weapon and were being read as having no way
+    # to attack at range at all. `m2053` carries a dagger and a rapier,
+    # which is why `#1703`'s three real rows -- two wanting the rapier, one
+    # a scimitar -- held nothing rather than holding the wrong thing.
+    #
+    # **A weapon that fires is still preferred**, so a line carrying a bow
+    # and a dagger grips the bow: the firing weapons are taken first and
+    # the throwable ones only as a fallback. Without that ordering a
+    # creature with both would have thrown its dagger while the bow sat on
+    # the belt, which is worse than the state this fixes.
+    shot = ([p for p in mine if p.ranged is not None]
+            or [p for p in mine if p.thrown])[:1]
 
     # **Every shape the creature attacks in has to be covered, or it holds
     # nothing**, and this is the half the first draft got wrong. Measured
@@ -380,7 +400,13 @@ def _in_hand(stock: Stock, row) -> Gear:  # noqa: ANN001
     # carry both kinds (161 heroic) and 533 carry one.
     if want_melee and want_ranged and not (melee and shot):
         return Gear()
-    hands: list = ([*melee, *shot] if want_melee and want_ranged
+    # **One weapon may serve both shapes**, which `thrown` makes possible
+    # and `ranged` never did: a dagger is swung or thrown, so `melee` and
+    # `shot` can be the same printed weapon and handing it over twice would
+    # put two of it in `Gear.weapons`. `m4592` and `m5029` carry exactly
+    # one dagger and are the worked cases.
+    hands: list = ([*melee, *(p for p in shot if p not in melee)]
+                   if want_melee and want_ranged
                    else melee if want_melee else shot if want_ranged else [])
     if not hands:
         # Nothing carried matches how this creature attacks, so there is

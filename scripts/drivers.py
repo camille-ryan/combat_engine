@@ -109525,6 +109525,7 @@ def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY, usable
+    from combat_engine.engine.types import Team
 
     world, me, _ = _board("m2051a1")
     gear = world.get(me, Gear)
@@ -109590,16 +109591,57 @@ def a_monsters_printed_requirement_reads_its_own_hands(out: Result) -> None:
         f" {[w.slug for w in grip.melee]}, ranged"
         f" {grip.ranged and grip.ranged.slug}",
     )
+    # **THE CONTROL BELOW USED TO BE "still holds nothing", AND `#1747`
+    # REFUTED ITS REASON RATHER THAN ITS ARITHMETIC.** Both of these are
+    # armed now, and it is worth reading why the old assertion was right
+    # when written and is wrong now -- this is the second time this one
+    # arm has been superseded by a correct change, `#1696` being the
+    # first, and the comment above already tells that story once.
+    #
+    # Its reason was: *"you cannot fire a scimitar, so handing it over
+    # refuses the printed shot."* True of the scimitar. Both lines also
+    # carry a **throwable** weapon -- `m2508` a dagger, `m4680` a handaxe
+    # -- and a thrown weapon is a perfectly good ranged attack, which the
+    # coverage test could not see because it read `Weapon.ranged` ("can
+    # this be fired") instead of `Weapon.thrown`.
+    #
+    # **So the control is re-aimed at the invariant it was really
+    # protecting, which is STRONGER than the old one.** What must never
+    # happen is a creature being armed and then refusing a printed row;
+    # "holds nothing" was one sufficient way to guarantee that and not the
+    # thing itself. Measured: every printed attack row on both blocks is
+    # usable with only a throwable weapon in hand, melee and ranged alike,
+    # and `Gear.ranged` is None for both -- so what makes them work is
+    # `thrown` and not an accident.
     for mon in ("m2508", "m4680"):
         stock = loader.load(mon)
         bare = loader._in_hand(stock, stock.row)
         out.that(
-            not bare.weapons,
-            f"CONTROL: {mon} still holds nothing -- it prints a ranged"
-            " attack and its line carries no ranged weapon, so arming the"
-            " melee one would refuse the printed shot. An incomplete line"
-            " keeps its empty hands",
-            f"{[w.slug for w in bare.weapons]}",
+            bool(bare.weapons) and bare.ranged is None
+            and bare.thrown is not None,
+            f"CONTROL: {mon} is armed with a THROWABLE weapon and no"
+            " firing one -- its line carries a melee weapon it could"
+            " never shoot with, so whatever holds below holds through"
+            " `thrown`",
+            f"{[w.slug for w in bare.held]}, ranged"
+            f" {bare.ranged and bare.ranged.slug}, thrown"
+            f" {bare.thrown and bare.thrown.slug}",
+        )
+        world4, _me4, _ = _board("m934a1", 1)
+        beast4 = loader.spawn(world4, mon, (6, 6), team=Team.ENEMY)
+        shapes = [(r, row) for r, row in sorted(REGISTRY.items())
+                  if r.startswith(mon + "a") and row.attack is not None]
+        out.that(bool(shapes), f"{mon} declares attack rows to measure",
+                 f"{[r for r, _ in shapes]}")
+        out.that(
+            all(usable(world4, beast4, row, board=True)[0]
+                for _r, row in shapes),
+            f"CONTROL: and EVERY one of {mon}'s printed attack rows is"
+            " usable with that weapon in hand -- melee and ranged alike,"
+            " which is the thing the old `holds nothing` assertion was"
+            " really protecting. `#1655`'s nine newly-unusable rows are"
+            " what this refuses to reintroduce",
+            f"{[(r, usable(world4, beast4, row, board=True)[1]) for r, row in shapes]}",
         )
 
 
@@ -109711,7 +109753,9 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
     from combat_engine.engine.components import Gear, Powers
     from combat_engine.engine.components import Position as _Position
     from combat_engine.engine.components import Powers as _Powers
+    from combat_engine.engine.dsl import REGISTRY, usable
     from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Team
 
     def grip(ref: str) -> Gear:
         stock = loader.load(ref)
@@ -109778,6 +109822,71 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
              " refused rows. The REST of the line is belted now, which is"
              " `#1706`'s ruling and is what makes it drawable",
              f"{armed} armed, {belts} with a belt, {stowed_grip} stowed grips")
+
+    # -- a THROWN weapon covers the ranged shape -------------------------
+    #
+    # **`Weapon.ranged` is "can this be fired" and that is not the question
+    # here.** `Gear.thrown`'s own docstring says the two are deliberately
+    # different, and they are everywhere else; this function asks a third
+    # thing -- *does the printed line cover the ranged shape* -- and for
+    # that a javelin does. It cannot be fired and it is a perfectly good
+    # ranged attack.
+    #
+    # Measured: of the 413 heroic blocks the both-shapes rule empties,
+    # **191** carry a throwable weapon and were read as having no way to
+    # attack at range at all. `#1747`.
+    #
+    # **And the ranged ROW really resolves through it**, which is the risk
+    # `#1747` named and the arm that settles it: `Gear.ranged` is None for
+    # all four of these and every printed ranged row is still usable.
+
+    for ref, what in (("m675", "a javelin and nothing else"),
+                      ("m3283", "a bastard sword, a javelin and a short"
+                                " sword"),
+                      ("m4374", "a scimitar, a trident and a war pick")):
+        hand = grip(ref)
+        out.that(any(w.thrown for w in hand.held),
+                 f"**{ref} carries {what}, and the throwable one is IN"
+                 " HAND** -- before `#1747` it held nothing at all,"
+                 " because the coverage test read `ranged` and a javelin"
+                 " cannot be fired",
+                 f"held={[w.slug for w in hand.held]}"
+                 f" belt={sorted(hand.stowed)}")
+        out.that(hand.ranged is None and hand.thrown is not None,
+                 f"and {ref} has NO firing weapon -- `Gear.ranged` is"
+                 " None, so anything that works below works through"
+                 " `thrown` and not by accident",
+                 f"ranged={hand.ranged and hand.ranged.slug}"
+                 f" thrown={hand.thrown and hand.thrown.slug}")
+
+        world3, _me3, _ = _board("m934a1", 1)
+        beast3 = loader.spawn(world3, ref, (6, 6), team=Team.ENEMY)
+        shots = [(r, row) for r, row in sorted(REGISTRY.items())
+                 if r.startswith(ref + "a") and row.attack is not None
+                 and getattr(row.reach, "kind", "") == "ranged"]
+        out.that(bool(shots),
+                 f"{ref} declares a ranged attack row, or the arm below"
+                 " proves nothing",
+                 f"{[r for r, _ in shots]}")
+        out.that(all(usable(world3, beast3, row, board=True)[0]
+                     for _r, row in shots),
+                 f"**and every one of {ref}'s printed ranged rows is"
+                 " usable with only a throwable weapon in hand** -- the"
+                 " thing `#1747` said had to be checked before landing"
+                 " this, because something downstream reading"
+                 " `Gear.ranged` would have refused them all",
+                 f"{[(r, usable(world3, beast3, row, board=True)) for r, row in shots]}")
+
+    # **One weapon may serve BOTH shapes, which `ranged` never allowed.**
+    # A dagger is swung or thrown, so `melee` and `shot` can be the same
+    # printed weapon -- and handing it over twice would put two of it in
+    # `Gear.weapons`. `m4592` carries exactly one dagger.
+    solo = grip("m4592")
+    out.that([w.slug for w in solo.weapons] == ["dagger"],
+             "**m4592 carries ONE dagger and holds one dagger** -- it"
+             " covers the melee shape and the ranged shape at once, and"
+             " the de-duplication is what stops it being listed twice",
+             f"{[w.slug for w in solo.weapons]}")
 
     # -- a ranged attack on a MINOR action still counts as a shape -------
     #
