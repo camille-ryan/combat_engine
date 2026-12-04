@@ -3370,13 +3370,54 @@ def _section_rows(
     return written, ord_
 
 
+#: Where a compendium page stops being the card and starts being the page.
+#: Everything from this phrase on is the publisher's citation line and then
+#: the page's own script. `#1746`.
+#:
+#: **A `partition`, never a `strip`.** `strip` takes a character SET, not a
+#: suffix -- this tree has already paid for that once, where it folded
+#: plurals by stripping an "s" and ate the last letter of anything ending
+#: in one.
+_PAGE_CHROME = "Published in "
+
+
+def _without_page_chrome(spec: str) -> str:
+    """A flattened feature spec with the page's citation and script removed.
+
+    **14 `class_feature` specs stored the compendium page's JavaScript**,
+    and on the shortest of them the chrome was **71% of the spec** -- 260
+    characters of which 76 were the card. `#1746`. Surfaced by running
+    `show.py` on one of them while reading `#1744`'s cards: the terminal
+    printed `if (document.all) { ... getElementsByTagName('span') ... }`.
+
+    Measured: 14 of 14 carry the citation phrase and the same 14 carry the
+    script, so one anchor separates both from the card and there is no
+    second shape to find. Every other spec-carrying table in `game.db` is
+    clean -- asked of the schema rather than taken from a list.
+
+    **Nothing showed a player this**, which is the one thing worth stating
+    plainly: `api/render.py` reads no spec, and the one fallback that does
+    (`api.wire.printed`) picks its table from the ref's shape and so looks
+    in `power` or `monster_power`, never `class_feature`. That is
+    incidental rather than designed, which is the argument for fixing the
+    extraction rather than relying on it.
+
+    What it cost is `scripts/spec.py` handing an authoring agent a brief
+    that is mostly page furniture, and 14 `rules_text` values in
+    `localization/` carrying the same -- so a localisation regen is owed
+    beside the rebuild.
+    """
+    head, found, _ = spec.partition(_PAGE_CHROME)
+    return head.rstrip() if found else spec
+
+
 def _feature_row(
     out: sqlite3.Connection, names: dict[str, dict[str, str]],
     ref: str, cls: str, ord_: int, build: str, body: str, name: str,
 ) -> int:
     from .html import text as _text
 
-    spec = " ".join(_text(body).split())
+    spec = _without_page_chrome(" ".join(_text(body).split()))
     if len(spec) < 20:
         return 0
     # `duplicate_of` is NULL here on purpose: this is the prose branch --

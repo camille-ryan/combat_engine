@@ -736,13 +736,68 @@ def _lays() -> set[str]:
     return burns | set(TRAP_CONDITION)
 
 
+#: Specs still carrying the compendium page's own chrome. `#1746`.
+#:
+#: **Zero, and it may only stay zero.** 14 `class_feature` specs stored
+#: the page's citation line and then its JavaScript -- up to **71%** of
+#: the stored spec on the shortest of them -- and
+#: `etl.build._without_page_chrome` cuts at the citation phrase.
+#:
+#: A count against zero rather than a per-ref baseline, because the right
+#: number here really is nought: no spec in any table should hold a
+#: `document.` fragment, so there is nothing to waive and a listed
+#: exception would be a bug with a name. The rest of this file's checks
+#: are the same shape for the same reason.
+_CHROME_MARKS = ("Published in ", "document.", "getElementsByTagName")
+
+
+def _page_chrome(out: list[str]) -> int:
+    """Does any spec still hold the compendium page's own furniture?
+
+    A tail strip is exactly the kind of thing that stops matching in
+    silence -- the page could reword its citation line on the next
+    compendium, and the specs would quietly carry the script again with
+    every other gate green. Nothing else can see it: it is not a printed
+    name, so no `leaks.py` walk looks at it; `cards.py` reads a spec's
+    HEAD and the chrome is at the tail; `lint.py` reads rows and not
+    specs. It surfaced by accident, printed to a terminal by `show.py`.
+
+    Asked of **every** spec-carrying table, from the schema rather than a
+    list, so a table that grows one later is covered without anybody
+    remembering this.
+    """
+    con = game()
+    tables = sorted(
+        t for (t,) in con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")
+        if {"ref", "spec"} <= {r[1] for r in con.execute(f"PRAGMA table_info({t})")}
+    )
+    held: list[str] = []
+    for table in tables:
+        for mark in _CHROME_MARKS:
+            held += [
+                f"{table}:{ref}"
+                for (ref,) in con.execute(
+                    f"SELECT ref FROM {table} WHERE spec LIKE ?",
+                    (f"%{mark}%",))
+            ]
+    held = sorted(set(held))
+    print(f"  {len(held)} spec(s) carry the compendium page's own chrome, "
+          f"of {len(tables)} spec table(s) asked")
+    if held:
+        out.append(f"  specs holding page chrome: {held[:8]}")
+        return 1
+    return 0
+
+
 def main() -> int:
     if "--record-traps" in sys.argv:
         return _record_traps()
     problems: list[str] = []
     bad = (_dc(problems) | _complexity(problems)
            | _conditions(problems) | _skills(problems)
-           | _trap_riders(problems) | _deferred(problems))
+           | _trap_riders(problems) | _deferred(problems)
+           | _page_chrome(problems))
     for line in problems:
         print(line)
     return bad
