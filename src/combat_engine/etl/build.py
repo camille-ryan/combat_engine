@@ -1045,7 +1045,27 @@ CREATE TABLE trap (
   -- column is NULL too, because no single value can say which attack a
   -- number belongs to. Applied to a second column rather than decided
   -- afresh.
-  rider TEXT);
+  rider TEXT,
+  -- **The printed Secondary Attack, in three columns and NOT in `rider`.**
+  -- `#1709`. 19 of the 631 blocks print one -- `Secondary Attack: +N vs.
+  -- DEFENCE Hit: ...` -- and `terrain.arm` read only the primary's three
+  -- columns, so every one of those follow-up attacks was dropped.
+  --
+  -- **Three columns because the secondary's save-ends clause cannot share
+  -- `rider`.** 9 of the 19 carry one in the secondary's own Hit line, and
+  -- some of those blocks carry a rider on the PRIMARY too -- so one column
+  -- holding both would make a trap whose two attacks each end on a save
+  -- indistinguishable from one that ends once. `#1709`'s own comment calls
+  -- that the sharpest thing its measurement found, and it is a design
+  -- constraint rather than an observation.
+  --
+  -- Measured three ways, all agreeing: 19 specs hold `Secondary Attack`,
+  -- 19 compendium `PlainTxt` values do, and 19 of 19 parse a `+N vs. DEF`
+  -- line. A twentieth block (`t:321`) prints a **Secondary Trigger**
+  -- instead and is deliberately not read here -- a different printed
+  -- heading is a different shape, and guessing it into this column would
+  -- be the invention this component is told not to commit.
+  secondary_attack INTEGER, secondary_defence TEXT, secondary_rider TEXT);
 CREATE INDEX trap_level ON trap(level);
 
 -- **Every (skill, DC) a trap block prints**, which is what a countermeasure
@@ -1496,6 +1516,7 @@ class Report:
     granted_by: int = 0
     #: Traps whose printed save-ends burn is recorded. #1367.
     trap_riders: int = 0
+    trap_secondaries: int = 0
     deity_domains: int = 0
     backgrounds: int = 0
     background_skills: int = 0
@@ -1859,6 +1880,9 @@ def build() -> Report:
     # first draft placed it beside `_granted_by` -- twenty passes earlier
     # -- where it matched **0 rows**. #1367.
     report.trap_riders = _trap_riders(out)
+    # Beside the rider pass and for its reason: a secondary attack is
+    # read out of `trap.spec`, so it runs once that column is final.
+    report.trap_secondaries = _trap_secondaries(out)
     # **Also last, and for the `weapon` table rather than for a spec.**
     # The vocabulary this classifies against is `weapon.slug`, so it runs
     # once that table is finished -- the same reason `wields.record` and
@@ -7041,6 +7065,110 @@ def _trap_layout(spec: str) -> str:
     return out.strip()
 
 
+#: Where a trap's printed Secondary Attack starts. `#1709`.
+#:
+#: Matched on `econdary Attack` so both the printed `Secondary Attack`
+#: and a lower-case spelling are caught -- measured, 19 blocks either
+#: way.
+_SECONDARY_HEAD = re.compile(r"econdary Attack\b", re.I)
+
+#: Where it stops. A secondary's own `Miss:` belongs to it, so the window
+#: runs to the next SECTION rather than to the next sentence -- cutting at
+#: `Miss:` would drop the half-damage clause the page prints for it.
+_SECONDARY_STOP = re.compile(r"Countermeasures|Tertiary Attack", re.I)
+
+#: Where a trap's PRIMARY attack stops being the primary attack. `#1709`.
+#:
+#: Three printed section headings, and all three are a boundary for the
+#: same reason: a clause after one of them is not the Hit line's rider.
+#:
+#: **The escalation headings are not an afterthought -- they are a
+#: measured correction.** Cutting only at `Secondary Attack` fixed seven
+#: misattributed riders and introduced one: `t:477` prints *"Hit: The
+#: target is dazed (save ends)"* with no burn at all, and then *"Second
+#: Failed Saving Throw: ... takes ongoing 10 psychic damage (save ends
+#: both)"*. Stored as the primary's rider that would lay a third-stage
+#: escalation on the FIRST hit, which is strictly stronger than print.
+_PRIMARY_STOP = re.compile(
+    r"econdary Attack\b|First Failed Saving Throw|Second Failed Saving Throw",
+    re.I)
+
+#: `+N vs. DEFENCE`, which 19 of 19 secondaries print.
+_SECONDARY_LINE = re.compile(
+    r"\+\s*(\d+)\s+vs\.?\s+(AC|Fortitude|Reflex|Will)", re.I)
+
+
+def _trap_secondaries(out: sqlite3.Connection) -> int:
+    """Fill the three `secondary_*` columns from each block's printed
+    Secondary Attack. `#1709`.
+
+    `terrain.arm` reads `attack`, `defence`, `damage` and `rider` -- the
+    primary's four -- so a block printing a second attack had nowhere for
+    it to come from and the clause was dropped. A trap is not a declared
+    row, so **no instrument asks**: it is in no `never_refs`, no
+    `silent_refs` and no `blocked.py` queue, which is `#1367`'s own
+    finding about the rider one column over.
+
+    **The census, measured three ways and all agreeing on 19.** 19 specs
+    hold the heading, 19 compendium `PlainTxt` values do, and 19 of 19
+    parse a `+N vs. DEF` line. `#1709` records 22 with 15 riders; that
+    could not be reproduced from either source with either pattern, and
+    the figure here is what the database holds.
+
+    A twentieth block, `t:321`, prints *"Secondary Trigger"* and a
+    follow-up attack under that heading instead. Deliberately not read:
+    a different printed heading is a different shape, and guessing it
+    into these columns is the invention this component is told not to
+    commit. Named here so the next reader does not count 20 and wonder.
+
+    **The rider is parsed inside the secondary's own window and stored
+    separately**, which is the constraint rather than a convenience: some
+    of these blocks carry a save-ends clause on the primary as well, and
+    one column for both cannot tell a trap whose two attacks each end on
+    a save from one that ends once.
+
+    The three ongoing patterns are `_trap_riders`' own, by name, so the
+    two passes cannot drift on what a printed burn looks like -- the
+    `#1014` fault this tree has paid for twice.
+    """
+    import json as _json
+
+    tight = re.compile(
+        r"ongoing\s+(\d+)\s*([a-z]+)?\s*damage[^.;()]{0,12}\(save ends",
+        re.I)
+    wide = re.compile(
+        r"ongoing\s+(\d+)\s*([a-z]+)?\s*damage[^.;()]{0,90}\(save ends",
+        re.I)
+    bare = re.compile(
+        r"ongoing\s+(\d+)\s+([a-z]+)\s*[^.;()]{0,90}?\(save ends", re.I)
+    wrote = 0
+    for ref, spec in out.execute(
+            "SELECT ref, spec FROM trap WHERE spec IS NOT NULL").fetchall():
+        head = _SECONDARY_HEAD.search(spec)
+        if head is None:
+            continue
+        rest = spec[head.end():]
+        stop = _SECONDARY_STOP.search(rest)
+        window = rest[:stop.start()] if stop else rest
+        line = _SECONDARY_LINE.search(window)
+        if line is None:
+            continue
+        rider = None
+        for pattern in (tight, wide, bare):
+            hit = pattern.search(window)
+            if hit:
+                rider = _json.dumps(
+                    [int(hit.group(1)), (hit.group(2) or "").lower()])
+                break
+        out.execute(
+            "UPDATE trap SET secondary_attack = ?, secondary_defence = ?, "
+            "secondary_rider = ? WHERE ref = ?",
+            (int(line.group(1)), line.group(2).lower(), rider, ref),
+        )
+        wrote += 1
+    return wrote
+
+
 def _trap_riders(out: sqlite3.Connection) -> int:
     """Fill `trap.rider` from each block's printed save-ends burn.
 
@@ -7138,7 +7266,18 @@ def _trap_riders(out: sqlite3.Connection) -> int:
     wrote = 0
     for ref, spec in out.execute(
             "SELECT ref, spec FROM trap WHERE spec IS NOT NULL").fetchall():
-        text = spec or ""
+        # **The PRIMARY's window, not the whole block.** `#1709`. This read
+        # the whole spec, so a block printing a Secondary Attack had the
+        # SECONDARY's burn stored as the primary's -- measured on `t:9`,
+        # `t:152` and `t:311`, whose primary Hit lines are
+        # *"Hit: 2d8 + 4 damage and s[econdary]"* with no ongoing clause at
+        # all, while `rider` held one. `terrain.fire` then laid a burn the
+        # page prints for the other attack.
+        #
+        # The secondary's own rider is `secondary_rider`, filled by
+        # `_trap_secondaries` from the same three patterns.
+        head = _PRIMARY_STOP.search(spec or "")
+        text = (spec or "")[:head.start()] if head else (spec or "")
         hits: list[tuple[str, str]] = []
         for pattern in (tight, wide, bare):
             found = pattern.findall(text)
