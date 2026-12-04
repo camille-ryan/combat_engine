@@ -5124,7 +5124,7 @@ def a_ranged_basics_swing_can_be_replaced(out: Result) -> None:
         world, me, _ = _board(ITEM, 1)
         gear = world.need(me, Gear)
         gear.weapons = [Weapon(ref=BOW, group="bow", ranged=(20, 40),
-                               item="i2730", enhancement=2, granted_by="")]
+                               item="i2730", enhancement=2)]
         c = Cast(world=world, me=me, ref=ITEM)
         spare = [r for r, p in REGISTRY.items()
                  if p.usage is Usage.AT_WILL and p.attack_of(0) is not None
@@ -6108,8 +6108,8 @@ def an_off_hand_item_pays_only_in_that_hand(out: Result) -> None:
         world, me, _ = _board("i3037x1", 1)
         gear = world.need(me, Gear)
         gear.weapons = [
-            Weapon(ref="w3593", group="light blade", granted_by=""),
-            Weapon(ref="w3593", group="light blade", granted_by=""),
+            Weapon(ref="w3593", group="light blade"),
+            Weapon(ref="w3593", group="light blade"),
         ]
         equip(world, me, Magic(ref=ITEM, slot="weapon", plus=2,
                                enh_to="attack_damage", crit="", powers=(),
@@ -109988,7 +109988,9 @@ def a_worship_term_gates_one_feat_and_the_other_god_does_not(
 
     node = _json.loads(_db.game().execute(
         "SELECT prereq FROM feat WHERE ref='f597'").fetchone()["prereq"])
-    feature = ("cf:cleric-templar-f0",)
+    # A LIST, which is what `chargen.meets` declares for its hand -- a
+    # one-element tuple is the same value and not the same type. `#1398`.
+    feature = ["cf:cleric-templar-f0"]
     out.that(TERM_MEANS.get("q149") == {"deity": "x1_32"},
              "the term is paired to a deity ref -- the premise, since"
              " every arm below is about which ref it names",
@@ -113921,7 +113923,7 @@ def the_weapon_most_recently_sheathed(out: Result) -> None:
     from combat_engine.engine.components import Gear, Mods
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import AttackDeclared
-    from combat_engine.engine.types import DamageType, Keyword
+    from combat_engine.engine.types import DamageType, Defense, Keyword
 
     ROWS = ("i2361p1", "i2400p1")
 
@@ -113976,7 +113978,7 @@ def the_weapon_most_recently_sheathed(out: Result) -> None:
 
     # -- the trigger --------------------------------------------------------
     def declared(world: Any, me: int, weapon: str) -> AttackDeclared:
-        ev = AttackDeclared(attacker=me, target=2, power="mba", vs=None)
+        ev = AttackDeclared(attacker=me, target=2, power="mba", vs=Defense.AC)
         ev.ctx = {"weapon": weapon}
         return ev
 
@@ -115770,6 +115772,7 @@ def a_parry_turns_a_blow_aside(out: Result) -> None:
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.events import AttackRolled, DamageApplied
     from combat_engine.engine.resolve import AttackResult
+    from combat_engine.engine.types import Defense
 
     ROW = "i2019p1"
 
@@ -115781,7 +115784,7 @@ def a_parry_turns_a_blow_aside(out: Result) -> None:
         here = world.need(me, Position).square
         movement.place(world, foe, (here[0] + 1, here[1]))
         blow = AttackRolled(
-            attacker=foe, target=me, power="mba", vs=None, natural=11,
+            attacker=foe, target=me, power="mba", vs=Defense.AC, natural=11,
             bonus=0, total=total, defence=10, advantage=False,
         )
         blow.result = AttackResult(
@@ -116124,7 +116127,7 @@ def a_saving_throw_is_declined_not_failed(out: Result) -> None:
     from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import AttackRolled, SavingThrow
-    from combat_engine.engine.types import Condition
+    from combat_engine.engine.types import Condition, Defense
 
     ROW, HOLD = "i3074p1", "drv-daze"
 
@@ -116226,7 +116229,7 @@ def a_saving_throw_is_declined_not_failed(out: Result) -> None:
     hurt = must(w4.get(foe, Health), "the enemy has hit points")
     whole = hurt.hp
     odd = AttackRolled(attacker=me4, target=foe, power="mba", natural=7,
-                       total=20, vs=None, bonus=0, defence=10,
+                       total=20, vs=Defense.AC, bonus=0, defence=10,
                        advantage=False)
     REGISTRY[ROW].body(Cast(world=w4, me=me4, ref=ROW, trigger=odd))
     out.that(hurt.hp < whole,
@@ -116249,7 +116252,7 @@ def a_saving_throw_is_declined_not_failed(out: Result) -> None:
     REGISTRY[ROW].body(Cast(
         world=w4b, me=me4b, ref=ROW,
         trigger=AttackRolled(attacker=me4b, target=foe_b, power="mba",
-                             natural=7, total=20, vs=None, bonus=0,
+                             natural=7, total=20, vs=Defense.AC, bonus=0,
                              defence=10, advantage=False)))
     out.that((was_b - hurt_b.hp) - (whole - hurt.hp) == 2,
              "and the amount is the WEAPON'S ENHANCEMENT BONUS: two more"
@@ -116262,7 +116265,7 @@ def a_saving_throw_is_declined_not_failed(out: Result) -> None:
     hurt5 = must(w5.get(foe5, Health), "the enemy has hit points")
     was5 = hurt5.hp
     even = AttackRolled(attacker=me5, target=foe5, power="mba", natural=8,
-                        total=20, vs=None, bonus=0, defence=10,
+                        total=20, vs=Defense.AC, bonus=0, defence=10,
                         advantage=False)
     REGISTRY[ROW].body(Cast(world=w5, me=me5, ref=ROW, trigger=even))
     out.that(hurt5.hp == was5,
@@ -116281,7 +116284,7 @@ def a_saving_throw_is_declined_not_failed(out: Result) -> None:
     REGISTRY[ROW].body(Cast(
         world=w7, me=me7, ref=ROW,
         trigger=AttackRolled(attacker=me7, target=foe7, power="mba",
-                             natural=7, total=20, vs=None, bonus=0,
+                             natural=7, total=20, vs=Defense.AC, bonus=0,
                              defence=10, advantage=False)))
     w7.rng.loaded = 20
     out.that(not Cast(world=w7, me=me7, ref="drv").save(on=me7,
