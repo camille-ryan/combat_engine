@@ -259,7 +259,8 @@ def _at(world, eid: int) -> tuple[int, int]:  # noqa: ANN001
 
 def _board(ref: str = "m145a0", seed: int = 1,
            pose: bool = False,
-           **how: str | bool) -> tuple[World, int, set[str]]:
+           *, arm: str = "", element: bool = False,
+           terrain: str = "", chassis: str = "") -> tuple[World, int, set[str]]:
     """A legal world, borrowed from the auditor rather than built again.
 
     **`pose` is named explicitly so this is a drop-in for
@@ -306,7 +307,15 @@ def _board(ref: str = "m145a0", seed: int = 1,
 
     chargen.SCORED_CHOICES = False
     try:
-        return board(ref, seed, pose, **how)
+        # **The four named rather than `**how: str | bool`**, which is what
+        # this was: splatting a `str | bool` dict into a function whose
+        # parameters are `str` and `bool` individually gave one diagnostic
+        # per parameter, four from one call. Mirroring `audit.board`'s own
+        # signature is also what `#1265`'s conversion asked for, so the
+        # spy in `the_draw_is_declared_not_inherited` forwards the same
+        # shape. `#1398`.
+        return board(ref, seed, pose, arm=arm, element=element,
+                     terrain=terrain, chassis=chassis)
     finally:
         chargen.SCORED_CHOICES = was
 
@@ -56572,7 +56581,13 @@ def a_species_buff_reaches_only_its_own_kind(out: Result) -> None:
         " WHICH ally rather than about there being none",
         f"allies={list(mates)}",
     )
-    mate = mates[0] if mates else None
+    # **`must`, because the arm above has already asserted there IS an
+    # ally** -- *"the board does give the caster an ally, so the premise
+    # is about WHICH ally rather than about there being none"*. A `None`
+    # here would be that arm failing, and the five reads below took it
+    # straight through. `#1398`.
+    mate = must(mates[0] if mates else None,
+                "the board gives the caster an ally")
     own = world.get(me, Ident)
     out.that(
         own is not None and own.ref not in kin,
