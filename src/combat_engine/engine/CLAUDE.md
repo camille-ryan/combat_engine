@@ -68,13 +68,10 @@ predicate walk catches some of this and is not a substitute for reading.
   the AI policy *without running anything*, which is why the attack line and
   the damage expression live there. Resolve anything per-caster in the header
   (see `Attack.ability_for`), never by making the body compute it.
-* **Check the verb does not already exist before adding one.** Most wanted
-  verbs do: across one issue and five comments, about three quarters of them
-  already existed. **Search by what it does, not by its name** —
-  `vocab.py --find <words>` over the docstrings first, then
-  `vocab.py --brief` for the surface. A `grep` for `def <name>` in `cast.py`
-  is the **last** resort, because it asks you to guess the one thing you do
-  not know. `content/CLAUDE.md` has the full order.
+* **Most wanted verbs already exist** — about three quarters of them, across
+  one issue and five comments. Search by what it does, not by its name:
+  `content/CLAUDE.md` holds the five-step order, and a `grep` for a `def` in
+  `cast.py` is its last step, not its first.
 * **`cast.py` is very large and many agents edit it at once** —
   `wc -l cast.py` for the figure, which grows weekly. `lint.py` walks it for
   a duplicate `def` in a class for exactly that reason.
@@ -102,10 +99,8 @@ It used to live here as `policy.py`, `doctrine.py` and `threat.py`. It is
 `src/combat_engine/policy/` now — **what the AI chooses**, not what the rules
 allow, which is a different job from everything in this directory. #228.
 
-**A policy change audits nothing, and that is correct**: it decides among
-options the rules already allow, so it cannot break a row. `replay` and
-`fight` are its cover, both playing whole fights through the policy, and
-both run in `check.py`. Label the issue `policy`.
+**A policy change audits nothing, and that is correct** — `policy/CLAUDE.md`
+gives the reason and names its cover. Label the issue `policy`.
 
 `engine/__init__.py` no longer re-exports `install`, `take_turn`, `Policy`,
 `Memory` or `DoctrinePolicy`; import them from `combat_engine.policy`. The
@@ -114,9 +109,8 @@ have made that a cycle.
 
 ## Seam
 
-**These are a gate, not a paragraph.** `.importlinter` holds the contracts
-and `check.py --only seams` asserts them in under a second, so what follows
-is checked rather than believed.
+The root file explains why these are a machine contract rather than prose.
+What is different here:
 
 * **Engine must not reach into `content/`.** It does, at a handful of sites
   in `query.py` and `cast.py`, all function-local to dodge the import cycle,

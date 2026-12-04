@@ -46,8 +46,16 @@ Applied to real lines from this tree:
    commit.
 
 2. **A number that decays.** A corpus count, a file count, a wall-clock, a
-   line number, a percentage. Write the **command** instead — the root file
-   already does this well:
+   line number, a percentage. Write the **command** instead — and
+   **run it from the repo root and read the output before you commit it.**
+
+   A command nobody executed is exactly as trustworthy as a number nobody
+   measured, and it *looks* more trustworthy, which is worse. `#1748`
+   replaced the numbers with commands and shipped two that did not work:
+   one answered **11,677** where the truth was 841, because it was written
+   `find . -name '*.py'` and a session's working directory is the repo root;
+   the other matched nothing at all. `docs.py` executes them now, so this
+   is a gate rather than advice.
 
    ```
    Ask the schema, which is one query and cannot decay:
@@ -72,6 +80,16 @@ Applied to real lines from this tree:
    the marker set in four with four different lists, one of them omitting
    `declined=` entirely. A rule stated twice is a rule that will disagree
    with itself.
+
+   **This needs a deliberate cross-file pass, and skipping it is the
+   commonest way to fail.** `#1748` catalogued 28 duplications and its own
+   rewrite reproduced at least 15 of them — including the one it listed
+   first — because each file was rewritten from its own original and nothing
+   compared them afterwards. `docs.py` now fails on any 8-word run shared by
+   two `CLAUDE.md` files, against a baseline for the deliberate boilerplate.
+
+   **A skill may restate a rule; another `CLAUDE.md` may not.** A skill is
+   loaded in place of the file, so the reader sees one copy either way.
 
 ## What a kept rule looks like
 
@@ -100,7 +118,18 @@ credential, not reasoning — keep it, and keep it short.
 
 ## Where the reasoning goes
 
-A sibling `NOTES.md`, which is **not auto-loaded**. Nothing is deleted:
+A sibling `NOTES.md`, which is **not auto-loaded** and is **not a rules
+file**. Its header must say so outright: a sentence in there that reads like
+a rule is a superseded one, and a reader who arrives doubting a rule is
+exactly the reader most likely to believe the old version. `#1748`'s first
+attempt made `NOTES.md` a verbatim dump of the old file, so it asserted four
+claims the same commit had just corrected as false.
+
+So: keep the **evidence**, drop the rule statements. The mechanical way is to
+drop every block whose content survived into the new `CLAUDE.md` — what is
+left is, by construction, the reasoning.
+
+Nothing is lost:
 several rules in this tree exist *because* a short version got misread, so
 the worked examples are load-bearing — once, for the reader who doubts a
 rule. They just stop being paid for on every task.
@@ -120,10 +149,15 @@ lines N..end verbatim into `NOTES.md`, then write the rules back into
 `CLAUDE.md`.
 
 **For a file with reasoning interleaved throughout** — which is most of
-them: put the **whole original file** into `NOTES.md` verbatim under a
-header naming the sha, then write `CLAUDE.md` fresh. Lossless by
-construction, and it is the only honest option when a single bullet states a
-rule and its measurement in the same sentence.
+them — in two steps, and the second is not optional:
+
+1. put the **whole original** into `NOTES.md` verbatim and write `CLAUDE.md`
+   fresh. This makes the split lossless *by construction*, which is the
+   proof you want while you are still moving text around;
+2. then **curate `NOTES.md` down to the evidence**, dropping every block
+   whose content survived into the new `CLAUDE.md`. Stopping after step 1
+   leaves a file that asserts the old rules — and `git show <sha>:<path>` is
+   the archive, so the verbatim copy was never the thing worth keeping.
 
 ### Prove it lossless, every time
 
@@ -142,11 +176,17 @@ came to exactly five, each a named repair.
 ### Then
 
 ```bash
-uv run scripts/docs.py                 # lower the budget to the new size
-uv run scripts/docs.py --record        # only if you removed a baselined line
+uv run scripts/docs.py                 # all five checks; lower the budget after
+uv run scripts/docs.py --record        # only after a real cleanup
 uv run scripts/leaks.py                # the moved prose is still gated
 uv run scripts/lint.py                 # "All checks passed!" — not "no fixes available"
 ```
+
+`docs.py` asserts five things, and **three of them exist because writing
+this skill did not keep its own rules**: the size budget, no
+self-correction narrative, **every command runs**, **no rule stated
+twice**, and **no bare decayable figure**. Each is baselined per item so a
+cleanup tightens it and a regression is named.
 
 **Lowering a budget follows a trim and never the reverse.** Raising one to
 make a red run green is the loosening `scripts/CLAUDE.md` forbids outright.

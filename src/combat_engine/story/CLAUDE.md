@@ -38,16 +38,13 @@ between all of them. The combat engine is a thing this drives.
 Not a crash. Every bug found while building this had the same shape — a number
 that moved when nothing should have moved it, and output that read as correct:
 
-* A **skill challenge spent the party's encounter powers.** `table.py` needs a
-  started encounter so feats arm, `Encounter.start()` fires every
-  once-per-fight trait, and harvesting that carried it into the campaign. Four
-  characters walked out of a conversation having spent 6, 4, 5 and 10 rows.
-* A **role hint emptied a pool.** 253 of 384 minions carry `role = 'minion'`
-  rather than a tactical role, so asking `loader.pick` to filter on
-  `skirmisher` returned nothing where `role=None` returned 120.
-* A **plural resolved to the wrong word.** Applying the first matching
-  de-pluralisation rule turned anything ending in `les` into `...l`; 45 of 400
-  names silently fell through to the theme tier.
+* a **skill challenge spent the party's encounter powers**, because
+  `table.py` needs a started encounter so feats arm, and harvesting carried
+  that into the campaign;
+* a **role hint emptied a pool**, most minions carrying `role = 'minion'`
+  rather than a tactical role, so filtering on one returned nothing;
+* a **plural resolved to the wrong word**, and the names fell through to the
+  theme tier silently.
 
 So: **after a change here, play a whole module and read the party line between
 scenes.** `scripts/play.py --play <module>` prints it. A number that moves
@@ -158,7 +155,7 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
   paragraph: the clause that recovered two dropped facts relapsed the echo
   five-fold.
 * **Reply length is not promptable**, and `max_tokens` covers thinking *and*
-  answer — the DM role's 200 tokens once bought 906 characters of thought
+  answer — a budget sized for the answer alone has bought a page of thought
   and an empty reply. A cold load is minutes, not seconds; do not read a
   first-call timing as the model's speed.
 * **A bigger model is not the fix.** A 14B reasoning model gave identical
@@ -280,9 +277,9 @@ design.
 * **A stated DC wins over a band**, because bands are lossy: a printed 15
   has no band at level 1 and was being rounded up to hard.
 * **A fact that must stay unavailable gets no `Lore` row at all.** Five
-  characters rolling make a band a router, not a gate — an easy check is
-  passed by somebody 100% of the time. It belongs to an NPC's `knows` or
-  behind an affordance.
+  characters rolling make a band a router, not a gate — somebody passes an
+  easy check essentially always. It belongs to an NPC's `knows` or behind an
+  affordance.
 * **Knowledge the module gates behind doing something uses `Lore.after`.**
 * **Monster knowledge is deliberately not implemented.** Camille, `#987`:
   *"For now, I think I want to leave monster knowledge checks unimplemented

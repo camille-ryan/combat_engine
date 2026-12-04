@@ -1,1 +1,46 @@
-{}
+{
+  "duplication": [
+    "a rule and what it cost to learn",
+    "a rule here looks wrong arbitrary or more",
+    "above is a rule and what it cost",
+    "and what it cost to learn read it",
+    "arbitrary or more cautious than it needs to",
+    "are in the root claude md this file",
+    "cautious than it needs to be not before",
+    "claude md this file is what is different",
+    "cost to learn read it when a rule",
+    "each rule above is a rule and what",
+    "global rules are in the root claude md",
+    "here looks wrong arbitrary or more cautious than",
+    "holds why each rule above is a rule",
+    "in the root claude md this file is",
+    "is a rule and what it cost to",
+    "it cost to learn read it when a",
+    "it when a rule here looks wrong arbitrary",
+    "learn read it when a rule here looks",
+    "looks wrong arbitrary or more cautious than it",
+    "md holds why each rule above is a",
+    "md this file is what is different here",
+    "more cautious than it needs to be not",
+    "notes md holds why each rule above is",
+    "or more cautious than it needs to be",
+    "read it when a rule here looks wrong",
+    "root claude md this file is what is",
+    "rule above is a rule and what it",
+    "rule and what it cost to learn read",
+    "rule here looks wrong arbitrary or more cautious",
+    "rules are in the root claude md the",
+    "rules are in the root claude md this",
+    "the root claude md this file is what",
+    "to learn read it when a rule here",
+    "what it cost to learn read it when",
+    "when a rule here looks wrong arbitrary or",
+    "why each rule above is a rule and",
+    "wrong arbitrary or more cautious than it needs"
+  ],
+  "narrative": {},
+  "numbers": [
+    "diagnostics lie.** `audit.py` prints progress to stderr every 200 rows for",
+    "uv run scripts/audit.py --sample 300 a direction, not a number"
+  ]
+}

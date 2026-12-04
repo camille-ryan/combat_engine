@@ -2,8 +2,12 @@
 
 Hand-written rows: what each power, monster ability, item block, feat, class
 feature and racial power actually *does*. Written in the engine's DSL; reads
-numbers from `data/game.db`; never generated.
-`find . -name '*.py' | wc -l` for the module count.
+numbers from `data/game.db`; never generated. For the module count, from the
+repo root:
+
+```
+find src/combat_engine/content -name '*.py' | wc -l
+```
 
 Global rules are in the root `CLAUDE.md`. **`docs/AUTHORING.md` is the
 long-form reference and must be read before writing rows** — the `Cast`
@@ -12,9 +16,8 @@ cost somebody an hour. This file is the rules; that one is the why.
 
 ## The shape of a row
 
-A decorated function. **The decorator header is data** — read by the UI and
-the AI policy without running anything — and **the body is code** against a
-`Cast` called `c`.
+A decorated function. **The header is data and the body is code** against a
+`Cast` called `c`; `engine/CLAUDE.md` owns that rule and says why.
 
 * **The body runs once per target.** `c.first` guards a once-per-power line.
 * **Almost every `Cast` method defaults to `c.target`, not `c.me`.** If the
@@ -42,8 +45,7 @@ the AI policy without running anything — and **the body is code** against a
 
 ## Markers — seven, and three take plain words
 
-A row is fully implemented before it is added, or it carries **one** marker
-naming **one** gap.
+Root states the rule; this is the list. **One** marker, naming **one** gap.
 
 | | |
 |---|---|
@@ -102,10 +104,10 @@ last three take plain words, because there is no symbol to wait for.
 * **You do not decide `defect=` yourself.** An authoring agent cannot read
   the compendium. Refer the garbled line up to the main session, which can,
   and which answers with what the page says or tells you to flag it. #360.
-* **A marker names one gap.** A symbol doing duty for two different needs
-  cannot go red or green correctly for either — one serving three needs made
-  twelve rows report ready when a third of it landed. If two rows wait on
-  different things, they want different symbols.
+* **A marker names one gap**, which is root's one-issue-one-gap rule applied
+  to a header. A symbol doing duty for two needs cannot go red or green
+  correctly for either. If two rows wait on different things, they want
+  different symbols.
 * **Reuse a symbol already in the tree** so the groups mean something:
   `uv run scripts/blocked.py --group`.
 
@@ -164,19 +166,15 @@ while that world is live, and a live object's address is not reused.
 comment, not a variable, not a section header, not a string. A comment that
 merely *described* a power, inferred from its keywords, has leaked a name.
 
-**You are shown names**, since 2026-10-12: every spec ends with a
-**glossary** listing each ref the card mentions beside its printed name,
-with your row's own ref marked. Camille's call, because the old arrangement
-left a row unable to tell when a clause meant **itself**.
+**You are shown names**, since 2026-10-12 — every spec ends with a glossary,
+and root's *The one rule* explains why and on whose call.
 
 So **read the glossary to orient, copy from the body.** The body is all
 refs, which is what makes it safe to paste from. `leaks.py --cited` is in
-`check.py`, fails if a file prints the name of a ref it cites, and will name
-your file.
+`check.py` and will name your file; `scripts/CLAUDE.md` explains the gate.
 
-**Searching the web for a mechanic you do not understand is encouraged.
-Searching for a name is not.** Reading `game.db` for numbers is fine;
-reading it for names is not.
+**Reading `game.db` for numbers is fine; reading it for names is not.** Root
+states the web-search half.
 
 ## By subdirectory
 
@@ -317,16 +315,10 @@ uv run scripts/show.py <ref>       printed text beside emitted events
   **its own `.venv`**, never the main checkout's; and whoever starts the
   wave checks the box is otherwise idle first. Swap is the harder limit than
   CPU.
-* **Do not set a worktree up by hand.** `uv run scripts/worktree.py --add
-  <name>`, and `--check` audits every one git knows about. Two of four on
-  this machine were already wrong when that was written, set up by hand by
-  someone who knew the rules. The traps: sharing `.venv` re-points the
-  editable install so the **main** checkout imports branch code (#1207); an
-  own `.venv` moves `db.ROOT` to a tree with no `localization/`, so it is
-  **necessary and not sufficient** and a live worktree spent three weeks
-  with a leak gate that checked nothing; and installing `-e .` from the main
-  checkout against the worktree's venv installs the **main** tree and looks
-  exactly like success.
+* **Do not set a worktree up by hand.** Use the instrument, and audit what
+  is there — `scripts/CLAUDE.md` has the three traps and the audit that
+  found the ones already broken. Setting one up by hand has broken the leak
+  gate silently for weeks.
 * **Who you are changes two rules.** A parallel content agent lints **only
   its own file** — a tree-wide `ruff --fix` has destroyed another agent's
   work — and never touches git. The main session lints the tree and commits.

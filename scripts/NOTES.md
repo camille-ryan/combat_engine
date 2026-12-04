@@ -1,31 +1,23 @@
 # Instruments — notes
 
-Why each rule in `CLAUDE.md` is a rule, and what it cost to learn.
+The measurements and worked cases behind the rules in `CLAUDE.md`.
 
-**`CLAUDE.md` beside this file is what must be obeyed.** Read this when a
-rule there looks wrong, arbitrary, or more cautious than it needs to be —
-not before. Nothing here is operative on its own.
+**`CLAUDE.md` is the only authority.** This file is **not** a rules file:
+it holds the evidence for rules stated there, and a sentence here that reads
+like a rule is a *superseded* one. Several were corrected by `#1748` --
+`cast.py`'s length, the content module count, the marker set, which seam
+has how many sites -- so **never act on a figure or a statement from this
+file.** Read it to understand why a rule exists; obey `CLAUDE.md`.
 
-This is the file as it stood at `357f721e`, verbatim and complete, before
-`#1748` distilled the rules out of it. It holds both the rules and the
-reasoning, so nothing was lost in the split; the rules are maintained in
-`CLAUDE.md` and **the numbers here are true as of the day each was measured
-and are not maintained**.
+Derived from the file as it stood at `357f721e`, keeping the blocks that
+did **not** survive into the rewritten rules. The full original is
+`git show 357f721e:scripts/CLAUDE.md`. Numbers are true as of the day each was measured
+and are not maintained.
 
 ---
 
-# Instruments
-
-`scripts/` belongs to no component. Each file plays the real thing and reports
-what it saw. `check.py` runs them.
-
-Global rules are in the root `CLAUDE.md`.
 
 ## The rule that matters
-
-**Never loosen an instrument to make a number look better.** If a check goes
-red, either the code is wrong or the check's *definition* is — say which, with
-evidence, and change the one that is wrong.
 
 Both directions have happened here and both were caught by being explicit:
 
@@ -39,9 +31,6 @@ Both directions have happened here and both were caught by being explicit:
   them to SILENT, which **looks** like damage and is the instrument starting
   to work.
 
-So when a number moves the wrong way, say so plainly in the commit with both
-figures. A silently narrowed check is worse than a red one.
-
 **And a check that cannot pass is the same failure pointed the other way.**
 `audit.py` wrote `silent: 223` into `fixtures/audited.json` and then failed for
 finding 223, because the verdict compared the count against zero and nothing ever
@@ -49,19 +38,6 @@ read the file back. `check.py` therefore reported `FAIL audit` on every run whos
 scope reached any of those rows — which, since an `engine/` change widens to the
 whole tree, was most runs. The one run that mattered would have looked identical
 to the two hundred that did not.
-
-The fix is **not** raising the number. It is a per-ref baseline that may not get
-worse: a silent row not on the list is red, a listed row that works is red, a
-listed row still silent is named and passes. That is *stricter* than a count,
-which cannot tell a narrow run whether its silent rows are the known ones and
-cannot see ten rows healing while ten others break. The same shape as
-`localise.KNOWN_LABEL_DRIFT`, `cards.KNOWN` and `leaks.DEFERRED` — tightened when
-it improves, red when it regresses, never a bare allowance. #372.
-
-**It cannot say "sometimes", and a draw-dependent row is where that
-bites.** The list has two states and some rows have three: they fire on
-the hands that pose them and are silent on the hands that do not. In one
-session three rows crossed the line in both directions --
 
 ```
 p13984   silent -> fires -> silent    needs a particular wizard build
@@ -76,19 +52,7 @@ mirror of the warning two paragraphs up, and the cost of acting on one
 is a `KNOWN_SILENT` entry deleted on Monday and restored on Wednesday --
 which happened here, to `p13984`.
 
-What to do with one, in order: ask whether a driver proves the row where
-a draw cannot move it (`p13984` has `drivers.school_summon`, `i465p1`
-has `drivers.stowed_item`); if so the entry is a statement about the
-*board* and belongs in `KNOWN_SILENT` with the oscillation named. If
-nothing proves it, let the baseline record what is true today and say in
-the commit that it oscillates -- but do not delete an excuse on the
-strength of one draw.
-
 ## Rules
-
-* **An instrument must not skip itself quietly.** A check that runs on half
-  its runs is not a check. Pin the seed, and report a skip as a skip rather
-  than passing.
 
   **And make the total reconcile, because the rule alone did not hold.**
   `browser.py` has a `Checks.skip` whose docstring quotes this rule, and
@@ -103,12 +67,6 @@ strength of one draw.
   passed + failed + skipped has to come to the same N every run. A check that
   disappears cannot hide behind a plausible headline.
 
-  Worth copying to any instrument with a conditional check. A count of passes
-  says nothing about how many questions were asked.
-* **Prove a new check is load-bearing** by breaking the thing it watches and
-  confirming it goes red. A check that has never failed has never been shown
-  to work.
-
   **And break it the way a real author would, not the way you built it.** Two
   of these went wrong in one session and both were instructive:
 
@@ -122,36 +80,6 @@ strength of one draw.
     only backticks and double quotes. **The plant test found a real gap in the
     pattern, not in the plant.** Adding single quotes found one more genuine
     name in the tree.
-
-  So a plant that fails to go red is a finding either way. Do not adjust the
-  plant until you know which of the two is wrong.
-
-  **And plant the check going blind, not only the thing it watches.** A gate
-  with a waiver list has a second failure mode the usual plant cannot see:
-  it stops *finding* something and reports clean, because the waiver covers
-  a cluster that no longer forms. `twins.py --declared-twice` was planted
-  three ways and the third is the one that taught something — removing its
-  `_self_blind` normalisation took the findings from 6 to 4 and the run still
-  **exited 0**, having silently lost two real ones. A stale waiver cannot
-  tell "the duplication was fixed" from "this check went blind", and only the
-  second is dangerous, so it is red and a human says which. Any instrument
-  with a named baseline wants that plant: break the *matcher*, not the
-  subject, and check the count rather than the verdict.
-
-* **A check that passes over its own subject matter is the one to distrust.**
-  `leaks.py` reported "no printed names in tracked files" on every run on
-  record while about **44** sat in comments and docstrings -- because
-  `identifies` waives a two-word name made of two ordinary words in running
-  prose, which is correct, and nothing tested the *positions* where a waiver
-  does not apply. `sanitise.cited` existed for exactly that and every caller
-  was in the ETL.
-
-  The live consequence for anyone writing here: **gating your text is
-  necessary and not sufficient.** A commit message or issue comment can pass
-  `leaks.py` and still name two rows. Hand-read every quoted or backticked
-  phrase before posting, and be most careful quoting a docstring out of this
-  repo -- the places that explain the rule are the places that instance names
-  to explain it. #461.
 
   **`--cited` is the narrow version of the same question, and it is the one
   that works.** It asks only whether a file prints the name of a ref *it also
@@ -184,17 +112,6 @@ strength of one draw.
   correction `--cited` needed, and the same fix -- filter against the rules
   corpus in `game.db`, then a short named baseline for what is left.
 
-  Two notes on that baseline, both learnt by it failing: it matches as a
-  **substring**, because shingles overlap and an exact key silences only
-  one window of a phrase; and a key has to be the **distinctive fragment**,
-  because an eight-word window can start mid-title.
-
-  The plant test is the clearest evidence in this file of why narrow beats
-  tuned: a printed name planted in a content file beside its own ref turns
-  `--cited` red naming the file, and in the **same run** the wide walk prints
-  "no printed names in tracked files". Stop improving the wide search (#494
-  has a budget ceiling); ask the narrow question instead.
-
   **The lesson about the first draft is worth as much.** `--cited` first ran
   with no waiver and reported 1,379 hits -- 287 of them monster abilities,
   because a monster ability's printed name is very often a generic combat
@@ -219,21 +136,6 @@ strength of one draw.
     whole map is as fresh as the three rows it just measured, and that
     silently disabled the staleness guard that reads the field.
 
-  The lesson is narrower than "write tests": **a merge must be diffed
-  against the map it merged into**, field by field — wide stayed wide, no
-  ref lost from a list, entries naming no touched row byte-identical. Each
-  of the three was invisible in the run's own summary line and obvious in
-  that diff. And prove the drop half with a **false** plant: the first plant
-  attempt put a ref on a function it genuinely reached, so it "survived"
-  and said nothing.
-* **Measure before optimising.** `audit.py`'s ten minutes were blamed on
-  `chunksize`; benchmarking showed the current setting is already the best
-  available and repeat runs of the same config vary 15%. The conclusion is in
-  `_changed`'s docstring so it is not re-derived.
-* **`--history` exists because the previous attempt grew a suite nobody could
-  afford to run.** An instrument that has caught nothing in dozens of runs
-  should justify its seconds.
-
   **`leaks.py --history` is deliberately not in `check.py`**, and the reason is
   that rule applied to itself. The commit half reports 17 messages that name
   something and **cannot ever go green** -- a pushed message is append-only, and
@@ -242,10 +144,6 @@ strength of one draw.
   prevent. The issue half needs the network and would hold the suite red until
   20 issues are edited.
 
-  Same call `localise.py --drift` gets, for the same reason: *"every legitimate
-  ETL change moves a value, so a gate on it would be red most of the time and
-  get ignored."*
-
   **`questions.py` is in `check.py` despite needing the network, and the
   difference from the paragraph above is the one that matters.**
   `leaks.py --history`'s issue half was kept out for **two** reasons --
@@ -253,19 +151,6 @@ strength of one draw.
   message is append-only. Only the first applies to `questions.py`: an
   issue's last comment is editable by adding another, so the check can
   reach zero and does. It was green within a day of being written.
-
-  So the network is a cost rather than a disqualification, and it is
-  priced: ~1s per parked issue, usually a dozen, and an unreachable `gh`
-  exits `NOTHING_IN_SCOPE` so the run prints SKIP and is withheld from
-  "all instruments clean" instead of passing. A check that cannot pass is
-  forbidden here; a check that cannot run says so.
-
-  **The gate that is worth having is at commit-msg time**, which is the one
-  moment a message is still editable, and it is installed:
-
-      hooks/commit-msg                  tracked; git config core.hooksPath hooks
-      uv run scripts/leaks.py --staged  by hand, on .git/COMMIT_EDITMSG
-      uv run scripts/leaks.py --staged <path>        on a message file
 
   **`commit-msg`, not `pre-commit`, and the distinction is why this did not
   exist for as long as it was documented.** git writes the message under
@@ -283,19 +168,6 @@ strength of one draw.
   of them was read, which is the shape of *"a check that passes over its own
   subject matter is the one to distrust"* arriving through the argument
   parser rather than the matcher.
-
-  Proven end to end by committing a message carrying a printed two-word
-  name: the hook exits 1 naming the ref, HEAD does not move, and the same
-  index with the name removed commits. #447, #1035.
-* **Kill a spawned server by process group.** `self.proc` is the `uv`
-  wrapper, not the server; `terminate()` orphaned the uvicorn underneath and
-  69 of them accumulated over three and a half days. `start_new_session=True`
-  plus `killpg`.
-* Use `$CLAUDE_JOB_DIR/tmp` or a uniquely named scratch file. The scratchpad
-  is shared and two agents have overwritten each other's.
-* **Do not change the tree while an instrument is reading it.** Twice in one
-  session a result was misread because of this, and both times the first
-  diagnosis was that the instrument was flaky:
 
   * `audit.board` was edited mid-run, so mount rows passed and failed between
     runs. Not non-determinism -- the board had changed under them.
@@ -376,10 +248,6 @@ strength of one draw.
   `uv run scripts/worktree.py --add <name>` -- and audit every worktree
   with `--check`. Two of the four live on this machine were already wrong.
 
-* **A stalled sweep and a slow one look identical, and two obvious diagnostics
-  lie.** `audit.py` prints a progress line to stderr every 200 rows for exactly
-  this reason (#343). Before reaching for `ps`, know that:
-
   * **the parent sits at 0.0% CPU for the whole of a healthy sweep** -- it is
     blocked in `pool.map` -- so "the parent is idle" says nothing;
   * **the ten processes doing the work do not match the instrument's name.**
@@ -431,11 +299,6 @@ strength of one draw.
   a socket rather than computing, and `pgrep -f multiprocessing.spawn` finds
   nothing because `drivers` is **not pooled**.
 
-  What identifies it is `lsof -p <pid>`: an **ESTABLISHED** connection to
-  **port 11434**. A handful of rules reach the real model, and
-  `Role.timeout` is 180s, so an unresponsive one can hold the suite for
-  hours -- `#1333` watched it run 4h20m without finishing.
-
   **With a model serving and responsive the cost is nothing like that**,
   which is the half worth knowing before diagnosing a healthy run as hung.
   Measured 2026-11-30, `curl localhost:11434/api/tags` answering 200 in
@@ -455,33 +318,14 @@ strength of one draw.
   `llm.chat` tells you which rules *mention* the model, not which ones
   spend on it. Time the rule; do not read the import.
 
-  **Check the port first, then the clock.** One `curl` separates "a slow
-  model is holding the gate" from "the gate is slow", and those have
-  opposite fixes. #1333.
-
 ## The measurement instruments are for AI policy work. For rows, the question is "do they work"
 
 **Both `winrate.py` and `scorecard.py` are AI-policy instruments and
 neither is a gate on row work.** Camille, 2026-11-11, on being shown a
 `scorecard` run for a chargen change:
 
-> *"this is another thing I'm not sure we need to be running until AI
-> policy work. The ONLY things we need to check for implementing all these
-> rows is 'do they work'."*
-
 So for implementing rows -- content, chargen, engine, ETL alike -- the
 question is whether the row works, and three instruments answer it:
-
-| | |
-|---|---|
-| `audit.py <refs>` | the row fires and does something |
-| `drivers.py <rule>` | its printed rule holds, with a plant |
-| `lint.py <file>` | the header and the body are well formed |
-
-Everything else is a different question. **Do not reach for a balance or
-tactical measurement to decide whether a row is finished** -- it cannot
-answer that, and on a chargen change it cannot answer anything (see
-below).
 
 **And `scorecard`'s baseline makes the point for it.** Run against the
 committed one today it reported *"baseline is 1264 commits behind, taken
@@ -493,8 +337,6 @@ fourteen minutes to answer a question row work does not ask.
 
 * **`winrate.py` is for AI policy work and nothing else.** Camille,
   2026-11-11:
-
-  > *"winrate NEVER needs to be calculated except for AI policy work."*
 
   It costs ~45 minutes to measure the weakest signal available -- its own
   docstring measures that 30 and 40 seeds detect nothing, and that a real
@@ -518,18 +360,6 @@ fourteen minutes to answer a question row work does not ask.
   caught a single inserted event per fixture and earned its re-record.
   A green `replay` over a chargen change is therefore not weak evidence;
   it is none.
-
-* **`scorecard.py` is the gate on a POLICY change and on nothing else.**
-  Counted per side so a symmetric gain shows up instead of cancelling,
-  and it goes through `Party.of` -- which makes it the only instrument
-  that sees a chargen draw change at all, and is why it is tempting to
-  reach for on one. Don't: seeing a change is not attributing it, and its
-  own footer says so when the baseline is old.
-
-When a policy change really does want a balance figure, prefer **round
-count** -- `#217`'s 7-8 target -- and **hit rate**, which rest on
-thousands of events per run rather than one outcome per fight, so they
-read at sample sizes where a win rate is still noise.
 
 ## What each is for
 
@@ -567,19 +397,11 @@ read at sample sizes where a win rate is still noise.
 
 ## Triage is a ranker, not a gate
 
-`triage.py` is deliberately **not** in `check.py`, and the reason is its own
-output. It matches prose against a terse symbol name, so it produces
-candidates and not verdicts — in the calibration run its top-ranked candidate
-was **wrong seven times in ten**:
-
 * `query.stat_block` for `spec.stat_block()` — same name, different layer;
 * `choices.race_options` for `c.race_option()` — ranks *races*, where the row
   needs which sub-option *within* a race is current;
 * `features.strikers.extra_damage` for `c.on_extra_damage()` — that helper
   *arms* a rider, the row needs a payout *announced*.
-
-A number that is wrong 70% of the time cannot be a gate. What it can do is
-put 1,105 symbols in an order worth reading, which nothing did before.
 
 **And the fixture of verdicts is an asset that goes stale silently**, which
 is what `--drift` is for. 883 verdicts, each written after reading both the
@@ -614,37 +436,6 @@ So **20–30% of symbols**, 15–23% of rows. Lower than the 7-in-14 the
 hand-reading suggested, and that gap is the point: those families were picked
 *because* they looked tractable. 20–30% is the unbiased figure to plan on.
 
-**Record `real` verdicts too.** Half the value of the fixture is stopping the
-next pass paying to reach a conclusion somebody already reached.
-
 ## Freezing the localisation
 
-`localization/` is git-ignored and must stay so, so the freeze is a **manifest
-of digests** in `fixtures/localisation.json` -- never the names. `--drift`
-compares the file against it and names the ref and field that moved.
-
-* **Re-freeze only once every change is explained.** The manifest is there to
-  make a changed value visible; re-freezing to clear it is the same mistake as
-  re-recording a fixture to clear a divergence.
-* **`--drift` is not in `check.py`**, for the reason the rest of `localise.py`
-  is not: every legitimate ETL change moves a value, so a gate on it would be
-  red most of the time and get ignored.
-* **The snapshot is the half a manifest cannot do.** A manifest detects loss; it
-  cannot undo it, and once possessive, plural and alias forms are
-  hand-corrected this file holds work that exists nowhere else -- the compendium
-  carries none of those three fields. `--snapshot` writes a whole copy to
-  git-ignored `logs/localization/`, and a restore has been proven end to end:
-  emptying the file and copying a snapshot back gives a byte-identical
-  localisation and a clean `--drift`.
-
 ## Re-recording fixtures
-
-`replay.py record` rewrites the regression net, so it is the one command that
-can hide a bug rather than find one. Before recording:
-
-1. Show the diff is what you intended. **Normalise first** — positional event
-   references (`Hit#1049`) and effect ids renumber whenever anything is
-   inserted ahead of them, so a real comparison substitutes those out.
-2. Say whether every change is an *insertion* or whether behaviour moved.
-3. Record in its **own commit**, with nothing else in it, naming what moved
-   and why. A re-record mixed with other work is where a regression hides.

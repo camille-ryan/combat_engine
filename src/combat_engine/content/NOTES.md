@@ -1,40 +1,27 @@
 # Content — notes
 
-Why each rule in `CLAUDE.md` is a rule, and what it cost to learn.
+The measurements and worked cases behind the rules in `CLAUDE.md`.
 
-**`CLAUDE.md` beside this file is what must be obeyed.** Read this when a
-rule there looks wrong, arbitrary, or more cautious than it needs to be —
-not before. Nothing here is operative on its own.
+**`CLAUDE.md` is the only authority.** This file is **not** a rules file:
+it holds the evidence for rules stated there, and a sentence here that reads
+like a rule is a *superseded* one. Several were corrected by `#1748` --
+`cast.py`'s length, the content module count, the marker set, which seam
+has how many sites -- so **never act on a figure or a statement from this
+file.** Read it to understand why a rule exists; obey `CLAUDE.md`.
 
-This is the file as it stood at `357f721e`, verbatim and complete, before
-`#1748` distilled the rules out of it. It holds both the rules and the
-reasoning, so nothing was lost in the split; the rules are maintained in
-`CLAUDE.md` and **the numbers here are true as of the day each was measured
-and are not maintained**.
+Derived from the file as it stood at `357f721e`, keeping the blocks that
+did **not** survive into the rewritten rules. The full original is
+`git show 357f721e:src/combat_engine/content/CLAUDE.md`. Numbers are true as of the day each was measured
+and are not maintained.
 
 ---
 
-# Content
-
-677 modules of hand-written rows: what each power, monster ability, item
-block, feat, class feature and racial power actually *does*. Written in the
-engine's DSL; read numbers from `data/game.db`; never generated.
-
-Global rules are in the root `CLAUDE.md`. **`docs/AUTHORING.md` is the
-long-form reference and must be read before writing rows** — the `Cast`
-surface, and a list of the things that are *silently false* and have each
-cost somebody an hour. This file is the rules; that one is the why.
 
 ## The shape of a row
 
 A decorated function. **The decorator header is data** — read by the UI and
 the AI policy without running anything — and **the body is code** against a
 `Cast` called `c`.
-
-* The body runs **once per target**. `c.first` guards a once-per-power line.
-* Almost every `Cast` method defaults to `c.target`, not `c.me`. If the
-  sentence is about the character, pass `on=c.me`. This is the commonest
-  single mistake here.
 
   **In a `target=NO_TARGET` row it is not a risk, it is a certainty**, and
   `lint.py` fails you for it now. There is no target, so a bare call acts
@@ -45,21 +32,9 @@ the AI policy without running anything — and **the body is code** against a
   harder half: in a row that *has* a target the same call is usually
   right, and only the card can say.
 
-  **Naming the attacker does not name the victim.** `c.basic(who=other)`
-  says who swings; `on=` is who gets hit, and it defaults the same way.
-  Ten rows lent a swing with no `on=`, and `c.basic` returns False before
-  it rolls — so "an ally can make a basic attack" never happened once.
-  `_foe_beside(c, who)` in `monsters/level_01/skirmishers_sa.py` is the
-  helper: adjacency to the **attacker**, since adjacency to the caster is
-  the wrong question when somebody else is swinging.
-* A declared trigger must be `on=Trigger(event, predicate, text)`.
-  `trigger="..."` **alone is prose the engine never reads** — the row will
-  never fire.
-* A row holds either a printed trigger **or** standing modifiers, not both:
-  declared `on=`, the body runs only when the trigger fires, so modifiers
-  laid there are never laid.
+## Markers — the case history
 
-## Markers — six, and three of them take words
+*(This heading said "six". There are seven; `CLAUDE.md` has the list.)*
 
 * `todo=(symbols,)` — nothing works. Refused in play.
 * `dropped=(symbols,)` — plays, one named clause missing.
@@ -96,19 +71,8 @@ the AI policy without running anything — and **the body is code** against a
   on an item nobody can otherwise use is not worth keeping. Decline the
   item, not the lines that happen to mention it.
 
-  So it is **not** the marker for "one clause of a working row is declined".
-  That case has its own marker now, below.
-* `declined_clause=(symbols,)` — **one clause of a working row is a scope
-  decision.** A subset of the row's `todo=`/`dropped=`, so the row still
-  says the clause is missing and this says nobody is coming back for it.
-  Requires a docstring giving whose call it was **and a date**, refused at
-  import without one.
-
   `declined=` cannot say this: it refuses the whole row, and these rows
   play. Camille, asked directly on `#1242`, 2026-11-11:
-
-  > *"Let's not build an encumbrance system. And yeah, build a marker that
-  > indicates this."*
 
   `rt:r2-t3` is the first and the shape is typical — its armour half is
   written and working, its heavy-load half waits on an encumbrance model
@@ -145,10 +109,6 @@ the AI policy without running anything — and **the body is code** against a
   **It drops the whole compendium entry, whatever kind of entry that is.**
   Camille's rule, widened on **2026-10-15** from the monster case:
 
-  > *"defective entries should be dropped from the game… I mean that the
-  > ENTIRE compendium entry should be dropped if any part of it is
-  > defective."*
-
   A stat block already behaved that way and the argument generalises: a
   monster fielded without the ability its card is *about* is wrong in every
   fight, not merely incomplete, and so is a tome still paying out its
@@ -170,13 +130,6 @@ the AI policy without running anything — and **the body is code** against a
   holding: those mean unfinished, not wrong, so the rest of the creature
   plays and `todo.py` reports the row ready the day its symbol lands.
   `drivers.defective_entry` asserts both halves. #600.
-
-  **You do not decide this yourself.** An authoring agent cannot read the
-  compendium. Refer the garbled line up to the main session, which can, and
-  which answers with what the page says or tells you to flag it. See
-  `docs/AUTHORING.md`, "When you cannot *read* the card". #360.
-
-Plus `out_of_combat=True` for a row that is complete and inert in a fight.
 
 ## An at-will may be up before the fight starts. An encounter or daily may not
 
@@ -253,19 +206,10 @@ it cannot be wrong, where `ENCOUNTER` becomes wrong the day the row grows a
 trigger — but do not go changing existing rows over it, and do not call it
 the convention.
 
-**Symbols only, never prose** — a sentence is refused at import. Reuse a
-symbol already in the tree so the groups mean something:
-`uv run scripts/blocked.py --group`.
-
 **A marker names one gap.** A symbol doing duty for two different needs
 cannot go red or green correctly for either: `c.ability_for(ref)` served
 three, so twelve rows reported ready when a third of it landed. If two rows
 wait on different things, they want different symbols.
-
-**Check the verb does not already exist before marking.** Most gaps filed
-here have turned out to exist under another name, and this line used to say
-`grep -n "def verb" ../engine/cast.py` — which asks you to guess the name,
-which is the thing you do not know. **In this order:**
 
 1. **`docs/symbols/<category>.md`** — if you know what *kind* of symbol you
    want. Eleven files, generated from `Cast` and `query.py` and gated by
@@ -293,10 +237,6 @@ which is the thing you do not know. **In this order:**
 4. **`uv run scripts/blocked.py --group`** — to reuse the symbol other rows
    are already waiting on, rather than minting a synonym.
 
-`grep` over `cast.py` is the last resort, not the first: 397 members across
-12,017 lines, with `as_basic`/`no_basic`/`counts_as` and
-`instead_of`/`instead_of_now`/`pre_empt` sitting next to each other.
-
 ## A row's own store must live on the world
 
 **Never `id(c.world)` as a dictionary key.** Ten rows in this tree kept a
@@ -315,24 +255,7 @@ unspent shroud lying about for the next row to find. #907.
 
 So use the verb, which stores on the `World` and therefore cannot go stale:
 
-| the question | the verb |
-|---|---|
-| once on this board, ever | `c.once_per_board(c.me)` |
-| once this round, or this turn | `c.latch` / `c.latched` |
-| once per *use*, across its targets | `c.first` |
-
-A **balanced** re-entrancy guard — added and `discard`ed in a `finally`, as
-`engine/falling.py` and `monsters/level_13/misc_sa.py` do — is sound on
-`id(world)` and is deliberately left alone: its entry exists only while that
-world is live, and a live object's address is not reused.
-`drivers.board_latch` is the gate.
-
 ## Write refs, never names
-
-**Nothing you write may contain a printed name** — not a docstring, not a
-comment, not a variable, not a section header, not a string. Two theme files
-leaked a feat's name through a comment that merely *described* a power,
-inferred from its keywords.
 
 You *are* shown names, since **2026-10-12**: every spec ends with a
 **glossary** listing each ref the card mentions beside its printed name, with
@@ -354,43 +277,10 @@ reading it for names is not.
 
 ## By subdirectory
 
-**`monsters/`** — numbers load from the database and are never hand-written.
-A stat block prints a finished total, so `Attack(vs=AC, printed=6)` says what
-the page says and the engine takes the level back out according to
-`world.scaling`. Damage goes in the header as data so MM3 rescaling works.
-
-**`items/`** — an item is a base item with properties laid on top. **The unit
-of work is a block** (`i601p1`, `i601x1`), not an item. An item Power is an
-ordinary `@power` with `cls="item"`; an always-on Property is `action=NONE`.
-Crit riders and enhancement are columns, not body code. `Level 11:` / `21:`
-lines are out of scope and must not be marked `todo`.
-
-**`feats/`** — a feat is usually a trait. `kind=` is the word the card prints
-before "bonus" and nothing else. A prerequisite is a **column** enforced by
-`chargen.meets`, never `Power.requires`. A power-granting feat is a pair
-(`f959` / `f960b`) — the `b` suffix is the convention for a second card with
-no ref of its own.
-
-**A feat that names one power writes its clause into that power**, gated on
-`c.feat("<the feat>")`. The feat row stays declared as a pointer. #550, and
-the tree still holds the old rider shape in places. `p704` is the worked
-example.
-
 **Credit is `c.credit`, and this paragraph used to tell you to ignore it.**
 It said *"credit is not the question either"*, which was true before the
 mechanism existed and is now the most misleading sentence a migrator could
 read. The shape:
-
-```python
-if c.feat("f974"):
-    with c.credit("f974"):
-        c.penalty(AC, 2, on=victim, until=When.EONT)
-```
-
-Everything laid inside the block is that feat's doing rather than the
-power's. Without it the effect is the *power's*, so its label and its `by`
-both say the power and the feat reports SILENT while working perfectly.
-Camille's call on `#550`.
 
 **Two different things were wearing the word "credit"** and that is how the
 old sentence came to be wrong rather than merely stale. The true half: the
@@ -439,23 +329,9 @@ Three reasons, and the second is a rule the engine could otherwise break:
   as `feat.category` since #557, and `scripts/spec.py` prints it in your
   brief.
 
-  **`c.declare(category, *feats)` picks the one, and it goes before
-  `c.strike()`** — the card says "declare which of each type you are using
-  before making the attack", so the choice cannot depend on the roll. A
-  branch then reads `if arena == "f974":`, never `c.feat("f974")`:
-  `c.feat` says only that it is held, and a chain of those *falls
-  through*, paying a second feat's clause when the first one's condition
-  missed. #554.
-* One mechanism rather than two, and the `if` was already the common one.
-
 **Moving a clause into a body changes what `chargen` reads about that
 body**, and both readers are source-level. This is the cost that is easiest
 to miss, because nothing about it looks like a feat problem:
-
-| reader | what it decides | how it fails |
-|---|---|---|
-| `_does_more_than_damage` | the `has_a_rider` draw term | flips a damage-only body to a rider row, so the draw moves and **every replay fixture diverges** |
-| `_leans_on` | a build's score | moves which build a class takes, which `replay` may not see at all |
 
 The first is loud and the second is silent, which is why the second is worth
 a line here. A clause landing in a damage-only body therefore **owes a
@@ -468,11 +344,6 @@ example pair — a class and a ref whose build differs between the scored and
 unscored draws — and migrating a clause into that ref's body made the two
 draws agree, so the rule's premise failed and its five remaining assertions
 went vacuous while still printing `ok`. Nothing about the red named a feat.
-
-And **do not trust a comment about what these readers skip.** `p1758`'s said
-`_does_more_than_damage` "skips clauses gated on `c.feat`"; it does not, and
-it is backwards — a `c.feat` gate pushes a body *into* the rider bucket.
-#1092.
 
 **The reader *had* worse faults than that and they are fixed, which is the
 opposite of what this paragraph used to say.** It read: *"measured on #1093:
@@ -522,18 +393,6 @@ watch reads the log to see whether the handler *did* anything — so a hit
 with the wrong power does not spend the hold. All four of `f3230`'s powers
 and the feat itself fire today.
 
-**The tell is in the printed sentence**: a clause that says "once per
-encounter" *and* names several powers has one limit between them, and a
-limit is not divisible the way an effect is. #924 is where this was worked
-out, after a note in `p997` had claimed the opposite twice.
-
-**`races/`** — `cls` holds a **race ref** (`r33`), not a class, for the same
-reason a theme row holds `x7_642`: a printed name in that column is a leak.
-A racial trait says its race in its own ref (`rt:r33-...`).
-
-**`features/`** — class features, which no spec file lists. Distinct from
-feats.
-
 ## Chargen has moved out
 
 It used to live here as `chargen.py`. It is now
@@ -546,31 +405,9 @@ What that means for you: `from combat_engine.chargen import LIGHT` rather
 than `from combat_engine.content.chargen import LIGHT`. Six files in this
 tree do that, all for a constant.
 
-A prerequisite is still enforced by `chargen.meets` and is still not yours
-to write — see above.
-
 ## Checking
 
 Your own refs, by name:
-
-```
-uv run scripts/lint.py <your file>
-uv run scripts/audit.py <your refs>
-uv run scripts/show.py <ref>       printed text beside emitted events
-```
-
-Not `--monsters`, not `--class`, not `check.py`.
-
-**Import your own file first, and write the row only once you have
-decided.** `#1223`. Agents partition by **file** and share an **import
-graph**: `content.load()` walks every package, so a row that is
-syntactically valid and semantically invalid -- a prose marker is the
-measured case -- raises at *import* and takes down every other agent's
-probes along with your own.
-
-```
-uv run python -c "import combat_engine.content.items.implement_b"
-```
 
 One second, and it localises the blame to the author rather than the
 reader. Observed in a five-agent wave: one transiently-written prose
@@ -593,11 +430,6 @@ cost is the blast radius rather than the check.
 **Above three agents, take a worktree each.** The discipline above makes a
 small wave survivable; it does not make the shared import graph private.
 Camille's call on `#1223`, asked whether a worktree per agent was worth it:
-
-> *"3 is fine as long as we're conscious of machine limitations."*
-
-So the threshold is a number *and* a condition, and the condition is the
-operative half:
 
 * a wave of **two or three** shares the tree, as today, with the
   import-your-own-file check above;
@@ -630,10 +462,6 @@ who knew the rules. The traps:
 about, including ones made before the script existed, and that is how
 those two were found.
 
-**Who you are changes two rules.** A parallel content agent lints **only its
-own file** — a tree-wide `ruff --fix` has destroyed another agent's work —
-and never touches git. The main session lints the tree and commits.
-
 **And content is the one component this applies to, which is the point.**
 The root file's *"Who runs the gates"* draws the general line: work is
 delegable when it can be verified **without the shared suite**, and rows are
@@ -653,8 +481,3 @@ wants.
 Running it tree-wide while other agents are writing is its own trap: the walk
 sees whatever half-finished state they are in. One wave reported a tree-wide
 blocker that the owning agent had already fixed by the time anyone looked.
-
-`audit` reporting `ok` is weaker than it looks for a row hanging clauses on
-a `Hit`: it once credited the harness's own provocation to the row. Fixed,
-but if a row's verdict matters, prove it with a positive **and** a negative
-control.

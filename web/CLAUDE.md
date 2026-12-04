@@ -51,8 +51,12 @@ Global rules are in the root `CLAUDE.md`.
 ## Seam
 
 `web/` reaches `api/` over HTTP and nothing else. It imports no Python and
-no Python imports it. The endpoint paths are hardcoded in `app.js` —
-`grep -o "'/api/[a-z/{}]*'" app.js` for the list.
+no Python imports it. The endpoint paths are hardcoded in `app.js`, as
+template literals — for the list, from the repo root:
+
+```
+grep -oE '/api/[a-zA-Z/{}$.]+' web/app.js | sort -u
+```
 
 The settings panel keeps two things in `localStorage` that change behaviour
 enough to matter when reproducing a bug: `dnd4e.freeform` (clicking the

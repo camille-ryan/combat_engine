@@ -1,41 +1,23 @@
 # Repo-wide — notes
 
-Why each rule in `CLAUDE.md` is a rule, and what it cost to learn.
+The measurements and worked cases behind the rules in `CLAUDE.md`.
 
-**`CLAUDE.md` beside this file is what must be obeyed.** Read this when a
-rule there looks wrong, arbitrary, or more cautious than it needs to be —
-not before. Nothing here is operative on its own.
+**`CLAUDE.md` is the only authority.** This file is **not** a rules file:
+it holds the evidence for rules stated there, and a sentence here that reads
+like a rule is a *superseded* one. Several were corrected by `#1748` --
+`cast.py`'s length, the content module count, the marker set, which seam
+has how many sites -- so **never act on a figure or a statement from this
+file.** Read it to understand why a rule exists; obey `CLAUDE.md`.
 
-This is the file as it stood at `357f721e`, verbatim and complete, before
-`#1748` distilled the rules out of it. It holds both the rules and the
-reasoning, so nothing was lost in the split; the rules are maintained in
-`CLAUDE.md` and **the numbers here are true as of the day each was measured
-and are not maintained**.
+Derived from the file as it stood at `357f721e`, keeping the blocks that
+did **not** survive into the rewritten rules. The full original is
+`git show 357f721e:CLAUDE.md`. Numbers are true as of the day each was measured
+and are not maintained.
 
 ---
 
-# CLAUDE.md
-
-Operative rules, and this file is what must be obeyed. Component rules live
-in a `CLAUDE.md` inside each component directory — read the one you are
-working in.
-
-**Reasoning goes in a sibling `NOTES.md`, never in a `CLAUDE.md`.** Keep it —
-several rules in this tree exist *because* a short version got misread — but
-keep it there, where it is not auto-loaded. `src/combat_engine/story/` is the
-worked example and `scripts/docs.py` holds a line budget per file; lowering a
-budget follows a trim and never the reverse.
-
-**`CONTRIBUTING.md` is stale** and contradicts this file on the name rule.
-Do not work from it. #1748.
 
 ## Issues are the tracker
-
-**Read every comment on an issue before working on it.** All of them, every
-time, and on any issue it links to. Not the title, not the body alone.
-
-In this repo the body is the stale part and the comments are the current
-state, routinely:
 
 * #214's body opens with 1,177 rows. The real number is 808.
 * #217's **last comment** reverses its own verdict — from "missing the
@@ -47,15 +29,6 @@ Reading a body alone has already cost a re-triage here. `gh issue view N
 --comments`.
 
 The rest of the policy:
-
-* **File an issue as work comes up**, not at the end of it. An unfiled
-  finding is lost.
-* **One issue names one gap in one component.** An issue spanning two is
-  two issues. The same rule applies to markers and for the same reason: one
-  symbol serving three needs made twelve rows report ready when a third of
-  it landed.
-* **A `question` tag carries a plain-language version, as the last
-  comment.** Camille, asked directly, 2026-11-06:
 
   > *"can we make it required that when you add a question tag to an issue
   > you give an ELI5?"*
@@ -329,41 +302,10 @@ been steering the design.
 
 So:
 
-* **An attribution carries a verbatim quote, in a blockquote, or it says it
-  is a paraphrase.** A quote is checkable against a transcript; "Camille's
-  call: X" is not. The 79 bare ones get corrected as they are touched, not
-  in a sweep.
-* **Sign every issue comment.** A trailer — *"Claude, posting on Camille's
-  behalf"* — so the author field being `camille-ryan` stops misleading.
-* **A ruling is recorded as a quote, not a summary**, on the issue it
-  governs.
-* And when a note says Camille ruled something, **the quote is the
-  evidence**. Without one, treat it as Claude's reading and say so — the
-  same standard this file already applies to a census or a marker.
-
 ## The one rule
-
-**A name must not enter a tracked file.** Specs come out of
-`scripts/spec.py` with flavour stripped and every reference as a ref. Prose
-lives in git-ignored `localization/`. This is the legal basis of the project:
-game systems are not copyrightable and prose is.
-
-The rule binds **what an author sees and what the repo holds**, not what can
-ever be looked at:
-
-* **A name must not enter a tracked file** — not a comment, a docstring, a
-  variable, a commit message, an issue, a column. `scripts/leaks.py` checks
-  both halves and has caught a real one (15 reward titles sitting in
-  `item.slot`). This half is absolute.
 
   **But the places are not equally urgent, and reading them as equal has cost
   real effort.** Camille's ordering, #447:
-
-  | | where | |
-  |---|---|---|
-  | 1 | **a player is shown it without `localization/`** | *critical* |
-  | 2 | in the code | near-critical |
-  | 3 | in an issue or a commit message | avoid, do not chase |
 
   The list above reads flat — a commit message named in the same breath as a
   column — and on that reading a session built a verified scrub for 20 issue
@@ -371,10 +313,6 @@ ever be looked at:
   said *"I'm not too worried about git history. It's only truly important that
   none of it gets in code, and CRITICALLY that no wotc content gets displayed
   to a user who doesn't have the localization file."*
-
-  So: fix tier 2 when you find it, and **strive** for tier 3 — a message is
-  editable for exactly one moment, so a hook there is the right amount of
-  effort. Never rewrite tracker history for it.
 
   **That hook exists now, and this paragraph used to describe one that could
   not have worked.** It said *"a pre-commit `leaks.py --history --staged`"*,
@@ -388,10 +326,6 @@ ever be looked at:
   them was read.
 
   It is `hooks/commit-msg`, tracked, reached through `core.hooksPath`:
-
-  ```
-  git config core.hooksPath hooks     once per clone
-  ```
 
   `--staged` now implies `--history` and takes the message path git hands
   the hook. Proven by committing a planted printed name: refused, naming
@@ -415,23 +349,12 @@ ever be looked at:
   ref.** This replaced "shown no name, ever" on **2026-10-12**, on Camille's
   call:
 
-  > *"We originally created this method to keep agents from accidentally
-  > including power names, and I think it's created problems where an agent
-  > doesn't know when something refers to itself. Instead, we should supply
-  > the agent the name and its ref, and give it explicit instructions to only
-  > use the ref from localization instead of the name."*
-
   What the old rule cost: **a row could not tell when a clause meant
   itself.** Every ref in a card looks alike, so an author could not
   distinguish "the zone lasts until the end of m6233's next turn" — this
   creature — from a reference to somebody else, and guessed. Six monster rows
   sat blocked on a general facility for addressing another creature's aura
   when all six meant their own, and it took a ruling to unstick them.
-
-  So `spec.py` now ends each brief with a **glossary**: every ref the card
-  mentions, beside its printed name, **with this row's own ref marked**. The
-  card text itself is unchanged — still refs — so the body stays safe to copy
-  from, which is the failure mode worth engineering against.
 
   **The guarantee is no longer by construction. It is instruction plus
   gate**, and the gate is `leaks.py --cited`: a file may not print the name
@@ -452,19 +375,7 @@ ever be looked at:
   three range lines, and reading them found two parser bugs and one author's
   invented number that four narrower probes had each misdiagnosed.
 
-**Search the web for a *mechanic* you do not understand — never for a
-name.** Those are different questions and only the second is forbidden.
-
 ## Global rules
-
-* **Hand-write every row.** No regex, no loop minting rows from a table.
-  The one exception is a small `_feature(ref, what)`-style helper for a run
-  of rows that genuinely share a marker.
-* **The printed row wins over a printed table.** Camille, asked directly,
-  2026-10-31:
-
-  > *"We should always stick with the printed rows unless using some house
-  > rule flag later on (potentially a 'update to MM3 math')."*
 
   This answers the question *"never derive a number the page prints"* leaves
   open: what to do when **two** printed things disagree, a table and a row.
@@ -507,14 +418,11 @@ name.** Those are different questions and only the second is forbidden.
 
 ## Components
 
-Work in one. Touch another only when the seam genuinely requires it, and
-say so in the commit.
-
 | Component | Path | Is |
 |---|---|---|
 | ETL | `src/combat_engine/etl/` | compendium → `data/game.db`. Extraction, never rules. |
 | Engine | `src/combat_engine/engine/` | the rules kernel. |
-| Content | `src/combat_engine/content/` | 783 modules of hand-written rows. |
+| Content | `src/combat_engine/content/` | hand-written rows. |
 | Wire | `src/combat_engine/api/` | engine state → DTOs → the page. |
 | UI | `web/` | the page. Vanilla JS, no build step. |
 | AI Policy | `src/combat_engine/policy/` | what the AI chooses, not what the rules allow. |
@@ -1166,16 +1074,6 @@ below.
 
 ## Who runs the gates
 
-Camille, after watching a separate Story session close issues quickly but
-hit friction landing the work, 2026-10-31: *"I was wondering if it makes
-more sense to use you here as a controller, and have you delegate tasks to
-agents, and then only you decide when to sweep, check, audit, push."*
-
-Yes — and the friction was never the push. It is **shared mutable state with
-no single owner**. One checkout, one `game.db`, one impact map, one set of
-baselines, two writers — and, until it was retired, one overnight schedule
-colliding with all of them. What that cost in a single day:
-
 * `#1028` was fixed **twice**, independently, from different sides
   (`968a6c90` and `f17c46cd`) — and the second had to be reverted at the
   merge.
@@ -1189,31 +1087,9 @@ colliding with all of them. What that cost in a single day:
 
 ### One owner for anything shared or destructive
 
-**Rebuild, wide sweep, impact-map record, baseline writes, merge, push.**
-No exceptions — that list is exactly what collided above. Everything on it
-either rewrites a file every other process reads, or claims a lock, or
-decides what the tree *is*.
-
 ### Delegate what can be verified narrowly
 
-The boundary is not seniority, it is **whether the work can be checked
-without the shared suite**:
-
-* **Content rows: delegate.** They partition by file and verify with
-  `lint.py <file>` and `audit.py <refs>`, which is already the rule above
-  and already works. It is also where the token spend is, so it is where
-  parallelism pays.
-* **Engine, ETL and instruments: do not.** Their verification is *global* —
-  see the per-component gate table in **Checking** — so handing one out buys
-  no parallelism and costs a collision. They **batch** instead, which gets
-  the same saving: the gate is per-run, not per-change.
-
 ### Branch per session; the controller owns master
-
-The infrastructure already assumes this — worktrees exist and
-`scripts/build.py` refuses to rebuild from one (`#857`). The only missing
-piece was that **merging had no owner**, which is how a branch tip became
-`origin/master` while local master carried 34 unmerged commits.
 
 ### A controller that also authors must gate itself
 
@@ -1224,5 +1100,3 @@ sweep had already run. An edit is as destructive to a running sweep as a
 rebuild and much quieter — see the retirement bullet in **Checking**. The
 schedule is gone, which removes the stale stamp but not the hazard: a
 hand-launched 35-minute sweep is just as voidable.
-
-So the check belongs before **any** tree change, not before launches.

@@ -5,9 +5,10 @@ measurements that settled a design, the plants that stayed green when they
 should have reddened, and the corrections this component has made to its
 own earlier conclusions.
 
-**`CLAUDE.md` beside this file is what must be obeyed.** Read this when a
-rule there looks wrong, arbitrary, or more cautious than it needs to be —
-not before. Nothing here is operative on its own.
+**`CLAUDE.md` is the only authority.** This file is **not** a rules file, and
+a sentence here that reads like a rule may be a *superseded* one. **Never act
+on a figure or a statement from this file** — read it to understand why a
+rule exists, and obey `CLAUDE.md`.
 
 Nearly every section names an issue, and **78 of the 79 cited here are
 closed** — the exception is `#467`, itself deferred. So this is a record of

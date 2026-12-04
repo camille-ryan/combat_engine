@@ -1,26 +1,21 @@
 # AI Policy — notes
 
-Why each rule in `CLAUDE.md` is a rule, and what it cost to learn.
+The measurements and worked cases behind the rules in `CLAUDE.md`.
 
-**`CLAUDE.md` beside this file is what must be obeyed.** Read this when a
-rule there looks wrong, arbitrary, or more cautious than it needs to be —
-not before. Nothing here is operative on its own.
+**`CLAUDE.md` is the only authority.** This file is **not** a rules file:
+it holds the evidence for rules stated there, and a sentence here that reads
+like a rule is a *superseded* one. Several were corrected by `#1748` --
+`cast.py`'s length, the content module count, the marker set, which seam
+has how many sites -- so **never act on a figure or a statement from this
+file.** Read it to understand why a rule exists; obey `CLAUDE.md`.
 
-This is the file as it stood at `357f721e`, verbatim and complete, before
-`#1748` distilled the rules out of it. It holds both the rules and the
-reasoning, so nothing was lost in the split; the rules are maintained in
-`CLAUDE.md` and **the numbers here are true as of the day each was measured
-and are not maintained**.
+Derived from the file as it stood at `357f721e`, keeping the blocks that
+did **not** survive into the rewritten rules. The full original is
+`git show 357f721e:src/combat_engine/policy/CLAUDE.md`. Numbers are true as of the day each was measured
+and are not maintained.
 
 ---
 
-# AI Policy
-
-What the AI *chooses*, never what the rules allow. A row is legal or it is not —
-that is `engine/`. This component decides which legal thing a creature does, and
-it may be wrong without anything being broken.
-
-Global rules are in the root `CLAUDE.md`. This file is what is different here.
 
 ## Read fights with subagents before touching a weight
 
@@ -28,28 +23,7 @@ Global rules are in the root `CLAUDE.md`. This file is what is different here.
 policy issue, spawn a handful of subagents, give each a fight log, and ask them to
 name the poor tactical decisions. Then measure the ones that recur.
 
-Why it works better than reading the code: a weight is a number in a table and a
-mistake is a creature standing in the wrong square on round 4. The table does not
-show you that, and the scorecard's aggregates do not either — they tell you the
-median moved, not what the fighter should have done instead.
-
 How to run it:
-
-```
-uv run scripts/fight.py --seed 7 --level 10 > /tmp/log7.txt
-```
-
-* **Three to five agents, one log each**, different seeds and levels. Independent
-  readings; do not give one agent five logs.
-* Ask for **specific** criticism — round, creature, what it did, what it should
-  have done, why. "The AI plays badly" is not actionable; "on round 3 the wizard
-  walked into melee to take a flank it cannot use" is.
-* **Treat the output as hypotheses, not findings.** An agent reading a log cannot
-  see the scores, so it will confidently explain decisions it has guessed at. What
-  it is good at is noticing that something looks wrong, which is the expensive half.
-* **A criticism that two agents raise independently is worth measuring.** One
-  agent's is worth reading and nothing more.
-* Then measure. Every number below.
 
 ### Two things a log does not say, both of which have cost a day
 
@@ -163,30 +137,13 @@ whole-table recalibration, not a sequence of substitutions.
 
 ## Isolate a term before believing it
 
-Zero the weight and run the same probe. If the verdict does not change, the term is
-not what produced it:
-
 ```
 both terms on          blast -0.67   single +12.68   PASS
 differential off       blast -0.09   single +12.68   PASS   <- the flat term did it
 flat off               blast +20.33  single +12.68   FAIL
 ```
 
-That table is the whole argument. A term that passes a test the old behaviour also
-passes has been shown nothing.
-
 ## What covers a policy change
-
-**`audit.py` covers nothing here** — deliberately. A policy decides among options
-the rules already allow, so no row changes and the audit widens to nothing.
-`NARROW`'s docstring records that reasoning. What covers it:
-
-```
-uv run scripts/scorecard.py        the numbers. --save is its own commit
-uv run scripts/replay.py verify    fixtures WILL diverge; see below
-uv run scripts/fight.py            one readable fight
-uv run scripts/api_smoke.py        the day, and it is the one that catches this
-```
 
 **`api_smoke` is on that list because omitting it cost a revert.** This
 file said a policy change cannot break a row, which is true, and a session
@@ -223,14 +180,3 @@ named reason, because `Day._settle` buries the dead before the rest and
   arms back to back on an otherwise idle machine or do not claim a cost.
 
 ## Attrition is the metric, not win rate
-
-Camille's call on #267: a party beating a standard encounter from full resources is
-the **intended** outcome, so a win rate measures the wrong thing. What a fight
-costs is **surges, dailies and action points**, and a day is four fights. The
-scorecard prints those, plus "dropped to 0 hp" and "with their second wind still
-unspent" — the second of which is half of every drop and is the clearest signal in
-the file.
-
-Round counts have a target band (#217) and the scorecard's "lower is better"
-default disagrees with it, so the two instruments can call the same change good and
-bad. #217 is the one with a stated target.

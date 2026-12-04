@@ -109,9 +109,11 @@ holds what the re-prefix would cost if the trade ever changes.
 * **`etl` → `engine` is function-local only**, pulling enums and tables
   (`DamageType`, `Ability`, `Keyword`, `SKILLS`). Keep them function-local:
   a top-level import pulls in the whole rules kernel. `.importlinter` holds
-  the contract and `check.py --only seams` asserts it; count the sites
-  rather than quoting a figure —
-  `grep -rn 'from combat_engine.engine' --include='*.py' src/combat_engine/etl/`.
+  the contract. Count the sites rather than quoting a figure:
+
+  ```
+  grep -rnE 'from (\.\.|combat_engine\.)engine' src/combat_engine/etl/
+  ```
 * **Nothing imports ETL to *read* the database.** `game()` and
   `localisation()` live in `src/combat_engine/db.py`, below every component,
   and ETL imports them like everybody else. The one import of this package

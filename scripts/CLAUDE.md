@@ -190,10 +190,8 @@ row is not always a fixed row.** What to do with one, in order:
   * **`scripts/build.py` counts as changing the tree.** `etl.build` opens by
     deleting its output, so a rebuild under a running sweep pulls
     `data/game.db` out from under every worker.
-  * **A worktree must not rebuild.** `data/game.db` is a symlink into the
-    main checkout, so a rebuild there rewrites `master`'s database while
-    `master`'s tree still holds the old ETL code. `build.py` refuses, with
-    `--force`. #857.
+  * **A worktree must not rebuild**, for the reason `etl/CLAUDE.md` gives.
+    `build.py` refuses, with `--force`. #857.
   * **Never share `.venv` into a worktree.** The first `uv run` from the
     worktree re-points the shared editable install at its `src`, and several
     instruments call `uv run` internally — so this needs no deliberate act.
