@@ -159960,9 +159960,13 @@ def the_board_can_present_a_weapon_that_dropped_somebody(out: Result) -> None:
     real = _audit._can_stamp_a_weapon
     at_one: list[int] = []
 
-    def spy(world, who, swing, **kw: object):  # noqa: ANN001, ANN202
+    # **The real signature, which takes exactly three.** `**kw: object`
+    # accepted anything and erased the forward -- and
+    # `_can_stamp_a_weapon` has no keyword arguments at all, so the splat
+    # was accepting calls that cannot happen. `#1398`.
+    def spy(world: World, who: int, swing: str) -> bool:
         at_one.append(who)
-        return real(world, who, swing, **kw)
+        return real(world, who, swing)
 
     # **Asked of the FAMILY and not of one row, because a row the
     # harness satisfies earlier never reaches this pass -- which is the
@@ -161300,9 +161304,15 @@ def an_all_missed_resolution_comes_from_a_real_power(out: Result) -> None:
     for ref in sorted(rows):
         seen: list[tuple[str, bool]] = []
 
-        def spy(self, named, *a: object, mine=ref, into=seen,  # noqa: ANN001, ANN202
-                **kw: object):
-            got = real(self, named, *a, **kw)
+        # **`Cast.restore_use`'s own signature**, which is `(ref, *, on,
+        # once_per_round)`. `*a, **kw` accepted any call and erased every
+        # argument; `mine` and `into` stay as default-bound captures
+        # because the loop rebinds `ref` and `seen` each pass and a
+        # closure over them would read the last one. `#1398`.
+        def spy(self: Cast, named: str, *, on: int | None = None,
+                once_per_round: bool = False,
+                mine: str = ref, into: list = seen) -> bool:
+            got = real(self, named, on=on, once_per_round=once_per_round)
             if self.ref == mine:
                 into.append((named, bool(got)))
             return got
