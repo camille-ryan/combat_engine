@@ -987,6 +987,30 @@ class Trap:
     #: only for a block printing exactly one, with the measurement in its
     #: own docstring. `#1367`.
     rider: tuple[int, str] = (0, "")
+    #: **The printed Secondary Attack the primary's hit causes**, as
+    #: `(bonus, defence)`, or `(0, "")` for a block that prints none.
+    #: `#1709`.
+    #:
+    #: 17 of the 631 blocks print one and `terrain.arm` read only the
+    #: primary's numbers, so every one of those follow-up attacks was
+    #: dropped -- and a trap is not a declared row, so no `never_refs`,
+    #: `silent_refs` or `blocked.py` queue could see it. The same
+    #: invisibility `rider` above was filed under.
+    #:
+    #: **Two of the nineteen printed secondaries are NOT here**, by the
+    #: ETL's own choice: `t:477`'s is an opportunity action with its own
+    #: trigger and `t:524`'s a free action on a triggering square. These
+    #: fields mean *the attack the primary's hit causes*, so a
+    #: self-triggering secondary would have `fire` make an attack the
+    #: page reaches another way.
+    secondary: tuple[int, str] = (0, "")
+    #: **The secondary's OWN save-ends burn**, `(amount, type)`, or
+    #: `(0, "")`. Separate from `rider` above and that is the constraint
+    #: rather than a convenience: 7 of the 17 carry one and some of those
+    #: blocks carry a rider on the primary too, so one field for both
+    #: cannot tell a trap whose two attacks each end on a save from one
+    #: that ends once. `#1709`.
+    secondary_rider: tuple[int, str] = (0, "")
 
     #: **The save-ends CONDITION the same clause imposes**, as `Condition`
     #: members, or empty.

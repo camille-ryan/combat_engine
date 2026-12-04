@@ -134,6 +134,54 @@ _DEFENCES = {
 }
 
 
+def _secondary(world: World, eid: int, victim: int, trap: Trap) -> bool:
+    """The printed Secondary Attack the primary's hit causes. `#1709`.
+
+    **17 blocks print one and nothing made it.** `arm` read the primary's
+    four columns and there was nowhere a second attack could come from, so
+    every one of those clauses was dropped -- and a trap is not a declared
+    row, so no `never_refs`, `silent_refs` or `blocked.py` queue could say
+    so. The same invisibility `#1367` found for the rider.
+
+    **Only on a hit, which is what the page prints.** The caller reaches
+    this after the primary's damage and riders, so a missed primary makes
+    no secondary. The two blocks whose secondary has its OWN action or
+    trigger are not in these fields at all -- the ETL leaves them NULL on
+    purpose, because this function can only express the follows-the-hit
+    reading.
+
+    **Its own rider and not the primary's.** `Trap.secondary_rider` is a
+    separate field for the reason its own note gives: 7 of the 17 carry
+    one and some of those blocks carry a rider on the primary too, so one
+    field could not tell a trap whose two attacks each end on a save from
+    one that ends once.
+
+    **No damage expression**, deliberately. A secondary's Hit line is
+    usually an effect rather than dice -- a push, a prone, a burn -- and
+    the printed dice where they exist are inside prose this ETL does not
+    parse. Inventing one would be the fabrication `#981` forbids; the
+    rider is the part the page states in a shape a column can hold.
+    """
+    bonus, where = getattr(trap, "secondary", (0, ""))
+    if not bonus:
+        return False
+    if not attack(world, eid, victim, bonus,
+                  _DEFENCES.get(where, Defense.REF), power=trap.ref):
+        return False
+    amount, kind = getattr(trap, "secondary_rider", (0, ""))
+    if amount:
+        try:
+            dtype = DamageType(kind) if kind else DamageType.UNTYPED
+        except ValueError:
+            dtype = DamageType.UNTYPED
+        world.effects.apply(
+            victim, eid, When.SAVE_ENDS,
+            label=f"{trap.ref} secondary ongoing {amount}",
+            ongoing=(amount, dtype), by=trap.ref,
+        )
+    return True
+
+
 def fire(
     world: World, eid: int, victim: int, *, by: int = 0, why: str = "stepped",
     attack_bonus: int | None = None, damage: str = "",
@@ -268,4 +316,5 @@ def fire(
             victim, eid, When.SAVE_ENDS, label=f"{trap.ref} ongoing {amount}",
             ongoing=(amount, dtype), conditions=laid, by=trap.ref,
         )
+    _secondary(world, eid, victim, trap)
     return True

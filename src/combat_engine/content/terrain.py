@@ -95,7 +95,8 @@ def printed_trap(level: int, pick: Random | None = None) -> dict | None:
     try:
         rows = list(game().execute(
             "SELECT ref, level, perception_dc, attack, defence, damage, "
-            "initiative, disable_skill, disable_dc, rider FROM trap "
+            "initiative, disable_skill, disable_dc, rider, "
+            "secondary_attack, secondary_defence, secondary_rider FROM trap "
             "WHERE attack IS NOT NULL AND level IS NOT NULL "
             "AND damage IS NOT NULL AND level <= ? ORDER BY level DESC, ref",
             (max(1, level),),
@@ -750,7 +751,24 @@ TRAP_CONDITION: dict[str, tuple[str, ...]] = {
 }
 
 
-def _printed_rider(printed: object) -> tuple[int, str]:
+def _printed_secondary(printed: object) -> tuple[int, str]:
+    """`(secondary_attack, secondary_defence)`, or `(0, "")`. `#1709`.
+
+    `0` is "this block prints no secondary", which is 614 of the 631 and
+    is what `traps.fire` tests -- an attack bonus of nought is not a
+    printed bonus here, because a trap that attacks at +0 would still
+    carry a defence word.
+    """
+    if not printed:
+        return (0, "")
+    bonus = (printed or {}).get("secondary_attack")
+    where = ((printed or {}).get("secondary_defence") or "")
+    if bonus is None:
+        return (0, "")
+    return (int(bonus), str(where).lower())
+
+
+def _printed_rider(printed: object, column: str = "rider") -> tuple[int, str]:
     """`trap.rider` as `(amount, type)`, or `(0, "")`.
 
     JSON in the column and a tuple on the component, which is the same
@@ -764,7 +782,7 @@ def _printed_rider(printed: object) -> tuple[int, str]:
     """
     import json as _json
 
-    raw = (printed or {}).get("rider") if printed else None
+    raw = (printed or {}).get(column) if printed else None
     if not raw:
         return (0, "")
     try:
@@ -856,6 +874,13 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # derived. `(0, "")` for a block that prints none, which is
             # 540 of the 631. `#1367`.
             rider=_printed_rider(printed),
+            # **The printed Secondary Attack, read the way the primary's
+            # numbers are.** `#1709`. 17 blocks print one and nothing
+            # carried it, so the follow-up attack was dropped on every
+            # board. `(0, "")` for a block printing none, which is every
+            # other trap.
+            secondary=_printed_secondary(printed),
+            secondary_rider=_printed_rider(printed, "secondary_rider"),
             # **The condition half, off the hand-checked table above**
             # rather than off a column, for the reason its own note
             # gives: which clause a `(save ends)` governs is a reading,
