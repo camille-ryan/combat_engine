@@ -180,11 +180,28 @@ _HUNKER = "you take the total defence action"
 #:   option record, and what this row needs is the half with none -- a
 #:   bonus at-will arriving through the class's own loadout, which writes
 #:   no `option:` key.
-SWAP = (
-    "chargen.power_swap(select=)",
-    "chargen.Swap.asymmetric",
-    "Powers.granted_by",
-)
+#: **TWO of the three arrived and the row is still blocked, which is why
+#: this is one symbol now and not three.** `#1614` step one landed:
+#:
+#: * `chargen.Swap.asymmetric` is `Swap.incoming_utility`, built and read
+#:   by `power_swap`'s incoming filter -- the asymmetric half is done;
+#: * `Powers.granted_by` exists, `Cast.grant_row` is its one writer, and
+#:   84 content files reach it. `todo.py` went RED on exactly that, which
+#:   is the gate working.
+#:
+#: **And neither helps this row**, which is the measurement that matters:
+#: a dealt psion, ardent and battlemind all carry an EMPTY `granted_by`.
+#: Their bonus at-will comes from the class's own `ATTACK_GAINS` table and
+#: is never *granted* at all -- so a `select=` reader would match nothing
+#: for exactly the three classes this card is about.
+#:
+#: So the one thing left is a selector **and** a provenance for it to
+#: read, and the second is where the work is: moving that gain onto the
+#: class feature moves every psionic hand and owes a `replay` re-record.
+#: One symbol, because `blocked.py --group` should price this at one piece
+#: of work rather than three, and `drivers.grant_provenance` pins the
+#: emptiness so nobody reads `granted_by` landing as this being ready.
+SWAP = ("chargen.power_swap(select=)",)
 #: Which class a character multiclassed into, which nothing records.
 #: `Character` has no field for it, so `power_swap`'s pool draw -- which
 #: resolves `"class"` as `getattr(row, "cls", "") == cls`, *this* character's
