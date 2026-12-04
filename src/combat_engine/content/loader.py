@@ -405,12 +405,46 @@ def _in_hand(stock: Stock, row) -> Gear:  # noqa: ANN001
     # attack never reads them -- `replay`'s one other divergence is
     # `AttackResult.weapon` going from `''` to the ref, with the same
     # natural, the same total and the same damage.
-    return Gear(weapons=[
-        Weapon(ref=p.ref, slug=p.slug, damage=p.damage,
-               proficiency=p.proficiency, reach=p.reach, ranged=p.ranged,
-               thrown=p.thrown, group=p.group, category=p.category)
-        for p in hands
-    ])
+    #
+    # **THE REST OF THE LINE GOES ON THE BELT RATHER THAN NOWHERE**, which
+    # is `#1706`'s step two and `#1703`'s whole ask. Camille's ruling,
+    # verbatim:
+    #
+    #   > *"I think we need to make rules for humanoid monsters to actually
+    #   > use the equipment in their statblock. It should follow similar
+    #   > rules to characters. Drawing a weapon is a minor action.
+    #   > Sheathing a weapon is a minor action."*
+    #
+    # Under that ruling what a creature holds is **state that changes
+    # during the fight**, so `melee[:1]` and `shot[:1]` stop being a
+    # decision about which weapon the creature owns and become only a
+    # decision about which one starts in its hand. `m934` carries a sling,
+    # a short sword and a pike; it opens holding the first of each kind and
+    # the pike is a minor action away, where before it did not exist.
+    #
+    # **`stowed` is non-empty, which is what keeps `__post_init__` out of
+    # it.** That method wields `weapons[0]` and stows the rest *only when
+    # nothing is stowed yet* -- so passing the grip explicitly is the whole
+    # mechanism, and `Gear.held` is `weapons` minus `stowed`, so the hand
+    # is exactly what the shape match chose.
+    #
+    # **This changes no creature's grip**, which is the measurement that
+    # makes it safe: `held` is the same set it was, the extras are
+    # reachable rather than held, and the docstring's own warning -- *"a
+    # stowed sword reads as a creature standing there unable to fight"* --
+    # was about stowing EVERYTHING, which is the `return Gear()` branches
+    # above and is untouched.
+    grip = {p.ref for p in hands}
+    carried = [*hands, *(p for p in mine if p.ref not in grip)]
+    return Gear(
+        weapons=[
+            Weapon(ref=p.ref, slug=p.slug, damage=p.damage,
+                   proficiency=p.proficiency, reach=p.reach, ranged=p.ranged,
+                   thrown=p.thrown, group=p.group, category=p.category)
+            for p in carried
+        ],
+        stowed={p.ref for p in carried if p.ref not in grip},
+    )
 
 
 def _lay_regeneration(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001

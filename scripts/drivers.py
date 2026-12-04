@@ -73558,6 +73558,131 @@ def a_conjuration_a_creature_can_attack(out: Result) -> None:
              f"{REGISTRY['m5602a3'].unfinished}")
 
 
+def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
+    """Camille's `#1706` ruling: a monster uses the equipment it prints.
+
+      > *"I think we need to make rules for humanoid monsters to actually
+      > use the equipment in their statblock. It should follow similar
+      > rules to characters. Drawing a weapon is a minor action. Sheathing
+      > a weapon is a minor action."*
+
+    Three parts, and only one of them was missing a mechanism.
+
+    **Drawing was already there** -- `actions._wielding`, at the printed
+    minor, for anything in `Gear.weapons` that is not in hand. What a
+    monster did not have was anything on the belt to draw: `loader._in_hand`
+    took `melee[:1]` and `shot[:1]` and **dropped the rest of the printed
+    line**, so a creature carrying three weapons owned two.
+
+    **Sheathing had no door into the menu.** `Cast.stow` has existed for
+    the handful of cards that put something away, and its own docstring
+    says it is *"only for a card that puts something away and takes up
+    nothing"*. Nothing let a creature decide to.
+
+    **`m934` is the worked case** -- `#1703`'s own list opens with it: a
+    sling, a short sword and a pike, holding the first of each kind and
+    losing the pike entirely.
+
+    **The grip does not move, and that is the assertion that makes this
+    safe rather than the assertions about the pike.** `Gear.held` is
+    `weapons` minus `stowed`, so putting the extras on the belt cannot
+    change what any row sees in hand. Measured over every declared monster
+    attack row on a board -- 7,711 rows, 1,863 usable -- **0 broke and 0
+    gained**, against a plant with empty hands that moves 16. That plant
+    matters: `loader.usable` does not read `Gear` at all, so the obvious
+    harness reports 0 of 0 for a change that empties every hand in the
+    game.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import actions as A
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.types import ActionType, Team
+
+    world, _me, _ = _board("m934a1", 1)
+    enc = getattr(world, "encounter", None)
+    beast = loader.spawn(world, "m934", (4, 4), team=Team.ENEMY)
+    world.turn = beast
+    gear = must(world.get(beast, Gear), "m934 carries a printed line")
+
+    held = [w.ref for w in gear.held]
+    out.that(len(held) == 2 and len(gear.stowed) == 1,
+             "m934 opens holding the first of each kind with the third"
+             " weapon ON THE BELT -- before this it did not own the third"
+             " at all",
+             f"held={held} stowed={sorted(gear.stowed)}")
+    belt = sorted(gear.stowed)[0]
+
+    draws = [a for a in A.legal(world, enc, beast) if a.kind == "wield"]
+    out.that([a.ref for a in draws] == [belt]
+             and all(a.cost is ActionType.MINOR for a in draws),
+             "the belted weapon is offered as a draw AT A MINOR, and only"
+             " it -- what is already in hand is not offered",
+             f"{[(a.ref, a.cost) for a in draws]}")
+
+    puts = [a for a in A.legal(world, enc, beast) if a.kind == "sheathe"]
+    out.that(sorted(a.ref for a in puts) == sorted(held)
+             and all(a.cost is ActionType.MINOR for a in puts),
+             "and BOTH held weapons are offered as a sheathe at a minor --"
+             " the last one in hand included, because standing there"
+             " empty-handed is a legal state and a free hand is what one"
+             " printed Requirement reads",
+             f"{[(a.ref, a.cost) for a in puts]}")
+    out.that(not any(a.ref == belt for a in puts),
+             "and what is already on the belt is not offered again",
+             f"{[a.ref for a in puts]}")
+
+    out.that(bool(draws) and A.perform(world, enc, beast, draws[0]),
+             "the draw executes")
+    out.that(belt in {w.ref for w in gear.held},
+             "and the belted weapon is in hand",
+             f"{[w.ref for w in gear.held]}")
+
+    # -- sheathing, on its own board so the draw above cannot confound it --
+    world2, _me2, _ = _board("m934a1", 1)
+    enc2 = getattr(world2, "encounter", None)
+    beast2 = loader.spawn(world2, "m934", (4, 4), team=Team.ENEMY)
+    world2.turn = beast2
+    gear2 = must(world2.get(beast2, Gear), "m934 carries a printed line")
+    first = sorted(w.ref for w in gear2.held)[0]
+    put = next(a for a in A.legal(world2, enc2, beast2)
+               if a.kind == "sheathe" and a.ref == first)
+    # **Read off `bus.since` rather than a subscription**, which is the
+    # cheaper and more honest of the two: the cursor records every event
+    # the action emitted, so a second `WeaponHeld` from somewhere else
+    # cannot be mistaken for this one and no listener has to be unhooked.
+    from combat_engine.engine.events import WeaponHeld
+
+    cursor = len(world2.bus.since(0))
+    out.that(A.perform(world2, enc2, beast2, put),
+             "the sheathe executes")
+    out.that(first not in {w.ref for w in gear2.held}
+             and first in gear2.stowed,
+             "and the weapon is off the hand and on the belt",
+             f"held={[w.ref for w in gear2.held]} stowed={sorted(gear2.stowed)}")
+    out.that(gear2.last_sheathed == first,
+             "`Gear.last_sheathed` names it, which is what a card reading"
+             " \"the weapon you most recently sheathed\" asks",
+             f"{gear2.last_sheathed!r}")
+    # **Through `Cast.stow` rather than writing `Gear.stowed`**, which is
+    # what this asserts: `WeaponHeld` has a `drawn` flag for exactly this
+    # case, and a branch that mutated the set directly would leave every
+    # card watching for a sheathe blind. Two rows watch it.
+    seen = [e for e in world2.bus.since(cursor) if isinstance(e, WeaponHeld)]
+    out.that(len(seen) == 1
+             and seen[0].drawn is False
+             and seen[0].ref == first,
+             "and it announces `WeaponHeld(drawn=False)` -- the event the"
+             " draw half already emits with `drawn=True`, so one fact has"
+             " one announcement however it changed",
+             f"{[(getattr(e, 'ref', ''), getattr(e, 'drawn', None)) for e in seen]}")
+
+    out.that(not any(w.natural for w in gear2.weapons
+                     if w.ref in gear2.stowed),
+             "and nothing NATURAL is ever stowed -- `Gear.wield` records"
+             " why: the set persists, so a creature that sheathed its own"
+             " claws would never get them back")
+
+
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
     """Two items raise a class feature's own number, through `amount_for`.
 
@@ -109614,20 +109739,45 @@ def a_monster_holds_the_weapon_its_printed_attack_wants(out: Result) -> None:
                  " other where empty hands left it working",
                  f"{[w.slug for w in two.weapons]}")
 
-    # -- nothing is ever on a belt, which is the 158-row trap ------------
-    armed = stowed = 0
+    # -- NOTHING HELD is ever on a belt, which is the 158-row trap -------
+    #
+    # **This asserted `stowed == 0` until `#1706`, and the ruling it was
+    # written under has been superseded rather than the assertion being
+    # wrong.** Camille:
+    #
+    #   > *"I think we need to make rules for humanoid monsters to actually
+    #   > use the equipment in their statblock. ... Drawing a weapon is a
+    #   > minor action. Sheathing a weapon is a minor action."*
+    #
+    # So the rest of the printed line goes on the belt, where before it was
+    # dropped -- a creature carrying three weapons owned two.
+    #
+    # **The 158-row trap it was guarding is still guarded, and the
+    # narrower assertion is what guards it.** That measurement was about
+    # stowing EVERYTHING: `Gear.held` is `weapons` minus `stowed`, so a
+    # creature with its whole line on the belt reads as standing there
+    # unable to fight. What cannot happen is a weapon being *both* the
+    # grip the shape match chose *and* stowed, and that is what this says
+    # now. The grip itself is unchanged -- measured over every declared
+    # monster attack row on a board, 7,711 rows and 1,863 usable, 0 broke
+    # and 0 gained, against a plant with empty hands that moves 16.
+    #
+    # `drivers.monster_draws` is the rule that owns the belt half.
+    armed = stowed_grip = belts = 0
     for ref, in [(r,) for r in ("m58", "m61", "m85", "m100", "m103",
                                 "m81", "m102")]:
         one = grip(ref)
         armed += bool(one.weapons)
-        stowed += bool(one.stowed)
-    out.that(armed and stowed == 0,
-             "**no armed creature carries anything STOWED** -- the engine"
+        belts += bool(one.stowed)
+        stowed_grip += sum(1 for w in one.held if w.ref in one.stowed)
+    out.that(armed and stowed_grip == 0,
+             "**no weapon is both the grip and on the belt** -- the engine"
              " is not neutral between 'no gear' and 'gear, all stowed':"
              " the second reads as a creature standing there with its"
              " sword in its pack, and `#1655` measured that at 158"
-             " refused rows",
-             f"{armed} armed, {stowed} with a belt")
+             " refused rows. The REST of the line is belted now, which is"
+             " `#1706`'s ruling and is what makes it drawable",
+             f"{armed} armed, {belts} with a belt, {stowed_grip} stowed grips")
 
     # -- a ranged attack on a MINOR action still counts as a shape -------
     #
@@ -138640,6 +138790,28 @@ UNNAMED_KINDS_OWED = frozenset(
         # is worse than owing it -- `is_end` is 0.001, so a zero loses to
         # ending the turn while the table claims a decision was made.
         "diversion",
+        # **`sheathe` is owed because the value is a trade nothing here can
+        # price, and the reason is narrower than its neighbours'.** Putting
+        # a weapon away is a minor spent to make the hand *emptier*, so
+        # every outcome the feature set can see is worse. What it buys is
+        # structural -- a free hand, which `Gear.hands_free` answers and
+        # which `cf:wizard-bladesinger-f0` and `wizard/level_0._sword_hand`
+        # read -- and a feature saying "hands are full" is true of every
+        # creature holding two weapons, so pricing it positive would have
+        # the AI sheathing constantly and pricing it negative is what a
+        # missing term already does.
+        #
+        # **And `wield` dominates it at the same cost today**, which is the
+        # honest reason this is not merely unpriced: `Gear.wield` displaces
+        # whatever cannot share the hand for free, so the AI can already
+        # reach every grip a sheathe-then-draw would reach, in one minor
+        # instead of two. The one play it cannot make is ending up with a
+        # hand *empty*, and when that is worth a minor is Camille's call.
+        #
+        # So the kind exists so the clause is reachable -- `perform` takes a
+        # chosen `Action` and bypasses the policy entirely, and a human's
+        # menu passes every kind through `render.legal_for`. `#1706`.
+        "sheathe",
         # **`touch` is owed for a sharper reason than its neighbours**, and
         # it is worth distinguishing. `feint` and `diversion` are deferred
         # under `#890` because their worth is a judgement the AI cannot yet
@@ -166030,6 +166202,11 @@ DRIVERS = {
     "wearing": (
         what_a_creature_is_wearing,
         "what a creature is wearing, and two rows that forgot chain (#713)",
+    ),
+    "monster_draws": (
+        a_monster_can_draw_and_sheathe_its_printed_line,
+        "a monster draws and sheathes its printed line at the minor each"
+        " costs, and the grip it starts with does not move (#1706, #1703)",
     ),
     "attackable_conjuration": (
         a_conjuration_a_creature_can_attack,

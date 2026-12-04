@@ -164,6 +164,7 @@ def legal(
     out.extend(_sustaining(world, encounter, actor))
     out.extend(_dropping(world, encounter, actor))
     out.extend(_wielding(world, encounter, actor))
+    out.extend(_sheathing(world, encounter, actor))
     out.extend(_loading(world, encounter, actor))
     out.extend(_picking_up(world, encounter, actor))
     out.extend(_terrain(world, encounter, actor))
@@ -3501,6 +3502,53 @@ def _wielding(world: World, encounter: Encounter, actor: int) -> list[Action]:
     ]
 
 
+def _sheathing(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Putting a held weapon away. A minor action, as printed.
+
+    **Camille's ruling on `#1706`, verbatim:**
+
+      > *"I think we need to make rules for humanoid monsters to actually
+      > use the equipment in their statblock. It should follow similar
+      > rules to characters. Drawing a weapon is a minor action. Sheathing
+      > a weapon is a minor action."*
+
+    Drawing was already offered -- `_wielding`, one function up, at the
+    printed minor. **Sheathing was the half with no door into the menu**,
+    and the mechanism for it was already written and unreachable:
+    `Cast.stow` has existed for the handful of cards that put something
+    away, and its own docstring says it is *"only for a card that puts
+    something away and takes up nothing"*. Nothing let a creature decide
+    to.
+
+    **Why it matters rather than being symmetry for its own sake.** A
+    creature carrying three printed weapons holds two of them at most, and
+    a Requirement naming the third is unaskable until a hand is free --
+    `#1703`'s whole population. `_wielding` can take the third up, but
+    `Gear.wield` then chooses what to displace; sheathing is how the
+    creature chooses instead.
+
+    **A natural weapon is not offered**, for `Gear.wield`'s own reason:
+    it is not a thing that can be put down, and stowing one would be
+    permanent -- the set persists, so a creature that sheathed its claws
+    would never get them back.
+
+    **The last weapon in hand IS offered.** Standing there empty-handed is
+    a legal and sometimes wanted state -- a hand is what a Requirement
+    naming a free hand reads, and `Gear.hands_free` is what reads it. No
+    printed rule says a creature must keep something in its hands.
+    """
+    from .components import Gear
+
+    gear = world.get(actor, Gear)
+    if gear is None or not encounter.can_spend(actor, ActionType.MINOR):
+        return []
+    return [
+        Action(kind="sheathe", cost=ActionType.MINOR, subject=i, ref=w.ref)
+        for i, w in enumerate(gear.weapons)
+        if not w.natural and w.ref not in gear.stowed
+    ]
+
+
 def _loading(world: World, encounter: Encounter, actor: int) -> list[Action]:
     """Reloading an emptied weapon, at the printed minor.
 
@@ -5493,6 +5541,33 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             actor=actor, ref=gear.weapons[action.subject].ref, drawn=True,
         ))
         world.bus.emit(Note(text=f"{actor} takes up {gear.weapons[action.subject].ref}"))
+        return True
+
+    if action.kind == "sheathe":
+        # **Through `Cast.stow` rather than writing `Gear.stowed` here**,
+        # which is the same argument the `wield` branch above makes about
+        # `WeaponHeld`: one fact, two doors, and the event has to mean
+        # "which weapon is in a creature's hand changed" rather than "a
+        # content row said so". `stow` emits it with `drawn=False`, which
+        # is the field that exists for exactly this case.
+        from .cast import Cast
+        from .components import Gear
+
+        gear = world.get(actor, Gear)
+        if gear is None or action.subject is None:
+            return False
+        if not 0 <= action.subject < len(gear.weapons):
+            return False
+        weapon = gear.weapons[action.subject]
+        if weapon.natural or weapon.ref in gear.stowed:
+            return False
+        # The same refusals the offer applies, asserted here too because an
+        # action can arrive without having been offered -- every driver
+        # rule builds one by hand. One rule, both doors; `pick_up` below
+        # says the same thing.
+        if not Cast(world=world, me=actor, ref="sheathe").stow(weapon.ref):
+            return False
+        gear.last_sheathed = weapon.ref
         return True
 
     if action.kind == "pick_up":
