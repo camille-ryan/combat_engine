@@ -5943,6 +5943,63 @@ def _the_caster_takes_a_move_action(world, caster: int, ref: str, cursor: int) -
     return False
 
 
+#: A printed trigger about the caster SHIFTING. Four rows tree-wide.
+#:
+#: Distinct from `_WANTS_A_MOVE_ACTION` above because a shift is not a move
+#: action -- and the distinction is the whole reason this pass exists.
+#: `MoveEnd` carries a `kind_`, and `i2127p1`'s body opens
+#: `if getattr(c.trigger, "kind_", "") != "shift": return`. Measured: the
+#: board announced `('teleport', 2)` on **34 of 34** runs, so the row
+#: returned on its first line with its arithmetic perfectly fine. #1744.
+_WANTS_A_SHIFT = re.compile(r"\byou\b[^.]{0,40}\bshift\b", re.I)
+
+
+def _the_caster_shifts(world, caster: int, ref: str, cursor: int) -> bool:  # noqa: ANN001
+    """Shift the caster one square, on its own turn, as a shift.
+
+    **Every movement this board produced for the caster was a walk or a
+    teleport**, and `MoveEnd.kind_` is what tells the three apart. So a row
+    gated on a shift could never pass its own first line, however well the
+    rest of it worked -- `i2127p1` ran its body 34 times and claimed
+    nothing.
+
+    The sibling of `_the_caster_takes_a_move_action` above, gated the same
+    way and for the same reason: four rows tree-wide print this trigger, two
+    of them already fire through other arrangements, and the remaining two
+    had nothing between them.
+
+    `c.shift` rather than `movement.walk`, because the verb is what decides
+    the `kind_` -- a walk to an adjacent square is geometrically identical
+    and announces the wrong word, which is this repo's own memo about an
+    event class not being a trigger.
+    """
+    declared = get(ref)
+    if declared is None or not declared.triggers:
+        return False
+    if not _WANTS_A_SHIFT.search(declared.trigger or ""):
+        return False
+    from combat_engine.engine.cast import Cast as _Cast
+    from combat_engine.engine.components import Position
+
+    seat = world.get(caster, Position)
+    if seat is None or seat.square is None:
+        return False
+    home = seat.square
+    _was_turn = world.turn
+    try:
+        _free_the_immediate(world, caster)
+        _refresh_actions(world, caster)
+        world.turn = caster
+        with contextlib.suppress(Exception):
+            _Cast(world=world, me=caster, ref=ref).shift(1)
+            if _fired(world, ref, cursor):
+                return True
+    finally:
+        world.turn = _was_turn
+        _back_to(world, caster, home)
+    return False
+
+
 #: A Requirement naming another row that has to be up before this one can
 #: be used. Four printed spellings of the same idea, and the fifth --
 #: "must be **resolving**" -- is deliberately not here: see below.
@@ -8830,6 +8887,11 @@ def _provoke_passes(world, caster: int, ref: str, cursor: int,  # noqa: ANN001
 
     _free_the_immediate(world, caster)
     if _the_caster_takes_a_move_action(world, caster, ref, cursor):
+        return True
+
+    # Beside the move-action pass, because a shift is the third kind of
+    # movement and `MoveEnd.kind_` is what separates them. #1744.
+    if _the_caster_shifts(world, caster, ref, cursor):
         return True
 
     if _does_the_ordinary_things(world, caster, ref, cursor):
