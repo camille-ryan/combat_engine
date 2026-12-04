@@ -1754,6 +1754,12 @@ READERS: dict[str, list[str]] = {
         "light_concealment",
         "light_level", "revealed", "sees_in", "sees_invisible",
         "sees_through",
+        # `notices` is here with `revealed` and `hidden_from` for the same
+        # reason: it answers *what this creature can see*, and the thing
+        # it answers about is a region rather than a creature. One card
+        # prints a Perception DC on a zone (`p13611`) and the default of 0
+        # makes every other zone visible in one comparison. `#1382`.
+        "notices",
         "sheltered_from", "sight_capped", "unseen_by",
         # `knowledge_skill` says WHICH skill identifies a creature and
         # `knowledge_dc` what it has to beat -- the printed
