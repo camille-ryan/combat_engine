@@ -47,6 +47,7 @@ name to authors with nothing saying so. See `names_a_race` in
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import pathlib
 import re
@@ -65,7 +66,7 @@ from combat_engine.etl.sanitise import (
     ordinary,
 )
 from combat_engine.etl.sanitise import (
-    identifies as _identifies,
+    identifies as _sanitise_identifies,
 )
 from combat_engine.etl.sanitise import (
     vocabulary as vocabulary,
@@ -92,6 +93,85 @@ from combat_engine.etl.sanitise import (
 #: treatment an unreachable `gh` already gets. A red would be a lie about
 #: the tree; a silent 0 was a lie about the check. #1207.
 NOTHING_IN_SCOPE = 3
+
+#: Terms the publisher has declared Product Identity, which must never be
+#: waived as ordinary vocabulary. Git-ignored, beside `names.json`.
+GUARDED_FILE = ROOT / "localization" / "product_identity.txt"
+
+
+@functools.lru_cache(maxsize=1)
+def _guarded() -> tuple[str, ...]:
+    """Printed phrases that are names however ordinary their words are.
+
+    **`identifies()` waives a two-word name made of two ordinary words**, and
+    says so in its own docstring: *"a genuine two-word name made of two
+    ordinary words is now missed. That is the trade."* The waiver is right in
+    general -- a card is very often named for the thing it does, so a rules
+    sentence says the same words by accident -- and it is wrong for a phrase
+    whose *pairing* is a coinage.
+
+    Measured against the 5e SRD's Section 1(e) declaration, which enumerates
+    twelve creature terms the publisher claims by name: **six of the twelve
+    are invisible here**, every word of each being in the system dictionary.
+    Ten of the twelve are live content in this corpus. None is in a tracked
+    file today, so this closes a latent hole rather than a live breach.
+
+    **The file is git-ignored and that is not incidental.** A list of guarded
+    names in a tracked file would be the gate leaking the thing it guards --
+    the densest possible instance of the one rule. It sits beside
+    `names.json`, is supplied the same way, and is absent on a fresh clone.
+
+    **Absent is reported, never silently skipped.** `_guarded_status()` is
+    what says so. A sub-check that quietly does nothing is the fault this
+    file's `NOTHING_IN_SCOPE` exists for.
+
+    **This is the gate only, not the scrubber.** `identifies()` is shared
+    with `etl/build.py`, so hooking it there would move every spec and owe a
+    rebuild and a wide sweep. Teaching the ETL to substitute these is the
+    larger, costed half and is not this.
+    """
+    if not GUARDED_FILE.exists():
+        return ()
+    out = []
+    for line in GUARDED_FILE.read_text().splitlines():
+        term = line.strip()
+        if term and not term.startswith("#"):
+            out.append(term.lower())
+    return tuple(out)
+
+
+def _guarded_status() -> str:
+    """One line saying whether the guarded list is in play, for every walk."""
+    terms = _guarded()
+    if not terms:
+        return (f"guarded terms: NONE LOADED -- {GUARDED_FILE.name} is absent, "
+                f"so a Product Identity phrase made of ordinary words is "
+                f"waived as it was before")
+    return f"guarded terms: {len(terms)} loaded, never waived"
+
+
+def _is_guarded(name: str) -> bool:
+    """Is this name, or any phrase inside it, a guarded term?
+
+    Substring on a word boundary rather than equality, because the corpus
+    names a creature family in many ways and the guarded term is the part
+    the publisher claims.
+    """
+    low = f" {_fold(name).lower()} "
+    return any(f" {t} " in low or low.strip() == t for t in _guarded())
+
+
+def _identifies(
+    name: str, refs: list[str], rules: set[str], context: str = ""
+) -> bool:
+    """`sanitise.identifies`, with the guarded list consulted first.
+
+    Wrapped here rather than in `sanitise` so the ETL's substitution is
+    unchanged -- see `_guarded()`.
+    """
+    if _is_guarded(name):
+        return True
+    return _sanitise_identifies(name, refs, rules, context)
 
 
 #: Rules terms the engine is entitled to say. A game system cannot be
@@ -157,6 +237,28 @@ SPEC_KNOWN = {
     ("feat", "f3589"): "#584 -- a positional group heading, not the row meant",
     ("feat", "f3590"): "#584 -- a positional group heading, not the row meant",
     ("feat", "f3591"): "#584 -- a positional group heading, not the row meant",
+    # **Eight real findings, surfaced the first time the guarded list ran**
+    # and not waived away: each spec prints a Product Identity creature name
+    # in clear, and a spec reaches an authoring brief verbatim.
+    #
+    # They are here **by ref and never by name**, which is the whole reason
+    # this baseline is keyed on `(table, ref)` -- writing the phrase would
+    # be the gate leaking the thing it guards.
+    #
+    # **Listed rather than fixed, because the fix is not cheap.** The ETL
+    # misses them for the same reason the gate did: `build.py` shares
+    # `sanitise.identifies`, whose two-ordinary-word waiver is what lets
+    # these through. Teaching the scrubber the guarded list fixes all eight
+    # at source and moves every spec, so it owes a rebuild and a wide sweep.
+    # That is the costed half and it is #1753.
+    ("monster_power", "m4806a4"): "#1753 -- PI name, scrubber waives it",
+    ("monster_power", "m4806a5"): "#1753 -- PI name, scrubber waives it",
+    ("companion", "comp:38"): "#1753 -- PI name, scrubber waives it",
+    ("companion_power", "comp:38a0"): "#1753 -- PI name, scrubber waives it",
+    ("trap", "t:92"): "#1753 -- PI name, scrubber waives it",
+    ("trap", "t:106"): "#1753 -- PI name, scrubber waives it",
+    ("trap", "t:447"): "#1753 -- PI name, scrubber waives it",
+    ("associate", "x10_54"): "#1753 -- PI name, scrubber waives it",
 }
 
 #: Read once each. `_components` asks them per candidate word.
@@ -3793,7 +3895,18 @@ def main() -> int:
         return 1
     if stale:
         return 1
-    print("no printed names in tracked files")
+    # **Say whether the guarded list was in play.** Without this the walk
+    # prints the same clean line whether twelve Product Identity phrases are
+    # being un-waived or the file is missing entirely -- and a missing
+    # `localization/` is reachable without any deliberate act (#1207). A
+    # sub-check that quietly does nothing is what `NOTHING_IN_SCOPE` exists
+    # to refuse.
+    # **On the verdict line, not above it.** `check.py` surfaces only each
+    # instrument's LAST line, so a status printed just above it is invisible
+    # in the gate that matters -- the same shape as reading a `grep` of a
+    # gate instead of its verdict. An absent guarded list has to be legible
+    # from the summary or it is not reported at all.
+    print(f"no printed names in tracked files ({_guarded_status()})")
     return 0
 
 
