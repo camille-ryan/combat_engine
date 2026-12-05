@@ -1737,6 +1737,36 @@ def build() -> Report:
 
     require_word_lists()
 
+    # **Pin what the sanitiser may ask, before anything asks it.** #1759.
+    #
+    # `identifies` consults `races()`, `class_names()` and `weapon_names()`
+    # all through `_monsters` and `_powers`, which run *before* the three
+    # `set_*` calls further down. Unset, each falls back to a `db.game()`
+    # read of the very table being written -- and a second connection cannot
+    # see an uncommitted write, while `build` commits once, at the end.
+    # Measured directly: a reader sees **0 rows** until the writer commits.
+    #
+    # So each of those three already answers EMPTY for the whole build, and
+    # pinning them to empty changes no answer. What it removes is the
+    # dependency on the **path**: the fallback opens `data/game.db` by name,
+    # so writing the new database anywhere else makes these reads return the
+    # *previous* build's values instead of nothing -- which silently moved 6
+    # localisation entries and is what blocked #1758.
+    #
+    # Three costs of that fallback are already on the record: the deadlock
+    # `_WEAPON_NAMES` is annotated about, where a build sat at 0.0% CPU for
+    # ten minutes with `game.db` open for write and read at once; `#1018`,
+    # where every in-build caller ran on three vocabulary sources while the
+    # docstring claimed four; and the relocation above.
+    #
+    # **Empty is not the same claim as "nobody has told me yet"**, which is
+    # what `_CLASS_NAMES` is annotated about -- outside a build the fallback
+    # is right and `leaks.py` needs it. This says the build's answer
+    # explicitly rather than leaving it to what happens to be on disk.
+    sanitise.set_races(frozenset())
+    sanitise.set_classes(frozenset())
+    sanitise.set_weapons(frozenset())
+
     source = connect()
     GAME.parent.mkdir(parents=True, exist_ok=True)
     NAMES.parent.mkdir(parents=True, exist_ok=True)

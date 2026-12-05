@@ -579,6 +579,19 @@ def main() -> int:
         )
         faults += 1
 
+    for where, what in _build_pins_the_sanitiser():
+        print(
+            f"{where}: {what}. `sanitise.races()`, `class_names()` and"
+            f" `weapon_names()` fall back to reading `data/game.db` when"
+            f" nothing has pinned them -- which during a build is the table"
+            f" being written, so the answer depends on what is on disk. That"
+            f" has deadlocked a build, hidden a vocabulary source (#1018),"
+            f" and silently moved six localisation entries the moment the"
+            f" build was written anywhere else (#1759). Pin all three before"
+            f" `_monsters`."
+        )
+        faults += 1
+
     for where, _enum in _iterates_the_defence_enum():
         print(
             f"{where}: iterates `Defense`, which has five members and only"
@@ -2142,6 +2155,66 @@ def _db_reaches_upward() -> list[tuple[str, str]]:
             for alias in node.names:
                 if alias.name.startswith("combat_engine"):
                     out.append((f"db.py:{node.lineno}", alias.name))
+    return out
+
+
+def _build_pins_the_sanitiser() -> list[tuple[str, str]]:
+    """`build()` must pin races, classes and weapons before anything parses.
+
+    `sanitise.races()`, `class_names()` and `weapon_names()` each fall back
+    to a `db.game()` read when nothing has told them otherwise, and that
+    fallback is **correct outside a build** -- `leaks.py` needs it, and
+    `_CLASS_NAMES` is annotated about what happened when it was missing.
+
+    Inside a build it is a trap, because the table it reads is the one being
+    written. Three costs are on the record: a build that **sat at 0.0% CPU
+    for ten minutes** with `game.db` open for write and read at once, the
+    `#1018` finding that every in-build caller ran on three vocabulary
+    sources while the docstring claimed four, and `#1759` -- writing the new
+    database anywhere else makes those reads return the *previous* build's
+    values instead of nothing, which moved six localisation entries and
+    blocked `#1758`'s relocation.
+
+    `identifies` consults all three throughout `_monsters` and `_powers`,
+    which run before `_classes`, `_weapons` and `_cross_reference_rest` make
+    their own `set_*` calls. So the pins have to come **first**, and this
+    asserts the order rather than trusting it: a `set_*` that is missing, or
+    that happens after the first parser call, is the fault.
+
+    Static, because the ordering is in the source and does not vary. A
+    runtime assertion would only fire on a machine that runs a build.
+    """
+    path = ROOT / "src/combat_engine/etl/build.py"
+    if not path.exists():
+        return []
+    tree = ast.parse(path.read_text())
+    want = {"set_races", "set_classes", "set_weapons"}
+    out: list[tuple[str, str]] = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef) or fn.name != "build":
+            continue
+        pinned: dict[str, int] = {}
+        first_parse = None
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Call):
+                continue
+            name = ""
+            if isinstance(node.func, ast.Attribute):
+                name = node.func.attr
+            elif isinstance(node.func, ast.Name):
+                name = node.func.id
+            if name in want and name not in pinned:
+                pinned[name] = node.lineno
+            if name in {"_monsters", "_powers"} and first_parse is None:
+                first_parse = node.lineno
+        for missing in sorted(want - set(pinned)):
+            out.append(("build()", f"never calls sanitise.{missing}"))
+        if first_parse is not None:
+            for name, line in sorted(pinned.items()):
+                if line > first_parse:
+                    out.append((f"build.py:{line}",
+                                f"pins {name} AFTER the first parser call "
+                                f"at line {first_parse}"))
     return out
 
 
