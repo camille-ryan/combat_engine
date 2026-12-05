@@ -63,7 +63,17 @@ row is not always a fixed row.** What to do with one, in order:
   nothing about how many questions were asked.**
 * **Prove a new check is load-bearing** by breaking the thing it watches and
   confirming it goes red. A check that has never failed has never been shown
-  to work.
+  to work. **Load `prove-a-rule`** before writing one: it holds the order
+  (the claim from the card *before* the body, so the implementation cannot
+  bias it) and the adversarial plant.
+
+  **The plant is self-administered, and that is its weakness.** The same
+  session writes the assertion and the break that validates it, so both can
+  be weak together. For a rule that matters, hand the plant to an agent
+  that did **not** write the assertion, with the opposite objective: *find
+  a break this assertion will not catch.* It finding one means the
+  assertion was weak; it failing to is far stronger evidence than one
+  hand-picked break reddening.
 
   **Break it the way a real author would, not the way you built it.** Two
   went wrong in one session, both instructively: removing a line left
