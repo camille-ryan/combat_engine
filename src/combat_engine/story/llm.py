@@ -122,10 +122,33 @@ class Role:
 #: the whole affordance design was taken there and was stable across runs;
 #: moving it is moving the thing that makes a small model usable.
 ROLES: dict[str, Role] = {
-    # 200, not 500. Three sentences is about 60 tokens and the extra room was
-    # being spent on scene-setting the prompt forbids -- a cap is a cheaper
-    # instruction than a sentence asking for brevity.
-    "dm": Role(temperature=0.6, max_tokens=200),
+    # **60, not 200, and the reasoning below is why rather than against.**
+    # "a cap is a cheaper instruction than a sentence asking for brevity" was
+    # right and 200 did not act on it: `_DM` asks for *"two or three
+    # sentences"* and got **ten**, every arm, because the model writes to the
+    # budget. Three sentences is about 60 tokens, so the cap was 3.3x the
+    # instruction and the instruction was dead text.
+    #
+    # Bracketed on fixed inputs, 10 beats a cap, before changing it:
+    #
+    #     cap  60   219 chars   4.0 sentences   0/10 cut mid-sentence
+    #     cap  90   355 chars   5.0 sentences   0/10
+    #     cap 130   498 chars   8.0 sentences   0/10
+    #     cap 200   612 chars  10.0 sentences   0/10
+    #
+    # Monotonic, and **nothing truncates at any cap** -- the model finishes
+    # its sentence inside whatever it is given, so a lower cap buys brevity
+    # and not broken prose.
+    #
+    # Camille, on playing it: *"the story moves too fast ... the responses
+    # are too consistent in length, and often too long for certain kinds of
+    # interactions."* Both halves are this number: length tracks the cap,
+    # and uniformity is what writing to a cap looks like.
+    #
+    # **Shorter replies are what make more beats affordable**, which is the
+    # other half of drawing a scene out -- `max_beats` is authored per scene
+    # and every scene in the converted module ran to its cap.
+    "dm": Role(temperature=0.6, max_tokens=60),
     "companion": Role(temperature=0.9, max_tokens=250),
     "match": Role(temperature=0.0, max_tokens=200),
 }
@@ -145,7 +168,8 @@ def warm(role: Role) -> float:
     """
     started = time.monotonic()
     chat(Role(model=role.model, base_url=role.base_url, max_tokens=1,
-              temperature=0.0), [{"role": "user", "content": "hi"}])
+              temperature=0.0), [{"role": "user", "content": "hi"}],
+         tag="warm")
     return time.monotonic() - started
 
 

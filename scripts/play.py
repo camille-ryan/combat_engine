@@ -416,7 +416,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
                 def ask_model(prompt: str) -> str:
                     return llm.chat(
                         roles["companion"],
-                        [{"role": "user", "content": prompt}])
+                        [{"role": "user", "content": prompt}],
+                        tag="personality")
 
             campaign.personas = save_mod.draw_personas(
                 campaign.party,
