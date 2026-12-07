@@ -14481,7 +14481,42 @@ NOTHING_IN_SCOPE = 3
 #: nothing, and that is correct** -- this instrument is not its cover. `replay`
 #: and `fight` are, both playing whole fights through the policy, and both run
 #: in `check.py`.
-NARROW: tuple[str, ...] = ()
+#:
+#: ## `story/`, and the dependency it turned out never to have
+#:
+#: **`story/` is in `WIDE` and this instrument cannot observe it.** `#788`
+#: added it reasoning by analogy -- *"it builds the party and fields the
+#: opposition, so a change there can move every board in the game"* -- off
+#: the observation that a `story/` change selected 0 rows, which it read as
+#: the `etl/` and `chargen/` bug a third time.
+#:
+#: The analogy does not hold, and nobody checked the dependency. `etl/`
+#: moves `data/game.db`, which every row reads. `chargen/` builds every
+#: sheet and this file **imports it**. `story/` fields the boards a
+#: *campaign* plays on, and `_board` builds its own: a bare
+#: `World(Grid(24, 16), Rng(seed), Bus())`, spawned and posed here.
+#:
+#: Measured rather than argued, by firing rows through `_audit_once` -- the
+#: production path -- and asking what got imported:
+#:
+#:     4 rows posed:  28 `combat_engine.engine` modules, `chargen`,
+#:                    and **zero** `combat_engine.story` modules.
+#:
+#: `scripts/audit.py` contains no `combat_engine.story` import, `content/`
+#: contains none, and `.importlinter` layers `story` above both. So a
+#: `story/` change cannot move a row this instrument fires, and the 0 rows
+#: `#788` saw was the correct answer to the question it asked.
+#:
+#: **This instrument is not `story/`'s cover and never was.** `play` and
+#: `play-god` are -- they play a whole adventure through a roleplay scene, a
+#: skill challenge, a fight and a rest, carrying wounds and spent powers
+#: between them -- and both run in `check.py` for about seven seconds
+#: together. `beats.py` scores what the model wrote.
+#:
+#: **`_story_untouched` is what stops this going stale**, because the day
+#: something here does reach into `story/` this exemption becomes `#788`'s
+#: bug reintroduced, silently.
+NARROW: tuple[str, ...] = ("src/combat_engine/story/",)
 
 #: The one `WIDE` path whose dependency the board no longer has. #1190.
 CHARGEN = "src/combat_engine/chargen/"
@@ -14758,6 +14793,93 @@ def _caster_rows() -> list[str]:
         if key in moved or key not in known_keys:
             keep.append(ref)
     return keep
+
+
+def _story_untouched() -> str:
+    """`""` if nothing under `story/` was imported, else which modules were.
+
+    **The guard on `NARROW`'s `story/` entry.** That exemption rests on a
+    measurement -- a posed row loads `engine` and `chargen` and no `story`
+    module -- and a measurement goes stale. The day anything this file
+    imports reaches into `story/`, the exemption silently becomes `#788`'s
+    bug: a change that *does* move a board selecting zero rows, under a
+    `check.py` that says `ok audit`.
+
+    Asked of `sys.modules` **after** the rows have fired, because an import
+    inside a function is invisible until it runs -- which is how most of
+    this file imports anything. Costs one set comprehension.
+
+    Reported rather than raised: the run's own verdict is about rows, and a
+    stale exemption is a fact about the instrument. `main` prints it and
+    exits non-zero, which is the same shape as a red check.
+    """
+    import sys
+
+    found = sorted(m for m in sys.modules
+                   if m.startswith("combat_engine.story"))
+    if not found:
+        return ""
+    return (
+        "audit.NARROW exempts src/combat_engine/story/ because a posed row "
+        "loads no story module, and this run loaded "
+        + ", ".join(found[:4])
+        + (f" and {len(found) - 4} more" if len(found) > 4 else "")
+        + ".\nThat exemption is now wrong: a story change can move a board "
+        "this instrument fires and would select zero rows -- #788's bug, "
+        "reintroduced. Remove the NARROW entry or remove the import."
+    )
+
+
+#: One path per `WIDE` entry that must still widen, and one that must not.
+#: Spelled out rather than derived from `WIDE`, because a guard built from
+#: the thing it guards agrees with it by construction.
+_MUST_WIDEN = (
+    "src/combat_engine/engine/cast.py",
+    "src/combat_engine/etl/build.py",
+    "src/combat_engine/chargen/__init__.py",
+    "scripts/audit.py",
+)
+#: **`engine/CLAUDE.md` and not `story/CLAUDE.md`.** The first draft used the
+#: story one, and that is narrow for *two* reasons now -- the `NARROW` entry
+#: and the `.md` suffix -- so deleting the suffix test left it green and the
+#: control proved nothing. A `.md` under a `WIDE` path that is **not**
+#: exempt is the only one that can see that rule go.
+_MUST_NOT = (
+    "src/combat_engine/story/beat.py",
+    "src/combat_engine/policy/doctrine.py",
+    "src/combat_engine/content/feats/general_l.py",
+    "src/combat_engine/engine/CLAUDE.md",
+)
+
+
+def _widens_still() -> str:
+    """`""` if the selector still selects, else what stopped. The blind plant.
+
+    **An over-broad `NARROW` makes everything narrow and nothing notices.**
+    Found by planting it: setting `NARROW` to `src/combat_engine/` took
+    `engine/`, `etl/` and `chargen/` all to narrow at once, so a change to
+    any of them would select the rows in its own changed files and nothing
+    else -- `#409`'s and `#788`'s bug for every component simultaneously,
+    under a run that exits 0 and prints a scope.
+
+    `scripts/CLAUDE.md` asks for exactly this plant and says why the usual
+    one cannot find it: **break the matcher, not the subject, and check the
+    count rather than the verdict.** A selector choosing too few rows is
+    this file's own recorded failure -- three instances in one afternoon,
+    all in a merge rather than in anything that measures.
+
+    Two directions, because one alone is half a control: an entry that stops
+    widening is a loosening, and an entry that starts widening would charge
+    the corpus for a `.md`.
+    """
+    broke = [f"{f} should widen and does not"
+             for f in _MUST_WIDEN if not _is_wide(f)]
+    broke += [f"{f} should not widen and does"
+              for f in _MUST_NOT if _is_wide(f)]
+    if not broke:
+        return ""
+    return ("audit's own selection is wrong, so every scope below is "
+            "suspect:\n  " + "\n  ".join(broke))
 
 
 def _is_wide(name: str) -> bool:
@@ -17161,7 +17283,17 @@ def main() -> int:
     # direction and are green, deliberately -- a repair should not redden
     # the run that proves it, and a full sweep rewrites `never_refs`
     # anyway, so neither can go stale the way a `KNOWN_SILENT` entry can.
-    return 1 if (sometimes_broken
+    # **After the rows, because a function-local import is invisible until
+    # it runs.** This asks whether `NARROW`'s `story/` exemption is still
+    # true rather than whether any row is wrong, so it is printed beside the
+    # verdict and reddens the run on its own -- a stale exemption is a
+    # loosening already in place, which is the same argument `healed` makes.
+    import sys as _sys
+
+    stale = "\n".join(x for x in (_widens_still(), _story_untouched()) if x)
+    if stale:
+        print(f"\n{stale}", file=_sys.stderr)
+    return 1 if (stale or sometimes_broken
                  or broken or fresh or healed or refused or outgrown or awake
                  or broke_never) else 0
 

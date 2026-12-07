@@ -589,12 +589,20 @@ def _rows_from_map() -> tuple[list[str], list[str], str]:
                     f" which no map has seen -- the audit's scope is"
                     f" unchanged"], REFUSED
 
-    # **The other three things `audit.WIDE` names, which this must not
-    # narrow around.** `WIDE` is `engine/`, `etl/`, `chargen/` and
-    # `scripts/audit.py`; the map speaks for the first and for none of the
-    # rest. A change under `etl/` moves numbers every row reads, `chargen/`
-    # builds every sheet, and a change to the audit itself changes what every
+    # **The other things `audit.WIDE` names, which this must not narrow
+    # around.** The map speaks for `engine/` and for none of the rest: a
+    # change under `etl/` moves numbers every row reads, `chargen/` builds
+    # every sheet, and a change to the audit itself changes what every
     # verdict means -- so any of them present is a refusal, not a union.
+    #
+    # **Read off `audit.WIDE` rather than listed here**, because a list in a
+    # comment goes stale: this one said "`engine/`, `etl/`, `chargen/` and
+    # `scripts/audit.py`" for as long as `story/` had also been in it.
+    #
+    # It reads `WIDE` directly and so does **not** honour `audit.NARROW` --
+    # deliberately. `story/` is exempt there because the audit cannot
+    # observe it, which means a story commit has no rows to record either,
+    # so refusing the top-up costs nothing and stays the conservative side.
     import audit as audit_mod
 
     loud = [f for f in paths
