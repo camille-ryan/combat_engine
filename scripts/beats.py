@@ -492,6 +492,11 @@ def self_check() -> list[str]:
         broken.append("names_in() finds no name in a sentence holding one")
     if names_in("Thalgrin spoke", {"spoke"}) != {"Thalgrin"}:
         broken.append("names_in() misses a name in first position")
+    # The word list holds singulars only, so an ordinary capitalised plural
+    # must still be waived -- it was the one `ghosts` hit on a real arm.
+    if names_in("and the Legends say so", {"and", "the", "legend", "say", "so"}):
+        broken.append("names_in() reads an ordinary plural as a name, so the "
+                      "word list's singular-only shape is leaking through")
     if singular("rogues") != "rogue":
         broken.append("singular() does not fold a plural")
     if not mentions("rogue", "the rogues keep quiet"):
@@ -616,7 +621,22 @@ def names_in(text: str, ordinary: set[str]) -> set[str]:
     out: set[str] = set()
     for match in re.finditer(PROPER, text):
         word = bare(match.group())
-        if len(word) < 3 or word.lower() in ordinary:
+        if len(word) < 3:
+            continue
+        # **The singular is tried too, because the word list holds only
+        # singulars.** `web2` has `legend`, `ghost`, `rogue` and `mark` and
+        # none of their plurals, so without this **every capitalised plural
+        # of an ordinary word reads as an invented name**. Caught on a real
+        # arm, where the one `ghosts` hit in 20 was an ordinary English
+        # plural and would have been reported as the DM inventing somebody.
+        #
+        # It costs recall: a genuine name shaped like the plural of a
+        # dictionary word is now waived. That is the right side of the trade
+        # here -- a false hit on this count is read as a finding and acted
+        # on, and the plants already showed `ghosts` has far larger recall
+        # gaps than this from invented people who are never capitalised at
+        # all.
+        if word.lower() in ordinary or singular(word).lower() in ordinary:
             continue
         out.add(word)
     return out
