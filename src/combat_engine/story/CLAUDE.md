@@ -340,7 +340,12 @@ design.
   opposition may cost — at **their own XP**, not a standard monster each. The
   XP share divides by characters *plus* allies. An ally is not a character:
   the party still holds its own sheets.
-* **A dressed trap is priced as a minion** and paid for out of the budget.
+* **A dressed trap is priced as a standard monster** and paid for out of the
+  budget. DMG2 prices a single-shot trap as a minion and an ongoing one as a
+  standard — and since `#956` gave a trap a turn, about half of what `dress`
+  arms is ongoing. The allowance is worked out *before* the board exists, so
+  which kind each will be is unknowable: the cautious rate is the right one,
+  because an allowance may be too small and must not overspend.
   `None` means "nobody worked it out", not "none" — which is what keeps
   every arcade board bit for bit what it was.
 * **A room's default does not move.** `bands_of(FLOOR)` reproduces the old
