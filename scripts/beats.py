@@ -46,6 +46,11 @@ trusting any number below:
 * **a person invented without a name is invisible** to `ghosts`, which looks
   for capitalised words -- *"his bookkeeper, a sour little man"* is a new NPC
   and scores nothing. So is a name that is an ordinary English word.
+* **and an interjection the word list does not carry reads as a name.**
+  `web2` has no `hmm`, so a reaction opening *"Hmm,"* scores a ghost. Left
+  rather than patched with a hand-written interjection list, which would be
+  a second invented vocabulary inside a count whose whole job is to avoid
+  inventing one. The `cases` line names it, which is what cases are for.
 * **a spelled quantity is out of scope by design**, so `numbers` sees "DC 15"
   and not *"you needed fifteen to read him and you rolled eighteen"* unless
   the phrasing is one of the few `ARITHMETIC` names.
@@ -717,7 +722,33 @@ def names_in(text: str, ordinary: set[str]) -> set[str]:
     return out
 
 
-def licensed(scene: dict, roster: Roster, row: dict, upto: int) -> set[str]:
+def cast_of(module: dict) -> set[str]:
+    """Every name the adventure itself has, from any scene, lowercased.
+
+    **A character the module has written down is not an invention**, even
+    in a scene they are not standing in. `_DM` forbids giving an absent
+    person *a line, an entrance or an action*; it does not forbid referring
+    to one, and the party talking about whoever sent them is the ordinary
+    case.
+
+    Measured: a travel scene authored with no `npcs` scored 3 `ghosts` for
+    the two characters who gave the party the job -- the fifth instance of
+    this instrument over-reporting because it did not model what the DM was
+    allowed to say. Scene-local licensing cannot see a recurring character,
+    and `Module.cast` is empty in the one converted module, so the honest
+    source is every scene's `npcs`.
+    """
+    out: set[str] = set()
+    for scene in module.get("scenes", ()):
+        for npc in scene.get("npcs", ()):
+            whole = str(npc.get("name", ""))
+            out.add(whole.lower())
+            out |= set(_words(whole))
+    return out
+
+
+def licensed(scene: dict, roster: Roster, row: dict, upto: int,
+             cast: set[str] | None = None) -> set[str]:
     """Every name the beat at index `upto` is entitled to use, lowercased.
 
     The scene's NPCs and every word of their names; the party; the module's
@@ -741,7 +772,7 @@ def licensed(scene: dict, roster: Roster, row: dict, upto: int) -> set[str]:
     reason in reverse: a situation is the previous reaction, so reading both
     would license a name one beat before it was said.
     """
-    out: set[str] = set(roster.lowered)
+    out: set[str] = set(roster.lowered) | set(cast or ())
     for npc in scene.get("npcs", ()):
         whole = str(npc.get("name", ""))
         out.add(whole.lower())
@@ -910,7 +941,8 @@ def judge_controls(role: Role) -> list[str]:
 
 def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
           *, ordinary: set[str], classes: set[str],
-          judge: Role | None = None) -> dict:
+          judge: Role | None = None,
+          cast: set[str] | None = None) -> dict:
     """Walk every beat in a campaign log and count.
 
     Only rows carrying `beats` are in scope -- a combat scene writes none,
@@ -984,7 +1016,7 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         leaked: set[tuple[str, str]] = set()
 
         for at, beat in enumerate(row["beats"]):
-            ok = licensed(scene, roster, row, at)
+            ok = licensed(scene, roster, row, at, cast)
             said = str(beat.get("reaction", ""))
             if not said.strip():
                 continue
@@ -1410,7 +1442,7 @@ def main() -> int:
 
     got = score(rows, scenes, save,
                 ordinary=ordinary_words(), classes=class_words(),
-                judge=judge)
+                judge=judge, cast=cast_of(module))
     if withheld:
         got["counts"]["covered"]["why"] = withheld
     if not got["beats"]:
