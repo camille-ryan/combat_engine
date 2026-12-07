@@ -146,26 +146,35 @@ A judge failing either control is **withheld rather than tuned** -- one
 question on this path was attempted six ways and scored 0%, 11% and 22% on a
 single transcript by wording alone.
 
-## The first cross-tabulation, which is why `#1154` has a target
-
-Over the 19 facts in `logs/keep.campaign.jsonl`:
+## Cross-tabulating the two, which is why `#1154` has a target
 
 ```
-echoed and covered   3        covered but NOT echoed   0
-echoed, not covered  1        neither                 15
+                      facts  echoed+covered  echoed only  COVERED ONLY  neither
+accumulated log         19          3             1             0          15
+scripted 7B arm         11          1             0             2           8
 ```
 
-**Not one fact reached the player in the DM's own words.** Every fact that
-landed was copied; 15 of 19 were dropped. That is a sharper statement of the
-gap than a coverage percentage, and it is the thing a fine-tune on this role
-has to move.
+**What survives both: coverage is low and most facts are simply dropped** --
+15 of 19 and 8 of 11 reached the player in no form at all. That is the thing
+a fine-tune on this role has to move, and it is a sharper statement of the
+gap than a coverage percentage.
 
-**Soft, and not comparable to `#809`'s 14/20.** n=19, one log, one model.
-`#809` was a posed synthetic probe with two facts a reply; this is live play
-with a scene's history behind it. And this log is an **accumulated**
-interactive record whose DM provenance is not pinned -- it is the corpus the
-instrument was validated on, not an arm. A controlled arm is a fresh
-scripted run.
+**What does NOT survive, and was written here as a headline first.** The
+accumulated log has **0** facts in the "covered but not echoed" cell, and
+that was recorded as *"not one fact reached the player in the DM's own
+words"* -- a real property of that log and **not** of the model. The
+controlled arm, which is the better measurement, got 2 of its 3 covered
+facts across **by paraphrase**. The model can reword a fact and land it; the
+first corpus measured simply had not.
+
+So *"it can only copy"* is withdrawn and *"it mostly drops"* stands.
+
+**Both n are tiny** -- 19 and 11 facts -- so the difference between those
+two rows is a direction and not a result, and neither is comparable to
+`#809`'s 14/20, which was a posed probe with two facts a reply against live
+play with a scene's history behind it. The accumulated log's DM provenance
+is not even pinned: it is the corpus the instrument was validated on, not
+an arm.
 """
 
 from __future__ import annotations
