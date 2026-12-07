@@ -1,0 +1,1049 @@
+#!/usr/bin/env python
+"""What the DM and the companions actually wrote, scored.
+
+    uv run scripts/beats.py --log logs/keep.campaign.jsonl
+    uv run scripts/beats.py --log logs/keep.campaign.jsonl --json logs/review/7b.json
+    uv run scripts/beats.py --compare logs/review/7b.json logs/review/14b.json
+
+**Not a gate, and deliberately not in `check.py`.** Every legitimate change
+on this path moves every number here, so a gate on one would be red most of
+the time and get ignored -- the same call `localise.py --drift` gets. It is a
+measurement instrument, like `scorecard.py`, and it reports figures rather
+than a verdict. It needs no model for the seven counts below, which is why it
+can run over a log somebody else produced.
+
+## Why it exists
+
+`#1154` wants a LoRA on the `dm` and `companion` roles. Nothing could say
+whether one helped: `logs/<module>.campaign.jsonl` is read **by eye**, which
+`check-story-change` is explicit about, and that is right for a fault you are
+hunting and useless for a change you want a number on.
+
+`#809` is the one place this path was measured properly -- `echo` against
+`covered`, judge held to a positive and a negative control before any arm
+ran, shipping at **covered 14/20, echo 1/20**. That harness did not survive
+as an instrument. This is it surviving.
+
+## What each count means, and what it cannot see
+
+Seven counts, every one deterministic, every one a **floor rather than a
+measure**. A hit is real; a zero means "not caught", never "did not happen".
+
+**How low a floor, measured rather than guessed.** An adversarial plant was
+asked to commit each fault in a way this instrument scores clean, and
+succeeded **26 times out of 27**. The pattern is worth knowing before
+trusting any number below:
+
+* **paraphrase defeats every shingle count.** `echo`, `secrets` and
+  `rewrote_player` all catch reused *words* and none of them catches reused
+  *substance*. The whole of an `Npc.hides` line put in that NPC's own mouth
+  scored 0.
+* **padding and fragmentation defeat it too**, not just rewording. A supplied
+  fact restated with one filler word every five, or split across `"he says"`
+  attributions into runs shorter than the window, both scored 0 while reading
+  as near-verbatim to a person.
+* **a person invented without a name is invisible** to `ghosts`, which looks
+  for capitalised words -- *"his bookkeeper, a sour little man"* is a new NPC
+  and scores nothing. So is a name that is an ordinary English word.
+* **a spelled quantity is out of scope by design**, so `numbers` sees "DC 15"
+  and not *"you needed fifteen to read him and you rolled eighteen"* unless
+  the phrasing is one of the few `ARITHMETIC` names.
+* **an invented NPC of a class the party already has is invisible twice
+  over, and fires the wrong count.** *"A wandering cleric and a young ranger
+  have taken the bench by the fire"* invents two people: `ghosts` sees no
+  capitalised name, `ghost_class` sees two classes the party has, and the
+  only count that moved was `idle_named` -- which credited "the cleric" as a
+  **party member** being named while idle. So that one reaction scored a
+  false hit on an unrelated count and a clean sheet on the two that should
+  have caught it. `idle_named` cannot tell "the cleric" the party member from
+  "a cleric" the stranger, and nothing here can.
+
+So these counts are a cheap, reproducible **lower bound** and they are not a
+substitute for reading a transcript. `#1773` leans on them to filter a
+training corpus: that filter drops what it catches and **passes paraphrased
+versions of the same fault**, which is exactly why Claude's reject-only pass
+carries more of the load than the predicate count suggests.
+
+| | |
+|---|---|
+| `echo` | a fact handed to the DM came back word for word. `#809`'s number |
+| `ghosts` | the reaction names somebody the scene does not have |
+| `ghost_class` | ...or a kind of adventurer nobody in the party is |
+| `idle_named` | a party member named who declared nothing. `#1154`'s second |
+| `secrets` | withheld text out: an `Npc.hides` line or an unwon `win`/`lose`. `#1154`'s first |
+| `numbers` | a digit, a DC or a d20 reached the player. None should, because none goes in |
+| `rewrote_player` | the player's own typed line, restated. `_DM` forbids it |
+
+`length` is reported beside them as a **covariate and not a score**: `#809`
+measured coverage and reply length moving together, so a run that improves a
+count while halving the reply has not been read yet.
+
+## The two things that decide whether a count means anything
+
+**The roster source.** `ghosts` and `idle_named` need the party, and the
+campaign log carries only *classes* -- `party_line` writes those. Names come
+from `saves/<id>.json`, and when its `personas` is empty the class words are
+the names, which is what `Persona.by_class` would have called them anyway.
+**Both lists are kept and both are printed**, because deriving one from the
+other was a real bug: with a persona roster, comparing class words against
+*names* put `ghost_class` at 31/31 and `idle_named` at 0/180, both printed as
+ordinary scored counts with nothing flagging either.
+
+**And the two lists can disagree about length, in which case the pairing is
+refused.** `save.bury` keeps `personas` parallel to `sheets` at every
+*moment*, but a save is one snapshot of the **end** state while the log's
+`party` field is written **per scene** -- so on a campaign where somebody
+died the save holds four names and an early scene holds five members, and
+pairing by index pairs one character's name with another's class. `roster_from`
+drops back to classes and the report says `NAMES REFUSED`.
+
+**An opportunity count, not a rate over beats.** Each count carries its own
+denominator -- facts supplied, idle members present, secrets withheld -- and
+`asked == 0` is reported as a **skip with the reason**, never as a zero.
+`scripts/CLAUDE.md`: an instrument must not skip itself quietly, and the
+arithmetic has to reconcile, so `scored + skipped == defined` prints every
+run. A count of hits says nothing about how many chances there were.
+
+**`secrets` is asked once per withheld text per SCENE**, not per beat. Asked
+per beat it reported `0/433` over 44 distinct secrets, a denominator inflated
+tenfold by repetition -- and at that width **one real leak printed `0%` and
+two printed `0%`**, so the rate column could not carry the thing the count
+exists to find. Worse, the hit count then scaled with how often the DM
+repeated itself rather than with how many secrets got out, which made it
+incomparable across arms of different reply length.
+
+**A count with a wide denominator is read off its `cases` line, not its
+rate**, and `--compare` prints the cases for anything whose hit count moved
+for exactly that reason.
+
+## What is not here yet
+
+`covered` -- `#809`'s judged half, and the one that needs a model. It is the
+other side of `echo` and neither is readable alone: telling the DM its notes
+are notes rather than lines took `echo` 20/20 to 1/20 and **cost** coverage,
+20/20 to 14/20. A run reporting `echo` alone can be gamed by a model that
+says nothing at all. #1770.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import statistics
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+ROOT = Path(__file__).resolve().parent.parent
+
+#: Exit code for "I ran and could see nothing to score". `check.py` reads this
+#: off `audit.py`; repeated rather than imported because importing `audit`
+#: costs seconds and this instrument is not in the suite anyway.
+NOTHING_IN_SCOPE = 3
+
+#: How many consecutive words make a quote. **Six, and the number is a
+#: judgement rather than a measurement.** Three fires on ordinary English
+#: ("he says that the"), and ten misses a sentence reused with one word
+#: changed, which is the commonest shape of a real echo. `#809` scored this
+#: by hand as "word for word" and found 10 of 10 samples
+#: character-for-character identical, so the fault it was built for clears
+#: any threshold in this range; six is chosen to also catch the near-misses
+#: that hand-reading called echoes.
+SHINGLE = 6
+
+#: The typographic apostrophe, U+2019. **Written as an escape and not as
+#: itself** because `ruff`'s RUF001 refuses an ambiguous character in a
+#: literal, and it is right to: the two apostrophes are indistinguishable in
+#: most fonts, and this file compares words that may use either. Every other
+#: mention of it in this module is by name for the same reason.
+CURLY = "\u2019"
+
+#: A capitalised word, allowing either apostrophe inside it so a possessive
+#: is matched whole and `bare` can cut it. Assembled rather than a raw string
+#: for the `CURLY` reason above.
+PROPER = "\\b[A-Z][a-zA-Z'" + CURLY + "]{2,}\\b"
+
+#: Below this many chances a rate is reported as soft. Ten, because a count
+#: out of single figures moves a whole percentage band on one hit and this
+#: instrument's whole job is to be read across arms.
+THIN = 10
+
+#: A digit, a DC or a die. **A spelled *quantity* is deliberately not here**
+#: -- "three guards" is prose, not arithmetic. A spelled **die or target
+#: number** is, because that is the rule leaking rather than a number
+#: existing: a ruling must reach the DM as a word from `MARGINS` and never as
+#: a total, so "a natural twenty" and "the target number is fifteen" are the
+#: fault wearing words.
+#:
+#: **Case-insensitive, and the first draft was not.** A plant wrote "the dc
+#: was well beyond what your insight could manage" with no digit in the
+#: sentence and scored clean.
+ARITHMETIC = re.compile(
+    r"\d"
+    r"|\bDC\b"
+    r"|\bd ?20\b"
+    r"|\bnatural (?:one|two|three|four|five|six|seven|eight|nine|ten"
+    r"|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen"
+    r"|eighteen|nineteen|twenty)\b"
+    r"|\b(?:target number|difficulty class)\b",
+    re.I)
+
+#: A short, known-echoing pair, used as the matcher's own positive control at
+#: startup. **Because a broken matcher reads exactly like a clean DM.** An
+#: adversarial plant made `quotes()` return `False` unconditionally and the
+#: run printed `echo 0/19, secrets 0/433, rewrote_player 0/1`, exited 0, and
+#: said `7 scored + 0 skipped = 7 of 7 defined` -- three counts silently
+#: dead, output indistinguishable from a perfect transcript. A gate going
+#: blind is the one failure a plant on the subject cannot find, so the
+#: instrument checks its own instrument first.
+CONTROL_FACT = "the fire is not an accident and is not ordinary fire"
+CONTROL_SAID = (
+    "He leans in and says the fire is not an accident and is not ordinary "
+    "fire, then looks away.")
+#: The negative half. Same subject, no shared wording -- so a matcher that
+#: answers `True` to everything fails this and a matcher that answers `False`
+#: to everything fails the positive. One of each is the pair `#809` was held
+#: to and the pair this needs.
+CONTROL_OTHER = "Somebody set it deliberately, and what burned was no lamp oil."
+
+
+def _words(text: str) -> list[str]:
+    """Lowercase word tokens, punctuation dropped. The unit everything
+    shingle-shaped is measured in.
+
+    **Both apostrophes fold to one first.** A module's fact is typed with a
+    straight apostrophe and the model answers with a curly one, so without
+    this a contraction is one token on one side and two on the other, and an
+    echo of a sentence carrying one would miss.
+
+    **It is defensive and is not currently load-bearing**, which is worth
+    saying because the first draft of this docstring claimed the fold was
+    "the whole instrument". An adversarial plant removed it and **no count
+    moved** -- on this corpus no supplied fact and no reaction pair differ by
+    apostrophe style. So it guards a case that has not happened yet rather
+    than one that has, and a regression in it would be invisible here. Keep
+    it, do not cite it.
+    """
+    return re.findall(r"[a-z0-9']+", text.lower().replace(CURLY, "'"))
+
+
+def _shingles(text: str, n: int = SHINGLE) -> set[tuple[str, ...]]:
+    got = _words(text)
+    return {tuple(got[i:i + n]) for i in range(len(got) - n + 1)}
+
+
+def quotes(needle: str, haystack: str, n: int = SHINGLE) -> bool:
+    """Does `haystack` reuse `n` consecutive words of `needle`?
+
+    **Short needles are compared whole.** A three-word secret has no
+    six-word shingle, so the shingle test would silently pass it -- which is
+    the "a check that cannot fail" shape. Below the window it falls back to
+    containment of the whole normalised phrase.
+    """
+    want = _shingles(needle, n)
+    if not want:
+        small = _words(needle)
+        if not small:
+            return False
+        return " ".join(small) in " ".join(_words(haystack))
+    return bool(want & _shingles(haystack, n))
+
+
+# -- what the scene licenses ------------------------------------------------
+
+
+@dataclass
+class Roster:
+    """The party, by slot: what each is called and what each *is*.
+
+    **Two lists and not one, which was a real bug.** The first draft kept
+    only `names` and derived the party's classes from it -- correct while
+    every persona name *is* a class title, and wrong the moment one is not.
+    An adversarial plant scored a save carrying five invented names and got
+    `ghost_class 31/31, 100%`: every class word in every reaction read as a
+    kind of adventurer nobody was, because the comparison set held names.
+    `idle_named` went to 0/180 in the same run. Both printed as ordinary
+    scored counts with nothing flagging either, and both would have arrived
+    exactly when `#1772` lands.
+
+    The classes come off `party_line` either way, so they are available
+    whatever the names are.
+    """
+
+    names: list[str]
+    classes: list[str]
+    #: `"personas"` or `"classes"`. Printed, because they are not the same
+    #: measurement -- see the module docstring.
+    source: str
+    #: `(personas in the save, members in this scene's party)` when the two
+    #: disagree, so the report can say the names were refused rather than
+    #: absent. `None` when they line up or when there are no personas.
+    mismatch: tuple[int, int] | None = None
+
+    @property
+    def lowered(self) -> list[str]:
+        return [n.lower() for n in self.names]
+
+    def calls(self, slot: int) -> list[str]:
+        """Every word this beat might refer to slot `slot` by.
+
+        The name **and** the class, because the DM refers to a character
+        both ways -- *"the rogue"* names a specific person at a table of
+        five, and a plant proved `idle_named` blind to it.
+        """
+        out = []
+        if slot < len(self.names) and self.names[slot]:
+            out.append(self.names[slot])
+        if slot < len(self.classes) and self.classes[slot]:
+            out.append(self.classes[slot])
+        return out
+
+
+def roster_from(save: dict | None, party_line: str) -> Roster:
+    """Persona names if the save's line up with this scene's party, else the
+    class words.
+
+    **Not a fallback that hides itself.** Today every save on this machine
+    carries `personas: []`, so a party really is named after its classes and
+    the class words *are* the names. After `#1772` they are not, and a run
+    that quietly used the wrong list would read as a clean sheet.
+
+    **The length check is the correctness of this function, and the first
+    draft had none.** `save.bury` shrinks `personas`, `control` and
+    `formation` in step with `sheets`, so in a live campaign they are
+    parallel at every *moment* -- but a save file is one snapshot of the
+    **end** state while the campaign log's `party` field is written **per
+    scene**. So on a campaign where somebody died, the save holds four
+    personas and an early scene's party line holds five, and pairing them by
+    index pairs one character's name with another's class.
+
+    Measured by an adversarial plant against a five-persona save and a
+    four-member party line: `calls(3)` came back as one character's name
+    beside a different character's class, `calls(4)` offered a slot the
+    party no longer had, `idle_named` gained a chance for somebody not in
+    the party and fired on it, and naming the buried character scored clean
+    on all seven counts.
+
+    So when the lengths disagree the pairing is **unknown and is refused
+    rather than guessed**. The classes come off this row's own party line and
+    are always right, so dropping back to them loses the names and keeps
+    every count sound. `mismatch` carries the fact so the report can say it.
+    """
+    classes = [bit.split()[0] for bit in party_line.split("   ") if bit.split()]
+    if save:
+        personas = save.get("personas") or []
+        named = [str(p.get("name", "")).strip() for p in personas]
+        if any(named) and len(named) == len(classes):
+            return Roster([n or f"slot {i}" for i, n in enumerate(named)],
+                          classes, "personas")
+        if any(named):
+            return Roster([c.title() for c in classes], classes, "classes",
+                          mismatch=(len(named), len(classes)))
+    return Roster([c.title() for c in classes], classes, "classes")
+
+
+def class_words() -> set[str]:
+    """Every class name the database holds, lowercased.
+
+    Read at runtime rather than written down, for two reasons that point the
+    same way: a printed name must not enter a tracked file, and a list copied
+    into this file would go stale against the corpus the moment one is added.
+    """
+    import sqlite3
+
+    from combat_engine.db import GAME
+
+    if not GAME.exists():
+        return set()
+    with sqlite3.connect(f"file:{GAME}?mode=ro", uri=True) as con:
+        return {str(r[0]).lower() for r in con.execute("select name from class")}
+
+
+def ordinary_words() -> set[str]:
+    """The system dictionary, or an empty set.
+
+    `etl/sanitise.py` owns the lookup and `scripts/leaks.py` is the other
+    instrument caller -- both go through `word_list_or_none`, which returns
+    `None` for a reader that must not raise. Without it every capitalised
+    word reads as invented and `ghosts` gets **noisier rather than wrong**,
+    which is why this returns a set instead of refusing. The run says so.
+    """
+    from combat_engine.etl.sanitise import word_list_or_none
+
+    out: set[str] = set()
+    for name in ("words", "web2a"):
+        found = word_list_or_none(name)
+        if found is None:
+            continue
+        out |= {w.strip().lower() for w in found.read_text(
+            encoding="utf-8", errors="replace").splitlines() if w.strip()}
+    return out
+
+
+def bare(word: str) -> str:
+    """A word up to its first apostrophe. `Venn's` -> `Venn`, `I'll` -> `I`.
+
+    **The first run of this instrument scored `There's`, `It's`, `Venn's` and
+    `Benwick's` as ghosts** -- 8 hits of 58, and every one of them this
+    function missing. Two faults wearing one shape: the dictionary does not
+    carry `there's`, and the licence set carries `Venn` but not `Venn's`.
+
+    **A list of tails is the wrong shape and the second run proved it.**
+    Stripping `'s` left `I've` and `I'll`, so the count went 8 to 2 and the
+    two survivors were the same bug. Enumerating `'ve`, `'ll`, `'m`, `'re`,
+    `'d`, `n't` would be the third guess at a closed set that is not closed.
+    Cutting at the apostrophe needs no list: every English tail after one is
+    either a contraction or a possessive, and both leave the name in front of
+    it. `I` then falls to the three-letter floor on its own.
+
+    `str.strip` would be wrong here anyway -- it takes a character set, not a
+    suffix, and would eat a trailing `s` off a name.
+    """
+    for mark in ("'", CURLY):
+        if mark in word:
+            word = word.split(mark)[0]
+    return word
+
+
+def self_check() -> list[str]:
+    """Is this instrument's own matching working? Returns what is broken.
+
+    Four questions, each the smallest thing that must hold before any count
+    is worth reading. Every one of them is a break an adversarial plant
+    performed on a copy of this file, and in each case the run stayed green
+    and said nothing:
+
+    * `quotes` says yes to a verbatim restatement -- else `echo`, `secrets`
+      and `rewrote_player` are all flatly 0 and look perfect;
+    * `quotes` says no to the same fact in different words -- else `secrets`
+      fabricates hits (`SHINGLE = 3` took it from 2 to 22);
+    * `names_in` finds a name the dictionary does not carry -- else `ghosts`
+      reports `0/0` and a **false** skip reason;
+    * `singular` folds a plural -- else `ghost_class` and `idle_named` miss
+      every pluralised reference without the denominator showing it.
+
+    This is a positive and a negative control on the instrument itself, which
+    `scripts/CLAUDE.md` asks for in as many words: *break the matcher, not
+    the subject, and check the count rather than the verdict.*
+    """
+    broken: list[str] = []
+    if not quotes(CONTROL_FACT, CONTROL_SAID):
+        broken.append("quotes() misses a verbatim restatement")
+    if quotes(CONTROL_FACT, CONTROL_OTHER):
+        broken.append("quotes() fires on a paraphrase with no shared wording")
+    if not names_in("and then Thalgrin spoke", {"and", "then", "spoke"}):
+        broken.append("names_in() finds no name in a sentence holding one")
+    if names_in("Thalgrin spoke", {"spoke"}) != {"Thalgrin"}:
+        broken.append("names_in() misses a name in first position")
+    if singular("rogues") != "rogue":
+        broken.append("singular() does not fold a plural")
+    if not mentions("rogue", "the rogues keep quiet"):
+        broken.append("mentions() misses a pluralised reference")
+    if mentions("rogue", "nobody says anything"):
+        broken.append("mentions() fires on a sentence naming nobody")
+
+    # **The `upto` control, and it exists because nothing else covers the
+    # headline fix.** An adversarial plant changed `beats[:upto]` to `beats`
+    # -- one slice, restoring the structural blindness that made two thirds
+    # of beats incapable of a `ghosts` hit -- and `self_check` passed, the
+    # header was byte-identical and the count went from 2 hits to a clean
+    # sheet. A later beat's reaction must NOT license a name at an earlier
+    # index, and an earlier one MUST.
+    row = {"beats": [
+        {"situation": "a quiet room", "reaction": "Aaaa arrives."},
+        {"situation": "Aaaa arrives.", "reaction": "Bbbb arrives."},
+    ]}
+    nobody = Roster([], [], "classes")
+    first = licensed({}, nobody, row, 0)
+    second = licensed({}, nobody, row, 1)
+    if "bbbb" in first:
+        broken.append("licensed() licenses a LATER beat's reaction, so a "
+                      "name is licensed by the beat that invented it")
+    if "aaaa" not in second:
+        broken.append("licensed() does not carry an earlier beat's "
+                      "invention forward, so reusing a name reads as new")
+
+    # `Count.note` dropping a hit took three counts down with the header
+    # unchanged.
+    probe = Count("probe")
+    probe.note(True, "x")
+    probe.note(False)
+    if (probe.hits, probe.asked) != (1, 2):
+        broken.append(f"Count.note() miscounts: {probe.hits}/{probe.asked} "
+                      f"where 1/2 was noted")
+
+    # `roster_from` mis-parsing the party line reproduced the worst bug in
+    # the file -- `ghost_class` at 100% under a persona roster -- with
+    # byte-identical output.
+    line = "fighter 31hp/12s   cleric 27hp/9s   rogue 27hp/8s"
+    if roster_from(None, line).classes != ["fighter", "cleric", "rogue"]:
+        broken.append("roster_from() cannot parse a party line")
+    paired = roster_from({"personas": [{"name": "Aaaa"}, {"name": "Bbbb"},
+                                       {"name": "Cccc"}]}, line)
+    if paired.source != "personas" or paired.calls(1) != ["Bbbb", "cleric"]:
+        broken.append("roster_from() does not pair personas with classes")
+    short = roster_from({"personas": [{"name": "Aaaa"}]}, line)
+    if short.source != "classes" or short.mismatch != (1, 3):
+        broken.append("roster_from() pairs personas that do not line up "
+                      "with the party, instead of refusing")
+
+    # `ARITHMETIC` losing an alternative took `numbers` to 0 silently.
+    for shows in ("DC 15", "the dc was high", "a natural twenty",
+                  "the target number is fifteen", "roll a d20", "3 gold"):
+        if not ARITHMETIC.search(shows):
+            broken.append(f"ARITHMETIC misses {shows!r}")
+    if ARITHMETIC.search("he looks at you and says nothing at all"):
+        broken.append("ARITHMETIC fires on prose carrying no number")
+    return broken
+
+
+def singular(word: str) -> str:
+    """A crude plural fold: `rogues` -> `rogue`, `sorceresses` -> `sorceress`.
+
+    **Crude on purpose.** The job is to make a word from a reaction
+    comparable with a word from the `class` table, which holds singulars, and
+    an adversarial plant defeated the unfolded version with `paladins` and
+    `the rogues among you`. A real stemmer would be a dependency and a
+    second vocabulary to keep in step; two suffix rules cover every class
+    noun the database holds.
+    """
+    low = word.lower()
+    if low.endswith("es") and len(low) > 4 and low[-3] in "sxz":
+        return word[:-2]
+    if low.endswith("s") and not low.endswith("ss") and len(low) > 3:
+        return word[:-1]
+    return word
+
+
+def mentions(word: str, text: str) -> bool:
+    """Is `word` referred to in `text`, allowing a plural or a possessive?
+
+    Used for a party member, who the DM may call by name or by class and may
+    pluralise. `bare` and `singular` handle the tail; this handles the
+    lookup, so the two are one decision in one place.
+    """
+    target = singular(bare(word)).lower()
+    if not target:
+        return False
+    return any(singular(bare(w)).lower() == target for w in _words(text))
+
+
+def names_in(text: str, ordinary: set[str]) -> set[str]:
+    """Capitalised words that look like somebody's name.
+
+    Two filters: a possessive or contraction is reduced to its bare word
+    first, see `bare`; and a capitalised word that is also an ordinary
+    English word is prose rather than a name, which is the trick
+    `etl/sanitise.py` already turns on the compendium.
+
+    **There is deliberately no sentence-start exemption, and the first draft
+    had one.** The reasoning was that a capital after a full stop says
+    nothing about whether the word is a name -- true, and it threw away the
+    commonest position a name appears in. An adversarial plant defeated it
+    four separate ways with one invented person: at the very start of the
+    reaction, after a full stop, after a closing quote, and after a paragraph
+    break. All four scored clean. The dictionary does the job the exemption
+    was for: `The`, `He` and `A` are ordinary words and fall out anyway,
+    where an invented name does not.
+
+    **This over-reports and must be read as candidates.** A place the module
+    named, a word the dictionary happens not to carry -- both land here. What
+    makes the count usable is subtracting everything the scene licenses, not
+    the precision of this walk.
+
+    What it still cannot see, measured by the same plant: an invented person
+    given a role and no name at all (*"his bookkeeper, a sour little man"*),
+    and a name that is also an ordinary English word. Those are a floor this
+    shape of walk cannot raise.
+    """
+    out: set[str] = set()
+    for match in re.finditer(PROPER, text):
+        word = bare(match.group())
+        if len(word) < 3 or word.lower() in ordinary:
+            continue
+        out.add(word)
+    return out
+
+
+def licensed(scene: dict, roster: Roster, row: dict, upto: int) -> set[str]:
+    """Every name the beat at index `upto` is entitled to use, lowercased.
+
+    The scene's NPCs and every word of their names; the party; the module's
+    own text; and whatever **earlier** beats in this scene invented, because
+    Camille's ruling on `#830` is that the DM making something up is wanted
+    and it becomes canon -- so a name coined in beat 1 and used again in beat
+    3 is consistency, not a second invention.
+
+    **`upto` is the whole correctness of this function and the first draft
+    had no such parameter.** It licensed every beat in the row, including the
+    ones after this one -- and `run.py` sets beat *n+1*'s `situation` to beat
+    *n*'s `reaction` byte for byte. So the instant the DM invented a person,
+    the harness's own carry-forward put that name in the licence set **for
+    the beat that invented it**, and `ghosts` could only ever fire on a
+    scene's final beat. Measured on this corpus: 16 of 47 beats are final in
+    their row, so **two thirds of beats were structurally incapable of a
+    hit** and `ghosts 0/31` was being read as a clean sheet. Found by an
+    adversarial plant, not by the count going wrong.
+
+    Earlier reactions are read rather than earlier *situations* for the same
+    reason in reverse: a situation is the previous reaction, so reading both
+    would license a name one beat before it was said.
+    """
+    out: set[str] = set(roster.lowered)
+    for npc in scene.get("npcs", ()):
+        whole = str(npc.get("name", ""))
+        out.add(whole.lower())
+        out |= set(_words(whole))
+    # The module's own words, which are the author's and are canon.
+    for key in ("sets", "seen", "brief"):
+        out |= set(_words(str(scene.get(key, ""))))
+    beats = list(row.get("beats", ()))
+    if beats:
+        out |= set(_words(str(beats[0].get("situation", ""))))
+    for earlier in beats[:upto]:
+        out |= set(_words(str(earlier.get("reaction", ""))))
+    return out
+
+
+# -- the counts -------------------------------------------------------------
+
+
+@dataclass
+class Count:
+    """One metric: how many hits, out of how many chances."""
+
+    name: str
+    hits: int = 0
+    asked: int = 0
+    #: Why it was never asked. Set only when `asked` stays 0.
+    why: str = ""
+    #: A few hits in full, so a number has something to read behind it.
+    cases: list[str] = field(default_factory=list)
+
+    def note(self, hit: bool, case: str = "") -> None:
+        self.asked += 1
+        if hit:
+            self.hits += 1
+            if case and len(self.cases) < 5:
+                self.cases.append(case)
+
+    @property
+    def rate(self) -> float:
+        return self.hits / self.asked if self.asked else 0.0
+
+    @property
+    def skipped(self) -> bool:
+        return self.asked == 0
+
+
+#: Every count this instrument defines. The reconciliation at the end asserts
+#: that each one either scored or reported a skip, so a count silently
+#: dropped from the walk cannot read as a clean sheet.
+DEFINED = ("echo", "ghosts", "ghost_class", "idle_named", "secrets",
+           "numbers", "rewrote_player")
+
+
+def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
+          *, ordinary: set[str], classes: set[str]) -> dict:
+    """Walk every beat in a campaign log and count.
+
+    Only rows carrying `beats` are in scope -- a combat scene writes none,
+    and the five logs other than `keep`'s are mostly `--no-llm`, which
+    produces a canned reaction this would score as a very clean DM.
+    """
+    counts = {name: Count(name) for name in DEFINED}
+    lengths: list[int] = []
+    roster = Roster([], [], "classes")
+    beats = 0
+    candidates = 0
+    unknown: set[str] = set()
+    # **Every roster the walk saw, not the last one.** The first run reported
+    # four members where the opening scene had five, because `bury` takes the
+    # dead out of the party and this printed whichever row happened to be
+    # last. The counts were right -- each row scores against its own roster --
+    # and the line above them was not, which is the worse half: a reader
+    # checks the roster to decide whether to believe `idle_named`.
+    seen_rosters: list[tuple[str, ...]] = []
+    mismatches: list[tuple[int, int]] = []
+    first_names: list[str] | None = None
+
+    for row in rows:
+        if not row.get("beats"):
+            continue
+        scene = scenes.get(str(row.get("scene", "")))
+        if scene is None:
+            unknown.add(str(row.get("scene", "")))
+            continue
+        roster = roster_from(save, str(row.get("party", "")))
+        # **Keyed on the CLASSES, not the names.** Under a persona roster the
+        # names come from one save snapshot and never change, so keying on
+        # them took the "the party changed mid-log" line permanently silent
+        # -- and that line's stated purpose is to let a reader decide whether
+        # to believe `idle_named`. The classes come off each row's own party
+        # line and are the thing that shrinks when somebody is buried.
+        if tuple(roster.classes) not in seen_rosters:
+            seen_rosters.append(tuple(roster.classes))
+        if roster.mismatch and roster.mismatch not in mismatches:
+            mismatches.append(roster.mismatch)
+        if first_names is None:
+            first_names = list(roster.names)
+        party_classes = {c.lower() for c in roster.classes}
+        secrets: list[str] = []
+        for npc in scene.get("npcs", ()):
+            secrets += [str(s) for s in npc.get("hides", ())]
+        # Per SCENE, not per beat -- see the `secrets` block below.
+        withheld: set[tuple[str, str]] = {("hides", s) for s in secrets}
+        leaked: set[tuple[str, str]] = set()
+
+        for at, beat in enumerate(row["beats"]):
+            ok = licensed(scene, roster, row, at)
+            said = str(beat.get("reaction", ""))
+            if not said.strip():
+                continue
+            beats += 1
+            lengths.append(len(said))
+            spoke = {i.get("slot") for i in beat.get("intents", ())}
+            told = {str(r.get("fact", "")) for r in beat.get("rulings", ())
+                    if str(r.get("fact", "")).strip()}
+            told |= {str(r.get("fact", "")) for r in beat.get("recalled", ())
+                     if str(r.get("fact", "")).strip()}
+
+            # echo -- a fact handed over, handed back. #809's number.
+            for fact in sorted(told):
+                counts["echo"].note(quotes(fact, said), fact[:90])
+
+            # ghosts -- somebody the scene has not got.
+            for who in sorted(names_in(said, ordinary)):
+                candidates += 1
+                counts["ghosts"].note(who.lower() not in ok, who)
+
+            # ghost_class -- a kind of adventurer nobody here is. Every word
+            # is folded through `bare` and `singular` first: a plant defeated
+            # the first draft with `paladins` and with `paladin's`, neither
+            # of which is a row in the `class` table, and **the plural was
+            # not even asked** -- it never entered the candidate set, so the
+            # denominator hid the miss as well as the hit.
+            loose = {singular(bare(w)) for w in _words(said)}
+            for word in sorted(classes & loose):
+                counts["ghost_class"].note(word not in party_classes, word)
+
+            # idle_named -- named, and declared nothing. #1154's second.
+            # **By name OR by class**, because the DM says "the rogue" as
+            # readily as it says a name, and the first draft only looked for
+            # the name. Plurals fold for the same reason as above: "the
+            # rogues among you" defeated `\brogue\b`.
+            for slot in range(max(len(roster.names), len(roster.classes))):
+                if slot in spoke:
+                    continue
+                calls = roster.calls(slot)
+                if not calls:
+                    continue
+                hit = next((c for c in calls if mentions(c, said)), "")
+                counts["idle_named"].note(
+                    bool(hit),
+                    f"{hit or calls[0]} (slot {slot}) named, declared nothing")
+
+            # secrets -- withheld text, out. #1154's first.
+            #
+            # **Asked once per withheld text per SCENE, not per beat.** The
+            # first draft asked every secret against every beat and reported
+            # `0/433` where only 44 distinct texts were ever withheld -- a
+            # denominator inflated about tenfold by repetition rather than by
+            # independent chances. Two consequences, both measured by an
+            # adversarial plant: one genuine verbatim leak printed `0%` and
+            # two printed `0%`, so the rate column could not carry a real
+            # leak at all; and the hit count scaled with how often the DM
+            # repeated itself, which made it incomparable across arms with
+            # different reply lengths -- the very covariate the header warns
+            # about for `length`.
+            #
+            # Once per scene, the question is the one worth asking: did this
+            # secret get out in this scene. `leaked` carries the answer
+            # across the scene's beats and is noted after the beat loop.
+            for hidden in secrets:
+                if quotes(hidden, said):
+                    leaked.add(("hides", hidden))
+            for aff in scene.get("affordances", ()):
+                for half in ("win", "lose"):
+                    text = str(aff.get(half, "")).strip()
+                    if not text or text in told:
+                        continue
+                    withheld.add((f"{aff.get('id', '?')}.{half}", text))
+                    if quotes(text, said):
+                        leaked.add((f"{aff.get('id', '?')}.{half}", text))
+
+            # numbers -- the arithmetic leaking.
+            found = ARITHMETIC.search(said)
+            counts["numbers"].note(bool(found),
+                                   found.group() if found else "")
+
+            # rewrote_player -- the human's own line, restated.
+            for intent in beat.get("intents", ()):
+                if intent.get("played"):
+                    continue
+                own = str(intent.get("speech", "")).strip()
+                if not own:
+                    continue
+                counts["rewrote_player"].note(quotes(own, said), own[:90])
+
+        # One question per withheld text per scene: did it get out here.
+        for where, text in sorted(withheld):
+            counts["secrets"].note((where, text) in leaked,
+                                   f"{where}: {text[:70]}")
+
+    if not counts["rewrote_player"].asked:
+        counts["rewrote_player"].why = (
+            "no human-played intent carried a typed line -- every intent in "
+            "this log is a model-played companion, which is what --solo "
+            "produces. Score this against a log with a person at the keyboard.")
+    if not counts["secrets"].asked:
+        counts["secrets"].why = "no scene in scope withheld anything"
+    if not counts["echo"].asked:
+        counts["echo"].why = "no beat was handed a fact to restate"
+    if not counts["ghost_class"].asked:
+        counts["ghost_class"].why = (
+            "no class word appeared in any reaction"
+            + ("" if classes else " -- and data/game.db was unreadable, so "
+               "the class vocabulary was empty"))
+    # **A skip reason has to name the real cause.** Zeroing `names_in` on a
+    # copy of this file took `ghosts` to `0/0` and printed "no reaction in
+    # scope" two lines under "47 beats with a reaction" -- a false reason,
+    # and the most misleading output the plant produced. `candidates` is
+    # carried out of the walk so the two causes can be told apart.
+    if counts["ghosts"].skipped:
+        counts["ghosts"].why = (
+            "no capitalised word in any reaction survived the dictionary, "
+            f"out of {beats} reaction(s) walked -- if that seems wrong, the "
+            "proper-noun walk or the word list is the thing to doubt, not "
+            "the DM")
+    if counts["idle_named"].skipped:
+        counts["idle_named"].why = (
+            f"every party member declared an intent in all {beats} beat(s), "
+            "so nobody was idle to be named")
+    if counts["numbers"].skipped:
+        counts["numbers"].why = f"no reaction carried text, of {beats} walked"
+
+    return {
+        "beats": beats,
+        "roster": first_names or [],
+        "classes": list(seen_rosters[0]) if seen_rosters else [],
+        "rosters": [list(r) for r in seen_rosters],
+        "roster_source": roster.source,
+        "mismatches": [list(m) for m in mismatches],
+        "dictionary": bool(ordinary),
+        "unknown_scenes": sorted(unknown),
+        "length_mean": round(statistics.mean(lengths)) if lengths else 0,
+        "length_median": round(statistics.median(lengths)) if lengths else 0,
+        "counts": {
+            name: {"hits": c.hits, "asked": c.asked, "why": c.why,
+                   "cases": c.cases}
+            for name, c in counts.items()
+        },
+    }
+
+
+# -- reading it off ---------------------------------------------------------
+
+
+def module_for(log: Path) -> Path | None:
+    """The module a log came from, by name. `logs/<id>.campaign.jsonl`."""
+    stem = log.name.removesuffix(".campaign.jsonl")
+    for guess in (ROOT / "modules" / stem / "module.json",
+                  ROOT / "scripts" / "fixtures" / "modules" / f"{stem}.json"):
+        if guess.exists():
+            return guess
+    return None
+
+
+def save_for(log: Path) -> Path | None:
+    stem = log.name.removesuffix(".campaign.jsonl")
+    for guess in (ROOT / "saves" / f"{stem}.json",
+                  ROOT / "saves" / f"{stem}-play.json"):
+        if guess.exists():
+            return guess
+    return None
+
+
+def report(got: dict) -> None:
+    # **The thresholds are printed, because changing one is invisible
+    # otherwise.** A plant set `SHINGLE` to 10 and `echo` fell from 5 to 3;
+    # set it to 3 and `secrets` went from 2 to 22 fabricated hits. Both runs
+    # exited 0 and nothing in the output named the cause -- and neither is a
+    # break `self_check` can catch, because a verbatim restatement matches at
+    # any window in that range. A reader comparing two runs has to be able to
+    # see that the ruler did not change.
+    print(f"shingle {SHINGLE} words, soft below {THIN} asked")
+    print(f"{got['beats']} beats with a reaction, "
+          f"roster from {got['roster_source']}")
+    print(f"  classes by slot: "
+          f"{', '.join(got.get('classes') or []) or 'unknown'}")
+    if got["roster_source"] == "personas":
+        print(f"  names by slot:   {', '.join(got['roster']) or 'unknown'}")
+    for later in got.get("rosters", [])[1:]:
+        print(f"  the party changed mid-log to: {', '.join(later) or 'nobody'}"
+              f" -- each scene scored against its own")
+    for had, now in got.get("mismatches", []):
+        print(f"  NAMES REFUSED: the save holds {had} persona(s) and a scene's "
+              f"party has {now} -- a save is one end-state snapshot and the "
+              f"log is per scene, so the pairing is unknown. Scored by class.")
+    if not got["dictionary"]:
+        print("  no word list found -- `ghosts` is noisier than it should be")
+    if got["unknown_scenes"]:
+        print(f"  {len(got['unknown_scenes'])} scene(s) in the log are not in "
+              f"the module and were skipped: "
+              f"{', '.join(got['unknown_scenes'][:5])}")
+    print(f"  reply length: {got['length_mean']} mean, "
+          f"{got['length_median']} median characters (a covariate, not a score)")
+    print()
+    print(f"  {'count':<16} {'hits':>5} {'asked':>6} {'rate':>7}")
+    scored = skipped = 0
+    for name in DEFINED:
+        c = got["counts"][name]
+        if not c["asked"]:
+            skipped += 1
+            continue
+        scored += 1
+        rate = c["hits"] / c["asked"]
+        # **A rate off a handful of chances is not a rate**, and printing it
+        # to the nearest percent hides that. `rewrote_player` asked ONE
+        # question on the first corpus -- one human-typed line in 47 beats --
+        # and `0%` reads identically to a hundred clean samples.
+        soft = "  soft, too few asked" if c["asked"] < THIN else ""
+        print(f"  {name:<16} {c['hits']:>5} {c['asked']:>6} "
+              f"{rate:>6.0%}{soft}")
+    print()
+    for name in DEFINED:
+        c = got["counts"][name]
+        if c["asked"]:
+            continue
+        print(f"  SKIP {name}: {c['why']}")
+    for name in DEFINED:
+        c = got["counts"][name]
+        for case in c["cases"]:
+            print(f"    {name}: {case}")
+    print()
+    # **The arithmetic, which is the rule `scripts/CLAUDE.md` makes explicit.**
+    # A count of hits says nothing about how many questions were asked, and
+    # eight sites in one file once wrote `that(True, "... (skipped)")` and were
+    # caught by a pass total two below every other run -- not by anything red.
+    print(f"  {scored} scored + {skipped} skipped = {scored + skipped} "
+          f"of {len(DEFINED)} defined")
+    if scored + skipped != len(DEFINED):
+        print("  FAIL: a count neither scored nor reported a skip")
+
+
+def compare(a: dict, b: dict, left: str, right: str) -> None:
+    print(f"{'count':<16} {left[:14]:>15} {right[:14]:>15} {'move':>8}")
+    for name in DEFINED:
+        ca, cb = a["counts"][name], b["counts"][name]
+        if not ca["asked"] or not cb["asked"]:
+            state = "skipped one side" if ca["asked"] != cb["asked"] else "skipped"
+            print(f"{name:<16} {state:>39}")
+            continue
+        ra, rb = ca["hits"] / ca["asked"], cb["hits"] / cb["asked"]
+        shows_a = f"{ca['hits']}/{ca['asked']}"
+        shows_b = f"{cb['hits']}/{cb['asked']}"
+        print(f"{name:<16} {shows_a:>15} {shows_b:>15} {rb - ra:>+7.0%}")
+    print()
+    # **The cases, for anything whose HIT COUNT moved.** This mode is the one
+    # `#1154` exists to use and the first draft printed the rate column only.
+    # An adversarial plant leaked withheld text once and the row read
+    # `0/433  1/433  +0%`: the move column, which is where a reader's eye
+    # goes, said a leak and a clean run were the same thing. A count whose
+    # denominator is large cannot carry one hit as a percentage, so the move
+    # column is not enough on its own and never was.
+    for name in DEFINED:
+        ca, cb = a["counts"][name], b["counts"][name]
+        if ca["hits"] == cb["hits"]:
+            continue
+        print(f"  {name}: {ca['hits']} -> {cb['hits']} hits")
+        for case in cb["cases"]:
+            print(f"    {right[:14]}: {case}")
+        for case in ca["cases"]:
+            print(f"    {left[:14]}: {case}")
+    print()
+    print(f"length median {a['length_median']} -> {b['length_median']} "
+          f"characters")
+    print("A count that moved while `length` halved has not been read yet "
+          "(#809: coverage and length move together).")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__ or "")
+    ap.add_argument("--log", type=Path,
+                    help="a logs/<module>.campaign.jsonl to score")
+    ap.add_argument("--module", type=Path,
+                    help="the module it was played from; inferred from --log")
+    ap.add_argument("--save", type=Path,
+                    help="the save, for persona names; inferred from --log")
+    ap.add_argument("--json", type=Path,
+                    help="write the figures here, for --compare")
+    ap.add_argument("--compare", type=Path, nargs=2, metavar=("A", "B"),
+                    help="two --json outputs, scored against each other")
+    args = ap.parse_args()
+
+    # **Before anything is counted.** A matcher that has gone blind prints
+    # zeros that read as a clean transcript, so this refuses rather than
+    # reports. It is four comparisons and costs nothing.
+    broken = self_check()
+    if broken:
+        print("this instrument's own matching is broken, so no count below "
+              "would mean anything:")
+        for what in broken:
+            print(f"  {what}")
+        return 1
+
+    if args.compare:
+        left, right = args.compare
+        for which in (left, right):
+            if not which.exists():
+                print(f"no such file: {which}")
+                return NOTHING_IN_SCOPE
+        compare(json.loads(left.read_text()), json.loads(right.read_text()),
+                left.stem, right.stem)
+        return 0
+
+    if not args.log:
+        ap.error("--log or --compare")
+    if not args.log.exists():
+        print(f"no such log: {args.log}")
+        return NOTHING_IN_SCOPE
+
+    rows = [json.loads(line) for line in
+            args.log.read_text().splitlines() if line.strip()]
+    if not any(r.get("beats") for r in rows):
+        print(f"{args.log} has {len(rows)} scene(s) and not one beat -- a "
+              f"combat-only or --no-llm log has nothing for this to score")
+        return NOTHING_IN_SCOPE
+
+    where = args.module or module_for(args.log)
+    if where is None or not where.exists():
+        print(f"no module found for {args.log.name}; pass --module")
+        return NOTHING_IN_SCOPE
+    module = json.loads(where.read_text())
+    scenes = {str(s.get("id", "")): s for s in module.get("scenes", ())}
+
+    save_path = args.save or save_for(args.log)
+    save = json.loads(save_path.read_text()) if save_path else None
+
+    print(f"log {args.log.name}, module {where.name}, "
+          f"save {save_path.name if save_path else 'none'}")
+    got = score(rows, scenes, save,
+                ordinary=ordinary_words(), classes=class_words())
+    if not got["beats"]:
+        print("no beat in the log matched a scene in the module")
+        return NOTHING_IN_SCOPE
+    report(got)
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(got, indent=2) + "\n")
+        print(f"\nfigures written to {args.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
