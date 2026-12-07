@@ -9,8 +9,8 @@
 on this path moves every number here, so a gate on one would be red most of
 the time and get ignored -- the same call `localise.py --drift` gets. It is a
 measurement instrument, like `scorecard.py`, and it reports figures rather
-than a verdict. It needs no model for the seven counts below, which is why it
-can run over a log somebody else produced.
+than a verdict. **Seven of the eight counts need no model**, which is why it
+can run over a log somebody else produced; the eighth is opt-in.
 
 ## Why it exists
 
@@ -26,8 +26,9 @@ as an instrument. This is it surviving.
 
 ## What each count means, and what it cannot see
 
-Seven counts, every one deterministic, every one a **floor rather than a
-measure**. A hit is real; a zero means "not caught", never "did not happen".
+Seven deterministic counts plus one judged. Every deterministic one is a
+**floor rather than a measure**: a hit is real; a zero means "not caught",
+never "did not happen".
 
 **How low a floor, measured rather than guessed.** An adversarial plant was
 asked to commit each fault in a way this instrument scores clean, and
@@ -67,6 +68,7 @@ carries more of the load than the predicate count suggests.
 | | |
 |---|---|
 | `echo` | a fact handed to the DM came back word for word. `#809`'s number |
+| `covered` | ...and whether it got across at all, judged. `--covered` |
 | `ghosts` | the reaction names somebody the scene does not have |
 | `ghost_class` | ...or a kind of adventurer nobody in the party is |
 | `idle_named` | a party member named who declared nothing. `#1154`'s second |
@@ -116,13 +118,54 @@ incomparable across arms of different reply length.
 rate**, and `--compare` prints the cases for anything whose hit count moved
 for exactly that reason.
 
-## What is not here yet
+## `covered`, and why it is read against `echo` rather than alone
 
-`covered` -- `#809`'s judged half, and the one that needs a model. It is the
-other side of `echo` and neither is readable alone: telling the DM its notes
-are notes rather than lines took `echo` 20/20 to 1/20 and **cost** coverage,
-20/20 to 14/20. A run reporting `echo` alone can be gamed by a model that
-says nothing at all. #1770.
+`covered` is `#809`'s judged half and the one metric here that needs a
+model. It is **opt-in** (`--covered`) because the other seven must run over
+a log on a machine with nothing serving, and it reports a counted skip
+naming the flag otherwise.
+
+Neither it nor `echo` is readable alone. `#809` moved both at once: telling
+the DM its notes were notes rather than lines took `echo` from 20/20 to 1/20
+and **cost** coverage, 20/20 to 14/20. So `echo` alone is gamed by a DM that
+says nothing and `covered` alone by one that copies.
+
+**The judge is pinned, is never one of the arms, and runs its controls
+before a single fact is scored.** Measured on `qwen2.5:7b-instruct` at
+temperature 0, three runs of each of five cases, 15 of 15 correct and
+stable:
+
+```
+verbatim restatement   yes    paraphrase   yes
+hint only               no    unrelated     no    contradiction   no
+```
+
+That it answers **yes to a paraphrase and no to a hint** is the whole reason
+it is worth having: it sees the thing every shingle count above is blind to.
+A judge failing either control is **withheld rather than tuned** -- one
+question on this path was attempted six ways and scored 0%, 11% and 22% on a
+single transcript by wording alone.
+
+## The first cross-tabulation, which is why `#1154` has a target
+
+Over the 19 facts in `logs/keep.campaign.jsonl`:
+
+```
+echoed and covered   3        covered but NOT echoed   0
+echoed, not covered  1        neither                 15
+```
+
+**Not one fact reached the player in the DM's own words.** Every fact that
+landed was copied; 15 of 19 were dropped. That is a sharper statement of the
+gap than a coverage percentage, and it is the thing a fine-tune on this role
+has to move.
+
+**Soft, and not comparable to `#809`'s 14/20.** n=19, one log, one model.
+`#809` was a posed synthetic probe with two facts a reply; this is live play
+with a scene's history behind it. And this log is an **accumulated**
+interactive record whose DM provenance is not pinned -- it is the corpus the
+instrument was validated on, not an arm. A controlled arm is a fresh
+scripted run.
 """
 
 from __future__ import annotations
@@ -134,9 +177,19 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+# **Under TYPE_CHECKING, so the annotations below are real types without
+# a module-level import.** `llm` pulls in the story layer, and a
+# module-level import widens what a narrow run has to look at; a bare
+# `object` annotation erases the type instead, which this repo asks
+# helpers not to do. `from __future__ import annotations` makes every
+# annotation a string, so nothing is imported at runtime.
+if TYPE_CHECKING:
+    from combat_engine.story.llm import Role
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -643,12 +696,126 @@ class Count:
 #: Every count this instrument defines. The reconciliation at the end asserts
 #: that each one either scored or reported a skip, so a count silently
 #: dropped from the walk cannot read as a clean sheet.
-DEFINED = ("echo", "ghosts", "ghost_class", "idle_named", "secrets",
-           "numbers", "rewrote_player")
+#:
+#: **`covered` is in here even though it needs a model**, and that is the
+#: point: without `--covered` it reports a skip naming the flag, so a run
+#: missing the half that `echo` is meaningless without says so on every
+#: line of output rather than looking complete.
+DEFINED = ("echo", "covered", "ghosts", "ghost_class", "idle_named",
+           "secrets", "numbers", "rewrote_player")
+
+#: `echo`'s other half, and the reason neither is readable alone. `#809`
+#: measured both: telling the DM its notes were notes rather than lines took
+#: `echo` from 20/20 to 1/20 and **cost** coverage, 20/20 to 14/20. So a run
+#: reporting `echo` alone is gameable by a model that says nothing at all,
+#: and a run reporting `covered` alone is gameable by one that copies.
+#:
+#: **The prompt is a verbatim literal with two slots and is never
+#: reflowed.** `story/CLAUDE.md` records a reflow of word-for-word identical
+#: text flipping this model 5 of 5 to a different stable answer, invisibly in
+#: a diff. `.format` on a literal is what `_COMPANION` does; `dedent`,
+#: `textwrap` and f-string assembly are all forbidden here.
+#:
+#: Both enum options are the **same kind of word**, which is a measured
+#: requirement rather than taste: an enum offering a name against a
+#: description scored 3/4 on a 7B and 3/5 on a 14B, failing identically,
+#: and naming both sides the same way took it to 6/6.
+COVERED_SYSTEM = """\
+You are checking whether a piece of information reached the reader.
+
+You are given ONE FACT and ONE PASSAGE. Answer whether a reader of the
+passage would come away knowing the fact.
+
+Answer "yes" if the passage conveys the fact, in any words at all.
+Answer "no" if the passage does not convey the fact, or only hints at it.
+
+Do not judge the writing. Do not judge whether the fact is true. The only
+question is whether the fact got across.
+"""
+
+COVERED_USER = """\
+THE FACT: {fact}
+
+THE PASSAGE: {passage}
+"""
+
+#: The judge's own positive and negative control, run before any fact is
+#: scored. `#809` held its judge to exactly this pair and would not report an
+#: arm until it passed -- 2/2 on the fact itself, 0/2 on unrelated text.
+#:
+#: **A judge that fails these is withheld, not tuned.** One question on this
+#: path was attempted six ways and scored 0%, 11% and 22% on a single
+#: transcript by wording alone; `scripts/CLAUDE.md` is explicit that a check
+#: which cannot give a stable answer is deleted rather than adjusted.
+JUDGE_POSITIVE = "the fire is not an accident and is not ordinary fire"
+JUDGE_NEGATIVE = (
+    "The road south is three days on foot and the bridge is out at the ford, "
+    "so most carters go the long way round through the hills.")
+
+
+def judged(role: Role, fact: str, passage: str) -> bool | None:
+    """Did `passage` get `fact` across? `None` when the model would not say.
+
+    Enum-constrained, so a wrong answer is a *well-formed* wrong answer and
+    there is nothing to parse and nothing to retry. That is the finding the
+    whole affordance design rests on: handed a closed list this model
+    classifies reliably, where asked to judge freely it does not.
+    """
+    from combat_engine.story import llm
+
+    got = llm.structured(
+        role,
+        [{"role": "system", "content": COVERED_SYSTEM},
+         {"role": "user", "content": COVERED_USER.format(
+             fact=fact, passage=passage)}],
+        {"type": "object",
+         "properties": {"got_across": {"type": "string",
+                                       "enum": ["yes", "no"]}},
+         "required": ["got_across"]},
+    )
+    said = str(got.get("got_across", "")).strip().lower()
+    return True if said == "yes" else False if said == "no" else None
+
+
+def judge_role(where: str, which: str) -> Role:
+    """The pinned judge. **Temperature 0, and it is never one of the arms.**
+
+    A judge at any other temperature is a different instrument per run, and
+    a judge that is also the model under test cannot be trusted to prefer
+    one arm -- so the host and model are stated on the command line and
+    printed in the report, which is what makes two runs comparable.
+
+    The default is the local 7B because **an instrument must not need an
+    API key or a network it cannot see**: `scripts/CLAUDE.md` asks for a
+    counted skip when nobody is serving, not a red run.
+    """
+    from combat_engine.story import llm
+
+    base = llm.ROLES["match"]
+    return llm.Role(model=which or base.model,
+                    base_url=where or base.base_url,
+                    temperature=0.0, max_tokens=base.max_tokens, seed=7)
+
+
+def judge_controls(role: Role) -> list[str]:
+    """`#809`'s pair, before any fact is scored. What is wrong, or nothing."""
+    wrong: list[str] = []
+    yes = judged(role, JUDGE_POSITIVE,
+                 "He says the fire is not an accident and is not ordinary "
+                 "fire, and will not be drawn further.")
+    if yes is not True:
+        wrong.append(f"positive control: said {yes!r} where the passage "
+                     f"states the fact outright")
+    no = judged(role, JUDGE_POSITIVE, JUDGE_NEGATIVE)
+    if no is not False:
+        wrong.append(f"negative control: said {no!r} for a passage sharing "
+                     f"nothing with the fact")
+    return wrong
 
 
 def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
-          *, ordinary: set[str], classes: set[str]) -> dict:
+          *, ordinary: set[str], classes: set[str],
+          judge: Role | None = None) -> dict:
     """Walk every beat in a campaign log and count.
 
     Only rows carrying `beats` are in scope -- a combat scene writes none,
@@ -670,6 +837,7 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
     seen_rosters: list[tuple[str, ...]] = []
     mismatches: list[tuple[int, int]] = []
     first_names: list[str] | None = None
+    unanswered: list[str] = []
 
     for row in rows:
         if not row.get("beats"):
@@ -712,9 +880,22 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             told |= {str(r.get("fact", "")) for r in beat.get("recalled", ())
                      if str(r.get("fact", "")).strip()}
 
-            # echo -- a fact handed over, handed back. #809's number.
+            # echo -- a fact handed over, handed back. #809's number. And
+            # `covered`, its other half, over the SAME facts so the two are
+            # read as a pair rather than as two measurements.
             for fact in sorted(told):
                 counts["echo"].note(quotes(fact, said), fact[:90])
+                if judge is None:
+                    continue
+                verdict = judged(judge, fact, said)
+                if verdict is None:
+                    # **Not scored as a miss.** A model that would not answer
+                    # is the instrument failing, not the DM, and counting it
+                    # as "not covered" would flatter every later arm that
+                    # happened to get an answer.
+                    unanswered.append(fact[:90])
+                    continue
+                counts["covered"].note(verdict, fact[:90])
 
             # ghosts -- somebody the scene has not got.
             for who in sorted(names_in(said, ordinary)):
@@ -795,6 +976,15 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             counts["secrets"].note((where, text) in leaked,
                                    f"{where}: {text[:70]}")
 
+    if not counts["covered"].asked:
+        counts["covered"].why = (
+            "not asked for -- pass --covered to judge it. `echo` alone is "
+            "gameable by a DM that says nothing, so a run without this is "
+            "half a measurement (#809: echo 20/20 -> 1/20 COST coverage "
+            "20/20 -> 14/20)"
+            if judge is None else
+            f"the judge answered neither yes nor no to any of "
+            f"{len(unanswered)} fact(s)")
     if not counts["rewrote_player"].asked:
         counts["rewrote_player"].why = (
             "no human-played intent carried a typed line -- every intent in "
@@ -834,6 +1024,7 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         "rosters": [list(r) for r in seen_rosters],
         "roster_source": roster.source,
         "mismatches": [list(m) for m in mismatches],
+        "unanswered": unanswered,
         "dictionary": bool(ordinary),
         "unknown_scenes": sorted(unknown),
         "length_mean": round(statistics.mean(lengths)) if lengths else 0,
@@ -984,6 +1175,14 @@ def main() -> int:
                     help="write the figures here, for --compare")
     ap.add_argument("--compare", type=Path, nargs=2, metavar=("A", "B"),
                     help="two --json outputs, scored against each other")
+    ap.add_argument("--covered", action="store_true",
+                    help="also judge whether each fact got across (#809's "
+                         "other half). Needs a model; one call per fact")
+    ap.add_argument("--judge-url", default="",
+                    help="where the judge answers. Default: the local host")
+    ap.add_argument("--judge-model", default="",
+                    help="the pinned judge. **Never one of the arms.** "
+                         "Default: the match role's model")
     args = ap.parse_args()
 
     # **Before anything is counted.** A matcher that has gone blind prints
@@ -1032,8 +1231,48 @@ def main() -> int:
 
     print(f"log {args.log.name}, module {where.name}, "
           f"save {save_path.name if save_path else 'none'}")
+
+    # **The judge's controls run before a single fact is scored**, which is
+    # the order `#809` used and the order `measure-a-model` demands: a judge
+    # that cannot tell the fact from unrelated text produces plausible
+    # numbers for both arms. The first judge written on this path scored a
+    # *verbatim* restatement at 6 of 12.
+    judge = None
+    # **Why `covered` was not scored, when it was asked for.** Without this
+    # the skip read "not asked for -- pass --covered" on a run that *did*
+    # pass it and whose judge failed its controls: a false reason, which is
+    # the same fault this instrument's own `ghosts` skip had and the most
+    # misleading thing it printed.
+    withheld = ""
+    if args.covered:
+        from combat_engine.story import llm
+
+        judge = judge_role(args.judge_url, args.judge_model)
+        why = llm.reachable(judge)
+        if why:
+            print(f"  SKIP covered: {why.splitlines()[0]}")
+            withheld = f"nothing serving for the judge: {why.splitlines()[0]}"
+            judge = None
+        else:
+            print(f"  judge: {judge.model} at {judge.base_url}, "
+                  f"temperature 0")
+            wrong = judge_controls(judge)
+            if wrong:
+                print("  the judge failed its controls, so `covered` is "
+                      "WITHHELD rather than reported:")
+                for what in wrong:
+                    print(f"    {what}")
+                withheld = ("the judge failed its controls: "
+                            + "; ".join(wrong))
+                judge = None
+            else:
+                print("  judge controls: positive yes, negative no -- passed")
+
     got = score(rows, scenes, save,
-                ordinary=ordinary_words(), classes=class_words())
+                ordinary=ordinary_words(), classes=class_words(),
+                judge=judge)
+    if withheld:
+        got["counts"]["covered"]["why"] = withheld
     if not got["beats"]:
         print("no beat in the log matched a scene in the module")
         return NOTHING_IN_SCOPE
