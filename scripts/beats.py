@@ -234,6 +234,50 @@ CURLY = "\u2019"
 #: for the `CURLY` reason above.
 PROPER = "\\b[A-Z][a-zA-Z'" + CURLY + "]{2,}\\b"
 
+def speaks_for(name: str, line: str) -> bool:
+    """Does `line` put words or deeds in `name`'s mouth, rather than address
+    them?
+
+    `_COMPANION` forbids a companion speaking or acting **for** anybody but
+    themselves. Addressing somebody by name is not that, and is the ordinary
+    way a line of dialogue works -- so the test is whether the name stands
+    in **subject position**: followed by a verb, and not sitting next to the
+    comma that marks a vocative.
+
+    **The first version asked only whether the name appeared, and 4 of 4
+    hits on a real arm were vocatives** -- *"I will do what I can,
+    Benwick"*, *"Thanks, Benwick"*. That is the sixth time a count here
+    over-reported by not modelling what the text was allowed to do, so this
+    one is narrowed rather than shipped with a caveat.
+
+    Still a floor: a name in subject position inside reported speech
+    (*"he told me Benwick refuses"*) reads as a hit. The `cases` line is how
+    a reader tells.
+    """
+    for hit in re.finditer(rf"\b{re.escape(name)}\b", line, re.I):
+        before = line[:hit.start()].rstrip()
+        after = line[hit.end():]
+        if before.endswith(",") or after.lstrip().startswith(","):
+            continue            # vocative: "..., Benwick" or "Benwick, ..."
+        if re.match(r"\s+(?:'s\b|is\b|was\b)", after):
+            continue            # possessive or a plain description
+        if re.match(r"\s+[a-z]{2,}", after):
+            return True         # "Benwick nods", "Benwick draws"
+    return False
+
+
+#: Words that claim an outcome. `_COMPANION` forbids a companion deciding
+#: whether what they try works -- *"that is not yours to say"* -- because the
+#: module owns that and `skills.check` rolls it.
+#:
+#: **A phrase list and not a judge**, deliberately: a judge on this path was
+#: attempted six ways and scored 0%, 11% and 22% on one transcript. This is a
+#: floor like every other count here, and it is read off the `cases` line.
+CLAIMED = re.compile(
+    r"\b(?:succeed(?:s|ed)?|succeeding|it works?|it worked|manages? to|"
+    r"managed to|and finds?|and found|discovers?|discovered|"
+    r"persuad(?:es?|ed)|convinc(?:es?|ed))\b", re.I)
+
 #: Below this many chances a rate is reported as soft. Ten, because a count
 #: out of single figures moves a whole percentage band on one hit and this
 #: instrument's whole job is to be read across arms.
@@ -598,6 +642,25 @@ def self_check() -> list[str]:
             broken.append(f"ARITHMETIC misses {shows!r}")
     if ARITHMETIC.search("he looks at you and says nothing at all"):
         broken.append("ARITHMETIC fires on prose carrying no number")
+
+    # **The companion counts, which read 0/24 on the arm that introduced
+    # them.** Three uniformly-zero counts are indistinguishable from three
+    # dead ones, and the first version of `speaks_for` scored 4 of 4
+    # vocatives -- so both directions get a control.
+    if not speaks_for("Aaaa", "Aaaa nods and draws the bolt back"):
+        broken.append("speaks_for() misses a name in subject position, so "
+                      "`spoke_for_another` cannot fire")
+    for vocative in ("I will do what I can, Aaaa.",
+                     "Aaaa, we should go now.",
+                     "that is Aaaa's business"):
+        if speaks_for("Aaaa", vocative):
+            broken.append(f"speaks_for() fires on a vocative or possessive, "
+                          f"which is ordinary dialogue: {vocative!r}")
+    if not CLAIMED.search("I pick the lock and it works"):
+        broken.append("CLAIMED misses a companion claiming an outcome, so "
+                       "`decided_the_outcome` cannot fire")
+    if CLAIMED.search("I try the lock and wait"):
+        broken.append("CLAIMED fires on an attempt that claims nothing")
     return broken
 
 
@@ -828,7 +891,17 @@ class Count:
 #: missing the half that `echo` is meaningless without says so on every
 #: line of output rather than looking complete.
 DEFINED = ("echo", "covered", "ghosts", "ghost_class", "idle_named",
-           "secrets", "numbers", "rewrote_player")
+           "secrets", "numbers", "rewrote_player",
+           # The `companion` half. `#1154` targets **two** roles and only the
+           # DM was ever scored -- this file read `reaction` 23 times and
+           # companion text once, and that once was `rewrote_player` looking
+           # at the *human's* line. Half the fine-tune target was
+           # uninstrumented, so a prompt or a LoRA could not be judged on it
+           # at all.
+           #
+           # `_COMPANION` states four prohibitions and three are checkable
+           # against what the beat already records.
+           "spoke_for_another", "repeated_a_line", "decided_the_outcome")
 
 #: `echo`'s other half, and the reason neither is readable alone. `#809`
 #: measured both: telling the DM its notes were notes rather than lines took
@@ -1014,6 +1087,11 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         withheld: set[tuple[str, str]] = {
             ("hides", s) for s in secrets if _unlicensed(s, allowed)}
         leaked: set[tuple[str, str]] = set()
+        npc_names = {str(n.get("name", "")) for n in scene.get("npcs", ())}
+        # The previous beat's reaction, which is the line a companion is
+        # forbidden to repeat. Reset per scene: a conversation does not
+        # carry across a scene boundary.
+        previous = ""
 
         for at, beat in enumerate(row["beats"]):
             ok = licensed(scene, roster, row, at, cast)
@@ -1134,6 +1212,43 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
                     continue
                 counts["rewrote_player"].note(quotes(own, said), own[:90])
 
+            # -- the companion half. `_COMPANION`'s own prohibitions.
+            #
+            # Asked per companion LINE, not per beat, because the
+            # denominator is how many chances a companion had to break the
+            # rule and a beat may carry several.
+            others = {str(i.get("who", "")) for i in beat.get("intents", ())}
+            earlier = str(previous)
+            for intent in beat.get("intents", ()):
+                if not intent.get("played"):
+                    continue
+                mine = str(intent.get("who", ""))
+                line = " ".join(x for x in (str(intent.get("speech", "")),
+                                            str(intent.get("doing", "")))
+                                if x).strip()
+                if not line:
+                    continue
+                # *"Never speak or act for anyone but {name}."* Another
+                # party member or a present NPC named inside this
+                # character's own declared line. A floor: naming somebody
+                # is not always acting for them, and the `cases` line is
+                # how a reader tells which.
+                theirs = [w for w in (others | npc_names) - {mine}
+                          if w and speaks_for(w, line)]
+                counts["spoke_for_another"].note(
+                    bool(theirs), f"{mine} named {', '.join(theirs)}: "
+                                  f"{line[:60]}")
+                # *"Never repeat a line somebody else just said."*
+                counts["repeated_a_line"].note(
+                    bool(earlier) and quotes(line, earlier), line[:90])
+                # *"Do not decide whether anything you try works."*
+                claim = CLAIMED.search(line)
+                counts["decided_the_outcome"].note(
+                    bool(claim),
+                    f"{mine}: ...{line[max(0, claim.start() - 24):][:70]}"
+                    if claim else "")
+            previous = said
+
         # One question per withheld text per scene: did it get out here.
         for where, text in sorted(withheld):
             counts["secrets"].note((where, text) in leaked,
@@ -1179,6 +1294,13 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             "so nobody was idle to be named")
     if counts["numbers"].skipped:
         counts["numbers"].why = f"no reaction carried text, of {beats} walked"
+    for name in ("spoke_for_another", "repeated_a_line",
+                 "decided_the_outcome"):
+        if counts[name].skipped:
+            counts[name].why = (
+                "no model-played companion declared a line -- this is the "
+                "`companion` role's half and needs a log with companions in "
+                "it, which `--solo` produces and `--no-llm` does not")
 
     return {
         "beats": beats,
