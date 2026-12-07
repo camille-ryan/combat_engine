@@ -47,7 +47,7 @@ uv run scripts/check.py --all     audit every row, not only changed ones
 |---|---|
 | `engine/` | WIDE, and the impact map can narrow it |
 | `etl/` | WIDE **plus** a rebuild |
-| `chargen/`, `story/` | WIDE |
+| `chargen/`, `story/` | WIDE — but see below, most of `story/` does not earn it |
 | `scripts/audit.py` | WIDE |
 | `policy/` | **no audit at all** — `replay`, `fight` and `api_smoke` are the cover |
 | `scripts/` (anything else) | narrow: run that instrument, plant it |
@@ -56,6 +56,33 @@ uv run scripts/check.py --all     audit every row, not only changed ones
 
 `policy/` costing nothing is deliberate: a policy change decides what the AI
 *chooses* among options the rules already allow, so it cannot break a row.
+
+### `story/`'s widen is a blanket, and `audit` is 77% of the bill
+
+`audit.WIDE` matches `src/combat_engine/story/` as a path **prefix**, so any
+`.py` under it buys the whole corpus. The reason it is on that list (#788)
+is specific — it *fields every board*, deciding who stands where, which is
+the input to every row's posing. That is `__init__.py`, `formation.py`,
+`table.py`, `cast_list.py`, `reflavour.py` and `run.py`. It is **not**
+`beat.py`, `save.py`, `llm.py`, `dm.py`, `graph.py`, `importer.py` or
+`maker.py` — the conversation layer, which no content row reads.
+
+**For a conversation-layer change, run the instruments that can observe it:**
+
+```
+uv run scripts/check.py --only seams,leaks,leaks-modules,specs,cited,play,play-god,docs
+```
+
+**`leaks-modules` is not optional there and is the one people drop.** It is
+the only pass that compares a tracked file against *a module's* cast; every
+other leak pass compares against the compendium, and a module's cast was
+never in it. It caught a real leak on the run that prompted this while
+`leaks`, `specs` and `cited` were green on the same file.
+
+Read the cost off `check.py --history` rather than from any figure here, and
+**say in the commit that the corpus sweep is owed** when a board-fielding
+file moved. Narrowing the blanket itself is #1775 and is a *loosening*, so
+it owes plants.
 
 ## The impact map narrows an engine change, with no flag
 

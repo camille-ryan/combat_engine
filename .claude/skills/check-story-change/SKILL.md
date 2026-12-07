@@ -13,12 +13,29 @@ rules are in the root `CLAUDE.md` and the component's rules are in
 uv run scripts/play.py --validate <module>         every problem at once
 uv run scripts/play.py --play <module> --seed 7    a whole adventure
 uv run scripts/play.py --play <module> --god-mode  the story half, no fights
-uv run scripts/check.py --only play,drivers        the gate
+uv run scripts/play.py --play <module> --lines <bank>   unattended, with a
+                                                   player who actually speaks
+uv run scripts/beats.py --log logs/<module>.campaign.jsonl   score what it wrote
 ```
 
+**The gate is the set that can observe the change, and `play,drivers` is
+not it:**
+
+```
+uv run scripts/check.py --only seams,leaks,leaks-modules,specs,cited,play,play-god,docs
+```
+
+**`leaks-modules` is the one that gets dropped and the only one that can
+see a module's cast in a tracked file** — every other leak pass compares
+against the compendium, and an adventure's cast was never in it. It caught
+a real leak on the run that rewrote this line, with `leaks`, `specs` and
+`cited` green on the same file.
+
 **A `story/` change is WIDE for `audit.py`** — but a `.md`-only change is
-not, and neither is anything under `scripts/`. Check what you actually
-touched before paying for a sweep.
+not, and neither is anything under `scripts/`. Most of `story/` does not
+earn the widen either; `gate-a-change` has which files do and the narrow
+set to run instead. Check what you actually touched before paying for a
+sweep.
 
 ## The drivers
 

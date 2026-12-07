@@ -143,6 +143,13 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
   it. When two runs of "the same" prompt disagree, diff the **raw** strings
   before concluding the model is unstable — stable-but-opposite is this
   bug's signature.
+* **A slot added to a measured prompt renders byte-identical when it is
+  empty.** Put the separator in the value, not in the literal, so a caller
+  with nothing to say gets the prompt that was measured. **Prove it by
+  evaluating both literals** — `ast.literal_eval` the old one out of
+  `git show HEAD:<file>` and compare the rendered strings. A source diff
+  lies here, because a `\` continuation inside the string is not in the
+  value.
 * **No arithmetic reaches a prompt.** A number in a prompt is a number the
   model quotes back. A ruling that rolled arrives as a derived word from a
   closed set (`MARGINS`, `beat.FIGHTS`), never as a total, a d20 or a DC.
