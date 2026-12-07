@@ -165,13 +165,43 @@ Two things follow and both matter more than the verdict:
 It shipped because Camille asked for it, and the honest state is
 **unverified**. Reverting is one paragraph in `_DM`.
 
-**And the measurement recipe is here so nobody re-derives it**: feed a
-fixed list of player lines on stdin to
-`play.py --play <module> --seed 21 --solo --god-mode`, which keeps the two
-arms comparable, and count class words against the party line over
-`beats[].reaction` in `logs/<module>.campaign.jsonl`. Not an instrument and
-should not become one -- it needs a live model and ~15 minutes a run, which
-is the cost `scripts/CLAUDE.md --history` exists to refuse.
+**And the measurement recipe is here so nobody re-derives it**:
+
+```
+play.py --play <module> --seed 21 --solo --god-mode --lines <bank>
+```
+
+which keeps two arms comparable, and then `scripts/beats.py` over
+`logs/<module>.campaign.jsonl`. Not an instrument and should not become one
+-- it needs a live model and ~15 minutes a run, which is the cost
+`scripts/CLAUDE.md --history` exists to refuse.
+
+**`--lines` is in that command because the version recorded here for a
+month did not work.** It said *"feed a fixed list of player lines on
+stdin"*, and `play.declare` returns `"", ""` on `not sys.stdin.isatty()`
+**before reading anything** -- so every scripted arm ever run from this note
+had a **silent player** and never touched stdin. Nothing could notice: a
+player who says nothing is a legal run that prints nothing wrong.
+
+What it cost, measured 2026-12-07 on this module, `--solo --god-mode` over
+all 16 scenes:
+
+```
+silent player     3 facts over 18 beats
+interactive      19 facts over 47 beats
+```
+
+Almost nothing the companions declare matches an affordance, so almost
+nothing is ruled and almost no fact is handed to the DM. `echo` and
+`covered` are `#1770`'s two headline counts and both had a denominator of
+**3** -- so the arm could not measure the thing it was built to measure, and
+reported `0%` on both while looking like a clean run.
+
+**A bank is written off the affordances' own `what` fields**, not invented.
+That field is defined as the words a player would type and the matcher
+compares an intent against nothing else, so a bank of plausible-sounding
+lines that match nothing reproduces the whole fault. It lives under
+git-ignored `modules/<id>/`, because it quotes an adventure somebody owns.
 
 **What stands is a structural lead, not a prompt.** `chargen` deals
 unnamed characters (#793), so the party's own names *are* class nouns and

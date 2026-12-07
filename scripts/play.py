@@ -116,6 +116,57 @@ def choose_exit(scene: module_mod.Scene, module: module_mod.Module) -> str:
 #: type at a prompt.
 SPOKEN = re.compile(r'[“"](.+?)[”"]')
 
+#: Player lines for an unattended run, consumed in order, or `None` when a
+#: person is answering. `--lines` fills it.
+#:
+#: **This exists because the recipe `story/NOTES.md` records does not work.**
+#: That note says to *"feed a fixed list of player lines on stdin to
+#: `play.py --play <module> --seed 21 --solo --god-mode`"*, and `declare`
+#: returns `"", ""` on `not sys.stdin.isatty()` **before it reads anything**
+#: -- so a scripted run has a silent player and stdin is never touched. The
+#: recipe went stale against the code and nothing could notice: a silent
+#: player is a legal run that prints nothing wrong.
+#:
+#: What it costs is not cosmetic. A `--solo --god-mode` arm over the whole
+#: of chapter 1 supplied **3 facts across 18 beats**, where an interactive
+#: log of the same module supplied 19 across 47 -- because almost nothing
+#: the companions declare matches an affordance, so almost nothing is ruled
+#: and almost no fact is handed to the DM. `echo` and `covered` are
+#: `#1770`'s two headline counts and both had a denominator of 3. **The arm
+#: could not measure the thing it was built to measure.**
+#:
+#: A list and not a generator, so `--lines` can say how many it read and the
+#: run can say how many were left over -- a scripted arm that ran out of
+#: lines half way is a different measurement from one that did not.
+SCRIPTED: list[str] | None = None
+
+
+#: An explicit "sit this beat out" in a lines file. **A bare dash and not a
+#: blank line**, which is what the first draft used: a bank written with
+#: comment headers between its scenes has blank lines as *formatting*, and
+#: that draft read 12 of 53 entries as deliberate silences. Sitting out is a
+#: real thing to do in a conversation and has to be expressible, but it has
+#: to be expressed rather than fallen into -- a silent player is the fault
+#: this whole flag exists to fix.
+SIT_OUT = "-"
+
+
+def load_lines(where: Path) -> list[str]:
+    """Player lines from a file, one per line, in the order they are used.
+
+    Blank lines and `#` comments are formatting and are dropped -- `#` is the
+    convention a module file already uses for `_note`, so a bank can say
+    which scene each block was written for. A line that is just `-` is an
+    explicit sit-out and comes through as empty.
+    """
+    out: list[str] = []
+    for raw in where.read_text().splitlines():
+        said = raw.strip()
+        if not said or said.startswith("#"):
+            continue
+        out.append("" if said == SIT_OUT else said)
+    return out
+
 
 def declare(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
     """Ask a person what their character does. One prompt, not two.
@@ -140,13 +191,19 @@ def declare(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
     thing to do in a conversation.
     """
     del situation
-    if not sys.stdin.isatty():
+    # **Scripted first, and the tty check second.** A scripted arm has to
+    # work headless, which is the whole point of it, and the non-tty branch
+    # below is what made `story/NOTES.md`'s recorded recipe silently useless.
+    if SCRIPTED is not None:
+        said = SCRIPTED.pop(0).strip() if SCRIPTED else ""
+    elif not sys.stdin.isatty():
         return "", ""
-    try:
-        said = input(f"\n  {actor.name} ({actor.cls}) -- "
-                     f"what do you do? ").strip()
-    except EOFError:
-        return "", ""
+    else:
+        try:
+            said = input(f"\n  {actor.name} ({actor.cls}) -- "
+                         f"what do you do? ").strip()
+        except EOFError:
+            return "", ""
     if not said:
         return "", ""
     spoken = SPOKEN.findall(said)
@@ -473,6 +530,15 @@ def main() -> int:
     )
     ap.add_argument("--save", metavar="NAME", default="", help="write the campaign out")
     ap.add_argument(
+        "--lines", type=Path, metavar="FILE",
+        help="play the person's own character from a file of lines, one per "
+        "beat, instead of from the keyboard. For an unattended arm: a "
+        "silent player declares nothing, almost nothing matches an "
+        "affordance, and almost no fact reaches the DM -- measured at 3 "
+        "facts over 18 beats against 19 over 47 interactive. A blank line "
+        "sits the beat out; `#` is a comment",
+    )
+    ap.add_argument(
         "--no-dm", action="store_true", default=True,
         help="play the module's own written text with no model in the loop. "
         "The default, and what check.py runs: an instrument that needs a "
@@ -561,12 +627,37 @@ def main() -> int:
     if args.resume and not args.play:
         raise SystemExit("--resume needs --play to say which module to resume into.")
     if args.play:
-        return play(
+        if args.lines:
+            if not args.lines.exists():
+                raise SystemExit(f"no such lines file: {args.lines}")
+            global SCRIPTED
+            SCRIPTED = load_lines(args.lines)
+            # **Printed, because a scripted arm is a different measurement
+            # from an interactive one and nothing else would say so.** The
+            # leftover count is printed at the end for the same reason: an
+            # arm that ran out of lines half way through is not the arm that
+            # was asked for, and `scripts/CLAUDE.md` is explicit that a
+            # silent cap reads as "covered everything" when it did not.
+            print(f"   player     scripted, {len(SCRIPTED)} line(s) "
+                  f"from {args.lines}")
+        code = play(
             args.play, seed=args.seed, save_as=args.save,
             quiet=args.quiet, resume=args.resume or "", with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god,
         )
+        # **A scripted arm that ran OUT of lines is a shorter measurement
+        # than it looks**, because every beat after the last one had a
+        # silent player -- which is the fault `--lines` exists to fix,
+        # reappearing quietly at the tail. Leftovers are harmless and are
+        # printed too, so the two cases are told apart rather than inferred.
+        if SCRIPTED is not None:
+            left = len(SCRIPTED)
+            print(f"   player     {left} scripted line(s) unused"
+                  if left else
+                  "   player     every scripted line was used -- if the run "
+                  "had more beats than lines, the tail had a silent player")
+        return code
     ap.print_help()
     return 0
 
