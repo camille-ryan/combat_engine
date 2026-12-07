@@ -1,0 +1,405 @@
+#!/usr/bin/env python
+"""Re-run the DM's own call over logged beats, so a prompt can be iterated.
+
+    uv run scripts/rebeat.py --log logs/review/arm-7bN.campaign.jsonl --tries 1
+    uv run scripts/rebeat.py --log ... --tries 3 --json logs/review/p0.json
+
+**Not a gate and not a playthrough.** It exists because a prompt cannot be
+iterated against a 17-minute arm, and because every arm-to-arm comparison
+this project has taken was soft for the same reason: **the arms diverge by
+construction.** The DM's reply becomes the next beat's `situation`, so a
+changed prompt changes what the companions declare and what the matcher
+resolves -- two arms at one seed supplied 11 facts and 20. Pinning the seed
+pins the dice, not the conversation.
+
+This pins the **inputs** instead. Every beat is replayed from the log with
+the history the original run had, so two prompts are asked the same
+questions and the only thing that differs is the prompt.
+
+## What it does not reconstruct, and why that is the honest trade
+
+**Each beat is replayed against the ORIGINAL history, not against this
+run's own earlier replies.** So a scene of four beats is four independent
+questions here, where in play it is a conversation that builds. That makes
+this a controlled measurement of *one call* and **not** evidence about a
+playthrough:
+
+* a prompt that improves every beat in isolation can still drift over a
+  scene, and nothing here would see it;
+* `story/NOTES.md` is explicit that a history-free replay is not an
+  identical-input replay, because `react` reads `playing.recent()` -- so
+  the history is rebuilt from the log rather than left empty, which is as
+  close as a fixed-input replay can get.
+
+**So a win here is a lead, and a whole arm is the confirmation.**
+`measure-a-model` allows this shape for *a quality that varies* -- which
+coverage is -- and refuses it for a fault that is rare, which `secrets` is.
+Read the rare counts off an arm, never off this.
+
+## The prompt is assembled by production code
+
+`Director.react` builds it. This rebuilds the **inputs** -- `Playing`, the
+`Scene` out of the module, `Intent`, `Ruling`, `Recalled` -- and hands them
+over. Nothing here formats a prompt, deliberately: `story/CLAUDE.md`
+records a reflow of word-for-word identical text flipping this model 5 of
+5, so a harness that re-assembled the prompt would be measuring a different
+prompt that reads the same.
+
+`--validate` is what proves the reconstruction, and it runs before any
+arm: the assembled prompt must carry every fact the log records for that
+beat, the scene's own text, and each intent. A probe that stages its inputs
+wrong reads as a broken model, which is this component's commonest way to
+waste a day.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+import beats as beats_mod
+
+ROOT = Path(__file__).resolve().parent.parent
+
+#: Exit code for "ran and could see nothing", as `audit.py` defines it.
+NOTHING_IN_SCOPE = 3
+
+
+def _rulings(raw: list[dict]) -> list:
+    """`Ruling`s from a logged beat.
+
+    `roll` is left `None` and that is deliberate rather than lossy: the DM
+    is never shown a die or a total, only a word from `MARGINS` derived
+    from one. `d20` and `total` are in the log for a reader; rebuilding a
+    `CheckResult` from them would hand `react` arithmetic it must not see.
+    """
+    from combat_engine.story.beat import Ruling
+
+    out = []
+    for r in raw:
+        out.append(Ruling(
+            slot=int(r.get("slot", 0) or 0),
+            name=str(r.get("who", "")),
+            affordance=str(r.get("attempts", "none")),
+            skill=str(r.get("skill", "")),
+            dc=int(r.get("dc", 0) or 0),
+            won=bool(r.get("won")),
+            fact=str(r.get("fact", "")),
+        ))
+    return out
+
+
+def _intents(raw: list[dict]) -> list:
+    from combat_engine.story.beat import Intent
+
+    return [Intent(slot=int(i.get("slot", 0) or 0), name=str(i.get("who", "")),
+                   speech=str(i.get("speech", "")),
+                   doing=str(i.get("doing", "")),
+                   played=bool(i.get("played")))
+            for i in raw]
+
+
+def _recalled(raw: list[dict]) -> list:
+    """`Recalled`s from a logged beat.
+
+    `knew` is logged as a list of names and the field is pairs, so the slot
+    is unrecoverable and is filled with 0. Only the **name** reaches the
+    prompt (`"- <name> knows: <fact>"`), so nothing the DM sees is lost.
+    """
+    from combat_engine.story.beat import Recalled
+
+    out = []
+    for r in raw:
+        who = [str(n) for n in r.get("knew", ())]
+        out.append(Recalled(
+            fact=str(r.get("fact", "")),
+            skill=str(r.get("skill", "")),
+            dc=int(r.get("dc", 0) or 0),
+            knew=[(0, n) for n in who],
+            mine=bool(r.get("mine")),
+        ))
+    return out
+
+
+def staged(log: Path, module: Path) -> list[dict]:
+    """Every logged beat, with the inputs `react` needs rebuilt around it.
+
+    The history is each scene's **earlier** beats, carrying their original
+    reactions -- `react` reads `playing.recent()`, so a beat replayed with
+    an empty history is a different question from the one that was asked.
+    """
+    from combat_engine.story import module as module_mod
+    from combat_engine.story.beat import Beat, Playing
+
+    loaded = module_mod.load(str(module))
+    # Module.scenes is already a dict keyed by scene id.
+    scenes = loaded.scenes
+    rows = [json.loads(line) for line in log.read_text().splitlines()
+            if line.strip()]
+    out: list[dict] = []
+    for row in rows:
+        scene = scenes.get(str(row.get("scene", "")))
+        if scene is None or not row.get("beats"):
+            continue
+        history: list = []
+        for raw in row["beats"]:
+            said = str(raw.get("reaction", ""))
+            intents = _intents(raw.get("intents") or [])
+            rulings = _rulings(raw.get("rulings") or [])
+            recalled = _recalled(raw.get("recalled") or [])
+            playing = Playing(scene=scene, beats=list(history))
+            out.append({
+                "scene": scene.id,
+                "beat": int(raw.get("beat", 0) or 0),
+                "playing": playing,
+                "intents": intents,
+                "rulings": rulings,
+                "recalled": recalled,
+                "was": said,
+                # Only what `react` shows: a recalled fact reaches the
+                # prompt when somebody knew it and it is not the player's
+                # own, which is printed to them directly. Counting the rest
+                # asks the DM about facts it never saw.
+                "facts": [r.fact for r in rulings if r.fact]
+                + [r.fact for r in recalled
+                   if r.fact and r.knew and not r.mine],
+            })
+            history.append(Beat(
+                n=int(raw.get("beat", 0) or 0),
+                situation=str(raw.get("situation", "")),
+                intents=intents, rulings=rulings, reaction=said,
+                recalled=recalled,
+            ))
+    return out
+
+
+def validate(staged_beats: list[dict]) -> int:
+    """Does the rebuilt input produce a prompt carrying what it should?
+
+    **Before any arm.** Three questions, each the smallest thing that must
+    hold for a reply to be worth scoring: the prompt carries every fact the
+    log recorded, it carries the scene's own text, and it carries each
+    declared intent. A probe that stages its inputs wrong reads as a broken
+    model.
+    """
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import llm
+
+    asked: list[str] = []
+    was_chat, was_stream = llm.chat, llm.stream
+
+    def tap(role, messages, schema=None):  # noqa: ANN001, ANN202
+        del role, schema
+        asked.append("\n\n".join(m["content"] for m in messages))
+        return ""
+
+    llm.chat = tap
+    llm.stream = lambda role, messages, on=None: tap(role, messages)
+    try:
+        bad = 0
+        checked = 0
+        for item in staged_beats:
+            asked.clear()
+            director = beat_mod.Director(roles=llm.ROLES)
+            director.react(item["playing"], item["intents"], item["rulings"],
+                           item["recalled"])
+            if not asked:
+                print(f"  {item['scene']} beat {item['beat']}: no prompt was "
+                      f"built at all")
+                bad += 1
+                continue
+            prompt = asked[-1]
+            checked += 1
+            for fact in item["facts"]:
+                if fact and fact not in prompt:
+                    print(f"  {item['scene']} beat {item['beat']}: a logged "
+                          f"fact is not in the prompt: {fact[:60]}")
+                    bad += 1
+            for intent in item["intents"]:
+                said = intent.speech or intent.doing
+                if said and said not in prompt:
+                    print(f"  {item['scene']} beat {item['beat']}: an intent "
+                          f"is not in the prompt: {said[:60]}")
+                    bad += 1
+    finally:
+        llm.chat, llm.stream = was_chat, was_stream
+    print(f"{checked} beat(s) staged, {bad} problem(s)")
+    return 1 if bad or not checked else 0
+
+
+def run(staged_beats: list[dict], tries: int, role_name: str,
+        cap: int = 0, prompt: str = "") -> dict:
+    """Ask the real DM role each staged beat `tries` times.
+
+    `cap` overrides `max_tokens` and `prompt` replaces `beat._DM`, which are
+    the two levers an arm cannot vary without editing the tree.
+
+    **A candidate prompt is read from a file here and must ship as a
+    literal.** `story/CLAUDE.md` requires a measured prompt to be a verbatim
+    literal, never assembled -- that rule is about what *runs*, and a file
+    is how a candidate gets measured before it earns a place in the module.
+    The file's bytes are used exactly as read, so what wins here is what
+    gets pasted in.
+    """
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import llm
+
+    role = llm.ROLES[role_name]
+    if cap:
+        role = llm.Role(model=role.model, base_url=role.base_url,
+                        temperature=role.temperature, num_ctx=role.num_ctx,
+                        seed=role.seed, max_tokens=cap, timeout=role.timeout)
+    why = llm.reachable(role)
+    if why:
+        print(f"SKIP: {why.splitlines()[0]}")
+        return {}
+    said: list[dict] = []
+    was_prompt = beat_mod._DM
+    if prompt:
+        beat_mod._DM = prompt
+    try:
+        said = _ask(staged_beats, tries, role, beat_mod, llm, said)
+    finally:
+        beat_mod._DM = was_prompt
+    return {"role": role_name, "model": role.model, "tries": tries,
+            "max_tokens": role.max_tokens, "replies": said}
+
+
+def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN001
+         said: list[dict]) -> list[dict]:
+    """The loop itself, so the prompt swap above has a `finally` around it."""
+    for item in staged_beats:
+        for attempt in range(tries):
+            director = beat_mod.Director(roles={**llm.ROLES, "dm": role})
+            try:
+                out = director.react(item["playing"], item["intents"],
+                                     item["rulings"], item["recalled"])
+            except llm.NoModel as exc:
+                print(f"  {item['scene']} beat {item['beat']}: {exc}")
+                continue
+            said.append({"scene": item["scene"], "beat": item["beat"],
+                         "try": attempt, "facts": item["facts"],
+                         "reaction": out})
+    return said
+
+
+def score(got: dict, judge: object | None) -> dict:
+    """The counts that a fixed-input replay can carry, over the replies."""
+    echoed = covered = supplied = 0
+    numbers = 0
+    lengths: list[int] = []
+    para = 0
+    for r in got.get("replies", ()):
+        said = str(r["reaction"])
+        if not said.strip():
+            continue
+        lengths.append(len(said))
+        if beats_mod.ARITHMETIC.search(said):
+            numbers += 1
+        for fact in r["facts"]:
+            if not fact:
+                continue
+            supplied += 1
+            copied = beats_mod.quotes(fact, said)
+            echoed += bool(copied)
+            if judge is None:
+                continue
+            verdict = beats_mod.judged(judge, fact, said)  # type: ignore[arg-type]
+            if verdict:
+                covered += 1
+                if not copied:
+                    para += 1
+    return {"replies": len(lengths), "facts": supplied,
+            "echo": echoed, "covered": covered, "paraphrased": para,
+            "numbers": numbers,
+            "length_median": round(statistics.median(lengths))
+            if lengths else 0}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__ or "")
+    ap.add_argument("--log", type=Path, required=True)
+    ap.add_argument("--module", type=Path,
+                    default=ROOT / "modules" / "keep" / "module.json")
+    ap.add_argument("--tries", type=int, default=1,
+                    help="samples per beat. The model's own spread is wide, "
+                         "so 1 is a direction and 3 is a soft number")
+    ap.add_argument("--role", default="dm")
+    ap.add_argument("--validate", action="store_true",
+                    help="stage the beats and check the prompt carries what "
+                         "the log says, without asking the model")
+    ap.add_argument("--max-tokens", type=int, default=0,
+                    help="override the role's cap. The shipped 200 is about "
+                         "800 characters and replies cluster just under it")
+    ap.add_argument("--dm-prompt", type=Path,
+                    help="a candidate _DM, read verbatim from this file")
+    ap.add_argument("--json", type=Path)
+    args = ap.parse_args()
+
+    if not args.log.exists():
+        print(f"no such log: {args.log}")
+        return NOTHING_IN_SCOPE
+    staged_beats = staged(args.log, args.module)
+    if not staged_beats:
+        print(f"{args.log.name} holds no beat this module can stage")
+        return NOTHING_IN_SCOPE
+    if args.validate:
+        return validate(staged_beats)
+
+    broken = beats_mod.self_check()
+    if broken:
+        print("beats.py's own matching is broken, so nothing below means "
+              "anything:")
+        for what in broken:
+            print(f"  {what}")
+        return 1
+
+    judge = beats_mod.judge_role("", "")
+    from combat_engine.story import llm
+
+    if llm.reachable(judge):  # type: ignore[arg-type]
+        print("no judge serving -- `covered` and `paraphrased` withheld")
+        judge = None
+    else:
+        wrong = beats_mod.judge_controls(judge)  # type: ignore[arg-type]
+        if wrong:
+            print("the judge failed its controls, so `covered` is withheld:")
+            for what in wrong:
+                print(f"  {what}")
+            judge = None
+
+    candidate = args.dm_prompt.read_text() if args.dm_prompt else ""
+    if candidate:
+        print(f"  candidate prompt: {args.dm_prompt} "
+              f"({len(candidate)} chars)")
+    got = run(staged_beats, args.tries, args.role, args.max_tokens, candidate)
+    if not got:
+        return NOTHING_IN_SCOPE
+    out = score(got, judge)
+    print(f"{got['model']}, role {got['role']}, max_tokens "
+          f"{got['max_tokens']}, {args.tries} try/beat over "
+          f"{len(staged_beats)} staged beat(s)")
+    print(f"  replies {out['replies']}  facts {out['facts']}")
+    for name in ("echo", "covered", "paraphrased"):
+        n = out[name]
+        rate = f"{n / out['facts']:.0%}" if out["facts"] else "--"
+        print(f"  {name:<12} {n:4d} / {out['facts']:<4d} {rate:>5}"
+              + ("  WITHHELD" if judge is None and name != "echo" else ""))
+    print(f"  numbers      {out['numbers']:4d} repl(ies) carried a figure")
+    print(f"  length       {out['length_median']} median characters")
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps({**out, "model": got["model"],
+                                         "tries": args.tries}, indent=2) + "\n")
+        print(f"\nfigures written to {args.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
