@@ -47,7 +47,8 @@ uv run scripts/check.py --all     audit every row, not only changed ones
 |---|---|
 | `engine/` | WIDE, and the impact map can narrow it |
 | `etl/` | WIDE **plus** a rebuild |
-| `chargen/`, `story/` | WIDE — but see below, most of `story/` does not earn it |
+| `chargen/` | WIDE — `audit.py` imports it, so the dependency is real |
+| `story/` | **no audit at all** — exempt, and measured; see below |
 | `scripts/audit.py` | WIDE |
 | `policy/` | **no audit at all** — `replay`, `fight` and `api_smoke` are the cover |
 | `scripts/` (anything else) | narrow: run that instrument, plant it |
@@ -57,17 +58,30 @@ uv run scripts/check.py --all     audit every row, not only changed ones
 `policy/` costing nothing is deliberate: a policy change decides what the AI
 *chooses* among options the rules already allow, so it cannot break a row.
 
-### `story/`'s widen is a blanket, and `audit` is 77% of the bill
+### `story/` earns no audit at all, and that is measured
 
-`audit.WIDE` matches `src/combat_engine/story/` as a path **prefix**, so any
-`.py` under it buys the whole corpus. The reason it is on that list (#788)
-is specific — it *fields every board*, deciding who stands where, which is
-the input to every row's posing. That is `__init__.py`, `formation.py`,
-`table.py`, `cast_list.py`, `reflavour.py` and `run.py`. It is **not**
-`beat.py`, `save.py`, `llm.py`, `dm.py`, `graph.py`, `importer.py` or
-`maker.py` — the conversation layer, which no content row reads.
+`audit.NARROW` exempts `src/combat_engine/story/` as a path prefix, so **no
+file under it buys the corpus** — not the conversation layer, and not the
+board-fielding half either. `#788` had put it in `WIDE` by analogy with
+`etl/` and `chargen/`, off the observation that a `story/` change selected
+0 rows. Nobody checked the dependency, and it does not hold: `etl/` moves
+`game.db`, which every row reads; `chargen/` builds every sheet and
+`audit.py` **imports it**; `story/` fields the boards a *campaign* plays
+on, while `_board` builds its own.
 
-**For a conversation-layer change, run the instruments that can observe it:**
+Measured by firing rows through `_audit_once`, the production path, and
+asking what got imported:
+
+```
+4 rows posed:  28 engine modules, chargen, and ZERO story modules
+```
+
+So a `story/` change cannot move a row this instrument fires, and the 0
+rows `#788` saw was the correct answer to the question it asked. #1775.
+
+**`audit` is not `story/`'s cover and never was** — `play` and `play-god`
+are, playing a whole adventure through a roleplay scene, a challenge, a
+fight and a rest. Run what can observe the change:
 
 ```
 uv run scripts/check.py --only seams,leaks,leaks-modules,specs,cited,play,play-god,docs
@@ -79,10 +93,15 @@ other leak pass compares against the compendium, and a module's cast was
 never in it. It caught a real leak on the run that prompted this while
 `leaks`, `specs` and `cited` were green on the same file.
 
-Read the cost off `check.py --history` rather than from any figure here, and
-**say in the commit that the corpus sweep is owed** when a board-fielding
-file moved. Narrowing the blanket itself is #1775 and is a *loosening*, so
-it owes plants.
+**The exemption rests on a measurement, so it is guarded.**
+`audit._story_untouched` asks `sys.modules` *after* the rows have fired —
+an import inside a function is invisible until it runs — and reddens the
+run naming the modules if anything under `story/` was loaded. The day
+something `audit.py` imports reaches into `story/`, this exemption becomes
+`#788`'s bug reintroduced under a `check.py` that says `ok audit`. Do not
+silence it.
+
+Read the cost off `check.py --history` rather than from any figure here.
 
 ## The impact map narrows an engine change, with no flag
 
