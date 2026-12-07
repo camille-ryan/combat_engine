@@ -178,6 +178,25 @@ class Actor:
     control: str = "ai"
     voice: str = ""
     wants: str = ""
+    #: What this character's sheet says about them, as a sentence, already
+    #: prefixed with its own newline -- or `""`.
+    #:
+    #: **Empty leaves `_COMPANION` byte-identical to the prompt that was
+    #: measured**, which is why the newline lives in the value rather than in
+    #: the literal. A party with no sheet context gets exactly the prompt it
+    #: got before `#1772`, and a reflow of word-for-word identical text has
+    #: flipped this model 5 times of 5, invisibly in a diff.
+    #:
+    #: **Rendered by the caller, not here.** `run.actors_for` owns it because
+    #: it is the only place holding both the `Sheet` and the `Persona`, and
+    #: because resolving a race ref to a printed word needs the localisation
+    #: -- which `beat.py` has no business reaching for.
+    #:
+    #: **No level, and no other number.** `story/CLAUDE.md`: no arithmetic
+    #: reaches a prompt, because a number in a prompt is a number the model
+    #: quotes back. Level is the most quotable figure on a sheet, so trained
+    #: skills, race and temperament go in and everything countable stays out.
+    sheet: str = ""
 
     @property
     def played(self) -> bool:
@@ -475,7 +494,7 @@ AskHuman = Callable[[Actor, str], tuple[str, str]]
 #: ending with "X, what do you say and do?", took it to 4 of 4 in character.
 _COMPANION = """\
 You are {name}, a {cls} and a member of the adventuring party. {voice}
-Right now you want: {wants}
+Right now you want: {wants}{sheet}
 
 You are a PLAYER CHARACTER being spoken TO. You are not any of the other \
 people in this scene.
@@ -1130,6 +1149,7 @@ class Director:
                 {"role": "system", "content": _COMPANION.format(
                     name=actor.name, cls=actor.cls,
                     voice=actor.voice or "", wants=actor.wants or "to get through this",
+                    sheet=actor.sheet,
                 )},
                 {"role": "user", "content": "\n\n".join(told)},
             ],

@@ -393,6 +393,41 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
                 except llm.NoModel as exc:
                     print(f"\n{exc}")
                     return 2
+        # **Who the party are, once, before the first scene. #1772.**
+        #
+        # Only when they have none: a resumed campaign and a hand-made party
+        # keep the personas they already have, so this cannot rename
+        # somebody's character out from under them.
+        #
+        # Here rather than in `run.begin` for two reasons. The model is only
+        # known at this point -- and `story/` must not acquire a model
+        # dependency, which is why `draw_personas` takes a plain callable and
+        # gets `None` under `--no-llm`. Names are drawn either way; it is
+        # only the temperament that needs anybody to be serving.
+        #
+        # The stream is derived from the campaign seed and the word
+        # "personas", the same shape every scene uses, so a replay pins and
+        # adding this does not move any fight's dice.
+        if not campaign.personas:
+            import random as _random
+
+            ask_model = None
+            if director is not None and not no_llm:
+                def ask_model(prompt: str) -> str:
+                    return llm.chat(
+                        roles["companion"],
+                        [{"role": "user", "content": prompt}])
+
+            campaign.personas = save_mod.draw_personas(
+                campaign.party,
+                _random.Random(f"{campaign.seed}:personas"),
+                ask_model,
+            )
+            told = sum(1 for p in campaign.personas if p.personality)
+            print("   party      "
+                  + ", ".join(p.name for p in campaign.personas)
+                  + (f"  ({told} with a temperament)" if told else
+                     "  (no temperament -- nothing was serving)"))
         if god:
             # Loud, and above the party line. A session whose victories were
             # free has to say so every time, or a transcript of it reads as

@@ -35,8 +35,10 @@ than half-reading a file.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from random import Random
 
 from combat_engine.db import ROOT
 
@@ -65,6 +67,43 @@ DEFAULT_WANTS = {
 }
 
 
+#: Invented given names for a dealt party. **Every one checked by hand
+#: against the localisation**, which `story/CLAUDE.md` requires because
+#: authoring flavour into a tracked file is a third way to leak a printed
+#: name and neither gate covers it -- `leaks.py --cited` needs a cited ref
+#: and an invention cites none.
+#:
+#: The check is: reduce every name, plural, possessive and alias field in
+#: `localization/names.json` to its word tokens -- 23,881 of them -- and drop
+#: any candidate whose lowercase form is in that set. It was held to its own
+#: controls first, because a filter that catches nothing looks identical to a
+#: clean candidate list: three names from an earlier draft collided and all
+#: three were caught, two nonsense strings were not. **All three collisions
+#: were ordinary English nouns that are also printed names**, which is
+#: exactly the case `leaks.py`'s wide walk waives as ordinary vocabulary --
+#: so passing that gate would not have caught any of them. That is why the
+#: rule says by hand.
+#:
+#: **One word each, deliberately.** A two-word invented name multiplies the
+#: collision surface and is the precise shape the wide walk waives, so a
+#: surname would be the least checkable thing here.
+GIVEN_NAMES = (
+    "Aldric", "Brynn", "Caius", "Dorsa", "Eilif", "Fennick", "Gerta",
+    "Halvard", "Imrelle", "Joss", "Kestra", "Lumen", "Maret", "Norwen",
+    "Orrin", "Peska", "Rhian", "Torvin", "Ulla", "Vesper", "Wren",
+    "Yarrow", "Zeph", "Calla", "Dreng", "Ebba", "Faron", "Gull",
+    "Hesper", "Isolde", "Jorund", "Kael", "Linnet", "Mabon", "Nessa",
+    "Oriel", "Perrin", "Soren", "Tamsin", "Ulrich", "Vadim", "Welles",
+    "Ysolde", "Anka", "Bertin", "Cleve", "Darrow", "Edda", "Flenn",
+    "Garrick", "Hollis", "Ivar", "Jessa", "Korin", "Lisbet", "Marek",
+    "Nadia", "Osric", "Petra", "Quintus", "Rulf", "Selva", "Thorne",
+    "Udo", "Vanya", "Wilmot", "Yannic", "Zora", "Alcuin", "Bryda",
+    "Corvin", "Delphine", "Esben", "Fiora", "Gunnar", "Hilde", "Ingrid",
+    "Jarek", "Kiara", "Lazlo", "Mirel", "Nolan", "Odette", "Pell",
+    "Rhoda", "Sten", "Tova", "Urien", "Volund", "Weslin",
+)
+
+
 @dataclass
 class Persona:
     """Who a character is, as opposed to what they can do.
@@ -82,6 +121,52 @@ class Persona:
     name: str = ""
     voice: str = ""
     wants: str = ""
+    #: A sentence or two on who this person is, beyond what they want.
+    #:
+    #: **Not on the sheet and not derivable from it**, which is the whole
+    #: reason it lives here. `Sheet.background` is a *ref* and the
+    #: `background` table is `(ref, skills)` with no narrative text
+    #: anywhere, so "background" reduces to a skill pair and personality
+    #: does not exist in `chargen` at all. Measured before adding this,
+    #: rather than assumed.
+    #:
+    #: Round-trips for free: `to_dict` uses `asdict` and both readers filter
+    #: on `__dataclass_fields__`, so this needed no serialisation change.
+    #: That is worth saying because `Campaign` is otherwise hand-serialised
+    #: and a field written and not read resets silently on every load.
+    personality: str = ""
+
+    @classmethod
+    def drawn(cls, who: str, name: str) -> Persona:
+        """A dealt character with an invented name rather than a class noun.
+
+        **Replaces `by_class` as the default, and that is the point of
+        `#1772`.** `by_class` set `name = cls.title()`, so the companion
+        prompt rendered literally *"You are Cleric, a cleric and a member of
+        the adventuring party"* -- training on which teaches a model that a
+        character **is** their class.
+
+        `story/NOTES.md` predicted the consequence and it is measurable:
+        *"the party's own names are class nouns and the DM is already
+        writing 'the cleric', 'the wizard' ... The prediction is that this
+        dissolves when characters have names."*
+
+        `wants` still comes from the class table, which is a different thing
+        -- what somebody wants is a role in the party, where a name is not.
+
+        **The name is handed in, not drawn here**, because uniqueness is a
+        property of the *party* and not of one character. `draw_personas` is
+        the thing that owns the stream and samples without replacement -- two
+        characters called the same thing reads as a bug, which is the lesson
+        already recorded in `by_class` below about a party of "Cleric 2,
+        Rogue 3, Wizard 4".
+        """
+        word = (who or "adventurer").strip().lower()
+        return cls(
+            name=name,
+            voice="",
+            wants=DEFAULT_WANTS.get(word, "to come out of this better off"),
+        )
 
     @classmethod
     def by_class(cls, who: str, nth: int = 0) -> Persona:
@@ -98,6 +183,80 @@ class Persona:
             voice="",
             wants=DEFAULT_WANTS.get(word, "to come out of this better off"),
         )
+
+
+#: What a character is asked about themselves, once, at the start of a
+#: campaign. **A verbatim literal with one `.format` slot and never
+#: reflowed** -- `story/CLAUDE.md` records a reflow of word-for-word
+#: identical text flipping this model 5 times of 5 to a different stable
+#: answer, invisibly in a diff.
+#:
+#: It is given the **class** and not the name, because the class is what the
+#: sheet actually says and a name the model picked out of a table tells it
+#: nothing. And it is asked for two sentences about temperament rather than
+#: for a biography: an invented history becomes canon the moment it reaches
+#: a prompt, and nothing here has checked it against the module.
+INVENT_PERSONALITY = """\
+You are writing one line of character description for a tabletop game.
+
+Describe the TEMPERAMENT of a {cls}: how they behave with other people, what
+they are like to travel with. Two short sentences.
+
+Do not give them a name. Do not give them a history, a home, a family or a
+quest. Do not mention their class, their level or anything they can do.
+Write only what they are like.
+"""
+
+
+def invent_personality(cls_: str, ask: Callable[[str], str] | None) -> str:
+    """Two sentences on a character's temperament, or `""`.
+
+    **`ask` is a callable and not a `Role`, so `story` keeps no opinion
+    about which model answers** -- the caller owns that, which is the same
+    seam `llm.Role` exists for. `None` means nobody is serving, and the
+    answer is then **empty rather than invented locally**: a canned
+    personality table keyed on class would reintroduce exactly the
+    class-shaped identity `#1772` exists to remove, which is the one
+    fallback that would be worse than none.
+
+    Anything the model returns is kept as-is. It is prose about somebody who
+    does not exist yet, so there is nothing for it to contradict -- which is
+    why this is asked **once at the start** and not per scene, where it
+    would be invention competing with canon.
+    """
+    if ask is None:
+        return ""
+    try:
+        said = ask(INVENT_PERSONALITY.format(cls=cls_)).strip()
+    except Exception:
+        # A model failing to answer should cost this character a
+        # description, not end the campaign before it starts.
+        return ""
+    return " ".join(said.split())
+
+
+def draw_personas(party: Party, rng: Random,
+                  ask: Callable[[str], str] | None = None) -> list[Persona]:
+    """One persona per sheet: an invented name, a want, a temperament.
+
+    **Sampled without replacement**, so no two characters share a name.
+    `GIVEN_NAMES` is far longer than any party, and a party larger than the
+    table falls back to re-drawing rather than refusing -- a repeated name is
+    worse than a crash only in theory, and a party of ninety is not a thing.
+
+    The stream is the caller's. `run.begin` derives it from the campaign
+    seed so a replay pins, which is the same discipline as every scene
+    drawing from its own stream.
+    """
+    pool = list(GIVEN_NAMES)
+    rng.shuffle(pool)
+    out: list[Persona] = []
+    for slot, sheet in enumerate(party.sheets):
+        name = pool[slot] if slot < len(pool) else rng.choice(GIVEN_NAMES)
+        who = Persona.drawn(sheet.cls, name)
+        who.personality = invent_personality(sheet.cls, ask)
+        out.append(who)
+    return out
 
 
 @dataclass

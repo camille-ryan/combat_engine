@@ -56,6 +56,7 @@ from . import (
     PARTY,
     Party,
     Shape,
+    Sheet,
     affliction,
     arrival_squares,
     bands_of,
@@ -99,7 +100,7 @@ from .module import (
 from .objective import area, field_thing, watcher
 from .reflavour import Dressed
 from .reflavour import apply as apply_flavour
-from .save import Campaign
+from .save import Campaign, Persona
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
 #: target is 7-8 rounds; this is the backstop, not the goal.
@@ -1040,8 +1041,80 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
         out.append(beat_mod.Actor(
             slot=slot, name=who.name or sheet.cls.title(), cls=sheet.cls,
             control=campaign.controls(slot), voice=who.voice, wants=who.wants,
+            sheet=sheet_line(sheet, who),
         ))
     return out
+
+
+def race_word(ref: str) -> str:
+    """A race ref as its printed word, or `""`.
+
+    **Reads `db.localisation()` directly, never through `api/`.** The
+    package imports nothing from `api/` and `.importlinter` holds that;
+    `db.py` sits below every component, so this is the legal route.
+
+    Worth naming what it costs: `api.wire.names_enabled` gates printed names
+    behind `CE_NAMES` for a hosted deployment, and this bypasses that gate.
+    Camille's call, 2026-12-07, asked for race in the prompt knowing that --
+    an NPC's printed name out of a module already reaches one, so the
+    precedent is established rather than set here. It is the tier-1 question
+    in `#467`, which is deferred until the first distribution.
+
+    Empty on a machine with no `localization/`, which is the honest answer
+    and the one that keeps a fresh clone playable.
+    """
+    if not ref:
+        return ""
+    from combat_engine.db import localisation
+
+    got = localisation().get(ref) or {}
+    return str(got.get("name", "")) if isinstance(got, dict) else ""
+
+
+def sheet_line(sheet: Sheet, who: Persona) -> str:
+    """What a character's sheet says about them, for `_COMPANION`. #1772.
+
+    **Returns `""` or a string beginning with a newline**, so an actor with
+    nothing to say leaves the prompt byte-identical to the one that was
+    measured. `Actor.sheet` says why that matters.
+
+    Three things go in and the choice of three is the whole design:
+
+    * **trained skills**, which say what a character is good at and are the
+      one thing asked for that is genuinely on the sheet;
+    * **race**, as its printed word -- the only sheet field that says who
+      somebody is rather than what they can do;
+    * **temperament**, from `Persona.personality`, because `chargen` models
+      none of it and `Sheet.background` is a ref with no prose behind it.
+
+    **Level, feats, scores, hp and surges all stay out.** Not an oversight:
+    no arithmetic reaches a prompt, because a number in a prompt is a number
+    the model quotes back, and a ruling is handed over as a derived word
+    rather than a total. Level is the most quotable number on a sheet.
+
+    Skills are listed in the sheet's own order rather than sorted. The order
+    is `chargen`'s and is stable per campaign, and sorting would be a second
+    arrangement of the same facts for no reader's benefit.
+    """
+    bits: list[str] = []
+    race = race_word(sheet.race)
+    trained = [s for s in sheet.skills if s]
+    if race and trained:
+        bits.append(f"You are {race}, trained in {_and_list(trained)}.")
+    elif race:
+        bits.append(f"You are {race}.")
+    elif trained:
+        bits.append(f"You are trained in {_and_list(trained)}.")
+    if who.personality:
+        bits.append(who.personality)
+    return "\n" + " ".join(bits) if bits else ""
+
+
+def _and_list(words: list[str]) -> str:
+    """`a`, `a and b`, `a, b and c`. Prose, because the prompt is prose."""
+    if len(words) == 1:
+        return words[0]
+    return ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def down(campaign: Campaign) -> list[str]:
