@@ -101156,7 +101156,7 @@ def a_beat_rolls_once_per_affordance_and_leaves_when_told(out: Result) -> None:
     was = llm_mod.chat
 
     def listen(role: llm_mod.Role, messages: list[dict],
-               schema: dict | None = None) -> str:
+               schema: dict | None = None, **_: object) -> str:
         del role, schema
         heard.append(messages[-1]["content"])
         return "Halvard sets down his cup."
@@ -101215,7 +101215,7 @@ def a_beat_rolls_once_per_affordance_and_leaves_when_told(out: Result) -> None:
     was_chat = llm_mod.chat
 
     def ragged_reply(role: llm_mod.Role, messages: list[dict],
-                     schema: dict | None = None) -> str:
+                     schema: dict | None = None, **_: object) -> str:
         del role, messages, schema
         return ragged
 
@@ -101856,8 +101856,13 @@ def a_scene_shows_the_player_less_than_it_tells_the_dm(out: Result) -> None:
     seen_prompts: list[str] = []
     real = llm.chat
 
+    # `**_` swallows the keyword-only `tag` and `supplied` that `llm.chat`
+    # now takes for `CE_CAPTURE`. A double has to match the signature it
+    # stands in for, and this one went red the moment production grew one --
+    # which is the right direction: an `Intent` field added in the middle
+    # once slid silently into every positional call in the tree.
     def wiretap(role: llm.Role, messages: list[dict],
-                schema: dict | None = None) -> str:
+                schema: dict | None = None, **_: object) -> str:
         del role, schema
         seen_prompts.append(messages[-1]["content"])
         return "The host refills a cup."
@@ -101912,7 +101917,7 @@ def a_scene_shows_the_player_less_than_it_tells_the_dm(out: Result) -> None:
     asked: list[str] = []
 
     def tap2(role: llm.Role, messages: list[dict],
-             schema: dict | None = None) -> str:
+             schema: dict | None = None, **_: object) -> str:
         del role, schema
         asked.append(messages[-1]["content"])
         return "The barkeep pours."
@@ -103550,7 +103555,7 @@ def the_dm_may_invent_but_not_contradict(out: Result) -> None:
     real_chat = llm.chat
 
     def tap(role: llm.Role, messages: list[dict],
-            schema: dict | None = None) -> str:
+            schema: dict | None = None, **_: object) -> str:
         del role, schema
         seen.append(messages[-1]["content"])
         return "Halvard sets down his cup."
@@ -129852,7 +129857,7 @@ def the_scene_s_text_is_read_once_and_details_are_spent(out: Result) -> None:
         seen: list[str] = []
 
         def tap(role: beat_mod.llm.Role, messages: list[dict],
-                schema: dict | None = None) -> str:
+                schema: dict | None = None, **_: object) -> str:
             del role, schema
             seen.append(messages[-1]["content"])
             return "Halvard nods."
@@ -133480,7 +133485,7 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
     said: dict[str, str] = {}
 
     def catch(role: beat_mod.llm.Role, messages: list[dict],
-              schema: dict | None = None) -> str:
+              schema: dict | None = None, **_: object) -> str:
         said["user"] = messages[-1]["content"]
         return "The friar sets down the cup."
 

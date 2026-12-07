@@ -1130,7 +1130,7 @@ class Director:
             self.roles["match"],
             [{"role": "system", "content": _WHO_ANSWERS},
              {"role": "user", "content": "\n\n".join(told)}],
-            schema)
+            schema, tag="answers")
         self.spend.note("answers", ok=bool(got))
         picked = str(got.get("who", ""))
         if picked == "everyone":
@@ -1177,7 +1177,7 @@ class Director:
             self.roles["match"],
             [{"role": "system", "content": _WOULD_KNOW},
              {"role": "user", "content": "\n\n".join(told)}],
-            schema)
+            schema, tag="know")
         self.spend.note("know", ok=bool(got))
         answer = str(got.get("how_well", ""))
         return answer if answer in KNOWING else "not at all"
@@ -1242,6 +1242,7 @@ class Director:
                 {"role": "user", "content": "\n\n".join(told)},
             ],
             _SPEAK_SCHEMA,
+            tag="companion",
         )
         self.spend.note("companion", ok=bool(got))
         return Intent(
@@ -1287,6 +1288,7 @@ class Director:
                 {"role": "user", "content": "\n".join(told)},
             ],
             _match_schema(names, ids),
+            tag="match",
         )
         self.spend.note("match", ok=bool(got))
         by_name = {i.name: i.slot for i in intents}
@@ -1569,10 +1571,41 @@ class Director:
             {"role": "system", "content": _DM},
             {"role": "user", "content": "\n\n".join(told)},
         ]
+        # **What this call was handed, and what was kept back.** Only the
+        # code that assembles the prompt knows this, which is why it is
+        # recorded here rather than derived later: `scripts/beats.py`
+        # re-derived it and was wrong five separate ways -- it counted facts
+        # the DM never saw, could not tell a withheld line from a licensed
+        # one, and scored the adventure's own cast as inventions. Every one
+        # of those was the scorer guessing at what this function knows.
+        #
+        # Built only when something is capturing, so an ordinary session
+        # pays nothing for it.
+        supplied = None
+        if llm.capturing():
+            supplied = {
+                "scene": scene.id,
+                "beat": len(playing.beats) + 1,
+                "facts": [r.fact for r in rulings if r.fact],
+                "recalled": [r.fact for r in (recalled or [])
+                             if r.knew and not r.mine],
+                # The two halves a scorer cannot see from the outside.
+                "withheld_recalled": [r.fact for r in (recalled or [])
+                                      if r.fact and (not r.knew or r.mine)],
+                # `cast` is the `Npc` objects actually in the prompt;
+                # `speaking` is only their names.
+                "licensed": [line for npc in cast for line in npc.knows],
+                "hidden": [line for npc in playing.cast()
+                           for line in npc.hides],
+                "here": sorted(speaking),
+                "declared": [i.slot for i in intents],
+            }
         speak = llm.stream if self.phases is not None else llm.chat
-        text = (speak(self.roles["dm"], asked, self.phases)
+        text = (speak(self.roles["dm"], asked, self.phases,
+                      tag="dm", supplied=supplied)
                 if self.phases is not None
-                else speak(self.roles["dm"], asked)).strip()
+                else speak(self.roles["dm"], asked,
+                           tag="dm", supplied=supplied)).strip()
         self.spend.note("dm", ok=bool(text))
         return _whole(text) or "The moment passes."
 

@@ -63,6 +63,7 @@ failing when nobody is serving.
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -301,7 +302,8 @@ PHASES = ("thinking", "content")
 
 
 def stream(role: Role, messages: list[dict],
-           on: Callable[[str, str], None] | None = None) -> str:
+           on: Callable[[str, str], None] | None = None,
+           *, tag: str = "", supplied: dict | None = None) -> str:
     """One turn, streamed, reporting which phase each chunk belongs to. #931.
 
     Camille, playing: *"When we do the UI there should be a 'thinking...'
@@ -338,7 +340,7 @@ def stream(role: Role, messages: list[dict],
         # The Anthropic path has its own streaming shape and `dm.py` is
         # unexercised live (#794), so this would be an untested branch
         # claiming a capability. Fall back rather than pretend.
-        return chat(role, messages)
+        return chat(role, messages, tag=tag, supplied=supplied)
     options: dict[str, Any] = {
         "num_ctx": role.num_ctx,
         "temperature": role.temperature,
@@ -356,6 +358,7 @@ def stream(role: Role, messages: list[dict],
         }).encode(),
         headers={"content-type": "application/json"},
     )
+    began = time.monotonic()
     said: list[str] = []
     thought: list[str] = []
     try:
@@ -409,15 +412,86 @@ def stream(role: Role, messages: list[dict],
             f"A reasoning model needs `max_tokens` to cover thinking as "
             f"well: set it in saves/<campaign>.roles.json."
         )
+    if CAPTURE:
+        record(tag, role, messages, text, time.monotonic() - began,
+               supplied=supplied)
     return text
 
 
-def chat(role: Role, messages: list[dict], schema: dict | None = None) -> str:
-    """One turn, against whichever backend the role names."""
-    return (_ollama if role.local else _anthropic)(role, messages, schema)
+# -- what was asked, and what was withheld ----------------------------------
 
 
-def structured(role: Role, messages: list[dict], schema: dict) -> dict:
+#: Where a session writes every model call it makes, or empty for none.
+#: **Off unless the environment says otherwise**, which is the whole of how
+#: this stays out of the way: `check.py` runs `--solo --no-llm`, and
+#: `story/CLAUDE.md` is explicit that nothing on this path may become
+#: something the suite needs.
+#:
+#:     CE_CAPTURE=logs/keep.prompts.jsonl uv run scripts/play.py --play ...
+CAPTURE = os.environ.get("CE_CAPTURE", "").strip()
+
+
+def capturing() -> bool:
+    """Is anything being written. Cheap enough to call per request."""
+    return bool(CAPTURE)
+
+
+def record(tag: str, role: Role, messages: list[dict], reply: str,
+           took: float, *, supplied: dict | None = None) -> None:
+    """Write down one call, verbatim, if `CE_CAPTURE` names a file.
+
+    **`messages` goes down exactly as it was sent.** Never re-joined, never
+    re-wrapped, never normalised: `story/CLAUDE.md` records a reflow of
+    word-for-word identical text flipping this model 5 times of 5, so a
+    record that tidied the prompt would describe a call nobody made. The
+    whole value of a captured prompt is that it is the bytes.
+    """
+    if not CAPTURE:
+        return
+    row = {
+        "tag": tag,
+        "model": role.model,
+        "base_url": role.base_url,
+        "temperature": role.temperature,
+        "max_tokens": role.max_tokens,
+        "seed": role.seed,
+        "ms": round(took * 1000),
+        "messages": messages,
+        "reply": reply,
+    }
+    if supplied is not None:
+        row["supplied"] = supplied
+    try:
+        where = Path(CAPTURE)
+        where.parent.mkdir(parents=True, exist_ok=True)
+        with where.open("a") as fh:
+            fh.write(json.dumps(row) + "\n")
+    except OSError:
+        # **A capture that cannot be written must not end a session.** It is
+        # an observation of the game, not part of it, and a full disk during
+        # somebody's campaign is not a reason to stop playing.
+        pass
+
+
+def chat(role: Role, messages: list[dict], schema: dict | None = None,
+         *, tag: str = "", supplied: dict | None = None) -> str:
+    """One turn, against whichever backend the role names.
+
+    `tag` names the job -- the same string `Spend.note` is given -- so a
+    capture and the accounting agree by construction rather than by a second
+    lookup. `supplied` is what the caller handed the model and what it
+    withheld; only `beat.Director.react` fills it, and `record` says why.
+    """
+    started = time.monotonic()
+    out = (_ollama if role.local else _anthropic)(role, messages, schema)
+    if CAPTURE:
+        record(tag, role, messages, out, time.monotonic() - started,
+               supplied=supplied)
+    return out
+
+
+def structured(role: Role, messages: list[dict], schema: dict,
+               *, tag: str = "") -> dict:
     """One turn that must come back as an object. `{}` when it does not.
 
     A small model occasionally returns an empty string rather than JSON -- on
@@ -426,7 +500,7 @@ def structured(role: Role, messages: list[dict], schema: dict) -> dict:
     that hides the failure**: the whole point of the affordance design is that
     a wrong answer is cheap, so a missing one should be too.
     """
-    text = chat(role, messages, schema).strip()
+    text = chat(role, messages, schema, tag=tag).strip()
     if not text:
         return {}
     try:
