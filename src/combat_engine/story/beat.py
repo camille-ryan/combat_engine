@@ -50,6 +50,7 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from random import Random
 from typing import Any
 
 from combat_engine.dc import dc as dc_for
@@ -178,6 +179,11 @@ class Actor:
     control: str = "ai"
     voice: str = ""
     wants: str = ""
+    #: The skills this character is trained in, lowercased, as `Sheet.skills`
+    #: holds them. **Structured, where `sheet` below is prose**: `joins` asks
+    #: whether a scene's open affordances need something this character is
+    #: good at, and that is a set intersection rather than a sentence.
+    skills: tuple[str, ...] = ()
     #: What this character's sheet says about them, as a sentence, already
     #: prefixed with its own newline -- or `""`.
     #:
@@ -410,6 +416,17 @@ class Playing:
     #: Lore facts already rolled for, so a `once` row is not re-rolled on
     #: a second visit. Carried in from the campaign, not reset per scene.
     asked: set[str] = field(default_factory=set)
+    #: The campaign's own seed, for the one draw this module makes --
+    #: `_with_the_stake`. **Not a second source of randomness**: it is the
+    #: same number every other stream here derives from, and it is carried
+    #: so the draw can follow the documented shape,
+    #: `Random(f"{seed}:{module}:{scene}")`.
+    #:
+    #: Without it the stream was `(scene, beat index)`, which pins a replay
+    #: and also makes **every campaign hear the same characters speak in the
+    #: same order** -- a six-beat scene had six possible draws, fixed by its
+    #: id. Zero is a legal value and means an unseeded campaign.
+    seed: int = 0
     #: Affordance ids actually **won**. `spent` is not the same thing -- it
     #: includes failures, and a failed Perception does not reveal anybody.
     found: set[str] = field(default_factory=set)
@@ -924,6 +941,106 @@ def linking(playing: Playing, one: str, two: str) -> Standing:
                     knows="well" if facts else "vaguely")
 
 
+def _spoke_recently(playing: Playing, slot: int) -> int:
+    """How many beats ago this slot last declared. Large means a long time.
+
+    Used only to break a tie between characters with an equal stake, so the
+    same one does not take every moment of a scene they all care about.
+    """
+    for ago, beat in enumerate(reversed(playing.beats), start=1):
+        if any(i.slot == slot for i in beat.intents):
+            return ago
+    return len(playing.beats) + 1
+
+
+def stake_in(actor: Actor, playing: Playing) -> int:
+    """How much this character has riding on the scene right now.
+
+    **Derived, not asked.** `joins` used to spend a model call on which
+    single companion to turn to -- 1 of the 4.5 calls a beat makes, 22% of a
+    session. Measured over two whole playthroughs, that call **collapsed
+    onto one or two characters and left the rest mute for the entire
+    campaign**: 18 beats gave slot 1 twelve moments, slot 3 six, and three
+    characters none; 16 beats gave slot 4 ten, slot 1 four, slot 3 two.
+
+    A blind rotation would fix the muteness and lose the point, which is
+    Camille's: *"I would greatly prefer something akin to 'does this
+    character have a stake right now'. At a real table, often times certain
+    characters will be mostly silent during some scenes."*
+
+    So a stake is two things the module already states, and both are a
+    lookup rather than a judgement:
+
+    * **a skill they are trained in that an open affordance asks for.** The
+      scene says which skills act on it and `chargen` says who is trained,
+      so "this is yours" is a set intersection. Weighted above recall,
+      because it is about what they can do *now*;
+    * **something they knew that has already come up**, which is this
+      character having been established as the one who knows about it.
+
+    Zero is a real answer and is the half of Camille's note that matters:
+    a character with no stake in a scene is quiet, and that is a table
+    working rather than a party failing.
+    """
+    mine = set(actor.skills)
+    score = 0
+    # What the scene can be acted on with. Weighted highest: this is the
+    # character being able to *do* the thing in front of them.
+    score += 2 * len(mine & {a.skill for a in playing.open_affordances()
+                             if a.skill})
+    # What the scene rewards knowing. A `Lore` row names its own skill, so
+    # a scene whose lore is Nature is a scene a tracker has a stake in even
+    # when nothing can be *attempted* with Nature.
+    score += len(mine & {row.skill for row in playing.scene.lore
+                         if row.skill})
+    # **Exposure rolls Endurance**, which is the printed rule `_checks_due`
+    # quotes -- *"the character must succeed on a DC 20 Endurance check"*.
+    # Read off the engine rather than invented, so a scene of cold and
+    # hunger is one the hardy character carries.
+    if playing.scene.exposure and "endurance" in mine:
+        score += 2
+    # Already established as the one who knows about this.
+    for beat in playing.beats:
+        for recalled in beat.recalled:
+            if any(name == actor.name for _, name in recalled.knew):
+                score += 1
+    return score
+
+
+def _with_the_stake(played: list[Actor], playing: Playing) -> Actor:
+    """Whose moment this is. Never a model call.
+
+    Highest stake wins; a tie goes to whoever has been quiet longest, so a
+    scene several characters care about does not become one character's.
+
+    **When nobody has a stake it falls back to fairness rather than to
+    silence.** A scene whose affordances need no skill anybody trained --
+    or a rest with no affordances at all -- would otherwise mute the whole
+    party for its entire length, which is not the quiet Camille described
+    but a loop that stopped working.
+    """
+    weights = [1 + stake_in(a, playing) for a in played]
+    # **`1 +`, so nobody is impossible.** Camille's note is that a character
+    # with no stake is *"mostly silent during some scenes"*, not mute -- and
+    # a weight of zero would make the quiet one unreachable for the whole
+    # scene rather than unlikely in it. The floor is also what removes the
+    # all-zero special case: a rest with no affordances and no lore gives
+    # everyone 1, which is the fair draw.
+    #
+    # **Drawn, not argmax.** Taking the highest stake meant one character
+    # owned every beat of a scene they happened to lead on; a weighted draw
+    # keeps the moment theirs *more often* without making it theirs always.
+    #
+    # The stream is `(scene, beat index)` and carries no campaign seed on
+    # purpose. Per scene and per beat means adding a conversation cannot
+    # move who speaks in the scene after it, which is the discipline every
+    # other draw here follows -- and it pins a replay without anything
+    # having to thread a seed down to this call.
+    draw = Random(f"{playing.seed}:{playing.scene.id}:"
+                  f"{len(playing.beats)}:joins")
+    return draw.choices(played, weights=weights, k=1)[0]
+
+
 @dataclass
 class Director:
     """Everything that needs a model, and the version that needs none."""
@@ -973,42 +1090,13 @@ class Director:
         somebody who is not in the party.
         """
         played = [a for a in actors if a.played]
-        if self.scripted or not played:
+        if not played:
+            return []
+        if self.scripted:
             # Everyone, so an instrument sees the whole loop and the
             # existing assertions about a four-actor beat still hold.
             return [a.slot for a in played]
-        by_name = {a.name: a.slot for a in played}
-        schema = {
-            "type": "object",
-            "properties": {"who": {
-                "enum": [*by_name, "everyone", "nobody"]}},
-            "required": ["who"],
-        }
-        told = [
-            f"THE SCENE: {playing.scene.seen}",
-            "THE PARTY MEMBERS YOU MAY TURN TO:\n" + "\n".join(
-                f"- {a.name}, a {a.cls}"
-                + (f", who wants {a.wants}" if a.wants else "")
-                for a in played
-            ),
-        ]
-        if playing.recent():
-            told.append("WHAT JUST HAPPENED:\n" + playing.recent())
-        got = llm.structured(
-            self.roles["match"],
-            [
-                {"role": "system", "content": _TURN_TO},
-                {"role": "user", "content": "\n\n".join(told)},
-            ],
-            schema,
-        )
-        self.spend.note("turn", ok=bool(got))
-        who = str(got.get("who", "nobody"))
-        if who == "everyone":
-            return [a.slot for a in played]
-        if who in by_name:
-            return [by_name[who]]
-        return []
+        return [_with_the_stake(played, playing).slot]
 
     def answers(self, playing: Playing, intents: list[Intent]) -> list[str]:
         """Which of the people here actually respond. Usually one.
@@ -1852,6 +1940,7 @@ def play_scene(
     options: tuple[Affordance, ...] = (),
     resolve: Resolver | None = None,
     stop: Callable[[], bool] | None = None,
+    seed: int = 0,
 ) -> Playing:
     """Run a roleplay scene to its end.
 
@@ -1863,7 +1952,7 @@ def play_scene(
     conversation that has not visibly started.
     """
     playing = Playing(scene=scene, asked=set(asked or ()), carried=carried,
-                      canon=canon, told=told, options=options)
+                      canon=canon, told=told, options=options, seed=seed)
     while not playing.over:
         made = one_beat(playing, table, actors, director,
                         ask_human=ask_human, party_level=party_level,

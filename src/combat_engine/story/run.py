@@ -1042,6 +1042,10 @@ def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
             slot=slot, name=who.name or sheet.cls.title(), cls=sheet.cls,
             control=campaign.controls(slot), voice=who.voice, wants=who.wants,
             sheet=sheet_line(sheet, who),
+            # Structured as well as prose: `beat.stake_in` intersects these
+            # with the skills a scene's open affordances ask for, to decide
+            # whose moment a beat is.
+            skills=tuple(s for s in sheet.skills if s),
         ))
     return out
 
@@ -1306,6 +1310,9 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         after=tell, asked=set(campaign.recalled),
         canon=_canon(module), told=_told(campaign),
         carried=carried,
+        # The one draw the beat loop makes -- who the DM turns to -- follows
+        # the documented stream shape and so needs the campaign's seed.
+        seed=campaign.seed,
     )
     # Back onto the campaign, so a `once` row stays rolled across a revisit
     # and across a save. `Playing` does not survive the scene.
@@ -1734,6 +1741,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
+        seed=campaign.seed,
     )
     return run
 

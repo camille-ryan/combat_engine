@@ -59,30 +59,64 @@ import json
 import statistics
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import beats as beats_mod
 
+# Real types for the annotations below without importing the story
+# layer at module level -- `# type: ignore` suppresses nothing here
+# (#883) and a bare `object` erases the type instead.
+if TYPE_CHECKING:
+    from combat_engine.story.llm import Role
+
 ROOT = Path(__file__).resolve().parent.parent
 
 #: Exit code for "ran and could see nothing", as `audit.py` defines it.
 NOTHING_IN_SCOPE = 3
 
+#: `beat.MARGINS`, named here so `--validate` can assert a rolled fact
+#: carries one. Imported lazily everywhere else in this file.
+MARGIN_WORDS = ("barely", "clearly", "nowhere near")
+
 
 def _rulings(raw: list[dict]) -> list:
     """`Ruling`s from a logged beat.
 
-    `roll` is left `None` and that is deliberate rather than lossy: the DM
-    is never shown a die or a total, only a word from `MARGINS` derived
-    from one. `d20` and `total` are in the log for a reader; rebuilding a
-    `CheckResult` from them would hand `react` arithmetic it must not see.
+    **`roll` is rebuilt, and leaving it `None` was the fidelity bug that
+    made this harness useless.** The first draft argued that rebuilding it
+    "would hand `react` arithmetic it must not see" -- which is wrong, and
+    backwards: `react` turns the total into a **word** from `MARGINS` and
+    the arithmetic never reaches the prompt. That is the design, not a leak.
+
+    Leaving it `None` dropped the margin off every fact. Caught by capturing
+    a real prompt and diffing:
+
+        REAL    - nobody here has been in the keep long ... (clearly)
+        REPLAY  - nobody here has been in the keep long ...
+
+    and the prompt's own instruction -- *"a word in brackets is how narrowly
+    it went ... never print the bracketed word itself"* -- was then dangling
+    over facts with no brackets at all. The replay scored `covered` 31% over
+    45 judgements where the arm it replays scored 67%, and 45 judgements
+    could not diagnose it. One captured prompt could.
+
+    A real `CheckResult`, not a stand-in: `react` reads `roll.total` for the
+    margin and `Ruling.__str__` reads `roll.natural`, and the log carries
+    both. `bonus` is the one field the log cannot give back -- it is
+    `total - natural` only when nothing else modified the roll -- so it is
+    left at its default rather than guessed, and nothing on this path reads
+    it.
     """
+    from combat_engine.engine.skills import CheckResult
     from combat_engine.story.beat import Ruling
 
     out = []
     for r in raw:
+        total = int(r.get("total", 0) or 0)
+        natural = int(r.get("d20", 0) or 0)
         out.append(Ruling(
             slot=int(r.get("slot", 0) or 0),
             name=str(r.get("who", "")),
@@ -91,6 +125,13 @@ def _rulings(raw: list[dict]) -> list:
             dc=int(r.get("dc", 0) or 0),
             won=bool(r.get("won")),
             fact=str(r.get("fact", "")),
+            # Only when it was actually rolled: `react` gates the margin on
+            # `r.rolled and r.dc`, and a fact that nobody rolled for has no
+            # margin to state.
+            roll=CheckResult(skill=str(r.get("skill", "")), natural=natural,
+                             total=total, dc=int(r.get("dc", 0) or 0),
+                             success=bool(r.get("won")))
+            if total or natural else None,
         ))
     return out
 
@@ -148,12 +189,29 @@ def staged(log: Path, module: Path) -> list[dict]:
         if scene is None or not row.get("beats"):
             continue
         history: list = []
+        # **`learnt` accumulates BEFORE `react` and includes this beat's
+        # own.** `one_beat` does `playing.learnt += [won facts]` and
+        # `+= [opened recalls]` and only then calls `react`, so a won fact
+        # reaches the prompt **twice** -- once under `WHAT IS NOW TRUE` and
+        # again under `What the party has worked out`.
+        #
+        # The first draft of this harness left `learnt` empty, so every
+        # fact was stated once instead of twice. `--validate` passed, because
+        # the fact *was* in the prompt; the replay scored `covered` 3 of 15
+        # where the arm it replayed scored 10 of 15 on the same beats. A
+        # 47-point gap from one missing block, and the check could not see it
+        # because it asked whether a fact was present rather than whether the
+        # prompt was complete.
+        learnt: list[str] = []
         for raw in row["beats"]:
             said = str(raw.get("reaction", ""))
             intents = _intents(raw.get("intents") or [])
             rulings = _rulings(raw.get("rulings") or [])
             recalled = _recalled(raw.get("recalled") or [])
-            playing = Playing(scene=scene, beats=list(history))
+            learnt += [r.fact for r in rulings if r.won and r.fact]
+            learnt += [r.fact for r in recalled if r.knew and r.fact]
+            playing = Playing(scene=scene, beats=list(history),
+                              learnt=list(learnt))
             out.append({
                 "scene": scene.id,
                 "beat": int(raw.get("beat", 0) or 0),
@@ -199,8 +257,10 @@ def validate(staged_beats: list[dict]) -> int:
         asked.append("\n\n".join(m["content"] for m in messages))
         return ""
 
-    llm.chat = tap
-    llm.stream = lambda role, messages, on=None: tap(role, messages)
+    # ty: ignore[invalid-assignment] -- a wiretap is a different
+    # signature by construction; `drivers.py` swaps the same pair.
+    llm.chat = tap  # ty: ignore[invalid-assignment]
+    llm.stream = lambda role, messages, on=None: tap(role, messages)  # ty: ignore[invalid-assignment]
     try:
         bad = 0
         checked = 0
@@ -227,6 +287,21 @@ def validate(staged_beats: list[dict]) -> int:
                     print(f"  {item['scene']} beat {item['beat']}: an intent "
                           f"is not in the prompt: {said[:60]}")
                     bad += 1
+            # **A rolled fact must carry its margin**, and this assertion is
+            # here because its absence is what made the first version of
+            # this harness useless. Asking only whether a fact is *present*
+            # passed 18 of 18 while every fact was missing the bracketed
+            # word `react` derives from the roll -- a check that confirmed
+            # the thing it was not looking at.
+            for ruling in item["rulings"]:
+                if not (ruling.fact and ruling.rolled and ruling.dc):
+                    continue
+                if not any(f"({word})" in prompt for word in MARGIN_WORDS):
+                    print(f"  {item['scene']} beat {item['beat']}: a rolled "
+                          f"fact carries no margin word, so `roll` is not "
+                          f"being rebuilt: {ruling.fact[:50]}")
+                    bad += 1
+                break
     finally:
         llm.chat, llm.stream = was_chat, was_stream
     print(f"{checked} beat(s) staged, {bad} problem(s)")
@@ -262,11 +337,11 @@ def run(staged_beats: list[dict], tries: int, role_name: str,
     said: list[dict] = []
     was_prompt = beat_mod._DM
     if prompt:
-        beat_mod._DM = prompt
+        beat_mod._DM = prompt  # ty: ignore[invalid-assignment]
     try:
         said = _ask(staged_beats, tries, role, beat_mod, llm, said)
     finally:
-        beat_mod._DM = was_prompt
+        beat_mod._DM = was_prompt  # ty: ignore[invalid-assignment]
     return {"role": role_name, "model": role.model, "tries": tries,
             "max_tokens": role.max_tokens, "replies": said}
 
@@ -289,7 +364,7 @@ def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN
     return said
 
 
-def score(got: dict, judge: object | None) -> dict:
+def score(got: dict, judge: Role | None) -> dict:
     """The counts that a fixed-input replay can carry, over the replies."""
     echoed = covered = supplied = 0
     numbers = 0
@@ -310,7 +385,7 @@ def score(got: dict, judge: object | None) -> dict:
             echoed += bool(copied)
             if judge is None:
                 continue
-            verdict = beats_mod.judged(judge, fact, said)  # type: ignore[arg-type]
+            verdict = beats_mod.judged(judge, fact, said)
             if verdict:
                 covered += 1
                 if not copied:
@@ -363,11 +438,11 @@ def main() -> int:
     judge = beats_mod.judge_role("", "")
     from combat_engine.story import llm
 
-    if llm.reachable(judge):  # type: ignore[arg-type]
+    if llm.reachable(judge):
         print("no judge serving -- `covered` and `paraphrased` withheld")
         judge = None
     else:
-        wrong = beats_mod.judge_controls(judge)  # type: ignore[arg-type]
+        wrong = beats_mod.judge_controls(judge)
         if wrong:
             print("the judge failed its controls, so `covered` is withheld:")
             for what in wrong:
