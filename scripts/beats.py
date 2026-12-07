@@ -1138,7 +1138,16 @@ def compare(a: dict, b: dict, left: str, right: str) -> None:
         ra, rb = ca["hits"] / ca["asked"], cb["hits"] / cb["asked"]
         shows_a = f"{ca['hits']}/{ca['asked']}"
         shows_b = f"{cb['hits']}/{cb['asked']}"
-        print(f"{name:<16} {shows_a:>15} {shows_b:>15} {rb - ra:>+7.0%}")
+        # **Soft if EITHER side is thin, and the single-run report said so
+        # while this did not.** The first real comparison printed `echo -21%`
+        # and `covered -16%` between a 19-fact arm and a 3-fact one, which
+        # reads as a solid improvement and is entirely the denominator. A
+        # move column is the thing a reader's eye goes to, so the warning has
+        # to be on that row rather than inferable from the fraction beside
+        # it.
+        thin = min(ca["asked"], cb["asked"]) < THIN
+        print(f"{name:<16} {shows_a:>15} {shows_b:>15} {rb - ra:>+7.0%}"
+              f"{'  soft, one side too thin to compare' if thin else ''}")
     print()
     # **The cases, for anything whose HIT COUNT moved.** This mode is the one
     # `#1154` exists to use and the first draft printed the rate column only.
