@@ -67,7 +67,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import beats as beats_mod
 
 # Real types for the annotations below without importing the story
-# layer at module level -- `# type: ignore` suppresses nothing here
+# layer at module level -- a mypy-style suppression does nothing here
 # (#883) and a bare `object` erases the type instead.
 if TYPE_CHECKING:
     from combat_engine.story.llm import Role
@@ -168,6 +168,23 @@ def _recalled(raw: list[dict]) -> list:
     return out
 
 
+class _Told:
+    """A logged `Standing`, which only ever reaches the prompt as a string.
+
+    `react` writes `f"  {st}"` and reads no field, so the rendered line is
+    the whole of what the model saw. Reconstructing the real object would
+    mean re-deriving a graph lookup that already happened.
+    """
+
+    __slots__ = ("line",)
+
+    def __init__(self, line: str) -> None:
+        self.line = line
+
+    def __str__(self) -> str:
+        return self.line
+
+
 def staged(log: Path, module: Path) -> list[dict]:
     """Every logged beat, with the inputs `react` needs rebuilt around it.
 
@@ -208,6 +225,7 @@ def staged(log: Path, module: Path) -> list[dict]:
             intents = _intents(raw.get("intents") or [])
             rulings = _rulings(raw.get("rulings") or [])
             recalled = _recalled(raw.get("recalled") or [])
+            standing = [_Told(str(x)) for x in (raw.get("standing") or [])]
             learnt += [r.fact for r in rulings if r.won and r.fact]
             learnt += [r.fact for r in recalled if r.knew and r.fact]
             playing = Playing(scene=scene, beats=list(history),
@@ -219,6 +237,7 @@ def staged(log: Path, module: Path) -> list[dict]:
                 "intents": intents,
                 "rulings": rulings,
                 "recalled": recalled,
+                "standing": standing,
                 "was": said,
                 # Only what `react` shows: a recalled fact reaches the
                 # prompt when somebody knew it and it is not the player's
@@ -268,7 +287,7 @@ def validate(staged_beats: list[dict]) -> int:
             asked.clear()
             director = beat_mod.Director(roles=llm.ROLES)
             director.react(item["playing"], item["intents"], item["rulings"],
-                           item["recalled"])
+                           item["recalled"], item["standing"])
             if not asked:
                 print(f"  {item['scene']} beat {item['beat']}: no prompt was "
                       f"built at all")
@@ -354,7 +373,8 @@ def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN
             director = beat_mod.Director(roles={**llm.ROLES, "dm": role})
             try:
                 out = director.react(item["playing"], item["intents"],
-                                     item["rulings"], item["recalled"])
+                                     item["rulings"], item["recalled"],
+                                     item["standing"])
             except llm.NoModel as exc:
                 print(f"  {item['scene']} beat {item['beat']}: {exc}")
                 continue

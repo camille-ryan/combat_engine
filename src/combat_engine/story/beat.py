@@ -2012,6 +2012,19 @@ def as_json(playing: Playing) -> list[dict]:
                 }
                 for r in b.rulings
             ],
+            # **What the DM was told about the things the party named.**
+            # Logged as the rendered string because that is exactly what
+            # reaches the prompt -- `react` writes `f"  {st}"` and nothing
+            # reads a field off it.
+            #
+            # It was absent, and that made the log unable to reconstruct a
+            # DM call: `scripts/rebeat.py` replays logged beats to iterate a
+            # prompt against fixed inputs, and a replay missing this block
+            # is answering a different question. `as_json`'s own heading
+            # says it carries "everything a reader needs" -- a reader and a
+            # replay want different things, and this is the one the replay
+            # needs.
+            "standing": [str(st) for st in b.standing],
             "reaction": b.reaction,
             "leads_to": b.leads_to,
         }
