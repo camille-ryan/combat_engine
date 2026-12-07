@@ -50,7 +50,6 @@ import json
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from random import Random
 from typing import Any
 
 from combat_engine.dc import dc as dc_for
@@ -416,17 +415,6 @@ class Playing:
     #: Lore facts already rolled for, so a `once` row is not re-rolled on
     #: a second visit. Carried in from the campaign, not reset per scene.
     asked: set[str] = field(default_factory=set)
-    #: The campaign's own seed, for the one draw this module makes --
-    #: `_with_the_stake`. **Not a second source of randomness**: it is the
-    #: same number every other stream here derives from, and it is carried
-    #: so the draw can follow the documented shape,
-    #: `Random(f"{seed}:{module}:{scene}")`.
-    #:
-    #: Without it the stream was `(scene, beat index)`, which pins a replay
-    #: and also makes **every campaign hear the same characters speak in the
-    #: same order** -- a six-beat scene had six possible draws, fixed by its
-    #: id. Zero is a legal value and means an unseeded campaign.
-    seed: int = 0
     #: Affordance ids actually **won**. `spent` is not the same thing -- it
     #: includes failures, and a failed Perception does not reveal anybody.
     found: set[str] = field(default_factory=set)
@@ -1007,38 +995,57 @@ def stake_in(actor: Actor, playing: Playing) -> int:
     return score
 
 
-def _with_the_stake(played: list[Actor], playing: Playing) -> Actor:
-    """Whose moment this is. Never a model call.
+#: How the runner draws one candidate from the weights this layer scores:
+#: `(candidates, weights, beat index) -> chosen`.
+#:
+#: **A callable rather than a seed**, because `drivers.dm_constraints`
+#: asserts the model layer cannot generate a number, and handing it a seed
+#: is handing it an RNG one indirection further out.
+#:
+#: The beat index is **passed rather than counted**, so a picker holds no
+#: state: module-level state keyed by scene would leak across campaigns and
+#: break a replay.
+Picker = Callable[[list["Actor"], list[int], int], "Actor"]
 
-    Highest stake wins; a tie goes to whoever has been quiet longest, so a
-    scene several characters care about does not become one character's.
 
-    **When nobody has a stake it falls back to fairness rather than to
-    silence.** A scene whose affordances need no skill anybody trained --
-    or a rest with no affordances at all -- would otherwise mute the whole
-    party for its entire length, which is not the quiet Camille described
-    but a loop that stopped working.
+def weighed(played: list[Actor], playing: Playing) -> list[int]:
+    """One weight per candidate: `1 + stake`.
+
+    **`1 +`, so nobody is impossible.** Camille's note is that a character
+    with no stake is *"mostly silent during some scenes"*, not mute -- and a
+    weight of zero would make the quiet one unreachable for a whole scene
+    rather than unlikely in it. The floor also removes the all-zero special
+    case: a rest with no affordances and no lore gives everyone 1, which is
+    the fair draw.
     """
-    weights = [1 + stake_in(a, playing) for a in played]
-    # **`1 +`, so nobody is impossible.** Camille's note is that a character
-    # with no stake is *"mostly silent during some scenes"*, not mute -- and
-    # a weight of zero would make the quiet one unreachable for the whole
-    # scene rather than unlikely in it. The floor is also what removes the
-    # all-zero special case: a rest with no affordances and no lore gives
-    # everyone 1, which is the fair draw.
-    #
-    # **Drawn, not argmax.** Taking the highest stake meant one character
-    # owned every beat of a scene they happened to lead on; a weighted draw
-    # keeps the moment theirs *more often* without making it theirs always.
-    #
-    # The stream is `(scene, beat index)` and carries no campaign seed on
-    # purpose. Per scene and per beat means adding a conversation cannot
-    # move who speaks in the scene after it, which is the discipline every
-    # other draw here follows -- and it pins a replay without anything
-    # having to thread a seed down to this call.
-    draw = Random(f"{playing.seed}:{playing.scene.id}:"
-                  f"{len(playing.beats)}:joins")
-    return draw.choices(played, weights=weights, k=1)[0]
+    return [1 + stake_in(a, playing) for a in played]
+
+
+def _with_the_stake(played: list[Actor], playing: Playing,
+                    pick: Picker | None = None) -> Actor:
+    """Whose moment this is. Never a model call, and never a roll **here**.
+
+    **The draw belongs to the runner, not to this layer.** `drivers.dm_constraints`
+    asserts that *nothing in the model layer can generate a number* (#794),
+    and it caught an RNG constructed here for exactly this choice. It is
+    right: this file is the model layer, and a module that can roll is a
+    module that can decide something the dice own.
+
+    So the split is **this layer scores and the caller rolls**. `weighed`
+    gives one weight per candidate from what the scene states; `run.py`
+    hands in a `pick` carrying the campaign's own stream, the same way
+    `run.step(choose=)` already supplies a chooser.
+
+    With no `pick` the highest weight wins. That keeps the fallback
+    deterministic and RNG-free -- which is what an instrument wants, and
+    what `--no-llm` gets.
+    """
+    weights = weighed(played, playing)
+    if pick is not None:
+        return pick(played, weights, len(playing.beats))
+    best = max(weights)
+    return next(a for a, w in zip(played, weights, strict=True)
+                if w == best)
 
 
 @dataclass
@@ -1050,6 +1057,10 @@ class Director:
     #: No model at all. Every answer below is canned and deterministic, which
     #: is what lets `check.py` run the whole loop offline.
     scripted: bool = False
+    #: How `joins` draws whose moment a beat is, or `None` for "highest
+    #: stake wins". `run.py` supplies one carrying the campaign's own
+    #: stream; this layer may not roll. See `_with_the_stake`.
+    pick: Picker | None = None
     #: **Where the DM's phase goes, when anybody is listening.** #931.
     #:
     #: `on(phase, chunk)` with `phase` one of `llm.PHASES`. Set it and
@@ -1096,7 +1107,7 @@ class Director:
             # Everyone, so an instrument sees the whole loop and the
             # existing assertions about a four-actor beat still hold.
             return [a.slot for a in played]
-        return [_with_the_stake(played, playing).slot]
+        return [_with_the_stake(played, playing, self.pick).slot]
 
     def answers(self, playing: Playing, intents: list[Intent]) -> list[str]:
         """Which of the people here actually respond. Usually one.
@@ -1973,7 +1984,6 @@ def play_scene(
     options: tuple[Affordance, ...] = (),
     resolve: Resolver | None = None,
     stop: Callable[[], bool] | None = None,
-    seed: int = 0,
 ) -> Playing:
     """Run a roleplay scene to its end.
 
@@ -1985,7 +1995,7 @@ def play_scene(
     conversation that has not visibly started.
     """
     playing = Playing(scene=scene, asked=set(asked or ()), carried=carried,
-                      canon=canon, told=told, options=options, seed=seed)
+                      canon=canon, told=told, options=options)
     while not playing.over:
         made = one_beat(playing, table, actors, director,
                         ask_human=ask_human, party_level=party_level,

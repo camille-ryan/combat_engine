@@ -1015,6 +1015,29 @@ def _carried(campaign: Campaign) -> str:
     )
 
 
+def speaker_picker(campaign: Campaign, scene: Scene) -> beat_mod.Picker:
+    """How this scene draws whose moment a beat is. **The runner rolls.**
+
+    `beat.py` scores the stake and may not generate a number --
+    `drivers.dm_constraints` asserts that the model layer cannot roll
+    (#794), and it caught an RNG added there for this very choice. So the
+    weights come from `beat.weighed` and the draw happens here, which is
+    the layer that already owns every other die.
+
+    The stream is `(seed, scene, beat index)`. Per scene and per beat on
+    purpose: adding a conversation cannot move who speaks in the scene
+    after it, which is the discipline every other draw here follows, and
+    the campaign seed is what makes two playthroughs differ while a replay
+    still pins.
+    """
+    def pick(played: list[beat_mod.Actor], weights: list[int],
+             at: int) -> beat_mod.Actor:
+        stream = Random(f"{campaign.seed}:{scene.id}:{at}:joins")
+        return stream.choices(played, weights=weights, k=1)[0]
+
+    return pick
+
+
 def actors_for(campaign: Campaign) -> list[beat_mod.Actor]:
     """The party as the beat loop sees them: who they are and who plays them.
 
@@ -1303,16 +1326,19 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
     # playing sees beat 1 before being asked about beat 2. With no echo set
     # this is the same list in the same order, which is what the drivers
     # and `check.py` assert on.
+    speaks = director or beat_mod.Director(scripted=True)
+    # **Per scene, because the stream is keyed on the scene.** The runner
+    # owns the draw; `beat.py` only scores the stake. See `speaker_picker`.
+    speaks.pick = speaker_picker(campaign, scene)
     playing = beat_mod.play_scene(
         scene, table, actors_for(campaign),
-        director or beat_mod.Director(scripted=True),
+        speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
         canon=_canon(module), told=_told(campaign),
         carried=carried,
         # The one draw the beat loop makes -- who the DM turns to -- follows
         # the documented stream shape and so needs the campaign's seed.
-        seed=campaign.seed,
     )
     # Back onto the campaign, so a `once` row stays rolled across a revisit
     # and across a save. `Playing` does not survive the scene.
@@ -1736,12 +1762,13 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
             if ruling.fact:
                 step.say(f"    {ruling.fact}", "scene")
 
+    if director is not None:
+        director.pick = speaker_picker(campaign, scene)
     beat_mod.play_scene(
         scene, table, actors_for(campaign), director,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
-        seed=campaign.seed,
     )
     return run
 

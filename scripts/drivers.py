@@ -103803,12 +103803,12 @@ def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     scene = mod.parse(raw, Path("<driver>")).scene("talk")
     asked: list[list[dict]] = []
 
-    def tap_chat(role, messages, schema=None):  # noqa: ANN001, ANN202
+    def tap_chat(role, messages, schema=None, **_: object):  # noqa: ANN001, ANN202
         del role, schema
         asked.append(messages)
         return "The friar refills his cup."
 
-    def tap_stream(role, messages, on=None):  # noqa: ANN001, ANN202
+    def tap_stream(role, messages, on=None, **_: object):  # noqa: ANN001, ANN202
         del role
         asked.append(messages)
         if on is not None:
@@ -140720,7 +140720,7 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
     seen_dm: list[str] = []
     _real_chat = llm_mod.chat
 
-    def _tap(role, messages, schema=None):  # noqa: ANN001, ANN202
+    def _tap(role, messages, schema=None, **_: object):  # noqa: ANN001, ANN202
         del role, schema
         seen_dm.append(messages[-1]["content"])
         return "The sigils flare."
