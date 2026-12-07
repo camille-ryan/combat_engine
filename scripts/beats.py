@@ -447,12 +447,22 @@ def ordinary_words() -> set[str]:
 
 
 def bare(word: str) -> str:
-    """A word up to its first apostrophe. `Venn's` -> `Venn`, `I'll` -> `I`.
+    """A word up to its first apostrophe. `Aaaa's` -> `Aaaa`, `I'll` -> `I`.
 
-    **The first run of this instrument scored `There's`, `It's`, `Venn's` and
-    `Benwick's` as ghosts** -- 8 hits of 58, and every one of them this
-    function missing. Two faults wearing one shape: the dictionary does not
-    carry `there's`, and the licence set carries `Venn` but not `Venn's`.
+    **The first run of this instrument scored 8 ghosts of 58 and every one
+    was this function missing.** Two contractions and two possessed NPC
+    names, two faults wearing one shape: the dictionary does not carry
+    `there's`, and the licence set carries a name but not that name followed
+    by an apostrophe-s.
+
+    The names are **described and not quoted**, which is the whole of why
+    this paragraph reads awkwardly. The first draft quoted the four real
+    hits, two of which were a module's cast, and `leaks.py --modules` caught
+    it -- an adventure's cast in a tracked file, the near-critical tier of
+    the one rule. The agent that found those hits had warned in as many
+    words that its examples were chat-only. `scripts/CLAUDE.md` says it
+    generally: **the places that explain the rule are the places that
+    instance names to explain it.**
 
     **A list of tails is the wrong shape and the second run proved it.**
     Stripping `'s` left `I've` and `I'll`, so the count went 8 to 2 and the
