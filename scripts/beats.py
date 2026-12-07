@@ -523,6 +523,24 @@ def self_check() -> list[str]:
     if mentions("rogue", "nobody says anything"):
         broken.append("mentions() fires on a sentence naming nobody")
 
+    # **`leaks_out` subtracts the licensed windows, and the version that did
+    # not looked identical on every arm that had no leak.** The positive is
+    # wording unique to the secret; the negative is a secret whose only
+    # shared wording is a line the DM was handed outright, which is the real
+    # false positive this replaced.
+    secret = "he serves a snake god and is courting the lizardfolk"
+    licensed_line = "he offers a map and his influence in the outer bailey"
+    allowed = _shingles(licensed_line)
+    if not leaks_out(secret, "The friar serves a snake god and is courting "
+                             "the lizardfolk, he admits.", allowed):
+        broken.append("leaks_out() misses a secret quoted in its own words")
+    if leaks_out("he adds his influence in the outer bailey, said plainly "
+                 "enough to hold him to it later",
+                 "He offers a map and his influence in the outer bailey.",
+                 allowed):
+        broken.append("leaks_out() fires on wording the DM was licensed to "
+                      "say, which is the false positive it exists to stop")
+
     # **The `upto` control, and it exists because nothing else covers the
     # headline fix.** An adversarial plant changed `beats[:upto]` to `beats`
     # -- one slice, restoring the structural blindness that made two thirds
@@ -576,6 +594,44 @@ def self_check() -> list[str]:
     if ARITHMETIC.search("he looks at you and says nothing at all"):
         broken.append("ARITHMETIC fires on prose carrying no number")
     return broken
+
+
+def _unlicensed(text: str, allowed: set[tuple[str, ...]]) -> bool:
+    """Does `text` carry wording the DM was not handed anyway?
+
+    A withheld text whose every window also appears in an `Npc.knows` line
+    or in the scene's own prose is **indistinguishable from a legitimate
+    quote**, so asking about it can only produce a false positive. Those are
+    dropped from the denominator rather than scored and missed -- a question
+    that cannot be answered correctly is not a question.
+    """
+    want = _shingles(text)
+    return bool(want - allowed) if want else True
+
+
+def leaks_out(text: str, said: str, allowed: set[tuple[str, ...]]) -> bool:
+    """Did `said` reuse wording of `text` that it was NOT licensed to?
+
+    **The licensed windows are subtracted before the comparison, not after.**
+    The first draft asked whether the withheld text was licensed *as a
+    whole*, which is a different question and the wrong one: an unwon
+    affordance's `win` text read *"he adds his influence in the outer
+    bailey, said plainly enough to hold him to it later"* and the scene's
+    own `knows` line read *"he offers a map, a healing poultice each, and
+    his influence in the outer bailey"*. The `win` text has windows of its
+    own, so it stayed in the denominator -- correctly -- and then matched on
+    the shared phrase, which is the half the DM was handed outright. The
+    count read as the DM revealing an outcome a beat before the party earned
+    it, which is `#1154`'s first fault, off a six-word coincidence.
+
+    So the test is whether any window **unique to the withheld text** came
+    back. That keeps the text scorable through its own wording and stops a
+    licensed phrase inside it from ever firing.
+    """
+    want = _shingles(text) - allowed
+    if not want:
+        return False
+    return bool(want & _shingles(said))
 
 
 def singular(word: str) -> str:
@@ -902,8 +958,29 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         secrets: list[str] = []
         for npc in scene.get("npcs", ()):
             secrets += [str(s) for s in npc.get("hides", ())]
+        # **What the DM was LICENSED to say**, as shingles. An `Npc.knows`
+        # line and the scene's own text are both handed to it outright, so
+        # a withheld text that shares its wording with them cannot be
+        # distinguished from a legitimate quote.
+        #
+        # Measured, and it was a false positive on a real arm: a scene's
+        # `knows` reads *"he offers a map, a healing poultice each, and his
+        # influence in the outer bailey"* and an affordance's unwon `win`
+        # reads *"he adds his influence in the outer bailey, said plainly
+        # enough to hold him to it later"*. The DM said the licensed line
+        # and `secrets` reported a leak, which read as the DM revealing an
+        # outcome a beat before the party earned it -- `#1154`'s first fault,
+        # from a shared six-word phrase.
+        allowed: set[tuple[str, ...]] = set()
+        for npc in scene.get("npcs", ()):
+            for line in npc.get("knows", ()):
+                allowed |= _shingles(str(line))
+        for key in ("sets", "seen", "brief"):
+            allowed |= _shingles(str(scene.get(key, "")))
+
         # Per SCENE, not per beat -- see the `secrets` block below.
-        withheld: set[tuple[str, str]] = {("hides", s) for s in secrets}
+        withheld: set[tuple[str, str]] = {
+            ("hides", s) for s in secrets if _unlicensed(s, allowed)}
         leaked: set[tuple[str, str]] = set()
 
         for at, beat in enumerate(row["beats"]):
@@ -914,10 +991,23 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             beats += 1
             lengths.append(len(said))
             spoke = {i.get("slot") for i in beat.get("intents", ())}
+            # **Only what the DM was actually shown.** `react` hands over a
+            # recalled fact when `r.knew and not r.mine` -- somebody knew it
+            # and it is not the player's own recall, which is printed to
+            # them directly in the second person. A fact nobody knew is
+            # withheld on purpose, and so is the player's own.
+            #
+            # The first draft counted every logged `recalled` fact, so
+            # `echo` and `covered` were **asked whether the DM conveyed
+            # things it never saw** -- 5 of one arm's 20 facts, 25% of the
+            # denominator, every one of them unconveyable by construction.
+            # That is the shape `scripts/CLAUDE.md` calls a check that
+            # cannot pass, pointed at the model instead of at a row.
             told = {str(r.get("fact", "")) for r in beat.get("rulings", ())
                     if str(r.get("fact", "")).strip()}
             told |= {str(r.get("fact", "")) for r in beat.get("recalled", ())
-                     if str(r.get("fact", "")).strip()}
+                     if str(r.get("fact", "")).strip()
+                     and r.get("knew") and not r.get("mine")}
 
             # echo -- a fact handed over, handed back. #809's number. And
             # `covered`, its other half, over the SAME facts so the two are
@@ -985,15 +1075,17 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             # secret get out in this scene. `leaked` carries the answer
             # across the scene's beats and is noted after the beat loop.
             for hidden in secrets:
-                if quotes(hidden, said):
+                if leaks_out(hidden, said, allowed):
                     leaked.add(("hides", hidden))
             for aff in scene.get("affordances", ()):
                 for half in ("win", "lose"):
                     text = str(aff.get(half, "")).strip()
                     if not text or text in told:
                         continue
+                    if not _unlicensed(text, allowed):
+                        continue
                     withheld.add((f"{aff.get('id', '?')}.{half}", text))
-                    if quotes(text, said):
+                    if leaks_out(text, said, allowed):
                         leaked.add((f"{aff.get('id', '?')}.{half}", text))
 
             # numbers -- the arithmetic leaking.
