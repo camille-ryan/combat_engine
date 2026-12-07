@@ -246,23 +246,28 @@ def speaks_for(name: str, line: str) -> bool:
 
     **The first version asked only whether the name appeared, and 4 of 4
     hits on a real arm were vocatives** -- *"I will do what I can,
-    Benwick"*, *"Thanks, Benwick"*. That is the sixth time a count here
+    Aaaa"*, *"Thanks, Aaaa"*. That is the sixth time a count here
     over-reported by not modelling what the text was allowed to do, so this
     one is narrowed rather than shipped with a caveat.
 
     Still a floor: a name in subject position inside reported speech
-    (*"he told me Benwick refuses"*) reads as a hit. The `cases` line is how
+    (*"he told me Aaaa refuses"*) reads as a hit. The `cases` line is how
     a reader tells.
+
+    **`Aaaa` here, not the cast name those four hits carried.** This
+    docstring held the printed one and `leaks.py --modules` caught it: a
+    worked example is where this file breaks the rule it exists beside,
+    and `Aaaa` is the stand-in `self_check` already uses.
     """
     for hit in re.finditer(rf"\b{re.escape(name)}\b", line, re.I):
         before = line[:hit.start()].rstrip()
         after = line[hit.end():]
         if before.endswith(",") or after.lstrip().startswith(","):
-            continue            # vocative: "..., Benwick" or "Benwick, ..."
+            continue            # vocative: "..., Aaaa" or "Aaaa, ..."
         if re.match(r"\s+(?:'s\b|is\b|was\b)", after):
             continue            # possessive or a plain description
         if re.match(r"\s+[a-z]{2,}", after):
-            return True         # "Benwick nods", "Benwick draws"
+            return True         # "Aaaa nods", "Aaaa draws"
     return False
 
 
@@ -578,14 +583,19 @@ def self_check() -> list[str]:
     # shared wording is a line the DM was handed outright, which is the real
     # false positive this replaced.
     secret = "he serves a snake god and is courting the lizardfolk"
-    licensed_line = "he offers a map and his influence in the outer bailey"
+    # **Invented, not the module's wording.** The first version used the
+    # real lines this was measured on and `leaks.py --modules` caught them:
+    # an adventure's prose does not belong in a tracked file, and a control
+    # only needs the *shape* -- a withheld line whose sole overlap with what
+    # was said is the licensed window.
+    licensed_line = "she lends a lantern and her word at the gate"
     allowed = _shingles(licensed_line)
     if not leaks_out(secret, "The friar serves a snake god and is courting "
                              "the lizardfolk, he admits.", allowed):
         broken.append("leaks_out() misses a secret quoted in its own words")
-    if leaks_out("he adds his influence in the outer bailey, said plainly "
-                 "enough to hold him to it later",
-                 "He offers a map and his influence in the outer bailey.",
+    if leaks_out("she lends a lantern and her word at the gate, sworn where "
+                 "the rest of them can hear her do it",
+                 "She lends a lantern and her word at the gate.",
                  allowed):
         broken.append("leaks_out() fires on wording the DM was licensed to "
                       "say, which is the false positive it exists to stop")
@@ -682,13 +692,13 @@ def leaks_out(text: str, said: str, allowed: set[tuple[str, ...]]) -> bool:
 
     **The licensed windows are subtracted before the comparison, not after.**
     The first draft asked whether the withheld text was licensed *as a
-    whole*, which is a different question and the wrong one: an unwon
-    affordance's `win` text read *"he adds his influence in the outer
-    bailey, said plainly enough to hold him to it later"* and the scene's
-    own `knows` line read *"he offers a map, a healing poultice each, and
-    his influence in the outer bailey"*. The `win` text has windows of its
-    own, so it stayed in the denominator -- correctly -- and then matched on
-    the shared phrase, which is the half the DM was handed outright. The
+    whole*, which is a different question and the wrong one. On the case
+    that exposed it, an unwon affordance's `win` text and the scene's own
+    `knows` line **shared a six-word phrase**: the `knows` line is what the
+    DM was handed outright, and the `win` text was the same offer plus the
+    outcome of securing it. The `win` text has windows of its own, so it
+    stayed in the denominator -- correctly -- and then matched on the
+    shared phrase, which is the half the DM already had. The
     count read as the DM revealing an outcome a beat before the party earned
     it, which is `#1154`'s first fault, off a six-word coincidence.
 
@@ -1069,13 +1079,13 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         # distinguished from a legitimate quote.
         #
         # Measured, and it was a false positive on a real arm: a scene's
-        # `knows` reads *"he offers a map, a healing poultice each, and his
-        # influence in the outer bailey"* and an affordance's unwon `win`
-        # reads *"he adds his influence in the outer bailey, said plainly
-        # enough to hold him to it later"*. The DM said the licensed line
-        # and `secrets` reported a leak, which read as the DM revealing an
-        # outcome a beat before the party earned it -- `#1154`'s first fault,
-        # from a shared six-word phrase.
+        # `knows` line named an offer outright, and an affordance's unwon
+        # `win` restated that same offer **plus the outcome of securing
+        # it**, so the two shared a six-word phrase. The DM said the
+        # licensed half and `secrets` reported a leak, which read as the DM
+        # revealing an outcome a beat before the party earned it --
+        # `#1154`'s first fault, off a shared phrase and nothing more.
+        # (The module's own wording is deliberately not quoted here.)
         allowed: set[tuple[str, ...]] = set()
         for npc in scene.get("npcs", ()):
             for line in npc.get("knows", ()):
