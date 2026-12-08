@@ -743,14 +743,26 @@ def main() -> int:
     print(f"{got['model']}, role {got['role']}, max_tokens "
           f"{got['max_tokens']}, {args.tries} try/beat over "
           f"{len(staged_beats)} staged beat(s)")
-    print(f"  replies {out['replies']}  facts {out['facts']}")
-    for name in ("echo", "covered", "paraphrased"):
-        n = out[name]
-        rate = f"{n / out['facts']:.0%}" if out["facts"] else "--"
-        print(f"  {name:<12} {n:4d} / {out['facts']:<4d} {rate:>5}"
-              + ("  WITHHELD" if judge is None and name != "echo" else ""))
-    print(f"  numbers      {out['numbers']:4d} repl(ies) carried a figure")
-    print(f"  length       {out['length_median']} median characters")
+    # **The reaction block belongs to a `react` arm only.** A `declare` arm
+    # writes no reaction, so `score` -- which walks `replies[].reaction` --
+    # correctly reports `replies 0, facts 0, length 0`, and printing that
+    # reads as an arm that produced nothing rather than one measured
+    # elsewhere. Same fault as the unmarked constants below it.
+    if args.call == "declare":
+        made = sum(1 for r in got.get("replies", ()) if r.get("speech")
+                   or r.get("doing"))
+        print(f"  {made} companion line(s) regenerated; the reaction counts "
+              f"below are the log's, not this arm's")
+    else:
+        print(f"  replies {out['replies']}  facts {out['facts']}")
+        for name in ("echo", "covered", "paraphrased"):
+            n = out[name]
+            rate = f"{n / out['facts']:.0%}" if out["facts"] else "--"
+            print(f"  {name:<12} {n:4d} / {out['facts']:<4d} {rate:>5}"
+                  + ("  WITHHELD" if judge is None and name != "echo"
+                     else ""))
+        print(f"  numbers      {out['numbers']:4d} repl(ies) carried a figure")
+        print(f"  length       {out['length_median']} median characters")
 
     # **Every other count `beats.py` defines, per try.** `#1778`: without
     # this the harness reported the one number an arm optimises and none of
