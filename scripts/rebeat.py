@@ -347,7 +347,8 @@ def validate(staged_beats: list[dict]) -> int:
 
 
 def run(staged_beats: list[dict], tries: int, role_name: str,
-        cap: int = 0, prompt: str = "") -> dict:
+        cap: int = 0, prompt: str = "", call: str = "react",
+        actors: dict | None = None) -> dict:
     """Ask the real DM role each staged beat `tries` times.
 
     `cap` overrides `max_tokens` and `prompt` replaces `beat._DM`, which are
@@ -377,10 +378,15 @@ def run(staged_beats: list[dict], tries: int, role_name: str,
     if prompt:
         beat_mod._DM = prompt  # ty: ignore[invalid-assignment]
     try:
-        said = _ask(staged_beats, tries, role, beat_mod, llm, said)
+        if call == "declare":
+            said = _declare(staged_beats, tries, role, beat_mod, llm,
+                            actors or {}, said)
+        else:
+            said = _ask(staged_beats, tries, role, beat_mod, llm, said)
     finally:
         beat_mod._DM = was_prompt  # ty: ignore[invalid-assignment]
     return {"role": role_name, "model": role.model, "tries": tries,
+            "call": call,
             "max_tokens": role.max_tokens, "replies": said}
 
 
@@ -401,6 +407,122 @@ def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN
                          "try": attempt, "facts": item["facts"],
                          "at": at, "reaction": out})
     return said
+
+
+#: Which counts an arm can actually MOVE, by the call it replays. `#1779`.
+#:
+#: **A count a replay cannot move is a constant describing the original
+#: log, and printing it unmarked in an arm's table invites reading it as
+#: evidence about the thing under test.** Measured: a `react` arm scored
+#: `spoke_for_another` at 12, 12, 12 over three independent tries, because
+#: it reads only the companion's *logged* line, which a DM arm never
+#: touches. Three identical numbers were the tell.
+#:
+#: `repeated_a_line` is listed for BOTH: it compares a companion's line
+#: against the **previous reaction**, so a DM arm moves it through the
+#: reaction and a companion arm moves it through the line.
+MOVES: dict[str, frozenset[str]] = {
+    "react": frozenset({"echo", "covered", "paraphrased", "ghosts",
+                        "ghost_class", "idle_named", "secrets", "numbers",
+                        "rewrote_player", "repeated_a_line"}),
+    "declare": frozenset({"spoke_for_another", "repeated_a_line",
+                          "decided_the_outcome"}),
+}
+
+
+def actors_from(save: Path | None) -> dict[int, object]:
+    """The party as `declare` needs them, keyed by slot. `#1779`.
+
+    **Built by `run.actors_for`, not by hand.** `declare` reads `name`,
+    `cls`, `voice`, `wants` and `sheet` off the `Actor`, and `sheet` is a
+    rendered sentence -- so an actor assembled here from the raw save would
+    be a *different prompt* that reads the same, which is the failure
+    `story/CLAUDE.md` records as flipping this model 5 of 5. The save file
+    is a serialised `Campaign`, so the production builder takes it
+    directly.
+
+    Empty when there is no save: `declare` would then get a default `Actor`
+    with no persona, which is not the call production makes, so the caller
+    refuses rather than measuring it.
+    """
+    if save is None or not Path(save).exists():
+        return {}
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    campaign = save_mod.from_dict(json.loads(Path(save).read_text()))
+    return {a.slot: a for a in run_mod.actors_for(campaign)}
+
+
+def _declare(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN001
+             actors: dict, said: list[dict]) -> list[dict]:
+    """Replay the COMPANION call, one logged companion line at a time.
+
+    **Per intent, not per beat.** A beat may carry several companion lines
+    and `beats.score` counts each as its own chance, so each is regenerated
+    and scored separately.
+
+    **Only `played` intents.** `Intent.played` is *"True for a companion the
+    model plays"*; the human's typed line must come back untouched and is
+    what `rewrote_player` watches.
+
+    **Each line is regenerated against the beat's own `situation`, and the
+    other intents of that beat are NOT supplied.** `story/CLAUDE.md`: *only
+    the player's own line is mined* -- a companion's intent came out of the
+    model about to answer it, so staging the siblings as context would feed
+    the model its own output back as a thing to be consistent with. That is
+    a loop, not consistency. `declare`'s production signature takes only
+    `(actor, playing, situation)`, so passing them was never possible: the
+    rule is enforced by the call, not by this harness remembering it.
+    """
+    for at, item in enumerate(staged_beats):
+        situation = str(item["raw"].get("situation", ""))
+        for which, intent in enumerate(item["raw"].get("intents", ()) or ()):
+            if not intent.get("played"):
+                continue
+            actor = actors.get(int(intent.get("slot", 0) or 0))
+            if actor is None:
+                continue
+            for attempt in range(tries):
+                director = beat_mod.Director(
+                    roles={**llm.ROLES, "companion": role})
+                try:
+                    out = director.declare(actor, item["playing"], situation)
+                except llm.NoModel as exc:
+                    print(f"  {item['scene']} beat {item['beat']}: {exc}")
+                    continue
+                said.append({"scene": item["scene"], "beat": item["beat"],
+                             "try": attempt, "at": at, "intent": which,
+                             "slot": int(intent.get("slot", 0) or 0),
+                             "speech": out.speech, "doing": out.doing,
+                             "facts": [], "reaction": ""})
+    return said
+
+
+def _rebuilt(item: dict, got_one: dict) -> dict:
+    """One log-shaped beat with the arm's output substituted in.
+
+    Two arms, two substitutions, and the asymmetry is the whole reason this
+    is a function:
+
+    * a **`react`** arm replaces the beat's `reaction` and leaves the
+      intents alone -- which is why two of the three companion counts come
+      out as constants in a DM arm, since they read only the logged line;
+    * a **`declare`** arm replaces the `speech` and `doing` of each
+      regenerated companion intent and leaves the `reaction` alone.
+
+    Anything not regenerated is carried through byte for byte, so the only
+    thing differing from a live scoring run is what the arm produced.
+    """
+    if "lines" not in got_one:
+        return {**item["raw"], "reaction": str(got_one["reaction"])}
+    intents = []
+    for which, intent in enumerate(item["raw"].get("intents", ()) or ()):
+        made = got_one["lines"].get(which)
+        intents.append(intent if made is None else
+                       {**intent, "speech": str(made["speech"]),
+                        "doing": str(made["doing"])})
+    return {**item["raw"], "intents": intents}
 
 
 def per_try(got: dict, staged_beats: list[dict], log: Path,
@@ -453,8 +575,19 @@ def per_try(got: dict, staged_beats: list[dict], log: Path,
 
     out: list[dict] = []
     for attempt in sorted({int(r["try"]) for r in got.get("replies", ())}):
-        mine = {int(r["at"]): r for r in got["replies"]
-                if int(r["try"]) == attempt}
+        # **Collapsed per staged beat**, because `score` walks beats. For
+        # a `declare` arm a beat may carry several regenerated lines, so
+        # they are gathered rather than overwriting one another.
+        mine: dict[int, dict] = {}
+        for r in got["replies"]:
+            if int(r["try"]) != attempt:
+                continue
+            at_ = int(r["at"])
+            if "intent" in r:
+                mine.setdefault(at_, {"lines": {}})["lines"][
+                    int(r["intent"])] = r
+            else:
+                mine[at_] = r
         rows: list[dict] = []
         order: list[int] = []
         held: dict[int, dict] = {}
@@ -467,8 +600,7 @@ def per_try(got: dict, staged_beats: list[dict], log: Path,
                 held[key] = {"scene": str(item["scene"]),
                              "party": item["party"], "beats": []}
                 order.append(key)
-            held[key]["beats"].append(
-                {**item["raw"], "reaction": str(got_one["reaction"])})
+            held[key]["beats"].append(_rebuilt(item, got_one))
         rows = [held[key] for key in order]
         scored = beats_mod.score(
             rows, scenes, saved,
@@ -523,6 +655,13 @@ def main() -> int:
                     help="samples per beat. The model's own spread is wide, "
                          "so 1 is a direction and 3 is a soft number")
     ap.add_argument("--role", default="dm")
+    ap.add_argument("--call", default="react", choices=("react", "declare"),
+                    help="which model call to replay. `react` is the DM's "
+                         "reaction; `declare` is one companion's line. "
+                         "**The role alone does not decide this** -- "
+                         "`--role companion` with `--call react` ran the DM "
+                         "prompt under companion settings for an hour and "
+                         "measured nothing, so that pair is refused. #1779")
     ap.add_argument("--save", type=Path, default=None,
                     help="the campaign save, for the party roster. `ghosts` "
                          "and `idle_named` need the names and classes; "
@@ -570,11 +709,34 @@ def main() -> int:
                 print(f"  {what}")
             judge = None
 
+    # **The role does not select the call, so the mismatch is refused.**
+    # `--role companion --call react` substitutes the companion role's
+    # config into the DM slot and still asks for a DM reaction: a coherent
+    # measurement of nothing anybody wanted. #1779.
+    if args.role == "companion" and args.call != "declare":
+        print("--role companion needs --call declare: with --call react "
+              "this runs the DM prompt under the companion role's settings "
+              "and measures nothing. #1779")
+        return NOTHING_IN_SCOPE
+    if args.call == "declare" and args.role != "companion":
+        print(f"--call declare needs --role companion, not {args.role!r}")
+        return NOTHING_IN_SCOPE
+
+    actors: dict = {}
+    if args.call == "declare":
+        actors = actors_from(args.save or beats_mod.save_for(args.log))
+        if not actors:
+            print("no save found, so no persona reaches `declare` -- that is "
+                  "not the call production makes. Pass --save")
+            return NOTHING_IN_SCOPE
+        print(f"  {len(actors)} actor(s) built by run.actors_for")
+
     candidate = args.dm_prompt.read_text() if args.dm_prompt else ""
     if candidate:
         print(f"  candidate prompt: {args.dm_prompt} "
               f"({len(candidate)} chars)")
-    got = run(staged_beats, args.tries, args.role, args.max_tokens, candidate)
+    got = run(staged_beats, args.tries, args.role, args.max_tokens, candidate,
+              args.call, actors)
     if not got:
         return NOTHING_IN_SCOPE
     out = score(got, judge)
@@ -603,14 +765,21 @@ def main() -> int:
         names = [n for n in beats_mod.DEFINED
                  if any(t["counts"][n]["asked"] for t in tries_out)]
         head = "  ".join(f"t{t['try']}" for t in tries_out)
+        moves = MOVES.get(args.call, frozenset())
         print(f"  {'count':<18} {head}   asked   spread")
         for name in names:
             hits = [t["counts"][name]["hits"] for t in tries_out]
             asked = tries_out[0]["counts"][name]["asked"]
             cells = "  ".join(f"{h:2d}" for h in hits)
+            # **Marked, not hidden.** A constant is still worth printing --
+            # it says what the original log did -- but it must not read as
+            # a figure this arm produced.
+            flag = "" if name in moves else "   (log, not this arm)"
             print(f"  {name:<18} {cells}   {asked:5d}   "
-                  f"{max(hits) - min(hits):+d}")
+                  f"{max(hits) - min(hits):+d}{flag}")
         for name in names:
+            if name not in moves:
+                continue
             if all(t["counts"][name]["hits"] == 0 for t in tries_out):
                 print(f"  {name} is 0 on every try, over "
                       f"{tries_out[0]['counts'][name]['asked']} chance(s)")
