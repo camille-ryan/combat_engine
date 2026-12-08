@@ -201,7 +201,7 @@ def staged(log: Path, module: Path) -> list[dict]:
     rows = [json.loads(line) for line in log.read_text().splitlines()
             if line.strip()]
     out: list[dict] = []
-    for row in rows:
+    for which, row in enumerate(rows):
         scene = scenes.get(str(row.get("scene", "")))
         if scene is None or not row.get("beats"):
             continue
@@ -233,6 +233,25 @@ def staged(log: Path, module: Path) -> list[dict]:
             out.append({
                 "scene": scene.id,
                 "beat": int(raw.get("beat", 0) or 0),
+                # **The raw log beat, kept so `beats.score` can be CALLED
+                # rather than reimplemented.** That function wants log-shaped
+                # rows; the only thing an arm changes is the reaction, so a
+                # row rebuilt from `raw` with the new reply substituted is
+                # the same input the live instrument scores. Reimplementing
+                # the counts here would let the two drift, and `#1778` was
+                # filed because this harness scored the metric an arm
+                # optimises and none of the constraints.
+                "raw": raw,
+                "party": str(row.get("party", "")),
+                # **The LOG ROW this came from, not just the scene.** A
+                # revisited scene is two rows with two party lines, and
+                # `beats.score` iterates rows: grouping the rebuild by
+                # scene id instead merged them under the first row's
+                # roster and moved every later beat's offset. Measured
+                # against the live instrument on identical input, that
+                # cost `ghosts` 48 -> 24, `secrets` 463 -> 54 chances and
+                # `idle_named` one spurious extra. Group by `row`.
+                "row": which,
                 "playing": playing,
                 "intents": intents,
                 "rulings": rulings,
@@ -368,7 +387,7 @@ def run(staged_beats: list[dict], tries: int, role_name: str,
 def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN001
          said: list[dict]) -> list[dict]:
     """The loop itself, so the prompt swap above has a `finally` around it."""
-    for item in staged_beats:
+    for at, item in enumerate(staged_beats):
         for attempt in range(tries):
             director = beat_mod.Director(roles={**llm.ROLES, "dm": role})
             try:
@@ -380,8 +399,79 @@ def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN
                 continue
             said.append({"scene": item["scene"], "beat": item["beat"],
                          "try": attempt, "facts": item["facts"],
-                         "reaction": out})
+                         "at": at, "reaction": out})
     return said
+
+
+def per_try(got: dict, staged_beats: list[dict], log: Path,
+             module: Path | None, save: Path | None,
+             judge: Role | None) -> list[dict]:
+    """Every count `beats.py` defines, once per try index. `#1778`.
+
+    **This calls `beats.score`; it does not reimplement it.** Two reasons,
+    and the second is why the first draft of this harness was wrong:
+
+    * a second implementation of `idle_named` would drift from the one the
+      live instrument uses, and then two numbers would describe one rule;
+    * `score` is where six over-reporting bugs were found and fixed, every
+      one of them about what the DM was *licensed* to say. Rewriting it
+      here would reintroduce the class.
+
+    So a staged beat keeps its `raw` log dict, and this rebuilds log-shaped
+    rows with the arm's reply substituted for the logged reaction. The only
+    thing that differs from a live scoring run is the text of the reply,
+    which is exactly the variable under test.
+
+    **Per try, not pooled, and that is the point.** `--tries N` asks each
+    beat N times so an arm's own variance can be read, and the first version
+    summed the tries before writing anything -- so a pre-registered
+    stopping rule asking whether a candidate's gain sits *inside the
+    control's own spread* could not be evaluated at all. N scorings of N
+    independent passes give that spread directly.
+
+    **Beat order inside a scene is load-bearing.** `score` enumerates
+    `row["beats"]` and hands the index to `licensed(..., upto=at)`, so a
+    beat scored at the wrong offset is judged against the wrong set of
+    won affordances. `staged_beats` is already in log order and this
+    preserves it.
+    """
+    where = module or beats_mod.module_for(log)
+    if where is None or not Path(where).exists():
+        return []
+    raw_module = json.loads(Path(where).read_text())
+    scenes = {str(sc.get("id", "")): sc for sc in raw_module.get("scenes", ())}
+    save_path = save or beats_mod.save_for(log)
+    saved = json.loads(Path(save_path).read_text()) if save_path else None
+    cast = beats_mod.cast_of(raw_module)
+
+    out: list[dict] = []
+    for attempt in sorted({int(r["try"]) for r in got.get("replies", ())}):
+        mine = {int(r["at"]): r for r in got["replies"]
+                if int(r["try"]) == attempt}
+        rows: list[dict] = []
+        order: list[int] = []
+        held: dict[int, dict] = {}
+        for at, item in enumerate(staged_beats):
+            got_one = mine.get(at)
+            if got_one is None:
+                continue
+            key = int(item["row"])
+            if key not in held:
+                held[key] = {"scene": str(item["scene"]),
+                             "party": item["party"], "beats": []}
+                order.append(key)
+            held[key]["beats"].append(
+                {**item["raw"], "reaction": str(got_one["reaction"])})
+        rows = [held[key] for key in order]
+        scored = beats_mod.score(
+            rows, scenes, saved,
+            ordinary=beats_mod.ordinary_words(),
+            classes=beats_mod.class_words(),
+            judge=judge, cast=cast)
+        out.append({"try": attempt, "beats": scored.get("beats", 0),
+                    "counts": {name: {"hits": c["hits"], "asked": c["asked"]}
+                               for name, c in scored["counts"].items()}})
+    return out
 
 
 def score(got: dict, judge: Role | None) -> dict:
@@ -426,6 +516,10 @@ def main() -> int:
                     help="samples per beat. The model's own spread is wide, "
                          "so 1 is a direction and 3 is a soft number")
     ap.add_argument("--role", default="dm")
+    ap.add_argument("--save", type=Path, default=None,
+                    help="the campaign save, for the party roster. `ghosts` "
+                         "and `idle_named` need the names and classes; "
+                         "`beats.save_for` finds it from the log if omitted")
     ap.add_argument("--validate", action="store_true",
                     help="stage the beats and check the prompt carries what "
                          "the log says, without asking the model")
@@ -488,10 +582,47 @@ def main() -> int:
               + ("  WITHHELD" if judge is None and name != "echo" else ""))
     print(f"  numbers      {out['numbers']:4d} repl(ies) carried a figure")
     print(f"  length       {out['length_median']} median characters")
+
+    # **Every other count `beats.py` defines, per try.** `#1778`: without
+    # this the harness reported the one number an arm optimises and none of
+    # the constraints that say the arm did not cheat to get it -- so a
+    # candidate aimed at an *invention* fault could only be scored on
+    # coverage, which is not the axis it moves.
+    tries_out = per_try(got, staged_beats, args.log, args.module,
+                        args.save, judge)
+    if tries_out:
+        print(f"\nper try, over {tries_out[0]['beats']} scored beat(s) "
+              f"-- the spread is the arm's own variance")
+        names = [n for n in beats_mod.DEFINED
+                 if any(t["counts"][n]["asked"] for t in tries_out)]
+        head = "  ".join(f"t{t['try']}" for t in tries_out)
+        print(f"  {'count':<18} {head}   asked   spread")
+        for name in names:
+            hits = [t["counts"][name]["hits"] for t in tries_out]
+            asked = tries_out[0]["counts"][name]["asked"]
+            cells = "  ".join(f"{h:2d}" for h in hits)
+            print(f"  {name:<18} {cells}   {asked:5d}   "
+                  f"{max(hits) - min(hits):+d}")
+        for name in names:
+            if all(t["counts"][name]["hits"] == 0 for t in tries_out):
+                print(f"  {name} is 0 on every try, over "
+                      f"{tries_out[0]['counts'][name]['asked']} chance(s)")
+
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps({**out, "model": got["model"],
-                                         "tries": args.tries}, indent=2) + "\n")
+        args.json.write_text(json.dumps(
+            {**out, "model": got["model"], "tries": args.tries,
+             # **The per-item outcomes, so an arm can be TESTED against
+             # another.** Every arm replays the same staged beats, so the
+             # pairing is free -- and collapsing to totals threw it away,
+             # which left a 2-point difference describable only as "inside
+             # noise" rather than testable. `#1778`.
+             "per_try": tries_out,
+             "replies_detail": [
+                 {"scene": r["scene"], "beat": r["beat"], "try": r["try"],
+                  "facts": r["facts"], "reaction": r["reaction"]}
+                 for r in got.get("replies", ())],
+             }, indent=2) + "\n")
         print(f"\nfigures written to {args.json}")
     return 0
 
