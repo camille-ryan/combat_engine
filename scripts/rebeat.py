@@ -404,9 +404,16 @@ def _ask(staged_beats: list[dict], tries: int, role, beat_mod, llm,  # noqa: ANN
 
 
 def per_try(got: dict, staged_beats: list[dict], log: Path,
-             module: Path | None, save: Path | None,
-             judge: Role | None) -> list[dict]:
-    """Every count `beats.py` defines, once per try index. `#1778`.
+             module: Path | None, save: Path | None) -> list[dict]:
+    """Every DETERMINISTIC count `beats.py` defines, once per try. `#1778`.
+
+    **No judge, deliberately.** `covered` and `paraphrased` are judged once
+    by `score` above, over every try pooled. Passing the judge down here
+    would compute them a second time by a second path -- two numbers
+    describing one rule -- and it measured at **three times the judge
+    calls** for the privilege, which took an arm past an hour before the
+    first figure printed. So `covered` reports `0/0` in this table and is
+    filtered out of it; read it from the block above.
 
     **This calls `beats.score`; it does not reimplement it.** Two reasons,
     and the second is why the first draft of this harness was wrong:
@@ -467,7 +474,7 @@ def per_try(got: dict, staged_beats: list[dict], log: Path,
             rows, scenes, saved,
             ordinary=beats_mod.ordinary_words(),
             classes=beats_mod.class_words(),
-            judge=judge, cast=cast)
+            judge=None, cast=cast)
         out.append({"try": attempt, "beats": scored.get("beats", 0),
                     "counts": {name: {"hits": c["hits"], "asked": c["asked"]}
                                for name, c in scored["counts"].items()}})
@@ -589,7 +596,7 @@ def main() -> int:
     # candidate aimed at an *invention* fault could only be scored on
     # coverage, which is not the axis it moves.
     tries_out = per_try(got, staged_beats, args.log, args.module,
-                        args.save, judge)
+                        args.save)
     if tries_out:
         print(f"\nper try, over {tries_out[0]['beats']} scored beat(s) "
               f"-- the spread is the arm's own variance")
