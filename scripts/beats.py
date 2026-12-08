@@ -1022,10 +1022,75 @@ def judge_controls(role: Role) -> list[str]:
     return wrong
 
 
+def _trim(said: str) -> str:
+    """`beat._whole`, imported lazily so this file loads with no package."""
+    from combat_engine.story.beat import _whole
+
+    return _whole(said)
+
+
+def load_supplied(where: Path | None) -> dict[tuple[str, int, str], dict]:
+    """The captured manifests, keyed `(scene, beat, reply)`. `#1777`.
+
+    **`(scene, beat)` alone is NOT unique and the first draft used it.**
+    A revisited scene writes a second log row with beats numbered from 1
+    again, and a log may hold runs from several playthroughs -- so 30
+    manifests matched **207** beats, every one of them reported as
+    "scored from the capture". The instrument's own split counter is what
+    showed it: 30 cannot cover 207.
+
+    So the reply joins it. `record` writes the reply verbatim beside the
+    manifest and `Beat.reaction` is the same text, which makes the key
+    exact: a manifest matches the beat it was actually generated for, in
+    the run it came from, and matches nothing in the 161 rows that predate
+    the hook. Compared stripped, because `react` strips before storing and
+    `record` does not.
+
+    Only `dm` rows carry a manifest. `{}` when the file is absent, which
+    is the ordinary case -- **five of the six campaign logs on disk predate
+    the hook**, so re-derivation is not legacy to be deleted but the answer
+    for every log but one.
+    """
+    if where is None or not Path(where).exists():
+        return {}
+    out: dict[tuple[str, int, str], dict] = {}
+    for line in Path(where).read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if str(row.get("tag", "")) != "dm":
+            continue
+        got = row.get("supplied") or {}
+        scene, beat = str(got.get("scene", "")), int(got.get("beat", 0) or 0)
+        # **Through `beat._whole`, the production trimmer.** `record`
+        # writes the reply raw and `react` returns `_whole(text)`, which
+        # cuts back to the last finished sentence -- the DM writes to its
+        # token budget and ends mid-word 11% of the time. So the logged
+        # reaction is a *prefix* of the captured reply, and keying on the
+        # raw text matched **1 of 30**. Calling the real function rather
+        # than re-implementing the cut, for the reason every other reader
+        # on this path gives: a second copy drifts.
+        reply = _trim(str(row.get("reply", ""))).strip()
+        if scene and beat and reply:
+            out[(scene, beat, reply)] = got
+    return out
+
+
+def prompts_for(log: Path) -> Path | None:
+    """The capture beside a campaign log, `<module>.prompts.jsonl`, or `None`."""
+    where = log.parent / log.name.replace(".campaign.", ".prompts.")
+    return where if where != log and where.exists() else None
+
+
 def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
           *, ordinary: set[str], classes: set[str],
           judge: Role | None = None,
-          cast: set[str] | None = None) -> dict:
+          cast: set[str] | None = None,
+          supplied: dict[tuple[str, int, str], dict] | None = None,
+          ) -> dict:
     """Walk every beat in a campaign log and count.
 
     Only rows carrying `beats` are in scope -- a combat scene writes none,
@@ -1044,6 +1109,11 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
     # last. The counts were right -- each row scores against its own roster --
     # and the line above them was not, which is the worse half: a reader
     # checks the roster to decide whether to believe `idle_named`.
+    #: How many beats were scored off a captured manifest and how many were
+    #: re-derived. Printed, because the two are different measurements and a
+    #: reader comparing two runs has to know which they got. `#1777`.
+    from_capture = 0
+    derived = 0
     seen_rosters: list[tuple[str, ...]] = []
     mismatches: list[tuple[int, int]] = []
     first_names: list[str] | None = None
@@ -1104,6 +1174,40 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         previous = ""
 
         for at, beat in enumerate(row["beats"]):
+            # **The manifest, when this beat has one.** `#1777`: everything
+            # below used to be re-derived, and the re-derivation is
+            # *wider* than the call was -- `allowed`, `withheld` and
+            # `npc_names` above come from **every** NPC the scene lists,
+            # where the prompt carried only the ones `playing.cast()`
+            # handed over. That gap is the whole of the bug class this
+            # instrument has paid for six times: a scorer guessing at what
+            # the DM was allowed to say.
+            #
+            # Keyed on `(scene, beat)` and both are 1-based, so a skipped
+            # or retried call cannot slide the alignment.
+            mine = (supplied or {}).get((
+                str(row.get("scene", "")),
+                int(beat.get("beat", 0) or 0),
+                str(beat.get("reaction", "")).strip(),
+            ))
+            if mine is not None:
+                from_capture += 1
+                beat_allowed = {sh for line in mine.get("licensed", ())
+                                for sh in _shingles(str(line))}
+                for key in ("sets", "seen", "brief"):
+                    # **The module's own text is still derived**, and that
+                    # is not a guess: the module is the authority on it and
+                    # it does not vary per call. Only the per-beat half --
+                    # which NPCs spoke, what they knew, what they hid --
+                    # comes from the capture.
+                    beat_allowed |= _shingles(str(scene.get(key, "")))
+                beat_secrets = [str(x) for x in mine.get("hidden", ())]
+                beat_names = {str(n) for n in mine.get("here", ())}
+            else:
+                derived += 1
+                beat_allowed = allowed
+                beat_secrets = secrets
+                beat_names = npc_names
             ok = licensed(scene, roster, row, at, cast)
             said = str(beat.get("reaction", ""))
             if not said.strip():
@@ -1111,6 +1215,12 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             beats += 1
             lengths.append(len(said))
             spoke = {i.get("slot") for i in beat.get("intents", ())}
+            if mine is not None:
+                # **Who the call said had declared, not who the log row
+                # lists.** The two agree today; the manifest is what
+                # `react` actually gated `idle_named`'s question on, so it
+                # is the honest source for it.
+                spoke = {int(x) for x in mine.get("declared", ())}
             # **Only what the DM was actually shown.** `react` hands over a
             # recalled fact when `r.knew and not r.mine` -- somebody knew it
             # and it is not the player's own recall, which is printed to
@@ -1123,11 +1233,23 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             # denominator, every one of them unconveyable by construction.
             # That is the shape `scripts/CLAUDE.md` calls a check that
             # cannot pass, pointed at the model instead of at a row.
-            told = {str(r.get("fact", "")) for r in beat.get("rulings", ())
-                    if str(r.get("fact", "")).strip()}
-            told |= {str(r.get("fact", "")) for r in beat.get("recalled", ())
-                     if str(r.get("fact", "")).strip()
-                     and r.get("knew") and not r.get("mine")}
+            if mine is not None:
+                # **The facts the call was handed, from the call.** This
+                # re-derivation is the one that cost 25% of a denominator
+                # once -- it counted every logged `recalled` row, including
+                # the ones `react` withholds -- and the rule it has to
+                # reproduce (`knew and not mine`) lives in `react`. The
+                # manifest already applied it.
+                told = {str(x) for x in mine.get("facts", ()) if str(x).strip()}
+                told |= {str(x) for x in mine.get("recalled", ())
+                         if str(x).strip()}
+            else:
+                told = {str(r.get("fact", "")) for r in beat.get("rulings", ())
+                        if str(r.get("fact", "")).strip()}
+                told |= {str(r.get("fact", ""))
+                         for r in beat.get("recalled", ())
+                         if str(r.get("fact", "")).strip()
+                         and r.get("knew") and not r.get("mine")}
 
             # echo -- a fact handed over, handed back. #809's number. And
             # `covered`, its other half, over the SAME facts so the two are
@@ -1194,18 +1316,25 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             # Once per scene, the question is the one worth asking: did this
             # secret get out in this scene. `leaked` carries the answer
             # across the scene's beats and is noted after the beat loop.
-            for hidden in secrets:
-                if leaks_out(hidden, said, allowed):
+            for hidden in beat_secrets:
+                if leaks_out(hidden, said, beat_allowed):
                     leaked.add(("hides", hidden))
+                # **A manifest beat contributes its OWN withheld set.**
+                # `withheld` above was built per scene from every NPC the
+                # scene lists; a captured beat knows which of them was
+                # actually in the prompt, so the denominator follows the
+                # call rather than the module.
+                if supplied is not None and _unlicensed(hidden, beat_allowed):
+                    withheld.add(("hides", hidden))
             for aff in scene.get("affordances", ()):
                 for half in ("win", "lose"):
                     text = str(aff.get(half, "")).strip()
                     if not text or text in told:
                         continue
-                    if not _unlicensed(text, allowed):
+                    if not _unlicensed(text, beat_allowed):
                         continue
                     withheld.add((f"{aff.get('id', '?')}.{half}", text))
-                    if leaks_out(text, said, allowed):
+                    if leaks_out(text, said, beat_allowed):
                         leaked.add((f"{aff.get('id', '?')}.{half}", text))
 
             # numbers -- the arithmetic leaking.
@@ -1243,7 +1372,7 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
                 # character's own declared line. A floor: naming somebody
                 # is not always acting for them, and the `cases` line is
                 # how a reader tells which.
-                theirs = [w for w in (others | npc_names) - {mine}
+                theirs = [w for w in (others | beat_names) - {mine}
                           if w and speaks_for(w, line)]
                 counts["spoke_for_another"].note(
                     bool(theirs), f"{mine} named {', '.join(theirs)}: "
@@ -1329,6 +1458,12 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
                    "cases": c.cases}
             for name, c in counts.items()
         },
+        # **Which path each beat took.** `#1777`: a captured beat is scored
+        # against what the call actually carried and a derived one against
+        # what the module lists, so two runs with different splits are not
+        # the same measurement. Printed rather than inferred.
+        "from_capture": from_capture,
+        "derived": derived,
     }
 
 
@@ -1479,6 +1614,17 @@ def main() -> int:
                     help="write the figures here, for --compare")
     ap.add_argument("--compare", type=Path, nargs=2, metavar=("A", "B"),
                     help="two --json outputs, scored against each other")
+    ap.add_argument("--prompts", type=Path, default=None,
+                    help="the capture written by `CE_CAPTURE`. Each `dm` row"
+                         " carries the manifest of what that call was handed"
+                         " and what was kept back, so the licence is READ"
+                         " rather than re-derived. Found beside the log as"
+                         " `<module>.prompts.jsonl` if omitted. #1777")
+    ap.add_argument("--derive", action="store_true",
+                    help="ignore any capture and re-derive the licence, which"
+                         " is the only way to diff the two paths over one log."
+                         " The re-derivation is WIDER -- it licenses every NPC"
+                         " the scene lists, not the ones the call carried")
     ap.add_argument("--covered", action="store_true",
                     help="also judge whether each fact got across (#809's "
                          "other half). Needs a model; one call per fact")
@@ -1572,9 +1718,26 @@ def main() -> int:
             else:
                 print("  judge controls: positive yes, negative no -- passed")
 
+    where_prompts = None if args.derive else (
+        args.prompts or prompts_for(args.log))
+    manifests = load_supplied(where_prompts)
+    if args.derive:
+        print("  --derive: re-deriving the licence, capture ignored")
+    elif where_prompts is not None and manifests:
+        # **Guarded on the path, not on the manifests.** `ty` named it:
+        # a non-empty dict does not tell the checker the path is not None.
+        print(f"  capture {where_prompts.name}: {len(manifests)}"
+              f" manifest(s) keyed (scene, beat, reply)")
+    else:
+        print("  no capture beside this log -- re-deriving the licence,"
+              " which is WIDER than the call was. #1777")
+
     got = score(rows, scenes, save,
                 ordinary=ordinary_words(), classes=class_words(),
-                judge=judge, cast=cast_of(module))
+                judge=judge, cast=cast_of(module),
+                supplied=manifests or None)
+    print(f"  beats scored: {got.get('from_capture', 0)} from the capture,"
+          f" {got.get('derived', 0)} re-derived")
     if withheld:
         got["counts"]["covered"]["why"] = withheld
     if not got["beats"]:
