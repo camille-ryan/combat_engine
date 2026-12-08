@@ -219,7 +219,8 @@ def roles_for(campaign_id: str = "") -> dict[str, Role]:
 # -- the backends -----------------------------------------------------------
 
 
-def _ollama(role: Role, messages: list[dict], schema: dict | None) -> str:
+def _ollama(role: Role, messages: list[dict], schema: dict | None,
+            usage: dict | None = None) -> str:
     """One turn against an ollama host.
 
     `format` takes a JSON Schema outright, which is what makes a small model
@@ -263,6 +264,23 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None) -> str:
         ) from exc
     said = got.get("message") or {}
     text = str(said.get("content", ""))
+    # **ollama's own counts, and `done_reason` is the one that matters.**
+    # It is `"length"` when the cap cut the reply and `"stop"` when the
+    # model finished -- so whether a budget binds is a fact the server
+    # reports, not something to infer from character counts. Everything
+    # said about `max_tokens` here until now was estimated at ~4 chars a
+    # token, which is a thin basis for setting a budget.
+    #
+    # **Into a dict the CALLER allocated**, never a module-level "last
+    # usage": `fan_out` and `start` run turns on a thread pool, so a shared
+    # holder would be read by the wrong call under exactly the concurrency
+    # this module is built for.
+    if usage is not None:
+        usage.update({
+            "out_tokens": got.get("eval_count"),
+            "in_tokens": got.get("prompt_eval_count"),
+            "done_reason": got.get("done_reason"),
+        })
     # **A reasoning model spends `num_predict` on thinking first.** ollama
     # keeps the chain in a separate `thinking` field, so nothing leaks into
     # the reply -- but the budget is shared, and `deepseek-r1:14b` at the
@@ -461,7 +479,8 @@ def capturing() -> bool:
 
 
 def record(tag: str, role: Role, messages: list[dict], reply: str,
-           took: float, *, supplied: dict | None = None) -> None:
+           took: float, *, supplied: dict | None = None,
+           usage: dict | None = None) -> None:
     """Write down one call, verbatim, if `CE_CAPTURE` names a file.
 
     **`messages` goes down exactly as it was sent.** Never re-joined, never
@@ -476,7 +495,7 @@ def record(tag: str, role: Role, messages: list[dict], reply: str,
         tag, model=role.model, vendor=vendor_of(role),
         base_url=role.base_url, messages=messages, reply=reply, took=took,
         supplied=supplied, temperature=role.temperature,
-        max_tokens=role.max_tokens, seed=role.seed,
+        max_tokens=role.max_tokens, seed=role.seed, usage=usage,
     )
 
 
@@ -531,7 +550,7 @@ def record_raw(tag: str, *, model: str, vendor: str, base_url: str,
                messages: list[dict], reply: str, took: float,
                supplied: dict | None = None,
                temperature: float = 0.0, max_tokens: int = 0,
-               seed: int | None = None) -> None:
+               seed: int | None = None, usage: dict | None = None) -> None:
     """Write one call down, whoever answered it.
 
     **Split out so the Anthropic DM can be captured too.** `dm.py` predates
@@ -556,6 +575,9 @@ def record_raw(tag: str, *, model: str, vendor: str, base_url: str,
         "messages": messages,
         "reply": reply,
     }
+    # **Whether the budget bound this call, from the server.** `#1783`.
+    if usage:
+        row["usage"] = usage
     if supplied is not None:
         row["supplied"] = supplied
     try:
@@ -580,10 +602,12 @@ def chat(role: Role, messages: list[dict], schema: dict | None = None,
     withheld; only `beat.Director.react` fills it, and `record` says why.
     """
     started = time.monotonic()
-    out = (_ollama if role.local else _anthropic)(role, messages, schema)
+    usage: dict = {}
+    out = (_ollama(role, messages, schema, usage) if role.local
+           else _anthropic(role, messages, schema))
     if CAPTURE:
         record(tag, role, messages, out, time.monotonic() - started,
-               supplied=supplied)
+               supplied=supplied, usage=usage or None)
     return out
 
 
