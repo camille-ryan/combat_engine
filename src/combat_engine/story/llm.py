@@ -472,13 +472,86 @@ def record(tag: str, role: Role, messages: list[dict], reply: str,
     """
     if not CAPTURE:
         return
+    record_raw(
+        tag, model=role.model, vendor=vendor_of(role),
+        base_url=role.base_url, messages=messages, reply=reply, took=took,
+        supplied=supplied, temperature=role.temperature,
+        max_tokens=role.max_tokens, seed=role.seed,
+    )
+
+
+#: What produced a reply, as a word a filter can trust. **Not inferred from
+#: the model string later.** Camille's call: capturing from Anthropic is fine
+#: *provided* a transcript says where its prose came from, so a fine-tune
+#: only ever trains on prose we are licensed to train on.
+#:
+#: Derived at capture time from `Role.local`, which is the same test
+#: `reachable` routes on -- so the label cannot disagree with the call that
+#: was actually made. A reader matching on `model` instead would have to keep
+#: a list of every model name in step with `roles.json`, and a local model
+#: pulled under an unfamiliar name would read as unlicensed or, worse, the
+#: other way.
+LOCAL = "local"
+ANTHROPIC = "anthropic"
+
+
+#: What a row with no `vendor` is. **Never `LOCAL`.** Rows written before
+#: the field existed carry no label, and a reader that defaulted them to
+#: local would train on whatever happened to be in an old file. A corpus
+#: pass must refuse this value rather than interpret it.
+UNKNOWN = "unknown"
+
+
+def vendor_of(role: Role) -> str:
+    """`"local"` or `"anthropic"`, from the same test `reachable` routes on."""
+    return LOCAL if role.local else ANTHROPIC
+
+
+def vendor_of_row(row: dict) -> str:
+    """The vendor a captured row declares, or `UNKNOWN`.
+
+    **Fail closed.** An unlabelled row is not assumed local: the whole
+    point of the field is that a fine-tune can only be built from prose we
+    are licensed to train on, and a default would quietly reintroduce the
+    guess it replaces. `#1773` reads this and refuses anything but `LOCAL`.
+
+    A row whose `base_url` is an http host *is* provably local -- that is
+    the definition `Role.local` uses, not an inference about a model name --
+    so this reads it when the explicit field is absent. A row with neither
+    is `UNKNOWN`.
+    """
+    said = str(row.get("vendor", "")).strip()
+    if said:
+        return said
+    where = str(row.get("base_url", "")).strip()
+    return LOCAL if where.startswith("http") else UNKNOWN
+
+
+def record_raw(tag: str, *, model: str, vendor: str, base_url: str,
+               messages: list[dict], reply: str, took: float,
+               supplied: dict | None = None,
+               temperature: float = 0.0, max_tokens: int = 0,
+               seed: int | None = None) -> None:
+    """Write one call down, whoever answered it.
+
+    **Split out so the Anthropic DM can be captured too.** `dm.py` predates
+    `llm.py` and holds no `Role`, so it could not reach `record` -- which
+    meant the only path that produces prose we may **not** fine-tune on was
+    the one path writing nothing down. The absence read as safety and was
+    not: it was an uninstrumented hole.
+    """
+    if not CAPTURE:
+        return
     row = {
         "tag": tag,
-        "model": role.model,
-        "base_url": role.base_url,
-        "temperature": role.temperature,
-        "max_tokens": role.max_tokens,
-        "seed": role.seed,
+        "model": model,
+        # **First field after the model on purpose.** It is what a corpus
+        # filter reads, and `#1773` has to be able to refuse a row on it.
+        "vendor": vendor,
+        "base_url": base_url,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "seed": seed,
         "ms": round(took * 1000),
         "messages": messages,
         "reply": reply,

@@ -282,6 +282,11 @@ class DM:
         return text
 
     def _stream(self, messages: list[dict], *, effort: str, show: bool) -> str:
+        import time
+
+        from . import llm
+
+        began = time.monotonic()
         api = self._api()
         out: list[str] = []
         try:
@@ -311,7 +316,27 @@ class DM:
         # exactly the request that most needed handling.
         if final.stop_reason == "refusal":
             return "(The DM declines to narrate this one.)"
-        return "".join(out).strip()
+        said = "".join(out).strip()
+        # **Captured, and labelled `anthropic`.** Camille's call: capturing
+        # from here is fine *provided* the transcript says where the prose
+        # came from, so a fine-tune can only ever be built from prose we are
+        # licensed to train on. This path wrote nothing at all before, which
+        # read as safety and was an uninstrumented hole -- the one path whose
+        # output must never reach a corpus was the one leaving no record.
+        #
+        # The system prompt goes in as its own message, because `_prefix()`
+        # is sent separately here where `llm.chat` carries it inside
+        # `messages` -- a transcript that dropped it would describe a
+        # different call.
+        llm.record_raw(
+            "dm", model=self.model, vendor=llm.ANTHROPIC,
+            base_url="anthropic", reply=said,
+            took=time.monotonic() - began,
+            messages=[{"role": "system", "content": self._prefix()},
+                      *messages],
+            max_tokens=MAX_TOKENS,
+        )
+        return said
 
     # -- decisions ---------------------------------------------------------
 
