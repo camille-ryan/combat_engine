@@ -74675,11 +74675,19 @@ def a_chosen_weapon_is_the_primary_loadouts_main_hand(out: Result) -> None:
     from combat_engine.content import loader  # noqa: F401
     from combat_engine.db import game
 
-    out.that(set(chargen.CHOOSES_A_WEAPON) == {"f178", "f1960"},
-             "**two feats print a weapon 'of your choice'** -- measured"
-             " over every printed feat; the third is a superior IMPLEMENT"
-             " and belongs to `SUPERIOR`",
+    out.that(set(chargen.CHOOSES_A_WEAPON) == {"f1960"},
+             "**only `f1960` DERIVES its weapon now** -- Camille's ruling"
+             " names the *expertise* feat, and `f178` grants proficiency,"
+             " which the main hand already has. `#1749` moved it to a"
+             " `BUILD_OPTIONS` draw; the arms below pin both halves",
              f"{sorted(chargen.CHOOSES_A_WEAPON)}")
+    out.that("f178" not in chargen.CHOOSES_A_WEAPON
+             and "f178" in chargen.BUILD_OPTIONS,
+             "and `f178` is in BUILD_OPTIONS rather than this table --"
+             " asserted as a pair, because being in neither would read as"
+             " this arm passing",
+             f"derived={'f178' in chargen.CHOOSES_A_WEAPON}"
+             f" drawn={'f178' in chargen.BUILD_OPTIONS}")
 
     line = chargen.BUILDS["fighter"][0]
     carried = list(line.weapons)
@@ -74689,7 +74697,7 @@ def a_chosen_weapon_is_the_primary_loadouts_main_hand(out: Result) -> None:
              f"{[w.ref for w in carried]}")
     main = carried[0].ref
 
-    for feat, why in (("f178", "any weapon"), ("f1960", "a military one")):
+    for feat, why in (("f1960", "a military one"),):
         got = chargen.proficiency([feat], carried)
         out.that([w.ref for w in got] == [main],
                  f"**{feat} ({why}) opens the MAIN HAND and only it** --"
@@ -74712,24 +74720,35 @@ def a_chosen_weapon_is_the_primary_loadouts_main_hand(out: Result) -> None:
     # two of one weapon and the leg that prints two different ones is
     # `cutthroat`. Hard-coding a leg index is how this arm would go stale
     # the next time a leg is added.
+    #
+    # **Both members must be MILITARY now that `f1960` is the only derived
+    # feat.** `f178` admitted any category, which is what made "the first"
+    # a clean claim; with a category-bearing feat a pair whose first member
+    # it refuses would answer the SECOND, and that is the feat working
+    # rather than the order failing. Measured: two legs print two
+    # different military weapons.
+    military = {r[0] for r in game().execute(
+        "SELECT ref FROM weapon WHERE category = 'military'")}
     pair = next(
         (list(leg.weapons) for cls in sorted(chargen.BUILDS)
          for leg in chargen.BUILDS[cls]
          if len(leg.weapons) >= 2
-         and leg.weapons[0].ref != leg.weapons[1].ref),
+         and leg.weapons[0].ref != leg.weapons[1].ref
+         and {leg.weapons[0].ref, leg.weapons[1].ref} <= military),
         [],
     )
     out.that(len(pair) >= 2 and pair[0].ref != pair[1].ref,
-             "the rogue's leg prints two DIFFERENT weapons, which is what"
-             " makes 'the first' a testable claim",
+             "a leg prints two DIFFERENT military weapons, which is what"
+             " makes 'the first' a testable claim for a feat that reads"
+             " the category",
              f"{[w.ref for w in pair]}")
     if len(pair) >= 2 and pair[0].ref != pair[1].ref:
-        out.that([w.ref for w in chargen.proficiency(["f178"], pair)]
+        out.that([w.ref for w in chargen.proficiency(["f1960"], pair)]
                  == [pair[0].ref],
                  "**and the choice is the FIRST of them, not the last** --"
                  " loadout order is main hand first, which is the same"
                  " order `Gear.main` reads",
-                 f"{[w.ref for w in chargen.proficiency(['f178'], pair)]}"
+                 f"{[w.ref for w in chargen.proficiency(['f1960'], pair)]}"
                  f" of {[w.ref for w in pair]}")
 
     # **The category is enforced, not decorative.** `f1960` prints
@@ -74745,10 +74764,11 @@ def a_chosen_weapon_is_the_primary_loadouts_main_hand(out: Result) -> None:
                  " says military, so the category is read rather than"
                  " assumed",
                  f"{[w.ref for w in chargen.proficiency(['f1960'], plain)]}")
-        out.that([w.ref for w in chargen.proficiency(["f178"], plain)]
-                 == [plain[0].ref],
-                 "and f178 takes it, because its line names no category at"
-                 " all -- the two feats differ and the table says how",
+        out.that(not chargen.proficiency(["f178"], plain),
+                 "and **f178 opens nothing by this route at all** now --"
+                 " it is no longer derived, so a loadout cannot be where"
+                 " its weapon comes from. The arm below is where it does"
+                 " come from",
                  f"{[w.ref for w in chargen.proficiency(['f178'], plain)]}")
 
     # -- and the superior eight gain nothing, which is the honest half ---
@@ -74766,12 +74786,109 @@ def a_chosen_weapon_is_the_primary_loadouts_main_hand(out: Result) -> None:
              " passes by measuring nothing",
              f"{len(reachable)} weapon(s)")
     out.that(not reachable & superior,
-             "**and NO superior weapon is reachable** -- the main hand of"
-             " a printed loadout is never one, so `#1538`'s eight"
-             " superior-weapon terms gain no route from the ruling. A"
-             " different gap, and this arm is what stops the ruling"
-             " landing being read as those 20 feats becoming dealable",
+             "**and no superior weapon is reachable BY DERIVATION** -- the"
+             " main hand of a printed loadout is never one, which is why"
+             " `f178` could not stay in that table. Narrowed wording:"
+             " this says nothing about the draw below, and it used to read"
+             " as 'no superior weapon is reachable' full stop",
              f"{sorted(reachable & superior)}")
+
+    # -- and the draw, which is the route that now exists. `#1749` --------
+    #
+    # **The two halves are asserted separately on purpose.** A pool that
+    # holds the weapon and a `proficiency` that cannot resolve it would
+    # each look like this working, and the second was genuinely missing
+    # for a third reader until `#1749`.
+    # **`options_for`, not `BUILD_OPTIONS[...]`.** That function's own
+    # docstring says every reader goes through it rather than subscripting
+    # the dict, and names a driver that subscripted it and raised the
+    # moment a callable entry landed -- `f178`'s entry IS callable. `ty`
+    # caught the first draft of this line twice over: the value is a union
+    # of a tuple and two callable shapes, so calling it blind is both
+    # `not-callable` and `missing-argument`.
+    pool = set(chargen.options_for("f178"))
+    out.that(pool and pool <= superior,
+             "**f178's pool is superior weapons and nothing else** -- a"
+             " class line already carries its own simple and military"
+             " arms, so a draw landing on one of those would grant a"
+             " permission the character has",
+             f"{len(pool)} option(s), {len(pool - superior)} not superior")
+    drawn = sorted(pool)[0]
+    out.that([w.ref for w in chargen.proficiency([drawn])] == [drawn],
+             "and a DRAWN one resolves to that weapon -- `proficiency`"
+             " takes an option value that is itself an arm, which is how"
+             " `f1960` and `f2624` already arrive",
+             f"{[w.ref for w in chargen.proficiency([drawn])]} for {drawn}")
+
+    # **The prerequisite terms, which are what `#1538` was titled for.**
+    # Eight terms name one superior weapon each. The atom reads a chosen
+    # option as of `#1749`: before that it answered False for a character
+    # that had genuinely drawn the weapon, because `meets` was the THIRD
+    # reader to miss the option list (`#718` and `#1538` fixed the other
+    # two).
+    terms = {t: m for t, m in chargen.TERM_MEANS.items()
+             if isinstance(m, dict) and str(m.get("weapon", "")) in superior}
+    out.that(len(terms) == 8,
+             "eight prerequisite terms name a superior weapon, or the two"
+             " arms below are measuring the wrong set",
+             f"{sorted(terms)}")
+    who = chargen.Character("fighter", 10, feats=["f178"], race="r26")
+    passed = {
+        t for t, m in terms.items()
+        if chargen.meets({"term": t}, who,
+                         ["f178", f"option:f178:{m['weapon']}"])
+    }
+    out.that(passed == set(terms),
+             "**and every one of them passes for a character that drew its"
+             " weapon** -- the route `#1538` measured at zero",
+             f"{len(passed)} of {len(terms)}")
+    wrong = {
+        t for t, m in terms.items()
+        if chargen.meets({"term": t}, who,
+                         ["f178", f"option:f178:{sorted(pool - {m['weapon']})[0]}"])
+    }
+    out.that(not wrong,
+             "THE CONTROL: and NONE of them passes on a different drawn"
+             " weapon -- the grant is the one weapon chosen, not the"
+             " category, which a blanket read would have passed above",
+             f"{sorted(wrong)}")
+
+    # **The dealer still cannot SEE it, and that is the remaining half.**
+    # `choices.py` prices a feat's weapons off its `proficiency=` header,
+    # and `f178`'s header is empty -- so the feat that grants a superior
+    # weapon scores `out_of_combat` alone, lands **below `FLOOR`**, and is
+    # never taken. Measured: dealt to **0 of 216** recorded
+    # `(class, level)` keys.
+    #
+    # **Pinned rather than fixed, because fixing it here reddened
+    # `treasure`.** Teaching the scorer to read the pool changes which
+    # feats are dealt, which changes what characters carry, and
+    # `chargen.treasure` then failed to place parcels -- 1497 of 2000 gold
+    # and two of three items lost, measured, and an invariant violation
+    # rather than a different draw. That is a latent bug in parcel
+    # placement which this exposes and does not own.
+    #
+    # So this arm asserts the gap. **It reds when the gap closes**, which
+    # is the right trigger: whoever raises the score has to come here and
+    # say so. #1780.
+    from combat_engine.chargen import choices as choices_mod
+
+    leg = chargen.BUILDS["fighter"][0]
+    priced = {c.ref: c for c in
+              choices_mod.feat_options(["f178"], "fighter", leg)}
+    out.that("f178" in priced,
+             "`f178` is a scored candidate at all, or the arm below"
+             " measures nothing",
+             f"{sorted(priced)}")
+    if "f178" in priced:
+        score = getattr(priced["f178"], "score", 0.0)
+        out.that(score < choices_mod.FLOOR,
+                 "**and it prices BELOW `FLOOR`, so no character is dealt"
+                 " it** -- the grant above is real and unreachable. This"
+                 " is the open half of `#1749`, pinned so the number"
+                 " moving is loud. #1780",
+                 f"score {score} vs FLOOR {choices_mod.FLOOR};"
+                 f" terms {dict(getattr(priced['f178'], 'terms', {}) or {})}")
 
 
 def an_item_deepens_a_number_another_body_laid(out: Result) -> None:
@@ -167499,7 +167616,8 @@ DRIVERS = {
     "chosen_main_hand": (
         a_chosen_weapon_is_the_primary_loadouts_main_hand,
         "a feat's \"one weapon of your choice\" is the primary loadout's"
-        " main hand, and no superior weapon is reachable that way (#1538)",
+        " main hand when it boosts one, and a DRAWN superior weapon when"
+        " it grants proficiency (#1538, #1749)",
     ),
     "level_up": (
         a_character_may_advance_a_level,

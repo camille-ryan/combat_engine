@@ -5068,9 +5068,24 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
         # been a code path with no effect, which `#1447` paid for once
         # already. `proficiency()` reads each held feat's own
         # `proficiency=` header.
+        #
+        # **And a chosen OPTION, which is the THIRD reader to have missed
+        # this list.** `#718` fixed it for a class feature's sub-option and
+        # `#1538` for `spawn`'s `from_options`; this one still asked only
+        # about headers. `f178` draws its weapon from `BUILD_OPTIONS`
+        # (`#1749`) rather than naming one, so with the draw recorded as
+        # `option:f178:wNNNN` in the hand this atom answered **False** --
+        # measured, against `True` for the bare ref -- and the twenty feats
+        # whose prerequisite names a superior weapon stayed undealable for
+        # a character that had genuinely earned one.
+        #
+        # `option_value` and not a split: both halves of the key carry
+        # their own colons, which is the trap this file records four times.
+        chosen = [v for v in map(option_value, powers) if v]
         return any(
             getattr(w, "ref", "") == want_ref
-            for w in [*who.line.weapons, *proficiency(list(powers))]
+            for w in [*who.line.weapons,
+                      *proficiency([*powers, *chosen])]
         )
     if "weapon_prof" in node:
         wanted = node["weapon_prof"].lower()
@@ -6430,6 +6445,31 @@ BUILD_OPTIONS: dict[
     # resolves a value to a row. `_eligible`'s sub-option guard reads only
     # `cf:...s<N>` shapes, so a word cannot collide with it.
     "i2775x1": ("angel", "demon", "devil", "dragon", "giant"),
+    # **"A single weapon of your choice", drawn from the SUPERIOR table**
+    # and not from every weapon printed. `#1749`, on Camille's ruling:
+    # *"f178 let's you get proficiency in any weapon."*
+    #
+    # The page does say any weapon, and the pool is narrower on purpose:
+    # a class line already carries its own simple and military arms, so a
+    # draw landing on one of those grants a permission the character has
+    # and the feat does nothing. **Superior is the only category no
+    # printed class line carries** -- measured, over every class and every
+    # leg -- so it is exactly the set of choices that are not a no-op.
+    # That is a derivation from the printed categories rather than a
+    # house rule: nothing here overrides a number a page states.
+    #
+    # It is also what makes `#1749`'s 20 prerequisite feats reachable at
+    # all, since each names a superior weapon and no other route opens
+    # one. `proficiency` picks this up at its `SUPERIOR.get(ref) or
+    # PRINTED.get(ref)` branch, which already exists for `f1960` and
+    # `f2624` -- a `wNNNN` option value cannot collide with a feat ref.
+    #
+    # **Not scored, and that is a real limit.** `choices.py` reads a
+    # feat's `proficiency=` HEADER to price `opens_a_weapon` and
+    # `weapon_is_superior`, and a `BUILD_OPTIONS` pick is not a header --
+    # so taking this feat is priced as though it opened nothing. `#1749`
+    # carries the measurement.
+    "f178": lambda: tuple(sorted(_of_category("superior"))),
     # **The ranger's beast category, as `comp:` refs.** `#1541`, on
     # Camille's ruling *"inventing a name for it is fine"* -- there is no
     # printed key to hang this on, because no ranger class feature names a
@@ -8374,21 +8414,44 @@ def _one_feat(
 #:   > Optionally, later on it could be for the offhand as well, but in
 #:   > most cases the feat is better spent elsewhere."*
 #:
-#: **So the choice is DERIVED and not drawn**, which is what dissolves
-#: `#1538`'s second open question. That issue asked whether a drawn weapon
-#: should be scored -- *"a uniform draw will often open something the
-#: character cannot use"* -- and the ruling answers that the choice is not
-#: a draw at all: it is the weapon already in the primary loadout's main
-#: hand. So there is no `BUILD_OPTIONS` entry, no pool and nothing to
-#: score.
+#: **For an expertise feat the choice is DERIVED and not drawn**, which is
+#: what dissolves `#1538`'s second open question. That issue asked whether
+#: a drawn weapon should be scored -- *"a uniform draw will often open
+#: something the character cannot use"* -- and for a feat that boosts what
+#: is already in hand the ruling answers that it is not a draw at all.
 #:
-#: **Two feats, measured** -- searched for *"of your choice"* beside
-#: *"weapon"* across every printed feat. `f2624`'s is a superior
-#: *implement* and belongs to the `SUPERIOR` table instead; `f3545b` is a
-#: power and `f3664` chooses a skill.
+#: **That answer does not carry to a proficiency feat**, and `f178` is the
+#: case that showed it: see below. So the entry that is derived here has no
+#: pool, and `f178`'s lives in `BUILD_OPTIONS`. `#1538`'s open question is
+#: therefore still open for a drawn weapon, and `#1749` records what is and
+#: is not priced.
+#:
+#: **Searched for *"of your choice"* beside *"weapon"* across every printed
+#: feat.** `f2624`'s is a superior *implement* and belongs to the
+#: `SUPERIOR` table instead; `f3545b` is a power and `f3664` chooses a
+#: skill.
+#: **`f178` is NOT here, and the quote above is why.** Camille's ruling
+#: names the *expertise* feat three times and says nothing about a
+#: proficiency feat -- and the two want opposite answers. An expertise feat
+#: boosts a weapon you already swing, so the main hand is exactly right.
+#: `f178` grants **proficiency**, whose whole printed purpose is a weapon
+#: you cannot currently use: resolving it to the main hand grants a
+#: permission the character already has.
+#:
+#: Measured over 24 (class, seed) pairs through `spawn`: **0 weapons
+#: opened** before, 24 of 24 after, every one of them superior.
+#:
+#: **It is inert, not harmful, and the difference took a control.** The
+#: first measurement also showed a weapon *lost* in 7 of the 24 and read
+#: as a feat that costs a weapon and grants nothing. It is not: `f173` and
+#: `f233`, which carry no gear grant of any kind, lose a weapon in the
+#: same **7 of 24**. Adding any feat re-rolls the hand, so comparing a
+#: character with the feat against one without it compares two different
+#: draws. Hold the feat list length fixed or the gear diff means nothing.
+#:
+#: So `f178` draws from `BUILD_OPTIONS` instead. `#1749`, on Camille's
+#: ruling: *"f178 let's you get proficiency in any weapon."*
 CHOOSES_A_WEAPON: dict[str, str] = {
-    #: *"You gain proficiency in a single weapon of your choice."*
-    "f178": "",
     #: *"...light shields and with one military weapon of your choice."*
     "f1960": "military",
 }
