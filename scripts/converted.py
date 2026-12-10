@@ -290,6 +290,16 @@ def slice_for(text: str, heading: str, others: list[str]) -> str:
     safe direction: a wider slice over-reports coverage, where a narrower one
     would invent missing checks. The caller is told which happened.
     """
+    # **No sibling, no cut.** The narrowing exists only to tell two sections
+    # sharing a page apart, and applying it anyway loses content: a heading
+    # also appears as a *running header* on the section's later pages, so on
+    # a two-page scene whose first page carries no header the earliest match
+    # is on page two and everything before it is thrown away. That silently
+    # dropped a whole encounter's roster, its stated XP and its terrain, and
+    # reported the scene as stating nothing.
+    if not others:
+        return text
+
     def find(h: str) -> int:
         if not h:
             return -1
