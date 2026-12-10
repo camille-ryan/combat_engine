@@ -321,7 +321,7 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
 def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
-         god: bool = False) -> int:
+         god: bool = False, all_ai: bool = False) -> int:
     """Play a module from the start, or pick one up where it was left."""
     if resume:
         campaign = save_mod.load(resume)
@@ -335,7 +335,9 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
     else:
         module = module_mod.load(path)
         campaign = run_mod.begin(module, seed=seed)
-        if solo or everyone:
+        if all_ai:
+            campaign.control = ["ai"] * len(campaign.party.sheets)
+        elif solo or everyone:
             campaign.control = (
                 ["human"] + ["ai"] * (len(campaign.party.sheets) - 1)
                 if solo else ["human"] * len(campaign.party.sheets)
@@ -356,7 +358,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
         print(f"=== {module.id}, seed {seed}, party level {module.party_level} ===")
 
     director = None
-    if solo or everyone:
+    if solo or everyone or all_ai:
         from combat_engine.story import beat as _b
         from combat_engine.story import llm
 
@@ -611,6 +613,15 @@ def main() -> int:
         help="you play everybody. The same loop; only who is asked changes",
     )
     ap.add_argument(
+        "--all-ai", dest="all_ai", action="store_true",
+        help="nobody is at the keyboard: every slot declares through the "
+        "model, the player's included. For an unattended measurement. "
+        "This is what `--lines` was standing in for, and it removes that "
+        "file's circularity -- the line bank is phrased off the scene's "
+        "own affordance text, so it measures the matcher against a player "
+        "written to match it",
+    )
+    ap.add_argument(
         "--god-mode", dest="god", action="store_true",
         help="the party wins every fight without one being played. For "
         "working on the story half without the combat half in the way; "
@@ -680,7 +691,7 @@ def main() -> int:
             args.play, seed=args.seed, save_as=args.save,
             quiet=args.quiet, resume=args.resume or "", with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
-            no_llm=args.no_llm, god=args.god,
+            no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
         )
         # **A scripted arm that ran OUT of lines is a shorter measurement
         # than it looks**, because every beat after the last one had a
