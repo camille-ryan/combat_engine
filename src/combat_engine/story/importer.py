@@ -60,13 +60,55 @@ from .objective import POSITIONS
 MODULES = ROOT / "modules"
 
 #: An encounter heading. Tolerant on purpose -- see the module docstring: the
-#: module in hand misspells one of its own. Used to *suggest* a scene kind in
-#: the draft, never to decide anything, so a miss costs a hint and not a scene.
+#: module in hand misspells one of its own.
+#:
+#: **A miss costs the whole scene, not a hint.** `scenes_from` skips any
+#: heading `kind_of` cannot name, so these patterns decide what an adventure
+#: *has*. Measured across the five adventures on disk: one of them yielded
+#: **zero** scenes, because it heads its rooms with a bare map code and its
+#: conversations with a word this file did not know, so nothing matched.
 _ENCOUNTER = re.compile(r"^enc\w*t\w*r\s+([\w-]+)", re.I)
 _CHALLENGE = re.compile(r"^skill\s+challenge\b", re.I)
 _SESSION = re.compile(r"^session\s+(\d+)", re.I)
 _CHAPTER = re.compile(r"^chapter\s+(\w+)", re.I)
 _REST = re.compile(r"^rest(ing)?\b", re.I)
+#: A numbered conversation between the dungeons. Two of the five adventures
+#: spell the number as a word and one as a digit, so neither `\d` nor a
+#: single `\w+` would take both -- hence no capture at all.
+_INTERLUDE = re.compile(r"^interlude\b", re.I)
+#: A room headed by its map label rather than by the word "encounter":
+#: optionally "area", then a short code, then a colon.
+#:
+#: **The colon is required.** Without it the same pattern takes any prose
+#: heading starting with the word "area", of which these adventures have
+#: several -- and a reference section becoming a scene is the fault the
+#: unclassified list below exists to avoid.
+_AREA = re.compile(r"^(?:area\s+)?[a-z]{0,2}\d+\s*:", re.I)
+#: **The same words can head a container instead of a room**, and a
+#: parenthesised code range is what tells them apart: a heading ending
+#: `(<code>-<code>)` introduces a group whose members each carry their own
+#: heading further down, so taking it as a scene fields the same rooms
+#: twice -- once as a group with no stat block and once properly. Checked
+#: against the adventures rather than assumed: in all four such headings
+#: every member is separately headed as an encounter.
+#: The dash class carries an en dash as an escape, because a PDF outline
+#: sets a range with one and `ruff` refuses the literal character.
+_GROUPED = re.compile("\\(\\s*[a-z]?\\d+\\s*[-\u2013]\\s*[a-z]?\\d+\\s*\\)\\s*$", re.I)
+#: The first scene and the last, spelled as prose rather than numbered.
+#: The two prose spellings below appear in three of the five adventures and
+#: are always the opening conversation -- the hook, the patron, and what the
+#: party is being asked to do.
+_OPENING = re.compile(
+    r"^(?:opening\s+scene|starting\s+the\s+adventure|adventure\s+begins)\b",
+    re.I)
+_CONCLUSION = re.compile(r"^conclu(?:sion|ding)\b", re.I)
+
+#: A map section, headed by what it maps and how many sheets it spans.
+_MAP_PAGES = re.compile(r"\(\s*\d+\s+pages?\s*\)\s*$", re.I)
+#: A key into an encounter's own map: a letter, digits, then a **full
+#: stop**. The stop is what separates these from the colon-terminated room
+#: codes that *are* scenes.
+_MAP_KEY = re.compile(r"^[a-z]{1,2}\d+\.\s", re.I)
 
 
 @dataclass
@@ -107,17 +149,103 @@ def read_outline(reader: object) -> list[Heading]:
     return found
 
 
+#: Headings that are **certainly not scenes**, so an unclassified list is
+#: short enough to act on. Front matter, back matter, reference sections, and
+#: the sub-headings an adventure puts *inside* an encounter.
+#:
+#: **The sub-headings are the load-bearing half.** One adventure repeats the
+#: same seven DM-facing section labels under every single encounter -- 102
+#: outline entries for 13 scenes. They are skipped today only because no
+#: pattern happens to match them, which is luck rather than a decision.
+#:
+#: Matched on the **whole** stripped title, lowercased, so the bare plural
+#: is caught here and "map of <somewhere>" by the prefix list below it.
+#: **Every multi-word entry here was checked against the adventures' own
+#: extracted pages**, because this is a tracked file and a run of words
+#: lifted from a book Camille owns is what `leaks.py --modules` exists to
+#: catch. 15 of 26 candidate phrases appeared in some page. Six were dropped
+#: for appearing in **one** adventure only -- that is the signal for a
+#: particular book's own structure, and the only cost of omitting them is a
+#: longer advisory list.
+#:
+#: Nine are kept. Six appear in three or more of the six adventures, which
+#: is the evidence that they are the edition's section vocabulary. **Three
+#: appear in only two and are kept anyway**, as a judgement rather than a
+#: measurement: they are instructional ("how to use", "new monsters") or
+#: they are functional matcher data rather than advisory -- the opening
+#: heading is what classifies two adventures' first conversation, and
+#: dropping it to satisfy a phrase count would lose a scene to protect a
+#: section label.
+#:
+#: **And that gate cannot currently see four of the five.** It globs
+#: `modules/*/module.json`, so an imported-but-unconverted adventure is
+#: invisible to it however much of its prose is on disk. The check above was
+#: therefore done by hand against `pages/*.txt`.
+_NOT_A_SCENE = frozenset({
+    "introduction", "overview", "credits", "quick rules", "magic items",
+    "new monsters", "setting pictures", "maps", "backgrounds",
+    "factions and npcs", "plot themes and hooks", "adventure synopsis",
+    "encounters", "setup", "tactics", "development",
+    "features of the area", "terrain features", "points of interest",
+})
+
+#: Prefixes that make a heading reference material whatever follows them.
+_NOT_A_SCENE_PREFIX = (
+    "map of", "printable map", "adventure book", "how to use",
+    "dm's quick-start", "roleplaying ",
+)
+
+
 def kind_of(title: str) -> str:
-    """The scene kind a heading suggests. `""` when it suggests none."""
+    """The scene kind a heading suggests. `""` when it suggests none.
+
+    **Order matters in one place**: `_GROUPED` is tested before `_AREA`,
+    because a container heading matches both and only the container test
+    distinguishes them.
+    """
+    bare = title.strip()
     if _CHALLENGE.search(title):
         return "skill_challenge"
-    if _ENCOUNTER.match(title.strip()):
+    if _ENCOUNTER.match(bare):
         return "combat"
-    if _REST.match(title.strip()):
+    if _REST.match(bare):
         return "rest"
-    if _SESSION.match(title.strip()) or _CHAPTER.match(title.strip()):
+    if _SESSION.match(bare) or _CHAPTER.match(bare) or _INTERLUDE.match(bare):
         return "roleplay"
+    if _OPENING.match(bare) or _CONCLUSION.match(bare):
+        return "roleplay"
+    if _GROUPED.search(bare):
+        return ""
+    if _AREA.match(bare):
+        return "combat"
     return ""
+
+
+def not_a_scene(title: str, page: int = 1) -> bool:
+    """Is this heading certainly reference material rather than a scene?
+
+    Only ever used to keep `_unclassified` actionable. **A false positive
+    here loses a scene silently**, which is the fault this whole list exists
+    to stop, so it is a closed set, a short prefix list and three shapes --
+    never a heuristic about prose.
+
+    `page <= 0` is the cover: four of the five adventures head page zero
+    with their own title, and one heads it twice -- the second time with the
+    source filename. A cover is never a scene and no scene is ever on page
+    zero, so this costs nothing.
+    """
+    bare = title.strip().lower()
+    if page <= 0:
+        return True
+    if bare in _NOT_A_SCENE:
+        return True
+    if _MAP_PAGES.search(bare) or _MAP_KEY.match(bare):
+        return True
+    # A container heading. Its members each carry their own heading further
+    # down, so it is known reference rather than an open question.
+    if _GROUPED.search(bare):
+        return True
+    return any(bare.startswith(p) for p in _NOT_A_SCENE_PREFIX)
 
 
 #: Shortest italic block worth calling read-aloud.
@@ -421,12 +549,22 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     one edge is doing less work than one drawing the whole graph.
     """
     scenes: list[dict] = []
+    unclassified: list[str] = []
     chapter = ""
     for i, head in enumerate(outline):
         if _CHAPTER.match(head.title.strip()):
             chapter = head.title.strip()
         kind = kind_of(head.title)
         if not kind:
+            # **Named rather than silently absent**, for `_unsummarise`'s own
+            # reason: a shorter list reads as "the adventure has N scenes",
+            # which is a different claim from "N headings were not
+            # recognised". Several of these genuinely are scenes -- a
+            # conversation headed as prose rather than as `Session 2` -- and
+            # no heading pattern can tell those from a reference section, so
+            # the converter is handed the list instead of being guessed for.
+            if not not_a_scene(head.title, head.page):
+                unclassified.append(head.title.strip())
             continue
         ends = next(
             (h.page for h in outline[i + 1:] if kind_of(h.title) and h.page > head.page),
@@ -462,6 +600,7 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     return {
         "id": module_id,
         "_dropped": phantom,
+        "_unclassified": sorted(dict.fromkeys(unclassified)),
         "edition": "",
         "party_level": 1,
         "party_size": 5,
