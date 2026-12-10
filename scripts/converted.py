@@ -314,6 +314,55 @@ def slice_for(text: str, heading: str, others: list[str]) -> str:
     return text[start:min(ends)] if ends else text[start:]
 
 
+def _edits(a: str, b: str, cap: int = 2) -> int:
+    """Levenshtein distance between `a` and `b`, stopping above `cap`.
+
+    **A real edit distance, because the fault is an insertion.** The first
+    draft compared character by character after aligning on the shorter
+    string, which counts a single inserted letter as a difference at every
+    position after it -- `encouter` against `encounter` scored about twenty
+    rather than one, so the match it was written for never fired.
+    """
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                           prev[j - 1] + (ca != cb)))
+        if min(cur) > cap:
+            return cap + 1
+        prev = cur
+    return prev[-1]
+
+
+def _near(sid: str,
+          pages: dict[str, tuple[int, int, str]],
+          ) -> tuple[int, int, str] | None:
+    """The outline entry whose id is a corrected spelling of `sid`, or None.
+
+    **Guarded by the digits, not by similarity.** A scene id is a slug of a
+    printed heading, so the ids of two different rooms in one dungeon differ
+    only in a number -- `area-1-...` against `area-2-...` is one edit, and
+    any distance-based match would pair them and silently score a scene
+    against its neighbour's pages. Requiring the **digit sequence to be
+    identical** separates the case this exists for, a converter fixing a
+    misspelled word, from the case that would be a disaster.
+    """
+    if not sid:
+        return None
+    mine = re.findall(r"\d+", sid)
+    best: tuple[int, tuple[int, int, str]] | None = None
+    for other, rng in pages.items():
+        if other == sid or re.findall(r"\d+", other) != mine:
+            continue
+        d = _edits(sid, other)
+        if d <= 2 and (best is None or d < best[0]):
+            best = (d, rng)
+    return best[1] if best else None
+
+
 def report(module_id: str, only: str = "") -> int:
     where = MODULES / module_id
     live = where / "module.json"
@@ -332,6 +381,17 @@ def report(module_id: str, only: str = "") -> int:
         if only and sid != only:
             continue
         rng = pages.get(sid)
+        if rng is None:
+            # **A corrected id is not a hand-added scene.** The page this
+            # instrument reads misspells one of its own encounter headings,
+            # the importer's tolerant pattern keeps the misspelling in the
+            # slug, and whoever converted it fixed the spelling by hand -- so
+            # the ids differ by one letter and an exact lookup calls a
+            # faithfully converted scene ours. Checked before the
+            # hand-added verdict, because that verdict is the cheapest
+            # provenance signal available and a false one of it sent a whole
+            # measurement down the wrong path once already.
+            rng = _near(sid, pages)
         if rng is None:
             # **Not a defect.** A scene the outline has never heard of was
             # added by hand, so it has no pages to be faithful to. This is
