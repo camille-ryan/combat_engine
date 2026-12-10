@@ -510,11 +510,7 @@ to say.
 
 Work with what is actually in the scene. Do not introduce an object, a \
 person or a place that has not been mentioned to you. Reach for what is \
-there.
-
-**Write in English, every word of both fields.** Not a phrase, not a \
-clause, not one word in another script. If a word will not come in English, \
-use a simpler English word.\
+there.\
 """
 
 _MATCH = """\
@@ -648,9 +644,7 @@ They are elsewhere. Do not give them a line, an entrance or an action.
 
 **And the party is only the people whose lines you were given.** No other \
 adventurer is travelling with them. Do not invent a companion, and do not \
-name a kind of adventurer nobody here is.
-
-Write in English.\
+name a kind of adventurer nobody here is.\
 """
 
 
@@ -685,6 +679,34 @@ _SPEAK_SCHEMA = {
     "required": ["speech", "doing"],
     "additionalProperties": False,
 }
+
+
+#: Scripts a reply must not be written in. **A deterministic catch instead
+#: of a prompt instruction**, on Camille's call.
+#:
+#: The instruction did not work: `_COMPANION` carried three sentences of it
+#: -- *"not a phrase, not a clause, not one word in another script"* -- and
+#: `qwen2.5:7b-instruct` still returned **3 of 24** declarations with CJK in
+#: them, one of them entirely so. A rule the model ignores is paid for on
+#: every call and collected on none.
+#:
+#: Ranges rather than a library: CJK, kana, Hangul and the full-width forms.
+#: Latin accents are **not** here -- a name may legitimately carry one and
+#: this must not fire on it.
+_OTHER_SCRIPT = re.compile(
+    "[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff"
+    "\uac00-\ud7af\uff00-\uffef]"
+)
+
+
+def in_another_script(said: str) -> bool:
+    """Is any of this written in a script the table cannot read?
+
+    **Deterministic and microseconds**, which is the whole argument for it
+    over an instruction: it costs nothing on the calls that are fine and it
+    catches the ones that are not.
+    """
+    return bool(_OTHER_SCRIPT.search(said))
 
 
 def _whole(said: str) -> str:
@@ -1242,19 +1264,33 @@ class Director:
             f"{actor.name}, what do you say, and what do you do? "
             "One sentence each, in their voice."
         )
-        got = llm.structured(
-            self.roles["companion"],
-            [
-                {"role": "system", "content": _COMPANION.format(
-                    name=actor.name, cls=actor.cls,
-                    voice=actor.voice or "", wants=actor.wants or "to get through this",
-                    sheet=actor.sheet,
-                )},
-                {"role": "user", "content": "\n\n".join(told)},
-            ],
-            _SPEAK_SCHEMA,
-            tag="companion",
-        )
+        messages = [
+            {"role": "system", "content": _COMPANION.format(
+                name=actor.name, cls=actor.cls,
+                voice=actor.voice or "", wants=actor.wants or "to get through this",
+                sheet=actor.sheet,
+            )},
+            {"role": "user", "content": "\n\n".join(told)},
+        ]
+        got = llm.structured(self.roles["companion"], messages,
+                             _SPEAK_SCHEMA, tag="companion")
+        # **One re-ask when the reply is in another script, and only then.**
+        # The instruction this replaced was paid for on every call and
+        # caught none of the 3 in 24 that came back with CJK in them.
+        #
+        # **Once, not until it passes.** A loop would turn a rare quirk into
+        # an unbounded stall, and `story/CLAUDE.md`'s argument against
+        # retries holds: a wrong answer is cheap by design, so a missing one
+        # should be too. If the second try is no better the beat goes on
+        # without this character -- a quiet turn rather than a hang.
+        if in_another_script(str(got.get("speech", ""))
+                             + str(got.get("doing", ""))):
+            got = llm.structured(self.roles["companion"], messages,
+                                 _SPEAK_SCHEMA, tag="companion")
+            if in_another_script(str(got.get("speech", ""))
+                                 + str(got.get("doing", ""))):
+                self.spend.note("companion", ok=False)
+                return Intent(slot=actor.slot, name=actor.name, played=True)
         self.spend.note("companion", ok=bool(got))
         return Intent(
             slot=actor.slot, name=actor.name, played=True,
@@ -1617,6 +1653,16 @@ class Director:
                 if self.phases is not None
                 else speak(self.roles["dm"], asked,
                            tag="dm", supplied=supplied)).strip()
+        # Same catch as `declare`, same single re-ask, same reason.
+        if in_another_script(text):
+            text = (speak(self.roles["dm"], asked, self.phases,
+                          tag="dm", supplied=supplied)
+                    if self.phases is not None
+                    else speak(self.roles["dm"], asked,
+                               tag="dm", supplied=supplied)).strip()
+            if in_another_script(text):
+                self.spend.note("dm", ok=False)
+                return "The moment passes."
         self.spend.note("dm", ok=bool(text))
         return _whole(text) or "The moment passes."
 
