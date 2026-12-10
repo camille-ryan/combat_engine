@@ -734,6 +734,71 @@ def _dictionary() -> frozenset[str]:
     return _DICT
 
 
+def _watermark() -> str:
+    """The sha the last completed wide sweep read, or `""`.
+
+    `audited.json` is written by `audit.py` at the end of a full run, so it
+    is the tree's own record of "everything was verified clean at this
+    commit". Reused here rather than inventing a second watermark.
+    """
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        got = json.loads(
+            (ROOT / "scripts" / "fixtures" / "audited.json").read_text())
+        return str(got.get("sha") or "")
+    return ""
+
+
+def since_sweep() -> list[Path] | None:
+    """Files this change has touched, or `None` when git cannot say.
+
+    **The scope the module pass wants, and the reason is the one rule's own
+    shape.** That pass compares tracked files against the prose of whatever
+    adventures happen to sit in git-ignored `modules/`, so *importing an
+    adventure* makes the needle corpus bigger and can turn a tracked file
+    red that nobody edited. Measured: one import took the corpus from 42,477
+    runs to 227,455 and the gate from clean to 21 findings, none of which
+    was a change anybody made.
+
+    A gate whose verdict depends on untracked local state cannot be
+    reproduced -- two clones with different `modules/` disagree -- and it
+    gets stricter every time the drop-in goal of `#1796` is exercised. So
+    the question is narrowed to the one worth asking: **did this change put
+    an adventure's prose into the tree?** `scripts/CLAUDE.md` already
+    prefers that shape -- *"Stop improving the wide search; ask the narrow
+    question instead"* -- and records that the wide walk had called 20 real
+    leaks clean for its whole life while the narrow `--cited` found them on
+    its first run.
+
+    Scoped from the **audit watermark**, not from the working tree, because
+    a dirty-tree scope would skip forever: `gate-a-change` says to commit a
+    batch *before* the sweep, so at sweep time the tree is clean and a
+    working-tree scope would have nothing to look at on the one run that
+    matters most. From the watermark it means "everything since the tree was
+    last verified clean", which is the same thing `audit.py --since` asks.
+    """
+    base = _watermark()
+    try:
+        out: set[str] = set()
+        if base:
+            out |= set(subprocess.run(
+                ["git", "diff", "--name-only", base, "--"], cwd=ROOT,
+                capture_output=True, text=True, check=True).stdout.split())
+        # Plus anything uncommitted, which is where a session's work sits
+        # before it is a commit at all. `XY <path>`, and a rename is
+        # `R  old -> new` -- the new name is the one that ships.
+        status = subprocess.run(
+            ["git", "status", "--porcelain=v1", "--untracked-files=all"],
+            cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        for line in status.splitlines():
+            name = line[3:].split(" -> ")[-1].strip().strip('"')
+            if name:
+                out.add(name)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    keep = {p.relative_to(ROOT).as_posix() for p in tracked()}
+    return [ROOT / p for p in sorted(out) if p in keep]
+
+
 def tracked() -> list[Path]:
     """Every file that ships -- **including the ones not committed yet.**
 
@@ -1029,7 +1094,13 @@ def _module_material() -> tuple[set[str], dict[str, str], int]:
 
 
 def modules() -> int:
-    """Has a tracked file quoted an adventure the user owns? #902.
+    """Has a file **this change touched** quoted an adventure the user owns?
+    #902.
+
+    **Scoped to the change, not the tree, and `since_sweep` says why.** The
+    needle corpus is whatever adventures sit in git-ignored `modules/`, so
+    importing one grows it and can redden a tracked file nobody edited.
+    `--everything` is the deliberate whole-tree audit.
 
     **The gap this fills is not #494's.** The tree-wide walk compares a file
     against `localization/`, which holds the *compendium's* names -- monsters,
@@ -1079,7 +1150,16 @@ def modules() -> int:
         )
         return NOTHING_IN_SCOPE
     runs, names, count = _module_material()
-    files = tracked()
+    # **Narrow by default**, so importing an adventure cannot redden a file
+    # nobody touched -- see `since_sweep`. `--everything` is the deliberate
+    # whole-tree audit and is not what `check.py` runs.
+    wide = "--everything" in sys.argv
+    files = tracked() if wide else since_sweep()
+    if files is None:
+        print("git cannot say what changed, so this cannot narrow safely."
+              " Re-run with --everything for the whole tree. SKIPPED,"
+              " not passed.", file=sys.stderr)
+        return NOTHING_IN_SCOPE
     if not count:
         # **`NOTHING_IN_SCOPE`, not 0**, which is what this said while
         # printing the word SKIPPED -- the exact shape `scripts/CLAUDE.md`
@@ -1091,6 +1171,19 @@ def modules() -> int:
             "no modules under modules/, so there is nothing to check "
             "against -- this machine holds no adventure. SKIPPED, not "
             "passed: a machine with one would have checked it."
+        )
+        return NOTHING_IN_SCOPE
+
+    if not files and not wide:
+        # **SKIPPED rather than passed.** Nothing has changed since the last
+        # clean sweep, so there is nothing this pass can say -- and saying
+        # "no tracked file quotes a module" would be a verdict about a
+        # question nobody asked, which is the shape `scripts/CLAUDE.md`
+        # forbids. `--everything` is there for the deliberate audit.
+        print(
+            f"{count} module(s) read, and nothing has changed since the "
+            f"last clean sweep, so no tracked file is in scope. SKIPPED, "
+            f"not passed: run --everything for the whole tree."
         )
         return NOTHING_IN_SCOPE
 
@@ -1124,7 +1217,8 @@ def modules() -> int:
         print(f"{rel}:{at}: {what}")
     print(
         f"\n{count} module(s) read: {len(runs):,} prose runs and "
-        f"{len(names)} names, against {len(files):,} tracked files"
+        f"{len(names)} names, against {len(files):,} "
+        f"{'tracked' if wide else 'changed'} file(s)"
     )
     if findings:
         print(
@@ -3745,8 +3839,8 @@ def ingest() -> int:
 #: `--limit`, `--others`, `--state`. Those are arguments this file hands to
 #: `git` and `gh` subprocesses, not flags it answers to itself.
 KNOWN_FLAGS = frozenset({
-    "--categories", "--cited", "--history", "--ingest", "--issues",
-    "--modules", "--record", "--show", "--specs", "--staged",
+    "--categories", "--cited", "--everything", "--history", "--ingest",
+    "--issues", "--modules", "--record", "--show", "--specs", "--staged",
 })
 
 

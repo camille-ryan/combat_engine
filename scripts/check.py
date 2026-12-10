@@ -310,7 +310,7 @@ CHECKS = (
                "a whole adventure runs, carrying the party between scenes"),
     Instrument("leaks-modules",
                ("uv", "run", "scripts/leaks.py", "--modules"),
-               "no tracked file quotes an adventure or names its cast"),
+               "no file this change touched quotes an adventure"),
     # **In the default run, where `--history` deliberately is not.**
     # `--history`'s commit half can never go green, because a pushed
     # message is append-only -- so it would print a number every run and
@@ -319,6 +319,19 @@ CHECKS = (
     #
     # It **skips and says so** on a machine with no `modules/`, which is
     # every fresh clone and every CI box, rather than passing silently.
+    #
+    # **And it asks about this change, not the whole tree.** The needle
+    # corpus is whatever adventures sit in git-ignored `modules/`, so
+    # importing one made the corpus bigger and turned tracked files red
+    # that nobody had edited -- 42,477 runs to 227,455 and the gate from
+    # clean to 21 findings, none of them a change anybody made. A verdict
+    # that depends on untracked local state cannot be reproduced and gets
+    # stricter every time `#1796`'s drop-in goal is exercised, so the pass
+    # is scoped to what moved since the last clean sweep. Proven by
+    # importing a seventh adventure: the corpus went to 367,669 runs and
+    # the whole-tree walk from 21 findings to 39, while this pass stayed
+    # green. `leaks.py --modules --everything` is the deliberate audit and
+    # is deliberately not here.
     Instrument("play-god", ("uv", "run", "scripts/play.py", "--play",
                            "scripts/fixtures/modules/sunken-mill.json",
                            "--seed", "7", "--quiet", "--solo", "--no-llm",

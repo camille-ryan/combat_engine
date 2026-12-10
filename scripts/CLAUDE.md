@@ -314,7 +314,7 @@ sizes where a win rate is still noise.
 | `check.py` | runs every instrument; `--fast`, `--all`, `--history` |
 | `audit.py` | fire every declared row; catches raises and silent rows |
 | `lint.py` | ruff, plus two structural walks. Python only — never `web/` |
-| `leaks.py` | has a printed name got into the repo, a spec, a quoted run in a comment, a commit message or an issue, or has a tracked file quoted an adventure the user owns; `--specs`, `--cited`, `--modules`, `--history`, `--issues`, `--staged` |
+| `leaks.py` | has a printed name got into the repo, a spec, a quoted run in a comment, a commit message or an issue, or has a **changed** file quoted an adventure the user owns; `--specs`, `--cited`, `--modules`, `--everything`, `--history`, `--issues`, `--staged` |
 | `docs.py` | an instruction file growing past its budget, and a rules file narrating its own past text; `--record` |
 | `blocked.py` | unfinished rows and what each waits on; the work queue |
 | `questions.py` | does every issue tagged `question` end with a plain-language ask. Three outcomes: parked on Camille, **ANSWERED** (her comment is last, so it is yours), **NO ELI5** |
