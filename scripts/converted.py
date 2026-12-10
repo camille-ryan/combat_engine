@@ -62,7 +62,23 @@ printed check missing from a scene that carries them all.
   band where its page states a number is the `#1788` case and is counted.
 * **A page range cannot attribute a check.** Several sections share a page,
   so the text is cut at the heading; `[cut]` and `[SHARED]` say which
-  happened.
+  happened -- and where two scenes genuinely share a spread, a check either
+  of them carries counts for both, because the cut cannot do better than
+  roughly and inventing rows to satisfy it would be the worst response.
+* **What the module does NOT carry is part of the answer.** This walk
+  iterates the live scenes, so a drafted scene the conversion dropped is
+  invisible to it. `not-carried` lists them. Most are legitimately dropped
+  -- a booklet cover, the organised-play boilerplate, an outline entry whose
+  destination lands on another section's page -- and a silent absence reads
+  as "covered everything" when it did not.
+* **A corrected misspelling is not a dropped scene.** One adventure
+  misspells one of its own encounter headings, so the slug keeps the
+  misspelling and the converted id does not. Matched on edit distance,
+  guarded on the digit sequence so two rooms of one dungeon cannot pair.
+* **Two findings are excused by name**, in `KNOWN_UNCARRIED`, with the
+  reason. Both directions are reported: an excuse that stops matching is a
+  `STALE EXCUSE`, because that means either the module changed or this
+  instrument went blind.
 
 ## Not a gate
 
@@ -94,6 +110,34 @@ MODULES = ROOT / "modules"
 #: Exit code for "the subject is not here", so an unfurnished tree does not
 #: read as a clean run. Matches the convention in `leaks.py`.
 NOTHING_IN_SCOPE = 3
+
+#: Printed checks a scene deliberately does not carry, and why.
+#:
+#: **A per-item baseline, not an allowance.** `scripts/CLAUDE.md`'s shape:
+#: a listed entry that is still a finding is named and passes; an entry that
+#: has stopped being a finding is **also** red, because that means either
+#: the module changed or this instrument went blind, and both want looking
+#: at. A bare count could not tell either apart.
+#:
+#: Keyed `<module>/<scene>` -> the checks, so a *different* check appearing
+#: on a listed scene is still reported.
+KNOWN_UNCARRIED: dict[str, dict[str, str]] = {
+    "slaying-stone/encounter-10-the-stone-s-guardian": {
+        "nature DC 12":
+            "monster knowledge, which `story/CLAUDE.md` records as "
+            "deliberately unimplemented on Camille's ruling -- the board "
+            "shows what it shows regardless of who is looking, and the rule "
+            "says not to build a gate in front of it or file it as a gap",
+    },
+    "keep/session-16-into-the-dragon-lair": {
+        "bluff DC 20": "carried as the in-combat challenge on "
+                       "`encounter-4-16-vermastyx`",
+        "intimidate DC 20": "carried as the in-combat challenge on "
+                            "`encounter-4-16-vermastyx`",
+        "insight DC 13": "the lie the dragon tells after surrendering, "
+                         "recorded in that fight's own brief",
+    },
+}
 
 _NAMES = "|".join(sorted(SKILLS, key=len, reverse=True))
 
@@ -375,6 +419,36 @@ def report(module_id: str, only: str = "") -> int:
 
     pages = ranges_for(module_id)
     scenes = json.loads(live.read_text())["scenes"]
+
+    # **A check printed on a shared page is covered when EITHER scene
+    # carries it.** Several sections sit on one spread, `slice_for` can only
+    # cut the text roughly, and the result was a whole class of false
+    # findings: one scene reported as missing the seven preparation checks
+    # its neighbour carries in full, three cave scenes on one page each
+    # reported as missing the other two's, and a fight's mid-combat
+    # surrender reported against the roleplay scene in front of it. None was
+    # an authoring gap and inventing rows to satisfy them would have been
+    # the worst possible response.
+    #
+    # So this is the page range's own neighbourhood, computed once: for each
+    # scene, every skill any page-overlapping scene carries.
+    rng_of = {s["id"]: (pages.get(s["id"]) or _near(s["id"], pages))
+              for s in scenes}
+    held = {s["id"]: {sk for chan in carried(s).values() for sk in chan}
+            for s in scenes}
+
+    def overlaps(a: tuple | None, b: tuple | None) -> bool:
+        return bool(a and b and a[0] <= b[1] and b[0] <= a[1])
+
+    neighbours = {
+        s["id"]: set().union(*[
+            held[o["id"]] for o in scenes
+            if o["id"] != s["id"]
+            and overlaps(rng_of.get(s["id"]), rng_of.get(o["id"]))
+        ] or [set()])
+        for s in scenes
+    }
+
     tot = Counter()
     for scene in scenes:
         sid = scene["id"]
@@ -420,7 +494,19 @@ def report(module_id: str, only: str = "") -> int:
             for s, hows in src.items():
                 both.setdefault(s, []).extend(hows)
         have = set(both)
-        missing = [k for k in active if k.split(" DC ")[0] not in have]
+        # A page-sharing sibling carrying the skill counts as covered -- see
+        # `neighbours`. `have` alone is what this scene itself carries, and
+        # is still what `unprinted` and the band check ask about, because
+        # those are statements about *this* scene's rows.
+        covered = have | neighbours.get(sid, set())
+        missing = [k for k in active if k.split(" DC ")[0] not in covered]
+        # Split off the ones named in the baseline, and report both
+        # directions: an excused check still absent is `excused`, and an
+        # excuse that no longer corresponds to a finding is `STALE EXCUSE`.
+        excuses = KNOWN_UNCARRIED.get(f"{module_id}/{sid}", {})
+        excused = [k for k in missing if k in excuses]
+        missing = [k for k in missing if k not in excuses]
+        stale = [k for k in excuses if k not in excused]
         unprinted = [s for s in have
                      if not any(k.startswith(f"{s} DC") for k in active)
                      and s not in passive]
@@ -436,11 +522,13 @@ def report(module_id: str, only: str = "") -> int:
                 banded.append(f"{s}(band, page says DC {'/'.join(missed)})")
         tot["scenes"] += 1
         tot["printed"] += len(active)
+        tot["excused"] += len(excused)
+        tot["stale_excuse"] += len(stale)
         tot["missing"] += len(missing)
         tot["unprinted"] += len(unprinted)
         tot["banded"] += len(banded)
         tot["passive"] += len(passive)
-        flag = "ok " if not (missing or banded) else "ATT"
+        flag = "ok " if not (missing or banded or stale) else "ATT"
         # **Say when the slice is the whole range.** An un-narrowed slice on
         # a page shared with other sections credits this scene with their
         # checks, which is how the first draft reported four door checks
@@ -468,10 +556,53 @@ def report(module_id: str, only: str = "") -> int:
         if unprinted:
             print(f"        UNPRINTED (scene carries, page never states): "
                   f"{sorted(unprinted)}")
+        if excused:
+            print(f"        excused  (named in KNOWN_UNCARRIED): "
+                  f"{sorted(excused)}")
+        if stale:
+            # **An excuse that stopped matching is a finding.** Either the
+            # module now carries the check -- so the entry should go -- or
+            # this instrument stopped seeing it, which is the quieter and
+            # worse of the two.
+            print(f"        STALE EXCUSE (listed, no longer a finding): "
+                  f"{sorted(stale)}")
+    # **What the module does NOT carry, which this walk could not see.**
+    # Everything above iterates the *live* scenes, so a drafted scene the
+    # conversion dropped is invisible here -- the silent-truncation fault
+    # `scripts/CLAUDE.md` names: an absence nobody counts is
+    # indistinguishable from an oversight. Listing them makes "fully
+    # converted" checkable instead of asserted, and most are legitimately
+    # dropped: a booklet cover, the organised-play boilerplate, an outline
+    # entry whose destination lands on another section's page.
+    if not only:
+        drafted = MODULES / module_id / "module.draft.json"
+        if drafted.exists():
+            d = json.loads(drafted.read_text())
+            live = {s["id"] for s in scenes}
+            left = [s for s in d.get("scenes") or [] if s["id"] not in live]
+            # **A corrected spelling is not a dropped scene**, and the
+            # comparison has to run draft-id against the LIVE ids. The first
+            # attempt filtered `pages` -- which is keyed by the outline's
+            # own ids -- down to those already live, so the misspelled entry
+            # had nothing left to match against and reported as dropped.
+            left = [s for s in left
+                    if not any(_edits(s["id"], k) <= 2
+                               and re.findall(r"\d+", s["id"])
+                               == re.findall(r"\d+", k)
+                               for k in live)]
+            if left:
+                print(f"\n  {len(left)} drafted scene(s) this module does "
+                      f"not carry:")
+                for s in left:
+                    print(f"      {s['id']:44} {s['kind']:10} "
+                          f"p{s.get('_pages')}")
+                tot["not_carried"] = len(left)
+
     print(f"\n{module_id}: {tot['scenes']} scene(s), {tot['printed']} printed "
           f"check(s); missing {tot['missing']}, banded-over-a-printed-DC "
           f"{tot['banded']}, unprinted {tot['unprinted']}, passive "
-          f"{tot['passive']}")
+          f"{tot['passive']}, not-carried {tot['not_carried']}, "
+          f"excused {tot['excused']}, stale-excuse {tot['stale_excuse']}")
     return 0
 
 
