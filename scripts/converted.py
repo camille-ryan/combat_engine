@@ -21,28 +21,37 @@ that query.
 
 ## What it compares
 
-A scene's pages state checks. The scene carries them in **two** channels,
-and conflating them is the mistake above:
+A scene's pages state checks. The scene carries them in **three** channels,
+and which one a kind reads depends on the kind -- conflating them is the
+mistake above, in both directions:
 
-| channel | what it is | reached by |
+| channel | what it is | read by |
 |---|---|---|
-| `affordances` | something a character can try | a declared intent, through `match` |
-| `lore` | something a character may know | a passive party-wide recall |
+| `affordances` | something a character can try | `roleplay`, `vignette` |
+| `lore` | something a character may know | `roleplay`, `vignette` |
+| `primary`/`secondary` | a challenge's skills | `skill_challenge` |
 
-So a printed check is **covered** when either channel carries that skill. The
-report says which, because a knowledge check sitting in `affordances` is
-reachable only by someone typing the right sentence, and an action sitting in
-`lore` cannot be attempted at all.
+A printed check is **covered** when any channel the kind actually reads
+carries that skill. `READS` is the map, and it is load-bearing in both
+directions: a `combat` scene reads **none** of them, so a lock written there
+as a `lore` row is accepted and never looked at; and a challenge reads
+neither `affordances` nor `lore`, so scoring one against those reports every
+printed check missing from a scene that carries them all.
 
-## Four things it has to get right, each learnt by getting it wrong
+## What it has to get right, each learnt by getting it wrong
 
-* **A DC is written two ways.** `Insight DC 19` and `DC 19 Insight check`
-  both occur, in the same adventure, on adjacent pages. A pattern for the
-  first alone found 9 of a page range's DCs and missed at least one.
-* **A skill name breaks across a line.** One page sets a skill as
-  `Thiev- ery DC 19`, so a literal match cannot see it. De-hyphenated before
-  matching, which is safe here because the only words being matched are the
-  seventeen skill names.
+* **A DC is written three ways.** `Insight DC 19`, `DC 19 Insight check`,
+  and `Acrobatics (DC 10; maximum 1 success)`. The bracket form is how a
+  challenge prints its whole skill list, so missing it read a challenge
+  stating five DCs as stating none -- and then called the five skills the
+  scene correctly carries inventions.
+* **Two skills can share one DC**, written either way round -- `Heal or
+  Nature DC 12` and `DC 17 Bluff or Intimidate check`. The second skill is
+  invisible to a single-skill pattern.
+* **The text needs mending before any of it matches.** A skill name breaks
+  across a line, and on two adventures a digit stands in for a letter.
+  `mend` does only the deterministic half; `#1791` says why the rest is
+  left alone.
 * **A passive check is not a check.** One scene notices somebody on *passive*
   Insight, which no character rolls for. Reported in its own column, because
   converting it to an active check is a change to the adventure and should
@@ -51,6 +60,9 @@ reachable only by someone typing the right sentence, and an action sitting in
   reproduce the printed numbers at level 1 and diverge above it -- a printed
   19 is charged 27 at level 11 and 35 at level 21 -- so a scene carrying a
   band where its page states a number is the `#1788` case and is counted.
+* **A page range cannot attribute a check.** Several sections share a page,
+  so the text is cut at the heading; `[cut]` and `[SHARED]` say which
+  happened.
 
 ## Not a gate
 
@@ -85,27 +97,54 @@ NOTHING_IN_SCOPE = 3
 
 _NAMES = "|".join(sorted(SKILLS, key=len, reverse=True))
 
-#: `Diplomacy DC 12`. The skill, then the number.
-_SKILL_DC = re.compile(rf"\b({_NAMES})\s+(?:check\s+)?DC\s+(\d+)", re.I)
+#: `Diplomacy DC 12`, and also `Acrobatics (DC 10; maximum 1 success)`.
+#:
+#: **The bracket is a third spelling, not a variant of the first.** A skill
+#: challenge's printed skill list uses it for every entry, so a pattern
+#: requiring whitespace before `DC` read a challenge that prints five DCs as
+#: printing none -- and then reported the five skills the scene correctly
+#: carries as things the page never asked for.
+_SKILL_DC = re.compile(
+    rf"\b({_NAMES})\s*\(?\s*(?:check\s+)?DC\s+(\d+)", re.I)
 #: `DC 19 Insight check`. The number, then the skill. Both spellings occur in
 #: one adventure, on adjacent pages.
 _DC_SKILL = re.compile(rf"\bDC\s+(\d+)\s+((?:{_NAMES}))\b", re.I)
 #: `Heal or Nature DC 12` -- one task, two skills, one number. The page means
 #: either will do, which no single `skill=` field can say.
 _EITHER = re.compile(rf"\b({_NAMES})\s+or\s+({_NAMES})\s+DC\s+(\d+)", re.I)
+#: `DC 17 Bluff or Intimidate check` -- the same offer with the number first,
+#: which is how one adventure writes every one of them. Without this the
+#: second skill is invisible, and a scene that correctly carries both reads
+#: as carrying one the page never asked for.
+_EITHER_AFTER = re.compile(
+    rf"\bDC\s+(\d+)\s+({_NAMES})\s+or\s+({_NAMES})\b", re.I)
 #: `passive Insight`, `passive Perception of 15`. Nobody rolls these.
 _PASSIVE = re.compile(rf"\bpassive\s+({_NAMES})\b", re.I)
 
 
-def dehyphenate(text: str) -> str:
-    """Join words a PDF broke across a line.
+def mend(text: str) -> str:
+    """Repair the two extraction faults that hide a printed skill name.
 
-    **Safe here and not in general**: it would turn a real compound into one
-    word, and the only words this file matches afterwards are the seventeen
-    skill names, none of which is a compound. Without it a `thievery DC 19`
-    set as `Thiev- ery DC 19` is invisible.
+    **Joining a word a PDF broke across a line** is safe here and not in
+    general: it would turn a real compound into one word, and the only words
+    matched afterwards are the seventeen skill names, none of which is a
+    compound. Without it a `thievery DC 19` set as `Thiev- ery DC 19` is
+    invisible.
+
+    **And a lookalike standing in for a letter**, which two adventures'
+    italic face does -- `#1791`. Only `8` or a capital `B` for `g`, and only
+    between two lowercase letters: neither a digit nor a capital appears
+    inside an English word, so these two are deterministic rather than
+    guesses, which is why they are here and the rest of that repair is not.
+    Without them a challenge printing six DCs reports four, and the two
+    skills dropped read as ones the scene invented.
+
+    The remainder of the garbling -- a letter pair standing in for another
+    letter, a dropped space between short words, a word-final letter -- needs
+    a guess to undo and is deliberately left alone. `#1791` says why.
     """
-    return re.sub(r"-\s*\n\s*|-\s{1,3}", "", text)
+    text = re.sub(r"-\s*\n\s*|-\s{1,3}", "", text)
+    return re.sub(r"(?<=[a-z])[8B](?=[a-z])", "g", text)
 
 
 def page_text(module: Path, lo: int, hi: int) -> str:
@@ -121,7 +160,7 @@ def page_text(module: Path, lo: int, hi: int) -> str:
         f = module / "pages" / f"{n:04d}.txt"
         if f.exists():
             out.append(f.read_text(errors="ignore"))
-    return re.sub(r"[ \t]+", " ", dehyphenate("\n".join(out)))
+    return re.sub(r"[ \t]+", " ", mend("\n".join(out)))
 
 
 def printed_checks(text: str) -> tuple[Counter, Counter]:
@@ -135,6 +174,9 @@ def printed_checks(text: str) -> tuple[Counter, Counter]:
     active: Counter[str] = Counter()
     passive: Counter[str] = Counter()
     for a, b, dc in _EITHER.findall(text):
+        active[f"{a.lower()} DC {dc}"] += 1
+        active[f"{b.lower()} DC {dc}"] += 1
+    for dc, a, b in _EITHER_AFTER.findall(text):
         active[f"{a.lower()} DC {dc}"] += 1
         active[f"{b.lower()} DC {dc}"] += 1
     for skill, dc in _SKILL_DC.findall(text):
@@ -157,8 +199,30 @@ def _how(row: dict) -> str:
         (f"band {row['band']}" if row.get("band") else "-")
 
 
-def carried(scene: dict) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """`(affordances, lore)` as `skill -> ['DC n' | 'band x' | '-', ...]`.
+#: Which scene field each kind actually **reads**, by kind.
+#:
+#: **A kind that reads none of them accepts all of them anyway**, and
+#: counting those as coverage makes this instrument certify data nothing
+#: reads. It did: two `lore` rows written on a fight turned an encounter
+#: with two uncovered printed checks into an `ok`. `run.play_scene` sends a
+#: `combat` scene to `_fight`/`_win`, which walks neither field -- the
+#: drawable-and-inert fault `story/CLAUDE.md` names by that name.
+#:
+#: And the three readers are **different fields**, which the first draft
+#: missed in the other direction: a `skill_challenge` runs a beat loop of
+#: its own in `_challenge_beats` and scores through `open_challenge`, so it
+#: reads `primary` and `secondary` and never looks at `affordances` or
+#: `lore`. Reporting a challenge against the wrong two fields said every
+#: printed check was missing from a scene that carries all of them.
+READS = {
+    "roleplay": ("affordances", "lore"),
+    "vignette": ("affordances", "lore"),
+    "skill_challenge": ("primary", "secondary"),
+}
+
+
+def carried(scene: dict) -> dict[str, dict[str, list[str]]]:
+    """`channel -> skill -> ['DC n' | 'band x' | '-', ...]`, read-fields only.
 
     **A list per skill, not one value.** The first draft used
     `dict[str, str]` and two real scenes broke it: one carries athletics at
@@ -169,14 +233,15 @@ def carried(scene: dict) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     decided whether the scene looked compliant. **Both were false findings
     produced by the shape of the accumulator rather than by the module.**
     """
-    aff: dict[str, list[str]] = {}
-    lore: dict[str, list[str]] = {}
-    for row, into in ([(a, aff) for a in scene.get("affordances") or []] +
-                      [(r, lore) for r in scene.get("lore") or []]):
-        sk = (row.get("skill") or "").lower()
-        if sk:
-            into.setdefault(sk, []).append(_how(row))
-    return aff, lore
+    out: dict[str, dict[str, list[str]]] = {}
+    for field in READS.get(str(scene.get("kind", "")).lower(), ()):
+        got: dict[str, list[str]] = {}
+        for row in scene.get(field) or []:
+            sk = (row.get("skill") or "").lower()
+            if sk:
+                got.setdefault(sk, []).append(_how(row))
+        out[field] = got
+    return out
 
 
 def ranges_for(module_id: str) -> dict[str, tuple[int, int, str]]:
@@ -272,24 +337,24 @@ def report(module_id: str, only: str = "") -> int:
         text = slice_for(whole, heading, siblings)
         narrowed = len(text) < len(whole)
         active, passive = printed_checks(text)
-        aff, lore = carried(scene)
-        have = set(aff) | set(lore)
-        missing = [k for k in active if k.split(" DC ")[0] not in have]
-        unprinted = [s for s in have
-                     if not any(k.startswith(f"{s} DC") for k in active)
-                     and s not in passive]
-        # **Asked of BOTH channels at once, and the first draft asked each
+        chans = carried(scene)
+        # **Asked of EVERY channel at once, and the first draft asked each
         # separately.** That reproduced, inside this instrument, the exact
         # mistake it exists to prevent: it flagged an affordance's band
         # against a printed diplomacy DC that the scene's `lore` was already
         # carrying at the printed number, because it never looked in the
-        # other channel. A printed DC is covered when **either** channel
-        # carries it; a band is only a finding when **neither** does.
-        banded = []
+        # other channel. A printed DC is covered when **any** channel
+        # carries it; a band is only a finding when none does.
         both: dict[str, list[str]] = {}
-        for src in (aff, lore):
+        for src in chans.values():
             for s, hows in src.items():
                 both.setdefault(s, []).extend(hows)
+        have = set(both)
+        missing = [k for k in active if k.split(" DC ")[0] not in have]
+        unprinted = [s for s in have
+                     if not any(k.startswith(f"{s} DC") for k in active)
+                     and s not in passive]
+        banded = []
         for s, hows in both.items():
             printed = {k.split(" DC ")[1] for k in active
                        if k.startswith(f"{s} DC")}
@@ -311,13 +376,19 @@ def report(module_id: str, only: str = "") -> int:
         # checks, which is how the first draft reported four door checks
         # against the wrong scene. A reader has to be able to see that.
         share = "" if not siblings else (" [cut]" if narrowed else " [SHARED]")
+        held = " ".join(f"{f}={len(v)}" for f, v in chans.items()) or "reads none"
         print(f"  {flag} {sid:36} p{lo}-{hi:<4}{share:9} "
-              f"printed={len(active):2} aff={len(aff)} lore={len(lore)}")
+              f"printed={len(active):2} {held}")
         if siblings and not narrowed:
             tot["unattributable"] += 1
         if missing:
-            print(f"        MISSING  (page states, scene carries no row): "
-                  f"{sorted(missing)}")
+            # On a kind that runs no beats this is **structural**, not an
+            # authoring slip: there is no field on a fight that a printed
+            # terrain check could go in and be read. Said differently so a
+            # reader does not go looking for a row to add.
+            why = ("page states, scene carries no row" if chans
+                   else f"NO HOME on a {scene.get('kind', '?')} scene")
+            print(f"        MISSING  ({why}): {sorted(missing)}")
         if banded:
             print(f"        BANDED   (page prints a DC, scene uses a band): "
                   f"{sorted(banded)}")
