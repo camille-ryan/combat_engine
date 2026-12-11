@@ -133639,18 +133639,39 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
         beat_mod.llm.chat = was
     prompt = said.get("user", "")
 
+    # **The PHRASES, not the words, and the assertion is no weaker for
+    # it.** `#1806`: the bracketed form was handed over and forbidden in
+    # the same sentence, and was printed anyway -- `[barely]`, re-bracketed,
+    # mid-dialogue. The margin is now prose, so a model that quotes it has
+    # written a sentence rather than leaked a field. Asserted on the exact
+    # phrases, so a silent change to either one still reddens here.
     out.that(
-        "(barely)" in prompt and "(clearly)" in prompt,
+        beat_mod.MARGIN_SAID["barely"] in prompt
+        and beat_mod.MARGIN_SAID["clearly"] in prompt,
         "a narrow ruling and a comfortable one reach the DM with different "
         "margins, so it has something to write the manner from",
         prompt[-400:] or "no prompt captured",
     )
     out.that(
-        "he asks a question nobody minds" in prompt
-        and "he asks a question nobody minds (" not in prompt,
+        "(barely)" not in prompt and "[barely]" not in prompt,
+        "and the margin is no longer a bracketed token, which is the shape "
+        "the DM printed verbatim",
+        f"{[f for f in ('(barely)', '[barely]') if f in prompt]}",
+    )
+    # **Re-pinned on the phrase, because the bracket test went vacuous.**
+    # It asserted `"nobody minds ("` was absent, and after `#1806` nothing
+    # is bracketed at all -- so it could no longer fail, which is the
+    # check-that-cannot-fail shape `scripts/CLAUDE.md` refuses. The real
+    # claim is that an unrolled ruling carries no margin in ANY form.
+    unrolled = next((ln for ln in prompt.splitlines()
+                     if "nobody minds" in ln), "")
+    out.that(
+        bool(unrolled)
+        and not any(phrase in unrolled
+                    for phrase in beat_mod.MARGIN_SAID.values()),
         "a ruling with no roll carries no margin, rather than being "
         "described as barely anything",
-        f"{[ln for ln in prompt.splitlines() if 'nobody minds' in ln]}",
+        f"{unrolled!r}",
     )
     # **The assertion the issue is actually about.**
     out.that(
@@ -133662,9 +133683,10 @@ def the_dm_is_told_how_narrowly_a_check_went_and_never_the_numbers(
         f"{[frag for frag in ('total=', 'd20', '25', '13') if frag in prompt]}",
     )
     out.that(
-        "never print the bracketed word" in prompt,
-        "and the DM is told the bracketed word is a margin to write into "
-        "the picture rather than something anybody said",
+        "The last clause of each line is" in prompt
+        and "how narrowly it went" in prompt,
+        "and the DM is told the last clause is a margin to write into the "
+        "picture rather than something anybody said",
         prompt[-300:],
     )
 

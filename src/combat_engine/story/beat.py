@@ -254,6 +254,26 @@ MARGINS = ("barely", "clearly", "nowhere near")
 CLOSE = 3
 
 
+#: The margin as **prose rather than a token**, which is the whole of
+#: `#1806`'s fix. `MARGINS` stays as the derived vocabulary -- it is what
+#: `margin()` computes and what any reader of a ruling should get -- and
+#: this is only how it reaches a prompt.
+#:
+#: Measured first: the bracketed form was printed verbatim, re-bracketed,
+#: in 1 of the 19 prompts that carried one. `story/CLAUDE.md` says a secret
+#: is withheld from a prompt and never forbidden in one, and withholding is
+#: not available here because the margin is narration material the dice
+#: already produced. So the third option: make it unquotable by making it
+#: already quotable harmlessly. A model that prints *"and it was a close
+#: thing"* has written a sentence; one that prints `[barely]` has leaked a
+#: field.
+MARGIN_SAID = {
+    "barely": "and it was a close thing",
+    "clearly": "and it was never in doubt",
+    "nowhere near": "and it was not close",
+}
+
+
 def margin(total: int, dc: int) -> str:
     """How close this check came, as one of `MARGINS`.
 
@@ -1666,7 +1686,8 @@ class Director:
         # margin is not a truth claim, a d20 is not either, and handing
         # over "total=25 vs 12" invites the model to quote it back. #943.
         facts = [
-            f"{r.fact} ({margin(r.roll.total, r.dc)})"
+            f"{r.fact.rstrip('.')}, "
+            f"{MARGIN_SAID[margin(r.roll.total, r.dc)]}"
             if r.rolled and r.roll is not None and r.dc
             else r.fact
             for r in rulings if r.fact and not r.exit
@@ -1677,10 +1698,9 @@ class Director:
             "them. Write what the people here say and do in the light of "
             "them -- a reaction, a change of manner, what somebody does "
             "next. Add nothing beyond them.\n"
-            "A word in brackets is **how narrowly it went**, not something "
-            "anybody said: write that margin into the picture -- a hand "
-            "that almost closed, a guard who nearly did not look up -- and "
-            "never print the bracketed word itself:\n"
+            "The last clause of each line is **how narrowly it went**. "
+            "Write that into the picture -- a hand that almost closed, a "
+            "guard who nearly did not look up:\n"
             + "\n".join(f"- {f}" for f in facts)
             if facts else
             "NOTHING NEW IS TRUE. Nobody learnt anything; react only."
