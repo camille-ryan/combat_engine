@@ -629,7 +629,7 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     one edge is doing less work than one drawing the whole graph.
     """
     scenes: list[dict] = []
-    unclassified: list[str] = []
+    unclassified: list[dict] = []
     chapter = ""
     for i, head in enumerate(outline):
         if _CHAPTER.match(head.title.strip()):
@@ -643,8 +643,19 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
             # conversation headed as prose rather than as `Session 2` -- and
             # no heading pattern can tell those from a reference section, so
             # the converter is handed the list instead of being guessed for.
+            #
+            # **With its page range**, which the first version left out and
+            # which is the half that makes the list actionable: a title
+            # alone does not say where to read, and `#1800` is a quarter of
+            # an adventure sitting behind five of these. The range is
+            # computed exactly as a scene's would be, so what the converter
+            # is pointed at is what a scene here would have covered.
             if not not_a_scene(head.title, head.page):
-                unclassified.append(head.title.strip())
+                over = bounded_by(outline, i, total_pages)
+                unclassified.append({
+                    "title": head.title.strip(),
+                    "pages": f"{head.page}-{max(over - 1, head.page)}",
+                })
             continue
         ends = bounded_by(outline, i, total_pages)
         scene: dict = {
@@ -677,7 +688,9 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     return {
         "id": module_id,
         "_dropped": phantom,
-        "_unclassified": sorted(dict.fromkeys(unclassified)),
+        "_unclassified": sorted(
+            {u["title"]: u for u in unclassified}.values(),
+            key=lambda u: u["title"]),
         "edition": "",
         "party_level": 1,
         "party_size": 5,
@@ -1016,8 +1029,37 @@ def _dropped_note(dropped: list[str]) -> str:
     )
 
 
+def _skipped_note(skipped: list[dict]) -> str:
+    """The headings no dialect matched, with where to read them.
+
+    **The brief said nothing about these and that is how `#1800`
+    happened.** `_unclassified` existed, in the draft JSON, titles only --
+    so a converter reading the brief was never told that headings had been
+    skipped, and had no page range to look at if they thought to check.
+    On one adventure five of these held a quarter of the book, including
+    its entire social hub.
+
+    `scripts/CLAUDE.md`: a silent cap reads as "covered everything" when it
+    did not. A heading walk that classifies 31 of 36 headings and says only
+    "31 scenes found" is making that exact claim.
+    """
+    if not skipped:
+        return ""
+    rows = "\n".join(f"* `p{u['pages']}`  {u['title']}" for u in skipped)
+    return (
+        f"\n**{len(skipped)} heading(s) matched no dialect and became no "
+        "scene.** They are not dropped and they are not reference material "
+        "that was recognised as such -- they are the ones nothing could "
+        "classify, so **read these page ranges before you trust the scene "
+        "count above**. A hub, a gazetteer of people, or a chapter of "
+        "places will land here, because none of those is headed like an "
+        "encounter:\n\n" + rows + "\n"
+    )
+
+
 def write_brief(into: Path, module_id: str, pages: int, scenes: int,
-                dropped: list[str] | None = None) -> Path:
+                dropped: list[str] | None = None,
+                skipped: list[dict] | None = None) -> Path:
     """The instructions a session reads before filling the draft in.
 
     `dropped` names the scenes `_unsummarise` removed. **Printed, never
@@ -1035,7 +1077,8 @@ def write_brief(into: Path, module_id: str, pages: int, scenes: int,
         module_id=module_id,
         pages=pages,
         scenes=scenes,
-        dropped=_dropped_note(dropped or []),
+        dropped=_dropped_note(dropped or [])
+                + _skipped_note(skipped or []),
         difficulty=", ".join(sorted(DIFFICULTY)),
         objectives=", ".join(OBJECTIVES),
         positions=", ".join(POSITIONS),
@@ -1085,7 +1128,8 @@ def run_import(source: str | Path, module_id: str) -> Imported:
     draft_path.write_text(json.dumps(skeleton, indent=2) + "\n")
     brief = write_brief(into, Path(module_id).name, pages,
                         len(skeleton["scenes"]),
-                        skeleton.get("_dropped") or [])
+                        skeleton.get("_dropped") or [],
+                        skeleton.get("_unclassified") or [])
     return Imported(
         into=into, pages=pages, headings=len(outline),
         scenes=len(skeleton["scenes"]), draft=draft_path, brief=brief,
