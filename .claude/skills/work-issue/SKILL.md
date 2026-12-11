@@ -152,8 +152,34 @@ like a broken importer until the exclusion is read. #1581.
 **Four** orthogonal axes. Pick one from each that applies.
 
 * **Component** — `etl`, `engine`, `content`, `wire`, `ui`, `policy`,
-  `chargen`, `story`. Exactly one. `policy` is the **AI policy** —
-  `src/combat_engine/policy/`, what the AI chooses — and nothing else.
+  `chargen`, and **one of three for `story/`**. Exactly one. `policy` is
+  the **AI policy** — `src/combat_engine/policy/`, what the AI chooses —
+  and nothing else.
+* **`story/` is three labels, not one**, on Camille's call. Plain `story`
+  is **superseded** — its description says so and it carries no open issue.
+  The split is by *which half of the component is at fault*, which is the
+  question a triage sweep actually asks:
+
+  | | |
+  |---|---|
+  | `story-ingest` | an adventure into a playable module — `importer.py`, conversion fidelity, read-aloud, the graph |
+  | `story-dm` | the model path — `beat.py`, the matcher, prompts, companions, the fine-tune work |
+  | `story-runner` | the campaign runner — scenes, rests, time, quests, treasure, challenges, themes |
+
+  **Two labels was the obvious split and it was wrong**: classifying every
+  open issue found the runner to be the *largest* of the three, so
+  `ingest`/`dm` alone would have forced the time model, the diseases, the
+  faction model and the theme deal into a label that does not describe
+  them. Ask the tracker for the counts, never this file:
+
+  ```
+  for L in story story-ingest story-dm story-runner; do printf "%-14s " $L; \
+    gh issue list --state open --label $L --limit 100 --json number -q 'length'; done
+  ```
+
+  And classify by **reading the title**, not by keyword: *"a skill
+  challenge's printed per-skill DCs cannot be carried"* says "printed" and
+  is not ingest — the gap is the runner's `Try` having no `dc` field.
 * **`instruments`** for `scripts/`, which belongs to no component. If the
   fix is in `scripts/`, it is `instruments`; if the deliverable is a row or
   a marker, it is the component that owns the row. Eight issues about an
