@@ -122,7 +122,7 @@ class Role:
 #: the whole affordance design was taken there and was stable across runs;
 #: moving it is moving the thing that makes a small model usable.
 ROLES: dict[str, Role] = {
-    # **60, not 200, and the reasoning below is why rather than against.**
+    # **180, and the bracket below is what says a cap buys brevity at all.**
     # "a cap is a cheaper instruction than a sentence asking for brevity" was
     # right and 200 did not act on it: `_DM` asks for *"two or three
     # sentences"* and got **ten**, every arm, because the model writes to the
@@ -148,7 +148,15 @@ ROLES: dict[str, Role] = {
     # **Shorter replies are what make more beats affordable**, which is the
     # other half of drawing a scene out -- `max_beats` is authored per scene
     # and every scene in the converted module ran to its cap.
-    "dm": Role(temperature=0.6, max_tokens=60),
+    #
+    # **But 60 was below the floor for the thing the DM is for.** Fact
+    # coverage, `scripts/beats.py` over the same scenes: **11% at 60 against
+    # 27% at 250**, at 7.8s a beat against ~14s. A reply that gets a quarter
+    # of the facts across is doing the job badly; one that gets a tenth is
+    # not doing it. 180 is the compromise Camille asked for, and the two
+    # numbers it trades are coverage and latency -- not brevity and truncation,
+    # because the bracket above shows nothing truncates at any cap.
+    "dm": Role(temperature=0.6, max_tokens=180),
     "companion": Role(temperature=0.9, max_tokens=250),
     "match": Role(temperature=0.0, max_tokens=200),
 }
