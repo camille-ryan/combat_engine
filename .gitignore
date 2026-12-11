@@ -80,3 +80,7 @@ docs/blocked.csv
 # reaches a reader. No pattern here names a title, deliberately -- this file is
 # tracked, so the rule it is enforcing applies to it too.
 *.pdf
+
+# Measurement output: playthrough logs carry the adventure's own prose,
+# so this is never a tracked directory. The plan that writes here is.
+plans/out/
