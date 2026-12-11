@@ -28,8 +28,12 @@ for s in 11 23 37; do
   # baseline attempt scored 152 beats instead of this run's ~36, because
   # the file still held every earlier playthrough. A seed measured against
   # another run's beats is not a seed.
-  rm -f logs/thunderspire.campaign.jsonl
+  rm -f logs/thunderspire.campaign.jsonl "logs/$TAG.prompts.jsonl"
   echo "=== $TAG begin $(date +%H:%M:%S)" | tee -a "$OUT/$ARM.status"
+  # **CE_CAPTURE on, from here on.** The first three arms ran without it
+  # and `beats.py` said so twelve times; three diagnoses were written off
+  # replies alone and three of the last four were wrong. #1807.
+  CE_CAPTURE="logs/$TAG.prompts.jsonl" \
   uv run scripts/play.py --play "$MOD" --seed "$s" --solo --god-mode \
       --save "$TAG" --lines "$LINES" > "$OUT/$TAG.log" 2>&1
   PLAY=$?
@@ -54,6 +58,7 @@ for s in 11 23 37; do
   cp logs/thunderspire.campaign.jsonl "logs/$TAG.campaign.jsonl"
   uv run scripts/beats.py --log "logs/$TAG.campaign.jsonl" --module "$MOD" \
       --save "saves/$TAG.json" --covered --json "$OUT/$TAG.json" \
+      --prompts "logs/$TAG.prompts.jsonl" \
       > "$OUT/$TAG.beats" 2>&1
   echo "=== $TAG done  $(date +%H:%M:%S)  beats exit $?" \
       | tee -a "$OUT/$ARM.status"
