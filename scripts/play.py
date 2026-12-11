@@ -521,6 +521,20 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
     print(f"  party           {alive} of {len(campaign.party.sheets)} standing")
     if director is not None and director.spend.calls:
         print(f"  story           {director.spend}")
+    # **The retry rate, printed by cause.** `story/CLAUDE.md`: a clamp is
+    # printed. A governor that rejects nothing is indistinguishable from
+    # one that is not running, and one that rejects everything and then
+    # keeps the first reply anyway is pure latency -- both are invisible
+    # unless the counts are on the screen. Each attribute is read with
+    # `getattr` so an arm that does not define it prints nothing.
+    for label, rows in (("rejected", getattr(director, "rejected", None)),
+                        ("kept anyway", getattr(director, "kept_anyway", None)),
+                        ("refused match", getattr(director, "refused", None))):
+        if rows:
+            from collections import Counter
+            tally = Counter(r.split(":")[0] for r in rows)
+            print(f"  {label:15} {len(rows)}: "
+                  + ", ".join(f"{k} x{v}" for k, v in tally.most_common()))
     if narrator:
         print(f"  dm              {narrator.spend()}")
     if save_as:
