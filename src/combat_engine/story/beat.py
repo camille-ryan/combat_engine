@@ -472,14 +472,88 @@ class Playing:
             return next((a for a in self.options if a.id == wanted), None)
         return self.scene.affordance(wanted)
 
-    def recent(self) -> str:
-        """The last few beats, for a prompt."""
+    def recent(self, me: str = "") -> str:
+        """The last few beats, for a prompt. `me` is not shown themselves.
+
+        **A character is not shown its own past turn, nor the DM narrating
+        it.** `#1805`: asked what she does, a companion was handed her own
+        previous line and the DM's third-person narration of it -- *"She
+        whispers, 'Vadriar,'"* -- and returned `{"speech": "Kestra
+        whispers, "}`, copying the narration's grammar into her own mouth.
+        It compounds across turns: `'Vadriar'`, then `'Kestra whispers,'`,
+        then `'Kestra whispers, her voice low and thoughtful.'`
+
+        `story/CLAUDE.md` already names the mechanism, for the DM's side of
+        the same loop: *"A companion's intent came out of the model that is
+        about to answer it, so resolving it feeds the model its own output
+        back as a thing to be consistent with. That is a loop, not
+        consistency."* The rule was applied to what the DM mines and not to
+        what a companion is shown.
+
+        **Measured before and after** by `beats.given`'s input counts, which
+        exist for this: `history_malformed` and `narrated_self`.
+
+        A sentence is dropped rather than edited, and sentences split on
+        **punctuation** -- which is reliable where splitting prose on
+        conjunctions is not. 48% of this engine's facts split into
+        unjudgeable fragments on `and`, measured, so the same mistake is
+        not made here.
+
+        `recent()` with no argument is byte-identical to what it was, so a
+        caller that does not name anybody gets the prompt that was
+        measured.
+        """
         out: list[str] = []
         for beat in self.beats[-RECALL:]:
-            out += [f"  {i.name} (your companion) said: {i}" for i in beat.intents]
+            out += [f"  {i.name} (your companion) said: {i}"
+                    for i in beat.intents if not me or i.name != me]
             if beat.reaction:
-                out.append(f"  They answered: {beat.reaction}")
+                said = (_without(beat.reaction, me) if me
+                        else beat.reaction)
+                if said:
+                    out.append(f"  They answered: {said}")
         return "\n".join(out)
+
+
+def _without(said: str, who: str) -> str:
+    """`said` with every sentence naming `who` taken out.
+
+    **Dropped, not reworded.** Rewriting a sentence out of the third
+    person would be this layer inventing prose, and what it narrates is
+    already on the player's screen. A reply that was *entirely* about this
+    character comes back empty, and the caller omits the line rather than
+    printing an empty heading -- which is the honest answer: there is
+    nothing in it they did not already do.
+    """
+    if not who:
+        return said
+    parts = re.split(r"(?<=[.!?])\s+", said)
+    kept: list[str] = []
+    dropping = False
+    for part in parts:
+        named = re.search(rf"\b{re.escape(who)}\b", part)
+        # **A pronoun continuation goes with the sentence it continues.**
+        # The first draft matched the NAME only, and so kept the exact
+        # sentence this exists to remove: *"She whispers, 'Vadriar,' her
+        # voice barely above a murmur."* -- which names nobody. Once a
+        # sentence about this character is dropped, the following ones
+        # carry on about them in the third person until somebody else is
+        # named, so the drop carries on with them.
+        pronoun = re.match(r"\s*(He|She|They|His|Her|Their)\b", part)
+        # **Subject position, not anywhere in the sentence.** The first
+        # version searched the whole sentence and so kept *"She whispers,
+        # 'Vadriar,' her voice barely above a murmur"* -- because it
+        # mentions Vadriar. He is what she SAYS; she is who it is about.
+        other = re.match(r"\s*(?!He\b|She\b|They\b|His\b|Her\b|Their\b)"
+                         r"[A-Z][a-z]{2,}", part)
+        if named:
+            dropping = True
+            continue
+        if dropping and pronoun and not other:
+            continue
+        dropping = False
+        kept.append(part)
+    return " ".join(kept).strip()
 
 
 #: `(actor, situation) -> (speech, doing)`.
@@ -1253,8 +1327,10 @@ class Director:
                     for s in scene.vignette.sides))
         if playing.learnt:
             told.append("What the party has worked out: " + "; ".join(playing.learnt))
-        if playing.recent():
-            told.append("What just happened:\n" + playing.recent())
+        # **Named, so this character is not shown themselves.** `#1805`.
+        mine = playing.recent(actor.name)
+        if mine:
+            told.append("What just happened:\n" + mine)
         elif situation:
             told.append(f"What just happened:\n  {situation}")
         # **Last, and it has to be last.** See `_COMPANION`: whatever ends the
