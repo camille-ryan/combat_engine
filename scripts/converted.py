@@ -264,6 +264,29 @@ READS = {
     "skill_challenge": ("primary", "secondary"),
 }
 
+#: Pages a scene may span before it is reported as having **annexed** its
+#: neighbours. Five, against a printed encounter format of a two-page
+#: spread -- so two and a half times the format before anything is said.
+#:
+#: **This exists because an unrecognised heading is not dropped, it is
+#: absorbed.** `importer.kind_of` knows several heading dialects and slices
+#: each section from one recognised heading to the next, so a chapter
+#: whose headings match no dialect never becomes a scene AND never goes
+#: missing -- it is annexed by whatever scene precedes it. Measured:
+#:
+#:     shadowfell  area-19-the-shadow-rift        p95-142   48 pages
+#:     thunderspire  encounter-a1-1-into-the-mountain  p10-35   26 pages
+#:
+#: Both `combat`, both carrying no NPC and no affordance. The second had
+#: swallowed the Seven-Pillared Hall -- a quarter of the book, the
+#: adventure's whole social hub -- and **page coverage read 94%**, because
+#: the pages were accounted for by the scene that ate them.
+#:
+#: So the detector is not coverage and not a missing check. It is width:
+#: a 48-page fight is twenty-four encounters wearing one id, and no
+#: edition prints an encounter that long.
+WIDE_PAGES = 5
+
 
 def carried(scene: dict) -> dict[str, dict[str, list[str]]]:
     """`channel -> skill -> ['DC n' | 'band x' | '-', ...]`, read-fields only.
@@ -539,6 +562,19 @@ def report(module_id: str, only: str = "") -> int:
               f"printed={len(active):2} {held}")
         if siblings and not narrowed:
             tot["unattributable"] += 1
+        # **ANNEXED, and it is reported before `missing`** because it
+        # explains the `missing` lines rather than joining them: a scene
+        # that ate five chapters is missing their checks for a reason no
+        # authoring can fix, and reading the two the other way round sends
+        # the next session off to add rows to a fight.
+        span = hi - lo + 1
+        if span > WIDE_PAGES:
+            tot["annexed"] += 1
+            tot["annexed_pages"] += span
+            print(f"        ANNEXED  ({span} pages for one "
+                  f"{scene.get('kind', '?')} scene, over {WIDE_PAGES}) -- "
+                  f"an unrecognised heading in p{lo}-{hi} became no scene "
+                  f"and was absorbed here")
         if missing:
             # On a kind that runs no beats this is **structural**, not an
             # authoring slip: there is no field on a fight that a printed
@@ -603,6 +639,15 @@ def report(module_id: str, only: str = "") -> int:
           f"{tot['banded']}, unprinted {tot['unprinted']}, passive "
           f"{tot['passive']}, not-carried {tot['not_carried']}, "
           f"excused {tot['excused']}, stale-excuse {tot['stale_excuse']}")
+    # **Said on its own line and in pages, not scenes.** One annexed scene
+    # is not one unit of damage -- a 48-page fight and a 6-page one are
+    # thirty pages apart -- and folding it into the line above would put a
+    # count of 1 beside a count of 59 missing checks it is the cause of.
+    if tot["annexed"]:
+        print(f"  ANNEXED: {tot['annexed']} scene(s) spanning "
+              f"{tot['annexed_pages']} pages, where {tot['scenes']} scenes "
+              f"share {sum(1 for _ in pages)} outline entries -- a chapter "
+              f"whose headings match no dialect in `importer.kind_of`")
     return 0
 
 
