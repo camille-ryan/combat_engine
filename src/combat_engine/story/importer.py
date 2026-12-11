@@ -539,6 +539,86 @@ def _unsummarise(scenes: list[dict]) -> tuple[list[dict], list[str]]:
     return kept, dropped
 
 
+def _subtree(outline: list[Heading], j: int) -> list[Heading]:
+    """`outline[j]` and everything nested under it."""
+    base = outline[j].depth
+    out = [outline[j]]
+    for h in outline[j + 1:]:
+        if h.depth <= base:
+            break
+        out.append(h)
+    return out
+
+
+def holds_a_scene(outline: list[Heading], j: int) -> bool:
+    """Does this heading, or anything under it, suggest a scene kind?
+
+    **This is what tells a child SECTION from a child SCENE**, and the
+    distinction is the whole of why `bounded_by` cannot simply stop at the
+    next heading of any depth.
+
+    Two real shapes, both in `modules/`:
+
+    * an `Encounters` child, itself matching nothing, holding a run of
+      keyed encounter headings. It **must** bound its parent, or the
+      parent interlude runs to the next interlude and swallows eleven
+      fights -- measured at 27, 24 and 14 pages on one adventure.
+    * a leaf label inside an encounter -- tactics, features, treasure --
+      which must **not** bound it. `_NOT_A_SCENE`'s note records an
+      adventure repeating seven of these under every encounter, 102
+      outline entries for 13 scenes, and several sit on the spread's
+      second page. Letting those bound would cut every encounter to its
+      first page and lose the half that carries the monsters.
+
+    So the question asked of a child is not what it is called but whether
+    there are scenes inside it. No title is matched for its own sake.
+    """
+    return any(kind_of(h.title) for h in _subtree(outline, j))
+
+
+def bounded_by(outline: list[Heading], i: int, total_pages: int) -> int:
+    """The page a scene starting at `outline[i]` ends before.
+
+    **The next heading at the SAME OR SHALLOWER depth**, which is document
+    structure and nothing else -- no title is matched, so nothing here can
+    rot when an adventure words its sections differently.
+
+    The first version asked for the next heading `kind_of` recognised, and
+    that is the bug `#1800` is filed on: a heading the matcher does not
+    know **bounds nothing**, so its pages are annexed by the scene in front
+    of it rather than going missing. Measured on five of six modules, 207
+    pages, the worst cases being
+
+        48 pages   one combat scene
+        31 pages   one roleplay scene, in the hand-converted module
+        29 pages   one combat scene
+        26 pages   one combat scene holding its adventure's whole social
+                   hub, which produced no scene of its own
+
+    and **page coverage read 94%** throughout, because the pages were
+    accounted for by the scene that ate them. The adventures are not named
+    here -- a module id is the user's own directory name and one of them
+    partially matches two printed refs, which `leaks.py` catches.
+
+    Depth rather than *any* next heading, because a sub-heading nested
+    inside an encounter must not truncate it: `_NOT_A_SCENE`'s own note
+    records an adventure repeating seven DM-facing labels under every
+    encounter, 102 outline entries for 13 scenes. Those are deeper, so they
+    do not bound. A sibling section is at the same depth, so it does.
+
+    A heading with no resolvable page is `-1` from `read_outline` and is
+    skipped rather than treated as page zero -- it would otherwise bound
+    every scene in the book at its own start.
+    """
+    here = outline[i]
+    return next(
+        (h.page for j, h in enumerate(outline[i + 1:], i + 1)
+         if h.page > here.page
+         and (h.depth <= here.depth or holds_a_scene(outline, j))),
+        total_pages,
+    )
+
+
 def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     """A scene graph from the outline, with every judgement left blank.
 
@@ -566,10 +646,7 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
             if not not_a_scene(head.title, head.page):
                 unclassified.append(head.title.strip())
             continue
-        ends = next(
-            (h.page for h in outline[i + 1:] if kind_of(h.title) and h.page > head.page),
-            total_pages,
-        )
+        ends = bounded_by(outline, i, total_pages)
         scene: dict = {
             "id": _slug(head.title, f"scene-{len(scenes)}"),
             "kind": kind,

@@ -272,15 +272,22 @@ READS = {
 #: absorbed.** `importer.kind_of` knows several heading dialects and slices
 #: each section from one recognised heading to the next, so a chapter
 #: whose headings match no dialect never becomes a scene AND never goes
-#: missing -- it is annexed by whatever scene precedes it. Measured:
+#: missing -- it is annexed by whatever scene precedes it. Measured over
+#: the six adventures on disk, 207 pages in five of them, worst first:
 #:
-#:     shadowfell  area-19-the-shadow-rift        p95-142   48 pages
-#:     thunderspire  encounter-a1-1-into-the-mountain  p10-35   26 pages
+#:     48 pages   one combat scene       p95-142
+#:     31 pages   one roleplay scene
+#:     29 pages   one combat scene
+#:     26 pages   one combat scene       p10-35
 #:
-#: Both `combat`, both carrying no NPC and no affordance. The second had
-#: swallowed the Seven-Pillared Hall -- a quarter of the book, the
-#: adventure's whole social hub -- and **page coverage read 94%**, because
-#: the pages were accounted for by the scene that ate them.
+#: All carrying no NPC and no affordance. The 26-page one had swallowed a
+#: quarter of its book, including that adventure's whole social hub, which
+#: produced **no scene of its own** -- and **page coverage read 94%**,
+#: because the pages were accounted for by the scene that ate them.
+#:
+#: The adventures are deliberately not named here: a module id is the
+#: user's own directory name and one of them partially matches two printed
+#: refs, which `leaks.py` catches and which the measurement does not need.
 #:
 #: So the detector is not coverage and not a missing check. It is width:
 #: a 48-page fight is twenty-four encounters wearing one id, and no
