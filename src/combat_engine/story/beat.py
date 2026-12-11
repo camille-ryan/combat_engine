@@ -1597,10 +1597,89 @@ class Director:
         def mark(i: Intent) -> str:
             return f"{i}" + ("   [ATTEMPTED ONLY]" if i.slot in nothing else "")
 
+        ruled = {r.slot: r for r in rulings}
+
+        def gist(i: Intent) -> str:
+            """What a player intent was trying, and what it got.
+
+            **The RULING, not the affordance's label.** Step 1 of
+            `plans/20261210-dm-arms.md` sent `Affordance.what` and measured
+            `covered` 21.7% -> 15.9%, below the worst baseline seed, while
+            hitting its own target exactly. The diagnosis on the plan is
+            that `what` is the module's *generic* phrasing -- "ask about the
+            people who went missing" -- where the typed sentence was
+            specific, so the DM had less to answer.
+
+            A ruling's `fact` is what the dice actually settled and is
+            already canon, so it carries the specificity back without
+            carrying the player's voice. Where the roll was lost there is no
+            fact, and the honest line is that they tried and it did not
+            land.
+
+            **Known confound, stated before the arm ran.** The fact is also
+            in `WHAT IS NOW TRUE`, so this hands it over twice. A rise in
+            `covered` could therefore be emphasis rather than comprehension
+            -- which is exactly the pair `#809` built `echo` for: if
+            coverage rises and echo rises with it, the DM is copying a line
+            it was shown twice.
+
+            `"none"` is the common case -- 3 of 7 beats in manual play --
+            and is said plainly rather than dressed up: an intent the
+            matcher could not place is a real event the DM has to react to,
+            and pretending it matched something would invent a ruling.
+            """
+            aid = getattr(ruled.get(i.slot), "affordance", "none")
+            tail = "   [ATTEMPTED ONLY]" if i.slot in nothing else ""
+            if aid == "none":
+                return (f"  {i.name}: something this scene has no answer "
+                        f"for -- react to them, invent nothing{tail}")
+            # **The attempt AND the outcome**, because either alone is
+            # wrong. The label alone is what Step 1 sent and it is generic.
+            # The fact alone reads as the intent -- a first draft rendered
+            # a LOST roll as "tried for -- nobody wants to be the one who
+            # said it", which says they were trying for the failure.
+            # `Ruling.fact` is the outcome whichever way the dice went.
+            aff = playing.affordance(aid)
+            what = (getattr(aff, "what", "") or "").strip() if aff else aid
+            got = ruled.get(i.slot)
+            fact = (getattr(got, "fact", "") or "").strip() if got else ""
+            line = f"  {i.name}: tried to {what}"
+            return f"{line} -- {fact}{tail}" if fact else f"{line}{tail}"
+
+        # **The player's own sentence is not handed over at all**, and
+        # that reverses what this block used to do. It supplied the typed
+        # line under a heading reading *"already on their screen, do not
+        # rewrite"* -- and it was rewritten: measured at 3 of 12 beats on
+        # one playthrough and 1 of 7 on another, including a speech put in
+        # a fighter's mouth that the player never typed.
+        #
+        # `story/CLAUDE.md` has the rule and this reader was the exception
+        # to it: *"A secret is withheld from a prompt, never forbidden in
+        # one. A 7B told a secret and told not to tell it is one unlucky
+        # sample from telling it."* The field **beside** this one already
+        # obeys it -- a player's own recall is deliberately not supplied,
+        # for the stated reason that handing it over "would get it
+        # paraphrased into somebody else's mouth". Same hazard, same fix,
+        # finally applied to the same side.
+        #
+        # **But the DM still has to know the player acted.** Dropping the
+        # block outright reproduces the fault the `if not intents` branch
+        # below exists for: a beat with nothing about the party drew an
+        # answer to a proposal nobody had made. And it would fire often --
+        # 3 of 7 beats in manual play matched no affordance at all.
+        #
+        # So what goes over is the **scene's own wording for what was
+        # tried**, never the player's: `Affordance.what` is authored module
+        # text and is already canon, where the typed sentence is the
+        # player's voice. That is the same shape as everything else on this
+        # path -- a roll reaches the DM as a word from a closed set and
+        # never as a total.
         if mine:
             told.append(
-                "THE PLAYER -- already on their screen, do not rewrite:\n"
-                + "\n".join(mark(i) for i in mine))
+                "THE PLAYER acted this beat. What they were trying, in the "
+                "scene's own words -- their sentence is on their screen "
+                "and is not yours to write:\n"
+                + "\n".join(gist(i) for i in mine))
         if theirs:
             told.append(
                 "THE COMPANIONS -- not shown to anybody, write these into "

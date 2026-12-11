@@ -102181,13 +102181,21 @@ def a_scene_shows_the_player_less_than_it_tells_the_dm(out: Result) -> None:
         return any("[ATTEMPTED ONLY]" in line
                    for line in prompt.splitlines() if needle in line)
 
+    # **Keyed on the CHARACTER, not on the typed words.** The needles used
+    # to be "rafters" and "look around" -- the player's own sentence -- and
+    # `#1805`/Step D stopped handing that to the DM at all. So the first
+    # assertion reddened for a missing needle and the second passed
+    # VACUOUSLY: `marked()` cannot find a line it cannot find, so
+    # `not marked(...)` was true for the wrong reason. The name is on the
+    # line either way and is what identifies whose it is.
     out.that(
-        marked(unmatched, "rafters"),
+        marked(unmatched, "Fighter"),
         "an intent that matched nothing is marked as attempted, not done",
         "the DM is not told the intent came to nothing",
     )
     out.that(
-        not marked(matched, "look around"),
+        any("Fighter" in line for line in matched.splitlines())
+        and not marked(matched, "Fighter"),
         "and one that landed is not",
         "a successful intent is marked as merely attempted",
     )
