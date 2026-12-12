@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, "scripts")
 sys.path.insert(0, "src")
-import beats  # noqa: E402
+import beats
 
 for arm in sys.argv[1:]:
     offers = used = repeats = consec = 0

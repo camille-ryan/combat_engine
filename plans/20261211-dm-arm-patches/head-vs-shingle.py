@@ -18,8 +18,9 @@ from pathlib import Path
 sys.path.insert(0, "scripts")
 sys.path.insert(0, "src")
 sys.path.insert(0, "data/governor")
-import beats  # noqa: E402
-from serve import load, score  # noqa: E402
+from serve import load, score
+
+import beats
 
 model, tok = load()
 role = beats.judge_role("", "")
