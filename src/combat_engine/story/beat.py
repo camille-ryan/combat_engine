@@ -793,6 +793,96 @@ _OTHER_SCRIPT = re.compile(
 )
 
 
+#: The typographic apostrophe, U+2019, as an escape rather than itself:
+#: `ruff`'s RUF001 refuses the ambiguous character in a literal, and the two
+#: are indistinguishable in most fonts while `_echoes` compares words that
+#: may use either.
+CURLY = chr(0x2019)
+
+#: Consecutive words that make a restatement. Six, the number `beats.py`
+#: scores `echo` with: three fires on ordinary English and ten misses a
+#: sentence reused with one word changed.
+ECHO_RUN = 6
+
+
+def _echoes(line: str, said: str, run: int = ECHO_RUN) -> bool:
+    """Does `said` reuse `run` consecutive words of `line`?
+
+    Written here rather than imported because `story/` must not reach into
+    `scripts/`, and a three-line shingle is not a rule stated twice.
+    """
+    def words(text: str) -> list[str]:
+        return re.findall(r"[a-z0-9']+", text.lower().replace(CURLY, "'"))
+
+    want, got = words(line), words(said)
+    if len(want) < run:
+        return bool(want) and " ".join(want) in " ".join(got)
+    grams = {tuple(got[i:i + run]) for i in range(len(got) - run + 1)}
+    return any(tuple(want[i:i + run]) in grams
+               for i in range(len(want) - run + 1))
+
+
+def unsaid_last_beat(playing: Playing, lines: tuple[str, ...]) -> list[str]:
+    """`lines` minus whatever the PREVIOUS reply already said.
+
+    **A cooldown of one beat, not a retirement**, and the difference is the
+    whole fix. `#1801` was tried twice as a spend and both arms measured
+    worse: retiring a line when it was offered took knows-delivery from
+    53.8% to 3.8%, and retiring it when it was *said* to 42.3%.
+
+    The inputs say why. Across three captured seeds the DM used a `knows`
+    line **13 times on the first beat it was offered and 20 times on a
+    later beat** -- so re-use is 60% of how this block gets used at all,
+    and retiring a said line removes most of the usage rather than a
+    defect sitting on top of it.
+
+    What a player actually experiences is narrower: of 12 repeat-sayings,
+    **7 were on consecutive beats** -- including one line said three times
+    running. So the thing to stop is twice in a row, which costs one beat
+    of availability instead of all of them.
+
+    **The shingle is the right detector here and the measurement says so.**
+    120 real `(knows line, previous reply)` pairs, scored against the enum
+    judge after its own controls:
+
+        detector          caught  missed  false+      ms
+        6-word shingle        15       9       0     0.0
+        66M head >0.2         18       6       2    26.2
+        66M head >0.1         22       2       7    26.2
+        enum judge            24       0       0  2776.7
+
+    **Zero false positives at 62% recall**, free. A false positive is the
+    expensive error on this path -- withholding a line nothing restated
+    costs delivery, which is the whole failure mode of the two withdrawn
+    arms -- so precision is what matters and the shingle has all of it.
+    The head would buy recall at 2 false positives and 26ms; that is
+    `#1803`'s call to make, not this function's.
+
+    **And the A/B could not resolve this, which is stated rather than
+    hidden.** An arm over 72 beats moved the verbatim-repeat count 12 -> 19
+    and the back-to-back count 7 -> 9, in the *wrong* direction -- but the
+    cooldown fired only 3 times in 74 `May say` blocks in that run, and
+    each reply becomes the next beat's situation, so the two runs are two
+    different conversations rather than one comparison. The justification
+    above is the detector measured directly, which is the thing this code
+    actually does.
+
+    **And it cannot touch `covered`.** That metric's denominator is the
+    ruling and recalled facts; `Npc.knows` is not in it. The only thing
+    this trades against is knows-delivery, measured by the same harness
+    that measured the two withdrawn arms.
+
+    **Never starves.** If the previous reply happened to use everything
+    this person has, the full list goes over -- an NPC with nothing left to
+    say is worse than one repeating themselves.
+    """
+    last = playing.beats[-1].reaction if playing.beats else ""
+    if not last:
+        return list(lines)
+    left = [line for line in lines if not _echoes(line, last)]
+    return left or list(lines)
+
+
 def in_another_script(said: str) -> bool:
     """Is any of this written in a script the table cannot read?
 
@@ -1464,7 +1554,8 @@ class Director:
             f"{n.name}: wants {n.wants}."
             + (f" Is {n.looks}." if n.looks else "")
             + (f" Speaks {n.voice}." if n.voice else "")
-            + ("" if not n.knows else " May say: " + "; ".join(n.knows))
+            + ("" if not n.knows else " May say: "
+               + "; ".join(unsaid_last_beat(playing, n.knows)))
             for n in cast
         ]
         # `hides` is not here and never is. See `module.Npc`.
