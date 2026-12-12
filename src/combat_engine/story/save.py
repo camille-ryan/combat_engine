@@ -522,6 +522,15 @@ def to_dict(campaign: Campaign) -> dict:
         # this for free through `asdict` and `_sheet`'s tolerant filter.
         "encounters": campaign.encounters,
         "rests": campaign.rests,
+        # **The one field that was missing, and it was the whole class above
+        # rather than a near miss**: `without` was declared, read and written
+        # by `deprive`, and in neither direction here, so a party three days
+        # thirsty reloaded as a party that had never gone without. 56 hours
+        # became 0. #1816.
+        #
+        # A field-by-field diff of the dataclass against these keys says it
+        # is alone -- 25 declared, 24 carried before this line.
+        "without": dict(campaign.without),
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
         "denied": campaign.denied,
@@ -568,6 +577,13 @@ def from_dict(raw: dict) -> Campaign:
         # safe direction and needs no `VERSION` bump to refuse the file.
         encounters=int(raw.get("encounters", 0) or 0),
         rests=int(raw.get("rests", 0) or 0),
+        # Absent on every save written before #1816, which reads as "has
+        # gone without nothing" -- the same safe direction as `encounters`
+        # above, and no `VERSION` bump, because an old save genuinely does
+        # not know the answer and a clean clock is the generous reading.
+        without={
+            str(k): int(n) for k, n in (raw.get("without") or {}).items()
+        },
         fired=[str(k) for k in raw.get("fired", ())],
         cleared={
             str(k): {str(r): int(n) for r, n in (v or {}).items()}
