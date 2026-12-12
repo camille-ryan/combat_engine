@@ -1171,6 +1171,26 @@ def _canon(module: Module) -> object | None:
     return _CANON[module.id]
 
 
+def forget_canon(module_id: str = "") -> None:
+    """Drop the cached graph for one module, or for all of them.
+
+    **Because `_canon` memoises the `None` sentinel.** A module with no
+    graph yet caches `None` on the first roleplay scene, and nothing ever
+    looks at the file again for the life of the process -- so a graph
+    written *while a campaign runs*, which is exactly what a streaming
+    import does, is invisible. The canon layer reads as "this adventure was
+    never ingested" for the whole session, which is indistinguishable from
+    working.
+
+    Called by `intake.reload` on every successful swap. A caller with no
+    streaming import never needs it and nothing changes for them.
+    """
+    if module_id:
+        _CANON.pop(module_id, None)
+    else:
+        _CANON.clear()
+
+
 def _told(campaign: Campaign) -> object:
     """What this table has established, loaded from beside its save.
 
@@ -3290,17 +3310,47 @@ def step(
     ask_human: beat_mod.AskHuman = beat_mod.silent,
     narrate: Callable[[Line], None] | None = None,
     god: bool = False,
+    held: Callable[[str], bool] | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
     `choice` names which exit to take and is honoured **only if the scene
     lists it** -- the same refusal `dm.py`'s tool makes. A campaign that can
     jump anywhere is not a campaign.
+
+    `held` is the **frontier gate** for a module still being imported: given
+    a scene id it says whether that scene is not yet built. `None` is every
+    caller that exists today and the path below is unchanged for them.
     """
     if campaign.finished:
         raise SystemExit("this campaign is over.")
     scene = module.scene(campaign.scene)
     made = Step(scene=scene, echo=narrate)
+
+    # **The frontier gate, asked before anything is played and before any
+    # campaign state moves.** A streaming import gives the runner a module
+    # whose far side is a thin placeholder, and a thin scene is *worse* than
+    # a missing one: measured, it emits zero lines and takes 5ms, so a party
+    # walks the whole unbuilt tail in under a second and arrives at a scene
+    # with no exits -- which sets `campaign.ended` on the transition, where
+    # nothing can ever relabel it, and the campaign is permanently over.
+    #
+    # So the hold is a **refusal to start**, not a redirect: nothing is
+    # said, nothing is visited, nothing is recorded, `campaign.scene` does
+    # not move. The caller may retry the identical call and get the scene
+    # the moment the enricher has built it. Returning here rather than
+    # steering `next_id` is what keeps it idempotent -- a redirect would
+    # append to `visited` every time it fired.
+    #
+    # `"held"` is deliberately not in `tension.DECIDED`, so a hold cannot
+    # reach `campaign.record` and tilt the next scene's difficulty.
+    if held is not None and held(campaign.scene):
+        made.outcome = "held"
+        made.say(
+            "The way ahead is still being read. Nothing happens yet.",
+            "note",
+        )
+        return made
 
     # One line per paragraph. The read-aloud text an adventure prints is
     # several paragraphs and `importer.read_aloud` keeps the breaks, so

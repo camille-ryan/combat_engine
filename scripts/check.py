@@ -304,6 +304,10 @@ CHECKS = (
     # written text, which is why that is a first-class mode rather than a
     # fallback (#794). The fixture module is ours -- a published one can
     # never be committed. #789.
+    Instrument(
+        "intake", ("uv", "run", "scripts/intake.py", "--check-table"),
+        "the second importer's per-kind forbidden-field mirror still "
+        "agrees with the loader"),
     Instrument("play", ("uv", "run", "scripts/play.py", "--play",
                         "scripts/fixtures/modules/sunken-mill.json",
                         "--seed", "7", "--quiet", "--solo", "--no-llm"),

@@ -437,11 +437,20 @@ def _near(sid: str,
     return best[1] if best else None
 
 
-def report(module_id: str, only: str = "") -> int:
+def report(module_id: str, only: str = "", module_file: str = "") -> int:
+    """Score one conversion against its own pages.
+
+    `module_file` names a module to score **instead of** the module's own
+    `module.json`, so a second importer writing somewhere else can be
+    scored against the identical `pages/` and `outline.json`. Without it
+    nothing but the one hand conversion is reachable, which is why there
+    was no way to compare two arms. The pages are the module's either way
+    -- only the candidate moves.
+    """
     where = MODULES / module_id
-    live = where / "module.json"
+    live = Path(module_file) if module_file else where / "module.json"
     if not live.exists():
-        print(f"{module_id}: no module.json -- nothing converted yet")
+        print(f"{module_id}: no {live.name} -- nothing converted yet")
         return NOTHING_IN_SCOPE
     if not (where / "pages").is_dir():
         print(f"{module_id}: no pages/ -- re-run the import")
@@ -664,6 +673,11 @@ def main() -> int:
     ap.add_argument("--scene", default="", help="just this scene id")
     ap.add_argument("--all", action="store_true",
                     help="every module carrying a module.json")
+    ap.add_argument(
+        "--file", default="",
+        help="score this module file instead of the module's own "
+        "module.json, against the same pages. For comparing two importers",
+    )
     args = ap.parse_args()
 
     if args.all:
@@ -682,7 +696,7 @@ def main() -> int:
         return 0
     if not args.module_id:
         ap.error("give a module id, or --all")
-    return report(args.module_id, args.scene)
+    return report(args.module_id, args.scene, args.file)
 
 
 if __name__ == "__main__":

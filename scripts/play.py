@@ -41,11 +41,12 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import Party, importer
+from combat_engine.story import Party, importer, intake
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import maker as maker_mod
 from combat_engine.story import module as module_mod
@@ -56,6 +57,16 @@ from combat_engine.story import save as save_mod
 #: cycle in it -- a published adventure legitimately loops a location -- so a
 #: run needs a bound that is not "until the campaign ends".
 LIMIT = 200
+
+#: How long one hold at the import frontier waits before asking again,
+#: and how long a run waits in total before giving up on the importer.
+#:
+#: **Seconds, because the thing being waited for moves in seconds.** A
+#: budget counted in retries is spent instantly by a loop with no sleep
+#: in it, which reported a frontier as stuck while the enricher was
+#: two scenes in and still working.
+HOLD_WAIT = 1.0
+HOLD_BUDGET = 120.0
 
 
 def validate(path: str) -> int:
@@ -321,8 +332,16 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
 def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
-         god: bool = False, all_ai: bool = False) -> int:
-    """Play a module from the start, or pick one up where it was left."""
+         god: bool = False, all_ai: bool = False,
+         streaming: str = "") -> int:
+    """Play a module from the start, or pick one up where it was left.
+
+    `streaming` names a module id whose import is still running, which turns
+    on two things and only for that caller: the **frontier gate**, so the
+    party cannot walk into a scene nobody has built, and a **module swap**
+    at each scene boundary, so what the importer finished since is picked
+    up. Everything else runs exactly as it did.
+    """
     if resume:
         campaign = save_mod.load(resume)
         module = module_mod.load(path)
@@ -458,7 +477,22 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
 
     fights = rounds = 0
     played = 0
+    #: The frontier gate, or `None` for every ordinary run. Built once; the
+    #: predicate itself re-reads the frontier file on each call, which is
+    #: the half that lets it see the importer's progress.
+    held = intake.holding(streaming) if streaming else None
+    waits = 0
     while not campaign.finished and played < LIMIT:
+        if streaming:
+            # **Swap at the boundary, before the scene is read.** This is
+            # the one place a module may change under a live campaign:
+            # between scenes, with nothing in flight. `reload` parses the
+            # candidate and keeps the current module if it will not load or
+            # has lost the scene the party is standing in.
+            module, note = intake.reload(
+                streaming, module, standing=campaign.scene)
+            if note and not quiet:
+                print(f"   import: {note}")
         scene = module.scene(campaign.scene)
         choice = (
             narrator.pick_exit(scene) if narrator
@@ -482,7 +516,33 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             narrate=(lambda line: print(f"   {line}", flush=True))
             if live else None,
             god=god,
+            held=held,
         )
+        # **A hold is not a played scene.** Nothing happened, nothing was
+        # recorded, and `campaign.scene` did not move -- so counting it
+        # would spend the loop's own budget waiting and then report scenes
+        # that were never played. Counted separately and printed, because a
+        # run that spent most of itself waiting for an importer is a
+        # different result from one that played.
+        if made.outcome == "held":
+            # **Waited, not spun, and budgeted in seconds rather than in
+            # turns.** The first version counted iterations against `LIMIT`
+            # and the loop has nothing in it to slow it down, so a module
+            # whose frontier was one scene ahead burned all 200 "waits" in
+            # microseconds and reported the frontier as never advancing
+            # while the enricher was two scenes in. A retry budget has to be
+            # measured in the units the thing being waited for moves in.
+            if not quiet and waits == 0:
+                _print_step(made, quiet=quiet, narrated=bool(narrator),
+                            already=False)
+            waits += HOLD_WAIT
+            if waits > HOLD_BUDGET:
+                print(f"   import: nothing new built in {HOLD_BUDGET:.0f}s "
+                      f"-- stopping rather than waiting for ever.")
+                break
+            time.sleep(HOLD_WAIT)
+            continue
+        waits = 0
         played += 1
         _print_step(made, quiet=quiet, narrated=bool(narrator),
                     already=live)
@@ -572,6 +632,12 @@ def main() -> int:
     ap.add_argument(
         "--id", metavar="NAME", default="",
         help="what to call the imported module. Required with --import",
+    )
+    ap.add_argument(
+        "--streaming", metavar="MODULE_ID", default="",
+        help="play a module whose import is still running: the party is "
+        "held at the frontier rather than walking into scenes nobody has "
+        "built yet, and the module is re-read between scenes",
     )
     ap.add_argument("--list", action="store_true", help="saved campaigns on this machine")
     ap.add_argument(
@@ -706,6 +772,7 @@ def main() -> int:
             quiet=args.quiet, resume=args.resume or "", with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
+            streaming=args.streaming,
         )
         # **A scripted arm that ran OUT of lines is a shorter measurement
         # than it looks**, because every beat after the last one had a
