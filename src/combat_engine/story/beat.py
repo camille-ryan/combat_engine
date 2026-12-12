@@ -424,6 +424,12 @@ class Playing:
     #: which is the only reader the combat half of #943 has -- a derived
     #: phrase nothing reads is the same as no phrase.
     carried: str = ""
+    #: Where a skill challenge stands, as prose, rebuilt after every check.
+    #: Empty for every other kind of scene, and the block below renders
+    #: byte-identical when it is -- which is this module's rule for adding
+    #: a slot to a measured prompt. `challenge.standing` builds it; nothing
+    #: here knows what a tally is.
+    standing_now: str = ""
     #: Facts the party has learnt, which later beats may refer back to.
     learnt: list[str] = field(default_factory=list)
     #: What the adventure's pages say, built by `scripts/ingest.py`. Read
@@ -1806,6 +1812,30 @@ class Director:
         # the record is supplied rather than the restraint requested: a DM
         # holding the two sentences the page prints about a missing man
         # does not write him dead.
+        # **Where the challenge stands, after this beat's check.** The one
+        # thing a challenge beat has that a roleplay beat does not: a
+        # direction. Without it a success and a failure read the same --
+        # the DM is handed the `Try` prose for the result and nothing about
+        # whether the party is nearer the goal or nearer the cost, so the
+        # scene becomes a sequence of unrelated moments.
+        #
+        # **The stake is announced and the scaffolding is not**, which is
+        # `#1767`'s reading of the published advice: the tally, the DCs and
+        # the totals stay out, and what the party can feel stays in.
+        # `challenge.standing` is where the wording lives, because this
+        # module knows nothing about bands or tallies and should not start.
+        # **"Notes for you, never a line to print"**, because the first
+        # version was printed: the model ended a player-facing paragraph
+        # with the standing sentence verbatim. `challenge.standing` carries
+        # the other half of that fix -- it now speaks to the writer rather
+        # than about the world -- and this heading says which of the two
+        # kinds of thing in this prompt it is.
+        if playing.standing_now:
+            told.append(
+                "WHERE THIS LEAVES THEM -- notes for you, never a line to "
+                "print. Write the direction into the picture rather than "
+                "stating it:\n"
+                + playing.standing_now)
         if standing:
             told.append(
                 "WHAT THEY ASKED ABOUT. Anything listed as already true is "

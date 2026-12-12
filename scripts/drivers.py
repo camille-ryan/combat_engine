@@ -128150,6 +128150,251 @@ def a_fight_says_how_it_went_and_the_next_scene_carries_it(out: Result) -> None:
     )
 
 
+def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None:
+    """Every success reads as nearer winning; every failure as nearer a cost.
+
+    Camille's requirement, in those words: *"Every success must feel like
+    winning the challenge is closer. Every failure must feel like some
+    consequence is nearer."* `#932` gave a challenge prose to narrate
+    *each roll* from -- the `Try` text -- and `#1767` is the half that was
+    left: the DM was handed what the roll meant and **nothing about which
+    way the scene was going**, so a challenge read as a sequence of
+    unrelated moments with a tally printed underneath.
+
+    `challenge.standing` is the note, and it is asserted **through
+    `challenge.resolve`** -- the function `run._challenge_beats` calls --
+    rather than by appending `Attempt`s by hand, so the tally that decides
+    which rung fires is production's and not the driver's.
+
+    **Both directions are forced rather than hoped for**, the way
+    `skill_challenge` forces them: the same scene at level 1, where the
+    party beats the DCs nearly always, and at level 30, where it cannot
+    beat them at all.
+
+    Four claims, and the third is the one worth having:
+
+    * nothing before anything has been rolled, and nothing moves for a
+      check that was refused rather than rolled;
+    * a landed check **changes** the note -- a note that only moves at a
+      threshold leaves the checks before it reading as nothing happening;
+    * a success's note is about the **way through** and a failure's is
+      about the **cost**. Not merely different: directional;
+    * **no count reaches it.** `run.tally` already prints `2/4 successes`
+      and `#1767` is filed on the engine announcing its own scaffold. The
+      first draft spelled the remainder in words, which dodged the digit
+      check rather than the rule, so this asserts the spelled numerals
+      too.
+
+    And one about the prompt rather than the wording: the DM's user
+    message is **byte-identical** to the measured one when there is no
+    standing to report, which is this component's rule for any slot added
+    to a prompt that has been measured.
+    """
+    from dataclasses import replace
+
+    from combat_engine.story import Party, llm
+    from combat_engine.story import beat as bt
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import table as tbl
+
+    STAKE = "the water takes the lower floor and keeps it."
+    scene = mod.load(
+        ROOT / "scripts/fixtures/modules/sunken-mill.json").scene("wheelhouse")
+    SKILLS = ("athletics", "endurance", "nature", "thievery",
+              "athletics", "endurance", "nature", "thievery")
+
+    def stepped(level: int, stake: str = STAKE,
+                complexity: int = 1) -> tuple[list, list[str]]:
+        """Step a real challenge, reading the note after every check."""
+        party = Party.of(level=2, seed=7)
+        table = tbl.lay(party, seed=3)
+        run = ch.open_challenge(
+            replace(scene, level=level, complexity=complexity),
+            party_level=2)
+        made: list = []
+        said = [ch.standing(run, stake)]
+        for i, skill in enumerate(SKILLS):
+            made.append(ch.resolve(run, table, i % 4, skill))
+            said.append(ch.standing(run, stake))
+            if run.over:
+                break
+        table.strike()
+        return made, said
+
+    # **Complexity 2 as well as 1, so the long ladder is exercised.** At
+    # `needs` 4 a run can win without ever reaching the rungs that only a
+    # sixth-of-the-way-through challenge sees -- and one of those was the
+    # rung that failed the direction assertion below when it was written.
+    won, won_said = stepped(1)
+    far, far_said = stepped(1, complexity=2)
+    lost, lost_said = stepped(30)
+    out.that(
+        any(a.success for a in won + far) and any(not a.success for a in lost),
+        "the two levels really do force a success and a failure",
+        f"level 1: {[a.success for a in won + far]}   "
+        f"level 30: {[a.success for a in lost]}",
+    )
+
+    # -- nothing to report until something has been rolled ---------------
+    out.that(
+        won_said[0] == "" and far_said[0] == "" and lost_said[0] == "",
+        "an opening beat is told nothing: no check has moved either axis",
+        f"{won_said[0]!r} / {far_said[0]!r} / {lost_said[0]!r}",
+    )
+    # **Paired per run, not over the two concatenated.** `said` carries
+    # one more entry than `made` -- the empty opening -- so joining the
+    # two runs end to end slides every level-30 check against the note
+    # from the check before it. The first draft did exactly that.
+    def moves(made: list, said: list[str]) -> list[tuple]:
+        return [(a, said[i], said[i + 1]) for i, a in enumerate(made)]
+
+    every_move = (moves(won, won_said) + moves(far, far_said)
+                  + moves(lost, lost_said))
+
+    # **The refusal is forced, because no ordinary run refuses
+    # anything.** Reading refusals off the three runs above is an
+    # assertion that cannot fail: stepping the fixture challenge at both
+    # complexities and both levels produced **0 refused checks of 15**,
+    # so `all(...)` over an empty list was reporting green for a
+    # behaviour nothing had exercised. A skill on neither list is refused
+    # rather than failed -- `challenge.py`'s own rule, and the cheapest
+    # real refusal there is.
+    party = Party.of(level=2, seed=7)
+    table = tbl.lay(party, seed=3)
+    aside = ch.open_challenge(replace(scene, level=1), party_level=2)
+    ch.resolve(aside, table, 0, "athletics")
+    before = ch.standing(aside, STAKE)
+    off = ch.resolve(aside, table, 1, "diplomacy")
+    after = ch.standing(aside, STAKE)
+    table.strike()
+    out.that(
+        not off.rolled and before != "",
+        "a skill on neither of the challenge's lists is refused rather "
+        "than rolled, which is what makes the next one posable",
+        f"rolled={off.rolled}, note before={before!r}",
+    )
+    out.that(
+        before == after,
+        "and a check that was refused rather than rolled moves nothing: "
+        "it did not happen, so neither axis moved",
+        f"{before!r} -> {after!r}",
+    )
+
+    # -- a landed check always changes it --------------------------------
+    #
+    # **The claim is "changed", not "is the Nth rung".** A rung per
+    # success is impossible by construction -- `FAILURES` is 3 and fixed
+    # where `needs` runs to twelve -- so the assertion is the thing the
+    # requirement actually asks for, and it is the one a lazier
+    # implementation fails: the first draft had two rungs on the ground
+    # side and repeated itself across the first two successes of every
+    # challenge.
+    moved = [m for m in every_move if m[0].rolled]
+    out.that(
+        bool(moved) and all(before != after for _a, before, after in moved),
+        "every check that landed either way changes what the DM is told",
+        f"{sum(1 for _a, b, c in moved if b == c)} of {len(moved)} "
+        f"landed checks left the note as it was",
+    )
+
+    # -- and it changes in the right direction ---------------------------
+    gained = [after for a, _b, after in moved if a.success]
+    closing = [after for a, _b, after in moved if not a.success]
+    out.that(
+        bool(gained) and all(
+            "through" in note or "finishes" in note for note in gained),
+        "a success is told as the way through, never as a consequence",
+        f"{[n for n in gained if 'through' not in n and 'finishes' not in n]}",
+    )
+    out.that(
+        bool(closing) and all(note.startswith("Write the cost")
+                              for note in closing),
+        "and a failure leads with the cost, which is the other direction",
+        f"{[n for n in closing if not n.startswith('Write the cost')]}",
+    )
+    out.that(
+        all(STAKE in note for note in closing),
+        "a failure names the stake the scene declared, not consequences "
+        "in general",
+        f"{[n for n in closing if STAKE not in n]}",
+    )
+    # **Given no stake it invents none.** A challenge may legitimately
+    # declare no cost, and a note that fills the gap with a threat nobody
+    # printed is the DM inventing the adventure's own set piece -- which
+    # is the thing the affordance design exists to prevent.
+    _bare, bare_said = stepped(30, stake="")
+    out.that(
+        all(":" not in note for note in bare_said if note),
+        "and with no declared cost it names nothing rather than inventing "
+        "a consequence",
+        f"{[n for n in bare_said if ':' in n]}",
+    )
+
+    # -- no count, spelled or otherwise ----------------------------------
+    SPELLED = ("one", "two", "three", "four", "five", "six", "seven",
+               "eight", "nine", "ten", "eleven", "twelve")
+    every = [n for n in won_said + far_said + lost_said + bare_said if n]
+    out.that(
+        not any(ch_.isdigit() for note in every for ch_ in note),
+        "no digit reaches the note: the tally is scaffolding, not stake",
+        f"{[n for n in every if any(c.isdigit() for c in n)]}",
+    )
+    numbered = [n for n in every
+                for w in n.lower().replace(",", " ").replace(".", " ").split()
+                if w in SPELLED and w != "one"]
+    out.that(
+        not numbered,
+        "nor a remainder spelled out in words, which is the same count "
+        "wearing a disguise",
+        f"{numbered}",
+    )
+
+    # -- the prompt is byte-identical with nothing to report -------------
+    #
+    # Caught on the wire through the real `Director.react`, the way
+    # `dm_constraints` does it. A canned reply keeps this offline: the
+    # question is what was asked.
+    seen: list[str] = []
+    real = llm.chat
+
+    def wiretap(role: llm.Role, messages: list[dict],
+                schema: dict | None = None, **_: object) -> str:
+        del role, schema
+        seen.append(messages[-1]["content"])
+        return "The wheel groans and holds."
+
+    llm.chat = wiretap  # ty: ignore[invalid-assignment]
+    try:
+        director = bt.Director(roles=llm.ROLES)
+        director.react(bt.Playing(scene=scene), [], [])
+        director.react(
+            bt.Playing(scene=scene, standing_now=won_said[-1]), [], [])
+    finally:
+        llm.chat = real
+
+    out.that(
+        len(seen) == 2 and "WHERE THIS LEAVES THEM" not in seen[0],
+        "a beat with no standing to report gets the prompt that was "
+        "measured, with no empty heading in it",
+        f"{len(seen)} prompts caught",
+    )
+    out.that(
+        len(seen) == 2 and "WHERE THIS LEAVES THEM" in seen[1]
+        and won_said[-1] in seen[1],
+        "and a beat with one gets the note verbatim",
+        f"{seen[1][-200:]!r}" if len(seen) > 1 else "no second prompt",
+    )
+    out.that(
+        len(seen) == 2 and seen[1].replace(
+            "WHERE THIS LEAVES THEM -- notes for you, never a line to "
+            "print. Write the direction into the picture rather than "
+            f"stating it:\n{won_said[-1]}\n\n", "") == seen[0],
+        "the block is the WHOLE of the difference between the two prompts",
+        f"{len(seen[0])} vs {len(seen[1])} chars",
+    )
+
+
 def a_challenge_says_what_each_check_meant(out: Result) -> None:
     """A challenge emitted five mechanical lines and nothing else. #932.
 
@@ -167005,6 +167250,11 @@ DRIVERS = {
     "fight_aftermath": (
         a_fight_says_how_it_went_and_the_next_scene_carries_it,
         "a fight says how it went and the next scene carries it (#943)",
+    ),
+    "challenge_standing": (
+        a_challenge_tells_the_dm_which_way_the_last_check_moved,
+        "a success reads as nearer winning, a failure as nearer a cost "
+        "(#1767)",
     ),
     "challenge_says": (
         a_challenge_says_what_each_check_meant,

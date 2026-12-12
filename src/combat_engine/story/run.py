@@ -1701,6 +1701,21 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # `dc` to tell the DM how narrowly the check went (#943), and a
         # `None` here would silently drop that for every challenge roll
         # while the transcript still read correctly.
+        # **Where they stand, rebuilt after every check.** The goal of the
+        # block this feeds is that a success reads as ground gained and a
+        # failure as the cost closing -- so it is recomputed here, after
+        # `ch.resolve` has moved the tally, rather than once per scene.
+        #
+        # `playing` is the same object `react` is about to read, and the
+        # order in `one_beat` is declare, match, resolve, react -- so the
+        # DM sees the standing as of *this* beat's roll, which is the only
+        # reading that makes the direction true.
+        #
+        # The stake comes off the scene's own declared cost, so the looming
+        # half names what is actually at risk. `Scene.cost` is a tuple and
+        # the first entry is the one `_cost` announces.
+        stake = scene.cost[0].says if scene.cost else ""
+        playing.standing_now = ch.standing(run, stake)
         return beat_mod.Ruling(
             slot=intent.slot, name=intent.name, affordance=chosen.id,
             skill=made.skill, dc=made.dc,
@@ -1727,8 +1742,19 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         called. See the commit message; it cost four rounds of diagnosis
         aimed at the wrong half.
         """
-        if made.situation and made.n == 1:
-            step.say(made.situation, "scene")
+        # **The opening situation is NOT printed, and that is what
+        # `_roleplay` does.** This printer's docstring says it prints a
+        # beat the way `_roleplay` prints one, and it did not: it said
+        # `made.situation` on the first beat, which `one_beat` sets to
+        # `scene.seen` -- the text `run.step` has already printed
+        # paragraph by paragraph at the scene header. Every narrated
+        # challenge opened by saying its own brief twice.
+        #
+        # Deleting it rather than de-duplicating it, because beat 1's
+        # situation also carries `playing.carried` -- the phrase about the
+        # fight immediately before -- and that is **DM context the
+        # roleplay path deliberately keeps out of the transcript**. A
+        # de-dupe would have left it printed here and nowhere else.
         for intent in made.intents:
             if not intent.played:
                 step.say(f"  {intent}", "mine")

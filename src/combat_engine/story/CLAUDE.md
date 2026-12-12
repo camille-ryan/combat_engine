@@ -153,6 +153,12 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
 * **No arithmetic reaches a prompt.** A number in a prompt is a number the
   model quotes back. A ruling that rolled arrives as a derived word from a
   closed set (`MARGINS`, `beat.FIGHTS`), never as a total, a d20 or a DC.
+* **A note to the writer is imperative; a fact is a declarative.** The
+  prompt's headings are never echoed and its fact lines are. So anything
+  handed over that must not be printed verbatim is phrased as an
+  instruction the model cannot narrate as-is — `challenge.standing` is the
+  worked case, and its first draft was a sentence about the world that came
+  back as the last line of a player-facing paragraph.
 * **A metric that cannot tell the two behaviours apart is not a
   measurement**, and **a judge needs a positive and a negative control
   before any arm runs.** A judge that cannot give a stable answer is

@@ -79,6 +79,98 @@ from .table import Table
 FAILURES = 3
 
 
+def standing(run: Running, stake: str = "") -> str:
+    """Where the last check left them, as a note to whoever writes the beat.
+
+    The requirement: *every success must feel like winning the challenge is
+    closer, every failure must feel like some consequence is nearer.* So
+    this is rebuilt after **every** check rather than at a threshold -- a
+    phrase that only moves on the third success leaves the first two
+    reading as nothing happening.
+
+    **The cost half has a rung per failure and the ground half does not**,
+    because `FAILURES` is 3 and fixed where `needs` is the complexity's and
+    runs to twelve. Five rungs cover it, each clause true of a span rather
+    than of a number, so a long challenge repeats a rung rather than
+    inventing a sixth. The first draft had **two** rungs on the ground side
+    and so said exactly the same sentence for the first two successes of
+    every challenge -- which is the thing this function exists to avoid.
+
+    **One dominant direction per outcome, not both at once.** A check that
+    landed moves the ground and does not move the cost; a check that missed
+    does the reverse. Saying both every time gave a success and a failure
+    the same two-clause shape, which is the shape that reads as a status
+    line rather than as something changing. The other axis is mentioned
+    only when it is genuinely urgent -- a step short of through, or a slip
+    from the cost arriving.
+
+    **Written as an instruction to the writer, never as a sentence about
+    the world**, and that is the one thing here that came out of a read
+    transcript rather than a design. The first version said *"Five more
+    steps like that and they are through. And it has caught up with them:
+    it will cost them."* -- and the model ended the player-facing paragraph
+    with that sentence, verbatim. Every other heading in the DM prompt is
+    imperative and none of them is ever echoed; the fact lines are
+    declaratives about the world and those are what get copied. A note the
+    writer cannot narrate as-is cannot leak as-is.
+
+    **No count, spelled or otherwise.** `run.tally` prints
+    `"2/4 successes, 3/3 failures"` and `#1767` is filed on the engine
+    announcing its own scaffold: the stake is the part a party can feel and
+    the arithmetic is not. The first version spelled the remainder in words
+    to dodge the digit check, which dodged the check and not the rule.
+
+    `stake` is the scene's own declared `Cost.says`, so the looming half
+    names what is actually at risk. **Given none it names nothing** rather
+    than inventing a consequence -- a challenge may legitimately declare no
+    cost, and the direction is still true without one.
+
+    Empty until something has actually been rolled: a refused skill did not
+    happen, so it moved neither axis and there is no direction to report.
+    """
+    rolled = [a for a in run.attempts if a.rolled]
+    if not rolled:
+        return ""
+    left = max(0, run.needs - run.successes)
+    spare = max(0, FAILURES - run.failures)
+    named = f": {stake.strip()}" if stake.strip() else "."
+    said = []
+    if rolled[-1].success:
+        if left == 0:
+            said.append("Write the last of it giving way -- this is the "
+                        "step that finishes the thing.")
+        elif left == 1:
+            said.append("Write them a single step short of through, and "
+                        "write it as nearly done.")
+        elif left == 2:
+            said.append("Write them close enough now that the way through "
+                        "has started to feel open.")
+        elif run.successes == 1:
+            said.append("Write the first of it giving: the way through is "
+                        "no longer simply shut.")
+        elif run.successes * 2 >= run.needs:
+            said.append("Write them past the middle of it: more of the way "
+                        "through is behind them than ahead.")
+        else:
+            said.append("Write that as ground gained: the way through is "
+                        "nearer than it was.")
+        if spare <= 1 and run.failures:
+            said.append("Keep what it will cost them in the picture too -- "
+                        "that has not moved, and it is still close.")
+    else:
+        if spare == 0:
+            said.append(f"Write the cost as arrived rather than "
+                        f"threatened{named}")
+        elif spare == 1:
+            said.append(f"Write the cost as one slip away{named}")
+        else:
+            said.append(f"Write the cost as closer than it was{named}")
+        if left <= 1:
+            said.append("Keep the way through in the picture too -- they "
+                        "are still only a step from it.")
+    return " ".join(said)
+
+
 @dataclass(frozen=True)
 class Attempt:
     """One roll, and what it did to the tally."""
