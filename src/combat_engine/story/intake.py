@@ -68,9 +68,16 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # **Under `TYPE_CHECKING`, so the annotation is real without a runtime
+    # import.** `llm` is imported inside the functions that use it, which
+    # is this component's idiom for keeping the import graph narrow.
+    from . import llm
 
 from .importer import (
+    _CHAPTER,
     _GROUPED,
     _MAP_KEY,
     _MAP_PAGES,
@@ -444,9 +451,18 @@ def skeleton(module_id: str, outline: list[Heading],
     collisions = sum(1 for v in ids.values() if v[-2:-1] == "-" and
                      v[-1].isdigit())
     scenes: list[dict] = []
+    # **Carried forward from the last chapter heading, the way `draft`
+    # does it.** The first version declared this and never assigned it, so
+    # `if chapter:` was a branch that could not run and **no scene ever got
+    # a chapter** -- the published adventure's own structure, silently
+    # dropped. Found by `ty`, which reported the condition as always falsy;
+    # nothing else could see it, because a missing optional field is what a
+    # module with no chapters looks like.
     chapter = ""
     for i in keep:
         head = outline[i]
+        if _CHAPTER.match(outline[i].title.strip()):
+            chapter = outline[i].title.strip()
         over = bounded_by(outline, i, total_pages)
         scene: dict = {
             "id": ids[i],
@@ -720,6 +736,122 @@ def reload(module_id: str, current: Any, *, standing: str = "") -> tuple:
                          f"the scene the party is standing in")
     run_mod.forget_canon(module_id)
     return fresh, ""
+
+
+#: What the classifier is asked. **A verbatim literal, never assembled.**
+#: A reflow of word-for-word identical text has flipped this model 5/5 to a
+#: different stable answer and does not show in a diff, so this string is
+#: not interpolated, dedented or wrapped at runtime. The kinds are written
+#: out here by hand AND declared in the schema below; `agrees_with_prompt`
+#: asserts the two still name the same set.
+CLASSIFY = """\
+You read one section of a tabletop adventure and say what kind of scene it is.
+
+combat          the characters fight. The section lists creatures to field,
+                or describes a battle, or gives tactics for enemies.
+roleplay        the characters talk to somebody, or look around a place.
+                Nobody fights and no dice are demanded.
+skill_challenge the characters must accumulate successes at skill checks
+                before they accumulate failures. Often says so outright.
+rest            the characters stop to recover. Camp, a night's sleep, an
+                interlude between dangers.
+puzzle          the characters must work out an answer. A riddle, a
+                mechanism, a sequence to get right.
+
+Read the section and pick the one kind that fits it best. Judge by what the
+section asks the characters to DO, not by its title."""
+
+#: The closed set the model picks from. Measured: asked to judge freely the
+#: 7B got 1 of 3; asked to match a closed list, 3 of 3. `#801`.
+#: Annotated, because an unannotated nested literal makes every subscript
+#: of it a separate `invalid-argument-type` -- `ty` infers the innermost
+#: value type and then refuses `["kind"]` on it. Three diagnostics here and
+#: one in `scripts/intake.py` came from leaving it bare.
+CLASSIFY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "kind": {"enum": ["combat", "roleplay", "skill_challenge",
+                          "rest", "puzzle"]},
+    },
+    "required": ["kind"],
+}
+
+#: How much of a section the classifier is shown.
+#:
+#: **Measured at both ends.** A 1,200-character section classifies in about
+#: 1.3s and a 6,000-character one took about 13s over the corpus, and the
+#: enricher has to stay ahead of a party, so the cap is a latency decision
+#: rather than a context one. The accuracy figure in
+#: `plans/20261212-streaming-import.md` was taken at 6,000.
+CLASSIFY_CHARS = 6000
+
+
+def agrees_with_prompt() -> list[str]:
+    """Do the prompt and the schema name the same kinds? Empty means yes.
+
+    The two are written out separately on purpose -- the prompt is a
+    measured literal and must not be built from the schema -- so something
+    has to notice when one is edited and the other is not. A kind in the
+    schema and absent from the prompt is a choice the model is offered and
+    never told about.
+    """
+    listed = set(CLASSIFY_SCHEMA["properties"]["kind"]["enum"])
+    described = {line.split()[0] for line in CLASSIFY.splitlines()
+                 if line[:1].isalpha() and line.split()[0] in listed}
+    bad = []
+    for kind in sorted(listed - described):
+        bad.append(f"the schema offers {kind!r} and the prompt never "
+                   f"describes it")
+    for kind in sorted(described - listed):
+        bad.append(f"the prompt describes {kind!r} and the schema does "
+                   f"not offer it")
+    return bad
+
+
+def classifier(role: llm.Role | None = None) -> Callable[[str], str]:
+    """A body-to-kind classifier backed by the local model.
+
+    Returns `""` on any failure, which the caller reads as "leave the scene
+    as it is" -- so a server that stops answering mid-import stalls the
+    frontier instead of writing a guess. That is the behaviour the hold was
+    built for.
+    """
+    from . import llm
+
+    use: llm.Role = role if role is not None else llm.Role(
+        model="qwen2.5:7b-instruct", temperature=0.0, max_tokens=200,
+        num_ctx=8192, seed=7)
+
+    def classify(body: str) -> str:
+        try:
+            got = llm.structured(
+                use,
+                [
+                    {"role": "system", "content": CLASSIFY},
+                    {"role": "user",
+                     "content": "THE SECTION:\n\n" + body[:CLASSIFY_CHARS]},
+                ],
+                CLASSIFY_SCHEMA,
+                tag="intake-classify",
+            )
+        except llm.NoModel:
+            # **A server that stops answering stalls the frontier; it does
+            # not crash the import.** `llm.structured` returns `{}` for an
+            # empty or unparseable reply but *raises* `NoModel` for a dead
+            # or hung server, and the first draft of this caught only the
+            # first -- so a mid-import timeout came out of `enrich` as an
+            # unhandled exception. Reproduced live: `reachable()` passed
+            # because the tag list answered, then the call timed out at 180s
+            # with no model loaded (`#1817`).
+            #
+            # Returning `""` is read by `enrich_scene` as "say nothing about
+            # the kind", so the scene keeps the prose the page gave it and
+            # the party simply waits at the hold. That is the behaviour the
+            # frontier gate exists for.
+            return ""
+        return str(got.get("kind", ""))
+
+    return classify
 
 
 def enrich(module_id: str, ids: list[str], *,

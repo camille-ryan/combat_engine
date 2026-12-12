@@ -56,6 +56,11 @@ class Story:
     id: str
     module: Module
     campaign: Campaign
+    #: The module id whose import is still running, or `""` for an
+    #: ordinary campaign. Set it and `advance` holds the party at the
+    #: import frontier and re-reads the module between scenes; leave it
+    #: empty and the path below is byte-for-byte what it was.
+    streaming: str = ""
     #: Every line so far, oldest first, each with the kind that decides how
     #: the page styles it. #930.
     lines: list[dict[str, Any]] = field(default_factory=list)
@@ -112,7 +117,8 @@ class Story:
 STORIES: dict[str, Story] = {}
 
 
-def start(module_path: str, *, seed: int = 0, god: bool = False) -> Story:
+def start(module_path: str, *, seed: int = 0, god: bool = False,
+          streaming: str = "") -> Story:
     """Open a module and stand a party up at its first scene."""
     module = load(Path(module_path))
     campaign = run_mod.begin(module, seed=seed)
@@ -122,7 +128,7 @@ def start(module_path: str, *, seed: int = 0, god: bool = False) -> Story:
     campaign.control = (
         ["human"] + ["ai"] * (len(campaign.party.sheets) - 1))
     made = Story(id=uuid.uuid4().hex[:12], module=module,
-                 campaign=campaign, god=god)
+                 campaign=campaign, god=god, streaming=streaming)
     STORIES[made.id] = made
     return made
 
@@ -155,12 +161,29 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         return str(said), ""
 
     def body() -> None:
+        held = None
+        if story.streaming:
+            # **Swapped on the worker thread, before the scene starts.**
+            # `state()` runs on the request thread and reads
+            # `story.module`, so the swap has to be a single attribute
+            # rebind -- which it is, and `reload` refuses any candidate
+            # that has dropped the scene the party is standing in, so a
+            # reader on either side of the rebind sees that scene.
+            from combat_engine.story import intake
+            fresh, note = intake.reload(
+                story.streaming, story.module, standing=story.campaign.scene)
+            if fresh is not story.module:
+                story.module = fresh
+            if note:
+                story.notes = [*story.notes, f"import: {note}"]
+            held = intake.holding(story.streaming)
         made = run_mod.step(
             story.campaign, story.module,
             record=True, god=story.god,
             director=director,
             ask_human=ask,
             narrate=lambda line: story.seen(line, scene),
+            held=held,
         )
         # **Cleared when the beat ends**, so the page stops showing a
         # phase for a model nobody is asking. A flag nothing clears is
@@ -168,7 +191,13 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         story.phase = ""
         story.notes = list(made.notes)
         story.outcome = made.outcome
-        story.over = story.campaign.finished or not made.next_id
+        # **A hold is not an ending.** `next_id` is empty on a held step
+        # because nothing was played, and reading that as "over" would
+        # close the campaign every time the party reached the frontier --
+        # which is the terminal failure the gate exists to prevent, moved
+        # one layer up.
+        story.over = (False if made.outcome == "held"
+                      else story.campaign.finished or not made.next_id)
 
     story.gate.run(body)
 
@@ -180,8 +209,11 @@ def say(story: Story, speech: str, doing: str) -> None:
 
 def state(story: Story) -> dict[str, Any]:
     """What the page needs to draw. The hand-maintained wire contract."""
-    scene = (story.module.scene(story.campaign.scene)
-             if story.campaign.scene else None)
+    # **`.scenes.get` rather than `.scene()`**, which is a bare dict index
+    # and raises `KeyError`. With a module that can be swapped under a live
+    # campaign, a reader that raises takes the whole page down; `None` here
+    # already means "no scene" everywhere below.
+    scene = story.module.scenes.get(story.campaign.scene or "")
     question = story.gate.question
     return {
         "id": story.id,

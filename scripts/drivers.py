@@ -165944,6 +165944,327 @@ def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
                  f"{REGISTRY[ref].unfinished}")
 
 
+def a_scene_nobody_has_built_is_held_and_a_bad_candidate_is_refused(
+    out: Result,
+) -> None:
+    """A streaming import's two promises, from `#1810`'s plan.
+
+    > A scene that is not built is not started: nothing is said, nothing
+    > visited, nothing recorded, `campaign.scene` does not move, and the
+    > campaign does not end. The identical call plays it once it is built.
+
+    > A candidate module that will not load, or that has lost the scene the
+    > party is standing in, is not adopted; the module in play is kept.
+
+    **The discriminating assertion is not the outcome word.** A thin scene
+    plays in 5ms and emits no lines, so `outcome` and the absence of output
+    are both satisfied by a scene that simply had nothing in it. What
+    separates the two is that a held step leaves `visited`,
+    `campaign.scene`, the tension record, the notes and the campaign log
+    untouched, and that the same call plays the scene afterwards. So there
+    is a control with the frontier open and every assertion is a difference
+    against it.
+
+    The terminal case is why the gate exists: a party walked into the
+    unbuilt tail, the last scene had no exits, `next_of` returned `""`, and
+    `campaign.ended` was set on the transition where nothing can ever
+    relabel it -- so the campaign was permanently over and the next `step`
+    raised.
+
+    **Five of these assertions exist only because an adversarial plant
+    stayed green.** 10 plants by an agent that did not write this rule, 7
+    of them silent on the first version:
+
+    * the gate **fully inverted** -- `holding` returning `in ready` instead
+      of `not in ready`, so unbuilt scenes play and built ones are held --
+      passed 14 of 14, because the first version supplied its own `held=`
+      lambda and never executed `intake.holding`, `ready` or `mark_ready`
+      at all. Hence the real frontier file below.
+    * `campaign.record.append("lost")` on every hold passed, because the
+      tension assertion read `tension.DECIDED` -- a constant -- and never
+      looked at `campaign.record`. Four polls would have tilted the next
+      scene four bands easier.
+    * every call pinned `record=False`, so a gate guarded on
+      `not record` -- dead on every real campaign, since production records
+      -- was invisible. Hence the `record=True` arm.
+    * a held scene **read its text aloud** and passed, because the
+      assertion was a membership test on one note and the probe board
+      carried no `sets` at all. Hence `sets` on the held scene and an exact
+      comparison.
+    * dropping `forget_canon` from a successful swap passed with nothing
+      asserting it.
+
+    Nothing here touches `modules/`, which is git-ignored and absent on a
+    fresh clone; the frontier and the swap both run against a temporary
+    `intake.MODULES` and it is restored in a `finally`.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import intake, tension
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    # **`two` carries `sets`**, so "nothing is said" is a claim about the
+    # gate rather than about an empty board. A plant that moved the
+    # paragraph loop above the gate reads this aloud.
+    SCENES = [
+        {"id": "one", "kind": "roleplay", "name": "One", "exits": ["two"]},
+        {"id": "two", "kind": "roleplay", "name": "Two", "exits": ["three"],
+         "sets": "The door is shut.",
+         # **`cost` beside `sets`, so the exact-line comparison below
+         # covers `stake` too.** A plant lifting `stake` above the gate is
+         # one line further down than the one lifting the paragraph loop,
+         # and stayed green on a board with no cost to announce.
+         "cost": [{"what": "surge", "each": 1}]},
+        {"id": "three", "kind": "roleplay", "name": "Three", "exits": []},
+    ]
+    RAW = {"id": "driver-frontier", "party_level": 1, "party_size": 4,
+           "start": "one", "scenes": SCENES}
+
+    def built() -> mod.Module:
+        return mod.parse(json.loads(json.dumps(RAW)), Path("<driver>"))
+
+    module = built()
+    campaign = run_mod.begin(module, seed=7)
+    log = run_mod.campaign_log(campaign)
+    was_log = log.stat().st_size if log.exists() else 0
+
+    was = intake.MODULES
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            intake.MODULES = Path(tmp)
+            arm = intake.where("driver-frontier")
+            arm.mkdir(parents=True, exist_ok=True)
+            view = arm / "module.view.json"
+
+            # **Both of `reload`'s error paths, before a good view exists.**
+            # The rule used to write a well-formed view first and never
+            # reach either, so deleting the JSON guard (which then raises
+            # out of a scene boundary) and silencing the missing-view note
+            # were both green. The second is the most-executed branch in
+            # the function: `reload` runs at every boundary and the view
+            # does not exist until the importer writes it.
+            def swapped(standing: str) -> tuple:
+                """`reload`, guarded. A raise here costs 23 assertions.
+
+                The harness catches `Exception` and marks the rule failed,
+                so a crash is detected -- but it aborts the rule, and a
+                plant on either error path below is exactly what raises.
+                Reported as a refusal that did not happen rather than as a
+                stack trace.
+                """
+                try:
+                    return intake.reload("driver-frontier", module,
+                                         standing=standing)
+                except Exception as exc:  # the branch under test raises
+                    return None, f"RAISED {type(exc).__name__}: {exc}"
+
+            none_yet, why_none = swapped("one")
+            out.that(none_yet is module and "to swap in" in why_none,
+                     "with no view written yet, the swap keeps the module "
+                     "in play and **says so** -- a campaign quietly "
+                     "running on a stale module looks exactly like one "
+                     f"running on a fresh one (note={why_none!r})")
+            view.write_text('{"id": "driver-frontier", "scen')
+            half, why_half = swapped("one")
+            out.that(half is module and "unreadable" in why_half,
+                     "and a half-written view is refused rather than "
+                     "raising out of the scene boundary -- which is the "
+                     "window a streaming enricher writes in "
+                     f"(note={why_half[:44]!r})")
+
+            view.write_text(json.dumps(RAW))
+
+            # -- the control: `one` is built, so it plays
+            intake.mark_ready("driver-frontier", ["one"])
+            held_by = intake.holding("driver-frontier")
+            free = run_mod.step(campaign, module, record=False, held=held_by)
+            out.that(free.outcome != "held",
+                     "CONTROL: a scene the frontier lists plays, so every "
+                     "assertion below is a difference against a run that "
+                     "worked")
+            out.that(campaign.visited == ["one"] and campaign.scene == "two",
+                     "CONTROL: and the party moved -- visited grew and the "
+                     f"scene advanced (visited={campaign.visited}, "
+                     f"scene={campaign.scene!r})")
+
+            # -- the arm: `two` is NOT on the frontier.
+            # **Through `intake.holding`, not a lambda of our own.** The
+            # first version supplied its own predicate, so a fully
+            # inverted `holding` passed every assertion.
+            record_was = len(campaign.record)
+            notes_was = len(campaign.log)
+            # **A sink on `narrate`, because that is the channel the
+            # player reads.** `Step.say` writes to `lines` *and* echoes to
+            # `narrate`; a plant that emitted the held scene's text through
+            # the echo alone passed every assertion, because the rule
+            # inspected `lines` and passed `narrate=None`. The player saw
+            # the door; the assertion did not.
+            saw: list[str] = []
+            held = run_mod.step(campaign, module, record=False, held=held_by,
+                                narrate=lambda line: saw.append(str(line)))
+            out.that(held.outcome == "held",
+                     "a scene the frontier does not list is not started")
+            out.that(campaign.visited == ["one"],
+                     "and the hold is not recorded as a visit -- a redirect "
+                     f"through `next_id` would append (visited="
+                     f"{campaign.visited})")
+            out.that(campaign.scene == "two",
+                     "and `campaign.scene` did not move, so the identical "
+                     f"call can be retried (scene={campaign.scene!r})")
+            out.that(campaign.ended == "" and not campaign.finished,
+                     "and the campaign is NOT over -- the fault the gate "
+                     "exists to prevent is `ended` being set on the "
+                     f"transition (ended={campaign.ended!r})")
+            out.that(len(campaign.record) == record_was,
+                     "and **the tension record did not grow**, so polling "
+                     "the frontier cannot tilt the next scene's difficulty "
+                     f"({len(campaign.record)} vs {record_was})")
+            out.that("held" not in tension.DECIDED,
+                     "which also needs 'held' to stay out of "
+                     "`tension.DECIDED`, asserted separately because the "
+                     "count above is the claim about the code")
+            out.that(len(campaign.log) == notes_was,
+                     "and nothing was noted against the campaign "
+                     f"({len(campaign.log)} vs {notes_was})")
+            out.that([str(line) for line in held.lines]
+                     == ["The way ahead is still being read. Nothing "
+                         "happens yet."],
+                     "and **that one note is the ONLY thing said** -- the "
+                     "held scene carries `sets` text and a `cost`, so an "
+                     "exact comparison is what says neither was read "
+                     f"aloud (lines={[str(x) for x in held.lines]})")
+            out.that(saw == ["The way ahead is still being read. Nothing "
+                             "happens yet."],
+                     "and the same is true of what the player actually "
+                     "**saw** -- `say` writes to `lines` and echoes to "
+                     "`narrate`, so a plant emitting the scene's text "
+                     f"through the echo alone is invisible to `lines` "
+                     f"(saw={saw})")
+
+            # -- nothing is written to the record either, with `record=True`
+            # as production runs it. A gate guarded on `not record` is dead
+            # in production and invisible to a driver that never records.
+            kept = run_mod.step(campaign, module, record=True, held=held_by)
+            now_log = log.stat().st_size if log.exists() else 0
+            out.that(kept.outcome == "held" and now_log == was_log,
+                     "a hold under `record=True` -- which is what every "
+                     "real campaign uses -- writes no line to the campaign "
+                     f"log ({now_log} vs {was_log} bytes)")
+
+            for _ in range(3):
+                run_mod.step(campaign, module, record=False, held=held_by)
+            out.that(campaign.visited == ["one"] and campaign.scene == "two",
+                     "three more identical calls change nothing, so a "
+                     "caller may poll without spending campaign state")
+
+            # -- released. **`mark_ready` after `holding` was built**,
+            # which is the real sequence and the one a hoisted cache
+            # breaks.
+            intake.mark_ready("driver-frontier", ["two"])
+            freed = run_mod.step(campaign, module, record=False,
+                                 held=held_by)
+            out.that(freed.outcome != "held"
+                     and campaign.visited == ["one", "two"],
+                     "and the identical call plays the scene the moment "
+                     "`mark_ready` lists it -- so the predicate re-reads "
+                     f"the frontier (visited={campaign.visited})")
+            out.that(intake.ready("driver-frontier") == {"one", "two"},
+                     "and the frontier is the **union** of every batch, "
+                     "not the last one -- `enrich` calls `mark_ready` once "
+                     "per batch, so an overwrite would un-publish every "
+                     "scene built before it and hold a party walking back "
+                     f"({sorted(intake.ready('driver-frontier'))})")
+
+            # -- **the terminal case, posed.** Everything above holds a
+            # scene in the middle of the chain, whose `next_of` is truthy,
+            # so an implementation that ends the campaign at the frontier
+            # passed every assertion -- including the one that says the
+            # campaign is not over. The fault this rule exists to prevent
+            # was shipping green. Here the party stands on the LAST scene
+            # with it off the frontier, which is the only board that can
+            # tell "held at the tail" from "campaign over".
+            tail = run_mod.step(campaign, module, record=False,
+                                held=held_by)
+            out.that(tail.outcome == "held" and campaign.scene == "three",
+                     "the party is held at the **last** scene, where the "
+                     f"exit is empty (scene={campaign.scene!r})")
+            out.that(campaign.ended == "" and not campaign.finished,
+                     "and the campaign is still not over THERE -- an empty "
+                     "exit plus a hold is the exact shape that set "
+                     f"`ended` on the transition (ended={campaign.ended!r})")
+            # **Guarded, because an unguarded retry kills the suite.**
+            # `step` raises `SystemExit` on a finished campaign, and that
+            # propagates out of the whole run -- no summary line, and every
+            # rule after this one silently unrun. An adversarial plant that
+            # reddened only this assertion aborted with zero FAILs and one
+            # line on stderr. A crash is red and says nothing about which
+            # rule broke.
+            raised = ""
+            again = None
+            try:
+                again = run_mod.step(campaign, module, record=False,
+                                     held=held_by)
+            except SystemExit as exc:
+                raised = str(exc)
+            # **The state after the retry, not just the outcome word.**
+            # `made.outcome` is set before the gate touches `campaign`, so
+            # a hold that ends the campaign still answers `"held"` -- which
+            # is how a plant ending it on the SECOND hold at a dead end
+            # passed every assertion here. The claim is about the campaign.
+            out.that(again is not None and again.outcome == "held"
+                     and campaign.ended == "" and campaign.scene == "three"
+                     and not campaign.finished,
+                     "and the identical retry at the tail neither raises "
+                     "nor ends the campaign -- the outcome word alone is "
+                     "not the claim, because the gate sets it before it "
+                     f"touches `campaign` (raised={raised!r}, "
+                     f"ended={campaign.ended!r}, scene={campaign.scene!r})")
+
+            # -- the swap: parsed before adopted
+            run_mod._CANON["driver-frontier"] = None
+            good, note = intake.reload("driver-frontier", module,
+                                       standing="three")
+            out.that(good is not module and not note,
+                     "CONTROL: a candidate that loads is adopted, and the "
+                     f"swap says nothing (note={note!r})")
+            out.that("driver-frontier" not in run_mod._CANON,
+                     "and a successful swap drops the cached canon, "
+                     "without which `_canon`'s memoised `None` makes a "
+                     "graph written mid-campaign invisible for the life of "
+                     "the process")
+
+            bad = json.loads(json.dumps(RAW))
+            bad["scenes"][0]["kind"] = "combat"
+            view.write_text(json.dumps(bad))
+            kept2, why = intake.reload("driver-frontier", module,
+                                       standing="three")
+            out.that(kept2 is module and "will not load" in why,
+                     "a candidate that will not load is refused and the "
+                     f"module in play is kept (note={why[:44]!r})")
+
+            lost = json.loads(json.dumps(RAW))
+            lost["scenes"] = lost["scenes"][:2]
+            lost["scenes"][1]["exits"] = []
+            view.write_text(json.dumps(lost))
+            out.that(not mod.parse(json.loads(view.read_text()),
+                                   view).scenes.get("three"),
+                     "and the next candidate LOADS on its own, so the "
+                     "refusal below is reachable rather than an accident "
+                     "of the loader")
+            kept3, why3 = intake.reload("driver-frontier", module,
+                                        standing="three")
+            out.that(kept3 is module and "standing in" in why3,
+                     "a candidate that loads but has dropped the scene the "
+                     "party stands in is refused -- `Module.scene` is a "
+                     "bare dict index and would raise KeyError on the next "
+                     f"step (note={why3[:38]!r})")
+    finally:
+        intake.MODULES = was
+        run_mod._CANON.pop("driver-frontier", None)
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -167388,6 +167709,11 @@ DRIVERS = {
     "stays_cleared": (
         a_revisited_scene_does_not_raise_the_creatures_it_lost,
         "a revisited scene does not raise the creatures it lost (#970)",
+    ),
+    "frontier_gate": (
+        a_scene_nobody_has_built_is_held_and_a_bad_candidate_is_refused,
+        "a scene nobody has built is held, and a module candidate that "
+        "will not load or has lost the standing scene is refused (#1810)",
     ),
     "rally": (
         after_a_fight_the_standing_try_to_save_the_dying,

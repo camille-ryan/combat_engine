@@ -100,6 +100,55 @@ def build(folder: Path, *, dry: bool, say: bool = True) -> dict:
     return row
 
 
+def enrich_run(folders: list[Path], count: int, *, no_llm: bool) -> int:
+    """Enrich the first `count` scenes of each module, in play order."""
+    from combat_engine.story import llm
+
+    classify = None
+    if not no_llm:
+        role = llm.Role(model="qwen2.5:7b-instruct", temperature=0.0,
+                        max_tokens=200, num_ctx=8192, seed=7)
+        why = llm.reachable(role)
+        if why:
+            # **Reported as a skip and counted, never a quiet downgrade.**
+            # `story/CLAUDE.md`: an instrument that needs a network goes red
+            # for the wrong reason, and a quiet skip is not a check.
+            print(f"SKIP the model half: {why}")
+            print("Falling back to --no-llm, which takes only what the "
+                  "page states. Say so when reporting the run.")
+            no_llm = True
+        else:
+            classify = intake.classifier(role)
+
+    worked = 0
+    for folder in folders:
+        view = intake.where(folder.name) / "module.view.json"
+        if not view.exists():
+            print(f"  {folder.name:<16} no skeleton yet -- build it first")
+            continue
+        loaded = mod.load(str(view))
+        order, at = [], loaded.start
+        while at and len(order) < count:
+            order.append(at)
+            nxt = loaded.scenes[at].exits
+            at = nxt[0] if nxt else ""
+        got = intake.enrich(folder.name, order, classify=classify)
+        kinds: collections.Counter = collections.Counter()
+        after = mod.load(str(view))
+        for sid in got["published"]:
+            kinds[after.scenes[sid].kind] += 1
+        print(f"  {folder.name:<16} {len(got['published']):>3} published  "
+              f"{len(got['discards']):>3} recorded  "
+              f"{dict(kinds)}"
+              + (f"  REFUSED: {got['refused']}" if got["refused"] else ""))
+        worked += bool(got["published"])
+    if not worked:
+        print("nothing was enriched.")
+        return NOTHING_IN_SCOPE
+    print(f"\nmodel: {'not used (--no-llm)' if no_llm else 'local 7B'}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("module", nargs="?", default="")
@@ -107,11 +156,42 @@ def main() -> int:
     ap.add_argument("--dry", action="store_true",
                     help="report, write nothing")
     ap.add_argument(
+        "--enrich", type=int, default=0, metavar="N",
+        help="enrich the first N scenes in play order, using the local "
+        "model to set each scene's kind. Needs a served model",
+    )
+    ap.add_argument(
+        "--no-llm", action="store_true",
+        help="with --enrich, take only what the page already states: the "
+        "read-aloud prose and a roster matched by regex. Load-bearing, "
+        "not a fallback",
+    )
+    ap.add_argument(
+        "--check-prompt", action="store_true",
+        help="do the classifier's prompt and its schema name the same "
+        "kinds. Needs no model and no modules/, so this half is a gate",
+    )
+    ap.add_argument(
         "--check-table", action="store_true",
         help="does the enricher's per-kind forbidden-field mirror still "
         "agree with the loader. Needs no modules/, so this half is a gate",
     )
     args = ap.parse_args()
+
+    if args.check_prompt:
+        bad = intake.agrees_with_prompt()
+        if bad:
+            print(f"{len(bad)} disagreement(s) between the classifier's "
+                  f"prompt and its schema:")
+            for line in bad:
+                print(f"  {line}")
+            print("A kind the schema offers and the prompt never describes "
+                  "is a choice the model is given and never told about.")
+            return 1
+        kinds = list(intake.CLASSIFY_SCHEMA["properties"]["kind"]["enum"])
+        print(f"the classifier's prompt and schema name the same "
+              f"{len(kinds)} kind(s): {', '.join(kinds)}")
+        return 0
 
     if args.check_table:
         # **The one part of this arm that can be a gate.** It reads no
@@ -151,6 +231,9 @@ def main() -> int:
     if not folders:
         print("no module on disk carries an outline.")
         return NOTHING_IN_SCOPE
+
+    if args.enrich:
+        return enrich_run(folders, args.enrich, no_llm=args.no_llm)
 
     rows = [build(f, dry=args.dry) for f in folders]
 
