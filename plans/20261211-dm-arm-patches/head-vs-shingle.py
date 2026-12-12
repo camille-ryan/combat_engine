@@ -72,9 +72,9 @@ for name, got, ms in (("6-word shingle", shingle, 0.0),
                       ("66M head >0.5", [h >= 0.5 for h in head], head_ms),
                       ("66M head >0.2", [h >= 0.2 for h in head], head_ms),
                       ("66M head >0.1", [h >= 0.1 for h in head], head_ms)):
-    tp = sum(1 for g, t_ in zip(got, truth) if g and t_)
-    fn = sum(1 for g, t_ in zip(got, truth) if not g and t_)
-    fp = sum(1 for g, t_ in zip(got, truth) if g and not t_)
+    tp = sum(1 for g, t_ in zip(got, truth, strict=True) if g and t_)
+    fn = sum(1 for g, t_ in zip(got, truth, strict=True) if not g and t_)
+    fp = sum(1 for g, t_ in zip(got, truth, strict=True) if g and not t_)
     print(f"{name:16} {tp:7} {fn:7} {fp:7} {ms:8.1f}")
 print(f"{'enum judge':16} {sum(truth):7} {0:7} {0:7} {judge_ms:8.1f}"
       "   (it IS the truth here, so its row is definitional)")
