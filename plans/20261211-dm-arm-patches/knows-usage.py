@@ -8,6 +8,7 @@ Four numbers, because fixing repetition by removing delivery is the trap
     repeats     sayings of a line it had already said
     back-to-back  of those, on CONSECUTIVE beats -- what a player notices
 """
+import itertools
 import json
 import re
 import sys
@@ -44,7 +45,7 @@ for arm in sys.argv[1:]:
             used += len(said_at)
             for _k, at in said_at.items():
                 repeats += max(0, len(at) - 1)
-                consec += sum(1 for a, b in zip(at, at[1:], strict=False) if b == a + 1)
+                consec += sum(1 for a, b in itertools.pairwise(at) if b == a + 1)
     print(f"  {arm:10} offers {offers:4}  used {used:3}  "
           f"repeats {repeats:3}  back-to-back {consec:3}")
 
