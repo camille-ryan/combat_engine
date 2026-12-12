@@ -206,18 +206,41 @@ class DM:
     #: the caching is actually doing rather than assume it.
     usage: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
 
+    #: The outline, rendered once. See `_prefix`: a streaming import makes
+    #: `module.scenes` volatile, and a volatile cached prefix is a cache
+    #: that never hits.
+    _digest: str = ""
+
     def _api(self) -> Any:
         if self._client is None:
             self._client = client()
         return self._client
 
     def _prefix(self) -> list[dict]:
-        """System blocks, stable, with the cache breakpoint on the last one."""
+        """System blocks, stable, with the cache breakpoint on the last one.
+
+        **The digest is computed once and kept**, which matters now that a
+        module can grow under a live campaign. `intake`'s streaming import
+        publishes enriched scenes between scenes, changing a `kind` here and
+        appending an exit there -- and `digest` renders every scene's kind
+        and exits, so re-rendering it would hand the API a different prefix
+        every single turn. That is the one way to pay for caching and get
+        none of it, which this function's own docstring already warns about
+        for campaign state.
+
+        The cost of freezing it is that the DM's outline is the module as it
+        stood when the campaign opened. That is the right trade: the outline
+        is there for orientation, and what the DM actually acts on -- the
+        current scene, its exits, what just happened -- travels in the
+        per-turn message, which is not cached.
+        """
+        if not self._digest:
+            self._digest = digest(self.campaign, self.module)
         return [
             {"type": "text", "text": SYSTEM},
             {
                 "type": "text",
-                "text": digest(self.campaign, self.module),
+                "text": self._digest,
                 "cache_control": {"type": "ephemeral"},
             },
         ]

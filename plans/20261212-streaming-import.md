@@ -173,6 +173,83 @@ modules/<id>/
   v2/build.jsonl           the build's own progress log
 ```
 
+## Step 0's verdict: both gates pass
+
+Run on 2026-12-12, before the rest was built.
+
+### (a) The 7B can classify a scene kind from its body
+
+170 real sections with a readable body, scored against the six hand
+conversions' own kinds. The corpus is **72% `combat`**, so accuracy alone
+flatters any arm — Camille's call was to use MCC, whose useful property is
+that a constant predictor scores exactly 0, putting the class imbalance
+inside the number instead of beside it.
+
+```
+                        accuracy       MCC
+baseline, always combat      72%    +0.000
+the arm                      82%    +0.612
+negative control             54%    -0.025
+```
+
+The negative control is bodies shuffled against labels; at −0.025 the
+harness is not leaking. Positive control 4/4 on invented sections that say
+what they are. MCC was checked against four analytic cases first — perfect
++1.000, constant 0.000, perfect inversion −1.000, and a hand-computed
+binary to six decimals. No sklearn in the venv, so there is no independent
+library cross-check.
+
+Per class, the useful part:
+
+```
+kind                n  recall    prec      F1     MCC
+combat            122    89%    92%    90%  +0.661
+roleplay           37    65%    67%    66%  +0.564
+skill_challenge     9    67%    86%    75%  +0.744
+rest                2   100%    40%    57%  +0.627
+puzzle              0      -      -      -   0.000
+```
+
+**`skill_challenge` has the highest per-class MCC**, and it is the kind the
+heading patterns got wrong seven times across these six modules — which is
+the case `#1796` §1 opened over. `rest` at n=2 and `puzzle` at n=0 support
+no claim either way; `puzzle` is never correct here and was guessed 4 times,
+so offering it in the enum costs false positives and gains nothing
+measurable on this corpus.
+
+The dominant error is `roleplay`↔`combat`, 19 of 30 mistakes. **The roster
+guard absorbs an estimated 92% of the dangerous direction**: only 3 of 38
+true-roleplay scenes state a roster the page can ground, while 85% of real
+combat scenes do, so a roleplay scene misread as a fight almost never has
+the roster the enricher requires before it will change `kind`.
+
+### (b) Background enrichment costs about 11% of a beat
+
+The blocked A/B could not answer and said so: at n=6 the move was +1%
+against 20% drift between the two controls, and at n=24 it was −3% against
+**49%** drift, with the second control slower than the first both times.
+That is a monotonic slowdown over the session, not noise, so the arms were
+re-run **interleaved in alternating blocks** and compared pairwise.
+
+```
+beat alone        median   2.00s   n=35
+beat + enricher   median   2.22s   n=35
+baseline drift, clean arm           -1%
+PAIRED move, block vs its neighbours  +11%
+  per block: -14%, +18%, +3%, +11%, +19%, +21%, +3%
+enrichment calls landed               68
+```
+
+**+11%, under the 15–20% the plan bet on.** The pooled medians read +1% on
+the first paired run and the paired statistic read ~+10% on the same data:
+with the clean blocks spread across a rising baseline, drift lands in the
+denominator and hides the effect.
+
+Soft evidence, and the caveats matter: one run, a model whose own variance
+is wide, and a **1,200-character** section. A real section runs to 6,000
+and cost ~13s a call when measured over the corpus, against ~1.3s here, so
+a long section will contend considerably harder than this measures.
+
 ## Staging
 
 **Step 0 — kill or confirm, before any code.** Two read-only measurements.

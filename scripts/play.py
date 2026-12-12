@@ -489,8 +489,20 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             # between scenes, with nothing in flight. `reload` parses the
             # candidate and keeps the current module if it will not load or
             # has lost the scene the party is standing in.
-            module, note = intake.reload(
+            fresh, note = intake.reload(
                 streaming, module, standing=campaign.scene)
+            if fresh is not module:
+                module = fresh
+                # **Every holder, or two modules go live.** The loop local
+                # is not the only reference: `DM` captured one at
+                # construction and reads it every turn, so a swap that
+                # updates one and not the other has the narrator describing
+                # a module the runner is no longer playing. `DM._digest` is
+                # frozen on purpose and does not re-render -- see its own
+                # note -- so this keeps the two objects the same without
+                # reopening the cache hazard.
+                if narrator is not None:
+                    narrator.module = module
             if note and not quiet:
                 print(f"   import: {note}")
         scene = module.scene(campaign.scene)
