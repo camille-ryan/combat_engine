@@ -84,6 +84,51 @@ slower.** What it buys is that it speaks no publisher's dialect, which is
 the only thing that reaches `#1796`'s drop-in goal. It is not yet better at
 anything else.
 
+## The one thing arm two structurally cannot do
+
+Arm two segments **from the outline and nothing else** -- `importer.draft`
+walks it and there is no other source of boundaries. So any source without
+one gets **zero scenes**: every `.txt` or `.md` (`extract_text` writes
+`outline.json` as `[]`), and any PDF whose outline was never built. That is
+the drop-in case `#1796` is about.
+
+Measured on the same hand-labelled chapter, with the outline withheld:
+
+```
+                        recall  precision  kind   scenes
+arm two,   no outline      --       --      --      0     cannot run
+arm three, with outline   100%     50%     6/7     13
+arm three, NO outline     100%     70%     6/7     10
+```
+
+**Recall survives at 100% on the page text alone, and precision gets
+BETTER -- 50% to 70%.** The outline was contributing false positives: of
+the six invented scenes with it, three were headings only the outline
+offered, and all three are pages this chapter's labels call reference or
+continuation.
+
+**And it plays better.** Both modules were built, enriched from the page
+and played headless at the same seed:
+
+```
+with the outline     9 scenes played, party 0 of 5 standing
+without it          10 scenes played, party 5 of 5 standing
+```
+
+The with-outline run dies at `#1821`'s duplicate fight -- a stat-block
+page the outline named, accepted as a scene, carrying the roster of the
+encounter before it. Withholding the outline removes that page from the
+candidate set, so the party survives the chapter.
+
+So on this chapter the outline is not merely unnecessary to arm three; it
+is a net loss to it. That is worth stating carefully -- it is one chapter,
+and the outline is 261 clean entries on this module, so the reading is
+"its *headings* are a worse signal than the page is", not "outlines are
+useless".
+
+What is clearly worse without it is **naming**: with no outline heading to
+prefer, a mid-sentence line can become a scene's name, and one did.
+
 ## What is measured here, and what is not
 
 **The scored metric is binary: scene against not-a-scene, per page.** On
@@ -460,7 +505,8 @@ def typographic(text: str, page: int) -> list[Candidate]:
     return out
 
 
-def candidates(module_id: str, pages: list[int]) -> list[Candidate]:
+def candidates(module_id: str, pages: list[int], *,
+               use_outline: bool = True) -> list[Candidate]:
     """Every plausible heading, from both finders, deduplicated.
 
     Two finders with different biases, which is the planescapeRAG lesson:
@@ -471,7 +517,12 @@ def candidates(module_id: str, pages: list[int]) -> list[Candidate]:
     out: list[Candidate] = []
     control = outline_pages(module_id)
     where = MODULES / module_id / "outline.json"
-    if where.exists():
+    # **`use_outline=False` is the drop-in case, not a degraded one.** Arm
+    # two reads the outline and nothing else, so a source with none -- any
+    # `.txt` or `.md`, and any PDF whose outline was never built -- gives it
+    # zero scenes. This is the one thing arm three can do that arm two
+    # structurally cannot, so it has to be runnable on its own.
+    if use_outline and where.exists():
         try:
             raw = json.loads(where.read_text())
         except json.JSONDecodeError:
@@ -565,6 +616,7 @@ def ruler(role: llm.Role | None = None,
 def adjudicate(module_id: str, pages: list[int], *,
                rule: Callable[[list[Candidate]], list[dict]] | None = None,
                classify: Callable[[str], str] | None = None,
+               use_outline: bool = True,
                per: int = 10, say: bool = True) -> Ruled:
     """Propose candidates cheaply, then have the model rule on each.
 
@@ -589,7 +641,7 @@ def adjudicate(module_id: str, pages: list[int], *,
 
     rule = rule or ruler()
     out = Ruled()
-    cands = candidates(module_id, pages)
+    cands = candidates(module_id, pages, use_outline=use_outline)
     for at in range(0, len(cands), per):
         batch = cands[at:at + per]
         started = time.monotonic()
