@@ -453,8 +453,22 @@ def _fight(
     draw = _stream(campaign, scene, "cast")
     rested = rested_since_the_last_fight(campaign, module)
     pitch = tension.pitch(campaign.record, rested=rested)
+    # **The party's OWN level, not the module's starting one.** Camille:
+    # *"select candidate monsters at build, and how many of each at
+    # runtime"* -- and runtime is the party that is standing here.
+    # `module.party_level` is where they *began*; once they level,
+    # budgeting against it sizes every later fight for the party they
+    # used to be. Measured on the 2e module: the party reached level 8
+    # across its chapters and its fights were still budgeted for 1, so
+    # they fell in 2.8 rounds. `#1836`.
+    #
+    # The lowest level in the party, because a fight sized for the
+    # strongest is a fight the weakest cannot survive -- and `harvest`
+    # drops the dead, so the floor is the person most likely to be
+    # dropped next.
+    living = [s.level for s in campaign.party.sheets] or [module.party_level]
     dressed = resolve(
-        scene, party_level=module.party_level, draw=draw,
+        scene, party_level=min(living), draw=draw,
         party_size=len(campaign.party.sheets),
         stated_size=module.party_size,
         pitch=pitch,
@@ -3323,6 +3337,62 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
     return entry.scene
 
 
+def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
+                  made: Step) -> None:
+    """One level each when the party crosses into a higher-written chapter.
+
+    Camille's ruling, 2026-12-13: *"level up in between chapters."*
+
+    **Read literally, because XP cannot pace a multi-chapter adventure.**
+    Measured on the 2e module: its fights pay each character about 700 XP
+    and reaching level 9 needs 16,500 -- a 24x shortfall that does not even
+    buy the first level. So a party written for levels 1 to 9 cannot get
+    there by earning, and the chapter boundary is the thing that has to
+    move them. `#1836`.
+
+    **The boundary is the pitch level changing.** Every scene carries the
+    midrange of its chapter's band, so a scene pitched higher than the one
+    before it is the first scene of a later chapter. Nothing else marks a
+    chapter and nothing needs to.
+
+    **One level, not a jump to the band.** A party at or slightly ahead of
+    its chapter survives; a level behind is what wiped them. Taking a
+    single level per boundary stays at or above the band on a book whose
+    chapters step by one, and it reuses `chargen.advance`, which adds to a
+    pinned hand rather than re-dealing it (`#1013`).
+
+    This is **not** XP advancement and does not consume any: `reward` keeps
+    its own, and a character may take a level from either.
+    """
+    if not made.next_id or not campaign.party.sheets:
+        return
+    nxt = module.scenes.get(made.next_id)
+    if nxt is None or not nxt.level or nxt.level <= (scene.level or 0):
+        return
+    for sheet in campaign.party.sheets:
+        if sheet.level >= nxt.level:
+            continue
+        try:
+            up = chargen.advance(sheet.character, seed=campaign.seed)
+        except ValueError as refused:
+            # The heroic ceiling, said once rather than per character.
+            made.say(f"the chapter ahead is written for level {nxt.level} "
+                     f"and {refused}", "note")
+            return
+        # The same three writes `reward` makes. `Sheet.character` is a
+        # read-only property, so the sheet's own fields are what carry
+        # the new level into the next fight -- not a re-assignment.
+        sheet.level = up.level
+        sheet.feats = list(up.feats)
+        sheet.powers = list(up.powers)
+    made.say(
+        f"the next chapter is written for level {nxt.level}, so the party "
+        f"takes a level -- now "
+        + ", ".join(f"{s.cls} {s.level}" for s in campaign.party.sheets),
+        "note",
+    )
+
+
 def step(
     campaign: Campaign, module: Module, *,
     choice: str = "", choose: Chooser | None = None, record: bool = True,
@@ -3604,6 +3674,9 @@ def step(
     # raising.
     if not campaign.party.sheets:
         made.next_id = None
+    # **Before the scene moves**, so the party that walks into the
+    # chapter is the party the chapter was written for. `#1836`.
+    cross_chapter(campaign, module, scene, made)
     campaign.scene = made.next_id
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
     # so a module played out and a party wiped out were the same answer --
