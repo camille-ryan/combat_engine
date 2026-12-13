@@ -166275,6 +166275,306 @@ def a_scene_nobody_has_built_is_held_and_a_bad_candidate_is_refused(
         intake.MODULES = was
         run_mod._CANON.pop("driver-frontier", None)
 
+
+def enrich_puts_the_file_on_disk_before_it_moves_the_frontier(
+    out: Result,
+) -> None:
+    """`intake.enrich`'s publish-then-release ordering. `#1818`.
+
+    The claim is the line's own comment, which is promise 1 of the
+    streaming gate stated on the **producer** side:
+
+    > **The frontier moves only after the file is on disk.** The other
+    > order lets a player be released into a scene that is not published.
+
+    **A post-condition cannot see this and that is the whole difficulty.**
+    By the time `enrich` returns, both halves have happened in either
+    order, so "the published id is on the frontier and in the view" is
+    green with `mark_ready` moved above the rename -- which is exactly the
+    plant `#1818` reports as 25 of 25 green on `frontier_gate`.
+
+    So the ordering is made observable by **making the frontier write
+    fail**: a directory at `ready.json.tmp` turns `mark_ready` into an
+    `IsADirectoryError`. Then the two orders differ in what reached disk:
+
+    * publish first -- the view carries the enrichment and the frontier
+      does not carry the id;
+    * release first -- `mark_ready` raises before the rename, so the view
+      on disk is **unenriched**, which is the assertion below.
+
+    That is a real difference in persisted state rather than a harness
+    diffing an intermediate, which is why it is a file and not a spy.
+
+    The refusal half is checked the other way round: a view that will not
+    parse must leave the frontier **unchanged** -- not empty, since a
+    previous publish legitimately put an id there, and asserting empty
+    would pass a plant that wiped the frontier on every refusal.
+
+    Nothing here touches the real `modules/`, which is git-ignored and
+    absent on a fresh clone: `intake.MODULES` is a temporary directory,
+    restored in a `finally`.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import intake
+
+    SCENES = [
+        {"id": "one", "kind": "roleplay", "name": "One", "exits": ["two"]},
+        {"id": "two", "kind": "roleplay", "name": "Two", "exits": ["three"],
+         "_pages": "1-1"},
+        {"id": "three", "kind": "roleplay", "name": "Three", "exits": [],
+         "_pages": "1-1"},
+    ]
+    RAW = {"id": "driver-enrich", "party_level": 1, "party_size": 4,
+           "start": "one", "scenes": SCENES}
+    PAGE = "The hall is cold and the shutters bang. Nobody has swept here."
+
+    def guarded(ids: list[str],
+                classify: Callable[[str], str] | None = None,
+                ) -> tuple[dict | None, str]:
+        """`enrich`, so a raising plant reddens an assertion, not the rule.
+
+        The harness marks a raising rule failed, which is detection -- but
+        it aborts the remaining assertions, and the ordering phase below
+        raises **by design**. Reported as a value either way.
+        """
+        try:
+            return intake.enrich("driver-enrich", ids,
+                                 classify=classify), ""
+        except Exception as exc:
+            return None, f"{type(exc).__name__}: {exc}"
+
+    def on_disk() -> dict[str, dict]:
+        view = intake.where("driver-enrich") / "module.view.json"
+        try:
+            return {s["id"]: s for s in
+                    json.loads(view.read_text()).get("scenes", ())}
+        except (OSError, json.JSONDecodeError, TypeError, KeyError) as exc:
+            return {"_unreadable": {"brief": str(exc)}}
+
+    was = intake.MODULES
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            intake.MODULES = Path(tmp)
+            arm = intake.where("driver-enrich")
+            arm.mkdir(parents=True, exist_ok=True)
+            pages = Path(tmp) / "driver-enrich" / "pages"
+            pages.mkdir(parents=True, exist_ok=True)
+            (pages / "0001.txt").write_text(PAGE)
+            view = arm / "module.view.json"
+            view.write_text(json.dumps(RAW))
+
+            # -- the control: a published scene is on the frontier AND in
+            #    the file, and it carries what the page said.
+            got, why = guarded(["two"], classify=lambda body: "roleplay")
+            out.that(got is not None and got.get("published") == ["two"]
+                     and not got.get("refused"),
+                     "`enrich` publishes the scene it was asked for and "
+                     "refuses nothing on a module that parses -- THE "
+                     "CONTROL, so every assertion below is a difference "
+                     "against a working publish",
+                     f"got={got} raised={why!r}")
+            out.that("two" in intake.ready("driver-enrich"),
+                     "and the published id is on the frontier")
+            out.that("swept" in str(on_disk().get("two", {}).get("brief", "")),
+                     "and the file on disk carries the page's own prose, so "
+                     "'published' means published rather than returned",
+                     f"brief={str(on_disk().get('two', {}).get('brief'))[:48]!r}")
+            out.that(not intake.holding("driver-enrich")("two")
+                     and intake.holding("driver-enrich")("three"),
+                     "and `holding` reads that frontier: the published "
+                     "scene is not held and the unpublished one is -- the "
+                     "pair, so a predicate stuck on one answer fails")
+
+            # -- THE ORDERING. `mark_ready` cannot write, so whichever
+            #    half runs first is the half that reached disk.
+            (arm / "ready.json.tmp").mkdir()
+            got2, why2 = guarded(["three"], classify=lambda body: "roleplay")
+            out.that(got2 is None and "IsADirectoryError" in why2,
+                     "with the frontier file unwritable, `enrich` raises "
+                     "from `mark_ready` -- the premise of the ordering "
+                     "assertion, and without it that assertion is about "
+                     "nothing",
+                     f"raised={why2[:60]!r}")
+            out.that("swept" in str(on_disk().get("three", {}).get("brief", "")),
+                     "**and the view on disk is already enriched, so the "
+                     "file was published BEFORE the frontier was touched** "
+                     "-- the printed order. `mark_ready` above the rename "
+                     "leaves this scene unenriched on disk while the "
+                     "player is released into it",
+                     f"three={str(on_disk().get('three', {}).get('brief'))[:40]!r}")
+            out.that("three" not in intake.ready("driver-enrich"),
+                     "and the frontier did not move, because the write "
+                     "that would have moved it is the one that failed")
+            (arm / "ready.json.tmp").rmdir()
+
+            # -- the refusal: nothing published, and the frontier UNCHANGED
+            #    rather than empty.
+            before = set(intake.ready("driver-enrich"))
+            was_disk = view.read_bytes()
+            broken = json.loads(json.dumps(RAW))
+            broken["scenes"].append({"id": "four", "kind": "roleplay",
+                                     "name": "Four", "exits": ["nowhere"]})
+            view.write_bytes(json.dumps(broken).encode())
+            got3, why3 = guarded(["two"], classify=lambda body: "roleplay")
+            out.that(got3 is not None and got3.get("published") == []
+                     and got3.get("refused"),
+                     "a module that will not parse publishes nothing and "
+                     "says why -- `parse` is all-or-nothing, so one bad "
+                     "scene must not put a good one on the frontier",
+                     f"got={got3} raised={why3!r}")
+            out.that(set(intake.ready("driver-enrich")) == before,
+                     "and the frontier is UNCHANGED -- not emptied. A "
+                     "refusal that cleared it would strand the party "
+                     "behind scenes that really are built",
+                     f"{sorted(intake.ready('driver-enrich'))} vs "
+                     f"{sorted(before)}")
+            out.that(view.read_bytes() != was_disk
+                     and "four" in str(on_disk()),
+                     "and the refusal wrote nothing of its own: the view "
+                     "is still the broken one this phase put there, so "
+                     "'nothing is written' is a claim about `enrich` "
+                     "rather than about a file nobody changed")
+    finally:
+        intake.MODULES = was
+
+
+def a_classifier_whose_server_is_gone_stalls_rather_than_crashes(
+    out: Result,
+) -> None:
+    """`intake.classifier`'s `NoModel` path. `#1818`.
+
+    The claim is the branch's own comment:
+
+    > A server that stops answering stalls the frontier; it does not crash
+    > the import.
+
+    And it is known-reachable rather than defensive: the first draft caught
+    only `structured`'s empty-dict return, and a live timeout against a
+    server that had evicted its model came out of `enrich` as an unhandled
+    exception (`#1817`).
+
+    **The control is the half that makes this mean anything.** "Leaves the
+    kind alone" is satisfied by a classifier that is never called at all,
+    so a working classifier is run first and asserted to *change* the
+    kind; only then is the dead one asserted to leave it.
+
+    `llm.structured` is made to raise rather than pointing a `Role` at a
+    dead port, because `Role.timeout` is 180s and a rule that takes three
+    minutes to prove one branch is a rule nobody runs. The raise is the
+    injected **condition**; the code under test is `classifier`'s `except`
+    and what `enrich` does with the `""` it returns.
+
+    **Which assertion catches which plant, because one of them is weaker
+    than it reads.** Planting `return "combat"` in place of `return ""` --
+    a dead server that guesses -- reddens the *first* assertion and
+    **not** the kind assertion, because `enrich_scene` independently
+    refuses a kind it cannot ground and this page states no roster. So
+    "the kind is left alone" is backstopped by that refusal rather than
+    load-bearing on its own, and the discriminating assertion for the
+    dead path is the `""`. Named rather than fixed: a page with a
+    groundable roster would make the kind assertion carry it, and would
+    also stop the control from being a page this classifier can be wrong
+    about in one step.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import intake, llm
+
+    SCENES = [
+        {"id": "one", "kind": "roleplay", "name": "One", "exits": ["two"]},
+        {"id": "two", "kind": "roleplay", "name": "Two", "exits": [],
+         "_pages": "1-1"},
+    ]
+    RAW = {"id": "driver-dead", "party_level": 1, "party_size": 4,
+           "start": "one", "scenes": SCENES}
+    PAGE = ("The characters talk their way past the gate. "
+            "Nobody draws a weapon here.")
+
+    was_mods, was_structured = intake.MODULES, llm.structured
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            intake.MODULES = Path(tmp)
+            arm = intake.where("driver-dead")
+            arm.mkdir(parents=True, exist_ok=True)
+            pages = Path(tmp) / "driver-dead" / "pages"
+            pages.mkdir(parents=True, exist_ok=True)
+            (pages / "0001.txt").write_text(PAGE)
+            view = arm / "module.view.json"
+
+            def kind_of(sid: str) -> str:
+                try:
+                    return next(s.get("kind", "") for s in json.loads(
+                        view.read_text())["scenes"] if s["id"] == sid)
+                except (OSError, json.JSONDecodeError, KeyError,
+                        StopIteration):
+                    return "<unreadable>"
+
+            # -- THE CONTROL: a server that answers moves the kind, so
+            #    "unchanged" below is about the dead path and not about a
+            #    classifier nobody consulted.
+            view.write_text(json.dumps(RAW))
+            llm.structured = lambda *a, **k: {"kind": "puzzle"}
+            alive = intake.classifier(llm.Role(model="x"))
+            out.that(alive(PAGE) == "puzzle",
+                     "THE CONTROL: with the server answering, the "
+                     "classifier returns the kind it was given -- so a "
+                     "`\"\"` below is the dead path and not a classifier "
+                     "that is never called",
+                     f"said={alive(PAGE)!r}")
+
+            # -- the dead server
+            def gone(*a: object, **k: object) -> dict[str, str]:
+                raise llm.NoModel("the model is not loaded")
+
+            llm.structured = gone
+            dead = intake.classifier(llm.Role(model="x"))
+            said = "<raised>"
+            try:
+                said = dead(PAGE)
+            except Exception as exc:
+                said = f"RAISED {type(exc).__name__}"
+            out.that(said == "",
+                     "a classifier whose server is gone returns the empty "
+                     "string -- `structured` *raises* `NoModel` for a dead "
+                     "or hung server where it returns `{}` for an "
+                     "unparseable reply, and catching only the second is "
+                     "the bug `#1817` reproduced live",
+                     f"said={said!r}")
+
+            view.write_text(json.dumps(RAW))
+            try:
+                got = intake.enrich("driver-dead", ["two"], classify=dead)
+                raised = ""
+            except Exception as exc:
+                got, raised = None, f"{type(exc).__name__}: {exc}"
+            out.that(got is not None and got.get("published") == ["two"],
+                     "and the import does not crash: `enrich` publishes "
+                     "the scene even though the model never answered, "
+                     "which is what makes a dead server a pause at the "
+                     "hold rather than a failed import",
+                     f"got={got} raised={raised!r}")
+            out.that(kind_of("two") == "roleplay",
+                     "and the kind is left exactly as the page had it -- "
+                     "`kind` is final once a scene has been played, so a "
+                     "guess written here cannot be taken back",
+                     f"kind={kind_of('two')!r}")
+            out.that("weapon" in str(next(
+                (s.get("brief", "") for s in json.loads(view.read_text())
+                 ["scenes"] if s["id"] == "two"), "")),
+                     "and the prose the page states is still written, "
+                     "because only the one model-shaped question was lost "
+                     "-- everything `enrich_scene` takes without a model "
+                     "is unaffected")
+    finally:
+        intake.MODULES = was_mods
+        llm.structured = was_structured
+
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -167724,6 +168024,16 @@ DRIVERS = {
         a_scene_nobody_has_built_is_held_and_a_bad_candidate_is_refused,
         "a scene nobody has built is held, and a module candidate that "
         "will not load or has lost the standing scene is refused (#1810)",
+    ),
+    "enrich_publishes": (
+        enrich_puts_the_file_on_disk_before_it_moves_the_frontier,
+        "the enricher puts the view on disk before it moves the frontier, "
+        "and a module that will not parse publishes nothing (#1818)",
+    ),
+    "classifier_gone": (
+        a_classifier_whose_server_is_gone_stalls_rather_than_crashes,
+        "a classifier whose server is gone returns nothing and the import "
+        "publishes anyway, leaving the kind alone (#1818)",
     ),
     "rally": (
         after_a_fight_the_standing_try_to_save_the_dying,
