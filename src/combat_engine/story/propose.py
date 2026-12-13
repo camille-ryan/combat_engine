@@ -509,6 +509,15 @@ def read_pages(module_id: str, pages: list[int], *,
 #: What the model may do with one candidate.
 ACTIONS = ("scene", "subblock", "reference")
 
+#: The subdirectory this arm writes, stamped into every module it builds.
+#:
+#: **Named, because it was written twice as a literal and `intake.where`
+#: defaulted to the other arm's.** That combination is `#1828`: the
+#: publish path could not see anything this arm wrote, and `reload`
+#: swapped arm two's module into a live arm-three campaign instead. A
+#: caller that needs the directory asks for this rather than spelling it.
+ARM = "v3"
+
 #: Asked per candidate, in a batch. **A verbatim literal.**
 #:
 #: The candidate is handed over with its page's opening text, because that is
@@ -966,7 +975,7 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
     chosen = sorted(ruled.scenes)
     if not chosen:
         return {"id": module_id, "party_level": 1, "party_size": 5,
-                "start": "", "scenes": [], "_arm": "v3"}
+                "start": "", "scenes": [], "_arm": ARM}
 
     scenes: list[dict] = []
     seen: dict[str, int] = {}
@@ -1014,7 +1023,7 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
         a["exits"] = [b["id"]]
     return {
         "id": module_id, "party_level": 1, "party_size": 5,
-        "start": scenes[0]["id"], "scenes": scenes, "_arm": "v3",
+        "start": scenes[0]["id"], "scenes": scenes, "_arm": ARM,
         "_kind_not_grounded": [{"page": n, "why": w} for n, w in notes],
     }
 
