@@ -1291,14 +1291,38 @@ def modules() -> int:
         # tail the corpus could not remove: *"Can you do something like
         # flag only if code for story ingest or DM quotes a module?"*
         if _handles_prose(rel):
+            # **Every colliding run is counted and the first is shown.**
+            # Reporting one per file made the count a FLOOR: `#1813` was
+            # filed as "6 leaks" and the real number in one file was 29,
+            # so clearing it took four runs of a 60s gate to discover a
+            # shape one query answers. The cap on *output* is kept --
+            # one line per file, because the fix is the same edit -- and
+            # the count beside it is what stops the line reading as a
+            # total. `#1832`.
+            first: tuple[int, str] | None = None
+            total = 0
             for n, line in enumerate(lines, 1):
                 if len(_module_words(line)) < MODULE_RUN:
                     continue
                 shared = _module_runs(line) & runs
                 if shared:
-                    quote = sorted(shared)[0]
-                    findings.append((rel, n, f"quotes a module: {quote!r}"))
-                    break
+                    total += len(shared)
+                    if first is None:
+                        first = (n, sorted(shared)[0])
+            if first is not None:
+                at, quote = first
+                more = f", {total} colliding run(s)" if total > 1 else ""
+                # **"shares a run with" and not "quotes a module".** The
+                # old wording asserted a cause it had not established,
+                # and it misled: all 81 tree-wide collisions were the
+                # RULEBOOK's wording, present in our code on purpose and
+                # reprinted by an adventure. Reading the output, the
+                # reasonable conclusion was that somebody pasted
+                # adventure prose into the engine, and the reasonable
+                # next question was "why would module words be in the
+                # code?" -- which is what Camille asked, twice.
+                findings.append((rel, at, "shares a run with a module"
+                                          f"{more}: {quote!r}"))
         for name, where in names.items():
             if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text):
                 continue
