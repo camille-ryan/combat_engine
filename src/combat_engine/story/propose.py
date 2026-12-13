@@ -882,6 +882,32 @@ def adjudicate(module_id: str, pages: list[int], *,
     return out
 
 
+def _duplicate_of_previous(foes: list[dict], before: list[dict]) -> bool:
+    """Is this roster the one the previous scene already fielded?
+
+    **A stat-block page restates the roster of the encounter above it**, and
+    a candidate accepted there becomes a second copy of that fight. Played,
+    that is not a thin phantom: the party fights it twice back to back with
+    no rest and the resource carry-over kills them. `#1821`.
+
+    Compared on the folded creature names and the counts, so a page that
+    reprints the same list is caught and a genuinely new fight that happens
+    to reuse one creature is not.
+    """
+    if not foes or not before:
+        return False
+
+    def shape(rows: list[dict]) -> set[tuple[str, int]]:
+        return {(" ".join(str(r.get("name", "")).split()).lower(),
+                 int(r.get("count", 0))) for r in rows}
+
+    mine, theirs = shape(foes), shape(before)
+    if not mine or not theirs:
+        return False
+    # Every line of this roster already appeared in the one before it.
+    return mine <= theirs
+
+
 def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
     """A loadable module from what the adjudicating pass accepted.
 
@@ -906,6 +932,8 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
     scenes: list[dict] = []
     seen: dict[str, int] = {}
     notes: list[tuple[int, str]] = []
+    #: The roster the last accepted fight fielded, for the duplicate check.
+    last_foes: list[dict] = []
     for i, n in enumerate(chosen):
         end = (chosen[i + 1] - 1) if i + 1 < len(chosen) else max(pages)
         base = _slug_for(ruled, n) or f"page-{n}"
@@ -925,11 +953,19 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
         want = ruled.kinds.get(n, ruled.scenes.get(n, THIN))
         if want == "combat":
             foes = roster_in(page_text(module_id, n))
-            if foes:
+            if not foes:
+                notes.append((n, "read as combat, no roster the page states"))
+            elif _duplicate_of_previous(foes, last_foes):
+                # **Refused rather than fielded.** `#1821`: the fight the
+                # page before already ran, run a second time, killed a
+                # party in a played module.
+                notes.append((n, "read as combat, and its roster is the "
+                                 "previous scene's -- a stat-block page "
+                                 "restating the fight above it"))
+            else:
                 scene["kind"] = "combat"
                 scene["foes"] = foes
-            else:
-                notes.append((n, "read as combat, no roster the page states"))
+                last_foes = foes
         elif want and want != THIN:
             notes.append((n, f"read as {want}, which needs fields no pass "
                               f"grounds yet"))
