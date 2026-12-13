@@ -1483,7 +1483,30 @@ class Director:
                                  + str(got.get("doing", ""))):
                 self.spend.note("companion", ok=False)
                 return Intent(slot=actor.slot, name=actor.name, played=True)
-        self.spend.note("companion", ok=bool(got))
+        # **`speech or doing` and not `got`**, because `_SPEAK_SCHEMA`
+        # requires both as strings and `{"speech": "", "doing": ""}` is
+        # therefore valid and truthy -- so `Spend.empty` could not see a
+        # companion who said and did nothing. `#1827`.
+        #
+        # **An empty pair is a failure here, and the prompt is what says
+        # so.** This was checked rather than assumed, because the same
+        # shape in `match` is the *commonest correct answer* and the fix
+        # there was the opposite. The two prompts disagree outright:
+        # `_MATCH` says *"Most intents are 'none'"*, while this call ends
+        # by asking *"what do you say, and what do you do? One sentence
+        # each"* and `_COMPANION` nowhere permits silence.
+        #
+        # The file's own precedent agrees: the re-ask path above already
+        # records `ok=False` and returns a speechless `Intent` when the
+        # reply comes back in another script. A companion contributing
+        # nothing was already a failure; it just was not counted when the
+        # model produced two empty strings instead of unusable ones.
+        #
+        # **`or`, not `and`**: a companion who speaks without acting has
+        # still given the beat a line, and the ledger's question is
+        # whether the call gave *nothing*.
+        self.spend.note("companion", ok=bool(got.get("speech")
+                                             or got.get("doing")))
         return Intent(
             slot=actor.slot, name=actor.name, played=True,
             speech=str(got.get("speech", "")).strip(),
