@@ -49,10 +49,53 @@ is why the frontier gate exists. The first few pages are enough to start.
 So the two arms are not a straight swap and should not be scored as one:
 arm two is fast and speaks one dialect; arm three is slow and speaks none.
 `scripts/arms.py` scores them side by side rather than picking.
+
+## Measured against a hand-labelled chapter
+
+18 pages read by hand and labelled page-by-page -- 7 scenes, 5
+continuation pages, 6 reference pages. The labels are in
+`modules/<id>/v3/truth.json`, page and kind only so no printed name enters
+the tree. **The outline is not the truth**: over the same pages it offers
+18 headings on 12 pages, including the summary section, a Resting
+sub-block and four encounter sub-blocks.
+
+```
+                     recall  precision  kind    time
+arm two               100%      58%     7/7     1ms
+arm three, v1          14%     100%     1/1    151s
+arm three, v2         100%      54%     2/7    909s
+arm three, v3         100%      50%     6/7    742s
+```
+
+**v1 asked the model to find the boundaries and it answered "nothing here"
+on 12 of 14 pages.** Replaced by propose-then-adjudicate: a generous
+candidate finder, then the model ruling on each from a closed set of three.
+Recall went 14% -> 100% and has stayed there.
+
+**v2 to v3 is one change: the kind moved to its own call over the whole
+page.** Asking for the action and the kind together, ten candidates to a
+call and 360 characters of context each, got the kind right on 2 of 7. One
+narrow call per accepted scene gets 6 of 7. That is the "keep each call
+narrow" principle, and it is worth more here than any prompt wording.
+
+**The honest verdict: arm three matches arm two on recall, is slightly
+worse on precision and kind, and is hundreds of thousands of times
+slower.** What it buys is that it speaks no publisher's dialect, which is
+the only thing that reaches `#1796`'s drop-in goal. It is not yet better at
+anything else.
+
+## The gap to close next, named
+
+**70 of 287 candidates came back with no ruling at all.** A batched call
+has no guarantee of one reply per input, and an unruled candidate is
+dropped. Recall was 100% here so nothing was lost in this range, but
+nothing makes that true in general -- the fix is to re-ask the unruled, and
+`Ruled.unruled` counts them so the number is visible rather than inferred.
 """
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -258,4 +301,284 @@ def read_pages(module_id: str, pages: list[int], *,
         if say:
             mark = "=" if n in control else " "
             print(f"    p{n:<4}{mark} {kind:<16} {span[:46]}", flush=True)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Propose, then adjudicate. The second attempt, and the one that works.
+#
+# `read_pages` above asks the model to JUDGE -- "does a section begin on this
+# page" -- and it answered no on 12 of 14 pages, finding 1 boundary where a
+# hand-labelled chapter has 7. That is this tree's measured weak mode for
+# this model: judging freely, 1 of 3; matching a closed list, 3 of 3.
+#
+# Scored against that hand-labelled chapter, the two existing arms fail in
+# opposite directions:
+#
+#     arm two, outline + kind_of    recall 100%   precision 58%
+#     arm three, model judges        recall  14%   precision 100%
+#
+# **So the heuristic already finds everything and the model's job is
+# precision.** That is the planescapeRAG pattern -- a generous candidate
+# finder, then the model ruling on each candidate from a closed action set --
+# and it is a filtering task rather than a search.
+# ---------------------------------------------------------------------------
+
+#: What the model may do with one candidate.
+ACTIONS = ("scene", "subblock", "reference")
+
+#: Asked per candidate, in a batch. **A verbatim literal.**
+#:
+#: The candidate is handed over with its page's opening text, because that is
+#: what separates the three actions: a scene opens with prose addressed to
+#: the party, a sub-block continues the scene above it, and reference matter
+#: is a table, a stat block or front matter.
+RULE = """\
+You are sorting the headings of a tabletop adventure.
+
+For each heading you are given the text that follows it on the page. Decide
+what the heading is:
+
+scene      a place the party goes or a thing that happens to them. The text
+           after it sets up something for them to do.
+subblock   part of the scene above it, not a place of its own. Tactics for
+           monsters already fielded, the features of a room already
+           entered, what happens after an encounter already run, a
+           conclusion.
+reference  not played at all. A contents list, a summary of what is coming,
+           an introduction for the person running the game, a stat block, a
+           rules table, a map label, a credits or cover page.
+
+When it is a scene, also say what kind:
+
+combat          the characters fight
+roleplay        the characters talk to somebody, or look around a place
+skill_challenge the characters pile up successes before failures
+rest            the characters stop to recover
+puzzle          the characters work out an answer
+
+Judge by what the text asks the characters to DO. A heading that merely
+POINTS at a section elsewhere is reference, not a scene."""
+
+BATCH_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "rulings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer"},
+                    "action": {"enum": list(ACTIONS)},
+                    "kind": {"enum": list(KINDS)},
+                },
+                "required": ["n", "action"],
+            },
+        },
+    },
+    "required": ["rulings"],
+}
+
+
+@dataclass
+class Candidate:
+    """One thing that might be a heading. Proposed cheaply, ruled on dearly."""
+
+    page: int
+    text: str
+    #: Where it came from, so a reader can see which finder earns its keep.
+    finder: str
+    #: The outline's nesting depth, or -1. **A feature shown to the model,
+    #: never a gate** -- measured, it does not port: one module on disk is
+    #: flat at depth 0 and another keeps its content at depth 3.
+    depth: int = -1
+    after: str = ""
+
+
+#: A line that might be a heading, judged typographically rather than by
+#: vocabulary. **Generous on purpose**: a false positive costs one slot in a
+#: batched model call, where a false negative costs a whole scene.
+HEADINGISH = re.compile(
+    r"^[ \t]*("
+    r"[A-Z][A-Za-z'\u2019\u2013\u2014:,\- ]{2,58}"   # Title Case or a phrase
+    r"|[A-Z][A-Z0-9'\u2019\u2013\u2014:,\- ]{2,58}"  # ALL CAPS
+    r")[ \t]*$",
+    re.M,
+)
+
+
+def typographic(text: str, page: int) -> list[Candidate]:
+    """Candidate headings from the shape of the page, not its words.
+
+    No publisher vocabulary at all, which is the point: `kind_of`'s dialect
+    is what `#1796` is about. This finds short standalone lines and lets the
+    model decide, so a new edition costs nothing here.
+    """
+    out = []
+    for m in HEADINGISH.finditer(text):
+        line = m.group(1).strip()
+        if len(line.split()) > 9 or line.isdigit():
+            continue
+        after = text[m.end():m.end() + 420].strip()
+        if len(after) < 40:
+            continue
+        out.append(Candidate(page, line, "typographic", -1, after))
+    return out
+
+
+def candidates(module_id: str, pages: list[int]) -> list[Candidate]:
+    """Every plausible heading, from both finders, deduplicated.
+
+    Two finders with different biases, which is the planescapeRAG lesson:
+    its heuristic surfaced the groupings its model missed and vice versa, so
+    the two were complementary rather than redundant. Here the outline is
+    precise and shallow, and the typographic pass is broad and noisy.
+    """
+    out: list[Candidate] = []
+    control = outline_pages(module_id)
+    where = MODULES / module_id / "outline.json"
+    if where.exists():
+        try:
+            raw = json.loads(where.read_text())
+        except json.JSONDecodeError:
+            raw = []
+        for h in raw:
+            n = int(h.get("page", -1))
+            if n in pages:
+                text = page_text(module_id, n)
+                got = ground(str(h.get("title", "")), text)
+                after = ""
+                if got:
+                    at = text.find(got[0])
+                    after = text[at + len(got[0]):at + len(got[0]) + 420].strip()
+                out.append(Candidate(n, str(h.get("title", "")), "outline",
+                                     int(h.get("depth", -1)), after))
+    for n in pages:
+        out += typographic(page_text(module_id, n), n)
+    seen: set[tuple[int, str]] = set()
+    uniq = []
+    for c in out:
+        key = (c.page, " ".join(c.text.split()).lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(c)
+    del control
+    return uniq
+
+
+@dataclass
+class Ruled:
+    """What the adjudicating pass decided, with its controls."""
+
+    scenes: dict = field(default_factory=dict)      # page -> kind, pass A
+    #: `page -> kind` from the second, single-purpose pass. Preferred over
+    #: `scenes` wherever it has an answer.
+    kinds: dict = field(default_factory=dict)
+    actions: dict = field(default_factory=dict)     # action -> count
+    calls: int = 0
+    seconds: float = 0.0
+    refused: list = field(default_factory=list)
+    #: Candidates the model returned **no ruling for**. Measured, because a
+    #: batched call has no guarantee of one reply per input: on the first
+    #: live run 80 of 287 came back unruled and were silently dropped. An
+    #: unruled candidate that was a scene is a lost scene, so this number
+    #: has to be visible rather than inferred from arithmetic.
+    unruled: int = 0
+
+
+def ruler(role: llm.Role | None = None,
+          ) -> Callable[[list[Candidate]], list[dict]]:
+    """A batched adjudicator. One call per batch, `{}` when the model is away."""
+    from . import llm
+
+    use: llm.Role = role if role is not None else llm.Role(
+        model="qwen2.5:7b-instruct", temperature=0.0, max_tokens=900,
+        num_ctx=8192, seed=7)
+
+    def rule(batch: list[Candidate]) -> list[dict]:
+        lines = []
+        for i, c in enumerate(batch, 1):
+            depth = "" if c.depth < 0 else f" [outline depth {c.depth}]"
+            lines.append(f"{i}. HEADING: {c.text}{depth}\n"
+                         f"   TEXT AFTER IT: {c.after[:360]}")
+        try:
+            got = llm.structured(
+                use,
+                [
+                    {"role": "system", "content": RULE},
+                    {"role": "user", "content": "\n\n".join(lines)},
+                ],
+                BATCH_SCHEMA,
+                tag="propose-rule",
+            )
+        except llm.NoModel:
+            return []
+        return list(got.get("rulings") or ())
+
+    return rule
+
+
+def adjudicate(module_id: str, pages: list[int], *,
+               rule: Callable[[list[Candidate]], list[dict]] | None = None,
+               classify: Callable[[str], str] | None = None,
+               per: int = 10, say: bool = True) -> Ruled:
+    """Propose candidates cheaply, then have the model rule on each.
+
+    **`classify` is a SECOND pass and the kind comes from it, not from the
+    batched ruling.** Measured: asking for the action and the kind together,
+    ten candidates to a call and 360 characters of context each, got the
+    kind right on 2 of 7 -- against 7 of 7 for the regex it was meant to
+    beat. A single-purpose classifier over the whole page scores MCC +0.612
+    on the same question. So the batched call answers one three-way
+    question and nothing else, which is the "keep each call narrow"
+    principle the planescapeRAG read turned up.
+
+    **The model never searches.** It is handed a numbered list and an action
+    set of three, which is the task this tree measured it at 3 of 3 rather
+    than the one it measured at 1 of 3.
+
+    One scene per page is kept -- the first the model calls a scene -- which
+    is a real limitation and not a claim: a page holding two scenes loses
+    one. Recorded here rather than discovered later.
+    """
+    import time
+
+    rule = rule or ruler()
+    out = Ruled()
+    cands = candidates(module_id, pages)
+    for at in range(0, len(cands), per):
+        batch = cands[at:at + per]
+        started = time.monotonic()
+        rulings = rule(batch)
+        out.seconds += time.monotonic() - started
+        out.calls += 1
+        answered = set()
+        for r in rulings:
+            try:
+                i = int(r.get("n", 0)) - 1
+            except (TypeError, ValueError):
+                continue
+            if not 0 <= i < len(batch):
+                continue
+            answered.add(i)
+            c = batch[i]
+            action = str(r.get("action", ""))
+            out.actions[action] = out.actions.get(action, 0) + 1
+            if action != "scene":
+                continue
+            # **Grounded before it is kept.** A heading the page does not
+            # carry is a boundary nobody printed.
+            if ground(c.text, page_text(module_id, c.page)) is None:
+                out.refused.append((c.page, c.text, "heading-not-on-page"))
+                continue
+            out.scenes.setdefault(c.page, str(r.get("kind") or "roleplay"))
+            if classify is not None and c.page not in out.kinds:
+                said = classify(page_text(module_id, c.page))
+                if said:
+                    out.kinds[c.page] = said
+        out.unruled += len(batch) - len(answered)
+        if say:
+            print(f"    batch {at // per + 1:>3}  {len(out.scenes)} scene(s) "
+                  f"so far  {out.seconds:.0f}s", flush=True)
     return out
