@@ -1529,7 +1529,27 @@ class Director:
             _match_schema(names, ids),
             tag="match",
         )
-        self.spend.note("match", ok=bool(got))
+        # **`got.get("picks")` and not `got`, because the answer can be
+        # structurally present and semantically empty.** `{"picks": []}`
+        # validates and is truthy, so `Spend.empty` -- the counter whose
+        # whole job is to report "N gave nothing" -- could not see a call
+        # that ruled on nobody. `#1825`.
+        #
+        # **The outcome is deliberately NOT changed.** `out` below is
+        # pre-filled with `"none"` for every intent, and `_MATCH` says in
+        # as many words that *"most intents are 'none'"* -- so an empty
+        # answer already produces the commonest correct result and the
+        # party is not harmed by one. What was wrong is only that the
+        # ledger called it a success, which makes a dead matcher
+        # indistinguishable from a quiet scene in the one place a run
+        # reports on itself.
+        #
+        # This corrects the issue as I filed it: I claimed an empty array
+        # meant "every declared intent is quietly dropped", and the
+        # pre-fill means it does not. The defect is diagnosability, not
+        # correctness, and `minItems` is therefore the wrong fix -- it
+        # would force rows that the pre-fill already supplies.
+        self.spend.note("match", ok=bool(got.get("picks")))
         by_name = {i.name: i.slot for i in intents}
         out = {i.slot: "none" for i in intents}
         for pick in got.get("picks", ()):
