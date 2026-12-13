@@ -403,9 +403,12 @@ design.
   killing, routing and capturing all pay. God mode therefore earns nothing,
   and that falls out of `made.enemies` being empty rather than being
   special-cased.
-* **Nothing advances anybody.** `xp.ready` says a character has earned the
-  next level and `level` does not move; applying it re-deals a hand pinned on
-  purpose (`#1013`).
+* **One level per character per scene boundary, and this component decides
+  only *when*.** `chargen.advance` decides what the level brings. `xp.ready`
+  compares against the character's *current* level, so nothing more is
+  needed to stop the same level being taken twice — **a guard keyed on the
+  character blocks every later level instead**, which capped a campaign at
+  one level each (`#1836`).
 * **A quest carries a state, not a flag** — `"" | "open" | "done" |
   "failed"` — because two active quests may be mutually exclusive, so
   completing one must be able to **fail** the other and a failed quest must

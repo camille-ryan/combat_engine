@@ -2372,14 +2372,34 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     # fields are what carry the new level into the next fight, so the
     # write is three of them and not a re-deal.
     #
-    # **`advanced` still guards it**, for its original reason: a line
-    # every scene from here on would be noise, and the list is also what
-    # stops a character taking the same level twice when the threshold
-    # stays crossed.
+    # **`advanced` is a RECORD, not a gate, and that is `#1836`.** It
+    # held character indices and was tested with `in`, so the first
+    # level a character took blocked every later one: **a character
+    # could advance exactly once per campaign, ever.** A ten-chapter
+    # adventure written for levels 1 to 9 needs nine of them, and the
+    # 2e module wiped its party in chapter 2 against creatures its own
+    # pages ask for.
+    #
+    # The guard was vestigial by then. It was written when nothing
+    # applied a level, so the threshold stayed crossed and the line
+    # repeated every scene; `chargen.advance` now writes `sheet.level`
+    # (`#1013`), so `xp.ready` compares against the NEW threshold and
+    # that alone stops the same level being taken twice. The list only
+    # ever blocked.
+    #
+    # **One level per character per scene boundary** falls out of the
+    # loop shape -- one pass per sheet -- so a character that has
+    # earned three levels takes them over three boundaries rather than
+    # silently in one. That is the printed pacing and it needs no
+    # counter.
+    #
+    # Still appended, so the field keeps its save format and becomes a
+    # record of who has ever gained a level -- which a report can use.
     for i, sheet in enumerate(campaign.party.sheets):
-        if not xp_mod.ready(sheet) or i in campaign.advanced:
+        if not xp_mod.ready(sheet):
             continue
-        campaign.advanced.append(i)
+        if i not in campaign.advanced:
+            campaign.advanced.append(i)
         want = sheet.level + 1
         try:
             up = chargen.advance(sheet.character, seed=campaign.seed)
