@@ -1308,7 +1308,19 @@ class Scene:
     #: `primary` and `secondary` stay tuples of names, so every reader of
     #: them is unchanged; this sits alongside and is looked up by skill.
     tries: tuple[Try, ...] = ()
-    #: The level the DCs are read at. Defaults to the party's when 0.
+    #: The level this scene is pitched at. Defaults to the party's when 0.
+    #:
+    #: Read by the DCs **and by the monster draw**. Camille, 2026-12-13,
+    #: on being shown that the two had drifted apart: *"The level the DCs
+    #: are read at and the level the combats are based on should be the
+    #: same right?"* They should, and they were not -- `cast_list` took
+    #: `module.party_level` and ignored this, so the one converted scene
+    #: that sets it, a **level-2 encounter in a level-1 module**, read
+    #: its DCs at 2 and fielded level-1 creatures.
+    #:
+    #: **It pitches the selection, not the size.** Which creatures are
+    #: eligible comes from here; how many the budget affords stays the
+    #: party's, because a fight is sized for the people in it. `#1836`.
     level: int = 0
     primary: tuple[str, ...] = ()
     secondary: tuple[str, ...] = ()

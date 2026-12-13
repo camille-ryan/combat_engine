@@ -396,6 +396,17 @@ def _draw_for(
 ) -> tuple[list[str], Reflavour]:
     """Which rows one module line could be, and how to dress them.
 
+    **Selection is pitched at the SCENE's level; the budget stays the
+    party's.** Camille's ruling, 2026-12-13: *"select candidate monsters
+    at build, and how many of each at runtime"*. So `scene.level` decides
+    which creatures are eligible -- the tier, the +/-5 reach, the theme
+    pool and the reflavour -- and `party_level` keeps deciding how many
+    of them the budget affords.
+
+    The two were one number, and on the one converted scene that sets its
+    own level they disagreed: a **level-2 encounter in a level-1 module**
+    read its DCs at 2 and fielded level-1 creatures. `#1836`.
+
     **Lifted out of the foes loop so an ally draws the same way a foe
     does.** #961 wants a module's printed ally roster on the PC side, and
     an ally resolved by a second, similar-looking path is a second set of
@@ -404,6 +415,9 @@ def _draw_for(
 
     Returns an empty pool when nothing fits, having said so in `notes`.
     """
+    # The level this scene is pitched at, which is the party's unless the
+    # module said otherwise. Read once so every tier below agrees.
+    pitch_at = scene.level or party_level
     named = find_by_name(spec.name) if spec.name else ""
     tier = ""
     pool: list[str] = []
@@ -422,8 +436,8 @@ def _draw_for(
     # creature for a level-3 party is not a level adjustment.
     levels = 0
     if named and usable(named):
-        gap = party_level - _facts(named)[1]
-        if in_tier(named, party_level):
+        gap = pitch_at - _facts(named)[1]
+        if in_tier(named, pitch_at):
             tier, pool = BY_NAME, [named]
         elif abs(gap) <= LEVEL_REACH:
             tier, pool, levels = BY_NAME, [named], gap
@@ -453,17 +467,17 @@ def _draw_for(
         )
 
     if not pool:
-        candidates = _pool(spec, party_level)
+        candidates = _pool(spec, pitch_at)
         if spec.words:
             matching = [
                 r for r in candidates if set(spec.words) & _facts(r)[2]
             ]
             if matching:
                 tier, pool = BY_THEME, _rank(
-                    matching, spec, party_level, draw)
+                    matching, spec, pitch_at, draw)
         if not pool and candidates:
             tier, pool = BY_SHAPE, _rank(
-                candidates, spec, party_level, draw)
+                candidates, spec, pitch_at, draw)
 
     if not pool:
         out.notes.append(
@@ -478,7 +492,7 @@ def _draw_for(
     # and bending it further would be inventing rules the module did not
     # ask for. All three tiers carry the module's own name for display.
     flavour = (
-        themed(spec.words, party_level, name=spec.name)
+        themed(spec.words, pitch_at, name=spec.name)
         if tier == BY_SHAPE
         else Reflavour(name=spec.name)
     )
