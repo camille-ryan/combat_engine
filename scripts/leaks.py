@@ -1131,6 +1131,54 @@ def _module_material() -> tuple[set[str], dict[str, str], int]:
     return keep, names, seen
 
 
+#: Where a tracked file is asked whether it quotes an adventure's **prose**.
+#:
+#: Camille's call, on being shown the 81-run tail this removes:
+#:
+#: > *"ok, I think it's reaching too far but I see the point. Can you do
+#: > something like flag only if code for story ingest or DM quotes a
+#: > module?"*
+#:
+#: **The prose half was reaching the whole tree and the whole tree does not
+#: handle prose.** Measured over all 1,145 tracked files: 81 colliding
+#: runs, **none of them an adventure's words** -- every one is the
+#: *rulebook's* wording, quoted in our code on purpose, which an adventure
+#: reprints in a sidebar or a stat block. 63 of the 81 are in `engine/`,
+#: 17 in `content/`, 1 in `README.md`: files that quote the rules because
+#: asserting a printed rule is their job, and that never see an adventure.
+#:
+#: Subtracting the rules from the corpus was the obvious fix and **does not
+#: work**: the compendium states each rule in its own words and an
+#: adventure states it in the rulebook's, so adding every spec-carrying
+#: table -- 262,385 more runs -- waived exactly 0 of the 81. `#1823` has
+#: the worked example.
+#:
+#: So the question is scoped instead of the corpus widened. These are the
+#: paths that read, write or narrate an adventure's own text, which is
+#: where a paste could come from.
+#:
+#: **The NAME half is not scoped and must not be.** It asks whether an
+#: adventure's *cast* is in a tracked file, it has zero false positives
+#: across the tree, and it caught a real one in `story/beat.py` that
+#: `leaks`, `specs` and `cited` were all green on. Narrowing that half
+#: would give back the only thing this gate has ever found.
+PROSE_SCOPE = (
+    "src/combat_engine/story/",
+    "scripts/ingest.py",
+    "scripts/intake.py",
+    "scripts/play.py",
+    "scripts/converted.py",
+    "scripts/beats.py",
+    "scripts/arms.py",
+)
+
+
+def _handles_prose(rel: Path) -> bool:
+    """Is this a file that handles an adventure's own text? `PROSE_SCOPE`."""
+    where = rel.as_posix()
+    return any(where.startswith(p) for p in PROSE_SCOPE)
+
+
 def modules() -> int:
     """Has a file **this change touched** quoted an adventure the user owns?
     #902.
@@ -1237,14 +1285,20 @@ def modules() -> int:
         lines = text.splitlines()
         # One finding per file for the run test: a file that quotes a page
         # usually quotes it more than once, and the fix is the same edit.
-        for n, line in enumerate(lines, 1):
-            if len(_module_words(line)) < MODULE_RUN:
-                continue
-            shared = _module_runs(line) & runs
-            if shared:
-                quote = sorted(shared)[0]
-                findings.append((rel, n, f"quotes a module: {quote!r}"))
-                break
+        #
+        # **The prose half asks only of the code that HANDLES adventure
+        # prose.** Camille's call, and it is the fix for a false-positive
+        # tail the corpus could not remove: *"Can you do something like
+        # flag only if code for story ingest or DM quotes a module?"*
+        if _handles_prose(rel):
+            for n, line in enumerate(lines, 1):
+                if len(_module_words(line)) < MODULE_RUN:
+                    continue
+                shared = _module_runs(line) & runs
+                if shared:
+                    quote = sorted(shared)[0]
+                    findings.append((rel, n, f"quotes a module: {quote!r}"))
+                    break
         for name, where in names.items():
             if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text):
                 continue
@@ -1253,10 +1307,16 @@ def modules() -> int:
 
     for rel, at, what in findings:
         print(f"{rel}:{at}: {what}")
+    # **Says which half asked of what**, because the two halves now have
+    # different scopes and one line claiming both would overstate the
+    # prose half -- which is the fault this gate's own docstring warns
+    # about: a verdict about a question nobody asked.
+    in_scope = sum(1 for p in files if _handles_prose(p.relative_to(ROOT)))
     print(
-        f"\n{count} module(s) read: {len(runs):,} prose runs and "
-        f"{len(names)} names, against {len(files):,} "
-        f"{'tracked' if wide else 'changed'} file(s)"
+        f"\n{count} module(s) read: {len(names)} names against "
+        f"{len(files):,} {'tracked' if wide else 'changed'} file(s), and "
+        f"{len(runs):,} prose runs against the {in_scope} of them that "
+        f"handle an adventure's text"
     )
     if findings:
         print(
