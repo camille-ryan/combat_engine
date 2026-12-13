@@ -534,8 +534,16 @@ def _unsummarise(scenes: list[dict]) -> tuple[list[dict], list[str]]:
     for i, scene in enumerate(scenes):
         seen[scene["id"]] = i
     kept = [s for i, s in enumerate(scenes) if seen[s["id"]] == i]
-    dropped = sorted({s["name"] for i, s in enumerate(scenes)
-                      if seen[s["id"]] != i})
+    # **Names deduplicated, count NOT.** The names are a set because a
+    # title repeated three times is one thing to look at; the *number* of
+    # scenes removed is a different claim and was being collapsed into it.
+    # Measured on the module in hand: 21 scenes dropped, reported as 12
+    # names. The caller is told both now. #1811.
+    gone = [s for i, s in enumerate(scenes) if seen[s["id"]] != i]
+    dropped = sorted({s["name"] for s in gone})
+    if len(gone) != len(dropped):
+        dropped = [f"_{len(gone)} scene(s) under {len(dropped)} title(s)",
+                   *dropped]
     return kept, dropped
 
 
@@ -688,9 +696,13 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     return {
         "id": module_id,
         "_dropped": phantom,
+        # **Deduplicated for the reader, counted for the record.** 165
+        # occurrences collapsed to 103 titles with nothing saying so, which
+        # understates what the converter has to look at. #1811.
         "_unclassified": sorted(
             {u["title"]: u for u in unclassified}.values(),
             key=lambda u: u["title"]),
+        "_unclassified_seen": len(unclassified),
         "edition": "",
         "party_level": 1,
         "party_size": 5,
@@ -1017,11 +1029,24 @@ and never excludes a creature, so guess it if the page implies one.
 
 
 def _dropped_note(dropped: list[str]) -> str:
+    """The note `BRIEF.md` prints about removed duplicates.
+
+    **It says how many scenes went, not how many titles.** The first
+    version printed `len(dropped)`, a list of unique names, so a module
+    that lost 21 scenes under 12 titles told its converter "12 scene(s)
+    were dropped". `_unsummarise` now puts the count in front as a
+    leading `_` row and this reads it. #1811.
+    """
     if not dropped:
         return ""
+    count = len(dropped)
+    if dropped and dropped[0].startswith("_"):
+        head, *dropped = dropped
+        got = head.lstrip("_").split()
+        count = int(got[0]) if got and got[0].isdigit() else len(dropped)
     rows = "\n".join(f"* {name}" for name in dropped)
     return (
-        f"\n**{len(dropped)} scene(s) were dropped as duplicates** of a "
+        f"\n**{count} scene(s) were dropped as duplicates** of a "
         "later section -- an adventure's summary lists every session by "
         "name and the heading walk makes a scene out of each. The copy on "
         "the later pages was kept. If one of these is a real scene the "

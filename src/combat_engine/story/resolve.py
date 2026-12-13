@@ -1,0 +1,457 @@
+"""Are these two entities the same thing? Blocking, then a verifier.
+
+`#1811`. Two ad-hoc dedupers exist and neither is trustworthy:
+`importer._unsummarise` folds a scene listed twice, and `graph.reconcile`
+folds a short name into the long name it is the tail of. **`reconcile`
+folds 0 of 2,081 entities on the six graphs on disk** -- its tail rule
+finds 51 candidate pairs and its kind guard rejects every one, because the
+extractor gives the two forms of one entity different kinds (`#1822`).
+
+## The shape, in the standard terms
+
+Entity resolution is five stages and the names matter because the
+literature uses them:
+
+| stage | here |
+|---|---|
+| normalise | `key()` -- fold case, accents, a leading article |
+| **block** | three signals, unioned. The stage that makes it tractable |
+| compare | a feature vector per pair, name **and** relational |
+| classify | the model, from a closed set, shown both sides |
+| cluster | pairwise decisions into groups. **Not built; see below** |
+
+**Blocking recall is a hard ceiling.** Anything blocking drops, no
+classifier recovers, so each blocker reports its own *pair completeness*
+rather than one number for the union.
+
+## Three blockers, because they fail differently
+
+Measured over the six graphs:
+
+```
+signal            catches                        misses
+edit distance     a one-letter variant           EVERY short-form alias
+tail match        the short-form alias           nothing; it over-proposes
+neighbour jaccard alias vs named-after           needs degree
+```
+
+The edit blocker alone proposes 221 pairs and **misses all 51 tail pairs**,
+because it bounds the length gap at 6 and a short form sits up to 22 away.
+That is the hole Camille's own example names: a one-word alias and the
+qualified phrase it belongs to.
+
+And the relational signal separates what neither name signal can:
+
+```
+a plural and its qualified plural      jaccard 0.83, 0.67, 0.62, 0.46 ...
+a deity and an object named after it   jaccard 0.00
+median over all 51 tail pairs          0.11
+```
+
+A short form shares its referent's neighbourhood; a thing *named after*
+something does not.
+
+**One relational trap, measured.** 43 of the 51 tail pairs are directly
+linked to each other -- but only because `derive()` builds co-occurrence
+edges and the two forms appear in one quote. So adjacency scores ~84% and
+means nothing; the Jaccard of the **rest** of the neighbourhood is the
+signal, and `_neighbours` drops the pair's own edge for exactly this
+reason.
+
+## What is deliberately not here
+
+**Clustering.** Pairwise decisions have to become groups, and transitivity
+is where that breaks: `A~B` and `B~C` with `A!~C` merges three things under
+connected components. Correlation clustering or a hierarchical cut is the
+honest answer. Nothing here does it, so `merge` takes one pair at a time
+and the caller owns the order -- stated rather than discovered.
+
+**`kind` as evidence.** `#1822` is that the field is too noisy to carry the
+decision, so the verifier is shown it and told it is unreliable.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from . import llm
+
+#: Articles folded off the front. A leading "the" is never the difference
+#: between two entities.
+ARTICLES = re.compile(r"^(the|a|an)\s+")
+
+#: How far apart two names may be, in edits, for the edit blocker. Two is
+#: `#830`'s knee for quote grounding and the same order of magnitude is
+#: right here: a spelling variant is one or two characters, and three lets
+#: in short unrelated words.
+EDITS = 2
+
+#: The edit blocker needs a length bound or it is O(n^2) in full. **This is
+#: also the hole it has**: a short-form alias sits up to 22 characters from
+#: its long form, so the tail blocker exists to cover what this drops.
+LEN_GAP = 6
+
+#: Below this many characters an edit-distance match says nothing -- a
+#: four-letter name is two edits from dozens of others.
+FLOOR = 5
+
+#: Neighbour overlap at which the relational blocker proposes a pair.
+#: Deliberately low: this is *blocking*, so recall matters and the verifier
+#: is what decides.
+JACCARD = 0.15
+
+
+def key(name: str) -> str:
+    """The normalised form. For comparison only, never stored as the name."""
+    text = unicodedata.normalize("NFKD", name)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = ARTICLES.sub("", text.strip().lower())
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", text).split())
+
+
+def edits(a: str, b: str, cap: int = EDITS) -> int:
+    """Levenshtein, abandoning once it is past `cap`. Returns `cap + 1`."""
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1,
+                           prev[j - 1] + (ca != cb)))
+        if min(cur) > cap:
+            return cap + 1
+        prev = cur
+    return prev[-1]
+
+
+@dataclass
+class Pair:
+    """Two entities a blocker thinks might be one, and why."""
+
+    left: str
+    right: str
+    #: Which blockers proposed it. More than one is itself evidence.
+    finders: tuple[str, ...] = ()
+    edit: int = -1
+    jaccard: float = 0.0
+    shared: int = 0
+    tail: bool = False
+
+
+def _neighbours(graph: Any) -> dict[str, set[str]]:
+    """`id -> neighbour ids`."""
+    return {e.id: {eid for _r, eid in e.links if eid in graph.entities}
+            for e in graph.entities.values()}
+
+
+def _jaccard(a: set[str], b: set[str], *, left: str, right: str) -> float:
+    """Neighbour overlap, **with the pair's own edge removed**.
+
+    43 of 51 tail pairs are linked to each other purely because
+    `derive()` makes a co-occurrence edge and the two forms share a quote.
+    Counting that would score ~84% on a signal carrying no information.
+    """
+    a = a - {right}
+    b = b - {left}
+    union = a | b
+    return len(a & b) / len(union) if union else 0.0
+
+
+def block(graph: Any, *, edit: bool = True, tail: bool = True,
+          relational: bool = False) -> list[Pair]:
+    """Candidate pairs, unioned and labelled by which finder proposed them.
+
+    Each blocker is switchable so its **own** pair completeness can be
+    measured. A union's recall says nothing about which signal earned it.
+
+    **`relational` is off by default, and that is a measured call rather
+    than a doubt about the signal.** On a co-occurrence graph it is a strong
+    *discriminator* and a poor *blocker*:
+
+    ```
+    jaccard >=   relational pairs   tail pairs kept
+    0.15                   10910          23/51
+    0.25                    4526          15/51
+    0.35                    1336           9/51
+    0.50                     757           7/51
+    0.65                     369           5/51
+    ```
+
+    10,910 candidates is about fifteen hours of verification and still only
+    23 of the 51 known tail pairs; tightening it to an affordable count
+    throws away most of what it was meant to find. So the Jaccard is
+    carried on **every** pair as a feature the verifier reads, and the
+    candidate set comes from the two name signals -- 272 pairs, which is
+    affordable.
+
+    Turn it on when the graph has **typed** edges rather than
+    co-occurrence. `RELATIONS` already names `based_at`, `led_by`,
+    `enemy_of`, `faction_of` and nothing writes them (`#1814`), which is
+    the real reason this signal is noisy here.
+    """
+    ents = [(e.id, key(e.name)) for e in graph.entities.values() if e.name]
+    adj = _neighbours(graph)
+    found: dict[tuple[str, str], Pair] = {}
+
+    def note(i: str, j: str, finder: str, **fields: Any) -> None:
+        a, b = sorted((i, j))
+        got = found.get((a, b))
+        if got is None:
+            got = Pair(a, b)
+            found[(a, b)] = got
+        if finder not in got.finders:
+            got.finders = (*got.finders, finder)
+        for name, value in fields.items():
+            setattr(got, name, value)
+
+    for x in range(len(ents)):
+        ix, kx = ents[x]
+        for y in range(x + 1, len(ents)):
+            iy, ky = ents[y]
+            if not kx or not ky or kx == ky:
+                continue
+            if edit and min(len(kx), len(ky)) >= FLOOR \
+                    and abs(len(kx) - len(ky)) <= LEN_GAP:
+                d = edits(kx, ky)
+                if d <= EDITS:
+                    note(ix, iy, "edit", edit=d)
+            if tail:
+                wx, wy = kx.split(), ky.split()
+                # **No length bound here, which is the whole point.** The
+                # edit blocker's bound is what loses this class.
+                short_x = len(wx) == 1 and len(wy) > 1 and wy[-1] == kx
+                short_y = len(wy) == 1 and len(wx) > 1 and wx[-1] == ky
+                if short_x or short_y:
+                    note(ix, iy, "tail", tail=True)
+            if relational:
+                a, b = adj.get(ix, set()), adj.get(iy, set())
+                if len(a) >= 2 and len(b) >= 2:
+                    j = _jaccard(a, b, left=ix, right=iy)
+                    if j >= JACCARD:
+                        note(ix, iy, "relational", jaccard=round(j, 3),
+                             shared=len((a - {iy}) & (b - {ix})))
+
+    # Fill the features every pair should carry, whichever finder proposed
+    # it -- a verifier shown a blank relational score cannot use it.
+    by_id = dict(ents)
+    for (a, b), pair in found.items():
+        if pair.edit < 0:
+            pair.edit = edits(by_id.get(a, ""), by_id.get(b, ""), cap=99)
+        if not pair.jaccard:
+            pair.jaccard = round(_jaccard(adj.get(a, set()), adj.get(b, set()),
+                                          left=a, right=b), 3)
+    return sorted(found.values(), key=lambda p: (p.left, p.right))
+
+
+#: What the verifier may answer. **`unsure` is deliberate.** Fellegi-Sunter
+#: routes an ambiguous pair to clerical review rather than guessing, and a
+#: verifier with no third option converts every hard pair into a silent
+#: wrong merge or a silent miss.
+VERDICTS = ("same", "different", "unsure")
+
+#: Asked per pair. **A verbatim literal, never assembled.**
+#:
+#: It names `kind` as unreliable because `#1822` measured it so: the two
+#: forms of one entity come back with different kinds often enough that a
+#: guard reading the field folds nothing at all.
+ASK = """\
+You are told about two entries from one adventure's index. Decide whether
+they are the same thing written two ways, or two different things.
+
+same       one thing. A short form and its full form, a surname and a full
+           name, a plural and the same plural qualified, a spelling
+           variant.
+different  two things, even when the names overlap. A god and an object
+           named after that god. A person and the group they lead. A place
+           and a building inside it.
+unsure     the entries do not say enough to tell.
+
+You are given each entry's name, what the adventure says about it, and how
+much of their surroundings they share. Two entries that share most of
+their surroundings are usually one thing; two that share none are usually
+not, even when one name contains the other.
+
+The "kind" field is unreliable -- the same thing is often filed under two
+kinds -- so do not decide on it alone."""
+
+SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "verdict": {"enum": list(VERDICTS)},
+        "because": {"type": "string"},
+    },
+    "required": ["verdict"],
+}
+
+
+@dataclass
+class Decided:
+    """One verdict, with the evidence it was given."""
+
+    pair: Pair
+    verdict: str
+    because: str = ""
+
+
+@dataclass
+class Run:
+    """What a resolution pass did."""
+
+    decided: list = field(default_factory=list)
+    counts: dict = field(default_factory=dict)
+    calls: int = 0
+    seconds: float = 0.0
+    unanswered: int = 0
+
+
+def _about(graph: Any, eid: str, facts: int = 2) -> str:
+    ent = graph.entities.get(eid)
+    if ent is None:
+        return ""
+    said = [f.quote or f.text for f in ent.facts[:facts]]
+    return (f"name: {ent.name}\n   kind: {ent.kind} (unreliable)\n   "
+            + "\n   ".join(s[:220] for s in said if s))
+
+
+def verifier(role: llm.Role | None = None) -> Any:
+    """One pair in, one verdict out. `""` when the model is away."""
+    from . import llm
+
+    use: llm.Role = role if role is not None else llm.Role(
+        model="qwen2.5:7b-instruct", temperature=0.0, max_tokens=250,
+        num_ctx=8192, seed=7)
+
+    def ask(graph: Any, pair: Pair) -> tuple[str, str]:
+        told = (
+            f"ENTRY A\n   {_about(graph, pair.left)}\n\n"
+            f"ENTRY B\n   {_about(graph, pair.right)}\n\n"
+            f"HOW MUCH OF THEIR SURROUNDINGS THEY SHARE: "
+            f"{pair.jaccard:.0%} ({pair.shared} in common)\n"
+            f"ONE NAME IS THE TAIL OF THE OTHER: "
+            f"{'yes' if pair.tail else 'no'}"
+        )
+        try:
+            got = llm.structured(
+                use,
+                [{"role": "system", "content": ASK},
+                 {"role": "user", "content": told}],
+                SCHEMA, tag="resolve")
+        except llm.NoModel:
+            return "", ""
+        return str(got.get("verdict", "")), str(got.get("because", ""))
+
+    return ask
+
+
+def resolve(graph: Any, pairs: list[Pair], *, ask: Any = None,
+            say: bool = True) -> Run:
+    """Decide every pair. Nothing is merged here -- see `merge`."""
+    import time
+
+    ask = ask or verifier()
+    out = Run()
+    for n, pair in enumerate(pairs, 1):
+        started = time.monotonic()
+        verdict, because = ask(graph, pair)
+        out.seconds += time.monotonic() - started
+        out.calls += 1
+        if not verdict:
+            out.unanswered += 1
+            continue
+        out.counts[verdict] = out.counts.get(verdict, 0) + 1
+        out.decided.append(Decided(pair, verdict, because))
+        if say and n % 10 == 0:
+            print(f"    {n}/{len(pairs)}  {out.counts}  "
+                  f"{out.seconds:.0f}s", flush=True)
+    return out
+
+
+def merge(graph: Any, left: str, right: str) -> str:
+    """Fold `right` into `left`, keeping its name as an **alias**.
+
+    **The loser is never discarded.** `graph.reconcile`'s own note gives
+    the reason -- nothing is lost if the rule is ever wrong -- and a
+    verifier is a rule that will sometimes be wrong. Returns the surviving
+    id.
+    """
+    keep, gone = graph.entities.get(left), graph.entities.get(right)
+    if keep is None or gone is None or keep is gone:
+        return left
+    keep.facts += gone.facts
+    keep.aliases = tuple(dict.fromkeys(
+        (*keep.aliases, gone.name, *gone.aliases)))
+    keep.links = tuple(dict.fromkeys((*keep.links, *gone.links)))
+    del graph.entities[right]
+    for name in (gone.name, *gone.aliases):
+        folded = key(name)
+        if folded:
+            graph.index[folded] = keep.id
+    return keep.id
+
+
+#: A head noun followed by a reference to another entity. **Positional, not
+#: a vocabulary.** A temple *of* a god, a symbol *of* a god, a quest *to*
+#: do something: the head is the entity and the tail names a different one.
+#: A title or an adjective in front of a name has no such head, so it is
+#: one thing said longer -- which is the other half of the pattern.
+REFERENTIAL = (" of ", " to ", ":")
+
+
+def referential(long_name: str) -> bool:
+    """Does the longer name point at another entity rather than qualify it?"""
+    return any(token in long_name.lower() for token in REFERENTIAL)
+
+
+def decide(pair: Pair, left_name: str, right_name: str, *,
+           jaccard: float = 0.15) -> str:
+    """`same | different | unsure`, from two free features.
+
+    **This beat the model, measured, and the model was shown both
+    features.** Scored on 51 hand-labelled tail pairs -- 19 same, 30
+    different, 2 unsure:
+
+    ```
+    rule                                        acc    MCC    merge P/R
+    always 'different' (the majority class)     59%  +0.000     0%/  0%
+    the local 7B verifier                       61%  +0.170   100%/  5%
+    jaccard >= 0.3                              73%  +0.441    82%/ 47%
+    'X of Y' -> different, else jaccard >= 0.15 80%  +0.604    87%/ 68%
+    'X of Y' alone                              80%  +0.652    67%/ 95%
+    not 'X of Y' AND jaccard >= 0.25            76%  +0.535    91%/ 53%
+    ```
+
+    The verifier answered `different` to 18 of the 19 true `same` pairs --
+    100% merge precision and **5% recall**, which is `reconcile`'s own
+    failure mode in a new costume. `ASK` describes `different` with a vivid
+    exemplar -- a god, and an object named after that god -- and most of these
+    pairs superficially match it, so the model pattern-matched to the
+    example rather than reading the evidence. That is this tree's
+    "what the model is shown decides it" rule, paid for again.
+
+    **The rule implemented here is the 87%/68% one, not the highest MCC.**
+    A merge is destructive -- it folds one entity into another -- so merge
+    *precision* is worth more than accuracy, and the jaccard term buys 20
+    points of it for 27 of recall.
+
+    **A caveat that matters more than the figures: the `'X of Y'` feature
+    was derived BY READING THESE 51 PAIRS while labelling them, so it is
+    fit on its own test set and +0.604 is optimistic.** It needs
+    validating on pairs it was not drawn from -- the 221 edit-blocked pairs
+    are the obvious held-out set and are unlabelled. Until that is done
+    this is a promising rule rather than a measured one.
+    """
+    long_name = max((left_name, right_name), key=len)
+    if referential(long_name):
+        return "different"
+    if pair.jaccard >= jaccard:
+        return "same"
+    # **Not `different`.** Fellegi-Sunter's third bucket: an ambiguous pair
+    # goes to review rather than being guessed, and a two-way classifier
+    # turns every hard pair into a silent wrong merge or a silent miss.
+    return "unsure"
