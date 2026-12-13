@@ -172,6 +172,40 @@ there is no row in this system to win -- deriving a DC is not substituting
 for a printed number, it is supplying one the source never gave. The rule
 stands, scoped: *the printed row wins within its own edition.*
 
+### The level is equivalent across editions, and may have to be derived
+
+Camille, 2026-12-12: *"let's just keep level equivalent across editions."*
+So a 5th-level party is a 5th-level party in either, and nothing converts.
+
+**But the 2e module in hand never states its own party level**, which is
+the case the rule has to survive. Searched over all 129 pages: 22
+`Nth-level` mentions and every one is an NPC or a spell --
+
+```
+"a 7th-level fighter, a 7th-level mage, and an 8th-level thief"
+"Five 5th-level guards watch each level"
+levels mentioned: {1:2, 2:1, 3:2, 5:4, 7:4, 8:1, 9:1, 10:3, 12:1, ...}
+```
+
+-- so the range lives on a cover or a back page the text layer does not
+carry, and asking the person who dropped the file in is the one thing a
+drop-in path cannot do.
+
+**The opposition's own levels are the derivation.** They are the single
+number a cross-edition page states comparably: a 5th-level fighter is a
+5th-level fighter in both editions by the ruling above, and 2e pitches
+opposition near the party. So the party level can come from the levels the
+page assigns to the creatures it fields, which keeps rule 1 intact -- a
+level is read off a *stated* number, never invented, and never converted.
+
+Two things that must come with it, neither built:
+
+* **It is printed.** A derived party level sizes every budget and every DC
+  in the module, so it is the largest single inference in a conversion and
+  belongs in `Step.notes` the way a clamp does.
+* **A stated level wins.** Where a module does say, that is a printed row
+  and the derivation does not get a vote.
+
 **None of it is built here yet.** `as_module` writes no DC and gets its
 roster from a 4e-shaped regex, so on a 2e module it produces scenes with
 no fights rather than wrong fights. That is the safe failure and not the
