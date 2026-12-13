@@ -971,3 +971,72 @@ def write(built: Built, module_id: str) -> tuple[Path, Path]:
         for item in built.discards:
             fh.write(item.line() + "\n")
     return view, ledger
+
+
+#: A page boundary in a transliterated source. The OCR pass that produced
+#: the markdown keeps one per page, which is what makes a markdown source
+#: usable at all: `importer.extract_text` writes the whole file as ONE page
+#: and an empty outline, so every page range in the module becomes "0-0".
+PAGE_MARK = re.compile(r"^<!--\s*page\s+(\d+)\s*-->\s*$", re.M)
+
+#: An ATX heading, with its depth.
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.M)
+
+
+def from_markdown(source: Path, module_id: str) -> dict:
+    """Split a transliterated adventure into pages, and read its headings.
+
+    **For a source that is already text, where the PDF's own text layer is
+    not good enough.** The module in hand is the case: it is set in a
+    decorative display face and the PDF layer mangles every header --
+    `JUS+ +HE fAC+S` for "JUST THE FACTS" -- so the label that states each
+    chapter's party level is destroyed while the numbers survive. A
+    transliteration keeps the label, and keeps 278 headings the PDF has no
+    bookmark tree for.
+
+    Writes the same shape `importer.extract` does, so everything
+    downstream is unchanged: `pages/NNNN.txt` and an `outline.json` of
+    `{title, depth, page}`. The headings are the markdown's own, with
+    `#` mapped to depth 0 so the depth means what a PDF outline's does.
+
+    Returns the counts rather than printing them.
+    """
+    text = source.read_text(errors="replace")
+    into = MODULES / Path(module_id).name
+    pages = into / "pages"
+    pages.mkdir(parents=True, exist_ok=True)
+
+    # -- split on the page markers. Anything before the first one is the
+    #    front matter and goes to page 0, which `not_a_scene` already
+    #    treats as a cover.
+    marks = list(PAGE_MARK.finditer(text))
+    spans: list[tuple[int, str]] = []
+    if marks:
+        head = text[:marks[0].start()].strip()
+        if head:
+            spans.append((0, head))
+        for i, m in enumerate(marks):
+            end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+            spans.append((int(m.group(1)), text[m.end():end]))
+    else:
+        # **No markers is a real source, not an error**, and it is the one
+        # `extract_text` already handles badly. One page is wrong but it is
+        # what the file supports; the outline below still works.
+        spans.append((0, text))
+
+    for n, body in spans:
+        (pages / f"{n:04d}.txt").write_text(body)
+
+    outline = []
+    for n, body in spans:
+        for m in HEADING.finditer(body):
+            outline.append({"title": m.group(2).strip(),
+                            "depth": len(m.group(1)) - 1, "page": n})
+    (into / "outline.json").write_text(
+        json.dumps(outline, indent=2, ensure_ascii=False) + "\n")
+    # Nothing writes `read-aloud.json` here: boxed text in a markdown
+    # source is a blockquote and finding it is a separate job from
+    # splitting. An absent file is already handled -- `read_aloud_for`
+    # returns "".
+    return {"pages": len(spans), "outline": len(outline),
+            "chars": len(text), "into": str(into)}

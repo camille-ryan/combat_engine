@@ -172,39 +172,60 @@ there is no row in this system to win -- deriving a DC is not substituting
 for a printed number, it is supplying one the source never gave. The rule
 stands, scoped: *the printed row wins within its own edition.*
 
-### The level is equivalent across editions, and may have to be derived
+### The level is equivalent across editions, and is stated per chapter
 
 Camille, 2026-12-12: *"let's just keep level equivalent across editions."*
 So a 5th-level party is a 5th-level party in either, and nothing converts.
 
-**But the 2e module in hand never states its own party level**, which is
-the case the rule has to survive. Searched over all 129 pages: 22
-`Nth-level` mentions and every one is an NPC or a spell --
+**The 2e module states it, once per chapter**, in a header block --
+Camille's correction, and an earlier note here wrongly said the module
+never states a level at all. It does; the pattern that looked for it was
+wrong in a way worth recording.
+
+**The label is destroyed and the numbers survive.** The header is set in a
+decorative display face and the PDF's own text layer mangles it:
 
 ```
-"a 7th-level fighter, a 7th-level mage, and an 8th-level thief"
-"Five 5th-level guards watch each level"
-levels mentioned: {1:2, 2:1, 3:2, 5:4, 7:4, 8:1, 9:1, 10:3, 12:1, ...}
+'JUS+ +HE fAC+S, BERK'    "JUST THE FACTS, BERK"   -- t becomes +
+'t. 1 4th to 6th'          "LEVELS: 4th to 6th"
+'11, 5thto8th'             "LEVELS: 5th to 8th"
 ```
 
--- so the range lives on a cover or a back page the text layer does not
-carry, and asking the person who dropped the file in is the one thing a
-drop-in path cannot do.
+That is the same publisher and the same font the planescapeRAG read records
+-- *"a decorative font for pull quotes that mis-OCRs `t` as `+`"* -- except
+here it is the text layer rather than OCR. Matching the **shape** rather
+than the label recovers 8 of the headers; one more is unrecoverable
+(`1st to J rd`, where the face ate the *digit*), and two were never found.
 
-**The opposition's own levels are the derivation.** They are the single
-number a cross-edition page states comparably: a 5th-level fighter is a
-5th-level fighter in both editions by the ruling above, and 2e pitches
-opposition near the party. So the party level can come from the levels the
-page assigns to the creatures it fields, which keeps rule 1 intact -- a
-level is read off a *stated* number, never invented, and never converted.
+**A transliteration beats working around it.** Camille pointed at an OCR
+pass over the same book, and `intake.from_markdown` splits it on the page
+markers it kept:
 
-Two things that must come with it, neither built:
+```
+                      PDF text layer   transliteration
+pages                            129               129
+outline entries                    0               274
+'Levels: N to M'                   0                10
+'Number of PCs: N to M'            0                10
+```
 
-* **It is printed.** A derived party level sizes every budget and every DC
-  in the module, so it is the largest single inference in a conversion and
-  belongs in `Step.notes` the way a clamp does.
-* **A stated level wins.** Where a module does say, that is a printed row
-  and the derivation does not get a vote.
+So the label reads cleanly for **all ten chapters** where shape-matching
+found eight, and 274 headings arrive where the PDF has no bookmark tree at
+all. The lesson generalises past this book: **where a source's own text
+layer fights you, a better transliteration is worth more than a cleverer
+pattern.**
+
+**`party_level` is per chapter and rises through the module:**
+
+```
+p15  1-3    p23  2-4    p33  3-5    p43  4-6    p53  4-6
+p63  5-8    p69  5-8    p81  6-9    p91  6-9    p103 7-9
+```
+
+`Module.party_level` is one field, so a converted multi-chapter module
+either carries the first chapter's level and drifts by six levels, or the
+field moves onto the scene. That is a real schema question and is not
+answered here.
 
 **None of it is built here yet.** `as_module` writes no DC and gets its
 roster from a 4e-shaped regex, so on a 2e module it produces scenes with
