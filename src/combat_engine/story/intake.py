@@ -622,6 +622,7 @@ def roster_in(text: str) -> list[dict]:
 
 def enrich_scene(module_id: str, scene: dict, *,
                  classify: Callable[[str], str] | None = None,
+                 roster: Callable[[str], list[dict]] | None = None,
                  ) -> tuple[dict, list[Discard]]:
     """Fill one thin scene from its own pages. Returns it and what was not used.
 
@@ -647,6 +648,14 @@ def enrich_scene(module_id: str, scene: dict, *,
         blocked = ""
         if want == "combat":
             foes = roster_in(body)
+            # **The regex first, the model only when it finds nothing.**
+            # `roster_in` is free and exact on the edition it was shaped
+            # for; the reader costs a call and is the only thing that can
+            # read a page from another one. Measured on the 2e module: 8
+            # of 45 scenes were refused as `combat` for want of a roster
+            # the regex could not see. `#1834`.
+            if not foes and roster is not None:
+                foes = roster(body)
             if foes:
                 out["foes"] = foes
             else:
@@ -923,6 +932,7 @@ def classifier(role: llm.Role | None = None) -> Callable[[str], str]:
 
 def enrich(module_id: str, ids: list[str], *,
            classify: Callable[[str], str] | None = None,
+           roster: Callable[[str], list[dict]] | None = None,
            arm: str = ARM) -> dict:
     """Enrich named scenes, validate the whole module, then publish.
 
@@ -941,7 +951,7 @@ def enrich(module_id: str, ids: list[str], *,
         if sid not in by_id:
             continue
         fresh, lost = enrich_scene(module_id, raw["scenes"][by_id[sid]],
-                                   classify=classify)
+                                   classify=classify, roster=roster)
         raw["scenes"][by_id[sid]] = fresh
         dropped += lost
         done.append(sid)

@@ -174,12 +174,17 @@ def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
         return _report(module_id, raw, arm, started, enriched=0, refused=[])
     ids = [s["id"] for s in raw["scenes"]]
     classify = intake.classifier()
+    # **The model-driven roster reader, for a page the 4e regex cannot
+    # read.** `enrich_scene` tries `roster_in` first and only calls this
+    # when it finds nothing, so a 4e module pays for it never. `#1834`.
+    read_roster = propose.roster()
     published: list[str] = []
     refused: list[tuple[list[str], str]] = []
     discards = 0
     for at in range(0, len(ids), batch):
         some = ids[at:at + batch]
-        got = intake.enrich(module_id, some, classify=classify, arm=arm)
+        got = intake.enrich(module_id, some, classify=classify,
+                            roster=read_roster, arm=arm)
         discards += len(got["discards"])
         if got["refused"]:
             refused.append((some, got["refused"]))

@@ -518,6 +518,160 @@ ACTIONS = ("scene", "subblock", "reference")
 #: caller that needs the directory asks for this rather than spelling it.
 ARM = "v3"
 
+#: Asked of a page whose scene the classifier read as a fight, when the
+#: regex found no roster. **A verbatim literal.**
+#:
+#: `intake.roster_in` is a regex shaped for a 4e stat block -- a count, a
+#: creature name, a map-key letter, under `SETUP`. A 2e page states its
+#: opposition in prose, so the regex finds nothing and the scene cannot
+#: become `combat` even though the model read it as one. Measured on the 2e
+#: module: **8 of its 45 scenes** were refused that way. `#1834`.
+#:
+#: **It asks which creatures and how many, and nothing else.** That is the
+#: cross-edition rule and it is not caution: a 2e page states AC that
+#: *descends*, so the field looks importable and is inverted, and hit dice
+#: are not levels. Camille's ruling:
+#:
+#: > *"A cross edition ingest needs to use 4e best practices to set DCs,
+#: > and should use appropriate encounter budgets, potentially reflavoring
+#: > unrelated monsters."*
+#:
+#: So a count of bodies is the only number taken from the page. The level
+#: comes from the module, the size from `story.budget`, and the creature
+#: from `cast_list`'s three tiers -- which already do exactly what Camille
+#: asked for here: *"match the monster by name first ... If no match then
+#: try to find something similar (by type?) like demon -> demon. If
+#: nothing, then just find something in band and adapt it"*. That is tier
+#: 1, tier 2 on the `origin` column, and tier 3 with `reflavour`, and an
+#: out-of-band named creature is re-levelled by `monster_math.adjust_level`
+#: within the DMG's own +/-5 reach before anything is substituted.
+ROSTER_ASK = """\
+You read one page of a tabletop adventure and list the creatures the
+characters will FIGHT on it.
+
+For each kind of creature, give its name exactly as the page spells it and
+how many of them there are.
+
+Only creatures that fight the characters. Not the characters themselves,
+not people they talk to, not creatures the page merely mentions, not an
+example in a rules note.
+
+If the page names no creatures to fight, give an empty list. Do not invent
+one to fill the gap.
+
+Give the COUNT and nothing else numeric. Ignore hit dice, armour class,
+damage and level -- those numbers do not mean here what they meant in the
+book this page came from."""
+
+#: **No `minItems`**, deliberately, and this is the one place in the tree
+#: where that is the right call rather than the bug `#1824` was. An empty
+#: answer here is informative: it says the page names nobody to fight,
+#: which means the classifier was wrong about the scene. Forcing a row
+#: would turn that into an invented creature, and `#1831` measured what
+#: forcing an answer out of this model costs. The caller records the empty
+#: answer instead.
+ROSTER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "creatures": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "count": {"type": "integer"},
+                },
+                "required": ["name", "count"],
+            },
+        },
+    },
+    "required": ["creatures"],
+}
+
+
+#: A trailing parenthetical on a creature name: the edition's own
+#: shorthand. 4e puts a map-key letter there, 2e puts the stat block.
+_TRAILING_CODE = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def roster(role: llm.Role | None = None) -> Callable[[str], list[dict]]:
+    """A page-to-roster reader, for a page the 4e regex cannot read.
+
+    Returns `[{"count": n, "name": str}]` -- the shape `intake.roster_in`
+    returns and `module.parse` accepts -- or `[]` when the page names
+    nobody to fight.
+
+    **Every name is grounded against the page.** A creature the page does
+    not spell is refused, which is the same defence this arm applies to a
+    proposed heading: a claim that will not ground is a discard, not a
+    stored fact. Without it a model that paraphrases "orcs" as "orc
+    warriors" would quietly invent a creature the adventure never named,
+    and `cast_list` would then resolve the invention.
+
+    **The regex's own bounds are kept** -- 1 to 20 of a kind, at most six
+    kinds. They are measured guards rather than taste: a count outside
+    that band is almost always a page number caught by accident, and a
+    roster longer than six is a budget nothing can field.
+    """
+    from . import llm
+
+    use: llm.Role = role if role is not None else llm.Role(
+        model="qwen2.5:7b-instruct", temperature=0.0, max_tokens=500,
+        num_ctx=8192, seed=7)
+
+    def read(body: str) -> list[dict]:
+        if not body.strip():
+            return []
+        try:
+            got = llm.structured(
+                use,
+                [
+                    {"role": "system", "content": ROSTER_ASK},
+                    {"role": "user", "content": f"THE PAGE:\n\n{body}"},
+                ],
+                ROSTER_SCHEMA,
+                tag="propose-roster",
+            )
+        except llm.NoModel:
+            # A dead server leaves the scene as the page had it, the same
+            # answer `intake.classifier` gives. It does not crash a run.
+            return []
+        out: list[dict] = []
+        for item in got.get("creatures") or ():
+            name = " ".join(str(item.get("name", "")).split())
+            try:
+                count = int(item.get("count", 0))
+            except (TypeError, ValueError):
+                continue
+            if len(name) < 3 or not 1 <= count <= 20:
+                continue
+            # **Grounded before the parenthetical is stripped**, so the
+            # check is against what the page actually spells.
+            if ground(name, body) is None:
+                continue
+            # **A trailing parenthetical is the edition's shorthand, not
+            # part of the name.** A 2e page spells a creature with its stat
+            # block attached -- its hit dice, its class-and-alignment code
+            # -- and handing that to `cast_list.find_by_name` resolves
+            # nothing. The 4e path strips the same thing: `ROSTER` captures
+            # the map-key letter in its own group and `roster_in` drops it.
+            #
+            # Measured on the 2e module, two of the first four rosters read
+            # came back carrying one. Stripped here rather than asked for
+            # in the prompt, because *"its name exactly as the page spells
+            # it"* is the instruction that makes the model honest and the
+            # page does spell it that way.
+            bare = _TRAILING_CODE.sub("", name).strip(" -,:")
+            if len(bare) >= 3:
+                name = bare
+            out.append({"count": count, "name": name})
+            if len(out) == 6:
+                break
+        return out
+
+    return read
+
+
 #: Asked per candidate, in a batch. **A verbatim literal.**
 #:
 #: The candidate is handed over with its page's opening text, because that is
