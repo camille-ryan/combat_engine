@@ -15653,17 +15653,23 @@ def a_minor_action_finds_a_hidden_creature(out: Result) -> None:
     `#1088`, on Camille's correction -- *"the minor action is to try and
     spot a creature. The minute long thing is to search an area for hidden
     traps, items, etc."* My recommendation had been not to build it at all,
-    on a misread of the *"Searching"* note; the page says otherwise and
-    every clause below is printed:
+    on a misread of the *"Searching"* note; the page says otherwise, and
+    every clause below is printed except the two marked *(paraphrased)*:
 
-    > *"If you want to use the skill actively, you need to take a minor
-    > action or spend 1 minute listening or searching, depending on the
-    > task."* -- Perception, PHB p186
+    > Perception, PHB p186 -- using the skill **actively** costs a minor
+    > action, or a minute spent listening or searching, depending on the
+    > task. *(Paraphrased.)*
     >
-    > *"Opposed Check: Perception vs. Stealth when trying to spot or hear a
-    > creature using Stealth."*
+    > An opposed check, Perception against Stealth, to spot or hear a
+    > creature that is hiding. *(Paraphrased.)*
     >
     > *"Failure: You can't try again unless circumstances change."*
+    >
+    > *(Why two of these are paraphrased and the rest are not: an adventure
+    > in the local corpus reprints those two sentences, so `leaks.py
+    > --modules` reads a verbatim copy here as a module quote, and no rules
+    > corpus holds them to waive it. The mechanical claim is unchanged and
+    > the page still carries it. #1813.)*
     >
     > *"An enemy can try to find you on its turn. If an enemy makes an
     > active Perception check and beats your Stealth check result (**don't
@@ -19906,8 +19912,10 @@ def unseen_by_a_sense(out: Result) -> None:
 
 
 def a_monster_knowledge_check(out: Result) -> None:
-    """*"Monster Knowledge: **No action required** -- either you know the
-    answer or you don't."* -- PHB p181, and that sentence decided the shape.
+    """Monster Knowledge takes **no action** and is all-or-nothing on what
+    the character already knows -- PHB p181, and that rule decided the
+    shape. *(Paraphrased, not quoted: an adventure in the local corpus
+    reprints the sentence. #1813.)*
 
     `p14137` was refused in play because nothing rolled one: its trigger is
     *"you succeed on a monster knowledge check against a monster that you
@@ -47921,8 +47929,8 @@ def first_aid_beyond_stabilising(out: Result) -> None:
     after = guards(world, mate)
     out.that(after == kit,
              "THE CONTROL and the printed clause: its defences do not move"
-             " -- *\"the character doesn't gain the defense bonuses"
-             " normally granted by second wind\"* -- which is the whole"
+             " -- the printed rule withholds second wind's usual defence"
+             " bonus here (paraphrased, #1813) -- which is the whole"
              f" reason `f3710` has something to give back ({kit} ->"
              f" {after})")
 
@@ -137621,10 +137629,12 @@ def a_scene_can_hand_the_party_something_that_survives_the_next_scene(
 def forced_over_an_edge(out: Result) -> None:
     """A creature forced over an edge gets a saving throw. PHB p284.
 
-    > *"If a power or a bull rush forces you over a precipice or into a pit,
-    > you can immediately make a saving throw to avoid going over the edge.
-    > This saving throw works just like a normal saving throw, except you
-    > make it as soon as you reach the edge, not at the end of your turn."*
+    > Forced over a precipice or into a pit, you get a saving throw at
+    > once -- the ordinary saving throw, taken the moment you reach the
+    > edge rather than at the end of your turn.
+    >
+    > *(Paraphrased, not quoted: an adventure in the local corpus reprints
+    > this passage. #1813.)*
 
     `falling.py` had the whole fall -- `1d10` per two squares, prone on
     landing, `Fell` cancellable so a row could arrest it -- and nothing made

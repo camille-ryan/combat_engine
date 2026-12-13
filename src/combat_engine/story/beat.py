@@ -504,9 +504,9 @@ class Playing:
         **A character is not shown its own past turn, nor the DM narrating
         it.** `#1805`: asked what she does, a companion was handed her own
         previous line and the DM's third-person narration of it -- *"She
-        whispers, 'Vadriar,'"* -- and returned `{"speech": "Kestra
+        whispers, 'Dalmir,'"* -- and returned `{"speech": "Kestra
         whispers, "}`, copying the narration's grammar into her own mouth.
-        It compounds across turns: `'Vadriar'`, then `'Kestra whispers,'`,
+        It compounds across turns: `'Dalmir'`, then `'Kestra whispers,'`,
         then `'Kestra whispers, her voice low and thoughtful.'`
 
         `story/CLAUDE.md` already names the mechanism, for the DM's side of
@@ -560,7 +560,7 @@ def _without(said: str, who: str) -> str:
         named = re.search(rf"\b{re.escape(who)}\b", part)
         # **A pronoun continuation goes with the sentence it continues.**
         # The first draft matched the NAME only, and so kept the exact
-        # sentence this exists to remove: *"She whispers, 'Vadriar,' her
+        # sentence this exists to remove: *"She whispers, 'Dalmir,' her
         # voice barely above a murmur."* -- which names nobody. Once a
         # sentence about this character is dropped, the following ones
         # carry on about them in the third person until somebody else is
@@ -568,8 +568,8 @@ def _without(said: str, who: str) -> str:
         pronoun = re.match(r"\s*(He|She|They|His|Her|Their)\b", part)
         # **Subject position, not anywhere in the sentence.** The first
         # version searched the whole sentence and so kept *"She whispers,
-        # 'Vadriar,' her voice barely above a murmur"* -- because it
-        # mentions Vadriar. He is what she SAYS; she is who it is about.
+        # 'Dalmir,' her voice barely above a murmur"* -- because it
+        # mentions Dalmir. He is what she SAYS; she is who it is about.
         other = re.match(r"\s*(?!He\b|She\b|They\b|His\b|Her\b|Their\b)"
                          r"[A-Z][a-z]{2,}", part)
         if named:

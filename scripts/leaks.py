@@ -1034,6 +1034,28 @@ def _rules_runs() -> set[str]:
             text = (fields or {}).get(key)
             if isinstance(text, str) and len(text) > 40:
                 out |= _module_runs(text)
+    # **The compendium's glossary, which is the rules defining themselves.**
+    # The third widening, and the same argument as #917's second one: a
+    # driver docstring quotes the printed rule it asserts -- `prove-a-rule`
+    # requires the claim to come off the card -- and an adventure reprints
+    # the rules it uses, so the two corpora collide on text that is nobody's
+    # adventure prose. Measured over `scripts/drivers.py`: **29 colliding
+    # runs, 12 of them waived by this alone**, and `Item`, `Ritual`,
+    # `Power`, `Feat`, `Class`, `Race` and `Skill` add 760,000 runs and
+    # waive **nothing** further, so the glossary is the whole of what the
+    # compendium can contribute here and the rest is not worth the read.
+    #
+    # `PlainTxt` rather than `Txt`: the latter carries markup an adventure's
+    # reprint does not.
+    #
+    # **Absent, this contributes nothing and the gate gets STRICTER**, which
+    # is the safe direction for a file nothing commits -- a missing
+    # compendium costs findings that are false, never ones that are real.
+    # #1813.
+    with contextlib.suppress(sqlite3.Error):
+        book = sqlite3.connect(f"file:{SOURCE}?mode=ro", uri=True)
+        for (txt,) in book.execute("select PlainTxt from Glossary"):
+            out |= _module_runs(txt or "")
     return out
 
 
@@ -1060,7 +1082,23 @@ def _module_material() -> tuple[set[str], dict[str, str], int]:
                 # capitalised word. A cast entry written as "the halfling by
                 # the door" is the module's own paraphrase and names nobody.
                 caps = [w for w in who.split() if w[:1].isupper()]
-                if caps and len(who) >= MODULE_NAME_MIN:
+                # **And one capitalised ordinary word is a heading, not a
+                # name.** `scene.get("name")` harvests section titles
+                # alongside the cast, so a scene called "Conclusion" became
+                # a guarded term and reddened a docstring using the word in
+                # its ordinary sense -- the one finding of six that was not
+                # a leak. The `caps` test above cannot see it, because a
+                # heading is capitalised exactly as a name is.
+                #
+                # **Single-word only**, which is the same line
+                # `sanitise.ordinary` draws for itself: two ordinary words
+                # joined is how an invented name in this genre is very often
+                # built, so a multi-word heading stays guarded. Measured
+                # over the six local modules: 1 of 200 names dropped, and
+                # every character name kept -- the eleven single-word cast
+                # entries are all answered `False` by `ordinary`. #1813.
+                one_word = len(who.split()) == 1 and ordinary(who.lower())
+                if caps and not one_word and len(who) >= MODULE_NAME_MIN:
                     names[who] = module.parent.name
         aloud = module.parent / "read-aloud.json"
         if aloud.exists():

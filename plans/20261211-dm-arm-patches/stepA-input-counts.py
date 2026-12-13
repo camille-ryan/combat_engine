@@ -51,7 +51,7 @@ def said_for_self(name: str, speech: str) -> bool:
     """Is this `speech` a stage direction rather than words?
 
     **Two shapes, both measured.** A line opening with the speaker's own
-    name -- `"Kestra whispers,"` -- and a bare single word -- `"Vadriar"`.
+    name -- `"Kestra whispers,"` -- and a bare single word -- `"Dalmir"`.
     The first is the model copying the DM's third-person narration of
     itself; the second is what it degrades from. `#1805`.
     """
