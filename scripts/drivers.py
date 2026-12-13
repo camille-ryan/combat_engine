@@ -103318,6 +103318,24 @@ def a_rule_for_running_the_session_is_not_a_fact_about_the_world(
         f"administration={tally['administration']} kept={tally['kept']} "
         f"furniture={tally['furniture']} offered={tally['offered']}",
     )
+
+    # **The retry prompt is still the first one minus one paragraph.**
+    # `#1831`: a page that comes back empty is asked again without the
+    # verbatim-copy clause, and the two prompts are separate verbatim
+    # literals so neither is assembled at runtime. That is what makes them
+    # able to drift -- and a retry that has become identical to the first
+    # call costs a request, recovers nothing, and looks exactly like the
+    # model declining twice. Nothing else can see that.
+    drift = ingest.agrees_with_system()
+    out.that(not drift,
+             "`SYSTEM_RETRY` is still `SYSTEM` minus the verbatim-copy "
+             "paragraph, so the retry asks a different question from the "
+             f"call it is retrying ({drift or 'they agree'})")
+    out.that("word for word" in ingest.SYSTEM
+             and "word for word" not in ingest.SYSTEM_RETRY,
+             "and the clause is present in one and absent from the other "
+             "by name -- the pair, so a check that passed on two empty "
+             "strings would fail")
     out.that(
         graph.find("renown") is None
         and graph.find("gate sergeant") is not None,

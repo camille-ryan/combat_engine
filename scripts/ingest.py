@@ -122,6 +122,74 @@ names, and the labels of rules tables.
 
 Write in English."""
 
+#: Asked **once** when `SYSTEM` returns nothing at all for a page.
+#:
+#: `SYSTEM` without its verbatim-copy paragraph, and the reason is
+#: measured. On a page the scan mangled, that paragraph makes the model
+#: give up on the **whole page** rather than hand over what it can: 7 of
+#: module D's 33 text-carrying pages returned `{"entities": []}`, 9 times
+#: out of 9 at a fixed seed, and one of them is the adventure's own
+#: factions-and-NPCs page. Ablating the prompt clause by clause, this is
+#: the only line whose removal recovers them. `#1831`.
+#:
+#: **The clause is not earning what it asks for.** Without it the model
+#: copies verbatim anyway -- 7 of 8 quotes came back at 0 edits -- and the
+#: one that did not was refused by `ground()`, which checks every quote
+#: against the page regardless. So the paragraph duplicates a gate we
+#: already have, and its way of failing loses a page where `ground()`
+#: loses a fact.
+#:
+#: **A retry rather than a deletion**, on Camille's call: *"Try the first
+#: for now."* Of the three options measured, this one leaves `SYSTEM`
+#: byte-identical for every page that already works and pays one extra
+#: call on about 1 page in 10:
+#:
+#:     arm                    grounded  exact  pages lost
+#:     SYSTEM only                  48     28           7
+#:     SYSTEM, retry on empty       96     60           0
+#:     SYSTEM_RETRY only           105     56           0
+#:
+#: **A second verbatim literal, not `SYSTEM.replace(...)`.** Assembling it
+#: would make a later edit to `SYSTEM` silently turn the retry into a
+#: duplicate of the first call -- a dead retry that still costs a request.
+#: `agrees_with_system()` asserts the two differ by exactly that paragraph.
+SYSTEM_RETRY = """\
+You read one page of a tabletop adventure and list what it names.
+
+For each person, place, thing, group, creature or idea the page names,
+give its name exactly as the page spells it, what kind of thing it is, and
+**one sentence copied from the page** that says something about it.
+
+Skip page furniture: headings, chapter titles, page numbers, product
+names, and the labels of rules tables.
+
+Write in English."""
+
+#: The paragraph the retry drops. Written once, read by the check below.
+_VERBATIM_CLAUSE = """\
+Copy the sentence word for word. Do not tidy it, do not shorten it, do not
+join two sentences, do not write your own. If there is no sentence on the
+page you can copy, leave that entity out.
+
+"""
+
+
+def agrees_with_system() -> str:
+    """`SYSTEM_RETRY` is `SYSTEM` minus the verbatim-copy paragraph.
+
+    Two literals rather than one built from the other, so this is what
+    stops them drifting. A retry identical to the first call is the
+    failure being guarded: it would cost a request, recover nothing, and
+    look exactly like the model declining twice.
+    """
+    want = SYSTEM.replace(_VERBATIM_CLAUSE, "")
+    if want == SYSTEM_RETRY:
+        return ""
+    if SYSTEM_RETRY == SYSTEM:
+        return "SYSTEM_RETRY is identical to SYSTEM -- the retry is dead"
+    return ("SYSTEM_RETRY is not SYSTEM minus the verbatim-copy "
+            "paragraph; one of the three has been edited alone")
+
 
 #: Curly punctuation the page uses and a model does not. Written as escapes
 #: rather than literals because `ruff` reads a bare curly quote in source as
@@ -393,7 +461,7 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
     #: every asked page that stored nothing. See the note in the loop.
     silent: list[tuple[int, int, dict]] = []
     tally = {"pages": 0, "offered": 0, "kept": 0, "unquotable": 0,
-             "named": 0,
+             "named": 0, "retried": 0, "recovered": 0,
              "mended": 0, "mechanical": 0, "furniture": 0,
              "administration": 0, "seconds": 0.0}
     for n in pages:
@@ -406,6 +474,20 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": f"THE PAGE:\n\n{text}"},
         ], SCHEMA)
+        if not (got.get("entities") or []):
+            # **Asked again without the verbatim-copy paragraph.** See
+            # `SYSTEM_RETRY`: that paragraph makes the model abandon a
+            # whole mangled page rather than hand over what it can, and
+            # `ground()` below enforces the same fidelity per fact. Once,
+            # not until it passes -- `story/CLAUDE.md`'s argument against
+            # retries holds, and a second empty answer is the honest one.
+            tally["retried"] += 1
+            got = ask(role, [
+                {"role": "system", "content": SYSTEM_RETRY},
+                {"role": "user", "content": f"THE PAGE:\n\n{text}"},
+            ], SCHEMA)
+            if got.get("entities"):
+                tally["recovered"] += 1
         tally["seconds"] += time.monotonic() - started
         # **A page that stores nothing is recorded with WHICH reason.**
         # Measured over the six adventures on disk: **43 of 440
@@ -559,6 +641,16 @@ def main() -> int:
     for short, long in folded:
         print(f"      folded {short!r} into {long!r}")
     print(f"  {len(graph.entities):5} distinct entities after merging")
+    if tally["retried"]:
+        # **Printed, because a silent retry is a cost nobody can see.**
+        # `#1831`: the first call returns nothing on a mangled page and
+        # the second drops the verbatim-copy paragraph. How often that
+        # WORKS is the number that says whether the retry earns its
+        # request.
+        print(f"  {tally['retried']:5} page(s) came back empty and were "
+              f"asked again without the verbatim-copy clause")
+        print(f"  {tally['recovered']:5} of those then gave something "
+              f"({tally['recovered'] / tally['retried']:.0%})")
     if tally["offered"]:
         print(f"  {tally['kept'] / tally['offered']:.0%} of what the model "
               f"offered could be pointed at the page")
