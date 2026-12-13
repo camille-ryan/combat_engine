@@ -89,6 +89,105 @@ def validate(path: str) -> int:
     return 0
 
 
+#: `--cast` could not ask its question, which is not a pass. `check.py`
+#: reads this the way `leaks.py`'s own `NOTHING_IN_SCOPE` is read.
+NO_DATABASE = 3
+
+
+def cast(path: str) -> int:
+    """Does every foe line in this module name a creature the database holds?
+
+    `#1812`, on Camille's note reviewing the ingest flowchart:
+
+    > *"The check command running without the games db. I think this is
+    > almost entirely fine, but it would be useful to see if monsters in
+    > the module already exist in the db."*
+
+    **A separate flag and not part of `--validate`, deliberately.**
+    `--validate` is the one command a converter runs before anything is
+    built, so it works with no `game.db` at all and resolution is not done
+    at validation time -- `story/CLAUDE.md` states that as a rule. Folding
+    this in would make the cheap check depend on a built database.
+
+    **A miss is not an error and the output says so.** `cast_list` falls
+    through the name tier to theme matching by design, which is why a
+    module from another edition works at all. What is wrong today is that
+    the name tier's hit rate is the component's own stated measurement --
+    *"the name tier is tried first, and its hit rate is the measurement to
+    keep"* -- and nothing printed it, so a converter saw a clean
+    `--validate` while a dozen opposition lines were quietly dressed as
+    whatever the theme tier picked.
+
+    **`usable` and `in_tier` are asked separately, because a ref that
+    resolves and cannot be fielded is a different failure wearing the same
+    symptom.** A name hit rate alone says nothing about whether those refs
+    can be put on a board at this module's level, and `loader.pick`'s gate
+    lives in `pick` rather than in `spawn`.
+    """
+    from combat_engine.db import GAME
+    from combat_engine.story import cast_list
+
+    try:
+        module = module_mod.load(path)
+    except module_mod.ModuleError as exc:
+        print(exc)
+        return 1
+    if not GAME.exists():
+        # **Refused rather than reported as clean.** A walk that cannot see
+        # its subject exiting 0 is indistinguishable from one that looked
+        # and found nothing, which is the fault `scripts/CLAUDE.md` names.
+        print(f"{module.id}: no built database at {GAME}, so whether these "
+              f"creatures exist cannot be asked.\n"
+              f"  Run: uv run scripts/build.py")
+        return NO_DATABASE
+
+    lines = resolved = 0
+    missing: list[tuple[str, str, int]] = []
+    unusable: list[tuple[str, str, str]] = []
+    out_of_tier: list[tuple[str, str, str]] = []
+    for scene in module.scenes.values():
+        for foe in scene.foes:
+            lines += 1
+            ref = cast_list.find_by_name(foe.name)
+            if not ref:
+                missing.append((scene.id, foe.name, foe.count))
+                continue
+            resolved += 1
+            if not cast_list.usable(ref):
+                unusable.append((scene.id, foe.name, ref))
+            elif not cast_list.in_tier(ref, module.party_level):
+                out_of_tier.append((scene.id, foe.name, ref))
+
+    rate = resolved / lines if lines else 0.0
+    print(f"{module.id}: {lines} foe line(s) over "
+          f"{sum(1 for s in module.scenes.values() if s.foes)} scene(s) "
+          f"with opposition")
+    print(f"  by name     {resolved} of {lines} resolve  {rate:.0%}")
+    if missing:
+        print(f"  no ref      {len(missing)} -- the theme tier will dress "
+              f"these, so the fight is built from the module's words rather "
+              f"than its creatures")
+        for sid, name, count in missing:
+            print(f"                {sid:<38} {count} x {name}")
+    if unusable:
+        print(f"  not usable  {len(unusable)} -- the ref exists and "
+              f"`loader.pick` will not offer it (unwritten, or defective)")
+        for sid, name, ref in unusable:
+            print(f"                {sid:<38} {name} -> {ref}")
+    if out_of_tier:
+        print(f"  out of tier {len(out_of_tier)} at party level "
+              f"{module.party_level} -- resolves, and is deferred at play "
+              f"time rather than fielded out of its depth")
+        for sid, name, ref in out_of_tier:
+            print(f"                {sid:<38} {name} -> {ref}")
+    if not lines:
+        print("  no combat scene states a roster, so there is nothing to ask")
+    # **Exit 0 even with misses.** They are the designed fallthrough, not a
+    # defect, and a gate that reddened on them would be a gate on every
+    # cross-edition module. The number is the product here.
+    return 0
+
+
 def choose_exit(scene: module_mod.Scene, module: module_mod.Module) -> str:
     """Ask which way, when a scene genuinely branches. `""` takes the first.
 
@@ -627,6 +726,15 @@ def main() -> int:
         "print what it holds",
     )
     ap.add_argument(
+        "--cast", metavar="MODULE",
+        help="does every foe line in this module name a creature the built "
+        "database holds? Prints the name tier's hit rate, every line that "
+        "resolves to nothing, and every ref that resolves but cannot be "
+        "fielded at the module's level. Needs game.db and refuses without "
+        "it; a miss is the designed fallthrough to theme matching rather "
+        "than an error, so this reports rather than gates",
+    )
+    ap.add_argument(
         "--resume", metavar="NAME",
         help="pick up a saved campaign. Needs --play to say which module, "
         "because a save holds where the party got to and not the adventure "
@@ -763,6 +871,8 @@ def main() -> int:
         )
     if args.validate:
         return validate(args.validate)
+    if args.cast:
+        return cast(args.cast)
     if args.resume and not args.play:
         raise SystemExit("--resume needs --play to say which module to resume into.")
     if args.play:
