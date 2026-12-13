@@ -129,6 +129,54 @@ useless".
 What is clearly worse without it is **naming**: with no outline heading to
 prefer, a mid-sentence line can become a scene's name, and one did.
 
+## A cross-edition page states nothing this engine can read
+
+Camille's ruling, 2026-12-12:
+
+> *"monster stats and skill DCs are completely different between editions.
+> A cross edition ingest needs to use 4e best practices to set DCs, and
+> should use appropriate encounter budgets, potentially reflavoring
+> unrelated monsters."*
+
+Measured on the 2e module in `modules/`, against a 4e one:
+
+```
+marker                    2e module   a 4e module
+DC n (4e skill check)             0           143
+XP n (4e budget)                  0            63
+Level n <role> (4e)               0            70
+HD n (2e hit dice)               28             0
+AC n (both, but inverted)        77            86
+```
+
+**There is nothing to carry over**, and the last row is the trap: 2e AC
+*descends*, so a reader that trusts the field imports a strong defence as a
+weak one. So four rules for a page that is not this edition's:
+
+1. **Never read a number off it.** The model may say a check is *easy,
+   moderate or hard* -- a band is a judgement it can make -- and
+   `dc.dc(level, band)` turns that into the figure. A DC is not a
+   judgement.
+2. **Never read an encounter's size off it.** `story.budget(party_level)`
+   sizes it and prints the clamp when it bites.
+3. **A creature resolves against the database or it is reflavoured**, via
+   `cast_list`'s theme tier and `reflavour`, and the reflavour is recorded
+   so a reader can see the fight is not the printed one.
+4. **The edition is detectable from the text.** A page carrying hit dice
+   and no DC is cross-edition, and nothing has to be told which edition it
+   is reading.
+
+**This does not contradict "the printed row wins over a printed table".**
+That rule is about a 4e row and a 4e table disagreeing. Across editions
+there is no row in this system to win -- deriving a DC is not substituting
+for a printed number, it is supplying one the source never gave. The rule
+stands, scoped: *the printed row wins within its own edition.*
+
+**None of it is built here yet.** `as_module` writes no DC and gets its
+roster from a 4e-shaped regex, so on a 2e module it produces scenes with
+no fights rather than wrong fights. That is the safe failure and not the
+right one.
+
 ## What is measured here, and what is not
 
 **The scored metric is binary: scene against not-a-scene, per page.** On
