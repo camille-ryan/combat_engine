@@ -535,8 +535,14 @@ def skeleton(module_id: str, outline: list[Heading],
 #: source document": the model may say a section is a fight, and the *roster*
 #: is a statement the page makes and must be matched rather than generated.
 #: `#1796` states the other half -- a number from a model cannot be audited.
+#: **`[ \t]+` and never `\s+` between the count and the name.** `\s+`
+#: crosses a newline, so the page number printed at the top of a page gets
+#: glued to the first stat-block header below it. Measured: 3 phantom foe
+#: lines across 5 pages, and one of them put **15 of a creature** into a
+#: scene, which clamped to 3 plus 2 and wiped a party in a played run. The
+#: count and the name are on one line in every roster a page prints.
 ROSTER = re.compile(
-    r"^\s*(\d+)\s+([A-Za-z][A-Za-z'\- ]{2,40}?)\s*\(([A-Za-z]\d?)\)",
+    r"^[ \t]*(\d+)[ \t]+([A-Za-z][A-Za-z'\- ]{2,40}?)[ \t]*\(([A-Za-z]\d?)\)",
     re.M,
 )
 

@@ -84,6 +84,38 @@ slower.** What it buys is that it speaks no publisher's dialect, which is
 the only thing that reaches `#1796`'s drop-in goal. It is not yet better at
 anything else.
 
+## What is measured here, and what is not
+
+**The scored metric is binary: scene against not-a-scene, per page.** On
+that, recall is 100% and precision 50%.
+
+**The three-way decision the model actually makes is NOT measured**, and
+the attempt is recorded here so the number is not mistaken for a verdict:
+
+```
+truth vs said         scene   subblock  reference
+scene                    39         25         25   n=89  recall 44%
+subblock                 12         12         61   n=85  recall 14%
+reference                11          6         16   n=33  recall 48%
+                                         67/207 = 32%
+```
+
+32% against a 33% chance baseline looks damning and **cannot be read that
+way**, because the comparison is unfair by construction: a candidate is
+scored against its **page's** label, and the candidates are per *heading*.
+A stat-block heading on a continuation page scores `subblock` where
+`reference` is arguably right; a sub-block heading on a scene's page scores
+`scene`. Even the one striking figure -- 61 of 85 sub-blocks called
+`reference` -- is confounded, because continuation pages really do carry
+reference material next to sub-blocks.
+
+**So the truth set has to be labelled per candidate before the three-way
+means anything**, and that matters rather than being a nicety: a sub-block
+is folded into the scene above it, carrying that fight's tactics and
+terrain, where reference is discarded. `#1810` is 215 headings lost in
+exactly that gap, so "did it fold or did it throw away" is the question
+worth scoring.
+
 ## The gap to close next, named
 
 **70 of 287 candidates came back with no ruling at all.** A batched call
@@ -94,6 +126,7 @@ nothing makes that true in general -- the fix is to re-ask the unruled, and
 """
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections.abc import Callable
@@ -105,6 +138,7 @@ if TYPE_CHECKING:
 
 from .ground import ground
 from .importer import MODULES, kind_of
+from .intake import THIN
 
 #: The kinds the model may choose from. A closed list, because the one
 #: measurement this tree has on the question says so: asked to judge freely
@@ -479,6 +513,15 @@ class Ruled:
     calls: int = 0
     seconds: float = 0.0
     refused: list = field(default_factory=list)
+    #: Every ruling, per candidate: `(page, heading, action, kind)`.
+    #:
+    #: **Kept because counts cannot score a three-way decision.** The first
+    #: measurement of this pass graded scene-vs-not-scene and nothing else,
+    #: so a `subblock` ruled `reference` counted as correct -- and those two
+    #: are not interchangeable: a sub-block is folded into the scene above
+    #: it, carrying that fight's tactics and terrain, where reference is
+    #: discarded. `#1810` is 215 headings lost in exactly that gap.
+    rulings: list = field(default_factory=list)
     #: Candidates the model returned **no ruling for**. Measured, because a
     #: batched call has no guarantee of one reply per input: on the first
     #: live run 80 of 287 came back unruled and were silently dropped. An
@@ -565,6 +608,8 @@ def adjudicate(module_id: str, pages: list[int], *,
             c = batch[i]
             action = str(r.get("action", ""))
             out.actions[action] = out.actions.get(action, 0) + 1
+            out.rulings.append((c.page, c.text, action,
+                                str(r.get("kind") or "")))
             if action != "scene":
                 continue
             # **Grounded before it is kept.** A heading the page does not
@@ -582,3 +627,78 @@ def adjudicate(module_id: str, pages: list[int], *,
             print(f"    batch {at // per + 1:>3}  {len(out.scenes)} scene(s) "
                   f"so far  {out.seconds:.0f}s", flush=True)
     return out
+
+
+def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
+    """A loadable module from what the adjudicating pass accepted.
+
+    Same rules as `intake.skeleton`, for the same measured reasons: only
+    `roleplay` loads carrying nothing, no field is written as a default
+    because the loader's per-kind check is a truthiness test, ids are
+    deduped deterministically, and the scenes are chained in page order so
+    nothing is orphaned.
+
+    **A kind is only written when its required fields can be grounded.** The
+    model calls four of seven scenes `combat` here, and a combat scene with
+    no roster does not load -- so the kind is dropped to `roleplay` and the
+    reason is recorded rather than the module being made unloadable.
+    """
+    from .intake import roster_in
+
+    chosen = sorted(ruled.scenes)
+    if not chosen:
+        return {"id": module_id, "party_level": 1, "party_size": 5,
+                "start": "", "scenes": [], "_arm": "v3"}
+
+    scenes: list[dict] = []
+    seen: dict[str, int] = {}
+    notes: list[tuple[int, str]] = []
+    for i, n in enumerate(chosen):
+        end = (chosen[i + 1] - 1) if i + 1 < len(chosen) else max(pages)
+        base = _slug_for(ruled, n) or f"page-{n}"
+        if base in seen:
+            seen[base] += 1
+            sid = f"{base}-{seen[base]}"
+        else:
+            seen[base] = 1
+            sid = base
+        scene: dict = {
+            "id": sid,
+            "kind": THIN,
+            "name": _name_for(ruled, n) or f"Page {n}",
+            "_pages": f"{n}-{max(end, n)}",
+            "exits": [],
+        }
+        want = ruled.kinds.get(n, ruled.scenes.get(n, THIN))
+        if want == "combat":
+            foes = roster_in(page_text(module_id, n))
+            if foes:
+                scene["kind"] = "combat"
+                scene["foes"] = foes
+            else:
+                notes.append((n, "read as combat, no roster the page states"))
+        elif want and want != THIN:
+            notes.append((n, f"read as {want}, which needs fields no pass "
+                              f"grounds yet"))
+        scenes.append(scene)
+
+    for a, b in itertools.pairwise(scenes):
+        a["exits"] = [b["id"]]
+    return {
+        "id": module_id, "party_level": 1, "party_size": 5,
+        "start": scenes[0]["id"], "scenes": scenes, "_arm": "v3",
+        "_kind_not_grounded": [{"page": n, "why": w} for n, w in notes],
+    }
+
+
+def _name_for(ruled: Ruled, page: int) -> str:
+    for p, text, action, _k in ruled.rulings:
+        if p == page and action == "scene":
+            return " ".join(text.split())
+    return ""
+
+
+def _slug_for(ruled: Ruled, page: int) -> str:
+    name = _name_for(ruled, page)
+    out = "".join(c if c.isalnum() else "-" for c in name.lower())
+    return "-".join(w for w in out.split("-") if w)[:48]
