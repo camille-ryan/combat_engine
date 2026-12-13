@@ -2720,8 +2720,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
+        # **`lore` too.** A challenge reads `primary`/`secondary` and
+        # nothing walks its lore rows: only `_roleplay` does, and a
+        # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
-                            "readiness", "details", "features"),
+                            "readiness", "details", "features", "lore"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -2730,9 +2733,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # standalone challenge -- complexity 1-2, an action cost per check
         # -- are checked above rather than by refusing the fields outright.
         #
-        # `affordances` and `details` stay refused: a fight runs no beat
-        # loop, so both would be written and never read.
-        "combat": ("affordances", "details"),
+        # `affordances`, `details` and `lore` stay refused: a fight runs
+        # no beat loop, so all three would be written and never read.
+        #
+        # **`lore` was accepted and inert until `#1793`**, and it was not
+        # theoretical: a converter wrote two `lore` rows on an encounter
+        # to carry a printed `Thievery DC 15` lock and a printed
+        # `Athletics DC 20` climb, `--validate` accepted them, and
+        # `converted.py` then reported the scene as **covered** because
+        # the rows existed. Two printed checks converted into nothing and
+        # an instrument called it fine. Verified before refusing: every
+        # read of `scene.lore` is inside `_roleplay` or the beat loop it
+        # drives, which `roleplay`, `vignette` and `rest` reach and a
+        # fight does not.
+        "combat": ("affordances", "details", "lore"),
         # **A rest scene may carry a conversation.** `npcs`, `affordances`,
         # `lore` and `details` were refused here because nothing ran the
         # beat loop on a rest scene, which is the half of #937 that kept it
