@@ -1,13 +1,59 @@
-"""Is this sentence actually on the page? The one home for that question.
+"""Is this sentence actually on the page, and what are the page's own words?
 
-**Moved here out of `scripts/ingest.py`, which is where it was measured.**
-It is a pure function and two import paths now want it: the graph pass and
-the model-first segmenter. A second copy would drift, and the measured
-curve below belongs to *this* code rather than to either caller --
-`scripts/ingest.py` imports it from here now and its behaviour is
-unchanged.
+The one home for that question. `scripts/ingest.py` grounds a model's
+quotes with it and `story/propose.py` grounds a model's headings.
 
-The curve, from `#830`'s run over one adventure:
+The `ground-extracted-text` skill holds the technique and the reasoning;
+this is the implementation. Three rules carry it:
+
+1. **Normalise to build the pattern. Never to produce the answer.**
+2. **Anchor the ends, budget the middle.** Camille's technique.
+3. **A miss is a drop with a reason.** Never store it anyway.
+
+## What the first version got wrong, measured
+
+It folded both sides and returned a slice of the folded **haystack**, so
+every stored quote came back silently re-punctuated. Counted over the six
+adventures on disk: **2,784 of 3,158 stored facts (88.2%) are not
+byte-present in the page they cite**, while `ingest.py`'s docstring claimed
+the page's words *"hyphenation and all"*. `#1819`.
+
+It was also pathologically slow on a miss -- the case the negative control
+is made of, and the case a paraphrasing model produces:
+
+```
+                         before     after
+a miss, median of 8      18.02s     0.002s     max 20.6s -> 0.009s
+a hit,  median of 8       0.000s    0.000s
+span is a slice of the page   --    238/238  100%
+```
+
+A miss ran the whole climb: ten full fuzzy passes at widening budgets over
+a 3,000-character page. Anchoring fails fast, because the engine can only
+begin a match where the first word literally appears. **Nine thousand times
+faster on the case a paraphrasing model produces**, which is also the case
+the negative control is made of -- 1,800 attempts now cost 25s where 1,800
+would have cost about nine hours.
+
+## The negative control, and why it needs a third bucket
+
+Re-measured at 1,800 attempts against the corrected code:
+
+```
+matched, text is a near-duplicate     4    the adventure reprints it
+matched, text is different            0    the number that must be 0
+```
+
+**A corpus with reprinted text needs the control to tell a reprint from a
+leak.** The first run of it reported 1 false hit in 720 and that was the
+control being wrong, not the matcher: the two matched spans were 0.991
+similar, differing in two places by two characters, because the adventure
+prints that passage on two pages. The original `0/98` was taken on a
+sample that happened to draw no reprint.
+
+## The curve
+
+Recovery against a flat-zero negative control, from `#830`:
 
 ```
 max edits   recovered     wrong page
@@ -16,50 +62,59 @@ max edits   recovered     wrong page
         4    47/49  96%    0/98   0%
 ```
 
-**The knee is at two edits and the negative control is flat zero
-throughout** -- 98 attempts to match a quote against a page it did not come
-from, not one false hit, even at eight edits. The 4% that never recovers is
-paraphrase rather than hallucination, and dropping it is the point.
-
-**Climbing from exact also matters for cost.** An error budget set as a
-fraction of the quote's length gives a 200-character quote 40 edits, and
-one pass at that width over a page does not finish.
+**That curve was taken against the folded haystack** and is kept as the
+historical figure rather than as a claim about this code. The negative
+control -- 0 of 98, flat at every budget up to eight -- is the number that
+must not move, and it is what any change here is checked against first.
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 
-#: Hard ceiling on the edits a quote may need. Ten is Camille's number and
-#: the curve above says the useful range ends around four.
-CAP = 10
+#: Curly punctuation a typeset page uses and a model does not. Escapes
+#: rather than literals because `ruff` reads a bare curly quote in source
+#: as an ambiguous character, which it is.
+CURLY = {
+    "\u2019": "'", "\u2018": "'", "\u201c": '"', "\u201d": '"',
+    "\u2014": "-", "\u2013": "-", "\u2026": "...",
+}
 
-#: Curly punctuation the page uses and a model does not. Written as escapes
-#: rather than literals because `ruff` reads a bare curly quote in source as
-#: an ambiguous character, which it is.
-CURLY = {"\u2019": "'", "\u2018": "'", "\u201c": '"',
-         "\u201d": '"', "\u2014": "-", "\u2013": "-"}
-
-#: Shorter than this and a match says nothing -- a six-character string is
-#: on almost every page of almost every book.
+#: Below this many characters a match says nothing: a six-character string
+#: is on almost every page of almost every document.
 FLOOR = 12
+
+#: Edits allowed **inside** an anchored segment, where both ends are exact.
+INTERNAL = 5
+
+#: A segment shorter than this has no middle to anchor around.
+ANCHORABLE = 4
+
+#: How far apart two elided segments may sit. Bounded, or the pattern spans
+#: half the document.
+GAP = 300
+
+#: The old flat whole-quote climb, kept behind a knob and **off**.
+#:
+#: It is what made a miss cost 18 seconds. Left here rather than deleted
+#: because it is the only thing that can match a quote whose **first or
+#: last word** the model got wrong, which anchoring cannot -- so if that
+#: case shows up, this is the knob rather than a rewrite. Turning it on
+#: owes a re-measured negative control.
+FLAT_CAP = 0
+
+_ELLIPSIS = re.compile("\\.{3,}|\u2026")
 
 
 def fold(text: str) -> str:
-    """Normalise both sides so only real differences survive.
+    """Normalise text **for building a pattern**. Never for storing.
 
-    The page is typeset and the model types ASCII, so a quote that is
-    word-for-word right still fails a strict match on punctuation alone.
-    Folding first is what makes the edit budget mean edits rather than
-    apostrophes.
-
-    **It does not lowercase, and that is load-bearing.** The first draft of
-    this move added `.lower()`, which looked like more normalisation and
-    was a regression: `ground` returns a slice of the *folded haystack*, so
-    a lowercased haystack returns a lowercased span -- and the stored fact
-    would be the page's words in the wrong case. The whole point of
-    grounding is that the document's span replaces the model's text.
-    Caught by diffing against the original on five cases before switching
-    the caller over; three of the five disagreed.
+    **It does not lowercase, and it is never applied to the answer.** Both
+    halves of that sentence are `#1819`: an early draft added `.lower()`,
+    which would have stored lowercased page text, and the shipped version
+    returned a slice of the folded haystack, which stored re-punctuated
+    page text. The fold builds the pattern; the answer is always a slice of
+    the original.
     """
     text = unicodedata.normalize("NFKC", text)
     for curly, plain in CURLY.items():
@@ -67,11 +122,47 @@ def fold(text: str) -> str:
     return " ".join(text.split())
 
 
-def ground(quote: str, page: str) -> tuple[str, int] | None:
+def _spaced(pattern: str) -> str:
+    r"""Let any run of whitespace in the page satisfy a single space.
+
+    `\s+` and not a literal space, because a page split out of a PDF has
+    line breaks in the middle of sentences. This alone recovers a large
+    class that a literal space drops.
+    """
+    return pattern.replace("\\ ", r"\s+").replace(" ", r"\s+")
+
+
+def _segment(segment: str, internal: int) -> str:
+    """One segment of a quote, anchored at both ends if it is long enough.
+
+    **Camille's anchored fuzzy match.** A flat `{e<=n}` over the whole
+    string can spend its entire allowance at the *boundaries* and match a
+    window offset from the real one. Pinning the first and last word
+    exactly forces the budget to pay for the middle, which is where a
+    model's drift lives -- and it lets the engine fail fast, which is why a
+    miss stopped costing 18 seconds.
+    """
+    import regex
+
+    words = [w for w in segment.split() if w]
+    if len(words) >= ANCHORABLE:
+        first, last = regex.escape(words[0]), regex.escape(words[-1])
+        middle = regex.escape(" ".join(words[1:-1]))
+        return (_spaced(first) + r"\s+(?:" + _spaced(middle)
+                + f"){{e<={internal}}}" + r"\s+" + _spaced(last))
+    budget = max(1, len(segment) // 15)
+    return f"(?:{_spaced(regex.escape(segment))}){{e<={budget}}}"
+
+
+def ground(quote: str, page: str, *,
+           floor: int = FLOOR, internal: int = INTERNAL,
+           flat_cap: int = FLAT_CAP) -> tuple[str, int] | None:
     """The page's own words for this quote, and the edits it took.
 
-    `None` when the page does not contain it at any budget, which is the
-    honest answer for a paraphrase and the reason the check exists.
+    Returns `(span, edits)` where **`span` is a slice of `page`** -- its
+    case, its punctuation, its line breaks -- or `None` when the page does
+    not contain the quote, which is the honest answer for a paraphrase and
+    the reason this exists.
     """
     try:
         import regex
@@ -84,13 +175,38 @@ def ground(quote: str, page: str) -> tuple[str, int] | None:
             "Run: uv sync --extra modules"
         ) from None
 
-    want, hay = fold(quote), fold(page)
-    if len(want) < FLOOR:
+    want = fold(quote)
+    if len(want) < floor:
         return None
-    if want in hay:
-        return want, 0
-    for budget in range(1, CAP + 1):
-        hit = regex.search(f"(?:{regex.escape(want)}){{e<={budget}}}", hay)
+
+    # 1. Exact against the original. The common case, and free.
+    if quote and quote in page:
+        return quote, 0
+
+    # 2. Exact after folding, found in the original case-insensitively.
+    #    **Returns the original span**, which is the whole of `#1819`.
+    flat = _spaced(regex.escape(want))
+    hit = regex.search(flat, page, regex.IGNORECASE)
+    if hit:
+        return hit.group(0), 0
+
+    # 3. Anchored, segment by segment, climbing the internal budget.
+    segments = [s.strip() for s in _ELLIPSIS.split(want) if s.strip()]
+    for budget in range(1, internal + 1):
+        pattern = rf"(?s).{{0,{GAP}}}?".join(
+            _segment(s, budget) for s in segments)
+        try:
+            hit = regex.search(pattern, page,
+                               regex.IGNORECASE | regex.BESTMATCH)
+        except regex.error:
+            break
+        if hit:
+            return hit.group(0), budget
+
+    # 4. The flat climb, off by default. See `FLAT_CAP`.
+    for budget in range(1, flat_cap + 1):
+        hit = regex.search(rf"(?:{flat}){{e<={budget}}}", page,
+                           regex.IGNORECASE)
         if hit:
             return hit.group(0), budget
     return None
