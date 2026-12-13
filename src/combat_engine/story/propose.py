@@ -573,6 +573,10 @@ class Ruled:
     #: it, carrying that fight's tactics and terrain, where reference is
     #: discarded. `#1810` is 215 headings lost in exactly that gap.
     rulings: list = field(default_factory=list)
+    #: How many rulings came off a checkpoint rather than the model.
+    resumed: int = 0
+    #: Why the run ended early, or `""`.
+    stopped: str = ""
     #: Candidates the model returned **no ruling for**. Measured, because a
     #: batched call has no guarantee of one reply per input: on the first
     #: live run 80 of 287 came back unruled and were silently dropped. An
@@ -613,10 +617,43 @@ def ruler(role: llm.Role | None = None,
     return rule
 
 
+def _ckey(c: Candidate) -> str:
+    """A candidate's identity for the checkpoint.
+
+    **Keyed on the page and the folded text, never on an index.** An index
+    resumes wrongly and silently the moment candidate generation changes;
+    a key that does not match simply gets ruled again, which is safe.
+    """
+    return f"{c.page}:{' '.join(c.text.split()).lower()}"
+
+
+def _resume(path: Any) -> tuple[dict, dict]:
+    """Rulings and kinds already on disk. `({key: row}, {page: kind})`."""
+    done: dict[str, dict] = {}
+    kinds: dict[int, str] = {}
+    if path is None or not path.exists():
+        return done, kinds
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            # A half-written last line is what a kill leaves. Skip it; the
+            # candidate it belonged to is simply ruled again.
+            continue
+        if row.get("what") == "kind":
+            kinds[int(row["page"])] = str(row["kind"])
+        elif row.get("key"):
+            done[str(row["key"])] = row
+    return done, kinds
+
+
 def adjudicate(module_id: str, pages: list[int], *,
                rule: Callable[[list[Candidate]], list[dict]] | None = None,
                classify: Callable[[str], str] | None = None,
                use_outline: bool = True,
+               checkpoint: Any = None, budget: float = 0.0,
                per: int = 10, say: bool = True) -> Ruled:
     """Propose candidates cheaply, then have the model rule on each.
 
@@ -636,14 +673,63 @@ def adjudicate(module_id: str, pages: list[int], *,
     One scene per page is kept -- the first the model calls a scene -- which
     is a real limitation and not a claim: a page holding two scenes loses
     one. Recorded here rather than discovered later.
+
+    `checkpoint` is a JSONL appended to **as each batch lands**, and read
+    on start to skip what is already ruled. A 129-page module is about two
+    and a half hours of model time, and the first version of this held
+    every ruling in memory and wrote nothing until it returned -- which is
+    `scripts/ingest.py`'s own flaw, where a run killed partway loses
+    everything it extracted. A resumed run costs only the batches it had
+    not reached.
+
+    `budget` is a wall-clock ceiling in seconds, checked between batches.
+    It stops rather than raising, so a partial run is still a resumable
+    one. `0` is no ceiling.
     """
     import time
 
     rule = rule or ruler()
     out = Ruled()
     cands = candidates(module_id, pages, use_outline=use_outline)
+    done, out.kinds = _resume(checkpoint)
+    if done or out.kinds:
+        out.resumed = len(done)
+        if say:
+            print(f"    resuming: {len(done)} candidate(s) and "
+                  f"{len(out.kinds)} kind(s) already on disk", flush=True)
+    # **Replay what is on disk before asking for anything.** A resumed run
+    # has to reach the same `scenes` the first run had, or the module it
+    # builds depends on where the kill happened.
+    for c in cands:
+        row = done.get(_ckey(c))
+        if row is None:
+            continue
+        action = str(row.get("action", ""))
+        out.actions[action] = out.actions.get(action, 0) + 1
+        out.rulings.append((c.page, c.text, action, str(row.get("kind") or "")))
+        if action == "scene":
+            if ground(c.text, page_text(module_id, c.page)) is None:
+                out.refused.append((c.page, c.text, "heading-not-on-the-page"))
+            else:
+                out.scenes.setdefault(c.page, str(row.get("kind")
+                                                  or "roleplay"))
+    opened = None
+    if checkpoint is not None:
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        opened = checkpoint.open("a")
+
+    wall = time.monotonic()
     for at in range(0, len(cands), per):
-        batch = cands[at:at + per]
+        batch = [c for c in cands[at:at + per] if _ckey(c) not in done]
+        if not batch:
+            continue
+        if budget and time.monotonic() - wall > budget:
+            out.stopped = "budget"
+            if say:
+                print(f"    stopping: {budget:.0f}s budget spent, "
+                      f"{len(done)} candidate(s) ruled. Resumable.",
+                      flush=True)
+            break
         started = time.monotonic()
         rulings = rule(batch)
         out.seconds += time.monotonic() - started
@@ -662,6 +748,11 @@ def adjudicate(module_id: str, pages: list[int], *,
             out.actions[action] = out.actions.get(action, 0) + 1
             out.rulings.append((c.page, c.text, action,
                                 str(r.get("kind") or "")))
+            done[_ckey(c)] = {"key": _ckey(c), "action": action,
+                              "kind": str(r.get("kind") or "")}
+            if opened is not None:
+                opened.write(json.dumps(done[_ckey(c)]) + "\n")
+                opened.flush()
             if action != "scene":
                 continue
             # **Grounded before it is kept.** A heading the page does not
@@ -674,10 +765,17 @@ def adjudicate(module_id: str, pages: list[int], *,
                 said = classify(page_text(module_id, c.page))
                 if said:
                     out.kinds[c.page] = said
+                    if opened is not None:
+                        opened.write(json.dumps(
+                            {"what": "kind", "page": c.page,
+                             "kind": said}) + "\n")
+                        opened.flush()
         out.unruled += len(batch) - len(answered)
         if say:
             print(f"    batch {at // per + 1:>3}  {len(out.scenes)} scene(s) "
                   f"so far  {out.seconds:.0f}s", flush=True)
+    if opened is not None:
+        opened.close()
     return out
 
 
