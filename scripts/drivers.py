@@ -103053,7 +103053,7 @@ def a_graph_fact_is_a_claim_and_not_page_furniture(out: Result) -> None:
         folder = _Path(tmp)
         (folder / "pages").mkdir()
         (folder / "pages" / "0000.txt").write_text(page)
-        graph, tally = ingest.harvest(
+        graph, tally, _silent = ingest.harvest(
             folder, [0], ingest.llm.Role(), say=False, sort=False,
             ask=_canned)
 
@@ -103309,7 +103309,7 @@ def a_rule_for_running_the_session_is_not_a_fact_about_the_world(
         folder = _Path(tmp)
         (folder / "pages").mkdir()
         (folder / "pages" / "0000.txt").write_text(page)
-        graph, tally = ingest.harvest(
+        graph, tally, _silent = ingest.harvest(
             folder, [0], ingest.llm.Role(), say=False, ask=_canned)
 
     out.that(
@@ -103354,7 +103354,7 @@ def a_rule_for_running_the_session_is_not_a_fact_about_the_world(
         folder = _Path(tmp)
         (folder / "pages").mkdir()
         (folder / "pages" / "0000.txt").write_text(page)
-        _, off = ingest.harvest(
+        _, off, _silent2 = ingest.harvest(
             folder, [0], ingest.llm.Role(), say=False, sort=False,
             ask=_canned)
     out.that(
@@ -103373,7 +103373,7 @@ def a_rule_for_running_the_session_is_not_a_fact_about_the_world(
         folder = _Path(tmp)
         (folder / "pages").mkdir()
         (folder / "pages" / "0000.txt").write_text(page)
-        _, mute = ingest.harvest(
+        _, mute, _silent3 = ingest.harvest(
             folder, [0], ingest.llm.Role(), say=False, ask=_mute)
     out.that(
         mute["administration"] == 0 and mute["kept"] == 2,

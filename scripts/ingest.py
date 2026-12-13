@@ -377,7 +377,7 @@ def read_page(folder: Path, n: int) -> str:
 def harvest(folder: Path, pages: list[int], role: llm.Role,
             *, say: bool = True, sort: bool = True,
             ask: Callable[..., dict] = llm.structured
-            ) -> tuple[gr.Graph, dict]:
+            ) -> tuple[gr.Graph, dict, list[tuple[int, int, dict]]]:
     """Every page through the extractor, every quote checked, into a graph.
 
     `ask` is the one model call this stage makes, injectable so the loop can
@@ -389,7 +389,11 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
     """
     graph = gr.Graph()
     vocabulary = _rules_vocabulary()
+    #: `(page, how many the model offered, which filter took them)` for
+    #: every asked page that stored nothing. See the note in the loop.
+    silent: list[tuple[int, int, dict]] = []
     tally = {"pages": 0, "offered": 0, "kept": 0, "unquotable": 0,
+             "named": 0,
              "mended": 0, "mechanical": 0, "furniture": 0,
              "administration": 0, "seconds": 0.0}
     for n in pages:
@@ -403,10 +407,35 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
             {"role": "user", "content": f"THE PAGE:\n\n{text}"},
         ], SCHEMA)
         tally["seconds"] += time.monotonic() - started
+        # **A page that stores nothing is recorded with WHICH reason.**
+        # Measured over the six adventures on disk: **43 of 440
+        # text-carrying pages (10%) contributed no stored entity**, and
+        # every one of them was asked -- the `< 200` guard above means the
+        # model saw real prose. Two causes were indistinguishable: the
+        # model returning `{"entities": []}`, which is a dropped call, and
+        # every entity it offered being filtered, which is this layer
+        # working. `#1826`, and `#1824` is the proven instance of the
+        # first in the sibling arm.
+        #
+        # **Diagnosed before it is constrained.** `minItems: 1` on the
+        # schema would force an answer, and on a page that genuinely holds
+        # no person or place that is an invitation to invent one -- which
+        # the grounding gate would then mostly catch, at the cost of a
+        # model call and a spurious entity that quotes real text. So the
+        # record comes first and the constraint is a decision for after
+        # the breakdown exists.
+        before = dict(tally)
         for item in got.get("entities") or []:
             tally["offered"] += 1
             name = str(item.get("name", "")).strip()
             if not name or _furniture(name):
+                # **Counted, because an uncounted filter makes the
+                # per-page breakdown fail to reconcile.** This test is
+                # on the NAME where `furniture` below is on the span,
+                # so it needs its own counter rather than sharing one.
+                # Found by a plant: a page offering 2 and storing 0
+                # reported one of them and left the other unexplained.
+                tally["named"] += 1
                 continue
             kind = str(item.get("kind", "person"))
             if kind in MECHANICAL and " ".join(
@@ -441,11 +470,17 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
                 kind=kind,
                 facts=[gr.Fact(text=span, source="page", where=f"p{n}",
                                quote=span)]))
+        if tally["kept"] == before["kept"]:
+            offered = tally["offered"] - before["offered"]
+            why = {k: tally[k] - before[k] for k in
+                   ("named", "unquotable", "mechanical", "furniture",
+                    "administration") if tally[k] - before[k]}
+            silent.append((n, offered, why))
         if say:
             print(f"  p{n:<4} {tally['kept']:4} kept  "
                   f"{tally['unquotable']:3} unquotable  "
                   f"{tally['seconds']:5.0f}s", flush=True)
-    return graph, tally
+    return graph, tally, silent
 
 
 # **Names are reconciled, with a tail rule rather than a model.** One run
@@ -504,7 +539,8 @@ def main() -> int:
     print(f"{args.module}: {len(pages)} of {total} pages, {role.model} "
           f"at {role.base_url.split('//')[-1]}\n")
 
-    graph, tally = harvest(folder, pages, role, sort=not args.no_sort)
+    graph, tally, silent = harvest(folder, pages, role,
+                                   sort=not args.no_sort)
 
     print(f"\n{tally['pages']} pages with text")
     print(f"  {tally['offered']:5} entities offered")
@@ -513,8 +549,10 @@ def main() -> int:
     print(f"  {tally['unquotable']:5} dropped: no such words on the page")
     print(f"  {tally['mechanical']:5} dropped: rules vocabulary, not this "
           f"adventure's")
-    print(f"  {tally['furniture']:5} dropped: a heading, a map key or a "
-          f"table row, which claim nothing")
+    print(f"  {tally['named']:5} dropped: the NAME is page furniture -- a "
+          f"chapter title, a product name, a footer code")
+    print(f"  {tally['furniture']:5} dropped: the SPAN is a heading, a map "
+          f"key or a table row, which claim nothing")
     print(f"  {tally['administration']:5} dropped: how to run a session, not "
           f"what is true in the world")
     folded = gr.reconcile(graph)
@@ -524,6 +562,21 @@ def main() -> int:
     if tally["offered"]:
         print(f"  {tally['kept'] / tally['offered']:.0%} of what the model "
               f"offered could be pointed at the page")
+    if silent:
+        # **Named, not counted.** A page that was asked and stored nothing
+        # used to leave no trace at all, so a dropped model call and a
+        # page of pure furniture looked identical in the totals. #1826.
+        mute = [n for n, offered, _ in silent if not offered]
+        print(f"\n  {len(silent)} page(s) with text stored nothing:")
+        if mute:
+            print(f"      {len(mute):5} the model offered nothing at all "
+                  f"-- a dropped call, not a filter: "
+                  f"{', '.join(f'p{n}' for n in mute[:12])}"
+                  + (" ..." if len(mute) > 12 else ""))
+        for n, offered, why in silent:
+            if offered:
+                print(f"      p{n:<4} offered {offered}, all dropped: "
+                      + ", ".join(f"{k} {v}" for k, v in sorted(why.items())))
     print(f"  {tally['seconds']:.0f}s")
 
     if args.dry:
