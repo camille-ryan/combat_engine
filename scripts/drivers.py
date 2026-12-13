@@ -166085,6 +166085,41 @@ def a_scene_nobody_has_built_is_held_and_a_bad_candidate_is_refused(
                      "window a streaming enricher writes in "
                      f"(note={why_half[:44]!r})")
 
+            # **A candidate built by another arm is refused.** `#1828`:
+            # with `ARM` hardcoded this swapped arm two's module into a
+            # live arm-three campaign, which walked 15 scenes of a build
+            # nobody asked for -- and the standing-scene refusal below did
+            # not catch it, because the one id the two views shared was
+            # the start scene. A coincidence is not a guard.
+            #
+            # **Both directions and a control**, because a one-way test
+            # passes a refusal that simply rejects everything, and a
+            # missing `_arm` has to stay adoptable or no module written
+            # before the field existed can ever be swapped in.
+            cross = json.loads(json.dumps(RAW))
+            cross["_arm"] = "v9"
+            view.write_text(json.dumps(cross))
+            other, why_other = swapped("one")
+            out.that(other is module and "built by arm 'v9'" in why_other,
+                     "a candidate built by a **different arm** is refused "
+                     "and the note names both arms -- the measured failure "
+                     "was arm two's module adopted into an arm-three "
+                     f"campaign, silently (note={why_other[:52]!r})")
+            same = json.loads(json.dumps(RAW))
+            same["_arm"] = intake.ARM
+            view.write_text(json.dumps(same))
+            mine, why_mine = swapped("one")
+            out.that(mine is not module and not why_mine,
+                     "THE CONTROL: a candidate stamped with the arm being "
+                     "read IS adopted, so the refusal above is about the "
+                     "arm and not about the presence of the field")
+            view.write_text(json.dumps(RAW))
+            bare, why_bare = swapped("one")
+            out.that(bare is not module and not why_bare,
+                     "and a view carrying no `_arm` at all is still "
+                     "adopted -- refusing it would strand every module "
+                     "written before the field existed")
+
             view.write_text(json.dumps(RAW))
 
             # -- the control: `one` is built, so it plays

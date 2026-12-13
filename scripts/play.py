@@ -579,7 +579,12 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
     #: The frontier gate, or `None` for every ordinary run. Built once; the
     #: predicate itself re-reads the frontier file on each call, which is
     #: the half that lets it see the importer's progress.
-    held = intake.holding(streaming) if streaming else None
+    #: Which arm built the module in play, taken from the directory it was
+    #: loaded out of. **Not `intake.ARM`**, which is arm two's default and
+    #: is how an arm-three campaign came to be gated against arm two's
+    #: frontier -- and then swapped onto arm two's module outright. `#1828`.
+    arm = Path(path).parent.name
+    held = intake.holding(streaming, arm) if streaming else None
     waits = 0
     while not campaign.finished and played < LIMIT:
         if streaming:
@@ -589,7 +594,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             # candidate and keeps the current module if it will not load or
             # has lost the scene the party is standing in.
             fresh, note = intake.reload(
-                streaming, module, standing=campaign.scene)
+                streaming, module, standing=campaign.scene, arm=arm)
             if fresh is not module:
                 module = fresh
                 # **Every holder, or two modules go live.** The loop local

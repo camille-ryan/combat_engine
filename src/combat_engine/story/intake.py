@@ -678,19 +678,34 @@ def enrich_scene(module_id: str, scene: dict, *,
     return out, dropped
 
 
-def where(module_id: str) -> Path:
-    """This arm's directory for one module. Git-ignored, like all of it."""
-    return MODULES / Path(module_id).name / ARM
+def where(module_id: str, arm: str = ARM) -> Path:
+    """One arm's directory for one module. Git-ignored, like all of it.
+
+    **`arm` is a parameter because `ARM` alone was wrong**, and silently.
+    Every frontier and publish path routes through here, arm three writes
+    `v3`, and this constant said `v2` -- so the enricher, the frontier
+    gate, `reload` and the atomic publish could only ever see arm two's
+    module. The consequence was not inertness but **substitution**:
+    measured, `reload` swapped arm two's 22-scene module into a live
+    arm-three campaign, which then walked 15 scenes of a build nobody
+    asked for. `#1828`.
+
+    Camille's call on that issue was the parameter **and** the cross-arm
+    refusal in `reload`, because a parameter alone would have prevented
+    that run by luck -- pass the wrong arm and the same substitution is
+    back.
+    """
+    return MODULES / Path(module_id).name / arm
 
 
-def ready_path(module_id: str) -> Path:
+def ready_path(module_id: str, arm: str = ARM) -> Path:
     """Which scenes are built. The frontier, as one small file."""
-    return where(module_id) / "ready.json"
+    return where(module_id, arm) / "ready.json"
 
 
-def ready(module_id: str) -> set[str]:
+def ready(module_id: str, arm: str = ARM) -> set[str]:
     """The scene ids an enricher has finished. Missing file means none."""
-    path = ready_path(module_id)
+    path = ready_path(module_id, arm)
     if not path.exists():
         return set()
     try:
@@ -703,10 +718,11 @@ def ready(module_id: str) -> set[str]:
         return set()
 
 
-def mark_ready(module_id: str, ids: list[str]) -> set[str]:
+def mark_ready(module_id: str, ids: list[str],
+               arm: str = ARM) -> set[str]:
     """Add scene ids to the frontier. Atomic, and the union of what was."""
-    now = ready(module_id) | {str(i) for i in ids}
-    path = ready_path(module_id)
+    now = ready(module_id, arm) | {str(i) for i in ids}
+    path = ready_path(module_id, arm)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(sorted(now), indent=2) + "\n")
@@ -714,7 +730,8 @@ def mark_ready(module_id: str, ids: list[str]) -> set[str]:
     return now
 
 
-def reload(module_id: str, current: Any, *, standing: str = "") -> tuple:
+def reload(module_id: str, current: Any, *, standing: str = "",
+           arm: str = ARM) -> tuple:
     """Swap in the module the importer has since written, or keep this one.
 
     Returns `(module, note)`. The note is empty when the swap happened and
@@ -728,8 +745,22 @@ def reload(module_id: str, current: Any, *, standing: str = "") -> tuple:
     function the caller invokes at the scene boundary is the nearest honest
     thing, and it keeps the swap in a single place.
 
-    Three refusals, each one a measured hazard rather than caution:
+    Four refusals, each one a measured hazard rather than caution:
 
+    * **A candidate built by a different arm is refused.** Measured, not
+      imagined: with `ARM` hardcoded this swapped arm two's 22-scene
+      module into a live arm-three campaign, which walked 15 scenes of a
+      build nobody asked for. The standing-scene check below did not stop
+      it, and the reason is worth keeping -- **the one scene id the two
+      views shared was the start scene**, so the guard was satisfied by
+      coincidence. One coincidence wide. `#1828`.
+
+      Compared against the `arm` the caller declares rather than against
+      the module in play, because `Module` carries no arm: the file says
+      which arm built it and the caller says which arm it is reading, and
+      those two disagreeing is the fault. **A view with no `_arm` at all
+      is allowed through** -- refusing it would break any module written
+      before the field existed.
     * **The candidate is parsed before it is adopted.** `module.parse`
       accumulates ~150 checks and raises if any fired, so one bad
       enrichment anywhere makes the whole file unloadable. Writing
@@ -746,13 +777,20 @@ def reload(module_id: str, current: Any, *, standing: str = "") -> tuple:
     from . import module as module_mod
     from . import run as run_mod
 
-    view = where(module_id) / "module.view.json"
+    view = where(module_id, arm) / "module.view.json"
     if not view.exists():
         return current, f"no {view.name} to swap in"
     try:
         raw = json.loads(view.read_text())
     except json.JSONDecodeError as exc:
         return current, f"refused, unreadable JSON: {exc}"
+    # **Before parsing, because this is cheaper and because a cross-arm
+    # file may parse perfectly well** -- that is exactly what made the
+    # measured substitution silent.
+    built_by = str(raw.get("_arm", "") or "")
+    if built_by and built_by != arm:
+        return current, (f"refused, built by arm {built_by!r} and this "
+                         f"campaign is reading arm {arm!r}")
     try:
         fresh = module_mod.parse(raw, view)
     except module_mod.ModuleError as exc:
@@ -884,7 +922,8 @@ def classifier(role: llm.Role | None = None) -> Callable[[str], str]:
 
 
 def enrich(module_id: str, ids: list[str], *,
-           classify: Callable[[str], str] | None = None) -> dict:
+           classify: Callable[[str], str] | None = None,
+           arm: str = ARM) -> dict:
     """Enrich named scenes, validate the whole module, then publish.
 
     **Validated as a whole before anything is published**, because
@@ -893,7 +932,7 @@ def enrich(module_id: str, ids: list[str], *,
     written and the reason is returned, so the frontier simply does not
     advance -- which the player experiences as a pause rather than a crash.
     """
-    view = where(module_id) / "module.view.json"
+    view = where(module_id, arm) / "module.view.json"
     raw = json.loads(view.read_text())
     by_id = {s["id"]: i for i, s in enumerate(raw["scenes"])}
     dropped: list[Discard] = []
@@ -919,16 +958,16 @@ def enrich(module_id: str, ids: list[str], *,
     tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     tmp.replace(view)
     if dropped:
-        with (where(module_id) / "discards.jsonl").open("a") as fh:
+        with (where(module_id, arm) / "discards.jsonl").open("a") as fh:
             for item in dropped:
                 fh.write(item.line() + "\n")
     # **The frontier moves only after the file is on disk.** The other
     # order lets a player be released into a scene that is not published.
-    mark_ready(module_id, done)
+    mark_ready(module_id, done, arm)
     return {"published": done, "discards": dropped, "refused": ""}
 
 
-def holding(module_id: str) -> Callable[[str], bool]:
+def holding(module_id: str, arm: str = ARM) -> Callable[[str], bool]:
     """A `run.step(held=)` predicate for a module still being imported.
 
     **Re-reads the frontier on every call, deliberately.** The whole point
@@ -942,19 +981,20 @@ def holding(module_id: str) -> Callable[[str], bool]:
     so re-reading costs nothing worth saving.
     """
     def held(scene_id: str) -> bool:
-        return scene_id not in ready(module_id)
+        return scene_id not in ready(module_id, arm)
 
     return held
 
 
-def write(built: Built, module_id: str) -> tuple[Path, Path]:
+def write(built: Built, module_id: str,
+          arm: str = ARM) -> tuple[Path, Path]:
     """The view the runner loads, and the discard ledger. Atomic.
 
     **Written to a temp name and renamed**, because the runner re-reads this
     file while a campaign is live and a half-written file is a `ModuleError`
     out of `run.step`.
     """
-    into = where(module_id)
+    into = where(module_id, arm)
     into.mkdir(parents=True, exist_ok=True)
 
     view = into / "module.view.json"
