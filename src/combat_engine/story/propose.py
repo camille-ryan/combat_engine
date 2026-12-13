@@ -547,6 +547,31 @@ BATCH_SCHEMA: dict[str, Any] = {
     "properties": {
         "rulings": {
             "type": "array",
+            # **`minItems` is the whole of `#1824`'s fix**, and without it
+            # `{"rulings": []}` validated -- so a batch the model declined
+            # satisfied the schema and nothing retried. Measured over one
+            # chapter: **80 of 287 candidates (28%) lost**, in eight whole
+            # batches, all-or-nothing.
+            #
+            # Attributed rather than assumed, because the first attempt
+            # changed the prompt as well and the prompt turned out to be
+            # doing nothing:
+            #
+            #     batch that failed       RULE as is   RULE + a clause
+            #     schema as is                     0                 0
+            #     minItems: 1                     10                10
+            #
+            # So the schema ships alone and `RULE` stays byte-identical --
+            # it is a measured literal, and the clause moved 30 of the 207
+            # rulings that were already being made. `#1820` holds that
+            # clause as a candidate wanting a bigger labelled set.
+            #
+            # **`1` and not `len(batch)`**: 1 is what was measured, and it
+            # was sufficient -- 287 of 287 ruled, no partial batch. The
+            # stronger per-call form states the real requirement and is
+            # unmeasured, so the residue is *recorded* instead; see
+            # `adjudicate`.
+            "minItems": 1,
             "items": {
                 "type": "object",
                 "properties": {
@@ -873,6 +898,20 @@ def adjudicate(module_id: str, pages: list[int], *,
                             {"what": "kind", "page": c.page,
                              "kind": said}) + "\n")
                         opened.flush()
+        # **A candidate nobody ruled on is a discard, so it is recorded.**
+        # This used to be the count alone, which is how 28% of one
+        # chapter's candidates went missing without a single finding
+        # printed -- `Ruled.unruled` said "80" and no line said which or
+        # why. `minItems` above should make this branch dead; recording it
+        # is what makes that claim checkable rather than assumed, and it
+        # is the same discipline every other drop in this arm follows.
+        # `#1824`.
+        for i, c in enumerate(batch):
+            if i not in answered:
+                out.refused.append(
+                    (c.page, c.text, "the model returned no ruling for this "
+                     "candidate -- its batch answered for "
+                     f"{len(answered)} of {len(batch)}"))
         out.unruled += len(batch) - len(answered)
         if say:
             print(f"    batch {at // per + 1:>3}  {len(out.scenes)} scene(s) "
