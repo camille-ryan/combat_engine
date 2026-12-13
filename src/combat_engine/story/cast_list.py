@@ -417,7 +417,32 @@ def _draw_for(
     """
     # The level this scene is pitched at, which is the party's unless the
     # module said otherwise. Read once so every tier below agrees.
-    pitch_at = scene.level or party_level
+    #
+    # **Clamped into the party's own band, because `BAND` narrows what
+    # the engine INVENTS and never what a module STATES** -- its own
+    # note, on Camille's #966 ruling. Tiers 2 and 3 invent, so a
+    # chapter pitched six levels above the party must not drag them
+    # there: measured, the 2e module's chapters pitch at 2 through 8
+    # against a party_level of 1, and fielding level 4-6 creatures
+    # wiped the party at scene 12 where the unclamped-at-1 build
+    # played all 45.
+    #
+    # The **name** tier is untouched by this: a creature the module
+    # named by name is still fielded out of band, re-levelled within
+    # the DMG's own reach, which is the 'as written' half of the same
+    # ruling. `#1836`.
+    wanted = scene.level or party_level
+    pitch_at = max(min(wanted, party_level + BAND), party_level - BAND)
+    note = (
+        f"{scene.id}: written for level {wanted} and the party is "
+        f"{party_level}, so the creatures invented for it are "
+        f"picked at {pitch_at} -- the +/-{BAND} band. A module "
+        f"that names its creatures still fields them as written."
+    )
+    # Once per scene, not once per foe line: `_draw_for` runs per
+    # spec and a scene with two rosters said the same thing twice.
+    if pitch_at != wanted and note not in out.notes:
+        out.notes.append(note)
     named = find_by_name(spec.name) if spec.name else ""
     tier = ""
     pool: list[str] = []

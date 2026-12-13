@@ -1110,6 +1110,67 @@ def _duplicate_of_previous(foes: list[dict], before: list[dict]) -> bool:
     return mine <= theirs
 
 
+#: An adventure's own statement of what level its chapter is for.
+#:
+#: Written `Levels: 1st to 3rd.` and, in a transliterated source, bolded --
+#: `**Levels:** 1st to 3rd.` -- so the `\**` after the colon is load-bearing
+#: and its absence is why a first attempt at this matched **1 of 10**
+#: chapters. The colon is required: without it `"an F2,T3 is a multiclassed
+#: 2nd-level"` matches, which is a rules note about character classes and
+#: not a chapter's band.
+LEVEL_BAND = re.compile(
+    r"\blevels?\s*:\**\s*(\d+)\s*(?:st|nd|rd|th)?\s*"
+    r"(?:to|through|[-\u2013])\s*\**\s*(\d+)", re.I)
+
+
+def level_bands(module_id: str) -> list[tuple[int, int, int]]:
+    """`(page, low, high)` per chapter, read off the pages' own label.
+
+    **Derived, never hand-written.** The first version of this was a
+    `levels.json` produced by a scratchpad script, which is the fault
+    `#1833` is about: a figure nobody can reproduce. Reading it from the
+    pages makes it a property of the adventure instead of a property of
+    the session that imported it.
+    """
+    out: list[tuple[int, int, int]] = []
+    for page in sorted(int(p.stem)
+                       for p in (MODULES / module_id / "pages").glob("*.txt")):
+        text = " ".join(page_text(module_id, page).split())
+        got = LEVEL_BAND.search(text)
+        if not got:
+            continue
+        low, high = int(got.group(1)), int(got.group(2))
+        if 1 <= low <= high <= 30:
+            out.append((page, low, high))
+    return out
+
+
+def pitch_for(page: int, bands: list[tuple[int, int, int]]) -> int:
+    """The level a scene starting on `page` is pitched at. 0 when unknown.
+
+    **The midrange of its chapter's band**, on Camille's ruling:
+
+    > *"Use the midrange of the level band for clamping monster level. Then
+    > at runtime select based on the budget for the party."*
+
+    So a chapter written for 1st to 3rd pitches its creatures at 2 and a
+    chapter written for 6th to 9th pitches them at 7. The band's **low**
+    end was what an earlier pass recorded, which under-levels every fight
+    in a chapter by one or two.
+
+    A scene belongs to the last chapter that opened at or before its first
+    page -- the chapters are a partition of the book and a scene cannot
+    start before the chapter it is in.
+    """
+    found = 0
+    for at, low, high in bands:
+        if at <= page:
+            found = (low + high) // 2
+        else:
+            break
+    return found
+
+
 def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
     """A loadable module from what the adjudicating pass accepted.
 
@@ -1131,6 +1192,10 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
         return {"id": module_id, "party_level": 1, "party_size": 5,
                 "start": "", "scenes": [], "_arm": ARM}
 
+    # **The chapter bands, read once.** Empty for a module whose pages
+    # state no band, which is every 4e one -- so `pitch_for` returns 0
+    # and the scene says nothing about its level, exactly as before.
+    bands = level_bands(module_id)
     scenes: list[dict] = []
     seen: dict[str, int] = {}
     notes: list[tuple[int, str]] = []
@@ -1152,6 +1217,16 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
             "_pages": f"{n}-{max(end, n)}",
             "exits": [],
         }
+        # **The level this scene is pitched at**, from the midrange of
+        # its chapter's band. Camille: *"select candidate monsters at
+        # build, and how many of each at runtime"* -- so this decides
+        # which creatures are eligible and the budget stays the party's.
+        # Omitted rather than written as 0, because the loader's
+        # per-kind field test is a truthiness test and `"level": 0`
+        # reads as "the party's" anyway. `#1836`.
+        pitch = pitch_for(n, bands)
+        if pitch:
+            scene["level"] = pitch
         want = ruled.kinds.get(n, ruled.scenes.get(n, THIN))
         if want == "combat":
             foes = roster_in(page_text(module_id, n))
