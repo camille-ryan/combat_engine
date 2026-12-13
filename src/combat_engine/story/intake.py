@@ -5,13 +5,36 @@ can be scored against the same `pages/`; this one is **not** a replacement
 and `importer.py` is not modified. `plans/20261212-streaming-import.md` is
 the design and `#1796` is the goal it serves.
 
-## Why a second one
+## What this actually is, which is not what it was asked to be
 
-Camille, on `#1796`: *"I'd rather center the LLM as the ingest framework.
-Where relevant, use a fuzzy regex to directly match statements in the source
-document."* The existing importer is built on the opposite premise -- code
-extracts, a person supplies every judgement -- so this is a different shape
-rather than an edit.
+**Pattern-segmented, model-classified.** Say it plainly, because the plan
+that produced this file called itself *LLM-first* and that was aspiration
+rather than description. Counted:
+
+| decides | by |
+|---|---|
+| where a scene starts | the PDF outline |
+| whether a heading is a scene | `importer.kind_of` + `not_a_scene` |
+| the ids and the exits | `_slug` and document order |
+| what is thrown away | `_route_for`'s vocabularies |
+| the player-facing prose | `read-aloud.json` extraction |
+| the monster roster | the `ROSTER` regex |
+| **the scene kind** | **the model** |
+
+**One of seven, and a regex can veto even that.** So the thing deciding
+what an adventure *contains* is one publisher's dialect -- which is the
+treadmill `#1796` exists to escape, kept and given a classifier on top.
+
+Camille's ruling, which this file does not implement:
+
+> *"I'd rather center the LLM as the ingest framework. Where relevant, use
+> a fuzzy regex to directly match statements in the source document."*
+
+`propose.py` is the attempt at that reading and is arm three. This file is
+kept as arm two on Camille's call -- it is a faster, far better
+instrumented version of the old importer, and worth having as the thing to
+beat. It is **not** the drop-in-any-edition path, because its vocabularies
+are one edition's.
 
 ## The skeleton is complete and thin, never partial
 

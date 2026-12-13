@@ -55,7 +55,6 @@ import argparse
 import re
 import sys
 import time
-import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -65,11 +64,15 @@ from combat_engine.db import ROOT
 from combat_engine.story import graph as gr
 from combat_engine.story import llm
 
+# **The one home for the fuzzy quote check.** It used to live here and a
+# second caller wanted it; a copy would drift away from the curve this
+# file's docstring quotes. Verified behaviour-preserving on six cases
+# before the switch -- an early draft of the move added `.lower()` and
+# changed three of them.
+from combat_engine.story.ground import ground
+
 MODULES = ROOT / "modules"
 
-#: Hard ceiling on the edits a quote may need. Ten is Camille's number and
-#: the curve above says the useful range ends around four.
-CAP = 10
 
 #: What the extractor is asked for. `kind` is an enum so it cannot invent a
 #: taxonomy, which is the one thing `format` makes free.
@@ -125,49 +128,6 @@ Write in English."""
 #: an ambiguous character, which it is.
 CURLY = {"\u2019": "'", "\u2018": "'", "\u201c": '"',
          "\u201d": '"', "\u2014": "-", "\u2013": "-"}
-
-
-def _fold(text: str) -> str:
-    """Normalise the two sides so only real differences survive.
-
-    The page is typeset and the model types ASCII, so a quote that is
-    word-for-word right still fails a strict match on punctuation alone.
-    Folding both sides first is what makes the edit budget below mean
-    edits rather than apostrophes.
-    """
-    text = unicodedata.normalize("NFKC", text)
-    for curly, plain in CURLY.items():
-        text = text.replace(curly, plain)
-    return " ".join(text.split())
-
-
-def ground(quote: str, page: str) -> tuple[str, int] | None:
-    """The page's own words for this quote, and the edits it took.
-
-    `None` when the page does not contain it at any budget, which is the
-    honest answer for a paraphrase and the reason the check exists.
-    """
-    try:
-        import regex
-    except ImportError:
-        # The stdlib `re` has no fuzzy matching, and without it every quote
-        # the page punctuates differently is dropped -- which would report
-        # a 67% keep rate as if it were the model's fault.
-        raise SystemExit(
-            "the fuzzy quote check needs the `regex` package.\n"
-            "Run: uv sync --extra modules"
-        ) from None
-
-    want, hay = _fold(quote), _fold(page)
-    if len(want) < 12:
-        return None
-    if want in hay:
-        return want, 0
-    for budget in range(1, CAP + 1):
-        hit = regex.search(f"(?:{regex.escape(want)}){{e<={budget}}}", hay)
-        if hit:
-            return hit.group(0), budget
-    return None
 
 
 #: Names that are page furniture rather than things in the world. The

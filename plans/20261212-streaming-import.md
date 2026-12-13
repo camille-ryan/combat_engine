@@ -1,4 +1,12 @@
-# A second module importer: LLM-first, streaming, every discard recorded
+# A second module importer: streaming, every discard recorded
+
+> **Correction, 2026-12-12.** This plan was titled *LLM-first* and what it
+> produced is **pattern-segmented, model-classified**: one of seven
+> decisions is the model's and a regex can veto it. The title was
+> aspiration. `intake.py`'s own docstring now counts the split, and
+> `propose.py` is the attempt at the ruling this plan claimed to follow.
+> Camille's call was to keep both -- arm two as the thing to beat, arm
+> three as the one that reaches the goal.
 
 ## Context
 
