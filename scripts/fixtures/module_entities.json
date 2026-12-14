@@ -1,0 +1,12 @@
+{
+  "_what": "Adventure-graph entity names that leaks.py --modules proposes and a hand read cleared. Keyed by DIGEST and never by name: the baseline of a leak gate must not itself be able to leak, which a tracked file listing the phrases it waives would be. Eight hex characters of sha1 over the lower-cased phrase.",
+  "_read_by": "scripts/leaks.py, _entity_candidates",
+  "_how_to_add": "Run the gate, read the phrase it names (the main session may read a name and tell Camille, in chat), decide, and record the digest with the reason. Written by hand -- there is no --record, because the reason is the whole content. An entry whose phrase stops being proposed should come out in the same commit.",
+  "_measured": "#1843's hand pass read every survivor on this corpus. Zero were leaks. The classes below are what they were, and the filters in _entity_candidates already drop rules vocabulary -- these are what survives all four.",
+  "waived": {
+    "e071820b": "a core mechanic of the printed rules, and one `etl/build.py` already lists among its mechanical terms. The adventures' pages state it because their stat blocks do.",
+    "15a0d117": "a rulebook's title, cited as a source with a page number. The adventures cite their own sources, so the ingest makes graph entities of them; this tree cites the same books in tracked files deliberately.",
+    "b1d4f29d": "a rulebook's title, as above -- the companion volume to the one in 15a0d117.",
+    "0bd40fed": "a driver's own invented string, used to show that two labels differing only in a trailing digit are not folded together. Not from a page at all; it collides because an adventure numbers its rooms the same way."
+  }
+}

@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 import json
 import pathlib
 import re
@@ -1059,6 +1060,150 @@ def _rules_runs() -> set[str]:
     return out
 
 
+#: Candidates `--modules` waives, **keyed by digest and never by name**.
+#:
+#: **The baseline of a leak gate must not be able to leak.** A tracked file
+#: listing the phrases it waives is a tracked file naming them, which is
+#: the exact thing this half exists to catch -- so each entry is a sha1
+#: prefix of the phrase plus the reason, and the phrase itself appears
+#: nowhere. `leaks.py` already holds digests for this reason elsewhere.
+#:
+#: Each entry carries the reason. **Three classes, measured rather than guessed** -- the hand pass
+#: on `#1843` read every survivor on this corpus and found zero leaks, and
+#: these are what the survivors were. Written by hand; there is no
+#: `--record`, because the reason is the content.
+#:
+#: A per-phrase baseline, not a count: a phrase not listed that survives
+#: every filter is red, so this tightens when the extractor improves.
+ENTITY_WAIVERS = (
+    pathlib.Path(__file__).resolve().parent / "fixtures" / "module_entities.json"
+)
+
+#: How many `*.spec` rows a phrase must appear in to read as the engine's
+#: **mechanical vocabulary** rather than one adventure's proper name. The
+#: hand pass measured the split as unambiguous: the five mechanical
+#: survivors sat at 58, 259, 526, 619 and 1,151 rows, and the six real
+#: candidates at 0 or 1. Fifty is comfortably inside that gap.
+MECHANICAL = 50
+
+
+def _entity_candidates() -> dict[str, str]:
+    """Adventure-only proper names, from the graphs, that a gate can ask of.
+
+    **The third half of `--modules`, and the gap `#1843` filed.** The cast
+    half reads the *conversion*, so a name the converter never made an NPC
+    is invisible to it; the prose half matches page-length runs, so a bare
+    two-word name matches nothing. A real leak went through both: a printed
+    item name quoted in a docstring, scrubbed in `87ea194e`.
+
+    Four filters, each measured on `#1843` rather than chosen:
+
+    * **multi-word and >= 6 characters** -- a single word is a word;
+    * **not a compendium name** -- those are the other passes' job, and the
+      plural fold matters here, since 95 of 354 recognisable names are only
+      found after de-pluralising;
+    * **capitalisation-dominant in `pages/`** -- counted both ways, because
+      most of the English in an adventure is English. The *mid-sentence*
+      refinement is deliberately NOT used: OCR breaks lines mid-sentence
+      constantly, so a genuine name lands at a line start and reads as a
+      heading, and that test lost the one real leak;
+    * **not mechanical vocabulary** -- see `MECHANICAL`.
+
+    What survives is waived by name in `ENTITY_WAIVERS`, which on this
+    corpus is rulebook titles the adventures cite as their own sources, and
+    stat-block labels. **Not headings**: every survivor was tested against
+    every `outline.json` and none matched, so the heading hypothesis
+    `#1843` carried does not hold.
+    """
+    from combat_engine.db import localisation
+    from combat_engine.story import graph as gr
+    from combat_engine.story import resolve as rs
+
+    printed = {(v.get("name") or "").strip().lower()
+               for v in localisation().values() if v.get("name")}
+    waived: dict[str, str] = {}
+    if ENTITY_WAIVERS.exists():
+        waived = json.loads(ENTITY_WAIVERS.read_text()).get("waived", {})
+
+    out: dict[str, str] = {}
+    for folder in sorted((ROOT / "modules").iterdir()
+                         if (ROOT / "modules").exists() else []):
+        graph_file = folder / "graph.json"
+        pages = folder / "pages"
+        if not graph_file.exists() or not pages.exists():
+            continue
+        body = "".join(f.read_text(errors="replace")
+                       for f in sorted(pages.glob("*.txt")))
+        for entity in gr.load(graph_file).entities.values():
+            name = (entity.name or "").strip()
+            low = name.lower()
+            if len(name) < 6 or " " not in name:
+                continue
+            if low in printed or rs._singular(low) in printed:
+                continue
+            if _digest(name) in waived:
+                continue
+            if body.count(name) <= body.count(low):
+                continue
+            if _mechanical(name):
+                continue
+            out[name] = f"{folder.name}'s graph"
+    return out
+
+
+def _entity_probe(candidates: dict[str, str]) -> re.Pattern[str] | None:
+    """One alternation over every candidate, because 566 of them is slow.
+
+    **Measured before this existed**: a name-by-name walk over the tracked
+    tree was 1,139 files x 566 patterns and took **293 seconds**, against
+    `--modules`' whole current runtime of about 30. One compiled
+    alternation searched once per file is the same question asked once.
+
+    Longest-first, so an alternation never matches a shorter candidate
+    inside a longer one and reports the wrong phrase -- the trap
+    `longest-first-is-not-enough` names, here in its simple form, since
+    every candidate is bounded by a word boundary on both sides.
+    """
+    if not candidates:
+        return None
+    ordered = sorted(candidates, key=len, reverse=True)
+    return re.compile(
+        r"(?<!\w)(" + "|".join(re.escape(c) for c in ordered) + r")(?!\w)")
+
+
+def _digest(phrase: str) -> str:
+    """A phrase's waiver key. Eight hex characters of sha1, lower-cased.
+
+    **Lower-cased first**, so a waiver survives a capitalisation change in
+    the source it came from.
+    """
+    return hashlib.sha1(phrase.strip().lower().encode()).hexdigest()[:8]
+
+
+def _mechanical(phrase: str) -> bool:
+    """Is this the engine's own vocabulary rather than an adventure's name?
+
+    Counted over `power.spec`, `item_block.spec` **and
+    `monster_power.spec`**. Two traps, both met:
+
+    * **an item's text is in `item_block`** -- `item.spec` is empty for
+      2,039 of 2,149 rows, so asking `item` alone reads as uniformly clean;
+    * **a monster ability's text counts too.** Leaving it out put one
+      mechanical phrase at 39 rows against a threshold of 50, so it
+      survived as a candidate -- the hand pass had measured it at 259 with
+      `monster_power` included.
+    """
+    from combat_engine.db import game
+
+    like = f"%{phrase}%"
+    rows = game().execute(
+        "SELECT (SELECT COUNT(*) FROM power WHERE spec LIKE ?) "
+        "     + (SELECT COUNT(*) FROM item_block WHERE spec LIKE ?) "
+        "     + (SELECT COUNT(*) FROM monster_power WHERE spec LIKE ?)",
+        (like, like, like)).fetchone()
+    return int(rows[0] or 0) >= MECHANICAL
+
+
 def _module_material() -> tuple[set[str], dict[str, str], int]:
     """Every run of prose and every proper name the local modules hold.
 
@@ -1314,6 +1459,12 @@ def modules() -> int:
         )
         return NOTHING_IN_SCOPE
 
+    # **Built after the scope check, never before it.** The candidate walk
+    # reads every graph and every page and costs about 12 seconds; a run
+    # with nothing in scope must not pay for it. #1843.
+    entity_source = _entity_candidates()
+    entities = _entity_probe(entity_source)
+
     findings: list[tuple[Path, int, str]] = []
     for path in files:
         if path.suffix in {".png", ".jpg", ".pdf", ".sqlite", ".lock"}:
@@ -1369,6 +1520,22 @@ def modules() -> int:
                 continue
             at = next((i for i, ln in enumerate(lines, 1) if name in ln), 0)
             findings.append((rel, at, f"names {name!r}, from {where}"))
+        # **The third half: a bare proper name from the PAGES.** `#1843`.
+        # The cast half above reads the *conversion*, so a name the
+        # converter never made an NPC is invisible to it, and the prose
+        # half matches page-length runs, so two words match nothing. A real
+        # leak went through both -- a printed item name in a docstring,
+        # scrubbed in `87ea194e`.
+        if entities is not None:
+            for found in {m.group(1) for m in entities.finditer(text)}:
+                at = next((i for i, ln in enumerate(lines, 1)
+                           if found in ln), 0)
+                findings.append((
+                    rel, at,
+                    f"names {found!r}, an entity from "
+                    f"{entity_source.get(found, 'a module graph')}. If it is "
+                    f"not a printed name, waive it by digest "
+                    f"{_digest(found)!r} in {ENTITY_WAIVERS.name}"))
 
     for rel, at, what in findings:
         print(f"{rel}:{at}: {what}")
@@ -1378,7 +1545,8 @@ def modules() -> int:
     # about: a verdict about a question nobody asked.
     in_scope = sum(1 for p in files if _handles_prose(p.relative_to(ROOT)))
     print(
-        f"\n{count} module(s) read: {len(names)} names against "
+        f"\n{count} module(s) read: {len(names)} names and "
+        f"{len(entity_source)} graph entities against "
         f"{len(files):,} {'tracked' if wide else 'changed'} file(s), and "
         f"{len(runs):,} prose runs against the {in_scope} of them that "
         f"handle an adventure's text"
