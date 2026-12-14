@@ -232,11 +232,16 @@ def choose_exit(scene: module_mod.Scene, module: module_mod.Module) -> str:
 #: Speech inside a single typed answer: anything in **double** quotes.
 #:
 #: Single quotes are not delimiters, and including them was a bug with a
-#: one-keystroke repro: typing `"And what is the Serpent's Eye worth?"` came
-#: back as speech `And what is the Serpent` and action `s Eye worth?"`,
-#: because the apostrophe closed the quote. An apostrophe inside a spoken
-#: line is ordinary English; a single-quoted line is not something people
-#: type at a prompt.
+#: one-keystroke repro: typing `"And what is the warden's ledger worth?"`
+#: came back as speech `And what is the warden` and action `s ledger
+#: worth?"`, because the apostrophe closed the quote. An apostrophe in a
+#: spoken line is ordinary English; a single-quoted line is not something
+#: people type at a prompt.
+#:
+#: **The example is invented.** It used to quote a printed item name from
+#: one of the adventures, which no leak pass could see: that name is an
+#: *item*, so it is not in the cast `--modules` reads, and a short phrase
+#: matches none of its page-length prose runs. `#1843`.
 SPOKEN = re.compile(r'[“"](.+?)[”"]')
 
 #: Player lines for an unattended run, consumed in order, or `None` when a
