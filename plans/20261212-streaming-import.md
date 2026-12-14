@@ -268,11 +268,17 @@ enrichment, so this is the load-bearing judgement and
 enrichment call while a beat loop runs, against the 15–20% budget. **If either
 fails, stop and report rather than proceeding.**
 
-**Step 0a — fix `Campaign.without` first, in its own commit.** Declared at
-`save.py:341`, **absent from `to_dict`** (`:502-536`), read and written by
-`run.deprive`. The deprivation clock silently resets on every load. A
-pre-existing bug, hit much harder by a build that saves often. File it, fix
-it, commit it alone.
+**Step 0a — ~~fix `Campaign.without` first~~. DONE, in `#1816`.** It was
+declared, read and written by `run.deprive`, and carried in neither
+direction by `to_dict`/`from_dict`, so a party three days thirsty reloaded
+as one that had never gone without — 56 hours became 0. The deprivation
+clock no longer resets: `save.py`'s own comment records the field-by-field
+diff that found it alone, 25 declared against 24 carried, and a round trip
+of `{"water": 56, "food": 12}` comes back intact.
+
+**Nothing is blocked on this step.** Verified 2026-12-14 rather than
+assumed; left in place rather than deleted so the next reader does not
+re-derive it.
 
 **Step 1 — the skeleton alone. No LLM, no streaming.** A `module.view.json`
 that *loads* for all six adventures, which `importer.draft` has never done:
