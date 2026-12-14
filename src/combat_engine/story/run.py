@@ -288,6 +288,31 @@ class Step:
     #: count stays under it. A round appearing twice here is the claim
     #: itself. #922.
     challenge_standards: list[int] = field(default_factory=list)
+    #: How many obstacle checks were **refused for want of the action**.
+    #: Expected to be **zero**, and asserted as zero. `#1841`.
+    #:
+    #: **The refusal branch is unreachable, by ordering rather than by
+    #: accident.** `_obstacle_try` runs before `take_turn`, so the creature
+    #: still has its whole budget and `can_spend` is always true -- measured
+    #: zero over six seeds. The cost is still real: it comes out of the
+    #: budget *before* the turn, so `take_turn` has less to spend and the
+    #: character does less.
+    #:
+    #: So this is a **drift detector**, not a payment check. If the try is
+    #: ever moved after the turn, or a second mechanism starts spending
+    #: first, this goes non-zero and says so -- which is the only thing
+    #: about `Encounter.spend` that is observable from here at all.
+    obstacle_unaffordable: int = 0
+    #: `(round, eid)` for every **standard** action spent on a check --
+    #: an in-combat challenge's or an obstacle's. `#1841`.
+    #:
+    #: **This is the action budget, made observable.** `Encounter.spend`
+    #: takes the cost and the board does not outlive the fight, so nothing
+    #: could see whether the cost was paid: removing the `spend` call
+    #: entirely left every assertion in `obstacle_checks` green. A creature
+    #: has one standard action, so the same `(round, eid)` appearing twice
+    #: means one was spent that the engine never charged for.
+    standard_spenders: list[tuple[int, int]] = field(default_factory=list)
     #: Terrain powers actually laid on this board, by ref. `#1107`.
     #:
     #: Recorded for the reason `stood`, `surprised`, `traps`, `room` and
@@ -300,7 +325,8 @@ class Step:
     #: `#1837`, and recorded for the same reason `features` just above is
     #: -- a roll made on somebody's turn leaves nothing behind once the
     #: board is gone.
-    obstacle_rolls: list[tuple[str, str, bool]] = field(default_factory=list)
+    obstacle_rolls: list[tuple[int, str, str, bool]] = field(
+        default_factory=list)
     #: The obstacles that were *opened*, by their printed `what`. Separate
     #: from the rolls because one that needs two consecutive successes can
     #: be rolled four times and opened once -- and because a check that
@@ -2022,6 +2048,7 @@ def _in_combat_try(
         standards[encounter.world.round] = standards.get(
             encounter.world.round, 0) + 1
         step.challenge_standards.append(encounter.world.round)
+        step.standard_spenders.append((encounter.world.round, actor))
     step.challenge_spent[cost] = step.challenge_spent.get(cost, 0) + 1
     made = challenge_attempt(run, floor, slot, skill)
     step.say(f"  {made}", "roll")
@@ -2087,11 +2114,16 @@ def _obstacle_try(
             continue
         cost = ActionType(obstacle.action)
         if not encounter.can_spend(actor, cost):
+            # **Counted, because this is the refusal the printed rule
+            # asks for** -- a check it cannot afford is not rolled free.
+            step.obstacle_unaffordable += 1
             continue
         if (obstacle.action == "standard"
                 and standards.get(encounter.world.round, 0) >= 1):
             continue
-        if not encounter.spend(actor, cost, purpose=f"obstacle:{obstacle.skill}"):
+        if not encounter.spend(actor, cost,
+                               purpose=f"obstacle:{obstacle.skill}"):
+            step.obstacle_unaffordable += 1
             continue
         if obstacle.action == "standard":
             standards[encounter.world.round] = standards.get(
@@ -2102,12 +2134,13 @@ def _obstacle_try(
             # see one. The field is named for the challenge because that is
             # what first needed it.
             step.challenge_standards.append(encounter.world.round)
+            step.standard_spenders.append((encounter.world.round, actor))
         want = obstacle.dc or printed_dc(
             scene.level or encounter.world.round)
         got = skills.check(encounter.world, actor, obstacle.skill, want,
                            purpose=f"obstacle: {obstacle.what}")
         step.obstacle_rolls.append(
-            (obstacle.what, obstacle.skill, bool(got.success)))
+            (actor, obstacle.what, obstacle.skill, bool(got.success)))
         if got.success:
             run_of[i] = run_of.get(i, 0) + 1
         else:

@@ -167073,12 +167073,13 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
              "behind once the board is gone",
              f"{len(rolled)} roll(s)")
     out.that(all(what in {o["what"] for o in OBSTACLES}
-                 for what, _skill, _ok in rolled),
+                 for _who, what, _skill, _ok in rolled),
              "and every roll names an obstacle the module printed, so none "
              "of them is the engine inventing an obstacle")
-    out.that({skill for _w, skill, _ok in rolled} <= {"thievery", "athletics"},
+    out.that({skill for _who, _w, skill, _ok in rolled}
+             <= {"thievery", "athletics"},
              "rolled with the skill the page named and no other",
-             f"{sorted({s for _w, s, _ok in rolled})}")
+             f"{sorted({s for _who, _w, s, _ok in rolled})}")
 
     # -- the printed DC, read off the line the fight said
     said = [str(ln) for ln in step.lines]
@@ -167112,7 +167113,7 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)
         s = run_mod.step(c, module, record=False)
-        rolls = [ok for what, _s, ok in s.obstacle_rolls
+        rolls = [ok for _who, what, _s, ok in s.obstacle_rolls
                  if what == "a metal hatch"]
         b2b = any(rolls[i] and rolls[i + 1] for i in range(len(rolls) - 1))
         runs_at[seed] = (rolls, b2b, "a metal hatch" in s.obstacles_open)
@@ -167187,6 +167188,53 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
              "with two is two characters not fighting, which is what DMG1's "
              "*'some of the PCs ... others'* bounds",
              f"{by_round}")
+
+    # -- **the action is actually PAID**, which nothing asserted. `#1841`.
+    #    Removing the `Encounter.spend` call left all 18 of these green, and
+    #    three ways of observing it indirectly failed: an A/B on the same
+    #    fight is confounded, because an obstacle roll consumes RNG draws
+    #    and every later roll shifts; action contention between the two
+    #    mechanisms measured 11 against 11 over eight seeds; and wrapping
+    #    `can_spend` counts the whole engine's action handling rather than
+    #    this call site.
+    #
+    #    A creature has ONE standard action, so the budget is observable as
+    #    an identity: the same `(round, eid)` twice means a standard was
+    #    spent that nothing charged for.
+    spent = s3.standard_spenders
+    out.that(bool(spent),
+             "standard actions are recorded against the creature that spent "
+             "them, so the budget can be checked at all -- without this the "
+             "assertion below cannot fail",
+             f"{len(spent)} spend(s): {spent[:4]}")
+    out.that(len(spent) == len(set(spent)),
+             "**and no creature spends its standard action twice in one "
+             "round** -- one standard per creature per round is what "
+             "`Encounter.spend` enforces, and this is the only assertion "
+             "here that can see it was enforced rather than skipped",
+             f"{len(spent)} spend(s), {len(set(spent))} distinct")
+    out.that(all(r >= 1 and isinstance(e, int) for r, e in spent),
+             "THE CONTROL: every spend names a real round and a real "
+             "creature, so the identity above is over meaningful pairs "
+             "rather than over a list of placeholders",
+             f"{spent[:4]}")
+
+    # -- and the refusal branch, which is UNREACHABLE and asserted as such
+    out.that(step.obstacle_unaffordable == 0,
+             "with obstacles ALONE nothing is refused for want of the "
+             "action -- `_obstacle_try` runs before `take_turn`, so the "
+             "creature still has its whole budget",
+             f"{step.obstacle_unaffordable}")
+    out.that(s3.obstacle_unaffordable > 0,
+             "**but add a challenge that wants the same action and the "
+             "obstacle IS refused** -- the challenge spends first, so the "
+             "budget is gone and the check is not rolled free. This is the "
+             "printed rule *a check it cannot afford is refused* actually "
+             "firing, and it is the half of `#1841` that turned out to be "
+             "observable: measured 0 against 2-4 over six seeds, which is "
+             "a property and not a dice outcome",
+             f"{s3.obstacle_unaffordable} refusal(s) with a challenge, "
+             f"{step.obstacle_unaffordable} without")
 
     # -- and it belongs to a fight
     for kind in ("roleplay", "rest", "vignette"):
