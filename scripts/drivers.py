@@ -134506,6 +134506,33 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "rule the ceiling note above follows",
              f"{[n for n in fits if 'prices' in n]}")
 
+    # -- a creature worth no XP is not opposition. `#1848`. --------------
+    # Measured before the filter: 12 bare 0-XP creatures sat in a standard
+    # theme pool across levels 1/4/7/10, and a scene asking for twelve of
+    # one fielded **all twelve** against a budget of 875 with no clamp
+    # note, because nothing was spent. `_compose` -- which the generated
+    # path fills from -- already dropped them, so this made two halves of
+    # one component agree rather than inventing a rule.
+    from combat_engine.db import game as _db
+
+    nothing = {r for (r,) in _db().execute(
+        "SELECT ref FROM monster WHERE xp = 0")}
+    left = sum(
+        1 for lvl in (1, 4, 7, 10)
+        for r in cl._pool(FoeSpec(count=1, rank="standard"), lvl)
+        if r in nothing)
+    out.that(left == 0,
+             "the theme tier offers no creature worth 0 XP. One costs the"
+             " budget nothing, so any number of them is affordable and no"
+             " clamp can fire -- difficulty nobody priced, which is the"
+             " fault this component's own rules warn about for waves",
+             f"{left} left in a standard pool over levels 1/4/7/10")
+    out.that(any(cl._pool(FoeSpec(count=1, rank="standard"), lvl)
+                 for lvl in (1, 4, 7, 10)),
+             "THE CONTROL: and the pools are not empty afterwards -- a"
+             " filter that removed everything would pass the assertion"
+             " above while fielding nobody at all")
+
 
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,

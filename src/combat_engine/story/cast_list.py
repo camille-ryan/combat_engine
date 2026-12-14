@@ -192,11 +192,28 @@ def _pool(spec: FoeSpec, party_level: int) -> list[str]:
     requirement, so it ranks in `_rank` instead -- where it costs nothing when
     the database cannot honour it.
     """
-    return loader.pick(
+    # **A creature worth no XP is not opposition.** `_compose`, which the
+    # generated path fills from, already drops them -- `if row and
+    # (row[0] or 0) > 0`, because it fills *by XP* and something free has
+    # no place in a budget fit. This pool never asked, so 12 bare 0-XP
+    # creatures sat in a standard pool at levels 1, 4, 7 and 10 and would
+    # have been fielded for nothing: measured at 12 fielded against a
+    # budget of 875 where a priced creature gets 5, with no clamp note,
+    # because nothing was spent. #1848.
+    #
+    # **The name tier is deliberately untouched.** `find_by_name` does not
+    # come through here, so a module that explicitly asks for one still
+    # gets it -- the printed row wins, and this only stops the engine
+    # *choosing* one.
+    #
+    # Most of those 12 are summons and companions. 73 of the 112 rows at
+    # `xp = 0` carry `conjuration = 1` and are correctly worth nothing; a
+    # filter is right where repricing them would be wrong.
+    return [r for r in loader.pick(
         party_level, limit=0, band=BAND,
         rank=None if spec.rank == "minion" else spec.rank,
         minion=spec.rank == "minion",
-    )
+    ) if float(_facts(r)[0]) > 0]
 
 
 def _slot_cost(party_level: int, rank: str) -> float:
