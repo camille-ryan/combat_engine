@@ -12,10 +12,8 @@ paid twice. The figures were exact -- all 12 cells of the overland speed
 table and all three terrain multipliers -- but two claims around them
 were wrong, and both changed the design:
 
-* the issue cites *"the DMG, chapter 8"*. The tables are in the
-  **Player's Handbook**, and the page defers the over-ten-hours rule to
-  the DMG -- so a **forced march is a second table in a second book and
-  is still unread**. Nothing here extends into it.
+* the issue cites *"the DMG, chapter 8"*. The table this module computes
+  is `Base Exploration Speed`, in the **Rules Compendium**, page 169.
 * the issue says `Scene.terrain` can carry the multiplier. It cannot:
   `TERRAIN_WORDS` is the **combat board's** vocabulary -- light levels,
   weather, footing -- and 2 of its 13 words are landscape at all. Hence
@@ -25,25 +23,43 @@ were wrong, and both changed the design:
 ## Nothing is written down that the page prints
 
 `DAY_HOURS` and the three multipliers are the only constants here. The
-distance itself is **computed from the printed combat speed**, and the
-three printed rows come out exactly:
+distance itself is **computed from the printed combat speed**, and all
+four printed rows come out exactly:
 
     speed 5    2.5 miles/hour    25 miles/day
     speed 6    3                 30
-    speed 7    3.5              35
+    speed 7    3.5               35
+    speed 8    4                 40
 
 A point of speed is half a mile an hour because a square is 5 feet and a
 round is six seconds: speed 5 is 25 feet a round, 250 feet a minute --
 which is the table's own third column -- and 2.5 miles in an hour. So
 `MILES_PER_POINT` is a unit conversion rather than a figure to trust, and
-`drivers.journey` asserts all three rows and both columns against it.
+`drivers.journey` asserts all four rows and both columns against it.
 
-**That matters because the printed table stops at speed 5 and the corpus
-does not.** Measured: of 55 races, speeds run 4, 5, 6 and 7 -- and armour
-takes another point off a character wearing chain, plate or scale, so a
-real board speed reaches **3**. A table lookup would have had no row for
-a third of what this engine can field. Computing from the per-hour law
-covers them and reproduces the page where the page speaks.
+**And it agrees with the page's own extrapolation**, which is the stronger
+check: *"multiply the creature's speed by 5"* for a ten-hour day, then
+divide by ten for the hour. That is this module's arithmetic exactly, so
+the speeds with no printed row are not an invention -- the page says how
+to compute them.
+
+**Which matters because the corpus runs off both ends of the table.**
+Measured: of 55 races, speeds run 4, 5, 6 and 7 -- and armour takes
+another point off a character wearing chain, plate or scale, so a real
+board speed reaches **3**, below the table's first row. A lookup would
+have had no answer there.
+
+## The over-ten-hours rule is printed, and is not implemented
+
+On the same page, and it is a **surge cost rather than a shorter
+distance**: beyond ten hours an Endurance check falls due at the end of
+each hour, DC 20 for the first and **+5 each hour after**, and a failure
+costs a healing surge or damage equal to the character's level.
+
+So `miles()` not scaling a long day is **right** -- the page charges the
+hours, it does not shorten them -- and the cost is simply not charged.
+`Scene.exposure` is the mechanism already shaped for it: a check per
+danger, rolled on the board and spent after it is struck.
 """
 
 from __future__ import annotations
@@ -88,10 +104,11 @@ def miles_per_hour(speed: int) -> float:
 def miles(speed: int, hours: int = DAY_HOURS, going: str = CLEAR) -> float:
     """How far a party of that pace travels.
 
-    `hours` beyond `DAY_HOURS` is **not** scaled down for fatigue, and
-    that is a stated gap rather than an oversight: the rule for travelling
-    longer than ten hours is in the other book and has not been read. A
-    module asking for sixteen hours gets sixteen hours' distance.
+    `hours` beyond `DAY_HOURS` is **not** scaled down, and that is what the
+    page says: the printed rule charges an Endurance check per hour past
+    ten rather than shortening the day, so sixteen hours is sixteen hours'
+    distance. **What is missing is the charge, not the distance** -- see
+    the module docstring.
     """
     return miles_per_hour(speed) * max(hours, 0) * GOING.get(going, 1.0)
 

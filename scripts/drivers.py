@@ -135702,8 +135702,9 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
     scene to the next, and a `rest` scene printed one canned line.
 
     **The tables were read in `resources/` rather than taken from the
-    issue's quote.** All 12 cells of the overland speed table and all
-    three terrain multipliers were exact -- and two claims around them
+    issue's quote.** All 12 cells of `Base Exploration Speed` -- four rows
+    by three columns, Rules Compendium page 169 -- and all three terrain
+    multipliers were exact, and two claims around them
     were wrong, which is this repo's recorded pattern for a quoted table:
     the tables are in the Player's Handbook rather than the DMG, and
     `Scene.terrain` cannot carry the multiplier because `TERRAIN_WORDS`
@@ -135721,11 +135722,19 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
     from combat_engine.story import run as run_mod
     from combat_engine.story import table as table_mod
 
-    # -- the printed table, both columns, all three rows ------------------
+    # -- the printed table, both columns, all FOUR rows -------------------
     # A computed figure matching a printed one is stronger evidence than
     # any shape assertion, which is `story_xp`'s rule and the reason this
     # module computes rather than holding a lookup.
-    printed = ((5, 2.5, 25), (6, 3.0, 30), (7, 3.5, 35))
+    #
+    # **Speed 8 was missing and is a printed row.** `Base Exploration
+    # Speed` in the Rules Compendium prints 5, 6, 7 and 8; this tuple had
+    # three, while the docstring above claimed all 12 cells -- 4 rows by 3
+    # columns -- so the count in the prose and the count in the assertion
+    # disagreed and the prose was right about the page. The arithmetic was
+    # already correct at 8 (40 miles, 4 per hour), so this strengthens the
+    # rule rather than fixing a fault. #1766.
+    printed = ((5, 2.5, 25), (6, 3.0, 30), (7, 3.5, 35), (8, 4.0, 40))
     out.that(
         all(j.miles_per_hour(s) == mph for s, mph, _ in printed),
         "the per-hour column is reproduced for every printed speed",
@@ -135751,6 +135760,26 @@ def the_party_travels_as_far_as_its_slowest_member(out: Result) -> None:
         "a pace below the printed table still answers, because the law is "
         "computed from the combat speed rather than looked up",
         f"speed 3 -> {j.miles(3):g} miles, speed 4 -> {j.miles(4):g}",
+    )
+
+    # -- a day longer than ten hours is NOT shortened ----------------------
+    # **The page charges the hours, it does not shorten them.** Beyond ten
+    # hours `Base Exploration Speed` puts an Endurance check at the end of
+    # each hour -- DC 20, +5 each hour after, a surge on a failure -- and
+    # says nothing about covering less ground. So sixteen hours is sixteen
+    # hours' distance, and what the engine owes is the charge rather than a
+    # smaller figure.
+    #
+    # Asserted because a plant clamping `min(hours, DAY_HOURS)` stayed
+    # **green**: nothing covered the long day at all, and `miles`' own
+    # docstring states this behaviour. #1766.
+    out.that(
+        j.miles(5, hours=16) == 40 and j.miles(5, hours=10) == 25,
+        "a day past the printed ten covers the extra ground rather than "
+        "being clamped -- the printed cost is an Endurance check, not a "
+        "shorter journey, and THAT is the part not implemented",
+        f"16 hours -> {j.miles(5, hours=16):g} miles, "
+        f"10 -> {j.miles(5, hours=10):g}",
     )
 
     # -- the three terrain multipliers ------------------------------------
