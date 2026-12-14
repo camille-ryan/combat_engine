@@ -167767,6 +167767,110 @@ def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
              "id, so every module written before this field behaves exactly "
              "as it did -- all 242 scenes on disk are this case")
 
+
+def a_heading_the_summary_repeats_becomes_one_scene(out: Result) -> None:
+    """Arm three folds a repeated heading, the later copy winning. `#1829`.
+
+    An adventure's front matter summarises the sessions that follow **using
+    the same headings**, so a heading appears once in the summary and again
+    where it genuinely is the scene -- identical words, pages apart. Both
+    arms are text-only, so neither can tell one from the other.
+
+    `importer._unsummarise` has resolved this since `#970`: same slug, the
+    later copy wins. **Arm three did the opposite** -- `as_module`
+    disambiguated the collision to `<slug>-2`, so both became playable and
+    a player dropped into the first got the DM's own chapter overview
+    narrated at them as a place they had walked into.
+
+    **It does not need to tell them apart**, which is the whole reason this
+    is cheap: when two carry the same slug, taking the later one is right
+    whichever is which. `chosen` is `sorted(ruled.scenes)`, so "later" is
+    "further into the book", which is where the real section sits.
+
+    Measured on arm three's own stored rulings: **1-2 scenes folded of
+    11-13**, and the fold on the live conversion is the exact pair this
+    issue documented -- a page in the summary section dropped in favour of
+    the page where the section really is.
+
+    Nothing covered `as_module` before this, which is how the two arms came
+    to disagree about the same heading.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story.propose import Ruled, as_module
+
+    def built(rulings: list[tuple], scenes: dict[int, str]) -> dict:
+        return as_module("probe", Ruled(
+            scenes=scenes, kinds=dict(scenes),
+            rulings=[tuple(r) for r in rulings]), [*sorted(scenes), 99])
+
+    SUMMARY, REAL, LATER = 9, 13, 20
+    got = built(
+        [(SUMMARY, "Session 4: The Hideout", "scene", "roleplay"),
+         (REAL, "Session 4: The Hideout", "scene", "roleplay"),
+         (LATER, "The Last Door", "scene", "roleplay")],
+        {SUMMARY: "roleplay", REAL: "roleplay", LATER: "roleplay"})
+    ids = [s["id"] for s in got["scenes"]]
+    spans = {s["id"]: s["_pages"] for s in got["scenes"]}
+
+    out.that(len(ids) == 2 and len(set(ids)) == 2,
+             "**a heading carried twice becomes ONE scene**, not two -- "
+             "suffixing the collision made both playable, which is the "
+             "spurious scene `#1829` measured",
+             f"{ids}")
+    out.that(not any(i.endswith("-2") for i in ids),
+             "and nothing is left wearing a disambiguating suffix")
+
+    kept = next(i for i in ids if i.startswith("session-4"))
+    out.that(spans[kept].startswith(f"{REAL}-"),
+             "**THE CONTROL: the surviving copy is the LATER one** -- it "
+             "carries the page range where the section really is, not the "
+             "summary's. Keeping either would collapse the count; only "
+             "keeping the later one keeps the right pages",
+             f"{kept} covers {spans[kept]}")
+
+    out.that(got["_folded"] == [
+                 {"dropped": SUMMARY, "kept": REAL, "id": kept}],
+             "and the fold is recorded with both pages -- a scene removed "
+             "silently reads as 'the adventure has N scenes', which is a "
+             "different claim from 'we folded one we believe is a summary'",
+             f"{got['_folded']}")
+
+    # -- the chain, which a fold rewrites and which is fatal if broken
+    out.that(mod.parse(got, Path("<driver>")) is not None,
+             "**the module still LOADS after a fold** -- the chain is built "
+             "from the surviving list, so removing a link repairs it. An "
+             "orphaned scene is refused at load, so this is the assertion "
+             "that says the fold did not break the module")
+    out.that(got["start"] in ids,
+             "and the opening scene is one that survived")
+
+    # -- THE SECOND CONTROL: distinct headings are all kept
+    plain = built(
+        [(SUMMARY, "The Gatehouse", "scene", "roleplay"),
+         (REAL, "The Cellar", "scene", "roleplay"),
+         (LATER, "The Last Door", "scene", "roleplay")],
+        {SUMMARY: "roleplay", REAL: "roleplay", LATER: "roleplay"})
+    out.that(len(plain["scenes"]) == 3 and not plain["_folded"],
+             "THE SECOND CONTROL: three distinct headings stay three "
+             "scenes and nothing is folded, so the rule turns on the "
+             "collision and not on the page count",
+             f"{[s['id'] for s in plain['scenes']]}")
+
+    # -- and a heading carried THREE times leaves the last
+    thrice = built(
+        [(SUMMARY, "Session 4: The Hideout", "scene", "roleplay"),
+         (REAL, "Session 4: The Hideout", "scene", "roleplay"),
+         (LATER, "Session 4: The Hideout", "scene", "roleplay")],
+        {SUMMARY: "roleplay", REAL: "roleplay", LATER: "roleplay"})
+    out.that(len(thrice["scenes"]) == 1
+             and thrice["scenes"][0]["_pages"].startswith(f"{LATER}-"),
+             "a heading carried three times leaves the LAST, since each "
+             "fold drops the one before it -- an adventure that lists a "
+             "session in a summary and a recap before the section itself",
+             f"{[(s['id'], s['_pages']) for s in thrice['scenes']]}")
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -169126,6 +169230,11 @@ DRIVERS = {
         two_scenes_at_one_place_share_what_was_killed_there,
         "two scenes naming the same place share what was killed there, so "
         "a revisit written as a second scene keeps its dead (#1814)",
+    ),
+    "summary_fold": (
+        a_heading_the_summary_repeats_becomes_one_scene,
+        "a heading an adventure's summary repeats becomes one scene, the "
+        "copy further into the book winning (#1829)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,

@@ -1197,7 +1197,10 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
     # and the scene says nothing about its level, exactly as before.
     bands = level_bands(module_id)
     scenes: list[dict] = []
+    #: slug -> the page the surviving copy came from. `#1829`.
     seen: dict[str, int] = {}
+    #: `(dropped page, kept page, slug)` for every summary copy folded.
+    folded: list[tuple[int, int, str]] = []
     notes: list[tuple[int, str]] = []
     #: The roster the last accepted fight fielded, for the duplicate check.
     last_foes: list[dict] = []
@@ -1205,11 +1208,30 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
         end = (chosen[i + 1] - 1) if i + 1 < len(chosen) else max(pages)
         base = _slug_for(ruled, n) or f"page-{n}"
         if base in seen:
-            seen[base] += 1
-            sid = f"{base}-{seen[base]}"
-        else:
-            seen[base] = 1
-            sid = base
+            # **The later copy wins and the earlier is dropped**, which is
+            # `importer._unsummarise`'s rule carried across. `#1829`: an
+            # adventure's front matter summarises the sessions that follow
+            # **using the same headings**, so the heading appears once in
+            # the summary and again where it genuinely is the scene. This
+            # loop walks pages in order, so the earlier is the summary.
+            #
+            # Suffixing it `-2` instead made **both** playable, which is
+            # what that issue measured: a player dropped into the first
+            # gets the DM's own chapter overview narrated at them as
+            # though it were a place they had walked into.
+            #
+            # Dropping from `scenes` is safe because the chain is built
+            # from the final list below, by `pairwise` -- so removing a
+            # link repairs the chain rather than orphaning anything, which
+            # is fatal at load.
+            #
+            # **Neither copy is told from the other by its words**, and
+            # nothing here tries: when two carry the same slug, taking the
+            # later one is right whichever is which.
+            folded.append((seen[base], n, base))
+            scenes[:] = [s for s in scenes if s["id"] != base]
+        seen[base] = n
+        sid = base
         scene: dict = {
             "id": sid,
             "kind": THIN,
@@ -1254,6 +1276,10 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
         "id": module_id, "party_level": 1, "party_size": 5,
         "start": scenes[0]["id"], "scenes": scenes, "_arm": ARM,
         "_kind_not_grounded": [{"page": n, "why": w} for n, w in notes],
+        # **Printed, not silent.** A fold removes a scene the adjudicator
+        # accepted, and `story/CLAUDE.md` is explicit that a silent cap
+        # reads as "covered everything" when it did not. `#1829`.
+        "_folded": [{"dropped": a, "kept": b, "id": s} for a, b, s in folded],
     }
 
 
