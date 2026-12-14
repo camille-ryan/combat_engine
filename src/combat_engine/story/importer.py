@@ -528,6 +528,74 @@ def extract_text(source: Path, into: Path) -> tuple[int, list[Heading]]:
     return 1, []
 
 
+def _merged(entries: list[dict]) -> dict[str, dict]:
+    """One entry per title, with every owner kept. See `_under`."""
+    out: dict[str, dict] = {}
+    for entry in entries:
+        seen = out.setdefault(entry["title"], dict(entry))
+        if seen is not entry:
+            owners = seen.setdefault("under", [])
+            for owner in entry.get("under", ()):
+                if owner not in owners:
+                    owners.append(owner)
+    return out
+
+
+def _under(entries: list[dict], scenes: list[dict]) -> int:
+    """Name the scene each skipped heading sits under. Returns how many. `#1810`.
+
+    **The attachment, which is the half of that issue that needs no text
+    splitting.** Its step is *"the sub-blocks do not reach their
+    encounter"*, and the hard-sounding part -- getting a sub-block's own
+    prose out of a page -- is a different problem: only 20 of 108
+    sub-blocks have a page range to themselves, so three paragraphs share
+    one page and a range cannot separate them.
+
+    The **owner** is not like that. Measured over every sub-block heading
+    in every adventure: all 99 have a scene starting at or before them, 94
+    of them a `combat` scene, and none has no scene before it at all. So
+    the owner is the last scene to start on or before the entry's first
+    page, and it is unambiguous.
+
+    **This records the owner and does not fill a field.** `draft`'s own
+    premise is *"every judgement left blank"*, and a `Tactics` section's
+    prose is content rather than a judgement -- the hand-authored
+    `Scene.tactics` fields in the converted adventures are **paraphrases
+    with printed names replaced by descriptions**, which is a converter's
+    work and not a splitter's. What a converter needs from here is which
+    encounter to read it against, which is this.
+    """
+    starts: list[tuple[int, str]] = []
+    for scene in scenes:
+        lo, _, _hi = str(scene.get("_pages", "")).partition("-")
+        try:
+            starts.append((int(lo), str(scene.get("id", ""))))
+        except ValueError:
+            continue
+    starts.sort()
+    named = 0
+    for entry in entries:
+        lo, _, _hi = str(entry.get("pages", "")).partition("-")
+        try:
+            page = int(lo)
+        except ValueError:
+            continue
+        before = [sid for start, sid in starts if start <= page]
+        if not before:
+            continue
+        # **A list, always, because `_unclassified` is deduplicated by
+        # title.** One `Setup` entry stands for 31 of them under 31
+        # different encounters, so a single owner on it would name one
+        # arbitrarily -- the last writer into the dict comprehension. A
+        # list cannot mislead, and on `_reference`, which is not
+        # deduplicated, it is simply a list of one.
+        owners = entry.setdefault("under", [])
+        if before[-1] not in owners:
+            owners.append(before[-1])
+        named += 1
+    return named
+
+
 def _unsummarise(
     scenes: list[dict],
 ) -> tuple[list[dict], list[dict | str]]:
@@ -748,6 +816,11 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
         scenes.append(scene)
 
     scenes, phantom = _unsummarise(scenes)
+    # **After the fold, so an entry never points at a phantom.** Naming the
+    # owner before `_unsummarise` would attach sub-blocks to the summary
+    # copy of a scene, which is the one being removed. #1810.
+    _under(unclassified, scenes)
+    _under(reference, scenes)
 
     for a, b in itertools.pairwise(scenes):
         a["exits"] = [b["id"]]
@@ -758,9 +831,12 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
         # **Deduplicated for the reader, counted for the record.** 165
         # occurrences collapsed to 103 titles with nothing saying so, which
         # understates what the converter has to look at. #1811.
+        # **Owners merged across the collapse, not dropped.** The dict
+        # comprehension keeps the last entry per title, so without this a
+        # `Setup` standing for 31 sections would carry one owner -- the
+        # 31st. #1810.
         "_unclassified": sorted(
-            {u["title"]: u for u in unclassified}.values(),
-            key=lambda u: u["title"]),
+            _merged(unclassified).values(), key=lambda u: u["title"]),
         "_unclassified_seen": len(unclassified),
         # **Every heading a rule skipped, with the rule.** The inventory
         # `#1810` found missing: 177 headings over six adventures were

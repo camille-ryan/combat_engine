@@ -168115,6 +168115,58 @@ def every_skipped_heading_is_recorded_with_the_rule_that_skipped_it(
              "prints is unchanged in substance -- the range is additive",
              f"{sorted(ranged[0]) if ranged else []}")
 
+    # -- every skipped heading names the encounter it sits under. `#1810`.
+    # The step reads *"the sub-blocks do not reach their encounter"*, and
+    # the attachment is the half that needs no text splitting: measured
+    # over every sub-block heading in every adventure, all 99 have a scene
+    # starting at or before them and none has none. The hard half --
+    # getting a sub-block's prose out of a page -- is separate, because
+    # only 20 of 108 have a page range to themselves.
+    # **"Advancement" twice, because the reconciliation needs a duplicate
+    # in `_unclassified` specifically.** My first board used `Tactics`
+    # twice, which `why_not_a_scene` sends to `_reference` -- and
+    # `_reference` is not deduplicated, so the collapse never happened and
+    # the count assertion below held trivially. A plant removing the merge
+    # stayed **green**, which is how that was found.
+    owned = imp.draft("probe", [
+        imp.Heading(title="Encounter 1: The Yard", depth=1, page=4),
+        imp.Heading(title="Tactics", depth=2, page=5),
+        imp.Heading(title="Advancement", depth=2, page=6),
+        imp.Heading(title="Encounter 2: The Cellar", depth=1, page=9),
+        imp.Heading(title="Tactics", depth=2, page=10),
+        imp.Heading(title="Advancement", depth=2, page=11),
+    ], 20)
+    ledger = [x for x in ((owned.get("_unclassified") or [])
+                          + (owned.get("_reference") or []))
+              if isinstance(x, dict)]
+    tactics = [x for x in ledger if x["title"].lower().startswith("tactics")]
+    out.that(bool(tactics) and all(x.get("under") for x in tactics),
+             "a skipped heading names the scene it sits under, so a "
+             "converter knows which encounter to read it against -- the "
+             "attachment `#1810` asks for, which is unambiguous even where "
+             "the text cannot be split",
+             f"{[(x['title'], x.get('under')) for x in tactics]}")
+    out.that(len({tuple(x.get("under", ())) for x in tactics}) == len(tactics),
+             "and two sections under two different encounters name "
+             "different ones -- a single owner for every entry would pass "
+             "the assertion above while saying nothing",
+             f"{[x.get('under') for x in tactics]}")
+    # **The owners reconcile with the count.** `_unclassified` is
+    # deduplicated by title, so one `Setup` entry stands for many -- and
+    # `under` is a list for exactly that reason. The owners across the
+    # deduplicated list must come to `_unclassified_seen`, or the collapse
+    # lost some. Measured on a real adventure: 53 entries, 110 owners,
+    # `_unclassified_seen` 110.
+    spread = sum(len(x.get("under", ()))
+                 for x in (owned.get("_unclassified") or [])
+                 if isinstance(x, dict))
+    out.that(spread == owned.get("_unclassified_seen", -1),
+             "and the owners across the deduplicated list come to "
+             "`_unclassified_seen`, so collapsing by title loses no "
+             "occurrence -- which is what `#1811` added that count for",
+             f"{spread} owner(s) against "
+             f"{owned.get('_unclassified_seen')} seen")
+
 
 def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
     """A revisit written as a second scene keeps its dead. `#1814`.
