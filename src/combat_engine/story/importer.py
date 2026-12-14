@@ -234,18 +234,43 @@ def not_a_scene(title: str, page: int = 1) -> bool:
     source filename. A cover is never a scene and no scene is ever on page
     zero, so this costs nothing.
     """
+    return bool(why_not_a_scene(title, page))
+
+
+def why_not_a_scene(title: str, page: int = 1) -> str:
+    """Which rule skips this heading, or `""` if none does. `#1810`.
+
+    **The reason, not just the verdict**, because a heading this is
+    confident about is dropped and nothing used to record it -- so the only
+    inventory of skipped material, `_unclassified`, excluded the 177
+    headings the code was *most* sure of, every map among them. Camille,
+    reviewing a flowchart of ingest:
+
+    > *"If the code cannot tell what kind of scene a heading names it skips
+    > it. This is a problem. We should diagnose what kind of material is
+    > being skipped."*
+
+    A verdict cannot be diagnosed and a rule name can, so `draft` records
+    this against every drop and the question becomes a count.
+
+    **`not_a_scene` is this function**, rather than a second copy of the
+    same five tests. Two predicates over one closed set is how they come to
+    disagree, and `scripts/CLAUDE.md` has the general form of that rule.
+    """
     bare = title.strip().lower()
     if page <= 0:
-        return True
+        return "cover"
     if bare in _NOT_A_SCENE:
-        return True
+        return "known-reference"
     if _MAP_PAGES.search(bare) or _MAP_KEY.match(bare):
-        return True
+        return "map"
     # A container heading. Its members each carry their own heading further
     # down, so it is known reference rather than an open question.
     if _GROUPED.search(bare):
-        return True
-    return any(bare.startswith(p) for p in _NOT_A_SCENE_PREFIX)
+        return "container"
+    if any(bare.startswith(p) for p in _NOT_A_SCENE_PREFIX):
+        return "prefix"
+    return ""
 
 
 #: Shortest italic block worth calling read-aloud.
@@ -638,6 +663,11 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
     """
     scenes: list[dict] = []
     unclassified: list[dict] = []
+    #: Headings a rule RECOGNISED as reference, with which rule. Distinct
+    #: from `unclassified`, which is the ones nothing could classify --
+    #: `write_brief`'s `skipped` argument means that list, not this one.
+    #: `#1810`.
+    reference: list[dict] = []
     chapter = ""
     for i, head in enumerate(outline):
         if _CHAPTER.match(head.title.strip()):
@@ -658,11 +688,24 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
             # an adventure sitting behind five of these. The range is
             # computed exactly as a scene's would be, so what the converter
             # is pointed at is what a scene here would have covered.
-            if not not_a_scene(head.title, head.page):
-                over = bounded_by(outline, i, total_pages)
+            over = bounded_by(outline, i, total_pages)
+            where = f"{head.page}-{max(over - 1, head.page)}"
+            why = why_not_a_scene(head.title, head.page)
+            if not why:
                 unclassified.append({
                     "title": head.title.strip(),
-                    "pages": f"{head.page}-{max(over - 1, head.page)}",
+                    "pages": where,
+                })
+            else:
+                # **Recorded, not dropped.** `_unclassified` keeps its
+                # actionable filter -- a converter's to-do list should not
+                # carry 177 maps -- and this is the inventory, which did not
+                # exist. Routing any of it anywhere needs a record of it
+                # first, which is `#1810`'s actual finding.
+                reference.append({
+                    "title": head.title.strip(),
+                    "pages": where,
+                    "rule": why,
                 })
             continue
         ends = bounded_by(outline, i, total_pages)
@@ -703,6 +746,11 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
             {u["title"]: u for u in unclassified}.values(),
             key=lambda u: u["title"]),
         "_unclassified_seen": len(unclassified),
+        # **Every heading a rule skipped, with the rule.** The inventory
+        # `#1810` found missing: 177 headings over six adventures were
+        # dropped with no record, every map among them, so nothing could be
+        # routed anywhere because nothing knew what had been set aside.
+        "_reference": sorted(reference, key=lambda r: (r["rule"], r["title"])),
         "edition": "",
         "party_level": 1,
         "party_size": 5,

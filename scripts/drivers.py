@@ -167355,6 +167355,123 @@ def a_cold_load_is_told_apart_from_a_host_that_will_not_answer(
              "reason a gate goes red",
              blew_up or f"{silent}")
 
+
+def every_skipped_heading_is_recorded_with_the_rule_that_skipped_it(
+    out: Result,
+) -> None:
+    """The heading walk keeps an inventory of what it set aside. `#1810`.
+
+    `not_a_scene` returning True **dropped the heading with no record**, so
+    the only inventory of skipped material -- `_unclassified` -- excluded
+    the ones the code was *most* confident about, every map among them.
+    Camille, reviewing a flowchart of ingest:
+
+    > *"If the code cannot tell what kind of scene a heading names it skips
+    > it. This is a problem. We should diagnose what kind of material is
+    > being skipped. Lore for example should go into the graph to be
+    > accessible through conversation, history checks, etc."*
+
+    A verdict cannot be diagnosed and a rule name can. With the record in
+    place the question became a count -- 178 skipped headings over the
+    adventures on disk:
+
+    ```
+    102   encounter sub-blocks -- setup, tactics, features of the area
+     35   other reference
+     26   LORE -- synopsis, backgrounds, factions, hooks, roleplaying
+     15   map or cover, correctly dropped
+    ```
+
+    **And the answer to the question Camille asked is that it is already
+    happening**: 24 of those 26 lore headings sit on pages the graph
+    already holds facts from, because `ingest.py` walks every page and
+    never used scene ranges at all.
+
+    **`_unclassified` keeps its actionable filter**, which is the control
+    here: a converter's to-do list must not grow 102 maps and tactics
+    blocks, so the two lists stay separate and this rule asserts both.
+
+    Nothing covered this walk before -- no driver named `draft`,
+    `not_a_scene` or `_unclassified` -- which is how a predicate deciding
+    what becomes a scene went untested.
+    """
+    from combat_engine.story import importer as imp
+
+    outline = [
+        # page 0 is the cover, which no adventure heads with a scene
+        imp.Heading(title="An Adventure For Five", depth=0, page=0),
+        imp.Heading(title="Introduction", depth=0, page=1),
+        imp.Heading(title="Maps", depth=0, page=2),
+        imp.Heading(title="Player Handouts (4 pages)", depth=0, page=9),
+        imp.Heading(title="Tactics", depth=1, page=3),
+        imp.Heading(title="Roleplaying The Warden", depth=1, page=4),
+        # a heading no dialect recognises -- the actionable kind
+        imp.Heading(title="The Drowned Causeway", depth=0, page=5),
+        imp.Heading(title="Encounter 1: The Yard", depth=0, page=6),
+    ]
+    got = imp.draft("probe", outline, 8)
+    ref = {r["title"]: r["rule"] for r in got.get("_reference") or []}
+    uncl = {u["title"] for u in got.get("_unclassified") or []}
+    scenes = {s["name"] for s in got["scenes"]}
+
+    out.that(ref.get("An Adventure For Five") == "cover",
+             "a cover is recorded as skipped, with `cover` as the reason -- "
+             "no adventure heads page zero with a scene",
+             f"{ref!r}")
+    out.that(ref.get("Introduction") == "known-reference",
+             "**a recognised reference heading is RECORDED, not dropped** -- "
+             "which is the whole of `#1810`: 178 headings were set aside "
+             "with nothing saying so, and routing any of it anywhere needs "
+             "a record of it first")
+    out.that(ref.get("Maps") == "known-reference",
+             "the WORD `maps` is in the closed set, so it is recorded as "
+             "known reference -- the closed set is tested before the map "
+             "patterns and that ordering is what decides the label",
+             f"{ref.get('Maps')!r}")
+    out.that(ref.get("Player Handouts (4 pages)") == "map",
+             "while a heading carrying a page count is recorded as a `map` "
+             "-- `_MAP_PAGES` matches the trailing `(N pages)`, so the 15 "
+             "of them can be told from the 26 lore headings without reading "
+             "titles",
+             f"{ref.get('Player Handouts (4 pages)')!r}")
+    out.that(ref.get("Tactics") == "known-reference",
+             "and an encounter sub-block is recorded -- 102 of the 178, the "
+             "largest class, and the one that belongs ON its encounter "
+             "rather than in the graph")
+    out.that(ref.get("Roleplaying The Warden") == "prefix",
+             "a prefix match records `prefix` rather than the same reason "
+             "as the closed set, so the two rules stay distinguishable in "
+             "the census",
+             f"{ref.get('Roleplaying The Warden')!r}")
+
+    out.that("The Drowned Causeway" in uncl
+             and "The Drowned Causeway" not in ref,
+             "THE CONTROL: a heading no rule recognises still goes to "
+             "`_unclassified` and NOT to the reference record -- the "
+             "converter's to-do list keeps its actionable filter, which is "
+             "why these are two lists and not one",
+             f"unclassified={sorted(uncl)}")
+    out.that(not (uncl & set(ref)),
+             "and nothing is on both lists, so the census and the to-do "
+             "list cannot double-count a heading")
+
+    out.that("Encounter 1: The Yard" in scenes,
+             "THE SECOND CONTROL: a real encounter heading still becomes a "
+             "scene, so the walk is not simply refusing everything -- "
+             "without this every assertion above passes on a walk that "
+             "skips the whole book",
+             f"scenes={sorted(scenes)}")
+
+    # -- one predicate, not two copies of five tests
+    pairs = [("Introduction", 1), ("Maps", 2), ("Encounter 1: The Yard", 6),
+             ("The Drowned Causeway", 5), ("An Adventure For Five", 0)]
+    out.that(all(imp.not_a_scene(t, p) == bool(imp.why_not_a_scene(t, p))
+                 for t, p in pairs),
+             "`not_a_scene` and `why_not_a_scene` agree on every heading, "
+             "because the first calls the second -- two predicates over one "
+             "closed set is how they come to disagree",
+             f"{[(t, imp.not_a_scene(t, p), imp.why_not_a_scene(t, p)) for t, p in pairs]}")
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -168703,6 +168820,12 @@ DRIVERS = {
         "a host that lists a model it cannot load is told apart from one "
         "that has the model and will not answer, so the first skips a "
         "gate and the second reddens it (#1817)",
+    ),
+    "heading_walk": (
+        every_skipped_heading_is_recorded_with_the_rule_that_skipped_it,
+        "every heading the importer sets aside is recorded with the rule "
+        "that skipped it, while the converter's to-do list keeps its "
+        "actionable filter (#1810)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,
