@@ -103606,6 +103606,38 @@ def the_importer_drops_the_summary_section_and_says_so(out: Result) -> None:
         f"{importer._dropped_note([])!r}",
     )
 
+    # **The fixture above cannot reach the branch that `#1811` added.** It
+    # drops two scenes under two titles, so `len(gone) == len(dropped)` and
+    # the `_N scene(s) under M title(s)` head is never prepended -- the
+    # assertions pass on an implementation that still collapses the count
+    # into the name set, which is the bug. One title appearing three times
+    # is the case the module in hand actually had: 21 removed, 12 reported.
+    thrice = [
+        scene("session-one", 8, 8),
+        scene("session-one", 9, 9),
+        scene("the-gate", 10, 10),
+        scene("session-one", 11, 12),
+    ]
+    few_kept, few_dropped = importer._unsummarise(thrice)
+    removed = len(thrice) - len(few_kept)
+    titles = [d for d in few_dropped if not str(d).startswith("_")]
+    out.that(removed == 2 and len(titles) == 1,
+             "two scenes removed under ONE title -- the case the fixture "
+             "above does not produce and the one `#1811` was filed about",
+             f"removed={removed}, titles={titles}")
+    said = importer._dropped_note(list(few_dropped))
+    out.that("2 scene(s) were dropped" in said,
+             "**and the brief reports the SCENES removed, not the titles** "
+             "-- a set of names reads as 'the adventure has N scenes', "
+             "which is a different claim from 'we removed M we believe are "
+             "duplicates'. One module removed 21 and said 12",
+             next((ln for ln in said.splitlines() if "dropped" in ln),
+                  "")[:88])
+    out.that("1 title" in str(few_dropped[0]),
+             "with BOTH figures carried, so the reader can see that two "
+             "removals collapsed into one name rather than guessing",
+             f"{few_dropped[0]!r}")
+
 
 def the_dm_may_invent_but_not_contradict(out: Result) -> None:
     """#830, as Camille ruled it rather than as it was filed.
