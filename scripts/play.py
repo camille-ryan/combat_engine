@@ -935,5 +935,27 @@ def main() -> int:
     return 0
 
 
+def _cli() -> int:
+    """`main`, with a library's refusals turned into a message and a code.
+
+    **The boundary is here and not at each call site**, which is the lesson
+    of `#1852`'s first commit: `module.load` stopped raising `SystemExit`
+    and two of `play.py`'s four `load` calls were wrapped -- the pair in
+    `validate` and `_cast` -- while the pair inside `play` were not. So
+    `--validate` printed a clean line, which is what I checked, and
+    `--play` grew a traceback, which is what I did not. One handler at the
+    entry point cannot be half-applied.
+
+    `ModuleError` carries every problem at once and prints them itself, so
+    there is nothing to add to it here beyond the exit code a shell reads.
+    """
+    from combat_engine.story.module import ModuleError
+    try:
+        return main()
+    except ModuleError as exc:
+        print(exc)
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_cli())

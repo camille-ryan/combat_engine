@@ -103954,6 +103954,31 @@ def a_garbled_module_is_refused_with_every_problem_at_once(out: Result) -> None:
              " than two",
              f"{type(raised).__name__}")
 
+    # **And the CLI turns it into a message, on EVERY path.** This arm
+    # exists because the assertions above passed while `play.py --play`
+    # grew a traceback: two of its four `load` calls were wrapped and two
+    # were not, so `--validate` printed cleanly -- which is what I checked
+    # -- and `--play` did not. Asserting the library's half cannot see
+    # that, so this runs the entry point itself.
+    import subprocess
+    paths = {
+        "--validate": ["--validate", "no-such-module"],
+        "--play": ["--play", "no-such-module.json", "--seed", "7"],
+    }
+    for flag, argv in paths.items():
+        got = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/play.py"), *argv],
+            capture_output=True, text=True, cwd=ROOT, timeout=120)
+        said = got.stdout + got.stderr
+        out.that("Traceback" not in said and got.returncode == 1
+                 and "the file is missing" in said,
+                 f"`play.py {flag}` with a module that is not there prints"
+                 " the reason and exits 1, rather than tracebacking. A"
+                 " library error reaching a user as a stack trace is the"
+                 " regression this arm was written after, not before",
+                 f"exit={got.returncode}, traceback="
+                 f"{'Traceback' in said}, said={said.strip()[:60]!r}")
+
 
 def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     """The DM can say it is thinking, so a UI shows a phase and not a timer.
