@@ -314,7 +314,11 @@ sizes where a win rate is still noise.
 | `check.py` | runs every instrument; `--fast`, `--all`, `--history` |
 | `audit.py` | fire every declared row; catches raises and silent rows |
 | `lint.py` | ruff, plus two structural walks. Python only — never `web/` |
-| `leaks.py` | has a printed name got into the repo, a spec, a quoted run in a comment, a commit message or an issue, or has a **changed** file quoted an adventure the user owns, named its cast, or named one of its own graph's entities; `--specs`, `--cited`, `--modules`, `--everything`, `--history`, `--issues`, `--staged` |
+| `leaks.py` | has a printed name got into the repo, a spec, a quoted run in a comment, a commit message or an issue, or has a **changed** file quoted an adventure the user owns, named its cast, or named one of its own graph's entities; `--specs`, `--cited`, `--modules`, `--categories`, `--ingest`, `--everything`, `--history`, `--issues`, `--staged` |
+| `symbols.py` | the authoring vocabulary, sorted into categories and written to `docs/`. Verifies the committed files; `--write` |
+| `parity.py` | is every row the compendium prints accounted for in `game.db` — a reasoning error rather than a bug, so it is asked rather than assumed |
+| `intake.py` | arm two's skeleton for a module, and what it dropped; `--all`, `--check-table` |
+| `ingest.py` | a module's pages into a story graph, locally. Not in `check.py` — `--ingest` there is `leaks.py`'s flag, which is a different question |
 | `parse.py` | does every parser agree with the column the compendium states for itself — the **parse-level harness** `build.py` names, so an `etl/` change is checkable without a rebuild. Reads `compendium.sqlite`, never `game.db`; `--show <id>`, `--limit` |
 | `docs.py` | an instruction file growing past its budget, and a rules file narrating its own past text; `--record` |
 | `blocked.py` | unfinished rows and what each waits on; the work queue |
