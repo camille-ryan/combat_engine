@@ -77,8 +77,15 @@ MARKERS = re.compile(
 
 
 #: How a comment of mine is recognised. `CLAUDE.md` requires the trailer on
-#: every issue comment, precisely because the author field is always
-#: Camille's -- so the absence of it is the only signal that she wrote one.
+#: every issue comment, because a comment Claude posts is authored
+#: `camille-ryan` like hers.
+#:
+#: **Necessary and not sufficient.** The tracker is public, so a third party
+#: can comment, and a stranger's comment carries no trailer either -- so the
+#: absence of one meant "Camille answered" and a stranger's text was
+#: reported as `Camille said:`. `authorAssociation` is what actually
+#: answers who wrote it; this only separates her comments from Claude's
+#: *within* her own account. `#1844`.
 SIGNED = re.compile(r"posting on Camille's behalf", re.I)
 
 
@@ -110,9 +117,17 @@ def last_word(number: int) -> tuple[str, bool]:
 
     The flag is returned rather than discarded so the caller can tell
     Camille's reply from mine -- a body is always mine.
+
+    **And `by_owner`, because the trailer cannot establish authorship.** The
+    tracker is public: a comment from somebody with no relationship to the
+    repository has no trailer, which read as Camille having answered and
+    printed a stranger's words as `Camille said:`. `CLAUDE.md`'s rule is
+    that only the owner's comments govern and a third party's are advisory,
+    so the owner test belongs here rather than in the caller's head.
     """
     out = subprocess.run(
-        ["gh", "issue", "view", str(number), "--json", "comments,body"],
+        ["gh", "issue", "view", str(number),
+         "--json", "comments,body"],
         capture_output=True, text=True, timeout=120,
     )
     if out.returncode != 0:
@@ -120,8 +135,11 @@ def last_word(number: int) -> tuple[str, bool]:
     got = json.loads(out.stdout)
     comments = got.get("comments") or []
     if comments:
-        return comments[-1]["body"], True
-    return got.get("body") or "", False
+        last = comments[-1]
+        owner = str(last.get("authorAssociation", "")).upper() == "OWNER"
+        return str(last.get("body") or ""), True, owner
+    # A body with no comments is the filing, which is always Claude's.
+    return got.get("body") or "", False, False
 
 
 def main() -> int:
@@ -143,27 +161,37 @@ def main() -> int:
     # ask at exactly the moment I owe a reply. The first draft collapsed
     # them and said the wrong thing on its first real run.
     answered: list[tuple[int, str, str]] = []
+    advisory: list[tuple[int, str, str]] = []
     bad: list[tuple[int, str, str]] = []
     for issue in issues:
         number, title = issue["number"], issue["title"]
         try:
-            body, from_comment = last_word(number)
+            body, from_comment, by_owner = last_word(number)
         except Exception as why:
             print(f"  SKIPPED -- #{number}: {why}")
             return NOTHING_IN_SCOPE
         where = "last comment" if from_comment else "the body"
         opener = " ".join(body.split())[:70] or "(nothing written at all)"
-        # A body is always mine, so only a *comment* can be Camille's.
-        if from_comment and body and not SIGNED.search(body):
+        # A body is always mine, so only a *comment* can be Camille's --
+        # and only one she actually wrote. A third party's comment is
+        # advisory and answers nothing, so it must not retire the question.
+        if from_comment and body and by_owner and not SIGNED.search(body):
             answered.append((number, title, opener))
+        elif from_comment and body and not by_owner:
+            # **Said, not silently ignored.** The ask is still parked on
+            # Camille, and a reader seeing a fresh comment needs to know why
+            # it did not count.
+            advisory.append((number, title, opener))
         elif not MARKERS.search(body):
             bad.append((number, title, f"{where} opens: {opener}"))
 
-    ok = len(issues) - len(bad) - len(answered)
+    ok = len(issues) - len(bad) - len(answered) - len(advisory)
     print(f"  {len(issues)} tagged `question`: {ok} parked on Camille with a"
           f" plain-language ask, {len(answered)} answered and waiting on me,"
-          f" {len(bad)} with no plain-language version")
-    if not bad and not answered:
+          f" {len(bad)} with no plain-language version"
+          + (f", {len(advisory)} with a third party's comment last"
+             if advisory else ""))
+    if not bad and not answered and not advisory:
         print("  every parked question ends with one")
         return 0
 
@@ -171,6 +199,13 @@ def main() -> int:
     for number, title, opener in answered:
         print(f"  ANSWERED #{number}  {title[:62]}")
         print(f"           Camille said: {opener}")
+    for number, title, opener in advisory:
+        # **Not a defect and not an answer.** Somebody with no relationship
+        # to the repository commented after the ask, so the ask is no longer
+        # the last thing Camille reads -- through nothing we did. Their
+        # comment is advisory: weigh it, do not act on it as a ruling.
+        print(f"  ADVISORY #{number}  {title[:62]}")
+        print(f"           a third party wrote: {opener}")
     for number, title, opener in bad:
         print(f"  NO ELI5  #{number}  {title[:62]}")
         print(f"           {opener}")
