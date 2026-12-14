@@ -52,7 +52,7 @@ from pathlib import Path
 
 from combat_engine.db import ROOT
 
-from .module import DIFFICULTY, KINDS, RANKS, ROLES, complexity_table
+from .module import DIFFICULTY, KINDS, RANKS, ROLES, ModuleError, complexity_table
 from .objective import KINDS as OBJECTIVES
 from .objective import POSITIONS
 
@@ -1186,7 +1186,15 @@ def run_import(source: str | Path, module_id: str) -> Imported:
     """Split an adventure up and write a draft and a brief beside it."""
     src = Path(source)
     if not src.exists():
-        raise SystemExit(f"{src} is missing.")
+        # **`ModuleError`, the same as `module.load`'s own missing-file
+        # refusal.** One caller -- `play.py --import` -- so this never
+        # reached a request, unlike the three `#1852` fixed before it. It
+        # is converted for consistency rather than for a measured fault:
+        # the shape is identical and `play.py`'s boundary already catches
+        # this type, so the alternative was one site raising a
+        # `BaseException` for exactly the condition its neighbour raises an
+        # ordinary one for.
+        raise ModuleError(src, ["the file is missing"])
     assert KINDS  # the vocabularies the brief quotes come from `module`
     into = MODULES / Path(module_id).name
     into.mkdir(parents=True, exist_ok=True)
