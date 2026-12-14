@@ -1944,12 +1944,32 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
 
     if director is not None:
         director.pick = speaker_picker(campaign, scene)
-    beat_mod.play_scene(
+    # **The return value is read, which it was not.** `play_scene` builds
+    # the beats and hands them back; this called it for its side effects
+    # only, so `step.played` stayed unset and `record_scene` wrote an empty
+    # `beats` list for every challenge ever played -- 11 of them, each
+    # carrying the key and nothing in it. `beats.py` therefore scored one
+    # scene kind while reading as though it scored two. #1781.
+    #
+    # **Only `step.played`, and the rest of `_roleplay`'s tail is
+    # deliberately not copied.** Each of the other four is its own answer:
+    #
+    # * `table.strike()` -- `_challenge` already does it;
+    # * `campaign.recalled` -- no challenge scene in any module carries a
+    #   `lore` row, so it would be an unexercised write;
+    # * `step.next_id = playing.leads_to` -- unreachable, because
+    #   `_challenge_options` builds affordances with no `leads_to`;
+    # * `_keep(...)` -- it reads `playing.told`, and this call passes no
+    #   `told=`, so it would no-op. The challenge path supplies **none** of
+    #   `asked`, `canon`, `told` or `carried`, which is a wider gap than
+    #   this one and is filed on its own rather than smuggled in here.
+    playing = beat_mod.play_scene(
         scene, table, actors_for(campaign), director,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
     )
+    step.played = playing
     return run
 
 

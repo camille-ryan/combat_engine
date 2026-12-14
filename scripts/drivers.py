@@ -141218,7 +141218,15 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         def react(self, *a, **kw):  # noqa: ANN002, ANN003, ANN202
             return "The water keeps rising."
 
-    def through_challenge_scene(director) -> list:  # noqa: ANN001
+    def through_challenge_scene(director) -> Any:  # noqa: ANN001
+        """The `Step` a narrated challenge leaves behind.
+
+        **Returns the whole `Step`, not just its lines.** It returned
+        `made.lines` until `#1781`, which is exactly why that issue's bug
+        survived every assertion below: `step.played` was never read by the
+        driver either, so a `_challenge_beats` that discarded
+        `play_scene`'s return looked identical to one that kept it.
+        """
         party = Party.of(["fighter", "cleric", "rogue"], level=1, seed=9)
         # **`control` is "ai" per slot, not the class name.** My first
         # version put the class there and `Campaign.controls` reads
@@ -141236,7 +141244,7 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         made = run_mod.Step(scene=scene)
         run_mod._challenge(camp, loaded, scene, made, None,
                            director, beat_mod.silent)
-        return made.lines
+        return made
 
     # **Count the rolls at their source, so the printing can be compared
     # against something that is not the printing.** #1146's duplication
@@ -141255,10 +141263,11 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
 
     ch.resolve = _counting_resolve  # ty: ignore[invalid-assignment]
     try:
-        narrated = through_challenge_scene(Narrator(scripted=False))
+        narrated_step = through_challenge_scene(Narrator(scripted=False))
     finally:
         ch.resolve = _real_resolve
-    automatic = through_challenge_scene(beat_mod.Director(scripted=True))
+    automatic_step = through_challenge_scene(beat_mod.Director(scripted=True))
+    narrated, automatic = narrated_step.lines, automatic_step.lines
     out.that(any(ln.kind == "dm" for ln in narrated),
              "the setup landed: the narrated path ran beats at all. Without"
              " this the next assertion cannot tell an unwired hook from a"
@@ -141288,6 +141297,50 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
              " would pass the assertion above and break every headless run",
              f"{sum(1 for ln in automatic if ln.kind == 'dm')} replies"
              f" of {len(automatic)} lines")
+
+    # -- the beats reach the STEP, which is what the campaign log writes --
+    # `#1781`: `_challenge_beats` called `play_scene` for its side effects
+    # and dropped the return, so `step.played` stayed unset and
+    # `record_scene` wrote `"beats": []` for every challenge ever played.
+    # Eleven rows on disk, every one of them with the key and nothing in
+    # it, while the capture for `#1777` showed six DM replies in one of
+    # those scenes.
+    #
+    # **Asserted on the `Step`, not on `playing`**, because the `Step` is
+    # what `record_scene` reads -- a driver that checked `play_scene`'s own
+    # return would have been green throughout the bug.
+    kept = getattr(narrated_step.played, "beats", None)
+    out.that(bool(kept),
+             "a narrated challenge's beats reach the `Step`, which is what"
+             " `record_scene` writes the campaign log from. Without this"
+             " `beats.py` scores roleplay only while reading as though it"
+             " scores both kinds -- every figure it has ever reported has"
+             " the narrower denominator",
+             f"step.played={'set' if narrated_step.played else 'UNSET'},"
+             f" beats={len(kept) if kept else 0}")
+    out.that(bool(kept) and len(kept) == sum(1 for ln in narrated
+                                             if ln.kind == "dm"),
+             "and there is one beat recorded per DM reply -- tied to an"
+             " observable the recording does not produce, so a `played`"
+             " set to an empty `Playing` cannot pass",
+             f"{len(kept) if kept else 0} beats against"
+             f" {sum(1 for ln in narrated if ln.kind == 'dm')} replies")
+    # **`is None`, not "no beats", and a plant is why.** Written as
+    # `not ...played.beats` this control could not fail: a wrong fix
+    # setting `step.played = step.played or Playing(scene=scene)` in
+    # `_challenge` gives an *empty* `Playing`, whose `beats` is `[]` and so
+    # falsy -- the plant stayed green and the assertion's own wording
+    # ("a fix that set `step.played` unconditionally would pass") was the
+    # thing that turned out to be false. Asserting the field is unset is
+    # the claim that catches it.
+    out.that(automatic_step.played is None,
+             "THE CONTROL: the automatic path leaves `step.played` **unset**"
+             " -- not merely empty. It runs no beats, so there is no"
+             " `Playing` to record, and a fix that assigned one"
+             " unconditionally would make a scripted headless run report"
+             " that it had held a conversation",
+             f"step.played={automatic_step.played!r:.40}")
+
     out.that(bool(automatic) and any(ln.kind == "roll" for ln in automatic),
              "and the automatic path still prints its rolls, so the fallback"
              " is intact rather than merely silent")
