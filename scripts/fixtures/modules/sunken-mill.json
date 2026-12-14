@@ -68,6 +68,25 @@
           ]
         }
       ],
+      "lore": [
+        {
+          "fact": "the mill was rebuilt after the last great flood, and the undercroft is older than everything standing on top of it",
+          "skill": "history",
+          "dc": 12
+        },
+        {
+          "fact": "a millrace that silts up floods the yard and drains in a day; water that stands three nights is water something is holding",
+          "skill": "nature",
+          "dc": 15,
+          "after": "read-the-miller"
+        },
+        {
+          "fact": "cut stone under a timber building means a cellar with a second way out of it, and the second way is usually the river",
+          "skill": "dungeoneering",
+          "band": "easy",
+          "certain": true
+        }
+      ],
       "affordances": [
         {
           "id": "haggle-the-fee",
