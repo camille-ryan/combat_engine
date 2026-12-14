@@ -1849,6 +1849,226 @@ def report_given(got: dict) -> None:
                   f"   (num_ctx is 8192)")
 
 
+#: Words that carry no matching signal, so counting them would make every
+#: pair look alike. Deliberately short and closed: a long list starts
+#: deciding which *content* words count, and this measure is already only a
+#: floor. Articles, pronouns, auxiliaries and the few verbs every declared
+#: intent uses.
+#:
+#: **Not `THIN`**, which is already this file's "too few asked" threshold
+#: and is an int. The first draft of this reused the name, shadowed it at
+#: module level, and the tell was `report` printing a frozenset where it
+#: says *"soft below N asked"*. One symbol for two needs, caught by its own
+#: output.
+TOO_COMMON = frozenset([
+    "a", "an", "the", "and", "or", "but", "if", "then", "of", "to", "for",
+    "with", "without", "from", "at", "in", "on", "into", "onto", "over",
+    "under", "about", "around", "by", "as", "is", "are", "was", "were",
+    "be", "been", "being", "am", "do", "does", "did", "doing", "have",
+    "has", "had", "having", "i", "you", "he", "she", "it", "we", "they",
+    "me", "him", "her", "us", "them", "my", "your", "his", "its", "our",
+    "their", "this", "that", "these", "those", "there", "here", "what",
+    "which", "who", "whom", "go", "goes", "going", "get", "gets",
+    "getting", "take", "takes", "taking", "try", "tries", "trying",
+    "make", "makes", "making", "use", "uses", "using", "look", "looks",
+    "looking", "see", "sees", "seeing", "out", "up", "down", "off",
+    "back", "again", "just", "also", "very", "more", "most", "some",
+    "any", "all", "not", "no", "yes", "will", "would", "can", "could",
+    "shall", "should", "may", "might", "must",
+])
+
+
+def content(text: str, *, drop: frozenset[str] = frozenset()) -> set[str]:
+    """The matchable words of a line, folded to compare across two writers.
+
+    `bare` then `singular`, so a possessive and a plural do not read as
+    different words from the thing they are about -- both already exist
+    here and are used by the shingle counts for the same reason.
+
+    **The common-word test is applied to the raw word AND the folded one.**
+    The first draft folded first and filtered after, so any stopword whose
+    fold differs escaped the list entirely: `this` became `thi`, which is
+    not in `TOO_COMMON`, and so counted as content. Found by printing one
+    scene's word sets rather than by reading the function.
+
+    `drop` is the per-menu frequency filter -- see `common_to`.
+    """
+    out = set()
+    for raw in _words(text):
+        if raw in TOO_COMMON:
+            continue
+        folded = singular(bare(raw))
+        if (folded and folded not in TOO_COMMON and folded not in drop
+                and len(folded) > 2):
+            out.add(folded)
+    return out
+
+
+def common_to(menu: dict[str, str], *, share: float = 0.25) -> frozenset[str]:
+    """Words so many of a menu's own options use that they distinguish none.
+
+    **A document-frequency filter over the scene's own affordances**, not a
+    hand-written list -- the words that need dropping are the module's, not
+    English's. The case that forced it: one scene's affordance text
+    contained *well* (as in a well house), and `well` is also what a person
+    says at the start of half their sentences, so that one option came back
+    as the better match for 17 of 33 flagged intents across the whole log.
+
+    A menu of one or two options cannot support the measure, so nothing is
+    dropped there -- with two options a word in both is in 100% of them and
+    everything would be filtered.
+    """
+    if len(menu) < 3:
+        return frozenset()
+    seen: dict[str, int] = {}
+    for text in menu.values():
+        for w in {singular(bare(x)) for x in _words(text)}:
+            seen[w] = seen.get(w, 0) + 1
+    return frozenset(w for w, n in seen.items() if n / len(menu) > share)
+
+
+def overlap(intent: str, what: str, *,
+            drop: frozenset[str] = frozenset()) -> float:
+    """What share of an affordance's own words the intent used.
+
+    **Divided by the affordance, not by the union.** `Affordance.what` is
+    documented as *"the words a player would type"*, so the question is
+    whether the declared line reached for that phrasing -- and a long
+    declaration that happens to contain the whole affordance should score
+    1.0, not be punished for its length. A Jaccard would do the second.
+
+    1.0 when the affordance has no matchable words at all, which refuses to
+    accuse a pairing this measure cannot read rather than scoring it 0.
+    """
+    theirs = content(what, drop=drop)
+    if not theirs:
+        return 1.0
+    return len(theirs & content(intent, drop=drop)) / len(theirs)
+
+
+#: What a run with no model puts in an intent. `Director(scripted=True)`
+#: writes these, so a log that accumulated a headless run is mostly made of
+#: them -- measured at **78.7% of all declared intents** in the corpus this
+#: was built on. Pairing one with an affordance is meaningless, and
+#: counting them dilutes every rate taken off these logs by about 7x.
+PLACEHOLDER = re.compile(r"\bhas something to say\b|\blooks around\b", re.I)
+
+
+def stretched(rows: list[dict], scenes: dict[str, dict]) -> list[dict]:
+    """Every matched intent beside the words of the affordance it matched.
+
+    `#1785`: a matched intent is never checked against what it matched, so
+    a stretch is indistinguishable from a correct pick -- the roll is real,
+    the DC is real, the fact is the module's own text and the log
+    validates. Five were found on `#1763` **by reading**, and nothing
+    counted them.
+
+    **A floor and explicitly not a verdict.** A correct match can be worded
+    entirely apart -- *"I go after the halfling"* against an affordance
+    about going in -- so a low score is a thing to read rather than a
+    finding. The instrument's own docstring makes that promise for its
+    seven other counts and it holds here for the same reason.
+
+    **Scenes not in the module are skipped**, which is not tidiness: a
+    campaign log is append-only and keyed on module id, so it accumulates
+    across runs *and* across the skeleton views built from one adventure.
+    Reading a rate straight off the file has cost a published figure twice
+    in this tree.
+    """
+    out: list[dict] = []
+    for row in rows:
+        scene = scenes.get(str(row.get("scene", "")))
+        if not scene:
+            continue
+        menu = {str(a.get("id", "")): str(a.get("what", ""))
+                for a in scene.get("affordances", ()) if isinstance(a, dict)}
+        # A challenge's skills reach the matcher as affordances too --
+        # `run.py` builds `Affordance(id=t.skill, what=t.what)` -- so a
+        # pass that read only `affordances` would be blind on every
+        # challenge scene, which is where `#1763`'s two-item menu sat.
+        for key in ("primary", "secondary"):
+            for t in scene.get(key, ()):
+                if isinstance(t, dict) and t.get("skill"):
+                    menu.setdefault(str(t["skill"]), str(t.get("what", "")))
+        # Computed once per scene, from that scene's own menu.
+        thin = common_to(menu)
+        for beat in (row.get("beats") or ()):
+            said: dict[str, str] = {}
+            for i in beat.get("intents", ()):
+                said[str(i.get("who", ""))] = (
+                    f"{i.get('speech', '')} {i.get('doing', '')}")
+            for ruling in beat.get("rulings", ()):
+                aid = str(ruling.get("attempts", ""))
+                if aid in ("", "none") or aid not in menu:
+                    continue
+                intent = said.get(str(ruling.get("who", "")), "")
+                if not intent.strip() or PLACEHOLDER.search(intent):
+                    continue
+                mine = overlap(intent, menu[aid], drop=thin)
+                # **The relative signal, which is the one worth reading.**
+                # The absolute overlap cannot tell a correct match worded
+                # apart from a stretch -- controls: a reworded positive
+                # scores 0.00, exactly like the two known stretches and
+                # like an unrelated pair. What it CAN say is that some
+                # *other* affordance on the same menu used the words this
+                # intent used. If every option scores 0 the measure has no
+                # opinion and says so, rather than accusing the pick.
+                rivals = sorted(
+                    ((overlap(intent, text, drop=thin), other)
+                     for other, text in menu.items() if other != aid),
+                    reverse=True)
+                best, who = rivals[0] if rivals else (0.0, "")
+                out.append({
+                    "scene": str(row.get("scene", "")),
+                    "beat": beat.get("beat", 0),
+                    "affordance": aid,
+                    "skill": str(ruling.get("skill", "")),
+                    "won": bool(ruling.get("won")),
+                    "overlap": round(mine, 3),
+                    "rival": who if best > mine else "",
+                    "margin": round(best - mine, 3) if best > mine else 0.0,
+                })
+    # **Ranked by the margin, not by the overlap.** A row where nothing
+    # beat the pick is not evidence, however low its own score, so sorting
+    # on the absolute figure would put the measure's silences at the top of
+    # the list it asks a person to read.
+    return sorted(out, key=lambda r: (-r["margin"], r["overlap"]))
+
+
+def report_stretched(found: list[dict], *, worst: int = 12) -> None:
+    """The distribution, then the lowest few to go and read.
+
+    **The text itself is not printed**, only ids and figures. A module's
+    prose is the one thing `leaks.py --modules` exists to keep out of a
+    tracked file, and an instrument whose habit is to print it will
+    eventually have its output pasted into one.
+    """
+    if not found:
+        print("  stretch: no matched intent could be paired with an "
+              "affordance in this module -- nothing to score")
+        return
+    outranked = [r for r in found if r["margin"] > 0]
+    print(f"  stretch: {len(found)} matched intent(s) paired with the words "
+          f"of what they matched")
+    print(f"    outranked: {len(outranked)} where ANOTHER affordance on the "
+          f"same menu used more of the intent's words")
+    print(f"    no opinion: {len(found) - len(outranked)} where nothing beat "
+          f"the pick -- a silence, NOT a clean bill")
+    bands = [("0.50+", 0.5, 1.0), ("0.25-0.49", 0.25, 0.499),
+             ("0.01-0.24", 0.001, 0.249)]
+    for label, lo, hi in bands:
+        n = sum(1 for r in outranked if lo <= r["margin"] <= hi)
+        print(f"      margin {label:>9}  {n:>4}  {'#' * min(n, 40)}")
+    if not outranked:
+        return
+    print(f"    -- the {min(worst, len(outranked))} widest margins, to READ "
+          f"rather than to believe:")
+    for r in outranked[:worst]:
+        print(f"       +{r['margin']:.2f}  {r['scene'][:26]:<26} "
+              f"beat {r['beat']}  took {r['affordance'][:20]:<20} "
+              f"over {r['rival'][:20]}")
+
+
 def report(got: dict) -> None:
     # **The thresholds are printed, because changing one is invisible
     # otherwise.** A plant set `SHINGLE` to 10 and `echo` fell from 5 to 3;
@@ -1991,6 +2211,12 @@ def main() -> int:
                          " is the only way to diff the two paths over one log."
                          " The re-derivation is WIDER -- it licenses every NPC"
                          " the scene lists, not the ones the call carried")
+    ap.add_argument("--stretch", action="store_true",
+                    help="pair every matched intent with the words of the"
+                         " affordance it matched and report the overlap, "
+                         "lowest first (#1785). Deterministic, no model. A"
+                         " FLOOR: a low score is a case to read, never a"
+                         " finding -- a correct match can be worded apart")
     ap.add_argument("--covered", action="store_true",
                     help="also judge whether each fact got across (#809's "
                          "other half). Needs a model; one call per fact")
@@ -2047,6 +2273,12 @@ def main() -> int:
 
     print(f"log {args.log.name}, module {where.name}, "
           f"save {save_path.name if save_path else 'none'}")
+
+    # **Before the judge**, because it needs no model and so still answers
+    # on a machine with nothing serving -- which is where this instrument
+    # is usually run.
+    if args.stretch:
+        report_stretched(stretched(rows, scenes))
 
     # **The judge's controls run before a single fact is scored**, which is
     # the order `#809` used and the order `measure-a-model` demands: a judge
