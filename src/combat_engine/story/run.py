@@ -1779,7 +1779,8 @@ def _challenge_options(scene: Scene) -> tuple:
 def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                      step: Step, table: table_mod.Table,
                      director: beat_mod.Director,
-                     ask_human: beat_mod.AskHuman) -> Any:
+                     ask_human: beat_mod.AskHuman,
+                     *, carried: str = "") -> Any:
     """Play the challenge as a conversation, scoring through `challenge`.
 
     The resolver is the whole of it: `one_beat` does declare, match and
@@ -1951,25 +1952,37 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     # carrying the key and nothing in it. `beats.py` therefore scored one
     # scene kind while reading as though it scored two. #1781.
     #
-    # **Only `step.played`, and the rest of `_roleplay`'s tail is
-    # deliberately not copied.** Each of the other four is its own answer:
+    # **The same four the roleplay path supplies**, which this one passed
+    # none of. #1851, and each had its own cost:
     #
-    # * `table.strike()` -- `_challenge` already does it;
-    # * `campaign.recalled` -- no challenge scene in any module carries a
-    #   `lore` row, so it would be an unexercised write;
-    # * `step.next_id = playing.leads_to` -- unreachable, because
-    #   `_challenge_options` builds affordances with no `leads_to`;
-    # * `_keep(...)` -- it reads `playing.told`, and this call passes no
-    #   `told=`, so it would no-op. The challenge path supplies **none** of
-    #   `asked`, `canon`, `told` or `carried`, which is a wider gap than
-    #   this one and is filed on its own rather than smuggled in here.
+    # * `canon` -- the DM invented with nothing under "already true", so
+    #   the one scene kind that wrote nothing down was also the one told
+    #   nothing. `story/CLAUDE.md`: *supply the constraint, do not request
+    #   it*;
+    # * `told` -- `_keep` reads it and returns on `None`, so a challenge's
+    #   inventions were never recorded. Measured before the fix: 65 kept
+    #   facts across every save on disk, all 65 from roleplay scenes;
+    # * `carried` -- `beat.FIGHTS`'s phrase, dropped on the 3 transitions
+    #   on disk that reach a challenge straight out of a fight;
+    # * `asked` -- latent today, since no challenge scene in any module
+    #   carries a `lore` row, and passed for symmetry with the write-back
+    #   below. Reading it without writing it back would track `once` rows
+    #   within the scene and forget them at its end.
+    #
+    # Still **not** copied: `table.strike()`, which `_challenge` does, and
+    # `step.next_id = playing.leads_to`, which cannot fire because
+    # `_challenge_options` builds affordances with no `leads_to`.
     playing = beat_mod.play_scene(
         scene, table, actors_for(campaign), director,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
+        asked=set(campaign.recalled), canon=_canon(module),
+        told=_told(campaign), carried=carried,
     )
     step.played = playing
+    campaign.recalled = sorted(playing.asked)
+    _keep(campaign, scene, playing)
     return run
 
 
@@ -1998,9 +2011,17 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     seed = _stream(campaign, scene, "challenge").randrange(1 << 30)
     table = table_mod.lay(campaign.party, seed=seed)
     narrated = _narratable(scene, director)
+    # **Read before the branch, so it is spent either way** -- `_roleplay`
+    # does the same and for the same reason: the phrase is about the fight
+    # *immediately* before this scene, and one held past an automatic
+    # challenge would have the DM opening on a battle two scenes back. A
+    # flag nothing clears is this component's own recorded failure shape.
+    # #1851.
+    carried = _carried(campaign)
     if narrated:
         run = _challenge_beats(campaign, module, scene, step, table,
-                               director, ask_human or beat_mod.silent)
+                               director, ask_human or beat_mod.silent,
+                               carried=carried)
     else:
         run = play_challenge(
             scene, table, party_level=module.party_level, choose=choose,

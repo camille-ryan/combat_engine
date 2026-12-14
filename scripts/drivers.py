@@ -141218,7 +141218,14 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         def react(self, *a, **kw):  # noqa: ANN002, ANN003, ANN202
             return "The water keeps rising."
 
-    def through_challenge_scene(director) -> Any:  # noqa: ANN001
+    camps: list = []
+    #: A real member of `beat.FIGHTS`, not an invented string: `_carried`
+    #: interpolates whatever it is handed, so a made-up word would assert
+    #: the interpolation and say nothing about the vocabulary the runner
+    #: actually sets.
+    AFTER_A_FIGHT = beat_mod.FIGHTS[1]
+
+    def through_challenge_scene(director, aftermath: str = "") -> Any:  # noqa: ANN001
         """The `Step` a narrated challenge leaves behind.
 
         **Returns the whole `Step`, not just its lines.** It returned
@@ -141226,6 +141233,12 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         survived every assertion below: `step.played` was never read by the
         driver either, so a `_challenge_beats` that discarded
         `play_scene`'s return looked identical to one that kept it.
+
+        `aftermath` seeds `Campaign.aftermath`, the phrase `beat.FIGHTS`
+        carries out of a fight, so `#1851`'s claim that it reaches a
+        challenge can be read off `playing.carried`. The campaign is kept
+        in `camps` because the other half of that claim is that reading it
+        **spends** it.
         """
         party = Party.of(["fighter", "cleric", "rogue"], level=1, seed=9)
         # **`control` is "ai" per slot, not the class name.** My first
@@ -141241,6 +141254,8 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
                       for sh in party.sheets],
             control=["ai"] * len(party.sheets),
             formation=[f"band-{i}" for i in range(len(party.sheets))])
+        camp.aftermath = aftermath
+        camps.append(camp)
         made = run_mod.Step(scene=scene)
         run_mod._challenge(camp, loaded, scene, made, None,
                            director, beat_mod.silent)
@@ -141261,11 +141276,23 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         resolved[0] += 1
         return _real_resolve(*a, **kw)
 
+    # **The canon has to be injected, because the fixture has no graph.**
+    # `_canon` reads `modules/<id>/graph.json` and the fixture lives in
+    # `scripts/fixtures/`, so it answers `None` here for a reason that has
+    # nothing to do with whether the argument is passed -- my first version
+    # asserted `canon is not None` and went red on a board where `None` is
+    # the correct answer. `_CANON` is the seam `forget_canon` already
+    # exists for, so a sentinel through it is an observable the default
+    # cannot imitate.
+    _canon_sentinel = object()
+    run_mod._CANON[loaded.id] = _canon_sentinel
     ch.resolve = _counting_resolve  # ty: ignore[invalid-assignment]
     try:
-        narrated_step = through_challenge_scene(Narrator(scripted=False))
+        narrated_step = through_challenge_scene(Narrator(scripted=False),
+                                                aftermath=AFTER_A_FIGHT)
     finally:
         ch.resolve = _real_resolve
+        run_mod.forget_canon(loaded.id)
     automatic_step = through_challenge_scene(beat_mod.Director(scripted=True))
     narrated, automatic = narrated_step.lines, automatic_step.lines
     out.that(any(ln.kind == "dm" for ln in narrated),
@@ -141340,6 +141367,51 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
              " unconditionally would make a scripted headless run report"
              " that it had held a conversation",
              f"step.played={automatic_step.played!r:.40}")
+
+    # -- the four arguments the challenge path did not pass. `#1851` ------
+    # `_challenge_beats` called `play_scene` without `asked`, `canon`,
+    # `told` or `carried`, all of which default to `None`/`""`. Read off
+    # `step.played`, which is production's own object rather than one the
+    # driver built.
+    held = narrated_step.played
+    out.that(held is not None and held.canon is _canon_sentinel,
+             "a narrated challenge is told what the pages already say --"
+             " **this module's** canon, identity-checked, not merely"
+             " something non-empty. `story/CLAUDE.md`: *supply the"
+             " constraint, do not request it*; without it the one scene"
+             " kind that recorded nothing was also the one grounded in"
+             " nothing, and those compound -- it can contradict the pages"
+             " and leave no record to catch it with",
+             "canon=" + ("this module's" if held
+                         and held.canon is _canon_sentinel else "MISSING"))
+    out.that(held is not None and held.told is not None,
+             "and it is handed the record of what has already been said,"
+             " which is what `_keep` writes back into. `_keep` reads"
+             " `playing.told` and returns on `None`, so before this a"
+             " challenge's inventions were dropped -- measured at the time:"
+             " 65 kept facts across every save on disk, all 65 from"
+             " roleplay scenes and none from a challenge",
+             f"told={'supplied' if held and held.told is not None else 'MISSING'}")
+    # **Both the word and `_carried`'s framing**, which a plant is why.
+    # Checking only for the word passed a plant that read
+    # `campaign.aftermath` raw -- the bare word is a substring of the
+    # wrapped sentence, so the assertion could not tell the runner's own
+    # path from a bypass of it.
+    wrapped = held.carried if held else ""
+    out.that(AFTER_A_FIGHT in wrapped
+             and "The fight just before this was" in wrapped,
+             "and the phrase the party walked out of the last fight with"
+             " reaches it, **as `_carried` frames it** rather than as the"
+             " bare flag -- `beat.FIGHTS`' word inside the runner's own"
+             " sentence. Three transitions on disk reach a challenge"
+             " straight out of a combat scene and all three dropped it",
+             f"carried={wrapped!r:.60}")
+    out.that(all(not c.aftermath for c in camps),
+             "and reading it **spends** it, on both paths -- a phrase held"
+             " past this scene would have the DM opening on a battle two"
+             " scenes back, which is why `_challenge` reads it before the"
+             " narrated/automatic branch rather than inside the loop",
+             f"{[c.aftermath for c in camps]}")
 
     out.that(bool(automatic) and any(ln.kind == "roll" for ln in automatic),
              "and the automatic path still prints its rolls, so the fallback"
