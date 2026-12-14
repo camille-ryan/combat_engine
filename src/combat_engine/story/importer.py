@@ -542,6 +542,46 @@ _NOT_A_PERSON = re.compile(r"^(the\s+)?(scene|encounter|fight|battle|"
                            r"room|area|monsters?|creatures?|npcs?)$", re.I)
 
 
+#: A heading whose section is background prose rather than a scene --
+#: what a chapter opens with, and what `graph.py` ingests facts from.
+#: `#1810` step 2: *"a synopsis or introduction heading goes to the graph
+#: lane as page ranges worth ingesting"*.
+_BACKGROUND = re.compile(r"^(synopsis|introduction|adventure background|"
+                         r"background|overview|the story so far)\b", re.I)
+
+
+def _background_pages(entries: list[dict]) -> list[dict]:
+    """Page ranges whose prose is background, for the graph lane. `#1810`.
+
+    **Ranges, not text.** `scripts/ingest.py` reads pages and grounds every
+    fact it stores against them, so what it needs from `draft` is *which
+    pages are worth reading*, and nothing else -- routing prose through
+    here would hand the graph an ungrounded copy of what it is about to
+    read for itself.
+
+    Measured over the corpus: 10 such headings, and one adventure carries
+    **five `Introduction` sections**, one per chapter, each a single page.
+    So this is per-chapter background rather than a single front-matter
+    block, which is why it is a list of ranges and not one range.
+
+    The owner comes along for the same reason it does on every other
+    ledger entry: a chapter's introduction read against the chapter it
+    opens is worth more than one read alone.
+    """
+    out: list[dict] = []
+    for entry in entries:
+        if not _BACKGROUND.match((entry.get("title") or "").strip()):
+            continue
+        if not entry.get("pages"):
+            continue
+        out.append({
+            "title": (entry.get("title") or "").strip(),
+            "pages": entry["pages"],
+            "under": list(entry.get("under", ())),
+        })
+    return out
+
+
 def _cast_hints(entries: list[dict]) -> list[dict]:
     """Headings that introduce a recurring person, for `Module.cast`.
 
@@ -898,6 +938,11 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
         # those blank, so this says *somebody is introduced here* and the
         # converter writes the person.
         "_cast_hints": _cast_hints(reference + unclassified),
+        # **Pages the graph lane should read, not prose.** `#1810` step
+        # 2's second destination. `ingest.py` grounds every fact against
+        # the page, so handing it text would be an ungrounded copy of what
+        # it is about to read itself.
+        "_background": _background_pages(reference + unclassified),
         # **Every heading a rule skipped, with the rule.** The inventory
         # `#1810` found missing: 177 headings over six adventures were
         # dropped with no record, every map among them, so nothing could be

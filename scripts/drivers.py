@@ -168200,6 +168200,39 @@ def every_skipped_heading_is_recorded_with_the_rule_that_skipped_it(
              "blank, so the converter writes the person",
              f"{sorted(hints[0]) if hints else []}")
 
+    # -- background sections become page ranges for the graph lane. ------
+    # `#1810` step 2's second destination. **Ranges, not prose**:
+    # `ingest.py` grounds every fact it stores against the page, so handing
+    # it text would be an ungrounded copy of what it is about to read.
+    #
+    # One adventure carries **five** `Introduction` sections, one per
+    # chapter, so this is a list of ranges rather than one front-matter
+    # block -- which is why the assertion below counts two and not one.
+    back = imp.draft("probe", [
+        imp.Heading(title="Introduction", depth=1, page=1),
+        imp.Heading(title="Encounter 1: The Yard", depth=1, page=4),
+        imp.Heading(title="Adventure Background", depth=2, page=5),
+        imp.Heading(title="Encounter 2: The Cellar", depth=1, page=9),
+    ], 20)
+    ranges = back.get("_background") or []
+    out.that(len(ranges) == 2,
+             "a synopsis or introduction heading becomes a page range for "
+             "the graph lane, one per section rather than one per "
+             "adventure -- one module on disk carries five chapter "
+             "introductions",
+             f"{[r['pages'] for r in ranges]}")
+    out.that(all(r.get("pages") and "text" not in r and "body" not in r
+                 for r in ranges),
+             "and it carries the RANGE and not the prose. `ingest.py` "
+             "grounds every fact against the page it came from, so text "
+             "routed through here would be an ungrounded copy of what it "
+             "is about to read for itself",
+             f"{sorted(ranges[0]) if ranges else []}")
+    out.that(not any("Encounter" in r["title"] for r in ranges),
+             "THE CONTROL: a scene heading is not background, so the route "
+             "turns on the heading and not on being in the ledger",
+             f"{[r['title'] for r in ranges]}")
+
 
 def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
     """A revisit written as a second scene keeps its dead. `#1814`.
