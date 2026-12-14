@@ -103794,11 +103794,28 @@ def the_importer_drops_the_summary_section_and_says_so(out: Result) -> None:
     ]
     few_kept, few_dropped = importer._unsummarise(thrice)
     removed = len(thrice) - len(few_kept)
-    titles = [d for d in few_dropped if not str(d).startswith("_")]
-    out.that(removed == 2 and len(titles) == 1,
-             "two scenes removed under ONE title -- the case the fixture "
-             "above does not produce and the one `#1811` was filed about",
-             f"removed={removed}, titles={titles}")
+    entries = [d for d in few_dropped if not str(d).startswith("_")]
+    named = {d["title"] for d in entries if isinstance(d, dict)}
+    # **One entry per removed SCENE, under one title** -- which is the
+    # claim after `#1810` and the opposite of what this asserted before it.
+    # This wanted `len(entries) == 1`, from when `_dropped` held bare
+    # deduplicated titles; `def2caa2` gave every entry its page range for
+    # the stated reason that *"a title alone does not say where to read"*,
+    # and two scenes removed at 8-8 and 9-9 are two places to read. So the
+    # correct later commit invalidated the assertion, not the other way
+    # round: the count is still not collapsed into the name set, which is
+    # all `#1811` ever asked, and it is now the *names* that collapse while
+    # the entries do not.
+    out.that(removed == 2 and len(entries) == 2 and len(named) == 1,
+             "two scenes removed under ONE title are TWO entries in the "
+             "ledger and one name -- the case the fixture above does not "
+             "produce and the one `#1811` was filed about",
+             f"removed={removed}, entries={len(entries)}, named={named}")
+    out.that(len({d.get("pages") for d in entries if isinstance(d, dict)})
+             == 2,
+             "and each carries its own page range, so neither of the two "
+             "is a row a converter cannot go and read (#1810)",
+             f"{[d.get('pages') for d in entries if isinstance(d, dict)]}")
     said = importer._dropped_note(list(few_dropped))
     out.that("2 scene(s) were dropped" in said,
              "**and the brief reports the SCENES removed, not the titles** "
