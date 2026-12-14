@@ -3197,10 +3197,24 @@ def parse(raw: dict, path: Path) -> Module:
 
 
 def load(path: str | Path) -> Module:
-    """Read and validate a module file."""
+    """Read and validate a module file.
+
+    **A missing file raises `ModuleError`, not `SystemExit`.** It used to
+    raise the latter, and that was the odd one out in this function's own
+    body -- bad JSON and a non-object top level both raise `ModuleError`
+    three lines below. `SystemExit` inherits from `BaseException`, so it
+    passes through every ordinary handler: `api/app.py`'s story route
+    guards this exact case with `except (OSError, ModuleError)` and could
+    not catch it, and a web client asking for a module that is not there
+    took the request down instead of being told. #1852.
+
+    A library has no standing to end the process. `play.py` already wraps
+    both of its `load` calls in `except ModuleError` and prints, which is
+    where a message to a terminal belongs.
+    """
     path = Path(path)
     if not path.exists():
-        raise SystemExit(f"{path} is missing.")
+        raise ModuleError(path, ["the file is missing"])
     try:
         raw = json.loads(path.read_text())
     except json.JSONDecodeError as exc:

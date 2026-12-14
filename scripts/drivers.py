@@ -103923,6 +103923,37 @@ def a_garbled_module_is_refused_with_every_problem_at_once(out: Result) -> None:
         "a sound module was refused",
     )
 
+    # -- a missing file is a refusal too, not an exit. `#1852`. -----------
+    # `load` raised `SystemExit` for this one case while raising
+    # `ModuleError` for bad JSON and a non-object top level three lines
+    # below -- the odd one out in its own body. `SystemExit` inherits from
+    # `BaseException`, so it passed through `api/app.py`'s story route,
+    # which guards this exact case with `except (OSError, ModuleError)`.
+    # Measured before the fix: a web client asking for a module that is not
+    # there took the request down; after it, 400 with the reason.
+    #
+    # **Caught as `Exception`, deliberately.** Asserting `ModuleError`
+    # specifically would pass if `load` raised any other ordinary error,
+    # and the claim is about the *category* -- that it is catchable at all.
+    # A bare `except ModuleError` here would also let a `SystemExit`
+    # escape and crash the driver, which is a red that names nothing.
+    raised: object = None
+    try:
+        mod.load(ROOT / "scripts/fixtures/modules/no-such-module.json")
+    except BaseException as exc:
+        raised = exc
+    out.that(isinstance(raised, Exception),
+             "a module file that is not there raises an ordinary exception"
+             " a caller can catch, not `SystemExit`. A library has no"
+             " standing to end the process, and `api/`'s story route"
+             " guards this case and could not catch a `BaseException`",
+             f"{type(raised).__name__}: {str(raised)[:60]}")
+    out.that(isinstance(raised, mod.ModuleError),
+             "and it is the same `ModuleError` the other two failure modes"
+             " in that function raise, so a caller needs one handler rather"
+             " than two",
+             f"{type(raised).__name__}")
+
 
 def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     """The DM can say it is thinking, so a UI shows a phase and not a timer.
