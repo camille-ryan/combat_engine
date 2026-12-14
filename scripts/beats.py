@@ -911,7 +911,14 @@ DEFINED = ("echo", "covered", "ghosts", "ghost_class", "idle_named",
            #
            # `_COMPANION` states four prohibitions and three are checkable
            # against what the beat already records.
-           "spoke_for_another", "repeated_a_line", "decided_the_outcome")
+           "spoke_for_another", "repeated_a_line", "decided_the_outcome",
+           # **The DM against its OWN previous reply.** `#1804`: nothing
+           # scored that, so the fault was invisible to the whole suite --
+           # `repeated_a_line` is per *companion* line, `echo` compares the
+           # reply against the facts handed over, and neither looks at the
+           # reply against the reply before it. A reader of this file's
+           # output would conclude the DM does not repeat itself.
+           "repeated_reaction")
 
 #: `echo`'s other half, and the reason neither is readable alone. `#809`
 #: measured both: telling the DM its notes were notes rather than lines took
@@ -1229,6 +1236,19 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             said = str(beat.get("reaction", ""))
             if not said.strip():
                 continue
+            # **The reply against the one before it**, same shingle and same
+            # `quotes` as every other repetition check here, so the three
+            # are read on one definition. Measured by a retry trigger at
+            # ~28% of beats while `repeated_a_line` read 0/72 on the same
+            # seeds -- the two are not in conflict, they watch different
+            # speakers. `#1804`.
+            #
+            # Scored only when there IS a previous beat: the first beat of
+            # a scene has nothing to repeat, and counting it as a pass
+            # would flatter every scene by one.
+            if previous.strip():
+                counts["repeated_reaction"].note(
+                    quotes(said, previous), said[:90])
             beats += 1
             lengths.append(len(said))
             spoke = {i.get("slot") for i in beat.get("intents", ())}
