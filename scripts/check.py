@@ -144,6 +144,23 @@ CHECKS = (
     Instrument("docs", ("uv", "run", "scripts/docs.py"),
                "an instruction file growing past its budget, and a rules "
                "file that has stopped pointing at its reasoning"),
+    # **The parse-level harness `build.py` names four times and nobody could
+    # run.** It was improvised in-session each time and the session after
+    # reached for a rebuild instead -- 20+ minutes, and it deletes its own
+    # output first. This parses all 5,326 blocks in **3.4 seconds** and
+    # reads `compendium.sqlite`, never `game.db`, so it runs *before* a
+    # rebuild rather than after one.
+    #
+    # It asks whether each parser agrees with the column the compendium
+    # states for itself, which is the page's word and not the parser's --
+    # so no expectation is recorded anywhere and the fixture holds only
+    # explained disagreements. Its first full run refuted `#1849`: the nine
+    # blocks that issue blamed on the XP regex parse their XP **and** their
+    # level correctly, and the `game.db` zeroes are conjuration sub-blocks
+    # that are worth no XP on purpose. #1757.
+    Instrument("parse", ("uv", "run", "scripts/parse.py"),
+               "every parser agrees with the column the compendium states, "
+               "or the disagreement is explained"),
     Instrument("audit", ("uv", "run", "scripts/audit.py", "--changed"),
                "every declared row fires, and does something"),
     # **The instrument that says whether the one above means anything**, and it

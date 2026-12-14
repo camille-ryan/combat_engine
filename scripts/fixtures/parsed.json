@@ -1,0 +1,7 @@
+{
+  "_what": "Compendium ids whose parsed value disagrees with the compendium's own column, each with the reason. A per-ref baseline, not a count: an id missing from here that disagrees is red, and an id here that now agrees is ALSO red, so this file tightens when a parser is fixed and cannot absorb a regression. Written by hand, never by a --record flag, because the reason is the whole content.",
+  "_read_by": "scripts/parse.py",
+  "disagree": {
+    "5452": "the block's column says Level=0 and Role='No role'; the parser floors a level to 1. A level-0 creature is not a creature anybody fields, and flooring is the safer of the two readings -- a 0 would divide into the XP curve."
+  }
+}
