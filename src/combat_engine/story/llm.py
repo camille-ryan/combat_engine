@@ -193,6 +193,24 @@ def warm(role: Role) -> float:
     return time.monotonic() - started
 
 
+class RoleError(Exception):
+    """A `saves/<id>.roles.json` this build cannot read, with the reason.
+
+    **Its own type rather than `save.SaveError`, to keep this module
+    stdlib-only.** `save.py` imports `from . import Party, Sheet`, which
+    pulls in `story/__init__.py` and with it `chargen`, `content` and
+    `engine` -- a large dependency for a module that currently imports
+    nothing but the standard library. One extra exception class is the
+    cheaper of the two, and `api/app.py` catches both in one tuple.
+
+    Replaces a `SystemExit`, which is a `BaseException` and so escaped
+    every handler. Measured: `POST /api/story/<id>/advance` calls
+    `roles_for(module.id)` through `_director`, so a malformed roles file
+    took the request down -- reproduced with a file naming a role that does
+    not exist. #1852.
+    """
+
+
 def roles_for(campaign_id: str = "") -> dict[str, Role]:
     """The roles, with any per-campaign override laid on top.
 
@@ -223,12 +241,12 @@ def roles_for(campaign_id: str = "") -> dict[str, Role]:
         if name.startswith("_"):
             continue
         if name not in out:
-            raise SystemExit(
+            raise RoleError(
                 f"{where}: no role {name!r}. Known: {', '.join(sorted(out))}"
             )
         unknown = set(over) - known
         if unknown:
-            raise SystemExit(
+            raise RoleError(
                 f"{where}: role {name!r} sets {', '.join(sorted(unknown))}, "
                 f"which is not a Role field. Known: {', '.join(sorted(known))}"
             )

@@ -823,11 +823,12 @@ def _cli() -> int:
     file and a version this build cannot read are now ordinary exceptions
     rather than a `SystemExit` the library had no standing to raise.
     """
+    from combat_engine.story.llm import RoleError
     from combat_engine.story.module import ModuleError
     from combat_engine.story.save import SaveError
     try:
         return main()
-    except (ModuleError, SaveError) as exc:
+    except (ModuleError, SaveError, RoleError) as exc:
         print(exc)
         return 1
 

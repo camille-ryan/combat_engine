@@ -949,11 +949,12 @@ def _cli() -> int:
     `ModuleError` carries every problem at once and prints them itself, so
     there is nothing to add to it here beyond the exit code a shell reads.
     """
+    from combat_engine.story.llm import RoleError
     from combat_engine.story.module import ModuleError
     from combat_engine.story.save import SaveError
     try:
         return main()
-    except (ModuleError, SaveError) as exc:
+    except (ModuleError, SaveError, RoleError) as exc:
         print(exc)
         return 1
 

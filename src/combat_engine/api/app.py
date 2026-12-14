@@ -740,9 +740,21 @@ def _story(story_id: str) -> story_mode.Story:
 
 
 def _director(made: story_mode.Story) -> beat_mod.Director:
-    """Scripted or live, decided once when the campaign opens."""
-    return (beat_mod.Director(scripted=True) if made.scripted
-            else beat_mod.Director(roles=llm.roles_for(made.module.id)))
+    """Scripted or live, decided once when the campaign opens.
+
+    **`roles_for` reads a file a person writes**, so a malformed
+    `saves/<id>.roles.json` reaches this from `POST /api/story/<id>/advance`.
+    It raised `SystemExit` until `#1852` -- a `BaseException`, so the
+    request died rather than answering. 409 for the same reason the party
+    version mismatch gets one: the client cannot fix it by changing the
+    request, the stored file is what conflicts.
+    """
+    if made.scripted:
+        return beat_mod.Director(scripted=True)
+    try:
+        return beat_mod.Director(roles=llm.roles_for(made.module.id))
+    except llm.RoleError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/api/story")

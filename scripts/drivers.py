@@ -104024,6 +104024,44 @@ def a_garbled_module_is_refused_with_every_problem_at_once(out: Result) -> None:
              f"exit={got.returncode}, traceback={'Traceback' in said},"
              f" said={said.strip()[:60]!r}")
 
+    # -- and the roles file, which is the one that reached a REQUEST. -----
+    # `api/app.py`'s `_director` calls `llm.roles_for(module.id)`, so
+    # `POST /api/story/<id>/advance` reads a file a person writes.
+    # Reproduced before the fix: a roles file naming a role that does not
+    # exist raised `SystemExit` out of the request.
+    #
+    # **`RoleError` and not `SaveError`**, to keep `llm.py` stdlib-only --
+    # `save.py` imports `story/__init__`, which pulls in `chargen`,
+    # `content` and `engine`.
+    # **Posed through the production reader, with a real file.** A probe
+    # that reaches into `__globals__` or falls back to raising its own
+    # error asserts the probe -- my first version did exactly that and
+    # would have passed on an `AssertionError` it raised itself.
+    from combat_engine.story import llm as llm_ref
+
+    probe_roles = llm_ref.SAVES / "drivers-1852-probe.roles.json"
+    probe_roles.parent.mkdir(parents=True, exist_ok=True)
+    probe_roles.write_text('{"no-such-role": {"model": "x"}}')
+    held = None
+    try:
+        llm_ref.roles_for("drivers-1852-probe")
+    except BaseException as exc:
+        held = exc
+    finally:
+        probe_roles.unlink(missing_ok=True)
+    out.that(isinstance(held, llm_ref.RoleError),
+             "a roles file naming a role that does not exist raises"
+             " `RoleError`, not `SystemExit`. `api/app.py`'s `_director`"
+             " calls `roles_for` from the advance route, so this is the one"
+             " of the four files that reached an HTTP path -- and a"
+             " `BaseException` there took the request down",
+             f"{type(held).__name__}: {str(held)[:50]}")
+    out.that(not isinstance(held, SystemExit),
+             "and specifically not a `BaseException` -- the distinction the"
+             " whole of `#1852` turns on, since that is what a handler"
+             " cannot catch",
+             f"{type(held).__mro__[1].__name__}")
+
 
 def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     """The DM can say it is thinking, so a UI shows a phase and not a timer.
