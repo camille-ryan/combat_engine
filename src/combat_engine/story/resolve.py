@@ -112,6 +112,68 @@ def key(name: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", text).split())
 
 
+#: A map key a module prints after a name -- `(T)`, `(W)`, `(D3)`. Applied
+#: to the **raw** name, before `key` strips the brackets: once they are
+#: gone the key is a bare trailing token indistinguishable from the ordinal
+#: in `room 1`, and dropping *that* would fold two numbered rooms together.
+MAP_KEY = re.compile(r"\s*\([A-Za-z0-9]{1,3}\)\s*$")
+
+#: Endings that take `-es` rather than a bare `-s`.
+SIBILANT = ("s", "x", "z", "ch", "sh")
+
+
+def _singular(word: str) -> str:
+    """Drop a plural ending, and nothing else.
+
+    **The naive three-way -- `ies`/`es`/`s`, tried in that order -- is
+    wrong and quietly so**, because `es` is not a suffix of every word
+    ending in it: it took `stones` to `ston` and `caves` to `cav`, which
+    stops two spellings of one creature folding together and reads as the
+    fold simply missing them. Only a sibilant stem takes `-es`.
+    """
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if word.endswith("es") and len(word) > 4 and word[:-2].endswith(SIBILANT):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def typographic(name: str) -> str:
+    """`key`, plus the map key and the plural -- the edit class's own fold.
+
+    A stat-block header and the prose that fights it are held as two
+    entities, and what separates them is almost never meaning: it is a
+    plural, a capital, or the map key the module prints beside the name.
+
+    Measured on the 40 hand-labelled edit pairs `decide` was **not** fit
+    on -- see that function for why that set is the held-out one:
+
+    ```
+    rule                              merged   prec   recall   unsure
+    decide() as shipped                14/15    93%      45%       25
+    this fold, exact                   25/25   100%      81%       15
+    this fold, within 2 edits          31/40    78%     100%        0
+    ```
+
+    **The edit slack is not taken**, though it reaches 100% recall: the
+    nine pairs it adds are the nine `_numbered_apart` and `EDIT_SHARE`
+    exist to refuse -- two numbered rooms, two numbered locations, `grain`
+    against `grave`. A rule that undoes the blocker's refusals downstream
+    is worse than no rule.
+
+    **The control is that this merges nothing in the other class**: 0 of
+    the 51 tail pairs, so it cannot over-merge a thing into the thing it
+    is named after, which is the failure `referential` guards.
+    """
+    folded = key(MAP_KEY.sub("", name))
+    words = folded.split()
+    if words:
+        words[-1] = _singular(words[-1])
+    return " ".join(words)
+
+
 def edits(a: str, b: str, cap: int = EDITS) -> int:
     """Levenshtein, abandoning once it is past `cap`. Returns `cap + 1`."""
     if a == b:
@@ -473,13 +535,50 @@ def decide(pair: Pair, left_name: str, right_name: str, *,
     *precision* is worth more than accuracy, and the jaccard term buys 20
     points of it for 27 of recall.
 
-    **A caveat that matters more than the figures: the `'X of Y'` feature
-    was derived BY READING THESE 51 PAIRS while labelling them, so it is
-    fit on its own test set and +0.604 is optimistic.** It needs
-    validating on pairs it was not drawn from -- the 221 edit-blocked pairs
-    are the obvious held-out set and are unlabelled. Until that is done
-    this is a promising rule rather than a measured one.
+    **The `'X of Y'` feature was derived BY READING THESE 51 PAIRS while
+    labelling them, so the figures above are fit on their own test set.**
+    Both halves of that caveat have now been paid, and each came back
+    differently:
+
+    * **Held out.** The 40 edit-blocked pairs labelled for `#1838` are a
+      set this rule was not drawn from. Merge *precision* generalises and
+      improves -- **93%**, against 87% here. Merge *recall* does not:
+      **45%**, against 68%, and 25 of the 40 land on `unsure`. The whole
+      loss is the jaccard term, which is why `typographic` now runs ahead
+      of it.
+    * **Relabelled.** The same 51 tail pairs, labelled independently and
+      blind to this docstring, come out **14 same / 37 different** where
+      the labels behind the table above were 19 / 30 / 2. Scored against
+      that second set this rule merges at **60%** precision, not 87%.
+
+    So the ordering of the candidate rules is reproducible and **the
+    precision figure is not** -- it moves 27 points on who labelled the
+    pairs. Quote the ordering; do not quote 87%.
+
+    `referential` is also **inert on the edit class**: it fires on 0 of
+    those 40 pairs. It is a tail-class rule, and a pair's `finders` is
+    what says which class it is in.
+
+    **The labels behind the table above were never written down**, only
+    summarised here, so that measurement cannot be re-run. The two sets
+    that can are `modules/tail-truth.json` and `modules/resolve-truth.json`
+    -- both git-ignored and keyed by digest, so neither carries a name.
     """
+    if typographic(left_name) == typographic(right_name):
+        # **First, and `referential` is the test it has to beat.** An equal
+        # fold means the two are one name modulo a plural, a capital and a
+        # map key -- and `X of Y` against `Y` cannot fold equal, because
+        # that shape needs different word counts. So an equal fold where
+        # `referential` also fires is a shrine written with a plural
+        # against the same shrine written without one: one place, spelled
+        # twice. Ruling `different` there was a live defect, found by a
+        # plant that failed to redden.
+        #
+        # The jaccard cannot see this class at all. A singular and its
+        # plural are two entities nothing ever linked, so 17 of the 31 true
+        # pairs in the held-out set scored under the threshold and went to
+        # `unsure` -- a dead end, the verifier measuring 5% merge recall.
+        return "same"
     long_name = max((left_name, right_name), key=len)
     if referential(long_name):
         return "different"

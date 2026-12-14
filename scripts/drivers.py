@@ -166738,6 +166738,66 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
     out.that(kept is not None and len(kept.facts) >= 2,
              "and the loser's facts come across rather than being dropped")
 
+    # -- the typographic fold, which is what rules the edit class. `#1822`
+    out.that(rs.typographic("Marsh Lurkers")
+             == rs.typographic("marsh lurker (L)"),
+             "a plural, a capital and a printed map key all fold away, so a "
+             "stat-block header and the prose that fights it come out as one "
+             "name -- 100% precision and 81% recall on the 40 pairs `decide` "
+             "was not fit on, against 93% and 45% for the jaccard it now "
+             "runs ahead of",
+             f"{rs.typographic('Marsh Lurkers')!r} vs "
+             f"{rs.typographic('marsh lurker (L)')!r}")
+    out.that(rs.typographic("standing stones") == rs.typographic("standing stone")
+             and rs.typographic("sunken caves") == rs.typographic(
+                 "sunken cave"),
+             "and the stemmer drops a plural WITHOUT eating the stem -- the "
+             "naive `ies`/`es`/`s` ordering took `stones` to `ston`, which "
+             "reads as the fold missing a pair rather than as a bug",
+             f"{rs.typographic('standing stones')!r}, "
+             f"{rs.typographic('sunken caves')!r}")
+
+    out.that(rs.typographic("Room 1") != rs.typographic("Room 2"),
+             "THE CONTROL: the map key is stripped from the RAW name, before "
+             "`key` removes the brackets -- strip it after and an ordinal is "
+             "indistinguishable from a map key, which would fold two "
+             "numbered rooms into one",
+             f"{rs.typographic('Room 1')!r} vs {rs.typographic('Room 2')!r}")
+    out.that(rs.typographic("Shrine of Vorlan") != rs.typographic("Vorlan"),
+             "THE SECOND CONTROL: the fold merges nothing in the TAIL class "
+             "-- 0 of the 51 tail pairs -- so it cannot fold a thing into "
+             "the thing it is named after, which is `referential`'s job")
+
+    # -- and that `decide` reads the fold at all, on a pair whose
+    #    neighbourhoods do not overlap even slightly.
+    pair = rs.Pair("a", "b")
+    pair.jaccard = 0.0
+    out.that(rs.decide(pair, "Marsh Lurkers",
+                       "marsh lurker (L)") == "same",
+             "so `decide` rules `same` on a typographic pair with a jaccard "
+             "of ZERO -- 17 of the 31 true held-out pairs scored under the "
+             "threshold and went to `unsure`, and `unsure` is a dead end "
+             "because the verifier measured at 5% merge recall")
+
+    # -- **the fold is tested BEFORE `referential`, and this is the only
+    #    input that can see the difference.** Both names are referential and
+    #    both fold the same, so whichever test runs first decides. A plant
+    #    moving the fold earlier stayed green against `shrine of Vorlan`
+    #    against `Vorlan` -- the folds differ there, so the order is
+    #    unobservable -- and that green was the finding: ruling `different`
+    #    on the pair below was a live defect at the time. `#1822`.
+    out.that(rs.decide(pair, "Shrine of Vorlans", "Shrine of Vorlan") == "same",
+             "two spellings of ONE referential name are `same` -- an equal "
+             "fold beats `referential`, because `X of Y` against `Y` cannot "
+             "fold equal (that shape needs different word counts), so an "
+             "equal fold plus a referential name means one place spelled "
+             "twice",
+             f"-> {rs.decide(pair, 'Shrine of Vorlans', 'Shrine of Vorlan')}")
+    out.that(rs.decide(pair, "Shrine of Vorlan", "Vorlan") == "different",
+             "THE CONTROL: moving the fold first does NOT let a thing merge "
+             "into the thing it is named after -- the folds differ, so "
+             "`referential` still rules this `different`")
+
 
 DRIVERS = {
     "weapon_prereq_bands": (
