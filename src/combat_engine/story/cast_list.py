@@ -479,12 +479,13 @@ def _draw_for(
                 f"past the {LEVEL_REACH}-level reach -- fielding something "
                 f"of the right shape instead"
             )
-    elif named and usable(named):
-        out.notes.append(
-            f"{scene.id}: the creature written for {spec.name!r} is level "
-            f"{_facts(named)[1]}, outside the party's tier -- fielding "
-            "something of the right shape instead"
-        )
+    # **No out-of-tier branch here.** `#1031` made the in-tier test one of
+    # three cases and gave each its own note, so a creature outside the
+    # tier is already answered above -- re-levelled within `LEVEL_REACH`,
+    # substituted past it. The branch that used to sit here repeated
+    # `named and usable(named)` verbatim and could never be reached; making
+    # it reachable would print a second note contradicting the right one.
+    # `#1839`.
     elif named:
         out.notes.append(
             f"{scene.id}: {spec.name!r} resolves to {named}, which is not "
