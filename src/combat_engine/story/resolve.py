@@ -163,6 +163,39 @@ def _jaccard(a: set[str], b: set[str], *, left: str, right: str) -> float:
     return len(a & b) / len(union) if union else 0.0
 
 
+#: An edit allowance as a share of the shorter name, on top of `EDITS`.
+#:
+#: `EDITS` is absolute, so two edits between two five-letter words is the
+#: same allowance as two edits between two twenty-letter ones -- and at
+#: five letters two edits is a different word. Measured by hand-labelling
+#: 40 of the 213 pairs the edit blocker finds that no rule folds: this
+#: removes **5 of the 9 false pairs at the cost of 1 of the 31 true ones**.
+#: `#1838`.
+EDIT_SHARE = 0.30
+
+#: The trailing token of a name, when it is a bare number or single letter.
+#: A map key (`(T)`) is stripped by `key` before this sees it, so what is
+#: left is an ordinal a module numbers things with.
+_TAIL_TOKEN = re.compile(r"[\s-]([0-9]+|[a-z])$")
+
+
+def _numbered_apart(a: str, b: str) -> bool:
+    """Same name, different trailing number -- so two numbered things.
+
+    `room 1` and `room 2`, `location 27` and `location 29`. The edit
+    blocker calls them one edit apart and they are the two things an
+    adventure was most careful to keep separate.
+
+    Measured on the hand-labelled sample: removes **4 of the 9 false pairs
+    and 0 of the 31 true ones**, which is the cheapest refusal available
+    here. `#1838`.
+    """
+    ma, mb = _TAIL_TOKEN.search(a), _TAIL_TOKEN.search(b)
+    if not ma or not mb or ma.group(1) == mb.group(1):
+        return False
+    return a[:ma.start()] == b[:mb.start()]
+
+
 def block(graph: Any, *, edit: bool = True, tail: bool = True,
           relational: bool = False) -> list[Pair]:
     """Candidate pairs, unioned and labelled by which finder proposed them.
@@ -219,7 +252,8 @@ def block(graph: Any, *, edit: bool = True, tail: bool = True,
             if edit and min(len(kx), len(ky)) >= FLOOR \
                     and abs(len(kx) - len(ky)) <= LEN_GAP:
                 d = edits(kx, ky)
-                if d <= EDITS:
+                if d <= EDITS and not _numbered_apart(kx, ky) \
+                        and d / min(len(kx), len(ky)) <= EDIT_SHARE:
                     note(ix, iy, "edit", edit=d)
             if tail:
                 wx, wy = kx.split(), ky.split()

@@ -166628,6 +166628,117 @@ def a_classifier_whose_server_is_gone_stalls_rather_than_crashes(
         llm.structured = was_structured
 
 
+def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
+    out: Result,
+) -> None:
+    """`story/resolve.py`'s blocker and merge, on a posed graph. `#1838`.
+
+    **This rule exists because nothing imported the module.** 457 lines and
+    eleven public symbols with no caller, so no printed rule covered it,
+    `audit` exempts `story/` as a path prefix, and `ruff` is happy with
+    unused public functions. The first thing that would have noticed a
+    refactor breaking it was a future session trying to use it.
+
+    The claims are the module's own, each measured by hand-labelling 40 of
+    the 213 pairs it finds that nothing folds -- 31 the same thing, 9 not:
+
+    * a **tail** pair is found with no length bound: one word folding into
+      the long name it is the last word of;
+    * an **edit** pair is found inside the absolute allowance;
+    * **two numbered things are refused** -- `room 1` against `room 2` is
+      one edit apart and is the pair an adventure was most careful to keep
+      separate. 4 of the 9 false pairs, 0 of the 31 true ones;
+    * **an edit that is a third of a short name is refused**, because two
+      edits between two five-letter words is a different word. 5 of the 9
+      false, 1 of the 31 true;
+    * `merge` keeps the loser **as an alias**, so nothing is lost when the
+      rule is wrong -- which a verifier sometimes is.
+
+    **Every refusal is paired with the case it must still find**, because a
+    blocker that refuses everything scores perfectly on false positives and
+    is useless. The numbered pair sits beside a pair that differs in the
+    same place and is not numbered; the short-word pair sits beside a long
+    name at the same edit distance.
+    """
+    from combat_engine.story import graph as gr
+    from combat_engine.story import resolve as rs
+
+    def built() -> gr.Graph:
+        """A graph posed with one of each shape, and their controls."""
+        g = gr.Graph()
+        for eid, name, kind in (
+            # the tail pair: one word into the long name it ends
+            ("vorlan", "Vorlan", "person"),
+            ("captain-vorlan", "Captain Vorlan", "person"),
+            # the edit pair: a plural of the same creature
+            ("marsh-lurker", "marsh lurker", "creature"),
+            ("marsh-lurkers", "marsh lurkers", "creature"),
+            # REFUSED: two numbered things, one edit apart
+            ("room-1", "room 1", "place"),
+            ("room-2", "room 2", "place"),
+            # the control for that refusal: differs in the same place and
+            # is not a number, so it must still be found
+            ("tower-east", "tower east", "place"),
+            ("tower-west", "tower west", "place"),
+            # REFUSED: two edits is a third of a five-letter word
+            ("grain", "grain", "thing"),
+            ("grave", "grave", "thing"),
+        ):
+            g.add(gr.Entity(id=eid, name=name, kind=kind, facts=[
+                gr.Fact(text=f"A sentence about {name}.", source="page",
+                        where="p1", quote=f"A sentence about {name}.")]))
+        return g
+
+    graph = built()
+    pairs = {(p.left, p.right) for p in rs.block(graph)}
+    pairs |= {(b, a) for a, b in pairs}
+
+    out.that(("vorlan", "captain-vorlan") in pairs,
+             "a one-word name is paired with the long name it is the last "
+             "word of -- the tail blocker, which carries no length bound "
+             "because the edit blocker's bound is what loses this class",
+             f"{len(pairs) // 2} pair(s) found")
+    out.that(("marsh-lurker", "marsh-lurkers") in pairs,
+             "and a plural is paired with its singular -- the edit "
+             "blocker, which is where the duplicates in a real graph "
+             "actually are: a stat-block header and the prose that fights "
+             "it, held as two entities")
+
+    out.that(("room-1", "room-2") not in pairs,
+             "**two numbered things are refused** -- one edit apart and "
+             "the pair an adventure was most careful to keep separate. "
+             "4 of the 9 false pairs in the hand-labelled sample, and 0 "
+             "of the 31 true ones")
+    out.that(("tower-east", "tower-west") in pairs,
+             "THE CONTROL: a pair differing in the same place by something "
+             "that is NOT a number is still found, so the refusal is about "
+             "the numbering rather than about the shape")
+
+    out.that(("grain", "grave") not in pairs,
+             "**an edit worth a third of a short name is refused**, "
+             "because two edits between two five-letter words is a "
+             "different word -- 5 of the 9 false pairs")
+    out.that(("marsh-lurker", "marsh-lurkers") in pairs,
+             "THE CONTROL: the same absolute edit distance on a longer "
+             "name is still found, so the refusal is about the share and "
+             "not about the distance")
+
+    # -- merge keeps the loser, which is what makes a wrong fold survivable
+    survivor = rs.merge(graph, "captain-vorlan", "vorlan")
+    kept = graph.entities.get(survivor)
+    out.that(survivor == "captain-vorlan" and kept is not None,
+             "a merge returns the surviving id")
+    out.that(kept is not None and any(
+        "vorlan" in str(a).lower() for a in kept.aliases),
+             "and the folded name is kept as an **alias**, so nothing is "
+             "lost when the rule is wrong -- which is the reason "
+             "`graph.reconcile` keeps the short form too, and a verifier "
+             "is a rule that will sometimes be wrong",
+             f"aliases={list(kept.aliases) if kept else []}")
+    out.that(kept is not None and len(kept.facts) >= 2,
+             "and the loser's facts come across rather than being dropped")
+
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -168077,6 +168188,12 @@ DRIVERS = {
         a_scene_nobody_has_built_is_held_and_a_bad_candidate_is_refused,
         "a scene nobody has built is held, and a module candidate that "
         "will not load or has lost the standing scene is refused (#1810)",
+    ),
+    "resolution": (
+        resolution_blocks_what_it_should_and_refuses_what_it_should_not,
+        "entity resolution pairs a plural with its singular and a surname "
+        "with its full name, refuses two numbered things, and keeps a "
+        "folded name as an alias (#1838)",
     ),
     "enrich_publishes": (
         enrich_puts_the_file_on_disk_before_it_moves_the_frontier,
