@@ -7670,7 +7670,12 @@ def _cross_reference_rest(
             tail = low.split(":", 1)[1].strip()
             if len(tail) > 3:
                 keys |= {tail, tail.replace("\u2019", "'")}
-        for key in keys:
+        # **Sorted for the same reason, one step removed.** The contents
+        # of `by_name` do not depend on this order -- each key is written
+        # on its own merits -- but its **insertion** order does, and the
+        # race arm below iterates `by_name` and `setdefault`s names off it.
+        # #1760.
+        for key in sorted(keys):
             if _rank(ref) > _rank(by_name.get(key, "")):
                 by_name[key] = ref
             owns.setdefault(ref, []).append(key)
@@ -8001,7 +8006,16 @@ def _cross_reference_rest(
             mine = re.match(r"^(m\d+)a\d+$", ref)
             own_creature = mine.group(1) if mine else ""
             others = {}
-            for word in here & by_word.keys():
+            # **`sorted`, because a set of strings iterates in hash
+            # order and `str.__hash__` is salted per process.** The write
+            # below is a `setdefault`, so where two words lead to the same
+            # `x_` token whichever is visited first claims the name -- and
+            # that was decided by the salt. Two builds from the same
+            # compendium at the same sha produced **12 of 38,500 minted
+            # names different**, with 11 values appearing only in each
+            # file: a different set of names believed, not a permutation.
+            # #1760.
+            for word in sorted(here & by_word.keys()):
                 for name, other in by_word[word]:
                     if _inside(other, ref):
                         continue
