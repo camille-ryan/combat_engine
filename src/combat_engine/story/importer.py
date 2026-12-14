@@ -528,7 +528,9 @@ def extract_text(source: Path, into: Path) -> tuple[int, list[Heading]]:
     return 1, []
 
 
-def _unsummarise(scenes: list[dict]) -> tuple[list[dict], list[str]]:
+def _unsummarise(
+    scenes: list[dict],
+) -> tuple[list[dict], list[dict | str]]:
     """Drop the scenes an adventure's summary section invents.
 
     An adventure opens by listing every session by name, and the heading
@@ -565,9 +567,23 @@ def _unsummarise(scenes: list[dict]) -> tuple[list[dict], list[str]]:
     # Measured on the module in hand: 21 scenes dropped, reported as 12
     # names. The caller is told both now. #1811.
     gone = [s for i, s in enumerate(scenes) if seen[s["id"]] != i]
-    dropped = sorted({s["name"] for s in gone})
-    if len(gone) != len(dropped):
-        dropped = [f"_{len(gone)} scene(s) under {len(dropped)} title(s)",
+    # **With its page range, like the other two ledgers.** This returned
+    # bare titles, and `#1810`'s own argument for `_unclassified` applies
+    # here word for word: *"a title alone does not say where to read, and
+    # the range is the half that makes the list actionable"*. Measured
+    # before the fix: `_unclassified` 53 entries and `_reference` 74, every
+    # one carrying `pages`, against `_dropped` 13 entries carrying none --
+    # so the one ledger a converter cannot act on was the phantom half.
+    #
+    # **The count is still reported separately**, and still not collapsed
+    # into the titles: a title repeated three times is one thing to look at
+    # and three scenes removed is a different claim. #1811.
+    titles = sorted({s["name"] for s in gone})
+    dropped: list[dict | str] = [
+        {"title": s["name"], "pages": s.get("_pages", "")} for s in gone
+    ]
+    if len(gone) != len(titles):
+        dropped = [f"_{len(gone)} scene(s) under {len(titles)} title(s)",
                    *dropped]
     return kept, dropped
 
@@ -1076,7 +1092,7 @@ and never excludes a creature, so guess it if the page implies one.
 """
 
 
-def _dropped_note(dropped: list[str]) -> str:
+def _dropped_note(dropped: list[dict | str]) -> str:
     """The note `BRIEF.md` prints about removed duplicates.
 
     **It says how many scenes went, not how many titles.** The first
@@ -1088,11 +1104,19 @@ def _dropped_note(dropped: list[str]) -> str:
     if not dropped:
         return ""
     count = len(dropped)
-    if dropped and dropped[0].startswith("_"):
+    if dropped and isinstance(dropped[0], str) and dropped[0].startswith("_"):
         head, *dropped = dropped
-        got = head.lstrip("_").split()
+        got = str(head).lstrip("_").split()
         count = int(got[0]) if got and got[0].isdigit() else len(dropped)
-    rows = "\n".join(f"* {name}" for name in dropped)
+    # **Each row carries its page range now.** The entries were bare
+    # titles, and `#1810`'s argument for `_unclassified` applies word for
+    # word -- a title alone does not say where to read. A plain string is
+    # still accepted, because a caller holding an older draft has them.
+    rows = "\n".join(
+        f"* {d['title']} (pages {d['pages']})" if isinstance(d, dict)
+        and d.get("pages") else
+        f"* {d['title']}" if isinstance(d, dict) else f"* {d}"
+        for d in dropped)
     return (
         f"\n**{count} scene(s) were dropped as duplicates** of a "
         "later section -- an adventure's summary lists every session by "

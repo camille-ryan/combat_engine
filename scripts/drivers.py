@@ -168089,6 +168089,32 @@ def every_skipped_heading_is_recorded_with_the_rule_that_skipped_it(
              "closed set is how they come to disagree",
              f"{[(t, imp.not_a_scene(t, p), imp.why_not_a_scene(t, p)) for t, p in pairs]}")
 
+    # -- the dropped duplicates carry their page range too. `#1810`. -----
+    # `_unclassified` and `_reference` carry `pages` on every entry and
+    # `_dropped` carried bare titles -- so the one ledger a converter
+    # cannot act on was the phantom half. This issue's own argument for
+    # `_unclassified` applies word for word: *"a title alone does not say
+    # where to read, and the range is the half that makes the list
+    # actionable"*. Measured on an adventure before the fix: 53 and 74
+    # entries with a range against 13 with none.
+    twice = [imp.Heading(title="Chapter 2: The Keep", depth=1, page=8),
+             imp.Heading(title="Session 1: The Yard", depth=2, page=9),
+             imp.Heading(title="Session 1: The Yard", depth=2, page=40),
+             imp.Heading(title="Encounter 3: The Cellar", depth=2, page=55)]
+    made = imp.draft("probe", twice, 80)
+    ranged = [d for d in (made.get("_dropped") or []) if isinstance(d, dict)]
+    out.that(bool(ranged) and all(d.get("pages") for d in ranged),
+             "a dropped duplicate names the pages it covered, like the "
+             "other two ledgers -- a converter restoring one has to know "
+             "where to read, and a title alone does not say",
+             f"{len(ranged)} dict entry(s), "
+             f"{sum(1 for d in ranged if d.get('pages'))} with a range: "
+             f"{[d.get('pages') for d in ranged]}")
+    out.that(all("title" in d for d in ranged),
+             "and it still names the heading, so the note `BRIEF.md` "
+             "prints is unchanged in substance -- the range is additive",
+             f"{sorted(ranged[0]) if ranged else []}")
+
 
 def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
     """A revisit written as a second scene keeps its dead. `#1814`.
@@ -168315,6 +168341,7 @@ def a_heading_the_summary_repeats_becomes_one_scene(out: Result) -> None:
              "scenes and nothing is folded, so the rule turns on the "
              "collision and not on the page count",
              f"{[s['id'] for s in plain['scenes']]}")
+
 
     # -- and a heading carried THREE times leaves the last
     thrice = built(
