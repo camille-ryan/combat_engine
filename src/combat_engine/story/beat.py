@@ -2310,7 +2310,9 @@ def _recall(playing: Playing, table: Table, actors: list[Actor],
                 continue
         elif row.after:
             continue
-        key = f"{playing.scene.id}:{row.fact}"
+        # Per LOCATION, so a `once` row stays rolled when the party
+        # returns as a different scene at the same place. `#1814`.
+        key = f"{playing.scene.where}:{row.fact}"
         if row.once and key in playing.asked:
             continue
         playing.asked.add(key)

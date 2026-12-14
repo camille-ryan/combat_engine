@@ -167520,6 +167520,142 @@ def every_skipped_heading_is_recorded_with_the_rule_that_skipped_it(
              "closed set is how they come to disagree",
              f"{[(t, imp.not_a_scene(t, p), imp.why_not_a_scene(t, p)) for t, p in pairs]}")
 
+
+def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
+    """A revisit written as a second scene keeps its dead. `#1814`.
+
+    `#970` built the DMG's rule -- *"when the characters kill a monster, it
+    stays dead"* -- keyed on `scene.id`, which works for a revisit that
+    replays the same scene. Camille's authoring is the other shape:
+
+    > *"Even if you revisit the same destination in a later scene, it's a
+    > different scene."*
+
+    Under that, every per-location key missed. **Reproduced before the
+    field existed**, which is what this rule is built from: the same two
+    creatures were fielded twice and `cleared` carried two keys.
+
+    **Two halves, and the issue only foresaw one.** Keying `cleared` on the
+    place was necessary and not sufficient -- the dead come off the roster
+    **by ref**, and `_stream` keyed its dice on `scene.id`, so the second
+    scene drew *different* creatures and the subtraction matched nothing:
+
+    ```
+    gatehouse         m150, m5147
+    gatehouse-again   m1050, m5308     <- nothing to subtract
+    cleared           all four, under two keys
+    ```
+
+    So `Scene.where` keys the draw as well. **A no-op for every module on
+    disk** -- `where` is `place or id` and none names a place, so all 242
+    scenes key byte-identically and no recorded draw moves.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    def played(place: str) -> tuple[list[tuple[str, int]], dict[str, int]]:
+        """Fight, leave, come back as a different scene."""
+        first: dict[str, Any] = {
+            "id": "gatehouse", "name": "The Gatehouse", "kind": "combat",
+            "brief": "Orcs hold the gatehouse.",
+            "foes": [{"count": 2, "name": "x", "rank": "standard"}],
+            "exits": ["road"]}
+        second: dict[str, Any] = {
+            "id": "gatehouse-again", "name": "The Gatehouse",
+            "kind": "combat", "brief": "Orcs hold the gatehouse.",
+            "foes": [{"count": 2, "name": "x", "rank": "standard"}],
+            "exits": []}
+        if place:
+            first["place"] = second["place"] = place
+        raw = {"id": "revisit", "title": "Revisit", "party_level": 3,
+               "start": "gatehouse",
+               "scenes": [first,
+                          {"id": "road", "name": "The Road",
+                           "kind": "roleplay", "sets": "The road is quiet.",
+                           "max_beats": 1, "exits": ["gatehouse-again"]},
+                          second]}
+        with tempfile.TemporaryDirectory() as tmp:
+            where = Path(tmp) / "m.json"
+            where.write_text(json.dumps(raw))
+            module = mod.load(str(where))
+        campaign = run_mod.begin(module, seed=7)
+        rows: list[tuple[str, int]] = []
+        for _ in range(3):
+            try:
+                step = run_mod.step(campaign, module, record=False)
+            except SystemExit:
+                break
+            rows.append((str(getattr(step.scene, "id", step.scene)),
+                         len(step.enemies or [])))
+        return rows, {k: sum(v.values())
+                      for k, v in campaign.cleared.items()}
+
+    loose, loose_cleared = played("")
+    shared, shared_cleared = played("the-gatehouse")
+
+    def fielded(rows: list[tuple[str, int]], sid: str) -> int:
+        return next((n for s, n in rows if s == sid), -1)
+
+    out.that(fielded(loose, "gatehouse") == 2
+             and fielded(shared, "gatehouse") == 2,
+             "the first visit fields the module's two creatures either way, "
+             "so the arms differ in the revisit and not in the setup",
+             f"loose={loose}, shared={shared}")
+
+    out.that(fielded(loose, "gatehouse-again") == 2,
+             "**with no `place`, the revisit fields a full roster again** "
+             "-- the dead stand up, which is what `#1814` reported and what "
+             "a module written Camille's way does today",
+             f"{loose}")
+    out.that(len(loose_cleared) == 2,
+             "and the kill record is split across two keys, so nothing "
+             "could have matched even if the draw had agreed",
+             f"{loose_cleared}")
+
+    out.that(fielded(shared, "gatehouse-again") == 0,
+             "**naming the same `place` on both keeps them dead** -- the "
+             "revisit fields nothing, which is the DMG's *'it stays dead'* "
+             "holding across a revisit the module wrote as a second scene",
+             f"{shared}")
+    out.that(len(shared_cleared) == 1,
+             "THE CONTROL: and the kill record is ONE key, so the two "
+             "scenes are remembering the same location rather than each "
+             "having been emptied separately",
+             f"{shared_cleared}")
+
+    # -- the refusal, so a place cannot alias a scene
+    clash: dict[str, Any] = {
+        "id": "m", "title": "M", "party_level": 1, "start": "a",
+        "scenes": [
+            {"id": "a", "name": "A", "kind": "roleplay", "sets": "x",
+             "place": "b", "exits": ["b"]},
+            {"id": "b", "name": "B", "kind": "roleplay", "sets": "y",
+             "exits": []}]}
+    try:
+        mod.parse(clash, Path("<driver>"))
+        why = ""
+    except mod.ModuleError as exc:
+        why = str(exc)
+    out.that("place" in why and "another" in why,
+             "a `place` naming another scene's id is REFUSED -- it would "
+             "share that scene's dead and its rolled lore, which is this "
+             "issue's own bug arriving from the other direction",
+             why.splitlines()[1].strip() if why else "ACCEPTED")
+
+    # -- and `where` is the scene's own id when no place is named
+    plain = mod.parse(
+        {"id": "p", "title": "P", "party_level": 1, "start": "only",
+         "scenes": [{"id": "only", "name": "O", "kind": "roleplay",
+                     "sets": "x", "exits": []}]}, Path("<driver>"))
+    out.that(plain.scenes["only"].where == "only",
+             "THE SECOND CONTROL: a scene naming no place keys on its own "
+             "id, so every module written before this field behaves exactly "
+             "as it did -- all 242 scenes on disk are this case")
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -168874,6 +169010,11 @@ DRIVERS = {
         "every heading the importer sets aside is recorded with the rule "
         "that skipped it, while the converter's to-do list keeps its "
         "actionable filter (#1810)",
+    ),
+    "one_place_two_scenes": (
+        two_scenes_at_one_place_share_what_was_killed_there,
+        "two scenes naming the same place share what was killed there, so "
+        "a revisit written as a second scene keeps its dead (#1814)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,

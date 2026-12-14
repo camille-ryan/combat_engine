@@ -1210,6 +1210,23 @@ class Scene:
     #: Which chapter and session of the published adventure this came from.
     #: Carried for reporting only -- the graph is what plays.
     chapter: str = ""
+    #: **The location this scene happens at**, when that is not the scene
+    #: itself. Scenes sharing a `place` share their per-location memory --
+    #: what was killed here, and which `once` lore has been rolled.
+    #:
+    #: Empty means the scene *is* its own place, which is every module on
+    #: disk and the behaviour `#970` built: *"when the characters kill a
+    #: monster, it stays dead"*, keyed on `scene.id`. That works for a
+    #: revisit written as the **same** scene, and Camille's authoring is
+    #: the other shape:
+    #:
+    #: > *"Even if you revisit the same destination in a later scene, it's
+    #: > a different scene."*
+    #:
+    #: Reproduced before this field existed: a two-scene revisit fielded
+    #: the same two creatures twice and `cleared` carried two keys -- the
+    #: dead stood up, and the module validated and played. `#1814`.
+    place: str = ""
     #: Scene ids this one may lead to. The first is the default. An empty tuple
     #: ends the module.
     exits: tuple[str, ...] = ()
@@ -1451,6 +1468,20 @@ class Scene:
         journey.
         """
         return self.kind == "combat" and bool(self.complexity)
+
+    @property
+    def where(self) -> str:
+        """The key for anything remembered about this **location**. `#1814`.
+
+        `place` when the module names one, the scene's own id otherwise --
+        so every module on disk keys exactly as it did before this existed.
+
+        **One accessor, because two derivations is how they disagree.**
+        `cleared` and the `once` lore key are both per-location and were
+        both written `scene.id` in different files; a module naming a
+        place would have had one of them follow it and not the other.
+        """
+        return self.place or self.id
 
     def action_for(self, skill: str) -> str:
         """What a check with this skill costs on a turn, or `""`.
@@ -2812,6 +2843,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: obstacles are a fight's, and this is a {kind!r} "
             f"scene -- nothing outside a fight spends the action they cost")
 
+    place = str(raw.get("place", "")).strip()
+
     readiness = str(raw.get("readiness", "ready")).strip().lower() or "ready"
     if readiness not in READINESS:
         problems.append(
@@ -2927,6 +2960,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
         features=tuple(features),
+        place=place,
         obstacles=tuple(obstacles),
         npcs=npcs,
         affordances=affordances,
@@ -3003,6 +3037,18 @@ def parse(raw: dict, path: Path) -> Module:
     # **Every edge resolves, and that is checked here rather than at play
     # time.** A dangling exit is a campaign that stops dead three hours in,
     # which is the worst possible moment to discover a typo.
+    # **A place may not be another scene's id.** `cleared` and the `once`
+    # lore key are both `Scene.where`, so a place colliding with a scene id
+    # would silently share that scene's memory -- `#1814`'s bug arriving
+    # from the other direction.
+    for scene in scenes.values():
+        if scene.place and scene.place != scene.id and scene.place in scenes:
+            problems.append(
+                f"scene {scene.id!r}: place {scene.place!r} is another "
+                f"scene's id, so the two would share what was killed there "
+                f"and which lore was rolled. Name a place that is not a "
+                f"scene")
+
     for scene in scenes.values():
         edges = [*scene.exits, scene.on_success, scene.on_failure]
         edges += [a.leads_to for a in scene.affordances]

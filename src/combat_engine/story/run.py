@@ -403,8 +403,21 @@ def begin(module: Module, *, seed: int = 0, pcs: list[str] | None = None) -> Cam
 
 
 def _stream(campaign: Campaign, scene: Scene, what: str = "") -> Random:
-    """One scene's own dice. See the module docstring."""
-    return Random(f"{campaign.seed}:{campaign.module}:{scene.id}:{what}")
+    """One **place's** own dice. See the module docstring.
+
+    **`where`, not `id`, and that is the half `#1814` did not foresee.**
+    Keying `cleared` on the place was necessary and not sufficient: the
+    dead come off the roster *by ref*, and two scenes at one place drew
+    from separate streams, so the second fielded different creatures and
+    the subtraction matched nothing. Measured before this changed -- one
+    scene drew two refs, its revisit drew two others, and `cleared` held
+    all four.
+
+    **A no-op for every module on disk.** `where` is `place or id` and no
+    module names a place, so the key string is byte-identical and every
+    recorded draw is unchanged.
+    """
+    return Random(f"{campaign.seed}:{campaign.module}:{scene.where}:{what}")
 
 
 def seed_for(campaign: Campaign, scene: Scene, what: str) -> int:
@@ -531,7 +544,11 @@ def _fight(
     # Subtracted in step across `refs` *and* `flavours`, which run parallel
     # and are zipped together twice below -- dropping a ref without its
     # flavour would reflavour the survivors as whatever died.
-    standing = campaign.cleared.get(scene.id) or {}
+    # **Keyed on the LOCATION, not the scene.** `#1814`: a revisit
+    # written as a second scene is the same place, and keying on the
+    # scene id stood the dead back up. `Scene.where` is `place` when
+    # the module names one and the scene id otherwise.
+    standing = campaign.cleared.get(scene.where) or {}
     if standing:
         keep_refs, keep_flavours, gone = survivors(
             dressed.refs, dressed.flavours, standing)
@@ -944,7 +961,7 @@ def _fight(
         who = world.get(eid, Ident)
         if who is not None and not alive(world, eid):
             fallen[who.ref] = fallen.get(who.ref, 0) + 1
-    record_fallen(campaign.cleared, scene.id, fallen)
+    record_fallen(campaign.cleared, scene.where, fallen)
     # **The round the fight stopped in, and for an objective that is not the
     # same number.** `world.round` has already rolled over by the time the
     # loop head sees `watch.resolved`, so a `survive` objective for two rounds
