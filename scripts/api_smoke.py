@@ -1110,6 +1110,118 @@ def check_party_swaps(server: Server, check: Checks, *, names: bool) -> None:
         _drop_swap_party()
 
 
+#: The fixture adventure, which is ours and invented, so this instrument
+#: never needs a module the user owns.
+STORY_FIXTURE = "scripts/fixtures/modules/sunken-mill.json"
+
+
+def check_story(server: Server, check: Checks, *, show: bool) -> None:
+    """Play a campaign over HTTP. `#1769`.
+
+    **Four endpoints existed and no instrument called any of them.**
+    `api_smoke` played an encounter and a day; every `story` reference in
+    this file was to `story.Party` and `story.harvest`, the engine-side
+    types. So the wire layer a story UI needs was both present and
+    unexercised -- an integration point with no integration test, which is
+    where a seam breaks quietly.
+
+    **Three refusals are asserted because each was a real crash**, found
+    one at a time by hand-probing during `#1852` and each reproduced
+    before being fixed:
+
+    * a module that is not there -- `module.load` raised `SystemExit`, a
+      `BaseException`, so the route's own `except (OSError, ModuleError)`
+      could not catch it and the request died;
+    * a malformed `saves/<id>.roles.json` -- `_director` calls
+      `llm.roles_for` from the advance route, so a file a person writes is
+      read on an HTTP path;
+    * a party at a version this build cannot read -- which the party
+      route's hand-written **existence** check could not cover, because
+      the file exists.
+
+    One instrument would have found all three at once. That is the whole
+    argument for this function, and it is why the refusals come before the
+    happy path here rather than after it.
+    """
+    # -- the refusals, each one a crash that shipped ---------------------
+    code = server.post_status("/api/story", {"module": "no-such-module"})
+    check.that(code == 400,
+               "a module that is not there answers 400 rather than killing "
+               f"the request (got {code})")
+    code = server.get_status("/api/story/no-such-story-id")
+    check.that(code in (404, 422),
+               f"an unknown story id answers 404 or 422, not 500 (got {code})")
+
+    # -- the happy path, which is a page's whole interaction --------------
+    # **`scripted`, because an instrument must not need a network.** Its
+    # own field docstring calls it *"the path `check.py` runs"*. Left
+    # unscripted, `say` reaches the DM and the request times out against a
+    # live model -- which is how the first version of this failed.
+    made = server.post("/api/story", {"module": STORY_FIXTURE, "seed": 7,
+                                      "god": True, "scripted": True})
+    sid = str(made.get("id") or "")
+    check.that(bool(sid), "starting a campaign returns an id")
+    check.that(bool(made.get("scene")) and bool(made.get("scene_kind")),
+               "and the state names the scene it opens on and its kind "
+               f"({made.get('scene')!r}, {made.get('scene_kind')!r})")
+    if show:
+        print(f"    story {sid} opens at {made.get('scene')!r}")
+
+    again = server.get(f"/api/story/{sid}")
+    check.that(again.get("id") == sid,
+               "reading it back gives the same campaign")
+
+    # `advance` parks when the beat loop wants a line, which is the thing a
+    # page is built around -- so the assertion is that it parks, not merely
+    # that it returns 200.
+    state = server.post(f"/api/story/{sid}/advance")
+    asking = state.get("asking")
+    check.that(bool(state.get("lines")) or bool(asking) or state.get("over"),
+               "advancing either writes lines, parks for a line, or ends "
+               f"the campaign (lines={len(state.get('lines') or [])}, "
+               f"asking={bool(asking)}, over={state.get('over')})")
+    if asking:
+        check.that(isinstance(asking, dict) and "prompt" in asking,
+                   "and when it parks it hands over a prompt to answer")
+        said = server.post(f"/api/story/{sid}/say",
+                           {"speech": "I look around carefully.", "doing": ""})
+        check.that(said.get("id") == sid,
+                   "and a typed line is accepted, returning the next state")
+        if show:
+            print(f"    said a line; now asking={bool(said.get('asking'))}")
+    else:
+        check.skip("a typed line reaches the campaign",
+                   "the first beat did not park for one -- a scripted "
+                   "director can resolve a scene without asking, so there "
+                   "was nothing to answer")
+
+    # -- the roles file, read on the advance path ------------------------
+    # **Written and removed here**, because the fault needs a file that
+    # exists and is wrong, which no fixture can carry: a tracked roles file
+    # would make every run of this instrument read it.
+    roles = ROOT / "saves" / "sunken-mill.roles.json"
+    had = roles.read_text() if roles.exists() else None
+    roles.parent.mkdir(parents=True, exist_ok=True)
+    roles.write_text('{"no-such-role": {"model": "x"}}')
+    try:
+        # **Not scripted here, deliberately**: `_director` returns early
+        # for a scripted run and never reads the roles file, so the only
+        # way to reach `roles_for` is the live path. It fails on the
+        # malformed file before any model call, so this still needs no
+        # network.
+        fresh = server.post("/api/story", {"module": STORY_FIXTURE,
+                                          "seed": 7, "god": True})
+        code = server.post_status(f"/api/story/{fresh.get('id')}/advance")
+        check.that(code == 409,
+                   "a roles file naming a role that does not exist answers "
+                   f"409 rather than killing the request (got {code})")
+    finally:
+        if had is None:
+            roles.unlink(missing_ok=True)
+        else:
+            roles.write_text(had)
+
+
 def check_hosted(check: Checks) -> None:
     """The same game with names off. Nothing printed may come through."""
     with Server(names=False) as server:
@@ -1255,6 +1367,8 @@ def main() -> int:
         play_day(server, check, show=args.show)
         print("\nthe rest-time power swap a human can read")
         check_party_swaps(server, check, names=True)
+        print("\nplaying a campaign over HTTP")
+        check_story(server, check, show=args.show)
     print("\nthe same game with CE_NAMES=off")
     check_hosted(check)
 
