@@ -104062,6 +104062,31 @@ def a_garbled_module_is_refused_with_every_problem_at_once(out: Result) -> None:
              " cannot catch",
              f"{type(held).__mro__[1].__name__}")
 
+    # -- a finished campaign, which is a STATE and not a file. ------------
+    # **Defensive, and the assertion says so.** Unlike the three above I
+    # could not pose this from a request: `api/story.advance` returns early
+    # on `story.over`, and the one way that flag disagrees with
+    # `Campaign.finished` is an outcome of `"held"`, which implies a scene
+    # that is not empty. Converted anyway because `run.step` is the
+    # function the request thread runs, so a `BaseException` out of it is
+    # unrecoverable whichever branch raises it.
+    from combat_engine.story import run as run_mod
+
+    fixture = mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json")
+    done = run_mod.begin(fixture, seed=7)
+    done.scene = ""
+    held = None
+    try:
+        run_mod.step(done, fixture)
+    except BaseException as exc:
+        held = exc
+    out.that(isinstance(held, run_mod.CampaignOver),
+             "stepping a campaign that has already ended raises"
+             " `CampaignOver`, not `SystemExit`. `run.step` is what the"
+             " API's worker thread runs, so a `BaseException` from it"
+             " cannot be answered no matter which branch raised it",
+             f"{type(held).__name__}: {str(held)[:40]}")
+
 
 def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     """The DM can say it is thinking, so a UI shows a phase and not a timer.

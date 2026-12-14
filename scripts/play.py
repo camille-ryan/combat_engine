@@ -951,10 +951,11 @@ def _cli() -> int:
     """
     from combat_engine.story.llm import RoleError
     from combat_engine.story.module import ModuleError
+    from combat_engine.story.run import CampaignOver
     from combat_engine.story.save import SaveError
     try:
         return main()
-    except (ModuleError, SaveError, RoleError) as exc:
+    except (ModuleError, SaveError, RoleError, CampaignOver) as exc:
         print(exc)
         return 1
 

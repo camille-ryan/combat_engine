@@ -1256,6 +1256,28 @@ def down(campaign: Campaign) -> list[str]:
 #: The adventure's own graph, read once per process. Built by
 #: `scripts/ingest.py` and absent until somebody runs it, which is the
 #: normal case -- a module with no graph plays exactly as it did.
+class CampaignOver(Exception):
+    """`run.step` was called on a campaign that has already ended.
+
+    **Defensive rather than a reproduced bug, and worth saying so.** It
+    raised `SystemExit` until `#1852`, and unlike the three sites that
+    issue fixed before it, I could not pose this one from a request:
+    `api/story.advance` returns early on `story.over`, and the one way
+    that flag can disagree with `Campaign.finished` -- an outcome of
+    `"held"`, which forces it False -- implies a scene that is not empty,
+    so `finished` is False too.
+
+    It is converted anyway because this is **the function the request
+    thread runs**. A `BaseException` out of `run.step` is unrecoverable by
+    construction no matter which branch raises it, and the cost of not
+    being able to prove reachability is one exception class.
+
+    Not a file error, so neither `ModuleError` nor `SaveError` fits: a
+    finished campaign is a **state**, and a caller that meets it wants to
+    answer 409 rather than 400.
+    """
+
+
 _CANON: dict[str, object] = {}
 
 
@@ -3674,7 +3696,7 @@ def step(
     caller that exists today and the path below is unchanged for them.
     """
     if campaign.finished:
-        raise SystemExit("this campaign is over.")
+        raise CampaignOver("this campaign is over.")
     scene = module.scene(campaign.scene)
     made = Step(scene=scene, echo=narrate)
 
