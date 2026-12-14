@@ -166799,6 +166799,149 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "`referential` still rules this `different`")
 
 
+
+def a_lone_named_creature_is_fielded_as_a_boss_not_a_mook(
+    out: Result,
+) -> None:
+    """A roster line of one proper-named creature becomes `elite`. `#1835`.
+
+    An adventure's antagonist is written `count: 1` with a proper name, and
+    `Foe.rank` defaults to `standard` -- so the villain was drawn from the
+    standard pool and read as a mook. `elite` is the rank 4e uses for
+    exactly that, and **559 are already written**, so this needs no content.
+
+    Measured on the 2e module, whose conversion has two fights of this
+    shape, through `cast_list.resolve` at one seed:
+
+    ```
+    scene             before                 after
+    i-laboratories    1 standard, 175 XP     1 elite, 350 XP   (budget 700)
+    the-brigand-camp  1 standard, 200 XP     1 elite, 400 XP   (budget 800)
+    ```
+
+    So the boss goes from a quarter of the encounter budget to a half, and
+    is still **inside** it -- which is the guard `cast_list`'s own docstring
+    asks for, where 11 of 24 level-10 draws once came out over.
+
+    **The inference is the page's case, not a vocabulary.** A common noun
+    appears in lower case somewhere in the prose and a proper name does
+    not. The roster line itself cannot answer it because a heading
+    capitalises everything. `etl.sanitise.ordinary` is the vocabulary that
+    would answer the same question and `story/` must not import `etl/`.
+
+    **The count is the other half and it is a refusal**: `3 x <a proper
+    name>` is a pack, not a boss, and stays standard.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import cast_list, intake
+    from combat_engine.story import module as module_mod
+
+    # One page: a boss line, a pack line with an equally proper name, and a
+    # common-noun line -- so both refusals have a case the rule must keep.
+    page = (
+        "The warden's hall stands open.\n"
+        "Encounter: 1 Vorlan Greymoor, 3 Vorlan Greymoor, 1 guard.\n"
+        "Vorlan Greymoor waits on the dais while the guards hold the door.\n"
+    )
+    roster = [
+        {"count": 1, "name": "Vorlan Greymoor"},
+        {"count": 3, "name": "Vorlan Greymoor"},
+        {"count": 1, "name": "guard"},
+    ]
+
+    was = intake.MODULES
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            intake.MODULES = Path(tmp)
+            pages = Path(tmp) / "driver-boss" / "pages"
+            pages.mkdir(parents=True, exist_ok=True)
+            (pages / "0001.txt").write_text(page)
+            scene = {"id": "hall", "name": "The Hall", "_pages": "1-1"}
+            got, _dropped = intake.enrich_scene(
+                "driver-boss", scene,
+                classify=lambda _text: "combat",
+                roster=lambda _text: [dict(r) for r in roster])
+    finally:
+        intake.MODULES = was
+
+    foes = got.get("foes", [])
+    ranks = {(f["count"], f["name"]): f.get("rank", "standard") for f in foes}
+    out.that(len(foes) == 3,
+             "the enricher writes every roster line it was given",
+             f"{len(foes)} line(s): {sorted(ranks)}")
+    out.that(ranks.get((1, "Vorlan Greymoor")) == "elite",
+             "**a line of ONE proper-named creature is written `elite`** -- "
+             "the adventure's antagonist, which the default `standard` made "
+             "a mook. Two of the 2e module's five fights are this shape",
+             f"rank={ranks.get((1, 'Vorlan Greymoor'))!r}")
+
+    out.that(ranks.get((3, "Vorlan Greymoor")) == "standard",
+             "THE CONTROL: the SAME proper name at a count of three stays "
+             "`standard`, so the rule turns on the count and not on the "
+             "name -- a pack is not a boss",
+             f"rank={ranks.get((3, 'Vorlan Greymoor'))!r}")
+    out.that(ranks.get((1, "guard")) == "standard",
+             "THE SECOND CONTROL: a common noun at a count of ONE stays "
+             "`standard` -- so the case test is load-bearing on its own. "
+             "`guard` appears in lower case in the prose and the proper "
+             "name never does, which is what tells them apart; `1 guard` "
+             "is a roster line of one and is not an antagonist",
+             f"rank={ranks.get((1, 'guard'))!r}")
+
+    # -- and the rank has to reach the board, which is the claim that
+    #    matters. Asserted through `resolve`, the production caller.
+    import random
+
+    def fielded(rank: str) -> tuple[int, set[str], float]:
+        raw = {
+            "id": "boss-probe", "title": "Boss Probe", "party_level": 4,
+            "start": "fight",
+            "scenes": [{
+                "id": "fight", "name": "The Hall", "kind": "combat",
+                "brief": "The warden's hall stands open.",
+                "foes": [{"count": 1, "name": "Vorlan Greymoor",
+                          "rank": rank}],
+                "exits": [],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            where = Path(tmp) / "probe.json"
+            where.write_text(json.dumps(raw))
+            module = module_mod.load(str(where))
+        scene = module.scenes["fight"]
+        dressed = cast_list.resolve(scene, party_level=4, party_size=5,
+                                    draw=random.Random(7))
+        spent = sum(float(cast_list._facts(r)[0]) for r in dressed.refs)
+        got_ranks = {cast_list._facts(r)[4] for r in dressed.refs}
+        return len(dressed.refs), got_ranks, spent
+
+    n_std, r_std, xp_std = fielded("standard")
+    n_elite, r_elite, xp_elite = fielded("elite")
+
+    out.that(r_elite == {"elite"} and r_std == {"standard"},
+             "and the rank REACHES THE BOARD -- the same scene drawn at the "
+             "same seed fields an elite creature where it fielded a "
+             "standard, so this is a change to the fight and not only to "
+             "the file",
+             f"standard -> {sorted(r_std)}, elite -> {sorted(r_elite)}")
+    out.that(xp_elite > xp_std,
+             "the elite is worth more XP than the standard it replaced, "
+             "which is the point -- the antagonist is a harder fight",
+             f"{xp_std:.0f} XP -> {xp_elite:.0f} XP")
+    out.that(xp_elite <= cast_list.budget(4),
+             "**and it is still INSIDE the encounter budget**, drawn there "
+             "rather than swapped in afterwards: `resolve` prices a line "
+             "off the drawn creature's own XP, not off `spec.rank`, so an "
+             "elite cannot be charged as a standard",
+             f"{xp_elite:.0f} of {cast_list.budget(4):.0f} XP")
+    out.that(n_elite == 1 and n_std == 1,
+             "THE CONTROL: the headcount the module printed is unchanged -- "
+             "one creature either way, so the rank moved and the roster "
+             "did not")
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -168130,6 +168273,11 @@ DRIVERS = {
     "complexity_bound": (
         a_challenge_is_no_harder_than_the_party_is_numerous,
         "a challenge is no harder than the party is numerous (#939)",
+    ),
+    "boss_rank": (
+        a_lone_named_creature_is_fielded_as_a_boss_not_a_mook,
+        "a roster line of one proper-named creature is fielded as a boss "
+        "rather than a mook, and a pack of the same name is not (#1835)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,

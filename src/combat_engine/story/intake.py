@@ -620,6 +620,63 @@ def roster_in(text: str) -> list[dict]:
     return out[:6]
 
 
+def _proper(name: str, body: str) -> bool:
+    """Does the page treat this as a proper name rather than a kind of thing?
+
+    **Case, read off the page, not a vocabulary.** A common noun gets
+    written in lower case somewhere -- `the guards close the door` -- and a
+    proper name does not. A heading capitalises everything, so the roster
+    line itself cannot answer this and the running prose can.
+
+    Sentence-initial positions are skipped, since every word is capitalised
+    there. `etl.sanitise.ordinary` is the vocabulary that would answer the
+    same question, and `story/` must not import `etl/` -- see
+    `.importlinter`, which is the authority on that seam.
+    """
+    words = re.findall(r"[\w']+", name)
+    if not words:
+        return False
+    for word in words:
+        if len(word) < 3:
+            continue
+        for hit in re.finditer(rf"(?<![.!?:\"]\s)(?<!^)\b{re.escape(word)}\b",
+                               body, re.I):
+            if body[hit.start()].islower():
+                return False
+    return True
+
+
+def _ranked(foe: dict, body: str) -> dict:
+    """A roster line of one proper-named creature is a boss, so: `elite`.
+
+    A `count: 1` line whose name the page treats as somebody's name is,
+    narratively, an antagonist, and the draw fields it as a `standard` --
+    so an adventure's villain reads as a mook. `elite` is the rank 4e uses
+    for exactly that and **559 of them are already written**, so this needs
+    no new content.
+
+    **Written here rather than chosen in the draw**, for three reasons:
+
+    * the module then *states* the rank, so `play.py --cast` reports it and
+      a reader can disagree with it;
+    * `cast_list` prices a line off the **drawn creature's own XP**, not
+      off `spec.rank`, so an elite is paid for at its real cost and cannot
+      blow the budget the way swapping one in afterwards would;
+    * `rank` only steers the *pool*, and the pool is consulted only when
+      the name does not resolve -- so when the database does know the
+      creature, this changes nothing at all.
+
+    **Not applied to a count above one.** A pack is not a boss, and `20
+    knights` wanting to be minions is the same question from the other end
+    and is not answered here (`#1835`).
+    """
+    if int(foe.get("count", 0)) != 1 or foe.get("rank"):
+        return foe
+    if not _proper(str(foe.get("name", "")), body):
+        return foe
+    return {**foe, "rank": "elite"}
+
+
 def enrich_scene(module_id: str, scene: dict, *,
                  classify: Callable[[str], str] | None = None,
                  roster: Callable[[str], list[dict]] | None = None,
@@ -657,7 +714,7 @@ def enrich_scene(module_id: str, scene: dict, *,
             if not foes and roster is not None:
                 foes = roster(body)
             if foes:
-                out["foes"] = foes
+                out["foes"] = [_ranked(f, body) for f in foes]
             else:
                 blocked = NEEDS["combat"]
         else:

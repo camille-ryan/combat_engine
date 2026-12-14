@@ -142,15 +142,18 @@ def cast(path: str) -> int:
         return NO_DATABASE
 
     lines = resolved = 0
-    missing: list[tuple[str, str, int]] = []
+    ranked: dict[str, int] = {}
+    missing: list[tuple[str, str, int, str]] = []
     unusable: list[tuple[str, str, str]] = []
     out_of_tier: list[tuple[str, str, str]] = []
     for scene in module.scenes.values():
         for foe in scene.foes:
             lines += 1
+            ranked[foe.rank] = ranked.get(foe.rank, 0) + 1
             ref = cast_list.find_by_name(foe.name)
             if not ref:
-                missing.append((scene.id, foe.name, foe.count))
+                missing.append(
+                    (scene.id, foe.name, foe.count, foe.rank))
                 continue
             resolved += 1
             if not cast_list.usable(ref):
@@ -163,12 +166,22 @@ def cast(path: str) -> int:
           f"{sum(1 for s in module.scenes.values() if s.foes)} scene(s) "
           f"with opposition")
     print(f"  by name     {resolved} of {lines} resolve  {rate:.0%}")
+    # **The rank is reported whether or not the name resolves.** It is
+    # what decides the pool when the name does not, and a converted
+    # module INFERS it -- `intake._ranked` makes a one-creature line
+    # with a proper name an `elite` -- so it is a claim of ours rather
+    # than the page's and has to be visible to be disagreed with.
+    # `#1835`.
+    if ranked:
+        print("  ranks       " + ", ".join(
+            f"{n} {r}" for r, n in sorted(ranked.items())))
     if missing:
         print(f"  no ref      {len(missing)} -- the theme tier will dress "
               f"these, so the fight is built from the module's words rather "
               f"than its creatures")
-        for sid, name, count in missing:
-            print(f"                {sid:<38} {count} x {name}")
+        for sid, name, count, rank in missing:
+            mark = "" if rank == "standard" else f"  [{rank}]"
+            print(f"                {sid:<38} {count} x {name}{mark}")
     if unusable:
         print(f"  not usable  {len(unusable)} -- the ref exists and "
               f"`loader.pick` will not offer it (unwritten, or defective)")
