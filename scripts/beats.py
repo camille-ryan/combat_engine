@@ -297,6 +297,16 @@ CLAIMED = re.compile(
 #: long-standing numbers for a scope this does not cover. The asymmetry is
 #: deliberate and named rather than tidy.
 #:
+#: What `beat.py` writes when no model answered. **Every DM-side metric has
+#: to decline a beat carrying it**, or it measures the harness: a `--no-llm`
+#: run makes every reaction identical to the last, which reads as the DM
+#: repeating itself on essentially every beat.
+#:
+#: Written here as a literal rather than imported, because `scripts/` is not
+#: supposed to reach into the package for a string -- and `beat.py` states it
+#: twice itself. `broken()` pins the two together.
+NO_MODEL = "The moment passes."
+
 #: A phrase list and not a judge, for `CLAIMED`'s reason.
 DENIED = re.compile(
     r"\b(?:fail(?:s|ed)?\s+to|fail(?:s|ed)\b|unable to|does not (?:hold|work|"
@@ -705,6 +715,22 @@ def self_check() -> list[str]:
         broken.append("DENIED fires on ordinary scene-setting prose")
     if DENIED.search("she looks at the door and says nothing"):
         broken.append("DENIED fires on a line that decides nothing")
+    # **`NO_MODEL` is a copy of a string `beat.py` owns**, and a copy that
+    # drifts turns every DM-side metric back into a measurement of the
+    # harness -- silently, because the decline simply stops happening and
+    # the rate climbs toward 100% with nothing saying why. Pinned against
+    # the source rather than trusted.
+    try:
+        import inspect as _inspect
+
+        from combat_engine.story import beat as _beat
+        if NO_MODEL not in _inspect.getsource(_beat):
+            broken.append(
+                f"beat.py no longer writes {NO_MODEL!r}, so every DM-side "
+                "metric has stopped declining the no-model beats and is "
+                "measuring the harness again")
+    except Exception as exc:
+        broken.append(f"could not pin NO_MODEL against beat.py: {exc}")
     return broken
 
 
@@ -909,6 +935,16 @@ class Count:
     why: str = ""
     #: A few hits in full, so a number has something to read behind it.
     cases: list[str] = field(default_factory=list)
+    #: Chances declined rather than scored, and **printed**, because
+    #: `scripts/CLAUDE.md` forbids a quiet skip: *"print `(of N asked)` and
+    #: make passed + failed + skipped come to N every run."* A metric that
+    #: withholds some beats has to say how many, or its denominator is a
+    #: claim nobody can check.
+    withheld: int = 0
+
+    def decline(self, n: int = 1) -> None:
+        """Record a chance this metric refuses to score. See `withheld`."""
+        self.withheld += n
 
     def note(self, hit: bool, case: str = "") -> None:
         self.asked += 1
@@ -1287,9 +1323,22 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             # Scored only when there IS a previous beat: the first beat of
             # a scene has nothing to repeat, and counting it as a pass
             # would flatter every scene by one.
-            if previous.strip():
+            # **And only when a model actually wrote.** `beat.py` returns
+            # the constant `NO_MODEL` when there is nothing serving, so a
+            # `--no-llm` run makes every reaction identical to the one
+            # before it and this metric reads ~100% while measuring the
+            # harness rather than the DM. Measured on the logs on disk: the
+            # fixture's log is 1,165 of 1,173 reactions that one string, and
+            # a live adventure's is 374 of 625 -- which is the whole of the
+            # gap between this metric's 67% and the 28% `#1804` measured
+            # with a retry trigger. Declined rather than skipped silently.
+            if said.strip() == NO_MODEL:
+                counts["repeated_reaction"].decline()
+            elif previous.strip() and previous.strip() != NO_MODEL:
                 counts["repeated_reaction"].note(
                     quotes(said, previous), said[:90])
+            elif previous.strip():
+                counts["repeated_reaction"].decline()
             beats += 1
             lengths.append(len(said))
             spoke = {i.get("slot") for i in beat.get("intents", ())}
@@ -1493,8 +1542,16 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
             for ruling in beat.get("rulings", ()):
                 if str(ruling.get("fact", "") or ""):
                     continue
-                hit = (CLAIMED.search(spoke) or DENIED.search(spoke)
-                       if spoke else None)
+                # **Declined when no model wrote.** The constant cannot
+                # claim an outcome, so this does not inflate the *hits* --
+                # it inflates the **denominator**, which understates the
+                # rate. On the live log 374 of 625 reactions are the
+                # constant, so the honest denominator is 40% smaller than
+                # the one first reported on `#1786`.
+                if spoke.strip() == NO_MODEL or not spoke.strip():
+                    counts["dm_decided"].decline()
+                    continue
+                hit = CLAIMED.search(spoke) or DENIED.search(spoke)
                 counts["dm_decided"].note(
                     bool(hit),
                     f"{ruling.get('who', '')} had no fact; the reply said "
@@ -1569,7 +1626,7 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
         "length_median": round(statistics.median(lengths)) if lengths else 0,
         "counts": {
             name: {"hits": c.hits, "asked": c.asked, "why": c.why,
-                   "cases": c.cases}
+                   "cases": c.cases, "withheld": c.withheld}
             for name, c in counts.items()
         },
         # **Which path each beat took.** `#1777`: a captured beat is scored
@@ -1837,8 +1894,14 @@ def report(got: dict) -> None:
         # question on the first corpus -- one human-typed line in 47 beats --
         # and `0%` reads identically to a hundred clean samples.
         soft = "  soft, too few asked" if c["asked"] < THIN else ""
+        # **Declined chances are printed beside the denominator**, never
+        # folded into it and never dropped. A metric that withheld more
+        # beats than it scored is reporting a rate over a minority of the
+        # log, and the reader has to be able to see that.
+        held = (f"  ({c.get('withheld') or 0} declined, no model wrote)"
+                if c.get("withheld") else "")
         print(f"  {name:<16} {c['hits']:>5} {c['asked']:>6} "
-              f"{rate:>6.0%}{soft}")
+              f"{rate:>6.0%}{soft}{held}")
     print()
     for name in DEFINED:
         c = got["counts"][name]
