@@ -561,6 +561,8 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
                      if not any(k.startswith(f"{s} DC") for k in active)
                      and s not in passive]
         banded = []
+        #: Skills carried with no number where the page printed one. `#1792`.
+        numberless: list[str] = []
         for s, hows in both.items():
             printed = {k.split(" DC ")[1] for k in active
                        if k.startswith(f"{s} DC")}
@@ -570,6 +572,21 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
             missed = sorted(printed - got)
             if missed and any(h.startswith("band") for h in hows):
                 banded.append(f"{s}(band, page says DC {'/'.join(missed)})")
+            elif missed and all(h == "-" for h in hows):
+                # **A row carrying no number at all.** `#1792`: a challenge's
+                # `Try` has neither `dc` nor `band`, so `_how` answers `-`
+                # and the band test above cannot fire -- the skill reads as
+                # carried while the page's number is gone. That made this
+                # the one gap invisible to the instrument built for it:
+                # `banded-over-a-printed-DC` is 0 on every module and every
+                # challenge skill reports `-`.
+                #
+                # Reported apart from `banded` because the remedies differ.
+                # A band is a wrong number and the fix is to prefer the
+                # printed one; no number at all means the schema cannot
+                # hold it, which is a field that does not exist yet.
+                numberless.append(
+                    f"{s}(no number, page says DC {'/'.join(missed)})")
         tot["scenes"] += 1
         tot["printed"] += len(active)
         tot["excused"] += len(excused)
@@ -577,8 +594,10 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
         tot["missing"] += len(missing)
         tot["unprinted"] += len(unprinted)
         tot["banded"] += len(banded)
+        tot["numberless"] += len(numberless)
         tot["passive"] += len(passive)
-        flag = "ok " if not (missing or banded or stale) else "ATT"
+        flag = ("ok " if not (missing or banded or stale or numberless)
+                else "ATT")
         # **Say when the slice is the whole range.** An un-narrowed slice on
         # a page shared with other sections credits this scene with their
         # checks, which is how the first draft reported four door checks
@@ -613,6 +632,9 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
         if banded:
             print(f"        BANDED   (page prints a DC, scene uses a band): "
                   f"{sorted(banded)}")
+        if numberless:
+            print(f"        NO NUMBER (page prints a DC, the row cannot "
+                  f"hold one): {sorted(numberless)}")
         if passive:
             print(f"        PASSIVE  (page states, nobody rolls it): "
                   f"{sorted(passive)}")
@@ -663,7 +685,8 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
 
     print(f"\n{module_id}: {tot['scenes']} scene(s), {tot['printed']} printed "
           f"check(s); missing {tot['missing']}, banded-over-a-printed-DC "
-          f"{tot['banded']}, unprinted {tot['unprinted']}, passive "
+          f"{tot['banded']}, no-number-over-a-printed-DC "
+          f"{tot['numberless']}, unprinted {tot['unprinted']}, passive "
           f"{tot['passive']}, not-carried {tot['not_carried']}, "
           f"excused {tot['excused']}, stale-excuse {tot['stale_excuse']}")
     # **Said on its own line and in pages, not scenes.** One annexed scene
