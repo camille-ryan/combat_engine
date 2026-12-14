@@ -1075,6 +1075,14 @@ def load_supplied(where: Path | None) -> dict[tuple[str, int, str], dict]:
         # on this path gives: a second copy drifts.
         reply = _trim(str(row.get("reply", ""))).strip()
         if scene and beat and reply:
+            # **The graph's answer, off the prompt the call was handed.**
+            # `#1808`. Stored beside the manifest rather than derived from
+            # `graph.json`, because the graph on disk now is not
+            # necessarily the one this call saw.
+            asked = next((m.get("content", "")
+                          for m in row.get("messages") or ()
+                          if m.get("role") == "user"), "")
+            got = {**got, "asked_about": sorted(asked_about(asked))}
             out[(scene, beat, reply)] = got
     return out
 
@@ -1209,6 +1217,15 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
                 beat_secrets = secrets
                 beat_names = npc_names
             ok = licensed(scene, roster, row, at, cast)
+            if mine is not None:
+                # **A name the graph supplied is licensed.** `#1808`: it was
+                # in neither the party nor `scene.npcs`, so `ghosts` called
+                # every one an invention -- and the 3.2% three arms were
+                # read against was a harness with the graph switched off.
+                # Both the whole name and its words, the way an NPC's is.
+                for name in mine.get("asked_about", ()):
+                    ok.add(str(name).lower())
+                    ok |= set(_words(str(name)))
             said = str(beat.get("reaction", ""))
             if not said.strip():
                 continue
@@ -1511,6 +1528,59 @@ _ANSWERED = re.compile(r"They answered: (.+?)(?:\n\n|\Z)", re.S)
 _MAY_SAY = re.compile(r"May say: ([^\n]+)")
 #: The graph's answer, when there is one.
 _ASKED_ABOUT = "WHAT THEY ASKED ABOUT"
+
+#: An entity heading inside that block: two spaces, the name, then ` -- `.
+#: The facts under it are indented further and start with a dash, so the
+#: anchor is the separator rather than the indent alone.
+_ASKED_ENTITY = re.compile(r"^ {1,3}(\S[^\n]*?) -- ", re.M)
+
+
+def asked_about(prompt: str) -> set[str]:
+    """Every entity the graph answered with, as the prompt carried them.
+
+    **The licence `ghosts` was missing.** `#1808`: a name the graph
+    supplied is scored as one the DM invented, because the licensed set is
+    `party | scene.npcs` and the graph is in neither. So an arm whose DM
+    mentioned more entities scored *worse* for doing its job, and the 3.2%
+    the first three arms were read against was a measurement of a harness
+    with the graph switched off -- 3 of 38 prompts carried this block,
+    against 22 of 36 once the line bank named entities the graph holds.
+
+    **Not a widening.** `story/CLAUDE.md`'s whole argument for the graph is
+    that it can answer *no*; a fact it did answer is canon. What `ghosts`
+    should catch is a name from neither the scene nor the record, and it
+    could not tell those apart.
+
+    Read from the prompt rather than from the graph, for this file's
+    standing reason: the graph on disk now is not necessarily the one the
+    call was handed, and a scorer guessing at what the DM was allowed to
+    say is the bug class this instrument has paid for repeatedly.
+    """
+    if _ASKED_ABOUT not in prompt:
+        return set()
+    lines = prompt[prompt.index(_ASKED_ABOUT):].splitlines()
+    # **Stops at the first UNINDENTED line, not at the first capital.** An
+    # entity heading is indented and the next section is not -- and the
+    # section that follows this one opens `[ATTEMPTED ONLY]`, whose `[` is
+    # not `isupper()`, so a capital test ran straight past the end of the
+    # block and harvested headings from later sections. The tell was names
+    # like `X and Y`, which no entity is.
+    kept = [lines[0]]
+    for line in lines[1:]:
+        if line.strip() and not line.startswith(" "):
+            break
+        kept.append(line)
+    out: set[str] = set()
+    for hit in _ASKED_ENTITY.finditer("\n".join(kept)):
+        # **Split on ` and `, because the block lists an entity's
+        # connections on one line** -- `(connected to: X and Y)` -- and
+        # taking it whole licensed a string no entity is called. A real
+        # name containing `and` is split wrongly by this; that is rarer
+        # than the join, and both halves stay licensed either way.
+        for part in hit.group(1).split(" and "):
+            if part.strip():
+                out.add(part.strip())
+    return out
 
 
 def said_for_self(name: str, speech: str) -> bool:
