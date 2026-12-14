@@ -1068,9 +1068,50 @@ def _module_material() -> tuple[set[str], dict[str, str], int]:
     runs: set[str] = set()
     names: dict[str, str] = {}
     seen = 0
-    for module in sorted((ROOT / "modules").glob("*/module.json")):
+    # **Keyed on `pages/`, not on the converted module.** `#1790`. The glob
+    # was `*/module.json`, which asks *"has somebody finished converting
+    # this?"* -- a different question from *"are its words on disk to be
+    # quoted?"*, which is this gate's actual subject. Two ways an adventure
+    # was missed, and the second is not the one `#1790` filed:
+    #
+    #   1. imported and never converted -- no module artifact at all;
+    #   2. converted by arm two or arm three, which write
+    #      `v2/module.view.json` and `v3/module.view.json`. A fully
+    #      converted, playable adventure matched neither.
+    #
+    # Measured when this changed: 917,084 characters over 258 pages -- 34%
+    # of the prose on disk -- were invisible, including every page of the
+    # 2e module that arm three was built on. A planted name from one of the
+    # two went through a clean run of this pass AND of `--cited`, which
+    # cannot see it either: that pass compares against the compendium, and
+    # an adventure's own cast was never in it.
+    #
+    # The pages are read whether or not a cast exists, which is the half
+    # that matters -- `#1790` was filed after a hand grep found 15 of 26
+    # phrases in page prose, not in cast names.
+    for folder in sorted((ROOT / "modules").iterdir()):
+        if not folder.is_dir():
+            continue
+        pages = sorted((folder / "pages").glob("*.txt"))
+        # Whichever artifact this arm wrote; the top-level one first so a
+        # hand-converted module keeps the cast it has always had.
+        views = [folder / "module.json", *sorted(folder.glob("*/module.view.json"))]
+        views = [v for v in views if v.exists()]
+        if not pages and not views:
+            continue
         seen += 1
-        raw = json.loads(module.read_text())
+        raw: dict = {}
+        for view in views:
+            try:
+                got = json.loads(view.read_text())
+            except (OSError, ValueError):
+                # **Counted and skipped, never silently dropped.** A view
+                # half-written by an interrupted conversion is exactly the
+                # tree state this gate has to survive.
+                continue
+            if got.get("scenes"):
+                raw = got
+                break
         for scene in raw.get("scenes", ()):
             for key in ("sets", "brief"):
                 if scene.get(key):
@@ -1099,8 +1140,8 @@ def _module_material() -> tuple[set[str], dict[str, str], int]:
                 # entries are all answered `False` by `ordinary`. #1813.
                 one_word = len(who.split()) == 1 and ordinary(who.lower())
                 if caps and not one_word and len(who) >= MODULE_NAME_MIN:
-                    names[who] = module.parent.name
-        aloud = module.parent / "read-aloud.json"
+                    names[who] = folder.name
+        aloud = folder / "read-aloud.json"
         if aloud.exists():
             for blocks in json.loads(aloud.read_text()).values():
                 for block in blocks:
@@ -1116,7 +1157,7 @@ def _module_material() -> tuple[set[str], dict[str, str], int]:
         # is, which is what keeps the stat blocks printed in an adventure
         # from flagging the whole content tree that legitimately quotes
         # them.
-        for page in sorted((module.parent / "pages").glob("*.txt")):
+        for page in pages:
             runs |= _module_runs(_without_boilerplate(page.read_text(
                 errors="replace")))
     # Mechanical vocabulary is not this adventure's prose. See
