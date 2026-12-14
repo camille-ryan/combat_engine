@@ -693,6 +693,12 @@ def resolve(
     #: What the module's own roster costs, taken or not. The
     #: clamp note below reads as chance without it.
     asked = 0.0
+    #: Whether any line was actually shortened. **The summary note below
+    #: says "which is why the counts were cut", and that is false without
+    #: this**: the first creature of the first line is taken regardless of
+    #: cost, so a scene asking for ONE creature 11% over budget overshoots
+    #: the budget and loses nothing. One such scene is on disk.
+    cut = False
 
     for spec in scene.foes:
         pool, flavour = _draw_for(spec, scene, party_level, draw, out)
@@ -756,6 +762,7 @@ def resolve(
             spent += cost
             taken += 1
         if taken < spec.count:
+            cut = True
             out.notes.append(
                 f"{scene.id}: the module asks for {spec.count}x "
                 f"{spec.name or spec.rank} and the budget pays for {taken} "
@@ -776,13 +783,35 @@ def resolve(
     # **Only when it actually bit.** A roster inside its budget says
     # nothing, for the reason `scripts/CLAUDE.md` gives about a clamp: a
     # note on every scene is a note nobody reads.
-    if asked > want * OVER and want != float("inf"):
-        out.notes.append(
-            f"{scene.id}: the module's own roster prices "
-            f"{asked / want - 1:.0%} above the {want:.0f} XP it states for "
-            f"this fight, which is why the counts above were cut -- two "
-            f"printed figures disagreeing, not the budget running short"
-        )
+    if cut and asked > want * OVER and want != float("inf"):
+        # **Two different sentences, because they are two different
+        # findings.** A scene that states its own `xp` and overshoots it is
+        # an adventure's own figures disagreeing -- that is `#1845`'s
+        # measured case, 5 of 124. A scene that states none is being
+        # measured against *our curve*, which is a different claim and a
+        # far weaker one.
+        #
+        # The first version said "the XP it states" in both, and the 2e
+        # conversion -- which states no XP on any line -- got *"prices 300%
+        # above the 875 XP it states"*, naming a figure the page never
+        # printed. A converter reading that goes looking for an 875 that
+        # does not exist. Caught by `#1840`, which is where those lines are.
+        if scene.xp:
+            out.notes.append(
+                f"{scene.id}: the module's own roster prices "
+                f"{asked / want - 1:.0%} above the {want:.0f} XP it states "
+                f"for this fight, which is why the counts above were cut -- "
+                f"two printed figures disagreeing, not the budget running "
+                f"short"
+            )
+        else:
+            out.notes.append(
+                f"{scene.id}: the module states no XP for this fight, so "
+                f"the budget is this engine's own curve -- {want:.0f} XP -- "
+                f"and the roster prices {asked / want - 1:.0%} above it, "
+                f"which is why the counts above were cut. Nothing printed "
+                f"disagrees here; the page gave a count and no price"
+            )
 
     _for_party_size(out, scene, party_level, party_size, stated_size)
     out.traps = _trap_allowance(out, party_level, want, spent)

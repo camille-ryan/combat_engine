@@ -134506,6 +134506,44 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "rule the ceiling note above follows",
              f"{[n for n in fits if 'prices' in n]}")
 
+    # **Two wordings, because they are two findings** -- and the first
+    # version said "the XP it states" for both. A module that states none
+    # got *"prices 300% above the 875 XP it states"*, naming a figure the
+    # page never printed, which sends a converter looking for an 875 that
+    # does not exist. Found on `#1840`, where those lines are.
+    def unpriced(count: int) -> list[str]:
+        """A scene with no stated `xp` at all -- the 2e conversion's shape."""
+        scene = mod.Scene(
+            id="unpriced", kind="combat", name="unpriced",
+            foes=(FoeSpec(count=count, rank="standard"),))
+        return list(cl.resolve(scene, party_level=4, draw=_Rng(7),
+                               party_size=4, stated_size=4).notes)
+
+    silent = unpriced(count=20)
+    out.that(any("states no XP" in n and "this engine's own curve" in n
+                 for n in silent),
+             "a scene that states no XP is told so, and told the budget is "
+             "**this engine's curve** rather than anything printed. Two "
+             "printed figures disagreeing and our curve disagreeing with a "
+             "page are different findings and must not read alike",
+             f"{[n for n in silent if 'curve' in n][:1]}")
+    out.that(not any("it states for this fight" in n for n in silent),
+             "and it does NOT claim the module stated a figure -- the "
+             "assertion that would have caught the first version of this "
+             "note, which named one the page never printed",
+             f"{[n for n in silent if 'it states' in n]}")
+
+    # **And nothing is "cut" when nothing was cut.** The first creature of
+    # the first line is taken regardless of cost, so a scene asking for ONE
+    # creature over budget overshoots and loses nobody. One such scene is
+    # on disk and got the note anyway.
+    lone = priced(stated=150, count=1)
+    out.that(not any("prices" in n for n in lone),
+             "a scene whose single creature overshoots the budget says "
+             "nothing about counts being cut, because none were -- the "
+             "first creature of the first line is always taken",
+             f"{[n for n in lone if 'prices' in n]}")
+
     # -- a creature worth no XP is not opposition. `#1848`. --------------
     # Measured before the filter: 12 bare 0-XP creatures sat in a standard
     # theme pool across levels 1/4/7/10, and a scene asking for twelve of
