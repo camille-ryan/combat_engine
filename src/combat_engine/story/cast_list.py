@@ -673,6 +673,9 @@ def resolve(
             f"{want:.0f}"
         )
     spent = 0.0
+    #: What the module's own roster costs, taken or not. The
+    #: clamp note below reads as chance without it.
+    asked = 0.0
 
     for spec in scene.foes:
         pool, flavour = _draw_for(spec, scene, party_level, draw, out)
@@ -718,7 +721,18 @@ def resolve(
         for i in range(spec.count):
             ref = pool[i % len(pool)]
             cost = float(_facts(ref)[0])
+            # **Every requested creature is priced, taken or not.** `asked`
+            # is what the module's own roster costs, which is the figure
+            # that explains a clamp -- see the note after this loop.
+            #
+            # **Priced before the `break`, and the rest priced inside it**,
+            # because the pool cycles: the i-th creature's cost is only
+            # knowable at index i, so the remainder cannot be priced as
+            # `(count - taken) * cost`.
+            asked += cost
             if (taken or out.refs) and spent + cost > want * OVER:
+                asked += sum(float(_facts(pool[j % len(pool)])[0])
+                             for j in range(i + 1, spec.count))
                 break
             out.refs.append(ref)
             out.flavours.append(flavour)
@@ -730,6 +744,28 @@ def resolve(
                 f"{spec.name or spec.rank} and the budget pays for {taken} "
                 f"({spent:.0f} of {want:.0f} XP spent)"
             )
+
+    # **Why the clamp above fired, which the per-line notes cannot say.**
+    # Each of those reads as though the budget ran out by chance -- *"the
+    # budget pays for 0 (1000 of 1100 XP spent)"*. Measured over every
+    # converted adventure (`#1845`): a line is clamped **if and only if the
+    # module's own roster prices above its own stated XP**, by 12% to 36%,
+    # on 5 of 124 fights. Nothing else clamps.
+    #
+    # So the cause is two printed figures from one adventure disagreeing,
+    # and a converter reading this needs to know which to go and check. The
+    # budget is behaving exactly as built.
+    #
+    # **Only when it actually bit.** A roster inside its budget says
+    # nothing, for the reason `scripts/CLAUDE.md` gives about a clamp: a
+    # note on every scene is a note nobody reads.
+    if asked > want * OVER and want != float("inf"):
+        out.notes.append(
+            f"{scene.id}: the module's own roster prices "
+            f"{asked / want - 1:.0%} above the {want:.0f} XP it states for "
+            f"this fight, which is why the counts above were cut -- two "
+            f"printed figures disagreeing, not the budget running short"
+        )
 
     _for_party_size(out, scene, party_level, party_size, stated_size)
     out.traps = _trap_allowance(out, party_level, want, spent)

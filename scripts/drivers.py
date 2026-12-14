@@ -134468,6 +134468,44 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
         f"{notes_for(top)}",
     )
 
+    # -- WHY a foe line was cut, which the per-line note cannot say. #1845
+    # Each per-line note reads as though the budget ran out by chance --
+    # *"the budget pays for 0 (1000 of 1100 XP spent)"*. Measured over every
+    # converted adventure: a line is clamped **if and only if** the module's
+    # own roster prices above its own stated XP, 12% to 36%, on 5 of 124
+    # fights. Nothing else clamps. So the cause is two printed figures from
+    # one adventure disagreeing, and the note now says which.
+    #
+    # **Posed with a stated `xp` the roster cannot fit**, rather than taken
+    # off a module on disk: `modules/` is the user's own and an instrument
+    # that needs one is an instrument that skips.
+    from random import Random as _Rng
+
+    from combat_engine.story import cast_list as cl
+    from combat_engine.story.module import FoeSpec
+
+    def priced(stated: int, count: int) -> list[str]:
+        """One scene, its own stated XP, and a roster of `count` standards."""
+        scene = mod.Scene(
+            id="overspent", kind="combat", name="overspent",
+            xp=stated, foes=(FoeSpec(count=count, rank="standard"),))
+        return list(cl.resolve(scene, party_level=4, draw=_Rng(7),
+                               party_size=4, stated_size=4).notes)
+
+    over = priced(stated=200, count=8)
+    out.that(any("prices" in n and "above the" in n for n in over),
+             "a scene whose own roster prices above its own stated XP says "
+             "**why** the counts were cut, not merely that they were -- the "
+             "per-line note reads as the budget running short by chance, and "
+             "it is two printed figures disagreeing",
+             f"{[n for n in over if 'prices' in n][:1]}")
+    fits = priced(stated=4000, count=2)
+    out.that(not any("prices" in n and "above the" in n for n in fits),
+             "THE CONTROL: a roster that fits says nothing about pricing. A "
+             "note on every fight is a note nobody reads, which is the same "
+             "rule the ceiling note above follows",
+             f"{[n for n in fits if 'prices' in n]}")
+
 
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,
