@@ -283,6 +283,27 @@ CLAIMED = re.compile(
     r"managed to|and finds?|and found|discovers?|discovered|"
     r"persuad(?:es?|ed)|convinc(?:es?|ed))\b", re.I)
 
+#: The other direction, and **`CLAIMED` alone could not see the violation
+#: `#1786` was filed on.** `_DM` forbids saying whether anything *worked*,
+#: which is both ways round; `CLAIMED` is a success vocabulary, so the
+#: measured case -- a barrier that *"flickers briefly but fails to establish
+#: any significant barrier"* -- scored clean against it. A check that passes
+#: over its own subject matter is the one `scripts/CLAUDE.md` says to
+#: distrust, and reusing `CLAIMED` as that issue proposed would have built
+#: one on purpose.
+#:
+#: **Only used for the DM half.** The companion prohibition is worded about
+#: what *you try*, and widening `CLAIMED` would move `decided_the_outcome`'s
+#: long-standing numbers for a scope this does not cover. The asymmetry is
+#: deliberate and named rather than tidy.
+#:
+#: A phrase list and not a judge, for `CLAIMED`'s reason.
+DENIED = re.compile(
+    r"\b(?:fail(?:s|ed)?\s+to|fail(?:s|ed)\b|unable to|does not (?:hold|work|"
+    r"budge|catch)|doesn't (?:hold|work|budge|catch)|to no avail|"
+    r"comes? to nothing|came to nothing|without success|"
+    r"slips? from|falters?|faltered)\b", re.I)
+
 #: Below this many chances a rate is reported as soft. Ten, because a count
 #: out of single figures moves a whole percentage band on one hit and this
 #: instrument's whole job is to be read across arms.
@@ -671,6 +692,19 @@ def self_check() -> list[str]:
                        "`decided_the_outcome` cannot fire")
     if CLAIMED.search("I try the lock and wait"):
         broken.append("CLAIMED fires on an attempt that claims nothing")
+    # **The failure direction, and the case `#1786` was filed on.** That
+    # issue proposed reusing `CLAIMED` for the DM half, and the violation
+    # it quoted -- a barrier that *"flickers briefly but fails to establish
+    # any significant barrier"* -- does not match it, because `CLAIMED` is
+    # a success vocabulary. So the metric as specified would have been
+    # blind to its own founding example. Pinned here rather than trusted.
+    if not DENIED.search("his barrier flickers but fails to establish"):
+        broken.append("DENIED misses the violation #1786 was filed on, so "
+                      "`dm_decided` is blind to the failure direction")
+    if DENIED.search("the rain is heavy and the road is long"):
+        broken.append("DENIED fires on ordinary scene-setting prose")
+    if DENIED.search("she looks at the door and says nothing"):
+        broken.append("DENIED fires on a line that decides nothing")
     return broken
 
 
@@ -918,7 +952,14 @@ DEFINED = ("echo", "covered", "ghosts", "ghost_class", "idle_named",
            # reply against the facts handed over, and neither looks at the
            # reply against the reply before it. A reader of this file's
            # output would conclude the DM does not repeat itself.
-           "repeated_reaction")
+           "repeated_reaction",
+           # **The DM deciding an outcome the engine did not give it.**
+           # `#1786`: `decided_the_outcome` reads each companion's declared
+           # line and never `reaction`, so the role whose prompt *opens*
+           # with the prohibition was the one role unscored on it. Asked
+           # only where a ruling produced no fact -- the firing site says
+           # why that condition is what makes the metric able to fail.
+           "dm_decided")
 
 #: `echo`'s other half, and the reason neither is readable alone. `#809`
 #: measured both: telling the DM its notes were notes rather than lines took
@@ -1423,6 +1464,42 @@ def score(rows: list[dict], scenes: dict[str, dict], save: dict | None,
                     bool(claim),
                     f"{mine}: ...{line[max(0, claim.start() - 24):][:70]}"
                     if claim else "")
+
+            # -- the DM half of the same prohibition. `#1786`.
+            #
+            # `_DM`'s second line: *"Never say whether anything worked;
+            # that is already decided."* The companion half above reads
+            # each declared line; nothing read `reaction`, so the one role
+            # the prohibition is written for was unscored.
+            #
+            # **Asked only where the ruling handed over NO fact**, which is
+            # what makes it able to fail. The DM narrates outcomes
+            # legitimately all the time -- delivering a `win`/`lose` fact
+            # is its job -- so `CLAIMED` over every reaction would fire on
+            # nearly every beat and measure nothing. `react` builds its
+            # fact block as the rulings that *have* a fact, so a ruling
+            # with `fact == ""` is precisely a case where the model was
+            # handed an action and no outcome for it.
+            #
+            # **One question per such ruling, not per beat**, because the
+            # denominator is how many openings the DM was given.
+            #
+            # **The matched span is printed**, because the reaction is one
+            # paragraph covering several actors and attributing a claim to
+            # the right one is the hard part -- a reader has to be able to
+            # tell a real hit from an attribution error, the way
+            # `spoke_for_another` prints its names.
+            spoke = str(beat.get("reaction", "") or "")
+            for ruling in beat.get("rulings", ()):
+                if str(ruling.get("fact", "") or ""):
+                    continue
+                hit = (CLAIMED.search(spoke) or DENIED.search(spoke)
+                       if spoke else None)
+                counts["dm_decided"].note(
+                    bool(hit),
+                    f"{ruling.get('who', '')} had no fact; the reply said "
+                    f"...{spoke[max(0, hit.start() - 30):][:80]}"
+                    if hit else "")
             previous = said
 
         # One question per withheld text per scene: did it get out here.
