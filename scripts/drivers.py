@@ -128538,6 +128538,72 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
              "trade when an assist sits in it, so excluding assists did "
              "not disable the mixed form")
 
+    # -- **the caller passes the BEAT's slice**, which nothing asserted.
+    #    `#1847`. Removing the threading left all of the above green,
+    #    because every assertion here drives `standing` directly and the
+    #    note is transient -- only the last beat's survives the scene.
+    #
+    #    I hunted a narrated beat holding both a landed and a missed check,
+    #    since that is the only input where the two readings DIFFER. A beat
+    #    resolves one primary plus assists, two primaries landing opposite
+    #    ways in one beat is rare, and a seed costs about a minute of model
+    #    time -- twelve seeds timed out without finding one.
+    #
+    #    **That was the wrong observable.** The claim is about the call, so
+    #    observing the call settles it: `since` must be the index this
+    #    beat's attempts begin at, and with the threading gone it is `None`
+    #    every time. Same reason this rule already wiretaps `llm.chat`.
+    if llm.reachable(llm.roles_for()["companion"]):
+        out.skip("no model to drive a narrated challenge, which needs "
+                 "companions to declare before anything resolves")
+    else:
+        from combat_engine.story import beat as beat_mod
+        from combat_engine.story import run as run_mod
+        from combat_engine.story import table as table_mod
+
+        slices: list[tuple[int | None, int]] = []
+        real_standing = ch.standing
+
+        def spy(run: Any, stake: str = "", since: int | None = None) -> str:
+            slices.append(
+                (since, len([a for a in run.attempts if a.rolled])))
+            return real_standing(run, stake, since)
+
+        ch.standing = spy  # ty: ignore[invalid-assignment]
+        try:
+            camp = run_mod.begin(
+                mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+                seed=7)
+            # **`control`, not just a Director.** A scripted run declares
+            # nothing -- `Director.match` is called once per beat with zero
+            # intents -- so the resolver never fires and the slice is never
+            # passed. Companions act only when `control` says they do.
+            camp.control = ["ai"] * len(camp.party.sheets)
+            probe_step = run_mod.Step(scene=scene)
+            floor = table_mod.lay(camp.party, seed=7)
+            run_mod._challenge_beats(
+                camp, mod.load(
+                    ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+                scene, probe_step, floor,
+                beat_mod.Director(roles=llm.roles_for()), beat_mod.silent)
+            floor.strike()
+        finally:
+            ch.standing = real_standing  # ty: ignore[invalid-assignment]
+
+        out.that(bool(slices),
+                 "the narrated resolver ran and asked for a standing -- "
+                 "without this the two assertions below cannot fail",
+                 f"{len(slices)} call(s)")
+        out.that(all(since is not None for since, _ in slices),
+                 "**every call passes a slice** rather than defaulting to "
+                 "the last attempt -- `None` here is `#1809`'s clobber "
+                 "reinstated, and it is what removing the threading does",
+                 f"{slices}")
+        out.that([s for s, _ in slices] == sorted(s for s, _ in slices),
+                 "and the slice only ever ADVANCES, which is what makes it "
+                 "this beat's attempts rather than the whole challenge's",
+                 f"{[s for s, _ in slices]}")
+
     # -- the prompt is byte-identical with nothing to report -------------
     #
     # Caught on the wire through the real `Director.react`, the way
