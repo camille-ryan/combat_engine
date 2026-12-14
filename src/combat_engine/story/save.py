@@ -545,10 +545,28 @@ def to_dict(campaign: Campaign) -> dict:
     }
 
 
+class SaveError(Exception):
+    """A save or party file this build cannot read, with the reason.
+
+    **An ordinary exception, because these four conditions are a caller's
+    to report.** All four used to raise `SystemExit`, which inherits from
+    `BaseException` and so passes through every handler -- and `api/`
+    serves two of them. Measured: a party file at the wrong version made
+    `GET /api/party/<name>/swaps` raise out of the request and take the
+    server down, and the hand-written existence check `api/app.py` carries
+    for this family could not help, because the file *exists*. #1852.
+
+    `module.ModuleError` is the same idea for a module file, and this is
+    deliberately a second type rather than a shared one: a caller wants to
+    answer 404 for a missing *party* and 400 for a malformed *module*, and
+    one class would make that an `isinstance` on the message.
+    """
+
+
 def from_dict(raw: dict) -> Campaign:
     got = raw.get("version", 0)
     if got != VERSION:
-        raise SystemExit(
+        raise SaveError(
             f"this save is version {got} and this build reads version "
             f"{VERSION}. Start a new campaign, or check out the build that "
             "wrote it."
@@ -624,7 +642,7 @@ def load(name: str) -> Campaign:
     """Read a campaign back."""
     where = path_for(name)
     if not where.exists():
-        raise SystemExit(f"{where} is missing. Start one with --play.")
+        raise SaveError(f"{where} is missing. Start one with --play.")
     return from_dict(json.loads(where.read_text()))
 
 
@@ -670,14 +688,14 @@ def load_personas(name: str) -> list[Persona]:
 def load_party(name: str) -> Party:
     where = party_path(name)
     if not where.exists():
-        raise SystemExit(
+        raise SaveError(
             f"{where} is missing. Make one with: "
             f"uv run scripts/play.py --new-character --party {Path(name).name}"
         )
     raw = json.loads(where.read_text())
     got = raw.get("version", 0)
     if got != VERSION:
-        raise SystemExit(f"that party is version {got}; this build reads {VERSION}.")
+        raise SaveError(f"that party is version {got}; this build reads {VERSION}.")
     return Party(sheets=[_sheet(s) for s in raw.get("party", ())])
 
 

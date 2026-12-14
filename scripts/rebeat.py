@@ -815,5 +815,22 @@ def main() -> int:
     return 0
 
 
+def _cli() -> int:
+    """`main`, with a library's refusals turned into a message and a code.
+
+    The same boundary `play.py` carries and for `#1852`'s reason: this
+    calls `save.from_dict` on a file a person names, and both a missing
+    file and a version this build cannot read are now ordinary exceptions
+    rather than a `SystemExit` the library had no standing to raise.
+    """
+    from combat_engine.story.module import ModuleError
+    from combat_engine.story.save import SaveError
+    try:
+        return main()
+    except (ModuleError, SaveError) as exc:
+        print(exc)
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_cli())

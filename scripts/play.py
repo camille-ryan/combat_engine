@@ -950,9 +950,10 @@ def _cli() -> int:
     there is nothing to add to it here beyond the exit code a shell reads.
     """
     from combat_engine.story.module import ModuleError
+    from combat_engine.story.save import SaveError
     try:
         return main()
-    except ModuleError as exc:
+    except (ModuleError, SaveError) as exc:
         print(exc)
         return 1
 

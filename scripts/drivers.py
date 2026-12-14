@@ -103979,6 +103979,51 @@ def a_garbled_module_is_refused_with_every_problem_at_once(out: Result) -> None:
                  f"exit={got.returncode}, traceback="
                  f"{'Traceback' in said}, said={said.strip()[:60]!r}")
 
+    # -- the SAVE half of the same claim. `#1852`. ------------------------
+    # **Here rather than in a rule of its own**, because it is one claim:
+    # a library refusal has to be catchable at an entry point. `save.py`
+    # raised `SystemExit` four times -- two missing files and two version
+    # mismatches -- and `api/` serves two of them. The measured one was a
+    # party at a version this build cannot read, which made
+    # `GET /api/party/<name>/swaps` raise out of the request; the
+    # hand-written existence check there could not help, because the file
+    # exists.
+    from combat_engine.story import save as save_mod_ref
+    held: object = None
+    try:
+        save_mod_ref.from_dict({"version": 9999})
+    except BaseException as exc:
+        held = exc
+    out.that(isinstance(held, save_mod_ref.SaveError),
+             "a save written by another build raises `SaveError`, not"
+             " `SystemExit` -- so the caller decides whether that is a"
+             " message, a 409 or an exit, which is not a library's call",
+             f"{type(held).__name__}: {str(held)[:50]}")
+
+    held = None
+    try:
+        save_mod_ref.load_party("no-such-party-for-a-driver")
+    except BaseException as exc:
+        held = exc
+    out.that(isinstance(held, save_mod_ref.SaveError),
+             "and so does a party file that is not there",
+             f"{type(held).__name__}")
+
+    got = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/play.py"), "--resume",
+         "no-such-save-for-a-driver", "--play",
+         str(ROOT / "scripts/fixtures/modules/sunken-mill.json")],
+        capture_output=True, text=True, cwd=ROOT, timeout=120)
+    said = got.stdout + got.stderr
+    out.that("Traceback" not in said and got.returncode == 1
+             and "is missing" in said,
+             "and `play.py --resume` on a save that is not there prints the"
+             " reason and exits 1. The entry point is asserted rather than"
+             " the library, because the regression this arm follows was in"
+             " the caller while the library's own assertions stayed green",
+             f"exit={got.returncode}, traceback={'Traceback' in said},"
+             f" said={said.strip()[:60]!r}")
+
 
 def the_dm_reports_which_phase_it_is_in(out: Result) -> None:
     """The DM can say it is thinking, so a UI shows a phase and not a timer.

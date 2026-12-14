@@ -435,7 +435,16 @@ def party_swaps(name: str) -> dto.PartySwapsDTO:
 
     if not save.party_path(name).exists():
         raise HTTPException(404, f"no saved party: {name}")
-    party = save.load_party(name)
+    # **The existence check above answers 404 and is right to**, but it
+    # cannot cover a file that EXISTS at a version this build cannot read.
+    # Measured: a party at version 99 raised `SystemExit` out of the
+    # request and took the server down, because the raise was a
+    # `BaseException`. 409, because the client cannot fix it by changing
+    # the request -- the stored file is the thing that conflicts. #1852.
+    try:
+        party = save.load_party(name)
+    except save.SaveError as exc:
+        raise HTTPException(409, str(exc)) from exc
     naming = Wire(show_names=names_enabled())
 
     out: list[dto.PartySwapDTO] = []
@@ -523,7 +532,16 @@ def apply_party_swap(name: str, body: ApplySwap) -> dto.PartySwapsDTO:
 
     if not save.party_path(name).exists():
         raise HTTPException(404, f"no saved party: {name}")
-    party = save.load_party(name)
+    # **The existence check above answers 404 and is right to**, but it
+    # cannot cover a file that EXISTS at a version this build cannot read.
+    # Measured: a party at version 99 raised `SystemExit` out of the
+    # request and took the server down, because the raise was a
+    # `BaseException`. 409, because the client cannot fix it by changing
+    # the request -- the stored file is the thing that conflicts. #1852.
+    try:
+        party = save.load_party(name)
+    except save.SaveError as exc:
+        raise HTTPException(409, str(exc)) from exc
     if not 0 <= body.who < len(party.sheets):
         raise HTTPException(
             404,
