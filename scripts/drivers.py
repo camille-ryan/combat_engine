@@ -128427,6 +128427,117 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
         f"{numbered}",
     )
 
+    # -- a MIXED beat says so rather than reporting one direction. `#1809`
+    #
+    # `resolve` fires once per intent, so a beat with two characters acting
+    # resolves twice and `standing` read only the last attempt. Measured on
+    # a live narrated challenge: a beat held a missed stealth and a landed
+    # perception, the DM was handed the success rung, and the prose closed
+    # on "It was never in doubt that they would be detected" -- the other
+    # half. `since` is where the beat's attempts begin, so the note is
+    # computed over the beat rather than over the last roll.
+    #
+    # Built through `ch.resolve`, like everything above, so the attempts
+    # are production's. A mixed run is found rather than hand-made: step a
+    # mid-level challenge until the tally holds one of each.
+    mixed_run = ch.open_challenge(
+        replace(scene, level=6, complexity=2), party_level=2)
+    mixed_party = Party.of(level=2, seed=7)
+    mixed_table = tbl.lay(mixed_party, seed=3)
+    for i, skill in enumerate(SKILLS):
+        ch.resolve(mixed_run, mixed_table, i % 4, skill)
+        got = [a for a in mixed_run.attempts if a.rolled]
+        if any(a.success for a in got) and any(not a.success for a in got):
+            break
+    mixed_table.strike()
+    rolled_all = [a for a in mixed_run.attempts if a.rolled]
+    out.that(any(a.success for a in rolled_all)
+             and any(not a.success for a in rolled_all),
+             "a real challenge can be stepped to a tally holding both a "
+             "landed and a missed check -- without that the mixed-beat "
+             "assertions below cannot fire",
+             f"{[a.success for a in rolled_all]}")
+
+    # the whole run as one beat: both directions happened in it
+    both = ch.standing(mixed_run, STAKE, 0)
+    out.that("trade" in both,
+             "**a beat holding a landed AND a missed check is told as a "
+             "trade**, not as whichever was resolved last -- which is the "
+             "`#1809` failure: half of a mixed exchange read as having "
+             "gone the other way",
+             f"{both[:96]!r}")
+    out.that(not both.startswith("Write the cost")
+             and "the way through is nearer than it was" not in both,
+             "and it is NOT either single-direction rung -- a mixed beat "
+             "gets a third form rather than one of the two, because "
+             "concatenating them gives it the status-line shape this note "
+             "exists to avoid")
+    out.that(STAKE in both,
+             "the trade still names the stake the scene declared")
+    out.that(not any(c.isdigit() for c in both),
+             "and carries no count, the same as the other two forms")
+
+    # THE CONTROLS: a one-check slice is told in that check's own direction
+    last_at = len(mixed_run.attempts) - 1
+    one_only = ch.standing(mixed_run, STAKE, last_at)
+    lone = mixed_run.attempts[last_at]
+    out.that(("trade" not in one_only)
+             and (one_only.startswith("Write the cost") != lone.success),
+             "THE CONTROL: a slice holding ONE check is told in that "
+             "check's own direction and never as a trade, so every "
+             "single-direction note in this rule is unaffected",
+             f"success={lone.success} -> {one_only[:70]!r}")
+    out.that(ch.standing(mixed_run, STAKE) == one_only,
+             "THE SECOND CONTROL: with no `since` the note is the LAST "
+             "attempt's and nothing else -- the automatic path, where one "
+             "resolve is one beat. Defaulting to the whole challenge "
+             "instead made every note a trade once a run held one of each, "
+             "and the assertions above caught it",
+             f"{ch.standing(mixed_run, STAKE)[:60]!r} vs {one_only[:60]!r}")
+
+    # -- an ASSIST is not a direction. `#1809`, the larger half
+    #
+    # An assist is `rolled` and carries `success=False`, so reading the last
+    # *rolled* attempt made a beat of one landed primary plus a helpful
+    # assist report as the cost closing -- the direction inverted on a beat
+    # that went well. In the fixture challenge four of nine attempts are
+    # assists, and in the narrated path they follow a primary constantly,
+    # so this fired far more often than the mixed beat did.
+    def posed(*counted: str) -> str:
+        """A beat of the given outcomes, read as one slice."""
+        probe = ch.open_challenge(
+            replace(scene, level=6, complexity=2), party_level=2)
+        probe.attempts = [
+            ch.Attempt(slot=0, cls="rogue", skill="thievery",
+                       band="moderate", dc=15, natural=10, total=16,
+                       success=(c == "success"), counted=c)
+            for c in counted]
+        probe.successes = sum(1 for c in counted if c == "success")
+        probe.failures = sum(1 for c in counted if c == "failure")
+        return ch.standing(probe, STAKE, 0)
+
+    landed_then_assist = posed("success", "assist")
+    out.that("through" in landed_then_assist
+             and not landed_then_assist.startswith("Write the cost"),
+             "**a beat that landed and was then assisted is told as the way "
+             "through** -- an assist is help, not a cost, and reading the "
+             "last ROLLED attempt inverted the direction on a beat that "
+             "went well",
+             f"{landed_then_assist[:80]!r}")
+    out.that("trade" not in landed_then_assist,
+             "and it is not a trade either -- only an attempt that moved "
+             "the tally is a direction, so an assist is neither half")
+    missed_then_assist = posed("failure", "assist")
+    out.that(missed_then_assist.startswith("Write the cost"),
+             "THE CONTROL: a beat that MISSED and was then assisted still "
+             "leads with the cost, so the fix reads the last attempt that "
+             "counted rather than simply ignoring the last one",
+             f"{missed_then_assist[:70]!r}")
+    out.that("trade" in posed("success", "failure", "assist"),
+             "THE SECOND CONTROL: and a genuinely mixed beat is still a "
+             "trade when an assist sits in it, so excluding assists did "
+             "not disable the mixed form")
+
     # -- the prompt is byte-identical with nothing to report -------------
     #
     # Caught on the wire through the real `Director.react`, the way

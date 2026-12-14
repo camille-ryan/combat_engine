@@ -79,7 +79,8 @@ from .table import Table
 FAILURES = 3
 
 
-def standing(run: Running, stake: str = "") -> str:
+def standing(run: Running, stake: str = "",
+             since: int | None = None) -> str:
     """Where the last check left them, as a note to whoever writes the beat.
 
     The requirement: *every success must feel like winning the challenge is
@@ -127,15 +128,71 @@ def standing(run: Running, stake: str = "") -> str:
 
     Empty until something has actually been rolled: a refused skill did not
     happen, so it moved neither axis and there is no direction to report.
+
+    **`since` is where this beat's attempts begin, and a mixed beat gets a
+    third form.** `#1809`: a beat with two characters acting resolves
+    twice, and reading only the last attempt handed the DM one direction
+    for an exchange that went both ways -- measured on a live narrated
+    challenge, where a beat held a missed stealth and a landed perception
+    and the note carried only the success. The prose then closed on *"It
+    was never in doubt that they would be detected"*, which is the other
+    half.
+
+    The two axes stay exclusive for a beat that went one way, for the
+    reason above. A beat that went **both** ways is a trade, which is a
+    different thing from either, so it says so rather than concatenating
+    the two existing clauses -- that would give a mixed beat the
+    two-clause status-line shape this function exists to avoid.
+
+    **`since=None` reads the last rolled attempt and nothing else**, which
+    is the automatic path: there one `resolve` *is* one beat, so the beat
+    and the attempt are the same thing. Defaulting it to `0` instead --
+    the whole challenge -- was wrong and the existing assertions in
+    `challenge_standing` caught it: once a run held one of each, **every**
+    later note became the trade, so the per-check direction this function
+    exists to give stopped being per-check.
     """
     rolled = [a for a in run.attempts if a.rolled]
+    if since is not None:
+        rolled = [a for a in run.attempts[since:] if a.rolled]
+    elif rolled:
+        rolled = rolled[-1:]
     if not rolled:
         return ""
     left = max(0, run.needs - run.successes)
     spare = max(0, FAILURES - run.failures)
     named = f": {stake.strip()}" if stake.strip() else "."
     said = []
-    if rolled[-1].success:
+    # **Assists are excluded from the split, and that is not a detail.** An
+    # assist is `rolled` and carries `success=False`, so counting it as a
+    # miss made a beat of one landed primary plus a *helpful* assist report
+    # as a trade -- and a beat looks like that constantly: in the fixture
+    # challenge, four of nine attempts are assists. Only an attempt that
+    # moved the tally in a direction is a direction.
+    landed = [a for a in rolled if a.counted == "success"]
+    missed = [a for a in rolled if a.counted == "failure"]
+    if landed and missed:
+        # **A trade, named as one.** Not both existing clauses: see the
+        # docstring. No count, per `#1767` -- the stake is what a party can
+        # feel and the arithmetic is not.
+        said.append(f"Write this beat as a trade rather than a turn of the "
+                    f"tide: some of the way through opened, and something "
+                    f"was paid for it{named}")
+        if left <= 1:
+            said.append("Keep the way through in the picture -- they are "
+                        "still only a step from it.")
+        elif spare <= 1:
+            said.append("Keep what it will cost them in the picture -- "
+                        "that is still close.")
+        return " ".join(said)
+    # **The last attempt that MOVED the tally, not simply the last one.** An
+    # assist is `rolled` with `success=False`, so a beat of one landed
+    # primary followed by a helpful assist read as the cost closing -- the
+    # direction inverted on a beat that went well. `#1809`.
+    moved = [a for a in rolled if a.counted in ("success", "failure")]
+    if not moved:
+        return ""
+    if moved[-1].success:
         if left == 0:
             said.append("Write the last of it giving way -- this is the "
                         "step that finishes the thing.")

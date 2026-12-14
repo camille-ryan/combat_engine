@@ -1782,6 +1782,16 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     meant: set[str] = set()
     #: How many of `run.attempts` `tell` has already printed. #1146.
     shown = 0
+    #: Where **this beat's** attempts begin in `run.attempts`. `#1809`.
+    #:
+    #: `resolve` fires once per intent, so a beat with two characters
+    #: acting resolves twice. Reading only the last attempt handed the DM
+    #: one direction for an exchange that went both ways. Recomputing the
+    #: note over this beat's slice means the last `resolve` before `react`
+    #: has seen all of them, which is the only ordering that works --
+    #: `react` reads `standing_now` inside the beat, so it cannot be
+    #: computed after it.
+    beat_from = 0
 
     def resolve(playing: Any, tbl: Any, intent: Any, chosen: Any,
                 party_level: int) -> beat_mod.Ruling:
@@ -1819,7 +1829,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # half names what is actually at risk. `Scene.cost` is a tuple and
         # the first entry is the one `_cost` announces.
         stake = scene.cost[0].says if scene.cost else ""
-        playing.standing_now = ch.standing(run, stake)
+        playing.standing_now = ch.standing(run, stake, beat_from)
         return beat_mod.Ruling(
             slot=intent.slot, name=intent.name, affordance=chosen.id,
             skill=made.skill, dc=made.dc,
@@ -1882,10 +1892,14 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # `Ruling.roll` would be a second spelling of the same fact and
         # the two would drift. Sliced from a high-water mark because a beat
         # may add several and `resolve` is what appends them.
-        nonlocal shown
+        nonlocal shown, beat_from
         for attempt in run.attempts[shown:]:
             step.say(f"  {attempt}", "roll")
         shown = len(run.attempts)
+        # **And the next beat starts here.** `tell` is `play_scene`'s
+        # `after`, which runs once per beat after `one_beat` returns, so
+        # this is the one place that knows a beat has ended. `#1809`.
+        beat_from = len(run.attempts)
         # The fact after the prose, like the roll in `_roleplay`: what the
         # check *meant* is the result of the moment and reads as one.
         for ruling in made.rulings:
