@@ -56,7 +56,7 @@ from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
 from . import llm
-from .module import Affordance, Scene
+from .module import MAX_BEATS, Affordance, Scene
 from .table import Table
 
 #: How many beats of history a prompt carries. Enough that a character can
@@ -471,6 +471,46 @@ class Playing:
     #: belt-and-braces and cannot be reddened today; it is kept because a
     #: future writer of this field should not have to find the read.
     stalled: int = 0
+    #: How many beats the **player** asked for past the scene's own
+    #: `max_beats`. 0 for every headless run, which is what keeps
+    #: `check.py`'s suite terminating and every recorded campaign byte for
+    #: byte what it was.
+    #:
+    #: Recorded rather than only printed, for the reason this component
+    #: keeps re-learning: the board does not outlive the fight and a
+    #: `Playing` does not outlive the scene, so an effect nothing records
+    #: cannot be asserted on. #1765.
+    extended: int = 0
+
+    @property
+    def allowed(self) -> int:
+        """How many beats this scene may run, including any the player bought.
+
+        `extended` is 0 everywhere but an interactive run, so this is
+        `scene.max_beats` for every headless path and every recorded
+        campaign. It is a property rather than two reads because `over` and
+        `out_of_beats` must agree about the bound -- if `over` ended the
+        scene on a number `out_of_beats` had not reached, the loop would
+        ask the player for more beats and then stop anyway, which is the
+        first thing this change got wrong.
+        """
+        return self.scene.max_beats + self.extended
+
+    @property
+    def out_of_beats(self) -> bool:
+        """Is the ONLY thing ending this scene that it ran out of beats?
+
+        The question `play_scene` has to ask before offering a player more:
+        a scene that reached a transition, or a vignette whose sides are
+        dug in, has **resolved**, and offering to extend that would reopen a
+        scene the fiction has closed. Running out of beats is the one ending
+        that is the engine's arithmetic rather than the scene's own answer.
+        """
+        if self.leads_to:
+            return False
+        if self.scene.vignette is not None and self.stalled >= DUG_IN:
+            return False
+        return len(self.beats) >= self.allowed
 
     @property
     def over(self) -> bool:
@@ -478,7 +518,7 @@ class Playing:
             # *"If the players remain dug in, move to the next stage."* The
             # scene concludes; `run._vignette` reads the goals to say how.
             return True
-        return bool(self.leads_to) or len(self.beats) >= self.scene.max_beats
+        return bool(self.leads_to) or len(self.beats) >= self.allowed
 
     def open_affordances(self) -> list[Affordance]:
         return [
@@ -2371,6 +2411,7 @@ def play_scene(
     options: tuple[Affordance, ...] = (),
     resolve: Resolver | None = None,
     stop: Callable[[], bool] | None = None,
+    may_end: Callable[[Playing], bool] | None = None,
 ) -> Playing:
     """Run a roleplay scene to its end.
 
@@ -2395,6 +2436,36 @@ def play_scene(
         # stays the backstop, so a caller passing nothing is unchanged. #932.
         if stop is not None and stop():
             break
+        # **The player is asked whether the scene is over, and only when
+        # running out of beats is the only thing ending it.** Camille's ask:
+        # *"a 'you may now end the scene' notifier ... Not clicking that
+        # would allow things like asking for additional information."*
+        #
+        # The two numbers that decide this already exist and this uses each
+        # for the role `#1765` names: the module's own `max_beats` -- hand
+        # authored at 3 or 4 on 35 of 41 scenes -- becomes **when to ask**,
+        # and `MAX_BEATS` stays **the backstop**. Raising the first was
+        # already shown to make scenes richer rather than emptier: six beats
+        # says a median of 32 lines against the modal three-beat scene's 4.
+        #
+        # **A caller passing nothing is unchanged**, which is every headless
+        # path -- `check.py` plays with `beat.silent`, and a suite that
+        # could be asked to continue would hang rather than fail.
+        #
+        # **`MAX_BEATS` alone, and `max(scene.max_beats, MAX_BEATS)` was
+        # dead code.** A plant replacing that `max()` with the bare constant
+        # stayed green, which is the tell. The two can only differ when a
+        # module writes a figure above the backstop -- and then the first
+        # offer happens at that higher figure, where `len(beats) >= ceiling`
+        # is already true for either value. So such a scene buys **no extra
+        # beats** and is **not shortened** either, because `allowed` is what
+        # ends it. Both halves are asserted rather than argued.
+        if may_end is None or not playing.out_of_beats:
+            continue
+        ceiling = MAX_BEATS
+        if len(playing.beats) >= ceiling or may_end(playing):
+            break
+        playing.extended += 1
     return playing
 
 

@@ -296,6 +296,38 @@ def load_lines(where: Path) -> list[str]:
     return out
 
 
+def scene_over(playing: beat_mod.Playing) -> bool:
+    """*"You may now end the scene."* `#1765`.
+
+    Camille's ask, verbatim: *"it might be worth having a 'you may now end
+    the scene' notifier, and be able to click 'end scene' to trigger the
+    transition. Not clicking that would allow things like asking for
+    additional information."* So **the default is to end** -- Enter takes
+    the ending the engine was going to take anyway, and saying no is the
+    deliberate act.
+
+    Asked only when running out of beats is the only thing ending the
+    scene, which `beat.play_scene` decides; a scene that reached a
+    transition is not offered.
+
+    **Scripted and non-tty both answer yes**, which is the half that keeps
+    `check.py` terminating: a suite asked whether it would like more beats
+    and answering "no" forever does not fail, it hangs. A scripted bank is
+    a list of intents and carries no answer to this, so it takes the
+    default too rather than consuming a line meant for a character.
+    """
+    if SCRIPTED is not None or not sys.stdin.isatty():
+        return True
+    left = max(playing.scene.max_beats, beat_mod.MAX_BEATS) - len(playing.beats)
+    try:
+        said = input(
+            f"\n  That is {len(playing.beats)} exchange(s). End the scene? "
+            f"[Enter to end, 'n' for {left} more] ").strip().lower()
+    except EOFError:
+        return True
+    return not said.startswith("n")
+
+
 def declare(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
     """Ask a person what their character does. One prompt, not two.
 
@@ -647,6 +679,11 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             campaign, module, choice=choice,
             choose=narrator.choose if narrator else None,
             director=director, ask_human=declare,
+            # **Only when somebody is there to answer.** `scene_over`
+            # refuses on its own for a scripted or non-tty run, and this
+            # keeps the parameter out of the call entirely for the batched
+            # form the drivers assert on. #1765.
+            may_end=scene_over if live else None,
             narrate=(lambda line: print(f"   {line}", flush=True))
             if live else None,
             god=god,

@@ -1332,7 +1332,8 @@ def _told(campaign: Campaign) -> object:
 
 def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
               director: beat_mod.Director | None,
-              ask_human: beat_mod.AskHuman, *, always: bool = False) -> None:
+              ask_human: beat_mod.AskHuman, *, always: bool = False,
+              may_end: Callable[[beat_mod.Playing], bool] | None = None) -> None:
     """Play a roleplay scene out, if the module gave it anything to play.
 
     **A scene with nothing written to do stays what it was**: its brief,
@@ -1484,6 +1485,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         after=tell, asked=set(campaign.recalled),
         canon=_canon(module), told=_told(campaign),
         carried=carried,
+        may_end=may_end,
         # The one draw the beat loop makes -- who the DM turns to -- follows
         # the documented stream shape and so needs the campaign's seed.
     )
@@ -3745,6 +3747,7 @@ def step(
     narrate: Callable[[Line], None] | None = None,
     god: bool = False,
     held: Callable[[str], bool] | None = None,
+    may_end: Callable[[beat_mod.Playing], bool] | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
 
@@ -3755,6 +3758,10 @@ def step(
     `held` is the **frontier gate** for a module still being imported: given
     a scene id it says whether that scene is not yet built. `None` is every
     caller that exists today and the path below is unchanged for them.
+
+    `may_end` is asked, at a real prompt only, whether a scene that has run
+    out of beats is actually finished -- `#1765`. `None` is every headless
+    caller and the scene then ends exactly where it ended before.
     """
     if campaign.finished:
         raise CampaignOver("this campaign is over.")
@@ -3797,7 +3804,14 @@ def step(
     stake(scene, made)
 
     if scene.kind == "roleplay":
-        _roleplay(campaign, module, scene, made, director, ask_human)
+        # **The roleplay kind only**, which is the kind `#1765` is about.
+        # A vignette is deliberately left out: it concludes on `DUG_IN`,
+        # the printed *"if the players remain dug in, move to the next
+        # stage"*, and offering to extend that would reopen a scene the
+        # page says to close. Camp talk before a rest is left out for now
+        # and is the obvious second candidate.
+        _roleplay(campaign, module, scene, made, director, ask_human,
+                  may_end=may_end)
     elif scene.kind == "combat":
         if god:
             _win(scene, made)

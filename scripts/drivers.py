@@ -134093,6 +134093,199 @@ def hours_in_the_cold_cost_the_party_healing_surges(out: Result) -> None:
     )
 
 
+def the_player_can_say_the_scene_is_not_over_yet(out: Result) -> None:
+    """A roleplay scene offers its ending instead of taking it. `#1765`.
+
+    Camille's ask, verbatim:
+
+    > *"The engine has a tendency to fast forward before it's reasonable.
+    > I'm wondering if it might be worth having a 'you may now end the
+    > scene' notifier, and be able to click 'end scene' to trigger the
+    > transition. Not clicking that would allow things like asking for
+    > additional information."*
+
+    So the claims are the player's, not the code's:
+
+    * saying *"not done"* **buys another exchange**, where before the scene
+      ended on the engine's arithmetic;
+    * the **backstop still holds**, because the bound exists for the
+      headless loop and a player who can say no for ever is one;
+    * a module writing a figure **above** the backstop is not shortened by
+      it -- that would be this engine overriding a number the module
+      stated, which the root rule forbids;
+    * a scene that reached a **transition** is never offered the choice.
+      It has resolved, and reopening it is the one thing this must not do;
+    * and **a headless run is untouched**, which is the control that
+      matters most: `check.py` plays with `beat.silent`, and a suite that
+      could be asked for more beats would hang rather than fail.
+
+    **35 of 41 scenes on disk are hand-authored at `max_beats` 3 or 4**,
+    below the engine's own backstop of 6, which is why the offer point is
+    the module's figure and the ceiling is `max(its figure, MAX_BEATS)`.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import Party
+    from combat_engine.story import beat as bt
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as tbl
+
+    def built(beats: int, *, exit_affordance: bool) -> mod.Module:
+        affs = [{"id": "chat", "what": "ask another question about the town",
+                 "win": "they answer"}]
+        if exit_affordance:
+            affs.append({"id": "out", "what": "leave for the road",
+                         "win": "they go", "leads_to": "away"})
+        return mod.parse({
+            "id": "probe", "party_level": 2, "party_size": 3, "start": "talk",
+            "scenes": [
+                {"id": "talk", "kind": "roleplay", "name": "Talk",
+                 "brief": "A room.", "max_beats": beats, "exits": ["away"],
+                 "affordances": affs},
+                {"id": "away", "kind": "roleplay", "name": "Away",
+                 "brief": "Elsewhere.", "max_beats": 1, "exits": []},
+            ],
+        }, Path("<driver>"))
+
+    party = Party.of(["fighter", "cleric", "rogue"], level=2, seed=7)
+    # **Slot 0 is the person at the keyboard**, which the transition arm
+    # below needs and the first draft of this rule did not have. A
+    # `leads_to` affordance is refused to a model-played companion by
+    # design -- *"a companion does not decide the party leaves"* -- so an
+    # all-AI probe cannot reach a transition at all, and the assertion read
+    # as a broken engine when it was a badly posed board.
+    actors = [bt.Actor(0, "A", "fighter", "human"),
+              bt.Actor(1, "B", "cleric", "ai"),
+              bt.Actor(2, "C", "rogue", "ai")]
+
+    def typed(actor: bt.Actor, _situation: str) -> tuple[str, str]:
+        """The person says something every beat, so slot 0 has an intent."""
+        return "", f"{actor.name} keeps at it"
+
+    class Picks(bt.Director):
+        """Matches every intent onto one affordance id, deterministically."""
+
+        def __init__(self, onto: str) -> None:
+            super().__init__(scripted=True)
+            self.onto = onto
+
+        def match(self, playing, intents) -> dict:  # noqa: ANN001
+            return {i.slot: self.onto for i in intents}
+
+    def run_scene(module: mod.Module, may_end=None, *,  # noqa: ANN001
+                  onto: str = "chat") -> bt.Playing:
+        table = tbl.lay(party, seed=4)
+        got = bt.play_scene(
+            module.scene("talk"), table, actors, Picks(onto),
+            ask_human=typed, party_level=2, may_end=may_end)
+        table.strike()
+        return got
+
+    # -- THE CONTROL, first: nothing passed, nothing changes --------------
+    plain = run_scene(built(3, exit_affordance=False))
+    out.that(
+        len(plain.beats) == 3 and plain.extended == 0,
+        "THE CONTROL: with no `may_end`, a 3-beat scene runs 3 beats and "
+        "buys nothing -- every headless path, `check.py` included",
+        f"{len(plain.beats)} beats, extended={plain.extended}",
+    )
+
+    # -- "I am not done", for ever -----------------------------------------
+    asked: list[int] = []
+
+    def never(playing: bt.Playing) -> bool:
+        asked.append(len(playing.beats))
+        return False
+
+    held = run_scene(built(3, exit_affordance=False), never)
+    out.that(
+        len(held.beats) > 3,
+        "saying the scene is not over buys another exchange, which the "
+        "engine's arithmetic would not have given",
+        f"{len(held.beats)} beats against a module figure of 3",
+    )
+    out.that(
+        len(held.beats) == max(3, bt.MAX_BEATS) and held.extended == 3,
+        "and the backstop still holds -- a player saying no for ever is "
+        "the unbounded loop the bound exists for",
+        f"{len(held.beats)} beats, ceiling {max(3, bt.MAX_BEATS)}, "
+        f"extended={held.extended}",
+    )
+    out.that(
+        asked and asked[0] == 3,
+        "the question is first asked at the MODULE's figure, not at the "
+        "engine's backstop -- 35 of 41 scenes on disk sit below it",
+        f"asked at beat counts {asked}",
+    )
+
+    # -- and ending when asked ---------------------------------------------
+    rounds = iter([False, False, True])
+
+    def twice(_playing: bt.Playing) -> bool:
+        return next(rounds, True)
+
+    some = run_scene(built(3, exit_affordance=False), twice)
+    out.that(
+        len(some.beats) == 5 and some.extended == 2,
+        "two more exchanges and then done is two more exchanges, so the "
+        "answer is read each time rather than once",
+        f"{len(some.beats)} beats, extended={some.extended}",
+    )
+
+    # -- a module figure ABOVE the backstop is not shortened ----------------
+    tall = run_scene(built(9, exit_affordance=False), never)
+    out.that(
+        len(tall.beats) == 9 and tall.extended == 0,
+        "a module writing 9 runs 9 and buys NOTHING -- above the backstop "
+        "there is no extension to offer, and the figure is not shortened "
+        "either, which would be this engine overriding a printed number",
+        f"{len(tall.beats)} beats, extended={tall.extended}",
+    )
+
+    # -- a resolved scene is never offered the choice -----------------------
+    offers: list[int] = []
+
+    def counted(playing: bt.Playing) -> bool:
+        offers.append(len(playing.beats))
+        return True
+
+    # **`max_beats` of 1, so the transition fires on the LAST allowed beat.**
+    # At 3 it fired on beat 1, the count was never reached, and `may_end`
+    # went unasked either way -- so a plant stripping the `leads_to` guard
+    # out of `out_of_beats` stayed green. The assertion could not see the
+    # case it was about until the two endings coincided.
+    left = run_scene(built(1, exit_affordance=True), counted, onto="out")
+    out.that(
+        left.leads_to == "away" and not offers,
+        "a scene that reached its transition on its last beat is NOT asked "
+        "-- it resolved, and reopening it is the one thing this must not do",
+        f"leads_to={left.leads_to!r}, asked {len(offers)} time(s)",
+    )
+    # THE CONTROL on that: the same probe with no transition DOES ask, so
+    # the silence above is the transition and not a `may_end` never wired.
+    offers.clear()
+    run_scene(built(1, exit_affordance=True), counted, onto="chat")
+    out.that(
+        bool(offers),
+        "THE CONTROL: the same scene without taking the exit IS asked, so "
+        "the silence above is the transition rather than a dead parameter",
+        f"asked at {offers}",
+    )
+
+    # -- through `run.step`, which is the caller the CLI uses ---------------
+    module = built(3, exit_affordance=False)
+    campaign = run_mod.begin(module, seed=7)
+    made = run_mod.step(campaign, module, record=False, director=Picks("chat"),
+                        ask_human=typed, may_end=never)
+    out.that(
+        made.played is not None and len(made.played.beats) > 3,
+        "and it is threaded through `run.step`, not only reachable by "
+        "calling `play_scene` directly",
+        f"{len(made.played.beats) if made.played else -1} beats",
+    )
+
+
 def a_name_nobody_has_heard_of_still_reaches_the_dm(out: Result) -> None:
     """Camille, playing 2026-10-29:
 
@@ -169881,6 +170074,11 @@ DRIVERS = {
         the_word_answers_a_drop_as_a_reaction,
         "an enemy dropping within 5 speaks the word, and costs the"
         " reaction (#1276)",
+    ),
+    "scene_not_over": (
+        the_player_can_say_the_scene_is_not_over_yet,
+        "a roleplay scene offers its ending instead of taking it, with the "
+        "backstop kept and the headless path untouched (#1765)",
     ),
     "beat_loop": (
         a_beat_rolls_once_per_affordance_and_leaves_when_told,
