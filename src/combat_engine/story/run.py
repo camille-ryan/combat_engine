@@ -296,6 +296,17 @@ class Step:
     #: one that did not. Four green plants in this component have been
     #: exactly that.
     features: list[str] = field(default_factory=list)
+    #: Every obstacle check made in this fight: `(what, skill, success)`.
+    #: `#1837`, and recorded for the same reason `features` just above is
+    #: -- a roll made on somebody's turn leaves nothing behind once the
+    #: board is gone.
+    obstacle_rolls: list[tuple[str, str, bool]] = field(default_factory=list)
+    #: The obstacles that were *opened*, by their printed `what`. Separate
+    #: from the rolls because one that needs two consecutive successes can
+    #: be rolled four times and opened once -- and because a check that
+    #: could not be afforded makes no roll at all, so counting rolls
+    #: cannot answer "did the party get through it".
+    obstacles_open: list[str] = field(default_factory=list)
     #: How the fight went, one phrase from `beat.FIGHTS`. Empty for any
     #: scene that is not a fight. #943.
     aftermath: str = ""
@@ -787,9 +798,19 @@ def _fight(
     #: challenge's own state in either category of challenge.
     standards: dict[int, int] = {}
     challenge_said: set[str] = set()
+    #: Per-obstacle state: how many successes in a row, and which have
+    #: given. On the fight rather than on `Running` because an obstacle
+    #: is not part of a challenge -- a fight can hold either, both or
+    #: neither. `#1837`.
+    obstacle_run: dict[int, int] = {}
+    obstacle_open: set[int] = set()
+    if scene.in_combat_challenge or scene.obstacles:
+        # **One table for both mechanisms.** `borrow` maps the party's
+        # sheets onto board eids and both need that mapping; borrowing
+        # twice would be two tables disagreeing about one board.
+        floor = table_mod.borrow(world, encounter, campaign.party)
     if scene.in_combat_challenge:
         fighting = open_challenge(scene, party_level=module.party_level)
-        floor = table_mod.borrow(world, encounter, campaign.party)
         # **Said before the first turn**, because DMG2 is explicit that a
         # challenge the players do not know about cannot shape how they
         # fight: the whole point of the category is choosing between
@@ -826,6 +847,12 @@ def _fight(
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
                            standards, challenge_said)
+        if scene.obstacles and floor is not None:
+            # **After the challenge, deliberately.** When a fight holds
+            # both, the challenge is what the scene is *about* and the
+            # shared standard-action bound should go to it first.
+            _obstacle_try(encounter, scene, floor, actor, step,
+                          standards, obstacle_run, obstacle_open)
         take_turn(world, encounter, actor, policy)
         encounter.advance()
 
@@ -2008,6 +2035,99 @@ def _in_combat_try(
         if meant and meant not in said:
             said.add(meant)
             step.say(f"    {meant}", "scene")
+
+
+def _obstacle_try(
+    encounter: Encounter,
+    scene: Scene,
+    floor: table_mod.Table,
+    actor: int,
+    step: Step,
+    standards: dict[int, int],
+    run_of: dict[int, int],
+    opened: set[int],
+) -> None:
+    """One character's go at an obstacle, paid in actions. `#1837`.
+
+    The twin of `_in_combat_try`, and deliberately built from the same
+    parts: `Encounter.spend` takes the cost out of this creature's budget,
+    a check it cannot afford is **refused rather than rolled free**, and
+    the one-standard-per-round bound is shared with the challenge rather
+    than counted separately.
+
+    **Shared, which is the conservative reading and is a choice.** The
+    printed argument for the bound is DMG1's *"while some of the PCs deal
+    with the attacking monsters, others work to disable or destroy the
+    trap"*, and a round in which one character works a lock and another
+    works a challenge is two characters not fighting -- which is the thing
+    the bound exists to limit. Nothing printed says the two mechanisms
+    share a budget, so this is policy and is named as such.
+
+    **The DC is the page's, and `dc.py` only answers when the page gave
+    none.** `Obstacle.dc` of zero is the cross-edition case.
+
+    **A failure resets the run**, which is what `needs` means: a metal door
+    worked twice without a slip. A challenge's tally accumulates; this one
+    does not, and that is the difference between the two mechanisms rather
+    than an oversight.
+
+    Does nothing for a creature that is not one of the party's characters,
+    because `floor.eids` carries `table.characters()`'s `c:` filter.
+    """
+    # **Imported here, not at module scope.** `run.py` already reaches
+    # `dc` this way, and an import at the top of this file widens what a
+    # change to it costs to gate.
+    from combat_engine.dc import dc as printed_dc
+    from combat_engine.engine import skills
+
+    if actor not in set(floor.eids):
+        return
+    for i, obstacle in enumerate(scene.obstacles):
+        if i in opened:
+            continue
+        cost = ActionType(obstacle.action)
+        if not encounter.can_spend(actor, cost):
+            continue
+        if (obstacle.action == "standard"
+                and standards.get(encounter.world.round, 0) >= 1):
+            continue
+        if not encounter.spend(actor, cost, purpose=f"obstacle:{obstacle.skill}"):
+            continue
+        if obstacle.action == "standard":
+            standards[encounter.world.round] = standards.get(
+                encounter.world.round, 0) + 1
+            # **Recorded on the Step beside the challenge's**, because the
+            # bound is *shared*: a round holding one of each has spent two
+            # standards, and a reader counting only the challenge's would
+            # see one. The field is named for the challenge because that is
+            # what first needed it.
+            step.challenge_standards.append(encounter.world.round)
+        want = obstacle.dc or printed_dc(
+            scene.level or encounter.world.round)
+        got = skills.check(encounter.world, actor, obstacle.skill, want,
+                           purpose=f"obstacle: {obstacle.what}")
+        step.obstacle_rolls.append(
+            (obstacle.what, obstacle.skill, bool(got.success)))
+        if got.success:
+            run_of[i] = run_of.get(i, 0) + 1
+        else:
+            # Consecutive, so a slip puts it back to nothing.
+            run_of[i] = 0
+        done = run_of.get(i, 0) >= obstacle.needs
+        if done:
+            opened.add(i)
+            step.obstacles_open.append(obstacle.what)
+        step.say(
+            f"  {obstacle.skill.title()} DC {want} on {obstacle.what}: "
+            f"{'success' if got.success else 'failure'}"
+            + (f" ({run_of.get(i, 0)} of {obstacle.needs} in a row)"
+               if obstacle.needs > 1 and not done else "")
+            + (" -- it gives" if done else ""),
+            "roll",
+        )
+        # **One obstacle per turn.** A character who has paid a minor for a
+        # lock has not thereby earned a free go at the wall beside it.
+        return
 
 
 def place_features(world: World, scene: Scene) -> list[str]:

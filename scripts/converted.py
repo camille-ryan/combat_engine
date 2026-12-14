@@ -262,6 +262,17 @@ READS = {
     "roleplay": ("affordances", "lore"),
     "vignette": ("affordances", "lore"),
     "skill_challenge": ("primary", "secondary"),
+    # **A fight has a channel now, and that is `#1837`.** Until it did, a
+    # printed `Thievery DC 15` against a locked door had nowhere to go and
+    # this instrument said `NO HOME on a combat scene` -- correctly, and
+    # for a structural reason no authoring could fix.
+    #
+    # It is listed here rather than left out so the gate cannot go blind
+    # the other way: with no entry, a module that *does* carry the check is
+    # still reported as missing it, and a stale "nothing can be done here"
+    # is indistinguishable from a check that stopped looking. That is the
+    # waiver failure `scripts/CLAUDE.md` names, pointed at a new field.
+    "combat": ("obstacles",),
 }
 
 #: Pages a scene may span before it is reported as having **annexed** its

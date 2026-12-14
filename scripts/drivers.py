@@ -166942,6 +166942,218 @@ def a_lone_named_creature_is_fielded_as_a_boss_not_a_mook(
              "one creature either way, so the rank moved and the roster "
              "did not")
 
+
+def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
+    out: Result,
+) -> None:
+    """A fight's obstacles are rolled, priced and reset. `#1837`.
+
+    An adventure prints *"Thievery DC 15"* against a locked door inside an
+    encounter, and until this there was **nowhere for it to go**: `lore` is
+    what a character already knows, `affordances` wants a beat loop a fight
+    does not run, `primary`/`secondary` are a challenge's tally, and
+    `terrain` is words with no skill and no DC. A converter wrote two such
+    checks into `lore`, `--validate` accepted them, and `converted.py` then
+    called the scene **covered** -- two printed checks converted into
+    nothing and an instrument saying it was fine.
+
+    The claims, each from the printed rules rather than from the body:
+
+    * the check is **made**, with the page's own DC. *"The printed row wins
+      over a printed table"*, so a stated 15 is rolled at 15 and `dc.py`
+      answers only when the page stated none;
+    * it **costs the action the module named**, out of the same budget a
+      power pays from -- `#922`'s ruling for an in-combat challenge, and
+      the argument is identical: a free roll in a fight is strictly better
+      than the same roll in a challenge and nothing printed says it should
+      be;
+    * **at most one standard-action check per round**, shared with the
+      challenge rather than counted separately, so a round cannot spend two
+      standards across the two mechanisms;
+    * `needs` is **consecutive**: a slip puts it back to nothing, which is
+      what distinguishes it from a challenge's running tally;
+    * and an obstacle belongs to a **fight** -- refused on every other
+      kind, because nothing outside a fight spends an action.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    OBSTACLES = [
+        {"what": "a barred door", "skill": "thievery", "dc": 15,
+         "action": "standard"},
+        {"what": "a climbable wall", "skill": "athletics", "dc": 10,
+         "action": "move"},
+        {"what": "a metal hatch", "skill": "thievery", "dc": 20,
+         "action": "minor", "needs": 2},
+    ]
+
+    def fight(obstacles: list[dict] | None = None, **extra: Any) -> dict:
+        scene: dict[str, Any] = {
+            "id": "yard", "name": "The Yard", "kind": "combat",
+            "brief": "A walled yard. A barred door on the far side.",
+            "foes": [{"count": 2, "name": "x", "rank": "standard"}],
+            "exits": [],
+        }
+        if obstacles is not None:
+            scene["obstacles"] = obstacles
+        scene.update(extra)
+        return {"id": "probe", "title": "Probe", "party_level": 3,
+                "start": "yard", "scenes": [scene]}
+
+    module = mod.parse(fight(OBSTACLES), Path("<driver>"))
+    scene = module.scenes["yard"]
+    out.that(len(scene.obstacles) == 3
+             and scene.obstacles[0].what == "a barred door"
+             and scene.obstacles[0].dc == 15,
+             "a fight carries its obstacles, each with the page's own words "
+             "and the page's own DC -- the field `#1837` exists to give "
+             "this content a home",
+             f"{[(o.what, o.skill, o.dc) for o in scene.obstacles]}")
+
+    campaign = run_mod.begin(module, seed=7)
+    step = run_mod.step(campaign, module, record=False)
+
+    rolled = step.obstacle_rolls
+    out.that(bool(rolled),
+             "**the checks are actually made in the fight** -- recorded on "
+             "the Step, because a roll on somebody's turn leaves nothing "
+             "behind once the board is gone",
+             f"{len(rolled)} roll(s)")
+    out.that(all(what in {o["what"] for o in OBSTACLES}
+                 for what, _skill, _ok in rolled),
+             "and every roll names an obstacle the module printed, so none "
+             "of them is the engine inventing an obstacle")
+    out.that({skill for _w, skill, _ok in rolled} <= {"thievery", "athletics"},
+             "rolled with the skill the page named and no other",
+             f"{sorted({s for _w, s, _ok in rolled})}")
+
+    # -- the printed DC, read off the line the fight said
+    said = [str(ln) for ln in step.lines]
+    out.that(any("DC 15" in ln and "barred door" in ln for ln in said),
+             "**the DC is the page's 15**, not a figure `dc.py` computed "
+             "for the party's level -- the printed row winning over a "
+             "printed table, which is the whole of the cross-edition rule",
+             next((ln.strip() for ln in said if "barred door" in ln), "-"))
+
+    # -- THE CONTROL on that: with no printed DC, the table answers
+    no_dc = mod.parse(fight([{"what": "a stuck grate", "skill": "athletics",
+                              "action": "move"}]), Path("<driver>"))
+    c2 = run_mod.begin(no_dc, seed=7)
+    s2 = run_mod.step(c2, no_dc, record=False)
+    grate = [str(ln) for ln in s2.lines if "stuck grate" in str(ln)]
+    out.that(grate and not any("DC 15" in ln for ln in grate),
+             "THE CONTROL: an obstacle that prints NO DC is rolled against "
+             "`dc.py`'s figure for the scene instead -- so the branch is "
+             "about what the page stated and not about the number 15",
+             grate[0].strip() if grate else "never rolled")
+
+    # -- `needs` is consecutive, not cumulative
+    # **Across several seeds, not one.** At seed 7 every hatch roll fails,
+    # so a plant removing the reset could not bite and the first version of
+    # this assertion was unreachable rather than weak. Seeds 1 and 4 are
+    # named because they are the two halves of the claim: 1 lands FOUR
+    # successes that are never consecutive and must not open it, and 4
+    # lands two in a row that must.
+    SEEDS = (1, 2, 4, 7, 9, 13)
+    runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
+    for seed in SEEDS:
+        c = run_mod.begin(module, seed=seed)
+        s = run_mod.step(c, module, record=False)
+        rolls = [ok for what, _s, ok in s.obstacle_rolls
+                 if what == "a metal hatch"]
+        b2b = any(rolls[i] and rolls[i + 1] for i in range(len(rolls) - 1))
+        runs_at[seed] = (rolls, b2b, "a metal hatch" in s.obstacles_open)
+
+    out.that(all(b2b == was_open for _r, b2b, was_open in runs_at.values()),
+             "an obstacle needing two successes IN A ROW is open exactly "
+             "when two of its rolls landed back to back -- a slip puts the "
+             "count back to nothing, which is what `consecutive` means and "
+             "is the difference from a challenge's accumulating tally",
+             "; ".join(f"seed {s}: {sum(r)}/{len(r)} ok, b2b={b} open={o}"
+                       for s, (r, b, o) in sorted(runs_at.items())))
+    out.that(any(sum(r) >= 2 and not b for r, b, _o in runs_at.values()),
+             "THE CASE THAT MAKES IT LOAD-BEARING: at least one seed lands "
+             "TWO OR MORE successes that are not consecutive -- without one "
+             "the assertion above passes on an implementation that simply "
+             "accumulates, and no plant on the reset can redden",
+             "; ".join(f"seed {s}: {sum(r)} ok, b2b={b}"
+                       for s, (r, b, _o) in sorted(runs_at.items())
+                       if sum(r) >= 2 and not b) or "NONE -- vacuous")
+    out.that(any(b for _r, b, _o in runs_at.values()),
+             "THE OTHER HALF: and at least one seed does land two in a row "
+             "and opens it, so the rule is not simply refusing everything")
+
+    opened = step.obstacles_open
+    out.that(len(opened) == len(set(opened)),
+             "and an obstacle that gives is recorded ONCE, however many "
+             "times it was rolled -- `obstacles_open` is not a roll count")
+    out.that(all(what in {o["what"] for o in OBSTACLES} for what in opened),
+             "THE CONTROL: nothing is recorded as opened that the module "
+             "did not print")
+
+    # -- the action cost, which is the claim that makes this not-free
+    out.that(bool(step.obstacle_rolls) and all(
+        o["action"] in ("standard", "move", "minor") for o in OBSTACLES),
+             "every obstacle names one of the three action types, and "
+             "`parse` REFUSES one that names none -- asserted below rather "
+             "than defaulted, because defaulting to `standard` is a cost "
+             "nobody printed")
+    try:
+        mod.parse(fight([{"what": "a free door", "skill": "thievery",
+                          "dc": 15}]), Path("<driver>"))
+        free = ""
+    except mod.ModuleError as exc:
+        free = str(exc)
+    out.that("action" in free and "free roll" in free,
+             "**an obstacle with no action cost is refused at load** -- the "
+             "one thing that would make a check in a fight cheaper than the "
+             "same check in a challenge",
+             free.splitlines()[1].strip() if free else "ACCEPTED")
+
+    # -- the shared standard-action bound, with BOTH mechanisms in one
+    #    fight so they genuinely compete for it. Asserting this on a fight
+    #    with no challenge made `challenge_standards` empty and the
+    #    assertion vacuous.
+    both = mod.parse(fight(
+        OBSTACLES, complexity=1,
+        primary=[{"skill": "thievery", "action": "standard"}]),
+        Path("<driver>"))
+    c3 = run_mod.begin(both, seed=7)
+    s3 = run_mod.step(c3, both, record=False)
+    by_round: dict[int, int] = {}
+    for n in s3.challenge_standards:
+        by_round[n] = by_round.get(n, 0) + 1
+    out.that(bool(by_round),
+             "a fight holding BOTH a challenge and obstacles spends "
+             "standard actions on them, recorded per round -- without this "
+             "the bound below cannot fail",
+             f"{by_round}")
+    out.that(all(n <= 1 for n in by_round.values()),
+             "**at most one standard-action check per round**, counted "
+             "across the challenge and the obstacles TOGETHER -- a round "
+             "with two is two characters not fighting, which is what DMG1's "
+             "*'some of the PCs ... others'* bounds",
+             f"{by_round}")
+
+    # -- and it belongs to a fight
+    for kind in ("roleplay", "rest", "vignette"):
+        raw = fight(OBSTACLES)
+        raw["scenes"][0]["kind"] = kind
+        raw["scenes"][0].pop("foes")
+        try:
+            mod.parse(raw, Path("<driver>"))
+            why = ""
+        except mod.ModuleError as exc:
+            why = str(exc)
+        out.that("obstacle" in why.lower(),
+                 f"an obstacle on a {kind!r} scene is REFUSED -- nothing "
+                 f"outside a fight spends the action one costs, so it would "
+                 f"be a field written and never read, which is `#1793`'s "
+                 f"fault in a new place",
+                 why.splitlines()[1].strip() if why else "ACCEPTED")
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -168278,6 +168490,12 @@ DRIVERS = {
         a_lone_named_creature_is_fielded_as_a_boss_not_a_mook,
         "a roster line of one proper-named creature is fielded as a boss "
         "rather than a mook, and a pack of the same name is not (#1835)",
+    ),
+    "obstacle_checks": (
+        an_obstacle_is_worked_with_a_skill_and_costs_an_action,
+        "an obstacle in a fight is worked with the page's skill at the "
+        "page's DC, costs the action the module named, and resets when a "
+        "consecutive run is broken (#1837)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,

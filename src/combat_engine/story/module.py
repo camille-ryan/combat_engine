@@ -790,6 +790,60 @@ class Feature:
 
 
 @dataclass(frozen=True)
+class Obstacle:
+    """A thing in a fight a character can work on with a skill. `#1837`.
+
+    A lock, a climbable wall, a pit to get out of, a roof that may not
+    hold. Every uncovered printed check in one converted adventure was one
+    of those four, and **none of the existing fields is their home**:
+    `lore` is what a character already knows, `affordances` wants a beat
+    loop a fight does not run, `primary`/`secondary` are a challenge's
+    tally, and `terrain` is words with no skill and no DC. So a converter
+    had nowhere to put a printed `Thievery DC 15` and wrote it into the
+    `brief` as prose, where the engine never saw it.
+
+    **Not `features`, which is already taken** by `#1107`'s terrain powers
+    -- an `x2_` row placed on the floor. These are the opposite: nothing
+    is written for them and the module states the whole thing.
+
+    **A check costs an action, the same as an in-combat challenge's.**
+    `#922` settled that for the other mechanism and the argument is
+    identical: a free roll in the middle of a fight is strictly better
+    than the same roll in a challenge, and nothing printed says it should
+    be. So `action` is **required** rather than defaulted -- defaulting to
+    `standard` is the silent wrong answer, and defaulting to a move is
+    worse.
+
+    **Scene-level, and that is a stated limit rather than the finished
+    shape.** Eight of the ten printed checks name a thing that is the only
+    one of its kind in the room; two name a specific door among several,
+    and one a roof the party may be standing on. Those three want a
+    square, `Grid.blocking` already knows which squares are which, and
+    this carries no position -- so they are representable here only as
+    "a locked door in this room". `#1837` holds that half.
+    """
+
+    #: **What the page calls it**, in the page's words -- `a locked tower
+    #: door`. Printed when the check is offered and when it is made, so a
+    #: reader can tell which of two obstacles was worked on.
+    what: str
+    skill: str
+    #: **The printed DC, taken as printed.** Zero means the module stated
+    #: none and `dc.py` answers for the scene's level instead -- which is
+    #: the cross-edition case, where a 2e page gives a difficulty in words
+    #: and the figure has to come from the table. A 4e page prints the
+    #: number and *"the printed row wins over a printed table"*.
+    dc: int = 0
+    #: One of `IN_COMBAT_ACTIONS`. Required: see the class docstring.
+    action: str = ""
+    #: **Consecutive successes**, for the one printed check that wants two
+    #: -- a metal door that has to be worked twice without a slip. A
+    #: failure puts it back to zero, which is what *consecutive* means and
+    #: is the difference from a challenge's running tally.
+    needs: int = 1
+
+
+@dataclass(frozen=True)
 class Try:
     """One of a challenge's skills, and what either result means.
 
@@ -1259,6 +1313,12 @@ class Scene:
     #: ruling is that terrain lives in modules and only in modules, and
     #: this is that ruling applied to the power half.
     features: tuple[Feature, ...] = ()
+    #: Things in this fight a character can work on with a skill --
+    #: a lock, a wall, a pit. **Combat only**, and refused on every
+    #: other kind: nothing outside a fight spends the action they
+    #: cost, so a module writing one elsewhere has written a field
+    #: that is never read. `#1837`.
+    obstacles: tuple[Obstacle, ...] = ()
 
     #: How big the room is, and what shape: `(width, height, kind)`, with
     #: `kind` one of `ROOM_KINDS`. Empty leaves the board the floor every
@@ -2693,6 +2753,65 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             continue
         features.append(Feature(ref=ref, position=spot, uses=uses,
                                 reach=reach))
+    # **Obstacles this fight holds.** `#1837`. Validated here for the
+    # same reason as the terrain powers above: `--validate` is the one
+    # command a converter runs, so it is where a bad check should surface.
+    obstacles: list[Obstacle] = []
+    for i, item in enumerate(raw.get("obstacles", ()) or ()):
+        at = f"{where} obstacle {i + 1}"
+        if not isinstance(item, dict):
+            problems.append(
+                f"{at}: an obstacle is an object with 'what', 'skill' and "
+                f"'action'")
+            continue
+        what = str(item.get("what", "")).strip()
+        if not what:
+            problems.append(
+                f"{at}: says no 'what'. It is the page's own words for the "
+                f"thing -- printed when the check is offered, so two locks "
+                f"in one room can be told apart")
+            continue
+        skill = str(item.get("skill", "")).strip().lower()
+        if skill not in SKILLS:
+            problems.append(
+                f"{at}: {skill!r} is not a skill. Known: "
+                f"{', '.join(sorted(SKILLS))}")
+            continue
+        obstacle_dc = item.get("dc", 0)
+        if (not isinstance(obstacle_dc, int) or isinstance(obstacle_dc, bool)
+                or obstacle_dc < 0):
+            problems.append(
+                f"{at}: dc is {obstacle_dc!r}; it is the printed DC and 0 "
+                f"means the page stated none, so `dc.py` answers for the "
+                f"scene's level instead")
+            continue
+        costs = str(item.get("action", "")).strip().lower()
+        if costs not in IN_COMBAT_ACTIONS:
+            # **Required, not defaulted.** The same call `#922` made for an
+            # in-combat challenge's skills: a check with no cost is a free
+            # roll in a fight, and defaulting to `standard` is a number
+            # nobody printed.
+            problems.append(
+                f"{at}: action is {costs!r} and every obstacle check needs "
+                f"one of {', '.join(IN_COMBAT_ACTIONS)} -- a check that "
+                f"costs nothing is a free roll in the middle of a fight")
+            continue
+        needs = item.get("needs", 1)
+        if not isinstance(needs, int) or isinstance(needs, bool) or needs < 1:
+            problems.append(
+                f"{at}: needs is {needs!r}; it is how many CONSECUTIVE "
+                f"successes the thing takes and 1 is the ordinary case")
+            continue
+        obstacles.append(Obstacle(what=what, skill=skill, dc=obstacle_dc,
+                                  action=costs, needs=needs))
+    if obstacles and kind != "combat":
+        # Belt and braces beside the `unused` table below, which catches the
+        # field by name. This catches it having been *parsed*, so the two
+        # cannot disagree about which kinds may carry one.
+        problems.append(
+            f"{where}: obstacles are a fight's, and this is a {kind!r} "
+            f"scene -- nothing outside a fight spends the action they cost")
+
     readiness = str(raw.get("readiness", "ready")).strip().lower() or "ready"
     if readiness not in READINESS:
         problems.append(
@@ -2716,7 +2835,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     # Both read exactly like a scene that works, which is why they are refused.
     unused = {
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
-                     "objective", "readiness", "features"),
+                     "objective", "readiness", "features", "obstacles"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -2724,7 +2843,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # nothing walks its lore rows: only `_roleplay` does, and a
         # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
-                            "readiness", "details", "features", "lore"),
+                            "readiness", "details", "features", "obstacles", "lore"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -2755,7 +2874,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # with a foe list still plays as a rest and silently drops the
         # fight, which is what this whole check is about.
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
-                 "objective", "readiness", "features"),
+                 "objective", "readiness", "features", "obstacles"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -2764,7 +2883,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # are a skill challenge's tally and a puzzle has no tally. #960.
         "puzzle": ("foes", "terrain", "complexity", "primary", "secondary",
                    "objective", "readiness", "affordances", "npcs", "lore",
-                   "details", "features"),
+                   "details", "features", "obstacles"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -2774,8 +2893,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # *"dialogue alone, without resorting to skill checks"*, so a
         # challenge's success count would be a second mechanism deciding
         # the same scene.
-        "vignette": ("foes", "terrain", "complexity", "primary", "secondary",
-                     "objective", "readiness", "features"),
+        "vignette": ("foes", "terrain", "complexity", "primary",
+                     "secondary", "objective", "readiness", "features",
+                     "obstacles"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -2807,6 +2927,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
         features=tuple(features),
+        obstacles=tuple(obstacles),
         npcs=npcs,
         affordances=affordances,
         details=details,
