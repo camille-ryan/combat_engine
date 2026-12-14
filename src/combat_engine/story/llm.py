@@ -85,7 +85,19 @@ TIMEOUT = 180
 
 
 class NoModel(RuntimeError):
-    """Nothing is serving, or the request was refused. The caller falls back."""
+    """Nothing is serving, or the request was refused. The caller falls back.
+
+    `cold` says the host never finished **loading** the model, which an
+    instrument needs in order to tell an environmental failure from a real
+    one. See `loaded` for why that distinction is worth a flag. `#1817`.
+    """
+
+    def __init__(self, *args: object, cold: bool = False) -> None:
+        super().__init__(*args)
+        #: The model was still not resident after the call died, so the
+        #: load itself never completed. False for a host that answered
+        #: badly, refused, or timed out *while generating*.
+        self.cold = cold
 
 
 @dataclass(frozen=True)
@@ -265,10 +277,21 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
             f"Is {role.model!r} pulled? `ollama pull {role.model}`"
         ) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        # **Asked only now, on the path that already failed.** Still not
+        # resident means the load never finished, which is environmental
+        # and is what an instrument should skip on; resident means the host
+        # had the model and did not answer, which is real and stays red.
+        # `#1817`.
+        never_loaded = not loaded(role)
         raise NoModel(
             f"nothing answered at {role.base_url}: {exc}\n"
-            "Start it with `ollama serve`, or play with --no-llm, which needs "
-            "no model at all."
+            + ("The model is still not resident, so the load itself did not "
+               "finish -- a cold load can exceed the timeout on its own.\n"
+               if never_loaded else
+               "The model IS resident, so this is not a cold load.\n")
+            + "Start it with `ollama serve`, or play with --no-llm, which "
+            "needs no model at all.",
+            cold=never_loaded,
         ) from exc
     said = got.get("message") or {}
     text = str(said.get("content", ""))
@@ -442,10 +465,21 @@ def stream(role: Role, messages: list[dict],
             f"Is {role.model!r} pulled? `ollama pull {role.model}`"
         ) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        # **Asked only now, on the path that already failed.** Still not
+        # resident means the load never finished, which is environmental
+        # and is what an instrument should skip on; resident means the host
+        # had the model and did not answer, which is real and stays red.
+        # `#1817`.
+        never_loaded = not loaded(role)
         raise NoModel(
             f"nothing answered at {role.base_url}: {exc}\n"
-            "Start it with `ollama serve`, or play with --no-llm, which needs "
-            "no model at all."
+            + ("The model is still not resident, so the load itself did not "
+               "finish -- a cold load can exceed the timeout on its own.\n"
+               if never_loaded else
+               "The model IS resident, so this is not a cold load.\n")
+            + "Start it with `ollama serve`, or play with --no-llm, which "
+            "needs no model at all.",
+            cold=never_loaded,
         ) from exc
     text = "".join(said)
     # **The same refusal `_ollama` makes, and it has to be here too.** A
@@ -710,6 +744,42 @@ def fan_out(jobs: list[Callable[[], Any]], *, limit: int = 8) -> list[Any]:
 
 
 # -- is anybody there -------------------------------------------------------
+
+
+def loaded(role: Role) -> bool:
+    """Is the model resident on the host right now? `#1817`.
+
+    One cheap call to `/api/ps`, no generation.
+
+    **Deliberately NOT consulted before a call, and that is the whole
+    design question on `#1817`.** A loaded model *expires on idle* --
+    `/api/ps` carries an `expires_at` and goes empty by itself after a few
+    quiet minutes on a perfectly healthy host. So "not resident" does not
+    mean "will not answer", and an instrument that skipped on it would skip
+    on most runs, which is the fault `scripts/CLAUDE.md` names first: *"A
+    check that runs on half its runs is not a check."* Cold is not broken:
+    a cold 7B loads in about 30s, and only the 9 GB model's measured 3m26s
+    exceeds `TIMEOUT`.
+
+    It is asked **after a call has already died**, where it discriminates
+    cleanly: a load that never completed leaves the model unresident, while
+    a timeout during generation leaves it resident. One cheap call on the
+    failure path, none on the success path.
+
+    Any failure answering counts as "not resident" -- a host that cannot be
+    asked is not one with a model ready.
+    """
+    if not role.local:
+        return True
+    try:
+        with urllib.request.urlopen(
+            f"{role.base_url.rstrip('/')}/api/ps", timeout=5
+        ) as fh:
+            running = json.loads(fh.read())
+    except Exception:
+        return False
+    return role.model in {str(m.get("model", ""))
+                          for m in running.get("models", ())}
 
 
 def reachable(role: Role) -> str:

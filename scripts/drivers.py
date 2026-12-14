@@ -104156,7 +104156,26 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
         bt.Intent(2, "Pike", "", "slips out to ask around the taverns"),
     ]
     wanted = {0: "none", 1: "read-friar", 2: "ask-around"}
-    got = bt.Director(roles=roles).match(playing, intents)
+    try:
+        got = bt.Director(roles=roles).match(playing, intents)
+    except llm.NoModel as exc:
+        # **A cold-load timeout is a skip; a warm one stays red.** `#1817`:
+        # `reachable` asked `/api/tags` and nothing else, so a host that
+        # lists the model and cannot load it read as healthy and this rule
+        # went red 180 seconds later -- indistinguishable, in the log, from
+        # a real regression, which is the whole reason the skip exists.
+        #
+        # **Not simply "skip on any timeout".** That swallows the shape a
+        # genuine regression would take -- a prompt the model will not
+        # finish -- and `scripts/CLAUDE.md` is explicit that a quiet skip
+        # is not a check. `NoModel.cold` is the discriminator: the model
+        # still not resident after the call died means the LOAD never
+        # finished, which is environmental.
+        if not getattr(exc, "cold", False):
+            raise
+        out.skip(f"the host never finished loading the model: "
+                 f"{str(exc).splitlines()[0]}")
+        return
     for slot, should in wanted.items():
         name = intents[slot].name
         out.that(
@@ -167186,6 +167205,156 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
                  f"fault in a new place",
                  why.splitlines()[1].strip() if why else "ACCEPTED")
 
+
+def a_cold_load_is_told_apart_from_a_host_that_will_not_answer(
+    out: Result,
+) -> None:
+    """`NoModel.cold` separates an environmental hang from a real one. `#1817`.
+
+    `reachable()` asks `/api/tags` and nothing else, so a host that **lists**
+    the model and cannot load it reads as healthy. Observed during a story
+    gate: tags 200 in 0.05s, `/api/ps` empty, chat hanging, and
+    `affordance_match` going red 180 seconds later -- indistinguishable, in
+    the log, from a real regression, which is the whole reason that rule
+    carries a skip.
+
+    **The fix is not "skip on any timeout", and it is not "skip when the
+    model is not resident" either.** Both were on the issue and both are
+    wrong:
+
+    * skipping on any timeout swallows the shape a genuine regression would
+      take -- a prompt the model never finishes -- and `scripts/CLAUDE.md`
+      is explicit that a quiet skip is not a check;
+    * skipping when `/api/ps` is empty would skip on **most runs**, because
+      a loaded model *expires on idle*: `/api/ps` carries an `expires_at`
+      and empties itself after a few quiet minutes on a healthy host. Cold
+      is not broken -- a cold 7B loads in about 30s, and only the 9 GB
+      model's measured 3m26s exceeds `TIMEOUT` on its own.
+
+    So `/api/ps` is asked **after** a call has already died, where it
+    discriminates cleanly and costs nothing on the success path: a load that
+    never finished leaves the model unresident, a timeout *while generating*
+    leaves it resident.
+
+    **Proved against a stub host rather than the real one.** The
+    pathological state was not reproducible -- the live server had the model
+    resident -- and restarting somebody else's ollama to manufacture it is
+    not this rule's business. The stub serves the two `/api/ps` answers and
+    hangs on `POST`, which is the observed failure exactly.
+    """
+    import json
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from combat_engine.story import llm
+
+    MODEL = "a-model-that-does-not-exist"
+
+    def host(ps_empty: bool) -> Any:
+        """A host that lists the model, hangs on generate, and answers
+        `/api/ps` either way.
+
+        **Threading, and that is not incidental.** The first version used a
+        plain `HTTPServer`, whose single thread was still inside the
+        sleeping `POST` -- so the `/api/ps` call from the timeout branch
+        blocked and timed out, `loaded()` returned False, and the control
+        case read as a cold load. The stub was wrong, not the code.
+        """
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a: Any) -> None:
+                pass
+
+            def _send(self, obj: dict) -> None:
+                body = json.dumps(obj).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self) -> None:
+                if self.path.startswith("/api/tags"):
+                    self._send({"models": [{"model": MODEL}]})
+                elif self.path.startswith("/api/ps"):
+                    self._send({"models": ([] if ps_empty
+                                           else [{"model": MODEL}])})
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_POST(self) -> None:
+                time.sleep(30)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv
+
+    def ask(ps_empty: bool) -> tuple[str, bool, bool | None]:
+        srv = host(ps_empty)
+        try:
+            role = llm.Role(
+                model=MODEL,
+                base_url=f"http://127.0.0.1:{srv.server_port}", timeout=2)
+            why = llm.reachable(role)
+            resident = llm.loaded(role)
+            try:
+                llm.chat(role, [{"role": "user", "content": "hi"}],
+                         tag="driver-cold")
+                return why, resident, None
+            except llm.NoModel as exc:
+                return why, resident, bool(getattr(exc, "cold", False))
+        finally:
+            srv.shutdown()
+
+    cold_why, cold_resident, cold_flag = ask(True)
+    warm_why, warm_resident, warm_flag = ask(False)
+
+    out.that(cold_why == "" and warm_why == "",
+             "**`reachable()` calls BOTH hosts answerable** -- which is the "
+             "blind spot: a tag list cannot tell *will answer* from *will "
+             "hang*, and both of these list the model",
+             f"cold={cold_why!r}, warm={warm_why!r}")
+
+    out.that(cold_resident is False,
+             "`loaded()` is False when `/api/ps` reports nothing resident")
+    out.that(warm_resident is True,
+             "THE CONTROL: and True when it reports the model -- so the "
+             "probe reads the answer rather than always saying no",
+             f"{warm_resident}")
+
+    out.that(cold_flag is True,
+             "**a timeout with nothing resident is `cold`** -- the load "
+             "itself never finished, which is environmental and is what an "
+             "instrument skips on",
+             f"cold={cold_flag}")
+    out.that(warm_flag is False,
+             "**THE CONTROL THAT MATTERS: a timeout with the model RESIDENT "
+             "is not cold** -- the host had it and still did not answer, "
+             "which is the shape a real regression takes and must stay red. "
+             "Without this the flag could be hard-wired True and every "
+             "assertion above would still pass",
+             f"cold={warm_flag}")
+
+    # -- and a host that cannot be asked at all is not one with a model
+    #    ready. Port 1 is reserved and nothing listens on it.
+    nowhere = llm.Role(model=MODEL, base_url="http://127.0.0.1:1", timeout=1)
+    # **Guarded, because the claim is precisely "it does not raise".** Left
+    # bare, a plant making it raise turns the whole rule into
+    # `RAISED and proved nothing` -- red, but saying nothing about which
+    # rule broke, which is the weaker of the two outcomes.
+    try:
+        silent = llm.loaded(nowhere)
+        blew_up = ""
+    except Exception as exc:
+        silent, blew_up = None, f"{type(exc).__name__}: {exc}"
+    out.that(silent is False and not blew_up,
+             "a host that cannot be asked counts as not-resident rather "
+             "than raising, so the discriminator cannot itself become the "
+             "reason a gate goes red",
+             blew_up or f"{silent}")
+
 DRIVERS = {
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
@@ -168528,6 +168697,12 @@ DRIVERS = {
         "an obstacle in a fight is worked with the page's skill at the "
         "page's DC, costs the action the module named, and resets when a "
         "consecutive run is broken (#1837)",
+    ),
+    "model_cold": (
+        a_cold_load_is_told_apart_from_a_host_that_will_not_answer,
+        "a host that lists a model it cannot load is told apart from one "
+        "that has the model and will not answer, so the first skips a "
+        "gate and the second reddens it (#1817)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,
