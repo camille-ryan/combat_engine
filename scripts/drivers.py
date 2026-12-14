@@ -102492,8 +102492,8 @@ def the_graph_answers_no_and_says_where_a_fact_came_from(out: Result) -> None:
     two.add(gr.Entity(id="john", name="John", kind="person"))
     two.add(gr.Entity(id="john-smith", name="John Smith", kind="person"))
     # Must NOT fold: the tail matches but the kinds do not.
-    two.add(gr.Entity(id="scar", name="Scar", kind="person"))
-    two.add(gr.Entity(id="chaos-scar", name="Chaos Scar", kind="place"))
+    two.add(gr.Entity(id="vane", name="Vane", kind="person"))
+    two.add(gr.Entity(id="iron-vane", name="Iron Vane", kind="place"))
     folded = gr.reconcile(two)
 
     out.that(
@@ -102515,11 +102515,11 @@ def the_graph_answers_no_and_says_where_a_fact_came_from(out: Result) -> None:
         "while a shared first name is left alone -- two people, not one",
         f"{john.name if john else None}",
     )
-    scar = two.find("Scar")
+    vane = two.find("Vane")
     out.that(
-        scar is not None and scar.kind == "person",
+        vane is not None and vane.kind == "person",
         "and a matching tail across two kinds is left alone as well",
-        f"{[(e.name, e.kind) for e in two.entities.values() if 'car' in e.name]}",
+        f"{[(e.name, e.kind) for e in two.entities.values() if 'ane' in e.name]}",
     )
 
     # **A rules phrase is not an entity, unless it is a creature.** The
