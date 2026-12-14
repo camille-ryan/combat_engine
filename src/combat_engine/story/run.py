@@ -288,6 +288,20 @@ class Step:
     #: count stays under it. A round appearing twice here is the claim
     #: itself. #922.
     challenge_standards: list[int] = field(default_factory=list)
+    #: The direction note handed to the DM, **one per beat that went
+    #: somewhere** -- a beat of only assists or refusals moved neither axis
+    #: and reports nothing, so it is not recorded.
+    #: `#1847`.
+    #:
+    #: Recorded for the reason `obstacle_rolls` and `challenge_standards`
+    #: are: `standing_now` lives on `Playing`, `react` consumes it inside
+    #: the beat, and only the last beat's survives the scene -- so removing
+    #: the slice `_challenge_beats` passes left every assertion in
+    #: `challenge_standing` green while silently reinstating `#1809`'s
+    #: clobber. A challenge ends on the beat that settles the tally and
+    #: that beat has usually gone one way, so "the last beat" is the one
+    #: beat least likely to be the mixed one worth asserting.
+    challenge_notes: list[str] = field(default_factory=list)
     #: How many obstacle checks were **refused for want of the action**.
     #: Expected to be **zero**, and asserted as zero. `#1841`.
     #:
@@ -1782,6 +1796,11 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     meant: set[str] = set()
     #: How many of `run.attempts` `tell` has already printed. #1146.
     shown = 0
+    #: The `Playing` the resolver was handed, so `tell` can read the note
+    #: it computed. `tell` is `play_scene`'s `after` and receives only the
+    #: `Beat`, whose own `standing` field is a list of NPC standings and a
+    #: different thing entirely. `#1847`.
+    held: list[Any] = []
     #: Where **this beat's** attempts begin in `run.attempts`. `#1809`.
     #:
     #: `resolve` fires once per intent, so a beat with two characters
@@ -1830,6 +1849,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # the first entry is the one `_cost` announces.
         stake = scene.cost[0].says if scene.cost else ""
         playing.standing_now = ch.standing(run, stake, beat_from)
+        if not held:
+            held.append(playing)
         return beat_mod.Ruling(
             slot=intent.slot, name=intent.name, affordance=chosen.id,
             skill=made.skill, dc=made.dc,
@@ -1899,6 +1920,21 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # **And the next beat starts here.** `tell` is `play_scene`'s
         # `after`, which runs once per beat after `one_beat` returns, so
         # this is the one place that knows a beat has ended. `#1809`.
+        #
+        # The note goes on the Step first, while `beat_from` still points
+        # at this beat -- only for a beat that actually rolled, since a
+        # beat nobody rolled in leaves `standing_now` at the previous
+        # beat's value and recording it again would read as a second
+        # identical beat. `#1847`.
+        if held and len(run.attempts) > beat_from:
+            # **Only a beat with a direction to report.** A beat whose
+            # attempts were all assists or refusals moved neither axis, so
+            # `standing` returns "" -- correctly -- and recording that
+            # would make the list's length stop meaning "beats that went
+            # somewhere". Measured: 3 of 6 beats in one run are that.
+            said = str(held[0].standing_now)
+            if said:
+                step.challenge_notes.append(said)
         beat_from = len(run.attempts)
         # The fact after the prose, like the roll in `_roleplay`: what the
         # check *meant* is the result of the moment and reads as one.
