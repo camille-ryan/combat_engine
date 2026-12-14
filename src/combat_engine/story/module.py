@@ -916,6 +916,32 @@ class Try:
     #: fight nothing spends an action, so a module writing one has written a
     #: field that is never read. #922.
     action: str = ""
+    #: **The DC the page prints for this skill**, preferred over the band.
+    #:
+    #: Root `CLAUDE.md`: *"The printed row wins over a printed table"*. The
+    #: prescriptive table here is `rules_complexity` read through
+    #: `dc(level, band)`; the printed row is the adventure's own
+    #: `Acrobatics (DC 10)`. Four of six converted adventures print them, 49
+    #: checks in all, so this is the normal case rather than one quirk.
+    #:
+    #: 0 means the page priced nothing and the band decides, which is every
+    #: challenge the engine sizes itself. Where it is set, two things stop
+    #: applying to that skill and both follow from the rule rather than
+    #: being choices:
+    #:
+    #: * **the escalation no longer prices it.** `Scene.bands` lays out how
+    #:   many checks are moderate and how many hard; a skill the page priced
+    #:   does not read that sequence. The *count* of successes still comes
+    #:   from the complexity -- only the number on the die's target moves.
+    #: * **`tension` does not shift it.** That lever moves a check one band,
+    #:   and a printed DC is not on a band.
+    #:
+    #: Preferred for a **secondary** too, where the default is a deliberate
+    #: nine levels easier (`#984`). A printed secondary DC is a printed row
+    #: by the same rule -- but the measurement that made `bonus` the default
+    #: secondary grant was taken with the easy DC in place, so a module that
+    #: prints one moves a balance figure that was set deliberately. #1792.
+    dc: int = 0
 
 
 @dataclass(frozen=True)
@@ -1591,6 +1617,23 @@ class Scene:
             if named == skill.lower():
                 return most
         return self.complexity if self.capped else 0
+
+    def printed_dc(self, skill: str) -> int:
+        """The DC the page prints for this skill. 0 means it printed none.
+
+        Answers off `tries`, where a skill written as a bare string carries
+        no entry at all and so answers 0 -- which is what every challenge
+        converted before `#1792` holds.
+
+        **One answer per skill**, because a skill listed across `primary`
+        and `secondary` is already refused at parse: without that refusal
+        this would have to pick a side and `band_of` picks the primary, so
+        the two would disagree.
+        """
+        for said in self.tries:
+            if said.skill == skill.lower():
+                return said.dc
+        return 0
 
     @property
     def bands(self) -> tuple[str, ...]:
@@ -2304,8 +2347,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                         f"{where}: {key} '{skill}' costs {costs!r}, which is "
                         f"not one of {', '.join(IN_COMBAT_ACTIONS)}")
                     costs = ""
+                # The same reader `Lore` and `Affordance` use, rather than a
+                # third spelling of it: all three mean "the DC the page
+                # printed, or 0 and use the band". #1792.
+                printed = _stated_dc(item, where, f"{key} {skill!r}", problems)
                 said.append(Try(
                     skill=skill,
+                    dc=printed,
                     win=str(item.get("win", "")).strip(),
                     lose=str(item.get("lose", "")).strip(),
                     what=str(item.get("what", "")).strip(),

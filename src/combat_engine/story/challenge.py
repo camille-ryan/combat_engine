@@ -75,6 +75,12 @@ from . import tension
 from .module import SECONDARY_BONUS, Scene
 from .table import Table
 
+#: What `Attempt.band` reads when the page printed the DC, so the output
+#: says which of the two numbers was used. Deliberately **not** a member of
+#: `dc.BANDS`: `dc_for` raises on an unknown band and `tension.band` passes
+#: one through untouched, which is the behaviour wanted both times. #1792.
+PRINTED = "printed"
+
 #: Three, and it does not scale with complexity.
 FAILURES = 3
 
@@ -379,6 +385,15 @@ def band_of(run: Running, skill: str) -> str:
     module wrote; what the party unlocked belongs to this playthrough. #984.
     """
     skill = skill.lower()
+    listed = (skill in run.scene.primary or skill in run.opened
+              or skill in run.scene.secondary)
+    # **A printed DC is not a band, and saying so is the honest answer.**
+    # This function's callers want to know a skill is live (`dm.py` filters
+    # the enum on it) and what it will face; naming a band for a skill that
+    # will roll a printed number is the same lie `#1792` was filed about.
+    # An `open`ed skill was never listed, so it carries no printed DC.
+    if listed and run.scene.printed_dc(skill):
+        return PRINTED
     if skill in run.scene.primary or skill in run.opened:
         return run.band_now
     if skill in run.scene.secondary:
@@ -433,14 +448,24 @@ def attempt(run: Running, table: Table, slot: int, skill: str) -> Attempt:
     if cap and run.won_with.get(skill, 0) >= cap:
         return refuse("skill capped")
 
-    band = run.band_now if is_primary else "easy"
-    # **The reactive band, and only on a primary check.** A secondary is
-    # already pitched easy by design, so moving it would turn the helping
-    # roll into the challenge. The module's own complexity still decides
-    # the sequence of bands -- this moves which rung it lands on, never how
-    # many rungs there are. #977.
-    band = tension.band(band, run.record, BANDS) if is_primary else band
-    target = dc_for(run.level, band)
+    # **A DC the page printed wins over the band**, which is the root rule
+    # (*"The printed row wins over a printed table"*) applied to
+    # `rules_complexity`. The escalation and `tension` are both skipped for
+    # such a skill rather than applied on top: both move a check by a band,
+    # and a printed DC is not on a band. `band_of` has to agree with this.
+    # #1792.
+    printed = run.scene.printed_dc(skill)
+    if printed:
+        band, target = PRINTED, printed
+    else:
+        band = run.band_now if is_primary else "easy"
+        # **The reactive band, and only on a primary check.** A secondary is
+        # already pitched easy by design, so moving it would turn the helping
+        # roll into the challenge. The module's own complexity still decides
+        # the sequence of bands -- this moves which rung it lands on, never
+        # how many rungs there are. #977.
+        band = tension.band(band, run.record, BANDS) if is_primary else band
+        target = dc_for(run.level, band)
     carried = run.pending_bonus if is_primary else 0
     rolled = table.check(slot, skill, target - carried if carried else target)
 
@@ -581,9 +606,14 @@ def group_attempt(run: Running, table: Table, skill: str) -> Attempt:
     if cap and run.won_with.get(skill, 0) >= cap:
         return refuse("skill capped")
 
-    band = tension.band(run.band_now, run.record, BANDS)
+    # The printed DC wins here too. A group check is a separate door from
+    # `attempt` and reads the same printed number -- a guard written on one
+    # door only would roll the band for whichever skill the module marked
+    # `group`, which is the one skill the whole party rolls. #1792.
+    printed = run.scene.printed_dc(skill)
+    band = PRINTED if printed else tension.band(run.band_now, run.record, BANDS)
     carried = run.pending_bonus
-    target = dc_for(run.level, band)
+    target = printed or dc_for(run.level, band)
     # Only the standing characters roll, for #808's reason: a character at or
     # below 0 hit points is not participating in the scene.
     rolling = [i for i, sheet in enumerate(table.party.sheets) if not sheet.down]

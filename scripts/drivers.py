@@ -79658,6 +79658,180 @@ def a_skill_challenge_ends_on_its_successes_or_on_three_failures(out: Result) ->
     )
 
 
+def a_dc_the_page_printed_is_what_a_challenge_check_rolls(out: Result) -> None:
+    """A printed per-skill DC wins over the complexity band, at both doors.
+
+    The claim is the page's, not the code's: an adventure printing
+    *"Acrobatics (DC 10)"* means the check is rolled against 10. Root
+    `CLAUDE.md` -- *"The printed row wins over a printed table"* -- where
+    the prescriptive table is `rules_complexity` reached through
+    `dc(level, band)`.
+
+    **Posed at level 30 so the two answers cannot be confused.** A printed
+    10 against a band that wants the high twenties is a gap no seed can
+    close, which is what makes the control sharp: the same scene with the
+    `dc` removed rolls the band and fails, and nothing about the harness
+    changed between them.
+
+    Four things are asserted because each is a separate way to lose the
+    number: the single-character door, the group door (a skill the whole
+    party rolls, and the sibling a guard written once would miss),
+    `band_of` -- which `dm.py` filters its enum on and which `attempt`'s own
+    comment requires to agree -- and `tension`, which moves a check one band
+    and must not move a printed DC at all. #1792.
+    """
+    from dataclasses import replace
+
+    from combat_engine.dc import dc as dc_for
+    from combat_engine.story import Party
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import table as tbl
+
+    scene = mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json").scene("wheelhouse")
+    skill = scene.primary[0]
+    out.that(
+        scene.printed_dc(skill) == 0,
+        "the fixture prices nothing, so a converted challenge is untouched",
+        f"{skill} -> {scene.printed_dc(skill)}",
+    )
+
+    PRINTED_AT = 10
+    priced = replace(scene, level=30, tries=tuple(
+        replace(t, dc=PRINTED_AT) if t.skill == skill else t
+        for t in scene.tries))
+    banded = replace(scene, level=30)
+    out.that(
+        priced.printed_dc(skill) == PRINTED_AT,
+        "and a scene that does price it answers with the printed number",
+        f"{priced.printed_dc(skill)}",
+    )
+
+    def one(scene_now: mod.Scene, seed: int = 3) -> tuple[ch.Attempt, ch.Running]:
+        party = Party.of(level=2, seed=7)
+        table = tbl.lay(party, seed=seed)
+        run = ch.open_challenge(scene_now, party_level=2)
+        made = ch.attempt(run, table, 0, skill)
+        table.strike()
+        return made, run
+
+    got, run = one(priced)
+    was, control = one(banded)
+    band_dc = dc_for(30, was.band)
+    out.that(
+        got.dc == PRINTED_AT,
+        "one character's check rolls the DC the page printed",
+        f"rolled against {got.dc}",
+    )
+    out.that(
+        got.band == ch.PRINTED,
+        "and the output says which of the two numbers it used",
+        f"band reads {got.band!r}",
+    )
+    # The control, and the reason the level is 30: without it this rule
+    # passes on a fixture where the band happens to be 10 as well.
+    out.that(
+        was.dc == band_dc and was.dc > PRINTED_AT,
+        "while the same check unpriced rolls the band, which is higher here",
+        f"unpriced {was.dc} at band {was.band!r}, printed {PRINTED_AT}",
+    )
+    out.that(
+        was.band in ("moderate", "hard"),
+        "and reports a real band rather than the printed marker",
+        f"{was.band!r}",
+    )
+    out.that(
+        ch.band_of(run, skill) == ch.PRINTED
+        and ch.band_of(control, skill) == was.band,
+        "`band_of` agrees with what each one actually rolled",
+        f"priced {ch.band_of(run, skill)!r}, unpriced "
+        f"{ch.band_of(control, skill)!r} against {was.band!r}",
+    )
+    out.that(
+        ch.band_of(run, skill) != "",
+        "and still reads as a live skill, which is what dm.py filters on",
+        f"{ch.band_of(run, skill)!r}",
+    )
+
+    # -- the group door, which is a separate function ---------------------
+    grouped = replace(priced, tries=tuple(
+        replace(t, group="one") if t.skill == skill else t
+        for t in priced.tries))
+    party = Party.of(level=2, seed=7)
+    table = tbl.lay(party, seed=3)
+    run = ch.open_challenge(grouped, party_level=2)
+    party_check = ch.group_attempt(run, table, skill)
+    table.strike()
+    out.that(
+        party_check.dc == PRINTED_AT and party_check.band == ch.PRINTED,
+        "a group check reads the same printed number, not the band",
+        f"dc={party_check.dc} band={party_check.band!r}",
+    )
+
+    # -- tension moves a band and must not move a printed DC --------------
+    #
+    # A record of wins tightens the next primary by one band, so the
+    # unpriced arm moves and the priced one does not. Asserting the pair
+    # rather than only the priced side: a `tension` that had stopped firing
+    # altogether would make the priced assertion pass on its own.
+    cocky = ["won"] * 4
+    party = Party.of(level=2, seed=7)
+    table = tbl.lay(party, seed=3)
+    tight = ch.open_challenge(banded, party_level=2, record=cocky)
+    shifted = ch.attempt(tight, table, 0, skill)
+    table.strike()
+    party = Party.of(level=2, seed=7)
+    table = tbl.lay(party, seed=3)
+    held = ch.open_challenge(priced, party_level=2, record=cocky)
+    unmoved = ch.attempt(held, table, 0, skill)
+    table.strike()
+    out.that(
+        shifted.dc != was.dc,
+        "a standing record shifts the band a check rolls against",
+        f"{was.dc} with no record, {shifted.dc} with four wins",
+    )
+    out.that(
+        unmoved.dc == PRINTED_AT,
+        "and leaves a printed DC exactly where the page put it",
+        f"{unmoved.dc}",
+    )
+
+    # -- what a module may write ------------------------------------------
+    #
+    # Through `parse`, because that is the only door a converter uses, and
+    # reading the refusal's own words rather than just its count: a module
+    # writing `"dc": "hard"` has to hear why.
+    def written(value: object) -> tuple[bool, str]:
+        doc = {"id": "m", "name": "M", "party_size": 5, "start": "c",
+               "scenes": [{"id": "c", "kind": "skill_challenge", "name": "C",
+                           "complexity": 1, "secondary": ["insight"],
+                           "primary": [{"skill": skill, "dc": value}]}]}
+        try:
+            return True, str(mod.parse(doc, Path("<driver>"))
+                             .scenes["c"].printed_dc(skill))
+        except mod.ModuleError as ex:
+            return False, str(ex)[:120]
+
+    took, said = written(PRINTED_AT)
+    out.that(
+        took and said == str(PRINTED_AT),
+        "a module writing a positive DC is taken, and carries it through",
+        f"{took} {said!r}",
+    )
+    none_at_all = [written(v) for v in (0, None, "")]
+    out.that(
+        all(ok and got == "0" for ok, got in none_at_all),
+        "0, null and empty all mean the page priced nothing, and are taken",
+        f"{none_at_all}",
+    )
+    bad = [(v, written(v)) for v in (-1, "hard", 10.5, True)]
+    out.that(
+        all(not ok and "positive integer" in got for v, (ok, got) in bad),
+        "and a negative, a word, a float or a bool is refused with a reason",
+        f"{[(v, got[:48]) for v, (ok, got) in bad]}",
+    )
+
+
 def a_challenge_refuses_a_skill_it_does_not_list(out: Result) -> None:
     """An unlisted skill is refused, and refusing costs neither a tally nor a die.
 
@@ -169687,6 +169861,11 @@ DRIVERS = {
     "skill_challenge": (
         a_skill_challenge_ends_on_its_successes_or_on_three_failures,
         "successes by complexity against three failures, both ends forced (#791)",
+    ),
+    "printed_challenge_dc": (
+        a_dc_the_page_printed_is_what_a_challenge_check_rolls,
+        "a printed per-skill DC wins over the complexity band, at both "
+        "doors, and tension does not move it (#1792)",
     ),
     "challenge_refusal": (
         a_challenge_refuses_a_skill_it_does_not_list,
