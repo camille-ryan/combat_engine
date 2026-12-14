@@ -167997,6 +167997,199 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
                  why.splitlines()[1].strip() if why else "ACCEPTED")
 
 
+def a_located_obstacle_is_only_workable_from_near_it(out: Result) -> None:
+    """A positioned obstacle is refused to whoever stands too far off. `#1842`.
+
+    `#1837` gave a fight's obstacles a home and gave them no position, so
+    two locked doors on one map were one obstacle twice and either could be
+    opened from anywhere on the board. Measured over the corpus: of 80
+    obstacle-shaped printed checks on combat pages, **18 (22%) name a
+    located instance** -- *the northern set of doors*, *the central
+    statue*, two towers whose *"doors are locked"*.
+
+    The claims come off those pages:
+
+    * **two obstacles at opposite ends of one room are told apart**, which
+      is the finding as filed -- so a turn works the near one and is
+      refused the far one;
+    * **the refusal is said and counted**, which is `#1107`'s call for a
+      terrain power that could be used and not reached: a check that
+      silently never appears reads as a module that forgot to write it;
+    * **`reach` of 0 means standing *in* it, not beside it.** The
+      distinction `#1842` left open as the part a position plus a reach
+      cannot express -- *"a roof that may not hold"* is the square
+      underfoot. It works because `_obstacle_try` does not clamp, which is
+      the one thing that makes 0 here mean something different from the 0
+      `Feature.reach` refuses.
+
+    **The control is the same obstacle with the position removed**, so each
+    assertion is about the position and not about a probe that stages the
+    board wrong and reads as a broken engine.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Position
+    from combat_engine.story import Party
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as tbl
+    from combat_engine.story.objective import area
+
+    def fight(obstacles: list[dict]) -> dict:
+        return {"id": "probe", "title": "Probe", "party_level": 3,
+                "start": "hall", "scenes": [{
+                    "id": "hall", "name": "The Hall", "kind": "combat",
+                    "brief": "A long hall with a door at either end.",
+                    "foes": [{"count": 2, "name": "x", "rank": "standard"}],
+                    "exits": [], "obstacles": obstacles}]}
+
+    WEST = {"what": "the west door", "skill": "thievery", "dc": 12,
+            "action": "minor"}
+    EAST = {"what": "the east door", "skill": "thievery", "dc": 12,
+            "action": "minor"}
+
+    def played(obstacles: list[dict]) -> tuple[set[str], int, list[str]]:
+        module = mod.parse(fight(obstacles), Path("<driver>"))
+        campaign = run_mod.begin(module, seed=7)
+        step = run_mod.step(campaign, module, record=False)
+        worked = {what for _who, what, _skill, _ok in step.obstacle_rolls}
+        return (worked, step.obstacle_unreachable,
+                [str(ln) for ln in step.lines])
+
+    # -- THE CONTROL FIRST: with no position, both doors are workable -----
+    both, never, _said = played([WEST, EAST])
+    out.that(
+        both == {"the west door", "the east door"} and never == 0,
+        "THE CONTROL: with no position written, both doors are worked and "
+        "nothing is refused -- which is every obstacle converted so far",
+        f"worked {sorted(both)}, {never} refused",
+    )
+
+    # -- and now located at opposite ends ---------------------------------
+    worked, refused, said = played([
+        {**WEST, "position": "west"}, {**EAST, "position": "east"}])
+    out.that(
+        len(worked) == 1,
+        "located at opposite ends, a turn works ONE of the two doors -- the "
+        "finding as filed: two doors in one room are told apart",
+        f"worked {sorted(worked)}",
+    )
+    out.that(
+        refused > 0,
+        "and the other is refused and counted, not silently skipped",
+        f"{refused} refusal(s)",
+    )
+    out.that(
+        any("too far to work on from here" in ln for ln in said),
+        "the character hears why, because a check that never appears reads "
+        "as a module that forgot to write it",
+        next((ln.strip() for ln in said if "too far" in ln), "said nothing"),
+    )
+    out.that(
+        worked <= {"the west door", "the east door"},
+        "and the one it did work is a door the module printed",
+        f"{sorted(worked)}",
+    )
+
+    # -- reach 0 is IN it, which is the on-versus-beside half --------------
+    #
+    # On a real board rather than a hand-built one, and read off where the
+    # party actually stands rather than assumed: a probe that stages the
+    # board wrong reads as a broken engine.
+    party = Party.of(level=2, seed=7)
+    floor = tbl.lay(party, seed=3)
+    world = floor.world
+    who = next(iter(floor.eids))
+    stands = world.get(who, Position).square
+    out.that(
+        stands in area(world, "west"),
+        "the party stands inside the west band on this board, which is the "
+        "premise the next three assertions are about",
+        f"at {stands}, west is x<{min(x for x, _y in area(world, 'east'))}",
+    )
+    out.that(
+        run_mod._within(world, who, "west", 0),
+        "a reach of 0 answers YES for the region it is standing in",
+        f"{stands} in west",
+    )
+    # **The pair that can tell 0 from 1 apart**, which is a character
+    # standing one square OUTSIDE a region -- found on the board rather
+    # than assumed. The first version of this asserted `centre` against the
+    # character at x=2, where nothing is adjacent to anything: a plant
+    # clamping `max(1, reach)` the way `actions._terrain` does stayed
+    # **green**, because at that distance 0 and 1 give the same answer.
+    # The assertion was weak, not the code.
+    from combat_engine.engine.grid import spread as ring
+    edge = next((
+        (eid, word)
+        for eid in floor.eids
+        for word in ("west", "east", "north", "south", "centre")
+        if (square := world.get(eid, Position).square) not in area(world, word)
+        and set(ring({square}, 1)) & area(world, word)
+    ), None)
+    out.that(
+        edge is not None,
+        "somebody on this board stands one square OUTSIDE a region, which "
+        "is the only arrangement that can tell *in it* from *beside it*",
+        f"{edge}",
+    )
+    if edge:
+        beside, region = edge
+        out.that(
+            not run_mod._within(world, beside, region, 0),
+            "standing one square short of a region, a reach of 0 says NO -- "
+            "*in it* is not *beside it*, which is the distinction a reach "
+            "alone cannot express and the reason 0 is not clamped here",
+            f"{world.get(beside, Position).square} vs {region}",
+        )
+        out.that(
+            run_mod._within(world, beside, region, 1),
+            "THE CONTROL, one square of reach from the same square: yes. So "
+            "the NO above is the reach and not a dead function",
+            f"{world.get(beside, Position).square} reaches {region} at 1",
+        )
+    out.that(
+        run_mod._within(world, who, "centre", 2),
+        "and a reach wide enough crosses the gap from further off",
+        f"{stands} reaches centre at 2",
+    )
+    out.that(
+        not run_mod._within(world, 9999, "west", 1),
+        "a creature that is nowhere is standing beside nothing",
+    )
+
+    # -- what a module may write ------------------------------------------
+    def refuses(obstacle: dict) -> str:
+        try:
+            mod.parse(fight([obstacle]), Path("<driver>"))
+        except mod.ModuleError as ex:
+            return str(ex)
+        return ""
+
+    out.that(
+        "not one of" in refuses({**WEST, "position": "upstairs"}),
+        "a position word the resolver does not know is refused",
+        refuses({**WEST, "position": "upstairs"})[:90] or "parsed",
+    )
+    out.that(
+        "standing IN it" in refuses({**WEST, "position": "west",
+                                     "reach": -1}),
+        "a negative reach is refused, and the message says what 0 means",
+        refuses({**WEST, "position": "west", "reach": -1})[:90] or "parsed",
+    )
+    out.that(
+        "never read" in refuses({**WEST, "reach": 2}),
+        "and a reach with NO position is refused rather than carried -- it "
+        "is a field nothing would ever consult",
+        refuses({**WEST, "reach": 2})[:90] or "parsed",
+    )
+    out.that(
+        refuses({**WEST, "position": "west", "reach": 0}) == ""
+        and refuses(WEST) == "",
+        "while 0 with a position, and no position at all, both load",
+    )
+
+
 def a_cold_load_is_told_apart_from_a_host_that_will_not_answer(
     out: Result,
 ) -> None:
@@ -169989,6 +170182,11 @@ DRIVERS = {
         a_lone_named_creature_is_fielded_as_a_boss_not_a_mook,
         "a roster line of one proper-named creature is fielded as a boss "
         "rather than a mook, and a pack of the same name is not (#1835)",
+    ),
+    "located_obstacle": (
+        a_located_obstacle_is_only_workable_from_near_it,
+        "a positioned obstacle is refused to a character standing too far "
+        "off, and a reach of 0 means standing in it (#1842)",
     ),
     "obstacle_checks": (
         an_obstacle_is_worked_with_a_skill_and_costs_an_action,

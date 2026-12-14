@@ -317,6 +317,13 @@ class Step:
     #: first, this goes non-zero and says so -- which is the only thing
     #: about `Encounter.spend` that is observable from here at all.
     obstacle_unaffordable: int = 0
+    #: How many turns were refused a **located** obstacle for standing too
+    #: far from it. `#1842`. Counted beside `obstacle_unaffordable` and for
+    #: the same reason: the board does not outlive the fight, so a refusal
+    #: that is only printed is a refusal no driver can assert on. Stays 0
+    #: for every obstacle that names no position, which is all of them
+    #: until a module writes one.
+    obstacle_unreachable: int = 0
     #: `(round, eid)` for every **standard** action spent on a check --
     #: an in-combat challenge's or an obstacle's. `#1841`.
     #:
@@ -2194,6 +2201,38 @@ def _in_combat_try(
             step.say(f"    {meant}", "scene")
 
 
+def _within(world: World, actor: int, position: str, reach: int) -> bool:
+    """Is this creature near enough to the position word to work on it?
+
+    `objective.area` resolves the word to squares, the same resolver
+    `place_features` reuses. **`reach` of 0 asks whether the creature is
+    standing in the region**, which is the *on* relationship `#1842` says a
+    reach alone cannot express -- a roof that may not hold is the square
+    underfoot, a locked door is a square beside you.
+
+    Compared as the actor's own square plus the ring `reach` around it,
+    against the region -- the shape `actions._terrain` uses, and for its
+    stated reason: a region is much the larger of the two, so walking the
+    actor's neighbourhood is the cheaper direction.
+
+    **False for a creature with no position at all**, which cannot happen
+    on a fielded board and can on a hand-built one: a creature that is
+    nowhere is not standing beside anything.
+    """
+    from combat_engine.engine.grid import spread
+
+    from .objective import area
+
+    here = world.get(actor, Position)
+    if here is None:
+        return False
+    squares = area(world, position)
+    if not squares:
+        return False
+    near = {here.square} | (set(spread({here.square}, reach)) if reach else set())
+    return bool(near & squares)
+
+
 def _obstacle_try(
     encounter: Encounter,
     scene: Scene,
@@ -2241,6 +2280,28 @@ def _obstacle_try(
         return
     for i, obstacle in enumerate(scene.obstacles):
         if i in opened:
+            continue
+        # **A located obstacle is only workable from near it**, which is the
+        # half `#1842` filed as missing: without this the party opens a
+        # specific door from anywhere on the board. `reach` of 0 means
+        # standing IN it -- deliberately *not* clamped the way
+        # `actions._terrain` clamps a zone's, because that clamp is exactly
+        # why `Feature.reach` has to refuse 0 and the two fields then mean
+        # different things on purpose.
+        if obstacle.position and not _within(encounter.world, actor,
+                                             obstacle.position,
+                                             obstacle.reach):
+            # **Said, not silently skipped.** `#1107`'s call for a terrain
+            # power that could be used and not reached: a character who
+            # cannot get to the door hears so, because a check that never
+            # appears reads as a module that forgot to write it.
+            step.obstacle_unreachable += 1
+            step.say(
+                f"  {obstacle.what}: too far to work on from here"
+                + (" -- it has to be worked from in it"
+                   if not obstacle.reach else ""),
+                "note",
+            )
             continue
         cost = ActionType(obstacle.action)
         if not encounter.can_spend(actor, cost):

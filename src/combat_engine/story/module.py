@@ -841,6 +841,41 @@ class Obstacle:
     #: failure puts it back to zero, which is what *consecutive* means and
     #: is the difference from a challenge's running tally.
     needs: int = 1
+    #: **Where on the board it is**, one of `objective.POSITIONS`, or empty
+    #: for a thing that is a feature of the *scene* -- a climbable wall, a
+    #: pit, the only roof in the room. Empty is the default and is what
+    #: every obstacle converted before `#1842` holds, so nothing moves
+    #: until a module writes one.
+    #:
+    #: Wanted by about a fifth of them: of 80 obstacle-shaped printed
+    #: checks on combat pages, **18 (22%) name a located instance** -- *the
+    #: northern set of doors*, *the central statue*, two towers whose
+    #: *"doors are locked"*. Without this a module can say "a locked door
+    #: in this room" and cannot say which, so two of them are one obstacle
+    #: twice.
+    #:
+    #: A position word and never coordinates, for the reason
+    #: `Feature.position` and `formation.BANDS` both give: an author knows
+    #: "the west end" and does not know the board is 16x12.
+    #: `objective.area` is the resolver, reused rather than re-derived.
+    position: str = ""
+    #: **How near a character has to stand, and `0` means standing *in*
+    #: it.** The distinction `#1842` left open: *"a roof that may not
+    #: hold"* is the square the character is **on**, a locked door is one
+    #: it stands **beside**, and those are different relationships to a
+    #: square.
+    #:
+    #: 0 expresses the first because the reader here does not clamp.
+    #: `Feature.reach` **refuses** 0 and this accepts it, which is a
+    #: deliberate difference rather than a copy gone wrong: that refusal
+    #: exists because `actions._terrain` does `max(1, zone.power_reach)`,
+    #: so a 0 there reads as unset while silently meaning 1.
+    #: `_obstacle_try` has no such clamp, so 0 here means what it says.
+    #:
+    #: Read only when `position` is set. A reach with no position is a
+    #: field that is never consulted, so it is **refused at parse** rather
+    #: than ignored -- the drawable-and-inert fault.
+    reach: int = 1
 
 
 @dataclass(frozen=True)
@@ -2881,8 +2916,32 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 f"{at}: needs is {needs!r}; it is how many CONSECUTIVE "
                 f"successes the thing takes and 1 is the ordinary case")
             continue
+        spot = str(item.get("position", "")).strip().lower()
+        if spot and spot not in POSITIONS:
+            problems.append(
+                f"{at}: position is {spot!r}, which is not one of "
+                f"{', '.join(POSITIONS)} -- or leave it out and the thing "
+                f"is a feature of the scene that anyone can work on")
+            continue
+        near = item.get("reach", 1)
+        if not isinstance(near, int) or isinstance(near, bool) or near < 0:
+            problems.append(
+                f"{at}: reach is {near!r}; it is how many squares away a "
+                f"character may stand, and 0 means standing IN it")
+            continue
+        # **A reach with no position is never read**, so it is refused
+        # rather than carried: `_obstacle_try` consults it only once a
+        # position has resolved to squares. That is the drawable-and-inert
+        # fault -- an author writes a field and believes it fires. #1842.
+        if "reach" in item and not spot:
+            problems.append(
+                f"{at}: names a reach of {near} and no position. Reach is "
+                f"how near to the POSITION a character stands, so without "
+                f"one it is never read")
+            continue
         obstacles.append(Obstacle(what=what, skill=skill, dc=obstacle_dc,
-                                  action=costs, needs=needs))
+                                  action=costs, needs=needs,
+                                  position=spot, reach=near))
     if obstacles and kind != "combat":
         # Belt and braces beside the `unused` table below, which catches the
         # field by name. This catches it having been *parsed*, so the two
