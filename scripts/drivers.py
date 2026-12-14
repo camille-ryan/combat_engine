@@ -168167,6 +168167,39 @@ def every_skipped_heading_is_recorded_with_the_rule_that_skipped_it(
              f"{spread} owner(s) against "
              f"{owned.get('_unclassified_seen')} seen")
 
+    # -- a heading that introduces somebody becomes a cast hint. `#1810`
+    # step 2's third destination, and the whole of it is telling a name
+    # from a generic word. Measured over every `Roleplaying ...` heading
+    # on disk: 9, of which 4 name a person and 5 do not -- *"the Scene"*
+    # three times, a bare *"Roleplaying"*, and *"the Dragon"*. A prefix
+    # strip alone files "the Scene" as a cast member.
+    cast = imp.draft("probe", [
+        imp.Heading(title="Encounter 1: The Yard", depth=1, page=4),
+        imp.Heading(title="Roleplaying Hester Vane", depth=2, page=5),
+        imp.Heading(title="Roleplaying the Scene", depth=2, page=6),
+        imp.Heading(title="Roleplaying", depth=2, page=7),
+        imp.Heading(title="Roleplaying the Dragon", depth=2, page=8),
+    ], 20)
+    hints = cast.get("_cast_hints") or []
+    out.that([h["who"] for h in hints] == ["Hester Vane"],
+             "a heading naming a person becomes a cast hint, and one "
+             "naming the scene, nobody, or a creature does not -- the "
+             "whole of this route is telling a name from a generic word, "
+             "and a prefix strip alone files 'the Scene' as cast",
+             f"{[h['who'] for h in hints]}")
+    out.that(bool(hints) and hints[0].get("pages")
+             and hints[0].get("under"),
+             "and the hint carries the page and the scene it sits under, "
+             "so a converter can read the person against the encounter "
+             "that introduces them",
+             f"{hints[0] if hints else None}")
+    out.that(all(not h.get("wants") and not h.get("voice")
+                 for h in hints),
+             "and it is a HINT, not a cast entry -- `wants`, `voice` and "
+             "`looks` are judgements and `draft` leaves every judgement "
+             "blank, so the converter writes the person",
+             f"{sorted(hints[0]) if hints else []}")
+
 
 def two_scenes_at_one_place_share_what_was_killed_there(out: Result) -> None:
     """A revisit written as a second scene keeps its dead. `#1814`.

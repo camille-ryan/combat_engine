@@ -528,6 +528,60 @@ def extract_text(source: Path, into: Path) -> tuple[int, list[Heading]]:
     return 1, []
 
 
+#: A heading that introduces a recurring person, and the word it uses.
+#: `Module.cast` holds `wants`, `voice` and `looks` for somebody who appears
+#: in more than one scene, and an adventure introduces them under a heading
+#: of this shape. #1810, step 2.
+_ROLEPLAYING = re.compile(r"^roleplay(?:ing)?\s+(.+)$", re.I)
+
+#: Words that follow "Roleplaying" and are **not** a person's name.
+#: Measured over every such heading in every adventure: 9 of them, and 4
+#: are these -- *"the Scene"* three times and a bare *"Roleplaying"* once.
+#: A naive prefix strip would file "the Scene" as a cast member.
+_NOT_A_PERSON = re.compile(r"^(the\s+)?(scene|encounter|fight|battle|"
+                           r"room|area|monsters?|creatures?|npcs?)$", re.I)
+
+
+def _cast_hints(entries: list[dict]) -> list[dict]:
+    """Headings that introduce a recurring person, for `Module.cast`.
+
+    **A hint, not a cast entry.** `draft` leaves every judgement blank and
+    `wants`, `voice` and `looks` are judgements; what it can say is *this
+    heading introduces somebody, here is the page and the scene it sits
+    under*. The converter writes the person.
+
+    **The remainder has to look like a name**, which is the whole content
+    of this function. Measured over every `Roleplaying ...` heading on
+    disk:
+
+    ```
+    names a person   5   e.g. two given names, one surname
+    names no person  4   "the Scene" x3, a bare "Roleplaying" x1
+    ```
+
+    So a prefix strip alone files *"the Scene"* as a cast member on 3 of 9.
+    The test is a capitalised remainder that is not one of the generic
+    words above -- and **not** the mid-sentence proper-noun test, which
+    `#1843` measured as losing a real name on page text because OCR breaks
+    lines constantly. A heading is short and intact, so plain
+    capitalisation is the right test here and would not be on a page.
+    """
+    out: list[dict] = []
+    for entry in entries:
+        found = _ROLEPLAYING.match((entry.get("title") or "").strip())
+        if not found:
+            continue
+        who = found.group(1).strip()
+        if _NOT_A_PERSON.match(who) or not who[:1].isupper():
+            continue
+        out.append({
+            "who": who,
+            "pages": entry.get("pages", ""),
+            "under": list(entry.get("under", ())),
+        })
+    return out
+
+
 def _merged(entries: list[dict]) -> dict[str, dict]:
     """One entry per title, with every owner kept. See `_under`."""
     out: dict[str, dict] = {}
@@ -838,6 +892,12 @@ def draft(module_id: str, outline: list[Heading], total_pages: int) -> dict:
         "_unclassified": sorted(
             _merged(unclassified).values(), key=lambda u: u["title"]),
         "_unclassified_seen": len(unclassified),
+        # **Who the adventure introduces, with the page and the scene.**
+        # `#1810` step 2's third destination. A hint and not a cast entry:
+        # `wants`, `voice` and `looks` are judgements and `draft` leaves
+        # those blank, so this says *somebody is introduced here* and the
+        # converter writes the person.
+        "_cast_hints": _cast_hints(reference + unclassified),
         # **Every heading a rule skipped, with the rule.** The inventory
         # `#1810` found missing: 177 headings over six adventures were
         # dropped with no record, every map among them, so nothing could be
