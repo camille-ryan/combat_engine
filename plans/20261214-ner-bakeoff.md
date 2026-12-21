@@ -862,3 +862,101 @@ one was wrong: every CEAF figure above stands unchanged.
   believing it on real data.** Perfect, all-singletons and one-blob are
   hand-computable in one line each, and they are where the metrics
   disagree most.
+
+## The three open steps, closed
+
+### 1. Blocking recall -- the ceiling, and most of it must stay open
+
+An exhaustive scan of **every within-module pair** on two high-precision
+signals:
+
+```
+signal              pairs   block() proposes   pair completeness
+typographic-equal      50                 46               92.0%
+token-subset          609                139               22.8%
+```
+
+22.8% looks like a mandate to widen the blocker. **A seeded sample of 30,
+hand-read, says otherwise: only 9 are duplicates at all.** The dominant
+miss is *type against instance* -- a creature type against a named group of
+them -- which must never merge. Several more are extraction defects: a
+whole quoted letter stored as an entity name, a coordinated pair stored as
+one group that then looks like a duplicate of each member, a figure
+caption, a section heading.
+
+* **A low pair-completeness figure is not automatically a hole to close.**
+  Read a sample before widening: here 70% of the "misses" were pairs the
+  resolver is right to never see, and a token-subset blocker would have
+  tripled the candidate set to adjudicate them.
+
+What the class *does* contain is four mechanical shapes, and those landed
+as `undecorated()`: a leading count, a trailing parenthetical gloss, a
+`Label:` prefix, a leading article or `old`. **36 merges added, all 36
+hand-read and correct**, for +48 candidate pairs (236 to 284).
+
+Three faults the measurements caught and reading did not:
+
+1. **The fold was dead code without a blocker.** `block` buckets on `key`,
+   which strips none of the four decorations, so those 36 pairs were never
+   proposed. A new fold owes a blocker.
+2. **The blocker was useless without a decision rule.** With `fold` added
+   and `decide` untouched, 21 of the 36 fell to `unsure` and 2 to
+   `different`. A blocker feeding a classifier that cannot act on what it
+   hands over adds candidates and nothing else.
+3. **`_MAP_LABEL` with every part optional also matched the empty string**,
+   so `()` counted as a map key.
+
+And a guard: `keyed_apart`, which is `_numbered_apart`'s argument moved to
+brackets. **Planted -- killing it adds 4 merges and all 4 are wrong**, two
+groups of one creature with different letters on one map.
+
+### 2. Clustering -- built as components, because the premise was false
+
+The design was picked after measuring, not before:
+
+```
+transitivity violations over the six graphs                        0
+largest group                                             4 entities
+pairs inside a group nothing ever compared                        12
+pairs inside a group ruled `unsure`                                1
+```
+
+**Zero violations, so a correlation objective has nothing to correct.**
+PIVOT's 3-approximation would never be exercised, and an approximation
+that never binds hides the day it starts to. `Clustering.violations` is
+the trigger instead.
+
+The real risk turned out to be **silent inference**, not contradiction:
+the closure asserts 12 merges no decision supports and talks over one
+`unsure`. Reported, not repaired -- the honest answer to *"is this group
+one thing"* is sometimes *"nobody asked"*.
+
+Result: **2,081 entities to 1,888 groups**, 155 of them folding something.
+
+* **An all-zero gate that has never been shown reachable is not a gate.**
+  `violations` is 0 on real data, so four hand-built cases prove each
+  field fires: a contradicted chain, an unclosed chain, an
+  `unsure`-closed chain, and a `different` pair that stays two groups.
+
+### 3. The detector swap -- the half-done comparison, finished
+
+The missing half was the current extractor's recall on the same gold. Two
+of the ten gold pages are from the unconverted off-edition book the
+extractor never ran on, so the fair comparison is the other **8 pages, 55
+gold entities, identical scorer**:
+
+```
+arm                          cands    P        R       F1
+GLiNER @0.50 (frozen)           51   72.5%   48.7%   58.3%
+extractor, page-attributed      60   43.3%   34.2%   38.2%
+extractor, module-wide        3533    1.2%   56.6%    2.4%
+```
+
+The extractor is bracketed because its page attribution comes from *fact*
+provenance, which under-credits a name seen on one page whose fact grounds
+on another. **Even its most generous recall ceiling is 56.6%** -- 8 points
+above GLiNER, bought with 3,533 candidates over 8 pages.
+
+So: **GLiNER is clearly better on precision and no worse on recall**, and
+the swap is justified on the measurement rather than on the furniture
+census alone. Caveat stays: 8 pages, 55 entities.
