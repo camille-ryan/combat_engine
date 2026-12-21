@@ -180,6 +180,126 @@ not.
 **What the union still misses** includes a named character whose name is a
 **digit**, which no capitalisation rule and no dictionary can reach.
 
+## Appositive bootstrapping: drift, measured
+
+The appositive arm is the highest precision in the bake-off (61%) and
+nearly the lowest recall (8%). Bootstrapping is the classical answer to
+that shape: take its few confident **typed** seeds, learn the contexts
+they sit in, use those contexts to find new names, repeat.
+
+Three guards against semantic drift, each a stated cost: a pattern must
+cover at least two distinct seeds; a new name needs at least two patterns
+agreeing, which is the same agreement principle measured at 86%; and
+growth is capped per round.
+
+**The guards slowed drift and did not stop it.**
+
+```
+rounds  candidates  found  recall   per 1,000 candidates
+     0          68      5      7%                  73.5
+     1         229     18     25%                  78.6   <- peak
+     2         458     32     44%                  69.9
+     3         758     40     56%                  52.8
+     4        1058     43     60%                  40.6
+     6        1658     46     64%                  27.7
+```
+
+Efficiency peaks at round one and falls to a third of that by round six;
+rounds five and six buy 600 candidates for 3 entities. **Rounds two to
+three is the operating point**, and there bootstrapping is the most
+efficient arm at useful recall -- 44% at 69.9 found per 1,000 candidates,
+against contrast's 74% at 17.7 and capitalisation's 78% at 10.3.
+
+Four times the efficiency at lower reach, which is the trade a seeding
+stage should make.
+
+## Staged model adjudication: the gate works, the typer is not buildable
+
+**Two stages, not three, and that is the measurement.** A binary gate --
+*is this the name of one particular thing* -- with both options phrased as
+positive categories scores **6/6 on its controls and is stable across
+runs**. A typing stage is not. Seven variants:
+
+```
+shipped 8-way enum, with a closing push      2/4   everything "not a name"
+the push removed                             0/3   negatives -> rules
+absence option renamed positively            4/8
+plus a declarative sentence                  4/8
+four kinds, headings clause removed          5/8   negatives -> people
+BINARY gate, both options positive           7/8   <- kept
+typer alone, same prompt, no negatives       0/4   everything "ordinary"
+```
+
+The last line settles it: the **same prompt and the same enum** scored 4/4
+positives when negatives shared the batch and 0/4 when they did not, so
+the answers move with **batch composition** as well as with wording and
+option set. `measure-a-model` says a judge that cannot give a stable answer
+is deleted rather than tuned, and that six tries is enough.
+
+Two prompt lessons, both already recorded in this tree and both re-earned:
+the single clause added to handle ordinary English -- *"say it is not a
+name at all"* -- sent **everything** to that option; and removing *"and
+the headings that organise them"* from the rules category stopped
+capitalised sentence-openers reading as headings and fixed a creature type
+that had been typed a character.
+
+With the gate alone, over the ten marked pages:
+
+```
+351 proposed -> 88 kept as names -> recall 47% (34 of 72)
+```
+
+So the gate is a **precision** instrument: it discards three quarters of
+what the free arms propose and keeps a third of the entities. Lower recall
+than capitalisation alone, at roughly 20 minutes of model time against
+under a second.
+
+## GLiNER, and local against the desktop
+
+```
+                 candidates   recall   load    run        per page   device
+MacBook Air             112      67%    8.6s   6.1s          0.61s   mps
+desktop                 112      67%   17.4s   6.8s          0.68s   cuda
+```
+
+**Identical outputs, and the laptop is faster.** A 150 MB encoder over ten
+pages never amortises the GPU: the work arrives as ~50 small chunks, and
+kernel-launch and transfer overhead exceed the compute saving. The desktop
+also loads the model twice as slowly. **A GPU is not the answer to a small
+model on small batches**, which is the same shape as this tree's finding
+that a 14B gave identical coverage at twice the latency.
+
+**And it is the most efficient arm measured here, by a wide margin:**
+
+```
+arm                  entities found per 1,000 candidates
+GLiNER                                             428
+appositive bootstrap, round 1                       79
+contrast                                            18
+orthographic                                        10
+name list                                            5
+```
+
+It also **does the typing the 7B could not**, including 19 spans typed
+`real person who made the book` -- Camille's standard met directly: the
+illustrator is tagged and correctly typed, and storage declines the type
+rather than the detector hiding the name.
+
+### What it cost to get either of them running
+
+Four environment faults, none of them about the method:
+
+* `torch` 2.16 removed `torch.jit.script`, which `transformers` still
+  calls. Pin below it.
+* `gliner` needs `tiktoken`, `sentencepiece` and `protobuf`, none of them
+  declared.
+* `transformers` 5.x misreads DeBERTa's SentencePiece model as a tiktoken
+  file. Pin below 5.
+* **torch 2.15's Linux CUDA wheel segfaults on `import torch`** on that
+  machine, while the same version's macOS build is fine. `torch==2.8.0`
+  works. So "the same pins" is not the same stack across platforms, and the
+  probe that caught it was a bare import rather than the full arm.
+
 ## Arms, chosen for transfer
 
 ### Tier 1 -- transfer directly, runnable with no new dependencies
