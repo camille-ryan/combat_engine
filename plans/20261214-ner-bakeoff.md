@@ -839,9 +839,24 @@ Recorded because they are the argument for controlling a metric:
    predicted singletons. The control caught the author, not the code --
    which is the case a self-test most often earns its keep on.
 
-**The assignment is now the O(n^3) Hungarian and is checked against brute
-force over 300 random matrices at zero deviation.** No numpy or scipy in
-this tree, so it is hand-written, which is exactly why it is checked.
+**The assignment is now `scipy.optimize.linear_sum_assignment`
+(Jonker-Volgenant), with the hand-written Hungarian kept as a control.**
+scipy arrives via `uv run --with scipy` and is deliberately **not** added
+to `pyproject.toml`, which keeps everything but `lxml` optional on the
+stated argument that a dependency an instrument needs can redden a run for
+the wrong reason.
+
+The two agree to **zero deviation on all 14 real matrices**, shapes from
+1x1 up to **93x94** -- which also retires the worry that the hand-written
+one was wrong: every CEAF figure above stands unchanged.
+
+* **Two independent implementations agreeing on the real matrices beats
+  either one agreeing with brute force on toy matrices**, because the toy
+  matrices are the author's choice and the real ones are not.
+* **Without scipy the comparison is vacuous** -- it would compare the
+  local solver against itself and still print `ok`. It says VACUOUS
+  instead and names the flag that makes it real. A check that cannot fail
+  is not a check.
 
 * **Control a cluster metric against a degenerate clustering before
   believing it on real data.** Perfect, all-singletons and one-blob are
