@@ -960,3 +960,111 @@ above GLiNER, bought with 3,533 candidates over 8 pages.
 So: **GLiNER is clearly better on precision and no worse on recall**, and
 the swap is justified on the measurement rather than on the furniture
 census alone. Caveat stays: 8 pages, 55 entities.
+
+## A second corpus, and the "network effect" is frequency in disguise
+
+Camille's ask: run the frozen NER and the resolution over a much larger
+OCR corpus on the desktop, and look for a **network effect** -- whether an
+entity appearing in more than one source is thereby more trustworthy.
+
+**27 books, 2,107,966 words** -- 5.7x this tree's corpus. The project also
+ships a hand-curated registry of **4,269 entities**, each carrying the list
+of books it appears in, which makes it a *silver standard*: agreement with
+it is agreement with another pipeline, never correctness.
+
+### The run
+
+GLiNER-small on the desktop GPU: the whole corpus in **under three minutes
+of inference**, 0 truncation warnings, 9,927 accepted fiction spans folding
+to **7,226 entities** (1.37 surface forms each). `resolve.py` was shipped to
+the desktop verbatim and md5-checked both sides, so the fold is this tree's
+`undecorated()` and not a reimplementation of it.
+
+**The chunk size did not transfer, and it failed silently.** `CHUNK = 1200`
+*characters* is right for a 500-word page here and wrong for continuous OCR:
+GLiNER's window is 384 tokens, this text tokenizes at 2-4x prose density
+because of markdown tables and scan artefacts, and the first run warned
+`Sentence of length 509 has been truncated to 384` on chunk after chunk
+while exiting 0. Eleven books of output were discarded.
+
+Shrinking the character count does not fix it. Measured over a 180,000
+character sample, the **median** is far under the window at every size
+while the **max** still breaks it at 500 characters:
+
+```
+chunk chars   max tokens   p95   median   over 384
+       1200          810   352      258    4/149
+        800          622   246      173    4/224
+        500          419   151      107    1/359
+        400          350   120       86    0/449
+```
+
+* **Chunk by tokens, not characters, and assert the fit.** The splitter
+  yields `(word, start, end)`, so slicing on token index and recovering the
+  span from its own offsets is exact. 300 tokens, 30 overlap, and a guard
+  that **raises** rather than warns -- a truncation that only warns is a
+  truncation that gets ignored twice.
+
+### The headline result, which is a negative
+
+Agreement with the registry, by how many books our entity appears in:
+
+```
+books     ours   agreement
+    1     5633      40.7%
+    2      805      65.0%
+  3-4      459      69.7%
+  5-9      255      73.7%
+10-99       74      82.4%
+```
+
+Monotonic, doubling across the range. And **it is an artefact.** An entity
+in more books is also mentioned more often, so breadth and frequency are
+confounded. Holding mentions fixed and varying breadth:
+
+```
+mentions        1 book      2 books     3+ books
+     3-5    55.6% n=882  56.9% n=260  36.1% n=97
+    6-15    79.4% n=574  73.9% n=280  66.7% n=237
+  16-inf    92.7% n=177  85.6% n=125  82.8% n=454
+```
+
+**Read across a row: breadth at fixed frequency makes agreement WORSE, in
+every band.** Read down a column: frequency at fixed breadth is worth 63
+points. So there is no network effect from breadth; there is a frequency
+effect that breadth correlates with.
+
+The predictor is **mentions per book**:
+
+```
+per book        n   agreement
+   0-1.5     3335      27.4%
+   1.5-3     1808      48.0%
+     3-6     1006      68.5%
+    6-12      657      81.9%
+  12-inf      420      89.8%
+```
+
+And the broad-but-thin cell -- 3+ books, under 2 mentions in each -- sits at
+**35.5%** and explains the whole reversal when read: it is **genre
+vocabulary**. Character-class words, common monster nouns, and ordinary
+English animals. Those appear in every book of a line *because they are
+common nouns*, so breadth without density selects for exactly the thing the
+"ordinary English word" sink label exists to catch.
+
+* **Control cross-source agreement against frequency before believing it.**
+  It is the most plausible-looking signal available on a multi-source
+  corpus, the curve is beautifully monotonic, and on this corpus it is
+  entirely explained by something cheaper to measure.
+* **Two pipelines agreeing on a distribution is not evidence either is
+  right.** Our 22.0% multi-source rate independently reproduces the
+  registry's 20.6%, which reads as convergent validation and says nothing
+  about whether breadth means anything -- both inherit it from the corpus.
+
+### Incidental
+
+The registry's own type vocabulary has drifted: alongside its seven main
+types sit `location` (3), `power` (3), `sourcebook` (1), `demiplane` (1),
+`region` (1) and `adventure module` (1) -- singletons that duplicate or
+cut across the main set. The same one-symbol-many-needs shape this tree
+has paid for twice.
