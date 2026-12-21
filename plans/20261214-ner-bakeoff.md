@@ -300,6 +300,158 @@ Four environment faults, none of them about the method:
   works. So "the same pins" is not the same stack across platforms, and the
   probe that caught it was a bare import rather than the full arm.
 
+## The gold, corrected twice, and what the corrections cost
+
+**The authored fields were never a truth set** -- a by-product of making
+scenes playable, 21 of 184 scenes, and 71% of the real names the arms found
+absent from them. Replaced with hand-marked pages.
+
+**Then the hand-marked pages were wrong too.** Six of ten were marked from
+a PARTIAL read -- as little as 27% of one page -- while every arm sees the
+whole thing, so arms were penalised for finding entities on text nobody had
+looked at. Re-marked in full: **82 fiction entities, not 72**.
+
+The gold now carries three classes, and the split is Camille's standard:
+
+```
+entities         82   the fiction, each typed person/place/creature/thing/group/idea
+out_of_fiction   21   real people who made the book -- TAGGED and typed, not suppressed
+unscored         97   rules vocabulary and product names: no arm has a type that
+                      could be right, so they are excluded from BOTH sides
+```
+
+## Scoring, after three faults were fixed
+
+* **Units did not match.** Precision counted candidates that matched while
+  recall counted entities matched, and two candidates can map to one
+  entity. Each entity is now claimed by at most one candidate.
+* **Variants competed.** `hobgoblin`, `hobgoblins`, `The hobgoblins` were
+  three candidates fighting over one entity, two scoring as errors. They
+  collapse to one key now -- by suffix removal, **not `str.strip`**, which
+  takes a character set.
+* **The comparison favoured the typed arm.** Its illustrator spans were
+  filtered out of its denominator while the untyped arms were penalised for
+  finding the same names.
+
+Mentions are reported beside distinct words, because a name appearing
+twenty times counted once and an arm that finds one frequent name scored
+like one that finds twenty rare ones.
+
+## Per type, which is where the aggregate hid everything
+
+```
+arm              person      place   creature      thing      group   out-of-fic
+(gold)               22         20         27          6          5          21
+ortho               95%        90%        37%        50%        80%        38%
+contrast            95%        85%        33%        17%        60%        38%
+gliner              82%        90%        30%        67%       100%         5%
+gate                64%        50%        44%         0%         0%         5%
+boot                45%        65%        11%        17%        20%         0%
+name list           36%        10%        70%         0%         0%         0%
+```
+
+**The arms are specialists.** The name list is the best creature finder by
+a wide margin and near-useless elsewhere; capitalisation beats the neural
+arm on people and places; creatures are the hard class for everything else
+and are the largest class.
+
+**One claim retracted:** the neural arm was reported as meeting the
+illustrator standard. It assigns the right type when it finds one and
+**finds 1 of 21** -- capitalisation finds 8. Right about the capability,
+wrong about the coverage, and only the per-type table exposed it.
+
+## Routing by proposer: every predicted recall gain, no precision
+
+```
+route                              cands      P     R     F1 | person  place  creature
+gliner alone                          97  57.7%   54%  56.0% |   82%    90%     30%
+gliner + (gaz n ortho)               143  43.4%   60%  50.4% |   91%    90%     44%
+gliner + (ortho n contrast)          294  25.2%   72%  37.3% |  100%   100%     48%
+gliner + gaz + (ortho n contrast)    664  12.2%   79%  21.1% |  100%   100%     74%
+```
+
+Adding the dictionary took creatures 30% -> 74%; adding the agreement of
+the two capitalisation arms took people and places to 100%. **No route
+beats the single arm on F1**, because each arm brings its type's noise with
+its type's expertise and **nothing types the merged set** -- the neural arm
+scores text, not spans handed to it.
+
+Which route is right depends on what follows. With an adjudicator
+downstream the 79%-recall route is the better input: an adjudicator can
+discard a bad candidate and cannot recover one never proposed. That is
+`propose.py`'s generous-finder argument a layer down.
+
+## Confidence, and a three-band policy
+
+The neural arm's score is strongly informative and was being discarded:
+
+```
+score band   candidates   precision
+0.90-1.00             7       100%
+0.60-0.90            35        80%
+0.40-0.60            55        38%
+0.15-0.40           182        12%
+```
+
+Three bands over two signals -- score, and how many arms agree:
+
+```
+accept: score>=0.6 or 5 of 5 arms     43 candidates    81% precision
+reject: score<0.5 and <2 arms        ~900 candidates   19 entities lost
+adjudicate: the rest                 373 candidates     9% precision
+```
+
+**The accept and reject bands work; the adjudication band does not
+shrink.** The pool is 1,334 candidates for 103 entities -- 6.7% correct --
+and two signals can sort it without making it small. Two reasons, both
+structural:
+
+* the score exists only for spans the neural arm proposed, so everything
+  the free arms contributed is uncertain by default;
+* **the agreement signal is weaker than it looks.** `contrast` is a
+  filtered `ortho` and the bootstrap seeds from capitalisation, so "2 or
+  more arms" accepted 406 candidates at 16% and the accept rule needs
+  **5 of 5** to reach 81%. Correlated voters do not vote twice.
+
+So there are two independent signals here, not six.
+
+## Stacking: a tree over the arms' outputs
+
+The first thing to beat the best single arm, scored **leave-one-PAGE-out**
+so no name appears in both train and test:
+
+```
+model                      thr   kept      P     R     F1
+gradient boosting          0.3     82  65.9%   61%  63.2%
+random forest              0.5     88  58.0%   57%  57.6%
+decision tree (depth 3)    0.8     78  60.3%   53%  56.3%
+the best single arm          -     97  57.7%   54%  56.0%
+```
+
+**And the importances say the ensemble is not what is working:**
+
+```
+0.724  the neural arm's score
+0.092  candidate length
+0.057  frequency in the book
+0.052  proposed by the 7B gate
+0.041  how many arms agreed
+```
+
+The four free arms do not reach the top seven. What the tree adds is two
+**cheap string statistics** -- a long, rare string is more likely a name --
+which no arm encoded. So the honest description is *one model's confidence
+plus two string features*, not an ensemble.
+
+**89 positives over ten folds is ~9 held out per fold**, so the 7-point
+margin is about six entities: treat the ordering as suggestive and the
+margin as soft. The threshold is also picked on the out-of-fold
+predictions, which is mildly optimistic and has no room for a nested split.
+
+What this establishes regardless of the margin: **the arms are redundant,
+the neural confidence is load-bearing, and the missing piece is a score for
+candidates that arm did not propose** -- which is `#1803`'s `ask()`.
+
 ## Arms, chosen for transfer
 
 ### Tier 1 -- transfer directly, runnable with no new dependencies
