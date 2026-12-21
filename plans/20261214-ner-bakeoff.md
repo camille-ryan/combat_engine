@@ -124,6 +124,62 @@ so those two clip real names more than they invent; and the judging
 standard counted weapons, skills, powers and stat-block labels as **not**
 names, which is stricter than the stored graph's own taxonomy.
 
+## Recall, measured properly -- and it reverses one verdict
+
+**The authored npc/foe fields are not a truth set.** They are a by-product
+of making scenes playable: every importer draft writes zero, all 21 names
+were typed by hand at the finishing step, they cover 21 of 184 scenes, and
+one adventure of 35 scenes contributed none. **71% of the real names the
+arms found are absent from them** -- including a character mentioned 128
+times and an adventure's own title location. Recall scored against them was
+never recall.
+
+So: **10 pages hand-marked, 72 entities**, stratified across prose, mixed
+and stat-block, and including the unconverted 2e book. Arms are given
+book-level statistics and credited only for the marked pages' entities,
+because a "seen 3+ times" floor starves on a 500-word page.
+
+```
+arm                candidates   prose   mixed   stat-block    ALL
+orthographic             5438     84%     74%          67%    78%
+contrast                 3000     76%     74%          67%    74%
+gaz-permissive           6061     43%     22%          75%    42%
+gaz-multiword            2486      5%      9%          25%    10%
+appositive                118      8%     13%           0%     8%
+```
+
+**The gazetteer verdict reverses by population, and both readings are
+true.** It is blind to the invented cast -- 1 of 21 hand-typed NPC names --
+and it is the **best arm on stat-block pages at 75%**, where the entities
+are printed creature types. It is complementary, not simply worse.
+
+**Two arms reach 89% and the rest add nothing to recall:**
+
+```
+orthographic                      1,720 candidates    78%
+orthographic + gazetteer          3,351               89%
++ contrast                        3,402               89%
++ appositive                      3,410               89%
+```
+
+So the architecture is **union for candidates, agreement for precision** --
+the generous-finder-plus-adjudicator shape, one layer down from where
+`propose.py` already uses it. Contrast and appositive earn their place on
+precision (16% and 61% against 11%) and not on recall.
+
+Contrast's trade is confirmed on a real gold: **45% fewer candidates for 4
+points of recall**.
+
+Limits: 72 entities means one entity is 1.4 points; credit is given for a
+head token, which is generous; and the candidate counts are book-level
+while recall is over ten pages, so **precision cannot be read off this
+table**. Three judgement calls are recorded in the gold file -- species
+type-nouns count, broad categories do not, unnamed definite descriptions do
+not.
+
+**What the union still misses** includes a named character whose name is a
+**digit**, which no capitalisation rule and no dictionary can reach.
+
 ## Arms, chosen for transfer
 
 ### Tier 1 -- transfer directly, runnable with no new dependencies
