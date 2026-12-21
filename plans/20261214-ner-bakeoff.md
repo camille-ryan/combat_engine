@@ -452,6 +452,78 @@ What this establishes regardless of the margin: **the arms are redundant,
 the neural confidence is load-bearing, and the missing piece is a score for
 candidates that arm did not propose** -- which is `#1803`'s `ask()`.
 
+## FROZEN: the configuration the bake-off settled on
+
+```
+GLiNER-small, 8 typed labels (7 + an "ordinary English word" sink),
+scored per page, accepted on mean-score-across-the-book >= 0.50
+    precision 79.4%   recall 52%   F1 63.2%
+    leave-one-PAGE-out, so the threshold is tuned on nine pages and
+    applied to the tenth
+```
+
+How it got there, from a 56.0% start, with **no training and no second
+model**:
+
+```
+                                             P      R      F1
+small, 7 labels, page score >= 0.4       57.7%    54%   56.0%
+tuned threshold                          64.6%    62%   63.4%
+mean-over-book aggregation               79.4%    52%   63.2%   <- frozen
+```
+
+* **A bigger model is worse.** small 57.5% > medium 54.2% > large 46.2% at
+  each model's own best threshold, so not a calibration artefact. No
+  explanation offered.
+* **Label phrasing is the biggest lever and plainer is better.** Three
+  ordinary words beat seven carefully-written ones; the domain-tuned
+  phrasing was the worst of six sets. An "ordinary word" **sink** lifts
+  precision, the same effect that fixed the 7B gate.
+* **Aggregate with the MEAN, never the max.** Max promotes anything that
+  scored high on one page of five hundred; the mean requires consistency.
+  Count-based and ubiquity-capped rules are worse than no aggregation --
+  "names are rare but recurrent" is **false**, because major characters
+  appear on many pages.
+* **A threshold tuned on one label set is meaningless for another**: the
+  typed set optimises at 0.50 where three words want 0.65, because more
+  labels spread the probability mass.
+* **Stacking lost once the base feature was tuned.** 59.9% against the
+  arm's 64.9% on the same leave-one-page-out basis, with the neural
+  features carrying 80% of the importance and the five free arms below
+  candidate length. Stacking buys something only while the best single
+  feature is undertuned.
+
+### The criterion that governs production names
+
+Camille's standard, narrowed: a production name may or may not be found,
+**as long as it is not mistaken for module content**. Of the three detected
+on the marked pages, two are typed `real person who made the book` and one
+is mistyped -- at **0.32, below the operating threshold**, so it is
+rejected anyway. n=3, so this is absence of evidence for the failure mode
+rather than a guarantee.
+
+### What the remaining errors are, and where they belong
+
+Precision misses are **16, and only four are real**: the rest are
+truncations at a chunk edge, a gold gap, and an **apostrophe fault in the
+scorer** -- `serpent s eye` against the gold's `Serpent's Eye` is a correct
+find failing to match. So the true precision is above 79.4%.
+
+Recall misses are **46, and 78% of them are two classes**: generic species
+nouns (18) where a dictionary scores 70% and a contextual model declines a
+common noun, and production names (18) sitting in a bare credits list with
+no sentence for a contextual model to read.
+
+**Both holes are covered by cheap arms that the model cannot replace** --
+the dictionary for species, the credit zone for production names. That is
+a better argument for combining than the blind unions were, because it
+fixes two identified non-overlapping gaps rather than improving an average.
+
+**And the surface-variant errors are deferred to entity resolution**, which
+is where they belong: `serpent s eye` / `Serpent's Eye`,
+`karavako` / `Karavakos`, `hobgoblin` / `hobgoblins` are one entity under
+two strings, which is round two's problem and not a detector's.
+
 ## Arms, chosen for transfer
 
 ### Tier 1 -- transfer directly, runnable with no new dependencies
