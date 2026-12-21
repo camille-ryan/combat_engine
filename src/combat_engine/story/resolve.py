@@ -14,8 +14,8 @@ literature uses them:
 
 | stage | here |
 |---|---|
-| normalise | `key()` -- fold case, accents, a leading article |
-| **block** | three signals, unioned. The stage that makes it tractable |
+| normalise | `key()`, then `typographic()`, then `undecorated()` |
+| **block** | four signals, unioned. The stage that makes it tractable |
 | compare | a feature vector per pair, name **and** relational |
 | classify | the model, from a closed set, shown both sides |
 | cluster | pairwise decisions into groups. **Not built; see below** |
@@ -24,7 +24,7 @@ literature uses them:
 classifier recovers, so each blocker reports its own *pair completeness*
 rather than one number for the union.
 
-## Three blockers, because they fail differently
+## Four blockers, because they fail differently
 
 Measured over the six graphs:
 
@@ -32,8 +32,29 @@ Measured over the six graphs:
 signal            catches                        misses
 edit distance     a one-letter variant           EVERY short-form alias
 tail match        the short-form alias           nothing; it over-proposes
+fold equality     printed decoration             anything not an exact fold
 neighbour jaccard alias vs named-after           needs degree
 ```
+
+**`fold` is a bucket, so it is the only one that is not O(n^2)** -- and it
+exists because the two name signals block on `key`, which strips neither a
+count nor a gloss nor a label prefix. `undecorated` could fold 36 pairs
+that were never *proposed*, so the fold was dead code until this blocker
+fed it. Cost is +48 candidate pairs over the six graphs, 236 to 284.
+
+**An exhaustive scan is what found it.** Every within-module pair, scored
+by two signals, and the token-subset class came back at **22.8% pair
+completeness** -- 609 pairs where one name's tokens are a proper subset of
+the other's, of which `block` proposed 139. Reading a sample of 30 by hand
+is what turned that into this change rather than a wider blocker: **only 9
+of the 30 were duplicates at all.** The dominant miss is *type against
+instance* -- a creature type against a named group of them -- which must
+never merge, and several others are extraction defects (a whole quoted
+letter stored as a name, a coordinated pair stored as one group, a figure
+caption, a section heading).
+
+So the subset signal is **not** added as a blocker. The mechanical shapes
+inside it are, via `undecorated`, where the precision is checkable.
 
 The edit blocker alone proposes 221 pairs and **misses all 51 tail pairs**,
 because it bounds the length gap at 6 and a short form sits up to 22 away.
@@ -71,6 +92,7 @@ decision, so the verifier is shown it and told it is unreliable.
 """
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -117,6 +139,28 @@ def key(name: str) -> str:
 #: gone the key is a bare trailing token indistinguishable from the ordinal
 #: in `room 1`, and dropping *that* would fold two numbered rooms together.
 MAP_KEY = re.compile(r"\s*\([A-Za-z0-9]{1,3}\)\s*$")
+
+#: The four printed decorations `undecorated` strips. Each was read off an
+#: exhaustive scan of every within-module pair, not guessed.
+_LEADING_COUNT = re.compile(r"^\s*\d+\s+")
+_PARENTHETICAL = re.compile(r"\s*\(([^)]*)\)\s*$")
+_LABEL_PREFIX = re.compile(r"^[A-Za-z][A-Za-z ']{0,24}:\s*")
+_LEADING_WORD = re.compile(r"^(old|the)\s+", re.I)
+
+#: A bracket's contents that is a map label rather than a gloss: a short
+#: letter/digit run, optionally a range. `(B)`, `(G1-G6)`; not `(Wisdom)`.
+#: The range separator is an EN DASH as well as a hyphen, because the
+#: modules print one -- written as the escape `\u2013` so `ruff`'s
+#: ambiguous-character rule passes without narrowing the pattern to ASCII.
+#: **At least one character is required**: written with every part
+#: optional the pattern also `fullmatch`es the empty string, so `()` would
+#: have counted as a map key and made two glosses "keyed apart".
+_RUN = r"(?:[A-Za-z]{1,2}[0-9]{0,2}|[0-9]{1,2})"
+_MAP_LABEL = re.compile(rf"{_RUN}(?:[-\u2013]{_RUN})?")
+
+#: A name may carry a count, a prefix and a bracket at once, so the strip
+#: repeats. Three is above the deepest seen (two brackets plus a count).
+_STRIP_PASSES = 3
 
 #: Endings that take `-es` rather than a bare `-s`.
 SIBILANT = ("s", "x", "z", "ch", "sh")
@@ -172,6 +216,82 @@ def typographic(name: str) -> str:
     if words:
         words[-1] = _singular(words[-1])
     return " ".join(words)
+
+
+def undecorated(name: str) -> str:
+    """`typographic`, plus the four decorations a *printed* name carries.
+
+    `typographic` folds a plural, a capital and a short map key, and the
+    fold-equal class it finds is 50 pairs over the six graphs. Reading an
+    exhaustive scan of every within-module pair showed four more shapes,
+    each of which is page furniture rather than part of the name:
+
+    | shape | example form |
+    |---|---|
+    | a leading count | `3 javelins` against the singular |
+    | a parenthetical gloss | `… (Racial Power)`, `… (Wisdom)` |
+    | a label prefix | `Channel Divinity: …` |
+    | a leading article or `old` | `old … Road` against `… Road` |
+
+    **Measured: this adds 36 merges to `typographic`'s 50, and all 36 were
+    hand-read and are correct.** Three further candidates are refused by
+    `keyed_apart`, and those three were the only wrong ones in the class --
+    so the guard is not a precaution, it is the whole precision story.
+
+    **Kept separate from `typographic` deliberately.** That function's
+    100%/81% figures are measured against the held-out edit pairs and
+    `decide` leans on them as its first test; folding more into it would
+    retire a measured claim and replace it with an unmeasured one. Two
+    folds also means each one's blocker is switchable, which is how every
+    other signal here reports its own pair completeness.
+
+    **Not an edit-slack fold.** The same argument `typographic` makes: the
+    pairs slack would add are the ones `_numbered_apart` and `EDIT_SHARE`
+    exist to refuse, and a rule that undoes the blocker's refusals
+    downstream is worse than no rule.
+    """
+    text = name
+    for _ in range(_STRIP_PASSES):     # a name may carry several at once
+        stripped = _PARENTHETICAL.sub(
+            "", _LABEL_PREFIX.sub("", _LEADING_COUNT.sub("", text))).strip()
+        if stripped == text:
+            break
+        text = stripped
+    return typographic(_LEADING_WORD.sub("", text))
+
+
+def map_keys(name: str) -> set[str]:
+    """Every bracketed map key the printed name carries, upper-cased.
+
+    A bracket holding *words* is a gloss and not a key -- `(Racial Power)`
+    is not a label on a map -- so only short letter-and-digit runs count,
+    including a range like `G1-G6`.
+    """
+    found, text = set(), name
+    while (match := _PARENTHETICAL.search(text)):
+        inner = match.group(1).strip()
+        if _MAP_LABEL.fullmatch(inner):
+            found.add(inner.upper())
+        text = text[:match.start()]
+    return found
+
+
+def keyed_apart(left: str, right: str) -> bool:
+    """Both names carry map keys and they share none -- so two labelled
+    things, not one thing written twice.
+
+    **`_numbered_apart`'s argument, moved to brackets.** A module keeps two
+    same-named groups apart on one map by the letter it prints beside each,
+    so `(B)` against `(F)` is the distinction the page was most careful to
+    draw -- and `undecorated` throws exactly that away in order to match
+    the rest of the name.
+
+    Measured on the exhaustive scan: of the 39 pairs `undecorated` folds
+    and `typographic` does not, this refuses **3, and those 3 were the only
+    wrong merges in the class.** 36 of 36 survive, hand-read.
+    """
+    a, b = map_keys(left), map_keys(right)
+    return bool(a and b and not a & b)
 
 
 def edits(a: str, b: str, cap: int = EDITS) -> int:
@@ -259,7 +379,7 @@ def _numbered_apart(a: str, b: str) -> bool:
 
 
 def block(graph: Any, *, edit: bool = True, tail: bool = True,
-          relational: bool = False) -> list[Pair]:
+          relational: bool = False, fold: bool = True) -> list[Pair]:
     """Candidate pairs, unioned and labelled by which finder proposed them.
 
     Each blocker is switchable so its **own** pair completeness can be
@@ -332,6 +452,29 @@ def block(graph: Any, *, edit: bool = True, tail: bool = True,
                     if j >= JACCARD:
                         note(ix, iy, "relational", jaccard=round(j, 3),
                              shared=len((a - {iy}) & (b - {ix})))
+
+    if fold:
+        # **A bucket, not a pairwise sweep.** Every other signal here is
+        # O(n^2) over the module; an equal fold is a dict, so this one is
+        # O(n) and its cost does not scale with the corpus.
+        #
+        # It exists because the two name signals block on `key`, which does
+        # NOT strip a count, a gloss or a label prefix -- so the 36 merges
+        # `undecorated` can make were never proposed to `decide` at all. A
+        # downstream fold with no blocker to feed it is dead code, which is
+        # what an exhaustive scan found it to be.
+        buckets: dict[str, list[str]] = {}
+        for e in graph.entities.values():
+            if e.name:
+                buckets.setdefault(undecorated(e.name), []).append(e.id)
+        for folded, ids in buckets.items():
+            if not folded or len(ids) < 2:
+                continue
+            for ix, iy in itertools.combinations(sorted(ids), 2):
+                left, right = graph.entities[ix].name, graph.entities[iy].name
+                if keyed_apart(left, right):
+                    continue
+                note(ix, iy, "fold")
 
     # Fill the features every pair should carry, whichever finder proposed
     # it -- a verifier shown a blank relational score cannot use it.
@@ -564,6 +707,15 @@ def decide(pair: Pair, left_name: str, right_name: str, *,
     that can are `modules/tail-truth.json` and `modules/resolve-truth.json`
     -- both git-ignored and keyed by digest, so neither carries a name.
     """
+    if keyed_apart(left_name, right_name):
+        # **Before the equal fold, because it has to beat it.** Two names
+        # carrying disjoint map keys are the two things the page was most
+        # careful to separate, and every fold here drops the bracket in
+        # order to match the rest of the name. `_numbered_apart` makes the
+        # same call for a trailing number and the blocker applies it; this
+        # is the bracketed half, applied here so a pair reaching `decide`
+        # from any blocker gets it, not only from `fold`.
+        return "different"
     if typographic(left_name) == typographic(right_name):
         # **First, and `referential` is the test it has to beat.** An equal
         # fold means the two are one name modulo a plural, a capital and a
@@ -578,6 +730,23 @@ def decide(pair: Pair, left_name: str, right_name: str, *,
         # plural are two entities nothing ever linked, so 17 of the 31 true
         # pairs in the held-out set scored under the threshold and went to
         # `unsure` -- a dead end, the verifier measuring 5% merge recall.
+        return "same"
+    if undecorated(left_name) == undecorated(right_name):
+        # **The same argument one decoration further out, and it has to sit
+        # here rather than below `referential` for the same reason.** A
+        # count, a gloss, a label prefix and a leading article are printed
+        # furniture; two names equal once they are off are one name written
+        # twice.
+        #
+        # Found by measuring, not by reading: `fold` was proposing these 36
+        # pairs and `decide` had no rule for them, so 21 fell through to
+        # `unsure` and 2 to `different` -- a blocker feeding a classifier
+        # that cannot act on what it is handed. **A new blocker owes a
+        # decision rule, or it only adds candidates to adjudicate.**
+        #
+        # `referential` is one of the 2 it got wrong: a `Prefix: X of Y`
+        # against `X of Y` fires it, and they are plainly one thing, which
+        # is why this cannot go after it.
         return "same"
     long_name = max((left_name, right_name), key=len)
     if referential(long_name):
