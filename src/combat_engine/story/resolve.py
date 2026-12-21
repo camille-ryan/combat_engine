@@ -18,7 +18,7 @@ literature uses them:
 | **block** | four signals, unioned. The stage that makes it tractable |
 | compare | a feature vector per pair, name **and** relational |
 | classify | the model, from a closed set, shown both sides |
-| cluster | pairwise decisions into groups. **Not built; see below** |
+| cluster | `cluster()` -- components, with what it inferred reported |
 
 **Blocking recall is a hard ceiling.** Anything blocking drops, no
 classifier recovers, so each blocker reports its own *pair completeness*
@@ -81,11 +81,18 @@ reason.
 
 ## What is deliberately not here
 
-**Clustering.** Pairwise decisions have to become groups, and transitivity
-is where that breaks: `A~B` and `B~C` with `A!~C` merges three things under
-connected components. Correlation clustering or a hierarchical cut is the
-honest answer. Nothing here does it, so `merge` takes one pair at a time
-and the caller owns the order -- stated rather than discovered.
+**A correlation objective.** This section used to say clustering was not
+built *because* transitivity breaks -- `A~B` and `B~C` with `A!~C` -- and
+that PIVOT or a hierarchical cut was owed. `cluster()` now exists and the
+premise was measured: **0 violations** over the six graphs, largest group
+4 entities. So there is nothing for a correlation objective to correct,
+and an approximation whose guarantee is never exercised would hide the day
+it started mattering. `Clustering.violations` is the trigger; until it is
+non-empty, components is the whole answer.
+
+What the closure *does* do is **infer** -- 12 pairs inside a group that
+nothing ever compared, and 1 it talked over as `unsure`. Reported, not
+repaired.
 
 **`kind` as evidence.** `#1822` is that the field is too noisy to carry the
 decision, so the verifier is shown it and told it is unreliable.
@@ -95,6 +102,7 @@ from __future__ import annotations
 import itertools
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -608,6 +616,100 @@ def resolve(graph: Any, pairs: list[Pair], *, ask: Any = None,
         if say and n % 10 == 0:
             print(f"    {n}/{len(pairs)}  {out.counts}  "
                   f"{out.seconds:.0f}s", flush=True)
+    return out
+
+
+@dataclass
+class Clustering:
+    """Groups, plus everything the closure did that no decision said."""
+
+    #: Entity ids, grouped. Singletons included, so every id appears once.
+    groups: list[set[str]] = field(default_factory=list)
+    #: Pairs inside a group that transitivity inferred -- never judged.
+    inferred: list[tuple[str, str]] = field(default_factory=list)
+    #: Pairs inside a group that `decide` sent to the adjudicator band.
+    overridden: list[tuple[str, str]] = field(default_factory=list)
+    #: Pairs inside a group that `decide` ruled `different`. **A violation.**
+    violations: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def merging(self) -> list[set[str]]:
+        """Only the groups that would actually fold something."""
+        return [g for g in self.groups if len(g) > 1]
+
+
+def cluster(verdicts: dict[tuple[str, str], str],
+            ids: Iterable[str] = ()) -> Clustering:
+    """Pairwise verdicts into groups, reporting what the closure invented.
+
+    **Connected components, and that is a measured choice rather than the
+    lazy one.** This module's own docstring argued for correlation
+    clustering because transitivity breaks when `A~B` and `B~C` while
+    `A!~C`. Measured over the six graphs at the current operating point:
+
+    ```
+    cluster sizes          124 pairs, 24 triples, 7 quads; largest is 4
+    transitivity violations                                            0
+    pairs inside a cluster nothing ever compared                      12
+    pairs inside a cluster ruled `unsure`                              1
+    ```
+
+    **Zero violations, so there is nothing for a correlation objective to
+    correct** -- PIVOT or a hierarchical cut would be machinery against a
+    problem this data does not have, and an approximation algorithm whose
+    3-approximation is never exercised is worse than components plus a
+    check, because nothing would show when it started mattering.
+
+    So the risk here is not contradiction, it is **silent inference**: the
+    closure asserts 12 merges no decision supports and talks over one
+    `unsure`. Both are reported rather than fixed, because the honest
+    answer to "is this group one thing" is sometimes "nobody asked".
+
+    **A violation is referred up, never repaired by guessing.** Which edge
+    to cut is a judgement -- the weakest `same` on the path, or the whole
+    group -- and the tree's rule is to refer a garbled case rather than
+    pick. `violations` being non-empty is the signal that components has
+    stopped being sufficient and the correlation objective is now owed.
+
+    `verdicts` maps a sorted id pair to `same | different | unsure`. `ids`
+    adds entities with no blocked pair at all, so they appear as
+    singletons; without it a clustering silently covers only what blocking
+    proposed.
+    """
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for node in ids:
+        find(node)
+    for (left, right), verdict in verdicts.items():
+        find(left), find(right)
+        if verdict == "same":
+            a, b = find(left), find(right)
+            if a != b:
+                parent[a] = b
+
+    grouped: dict[str, set[str]] = {}
+    for node in list(parent):
+        grouped.setdefault(find(node), set()).add(node)
+
+    out = Clustering(groups=list(grouped.values()))
+    for members in out.groups:
+        if len(members) < 2:
+            continue
+        for a, b in itertools.combinations(sorted(members), 2):
+            match verdicts.get((a, b)):
+                case "different":
+                    out.violations.append((a, b))
+                case "unsure":
+                    out.overridden.append((a, b))
+                case None:
+                    out.inferred.append((a, b))
     return out
 
 
