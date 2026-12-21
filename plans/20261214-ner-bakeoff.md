@@ -616,3 +616,106 @@ took about 92 entities; 51 further candidates are refused by a guard
 reading an unreliable kind field; 15 of those should merge; and a
 labelling pass found the relation needed for persistent placement is **not
 extractable** from the facts currently stored.
+
+## Feeding entity resolution back into NER: two paths closed, one open
+
+Asked after round two: can the resolution work improve the detector or the
+way it is scored. Three candidates, measured rather than argued.
+
+### 1. Swap the scorer's normaliser for the project's own -- a wash
+
+The bake-off scorer folds surface variants with a hand-rolled `variant()`.
+`story/resolve.typographic()` does the same job and is already measured
+(100% merge precision on the held-out edit pairs). `variant()` is plainly
+the worse function:
+
+| input | `variant()` | `typographic()` |
+|---|---|---|
+| `Hunter's Lantern` | `hunter' lantern` | `hunter s lantern` |
+| `the Brass Compass` | `bras compas` | `brass compass` |
+| `Iron Wardens (W)` | `iron warden w` | `iron warden` |
+
+*(name-free inputs, run through both functions -- the shapes are the
+corpus's, the strings are not, because this table is about a string
+function and a printed name would make it a leak for no gain.)*
+
+It mangles a trailing `s` into the stem and leaves the apostrophe in. And
+swapping it changes **one match in 73**:
+
+```
+same threshold 0.50, ten gold pages, normaliser the only difference
+  variant()        cands 73  tp 57  P 78.1%  R 55.3%  F1 64.8%
+  typographic()    cands 73  tp 56  P 76.7%  R 54.4%  F1 63.6%
+```
+
+So **the apostrophe fault was real and cost nothing measurable.** The
+earlier note on this file -- that the fault meant true precision sat above
+the published figure -- is withdrawn; it is one span either way.
+
+**The confound that first hid this is worth more than the result.** A
+leave-one-page-out run of the two normalisers read 63.2% against 61.9%,
+with the candidate count moving 68 -> 78, which looks like one of them
+merging spans the other keeps apart. It is not. Both fold 77 raw spans to
+**71 keys** and neither merges anything the other separates. The loop tunes
+a threshold per fold, so the two arms had landed on **different operating
+points** and the comparison was not of normalisers at all.
+
+* **Two arms compared through a tuned threshold are not comparable.** Fix
+  the threshold, or the tuning absorbs the thing under test.
+
+### 2. Score NER through the full `decide()` -- closed on hygiene
+
+The tempting version: let a candidate count as found when `decide()` rules
+it the `same` entity as a gold name, which would forgive a candidate
+carrying only the second word of `m958` against the gold's full two-word
+form. Refused, and `decide()`'s own docstring is
+why -- its merge precision is **60% or 93% depending on who labelled the
+pairs**, and it says outright to quote the ordering of the candidate rules
+and not the figure.
+
+* **A metric must not be computed through an instrument whose own
+  precision is unreproducible.** An ER mis-merge would read as an NER
+  recall gain. `typographic()` is admissible in a scorer because it is
+  exact and measured; the jaccard term is not.
+
+### 3. Furniture as a precision proxy that needs no gold -- this one works
+
+Resolution has to strip map keys and stat-block debris before it can
+compare two names. That stripping is a **detector-quality signal**, and it
+is free: no labelling, whole corpus.
+
+The control first -- the rule must not fire on correct names:
+
+```
+gold entities firing the furniture rule   1/110   (m277)
+accepted GLiNER candidates firing it      0/71
+```
+
+The one hit is a creature whose printed name genuinely contains a combat
+role word, so the rule is right about the shape and wrong about the
+verdict -- a known floor, not a tunable. Clean enough that what fires is
+detector error. At corpus scale:
+
+```
+                            furniture / names          map keys
+GLiNER proposed (all)         51 / 3483   1.5%                0
+GLiNER accepted at 0.50       12 / 1584   0.8%                0
+the existing extractor       237 / 2081  11.4%              179
+```
+
+**A 14x difference, and every one of the 179 map keys is the extractor's.**
+GLiNER proposes a span out of prose and so cannot pick up a map legend
+line; the LLM extractor reads the legend as a name. The furniture appears
+in **6 of 6** module graphs.
+
+So the ER work hands NER two things:
+
+* **a precision proxy that runs on 2,081 names instead of 82**, with a
+  negative control, and no hand-marking. The gold pages can only ever
+  measure ten pages; this measures every module.
+* **a concrete argument for the detector swap** that does not depend on the
+  gold at all.
+
+The residue it does not reach: furniture is a *shape* test, so it sees a
+name that is debris and not a name that is simply wrong. It is a floor on
+precision error, never a measure of it.
