@@ -719,3 +719,131 @@ So the ER work hands NER two things:
 The residue it does not reach: furniture is a *shape* test, so it sees a
 name that is debris and not a name that is simply wrong. It is a floor on
 precision error, never a measure of it.
+
+## Round two, part two: `decide()` scored, and pairwise against cluster metrics
+
+`data/ner/er_metrics.py`. Both labelled sets, pairwise **and** by cluster,
+with every metric controlled against a hand-computable case first.
+
+### Addressing the two truth sets, which had to be solved before anything
+
+Neither file stores entity ids -- deliberately, so neither carries a name.
+
+* `resolve-truth.json` keys on `sha1(entity_id)[:12]`. **40/40 resolve.**
+* `tail-truth.json` keys on a digest that matches nothing, but carries `i`
+  -- a **global** index into the per-module tail lists concatenated in
+  alphabetical module order. Control: the row's `kinds` must equal the
+  pair's two entity kinds. **51/51.** A per-module reading of `i` scores
+  8/51 on that control, so the control is what distinguishes them.
+
+### The 10 refused pairs are a result, not a lost sample
+
+All 40 ids resolve, but **10 of those pairs are no longer blocked at all**,
+and 9 of the 10 are labelled `different`. Every one is refused by a gate
+added *after* they were labelled: `EDIT_SHARE` (6), `_numbered_apart` (4,
+**exactly reproducing its own docstring's "4 of the 9 false pairs"**), with
+the kind guard co-firing on 8.
+
+Reporting only the survivors makes the edit class 30 same / 0 different, so
+`decide()`'s MCC on it reads **+0.000** and its precision a meaningless
+100%. The first run of the script did exactly that.
+
+* **A refusal added after a set was labelled silently rewrites the class
+  balance.** Credit it at the stage it happened; do not drop the row and do
+  not score the remainder as if it were the sample.
+
+### `decide()`, pairwise
+
+```
+                     n   merge P   merge R    F1    acc    MCC    unsure
+tail class          51     60.0%     64.3%  62.1%   65%  +0.435     12
+edit survivors      30    100.0%     93.3%  96.6%   93%  +0.000      2
+pooled              81     86.0%     84.1%  85.1%   75%  +0.638     14
+```
+
+**60.0% on the tail class reproduces the figure `decide()`'s own docstring
+gives for the relabelled set** -- *"merges at 60% precision, not 87%"*. A
+recorded measurement reproducing exactly is the best evidence available
+that this harness addresses the right pairs.
+
+### Pairwise against cluster metrics, which is the point of the exercise
+
+Tail class, `unsure` treated as a refusal:
+
+```
+pairwise        P  60.0%  R  64.3%  F1  62.1%
+B-cubed         P  93.0%  R  93.8%  F1  93.4%
+MUC             P  60.0%  R  64.3%  F1  62.1%
+CEAF-m          P  87.2%  R  87.2%  F1  87.2%
+CEAF-e          P  88.0%  R  86.8%  F1  87.4%
+```
+
+Three things to read off it:
+
+* **B-cubed flatters by 31 points**, and the reason is structural: it
+  averages over *mentions*, and 72 gold clusters contain only 13
+  non-singletons, so most mentions are ones both sides trivially agree are
+  alone. **A corpus of mostly-singletons makes B-cubed look like a solved
+  problem.**
+* **MUC equals pairwise F1 to the decimal.** Not a coincidence -- 14 gold
+  `same` pairs across 13 non-singleton clusters means almost every cluster
+  is exactly size 2, and on size-2 clusters MUC's link arithmetic *is*
+  pairwise arithmetic. MUC's famous singleton blindness costs nothing here
+  and would cost everything on a corpus with large entities.
+* **CEAF sits between**, which is what it is for: a one-to-one cluster
+  alignment cannot be gamed by splitting or by merging.
+
+So on this corpus the honest headline is **62%, not 93%** -- and which
+number a resolver quotes is decided entirely by the metric, not by the
+resolver.
+
+### The adjudicator band is worth a lot and costs a lot
+
+12 of 51 tail pairs come back `unsure`. Sending them all to a merge instead
+of a refusal:
+
+```
+                 unsure -> refuse      unsure -> merge
+B-cubed F1              93.4%                 91.8%
+MUC     P/R        60.0 / 64.3           51.9 / 100.0
+CEAF-e  F1              87.4%                 84.3%
+```
+
+Recall goes to 100% and precision pays for all of it. **24% of the class
+lands in the band**, which is the real cost of the three-band policy this
+file recommends for NER, measured on the resolution side.
+
+### Two-stage, which is the number the pipeline earns
+
+```
+blocker refuses 10 pairs, 9 correctly, before decide() is asked
+decide() right about 68 of the 81 it is asked
+                                     9 + 68 = 85% of 91
+majority-class floor                           51%  (45 same / 46 different)
+```
+
+### Three implementation bugs, two of which produced plausible numbers
+
+Recorded because they are the argument for controlling a metric:
+
+1. A bitmask DP for CEAF's assignment that rebuilt each layer with a `max`
+   against the previous one, so a mask could hold a total from a different
+   number of assigned rows.
+2. A greedy fallback above 18 clusters. The real clusterings run to **93**,
+   so the fallback was not a corner -- **it was the only path that ever
+   ran**, and it understated CEAF-m on the tail class by 34 points
+   (53.5% against the true 87.2%). A greedy assignment is a lower bound and
+   is not CEAF.
+3. The author's arithmetic on a CEAF-e control: `0.5` where the answer is
+   `1/6`, because precision normalises by the sum over the **three**
+   predicted singletons. The control caught the author, not the code --
+   which is the case a self-test most often earns its keep on.
+
+**The assignment is now the O(n^3) Hungarian and is checked against brute
+force over 300 random matrices at zero deviation.** No numpy or scipy in
+this tree, so it is hand-written, which is exactly why it is checked.
+
+* **Control a cluster metric against a degenerate clustering before
+  believing it on real data.** Perfect, all-singletons and one-blob are
+  hand-computable in one line each, and they are where the metrics
+  disagree most.
