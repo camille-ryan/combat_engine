@@ -79,6 +79,51 @@ pages; and the mechanical-vocabulary filter compares the model's
 normalised name against the list, so a paraphrase of a rules term slips
 through.
 
+## Results: five label-free arms, measured
+
+Precision from 150 hand judgements over a stratified sample; recall
+against the hand-authored cast; cost on an idle machine over 736 pages and
+371,229 words.
+
+```
+arm                candidates   precision   recall   whole corpus   per page
+appositive                 72         61%      14%          0.03s     0.04ms
+gaz-multiword            1450         21%       0%          0.46s      0.6ms
+contrast                 1992         16%      86%          0.04s      0.1ms
+orthographic             3152         11%      90%          0.04s      0.1ms
+gaz-permissive           3632         11%      10%          0.45s      0.6ms
+```
+
+* **Contrast beats the capitalisation baseline on the trade** -- 45% more
+  precision for 4% less recall. An earlier note here said capitalisation
+  was doing all the work; that was right about recall and wrong overall.
+* **The appositive arm is a seed generator, now with numbers**: five times
+  the precision of anything else, a seventh of the recall.
+* **The permissive name list is worst on both axes.** The largest single
+  stratum is *"only the name list proposed this"* -- 1,814 candidates, 0%
+  precision in the sample.
+
+**Agreement beats any single arm**, which is the finding to build on:
+
+```
+appositive + contrast + orthographic          86%     34 candidates
+appositive + contrast + name-list + ortho     75%      8
+appositive alone                              55%     11
+name-list alone                                0%  1,814
+```
+
+**Cost is not a constraint.** All five arms over the whole corpus run in
+under a second, against ~88 minutes for one model pass at the measured
+7.2s a page -- four to five orders of magnitude. So these are not
+alternatives to choose between; run all of them and use the agreement.
+
+Three limits on the numbers: 14 labels per stratum gives roughly +-13
+points per stratum before the size weighting; counting a first-word-of-a-
+real-name as a near miss lifts orthographic to 25% and contrast to 35%,
+so those two clip real names more than they invent; and the judging
+standard counted weapons, skills, powers and stat-block labels as **not**
+names, which is stricter than the stored graph's own taxonomy.
+
 ## Arms, chosen for transfer
 
 ### Tier 1 -- transfer directly, runnable with no new dependencies
