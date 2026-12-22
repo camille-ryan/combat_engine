@@ -1402,3 +1402,46 @@ Offering `summary` as a fifth stance did nothing: it was never chosen in 22
 pages. **Asked as its own question** -- run from this page, or told about
 beforehand -- it is right on 17 of 22, dropping 7 of the 10 false fights and
 none of the 8 real ones. Not built in yet, and not tried on another book.
+
+### Rests, and pages that only tell of a fight
+
+Both built in. `qwen3:14b` on the desktop: now-or-about right on 19 of 22
+pages, nights on 24 of 27. The book came out at 15 fights with 9 nights and
+5 short rests. **The party still died in all 24 replays**, 18 of them in one
+fight: a solo monster fielded with eight helpers.
+
+### Who starts it?
+
+Most encounters in this book are not fights. So a fight now starts by itself
+only when the page has somebody attack whatever the party does. Anybody else
+gets a scene to talk in, with the fight behind a choice.
+
+* Two questions: who starts it, then a check on each attacker the first one
+  names. Code drops one whose own sentence has an `if` in it.
+* The page as a whole must not read as talk.
+* A solo in company is an elite. A fight is ordinary unless the page's own
+  words say otherwise.
+
+| | before | now |
+|---|---|---|
+| right on 28 labelled pages | about 15 | 22 |
+| fights the party cannot skip | 15 | 12 |
+| fights behind a choice | 0 | 36 |
+| replays that finish the book, of 6 | 0 | 2 |
+
+**The labels are Claude's and nobody has checked them, and the 28 pages were
+used to pick the rule.** So 22 flatters it. On 13 more pages with no attacker,
+two false alarms before the talk rule and none after; those two pages helped
+prompt that rule. On ten pages of six other adventures it got 7, before the
+talk rule, and that was not run again.
+
+* **Four replays die: three on one page, one on another.** The three are a
+  false alarm, a page that warns the party off attacking two hundred.
+* Letting only pages read as `fight` start one fixes that page and loses two
+  real attackers: 21 of 28. Not built.
+* **Typed lines pick the right choice 24 of 24**, on 8 of the 36 scenes, with
+  the 7B: attack, ask, walk away. Played through, an attack starts the fight
+  and the story carries on after it.
+* The replays are silent players, so they never pick a fight.
+* 21 deliberate breaks, all caught. One was missed at first and the check was
+  made stricter.

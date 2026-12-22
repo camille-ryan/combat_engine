@@ -11,18 +11,25 @@ So a model reads one page and says who is there, what part each plays and how
 dangerous it feels; `cast_list` does the rest. **No number is taken from the
 page but a count of bodies.**
 
+**Most encounters are not fights.** An adventure is full of people who fight
+only if the party makes them, and fielding those killed the party in every
+one of 24 runs. So a fight starts by itself only when the page has somebody
+attack whatever the party does. Everybody else is a scene to talk through,
+with the fight behind a choice.
+
 The questions are asked apart, because asked together the model called every
 encounter a fight:
 
-* `STANCE` -- fight, talk, avoid, or nothing here -- with the sentence that
-  shows it, checked against the page.
-* `NOW` -- asked of a fight only: is it run from this page, or is this the
-  chapter telling the DM about it beforehand? Offered as a fifth stance it was
-  never once chosen; as its own question it works.
-* `NIGHT` -- does the party sleep? A book says so in passing and a party that
-  never rests dies in its fourth fight.
-* `BEINGS` -- everyone present, each with a side. Asking for the foes alone
-  got the captives too; asking which side each is on does not.
+* `STANCE` -- is anybody here at all, and is a straight fight hopeless?
+* `NIGHT` -- does the party sleep? A book says so in passing, and a party that
+  never rests dies early.
+* `STARTS` -- for each being, who starts it. Then `PROVE`, about one being at
+  a time, because the first answer finds every attacker and some extra.
+* `NOW` -- asked when somebody attacks: is it run from this page, or is this
+  the chapter telling the DM about it beforehand?
+* `BEINGS` -- what they are, asked about one side of the fight at a time.
+* `HARD` -- only the author's own words make a fight harder than usual. Asked
+  how dangerous it looked, the model called half the book deadly.
 
 `plans/20261214-ner-bakeoff.md` has the measurements.
 """
@@ -50,10 +57,8 @@ STANCES = ("fight", "talk", "avoid", "none")
 #: When the party sleeps, against what happens on the page.
 NIGHTS = ("before", "after", "no")
 
-#: How dangerous it feels -> `module.DIFFICULTY`. The last has no band of its
-#: own: a fight the page calls hopeless is as hard as this engine builds.
-DANGER = {"easy": "easy", "standard": "standard", "hard": "hard",
-          "deadly": "deadly", "overwhelming": "deadly"}
+#: How hard the page says it is -> `module.DIFFICULTY`.
+HARDNESS = {"easy": "easy", "normal": "standard", "hard": "hard"}
 
 SIDES = ("foe", "ally", "victim", "bystander")
 
@@ -110,6 +115,37 @@ no      no such thing happens to the heroes. Also answer no when it is about oth
 
 Reply with only JSON: {"quote": the words copied exactly from the page that show it, or "" if none, "night": "before", "after" or "no"}"""  # noqa: E501
 
+STARTS = """\
+You help run a fantasy adventure where heroes may talk, sneak or fight. For each being on the page, decide who would START a fight with the heroes.
+
+attacks  the page says they attack the heroes no matter what the heroes do, or unless the heroes stop them
+if       they fight only if the heroes do something first: attack them, refuse, threaten, get caught sneaking, come too close, or get in their way. The page often says "if the PCs ..." or "if attacked". Also anyone standing guard, on duty or armed, when the page does not say they attack
+no       they do not fight the heroes here: they talk, help, flee, hide, are captive, are busy with or fighting someone else, or are only mentioned
+
+Reply with only JSON: {"beings": [{"name": the page's own name for them, "does": the words copied exactly from the page that show them attacking the heroes, or how else they treat them, "starts": "attacks", "if" or "no"}]}"""  # noqa: E501
+
+PROVE = """\
+You help run a fantasy adventure where heroes may talk, sneak or fight. Someone thinks the being named below attacks the heroes on this page. Check it against the page.
+
+First say in a few words what makes the fight happen. Then choose:
+starts    they come at the heroes themselves, even if the heroes have done nothing to them
+provoked  it takes something the heroes do first: attacking, breaking in, sneaking, refusing, meddling, or joining a battle that is not theirs
+others    they are attacking or fighting someone other than the heroes
+none      the page does not have them attacking anyone: they are guarding, talking, held, willing to fight, or only described
+
+Reply with only JSON: {"cause": a few words, "answer": "starts", "provoked", "others" or "none"}"""  # noqa: E501
+
+HARD = """\
+You help run a fantasy adventure. Does the page SAY how hard this fight is meant to be for the heroes?
+
+Only the author's own words about the odds count, such as "outmatched", "a tough fight" or "easily beaten". Old game numbers do not count, and neither does how frightening someone sounds.
+
+easy    the page says the heroes should win it easily
+hard    the page says the heroes may well lose, or are outmatched
+normal  the page does not say
+
+Reply with only JSON: {"quote": the author's words about the odds, copied exactly, or "", "hard": "easy", "normal" or "hard"}"""  # noqa: E501
+
 #: Not told to the model: words every creature carries, or none is known by.
 _PLAIN = frozenset({
     "tiny", "small", "medium", "large", "huge", "gargantuan", "magical",
@@ -147,7 +183,8 @@ def _schemas(words: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, Any]]:
     reply = {
         "beings": {"type": "array", "maxItems": 8, "items": {
             "type": "object", "properties": being, "required": list(being)}},
-        "danger": {"enum": list(DANGER)},
+        "danger": {"enum": ["easy", "standard", "hard", "deadly",
+                            "overwhelming"]},
         "arrives_later": text, "goal": text, "special": text,
     }
     return (
@@ -165,16 +202,34 @@ _SLEPT = {"type": "object", "required": ["quote", "night"], "properties": {
     "night": {"enum": list(NIGHTS)}}}
 
 
+_WHO = {"type": "object", "required": ["beings"], "properties": {"beings": {
+    "type": "array", "maxItems": 8, "items": {
+        "type": "object", "required": ["name", "does", "starts"],
+        "properties": {
+            "name": {"type": "string", "maxLength": 60},
+            "does": {"type": "string", "maxLength": 200},
+            "starts": {"enum": ["attacks", "if", "no"]}}}}}}
+_PROOF = {"type": "object", "required": ["cause", "answer"], "properties": {
+    "cause": {"type": "string", "maxLength": 160},
+    "answer": {"enum": ["starts", "provoked", "others", "none"]}}}
+_ODDS = {"type": "object", "required": ["quote", "hard"], "properties": {
+    "quote": {"type": "string", "maxLength": 200},
+    "hard": {"enum": list(HARDNESS)}}}
+
+
 @dataclass
 class Gist:
     """One page's encounter. `foes` is ready for a scene's own field."""
 
-    #: One of `STANCES`, or `"told"`: a fight this page only talks about.
+    #: One of `STANCES`, or `"told"`: an attack this page only talks about.
     stance: str
     #: The page's own words for why, or `""` when it did not ground.
     quote: str = ""
     difficulty: str = ""
+    #: Who attacks whatever the party does.
     foes: list[dict[str, Any]] = field(default_factory=list)
+    #: Who fights only if the party makes them.
+    wary: list[dict[str, Any]] = field(default_factory=list)
     later: str = ""
     goal: str = ""
     special: str = ""
@@ -183,17 +238,23 @@ class Gist:
     slept: str = ""
 
 
-def _foe(being: dict[str, Any], party: int) -> dict[str, Any]:
-    """One foe line, with the two corrections the model needs.
+def _foe(being: dict[str, Any], party: int, *,
+         company: bool = False) -> dict[str, Any]:
+    """One foe line, with the corrections the model needs.
 
     **A group is not elite.** It ranks trained soldiers that way whatever
     their number, and an elite costs double, so three riders came out as one.
+
+    **Nor is anybody a solo in company.** A solo is built to face the whole
+    party by itself; one with eight helpers was the fight nobody survived.
     """
     count = int(being.get("count") or 0)
     count = party if count < 0 else count or HORDE
     rank = being["rank"]
     if count != 1 and rank in ("elite", "solo"):
         rank = "standard"
+    elif company and rank == "solo":
+        rank = "elite"
     words = dict.fromkeys(w for w in (being["nature"], being["theme"]) if w)
     return {"count": count,
             "name": " ".join(being["name"].split()), "words": list(words),
@@ -213,12 +274,32 @@ def reader(role: llm.Role,
     words = vocabulary()
     first, second = _schemas(words)
 
-    def ask(system: str, title: str, body: str, schema: dict) -> dict:
-        about = f"\n\nTHE ENCOUNTER: {title}" if title else ""
+    def ask(system: str, title: str, body: str, schema: dict,
+            what: str = "THE ENCOUNTER") -> dict:
+        about = f"\n\n{what}: {title}" if title else ""
         return llm.structured(role, [
             {"role": "system", "content": system},
             {"role": "user", "content": f"THE PAGE:\n{body}{about}"},
         ], schema, tag="gist")
+
+    def attacks(being: dict[str, Any], body: str) -> bool:
+        """The page has them attack, and its sentence has no `if` in it."""
+        return being["starts"] == "attacks" and not _only_if(
+            being["does"], body) and ask(
+            PROVE, being["name"], body, _PROOF,
+            "THE BEING").get("answer") == "starts"
+
+    def side(names: list[str], body: str) -> list[dict[str, Any]]:
+        """These beings and nobody else on the page, as foe lines."""
+        if not names:
+            return []
+        told = ask(f"{BEINGS}\n\nTHE WORD LIST: {', '.join(words)}",
+                   f"the fight with {', '.join(names)}", body, second)
+        wanted = [_stems(n) for n in names]
+        them = [b for b in told.get("beings", ())
+                if len(b["name"].strip()) > 1
+                and any(_stems(b["name"]) & w for w in wanted)]
+        return [_foe(b, party, company=len(them) > 1) for b in them]
 
     def read(title: str, body: str) -> Gist | None:
         try:
@@ -231,25 +312,55 @@ def reader(role: llm.Role,
             said = ground(slept.get("quote", ""), body)
             if said and slept["night"] != "no":
                 out.night, out.slept = slept["night"], said[0]
-            if (out.stance == "fight"
-                    and ask(NOW, "", body, _WHEN).get("page") == "about"):
-                out.stance = "told"
-            if out.stance in ("none", "told"):
+            if out.stance == "none":
                 return out
-            told = ask(f"{BEINGS}\n\nTHE WORD LIST: {', '.join(words)}",
-                       title, body, second)
+            who = [b for b in ask(STARTS, "", body, _WHO).get("beings", ())
+                   if b["starts"] != "no"]
+            # **Both answers have to say so.** Two hundred who stop the party
+            # and take its weapons read as attackers one by one; the page as
+            # a whole reads as talk. Wrong this way round, the fight waits
+            # behind a choice. Wrong the other way, the party dies.
+            start = [] if out.stance == "talk" else [
+                b["name"] for b in who if attacks(b, body)]
+            if start and ask(NOW, "", body, _WHEN).get("page") == "about":
+                out.stance = "told"
+                return out
+            out.foes = side(start, body)
+            out.wary = side(
+                [b["name"] for b in who if b["name"] not in start], body)
+            if out.foes or out.wary:
+                odds = ask(HARD, "", body, _ODDS)
+                out.difficulty = HARDNESS[
+                    odds["hard"] if ground(odds.get("quote", ""), body)
+                    else "normal"]
         except llm.NoModel:
             return None
-        if not told:
-            return None
-        out.foes = [_foe(b, party) for b in told["beings"]
-                    if b["side"] == "foe" and len(b["name"].strip()) > 1]
-        out.difficulty = DANGER[told["danger"]]
-        out.later, out.goal, out.special = (
-            told["arrives_later"], told["goal"], told["special"])
         return out
 
     return read
+
+
+def _stems(name: str) -> set[str]:
+    """The words of a name, near enough to match a plural to its singular."""
+    return {w[:5] for w in re.findall(r"[a-z]{3,}", name.lower())}
+
+
+def _only_if(quote: str, body: str) -> bool:
+    """Is the page's own sentence for this an `if`?
+
+    The model copies *"If he is attacked, he fights"* and answers that he
+    attacks. Words it cannot find on the page prove nothing either way.
+    """
+    from .ground import ground
+
+    hit = ground(quote, body)
+    if not hit:
+        return False
+    at = body.find(hit[0])
+    start = max(body.rfind(c, 0, at) for c in ".!?\n") + 1
+    ends = [body.find(c, at + len(hit[0]) - 1) for c in ".!?\n"]
+    end = min((e for e in ends if e > 0), default=len(body))
+    return bool(re.search(r"\bif\b", body[start:end], re.I))
 
 
 def _title(scene: dict[str, Any], page: int, body: str) -> str:
@@ -281,22 +392,25 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
           chapters: Container[int] = ()) -> dict[str, Any]:
     """The same adventure with every page's encounter put in.
 
-    **A fight on a later page of a scene becomes a scene after it.** A
-    heading can run for seven pages and hold several encounters, and asking
-    once per scene found five fights in a whole book.
+    **An encounter on a later page of a scene becomes a scene after it.** A
+    heading can run for seven pages and hold several, and asking once per
+    scene found five fights in a whole book.
 
-    What the page means as talk, or as hopeless, stays the scene it was and
-    keeps its foes in `_gist`: somebody may still draw a sword.
+    **Whoever fights only if provoked gets a scene to talk in**, with a
+    choice that starts the fight. That fight is off the road: nobody reaches
+    it who did not pick it.
 
     **Rests go in where they are owed.** A night where the page gives one and
     where a chapter starts (`chapters`, their first pages), but only if there
-    has been a fight since the last; and the usual five minutes between two
+    may have been a fight since the last; and the usual five minutes between two
     fights with no night between them.
 
     `raw` is not changed. Fights it already had are asked about again rather
     than trusted, since they came from the reader this replaces.
     """
     scenes: list[dict[str, Any]] = []
+    #: Fights behind a choice, by the scene that offers them.
+    aside: dict[str, dict[str, Any]] = {}
     last: set[str] = set()
     #: A fight since the last night, and since the last rest of any kind.
     tired = winded = False
@@ -320,29 +434,45 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                  spot: int) -> None:
         nonlocal tired, winded, last
         note = {"page": page, **asdict(got)}
-        if got.stance != "fight":
-            scene.setdefault("_gist", []).append(note)
-            return
+        first = page == _pages(scene)[0]
+        level = {"level": scene["level"]} if scene.get("level") else {}
+        here = {"name": title, "_pages": f"{page}-{page}", **level,
+                "brief": " ".join(page_text(page).split())[:1200]}
+        base = scene["id"] if first else f"{scene['id']}-p{page}"
+        if got.wary:
+            if got.foes:
+                rest(spot, page, "The party stops to get its breath back.",
+                     night=False)
+            talk = scene
+            if not first:
+                talk = {"id": base, "kind": "roleplay", **here}
+                scenes.append(talk)
+            talk["_gist"] = [note]
+            aside[base] = {
+                "id": f"{base}-if", "kind": "combat", **here,
+                "foes": got.wary, "difficulty":
+                    "deadly" if got.stance == "avoid" else got.difficulty}
+            tired = winded = True
         names = {f["name"].lower() for f in got.foes}
+        if not names:
+            return
         if names <= last:
             # A page of statistics restates the fight before it. #1821.
             say(f"p{page}: the fight before it again, not fielded twice")
             return
         last = names
-        rest(spot, page, "The party stops to get its breath back.",
-             night=False)
-        tired = winded = True
         fight = {"kind": "combat", "foes": got.foes,
                  "difficulty": got.difficulty, "_gist": [note]}
-        if page == _pages(scene)[0]:
-            scene |= fight
-            return
-        scenes.append({
-            "id": f"{scene['id']}-p{page}", "name": title,
-            "_pages": f"{page}-{page}",
-            "brief": " ".join(page_text(page).split())[:1200],
-            **({"level": scene["level"]} if scene.get("level") else {}),
-            **fight})
+        if got.wary:
+            scenes.append({"id": f"{base}-fight", **here, **fight})
+        else:
+            rest(spot, page, "The party stops to get its breath back.",
+                 night=False)
+            if first:
+                scene |= fight
+            else:
+                scenes.append({"id": base, **here, **fight})
+        tired = winded = True
 
     for old in raw["scenes"]:
         scene = {k: v for k, v in old.items()
@@ -364,14 +494,30 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                 say(f"p{page}: no answer")
                 continue
             say(f"p{page} {title[:40]!r}: {got.stance} {got.difficulty} "
-                + ", ".join(f"{f['count']} {f['name']}" for f in got.foes))
+                + ", ".join(f"{f['count']} {f['name']}" for f in got.foes)
+                + (" | if provoked: " + ", ".join(
+                    f"{f['count']} {f['name']}" for f in got.wary)
+                   if got.wary else ""))
             if got.night == "before":
                 spot += rest(spot, page, got.slept, night=True)
-            if got.stance not in ("none", "told") and got.foes:
+            if got.foes or got.wary:
                 field_it(scene, page, title, got, spot)
             if got.night == "after":
                 rest(len(scenes), page, got.slept, night=True)
     for here, after in pairwise(scenes):
         here["exits"] = [after["id"]]
     scenes[-1]["exits"] = []
-    return {**raw, "scenes": scenes}
+    for scene in scenes:
+        if (fight := aside.get(scene["id"])) is None:
+            continue
+        them = ", ".join(f["name"] for f in fight["foes"])
+        fight["exits"] = list(scene["exits"])
+        scene["affordances"] = [
+            {"id": "start-a-fight", "leads_to": fight["id"],
+             "what": f"attack {them}, draw weapons, or start a fight",
+             "win": f"the party attacks {them}"},
+            *({"id": "move-on", "leads_to": on,
+               "what": "leave them be, go around them, or carry on",
+               "win": "the party goes on its way without a fight"}
+              for on in scene["exits"])]
+    return {**raw, "scenes": [*scenes, *aside.values()]}
