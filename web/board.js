@@ -90,6 +90,14 @@ export function hovers(node, build) {
   node.addEventListener("mouseleave", hideCard);
 }
 
+/** Light one square on an overlay layer. `data-sq` is how `stage.js` reads it back. */
+export function tint(layerNode, classes, sq) {
+  const h = div(classes);
+  place(h, squareRect(sq[0], sq[1]));
+  h.dataset.sq = key(sq);
+  layerNode.appendChild(h);
+}
+
 /** The squares one way of moving reaches, in two tones. Risky first, because
  * `scripts/browser.py` clicks `.mv-free` and relies on the build order. */
 function movementTones(movement, mode) {
@@ -120,11 +128,7 @@ export function paintMovement(movement, mode) {
   const movementLayer = layer("movement");
   clear(movementLayer);
   for (const [tone, squares] of movementTones(movement, mode)) {
-    for (const sq of squares) {
-      const h = div(`mv mv-${tone}`);
-      place(h, squareRect(sq[0], sq[1]));
-      movementLayer.appendChild(h);
-    }
+    for (const sq of squares) tint(movementLayer, `mv mv-${tone}`, sq);
   }
 }
 
@@ -134,11 +138,7 @@ export function renderPendingSquares(pending) {
   if (!pending) return;
   const movementLayer = layer("movement");
   for (const a of pending.answers || []) {
-    for (const sq of a.squares || []) {
-      const h = div("mv mv-answer");
-      place(h, squareRect(sq[0], sq[1]));
-      movementLayer.appendChild(h);
-    }
+    for (const sq of a.squares || []) tint(movementLayer, "mv mv-answer", sq);
   }
 }
 

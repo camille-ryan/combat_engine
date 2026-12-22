@@ -8,13 +8,24 @@
  *
  * Draws only when something changed. A board nobody is touching costs nothing.
  *
- * `host.dataset` mirrors what is on the canvas (`stands`, `down`, `playing`), because
- * nothing outside can read a canvas back.
+ * `host.dataset` mirrors what is on the canvas, because nothing outside can read a canvas
+ * back: `stands`, `down`, `playing`, `where` (each stand's middle, off the stand itself),
+ * `lit` (how many squares of each tone) and `over` (the square under the pointer).
+ *
+ * It knows no rules. `light(marks)` colours squares it is told to, and `onPick(square)`
+ * says where somebody clicked.
  */
 
 import * as THREE from "./vendor/three/three.module.js";
 import { stepMs } from "./anim.js";
-import { onBoard, squaresOutline, squaresToWorld, worldDelta } from "./coords.js";
+import {
+  nearestSquare,
+  onBoard,
+  squaresOutline,
+  squaresToWorld,
+  worldDelta,
+  worldToSquare,
+} from "./coords.js";
 import { dice, MINI_ASPECT, paintMini, recipeFor, seedOf } from "./minis.js";
 
 const TILT = 0.66;
@@ -24,6 +35,19 @@ const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
 const TALL = { tiny: 1.05, small: 1.4, medium: 1.8, large: 2.8, huge: 3.8, gargantuan: 4.8 };
 /** How far a picture lights itself, so it reads whichever way the table is turned. */
 const GLOW = 0.42;
+//: Lit squares: fill, how solid, and how high they lie. `pick` marks the ones that are
+//: somewhere to click, against the ones that only show what a click would do.
+const TONES = {
+  "mv-free": { colour: "#35c46f", fill: 0.3, lift: 0.05, pick: true },
+  "mv-risky": { colour: "#f0b429", fill: 0.38, lift: 0.05, pick: true },
+  "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
+  "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
+  "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
+  "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
+  "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
+};
+/** Further than this between press and release is a drag, not a click. */
+const DRAG = 5;
 const CARD_THICK = 0.035;
 const BASE_THICK = 0.1;
 
@@ -141,6 +165,19 @@ function trapTile() {
   });
 }
 
+/** One lit square: a wash with a solid rim. */
+function litTile({ colour, fill }) {
+  return paint(128, 128, (c) => {
+    c.fillStyle = colour;
+    c.globalAlpha = fill;
+    c.fillRect(5, 5, 118, 118);
+    c.globalAlpha = 0.95;
+    c.strokeStyle = colour;
+    c.lineWidth = 7;
+    c.strokeRect(8, 8, 112, 112);
+  });
+}
+
 function words(text, colour) {
   return paint(320, 128, (c) => {
     c.font = "900 84px Georgia, serif";
@@ -169,7 +206,7 @@ function throwAway(object) {
 
 // ------------------------------------------------------------------- table
 
-export function createTable(host, { onHover = () => {} } = {}) {
+export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -210,7 +247,21 @@ export function createTable(host, { onHover = () => {} } = {}) {
   const ground = new THREE.Group();
   const overlay = new THREE.Group();
   const effects = new THREE.Group();
-  scene.add(ground, overlay, effects);
+  const marks = new THREE.Group();
+  scene.add(ground, overlay, marks, effects);
+
+  const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const tones = {};
+  for (const [name, tone] of Object.entries(TONES)) {
+    tones[name] = new THREE.MeshBasicMaterial({ map: keep(litTile(tone)), transparent: true, depthWrite: false });
+  }
+  const cursor = new THREE.Mesh(
+    flat,
+    new THREE.MeshBasicMaterial({ map: keep(litTile({ colour: "#fff3c4", fill: 0.12 })), transparent: true, depthWrite: false }),
+  );
+  cursor.position.y = 0.074;
+  cursor.visible = false;
+  scene.add(cursor);
 
   const stands = new Map();
   const prints = new Map();
@@ -243,14 +294,14 @@ export function createTable(host, { onHover = () => {} } = {}) {
     });
   }
 
-  function tween(ms, step) {
+  function tween(ms, step, floats = false) {
     if (ms <= 0) {
       step(1);
       draw();
       return Promise.resolve();
     }
     return new Promise((done) => {
-      moving.add({ ms, step, done, start: null });
+      moving.add({ ms, step, done, floats, start: null });
       draw();
     });
   }
@@ -258,10 +309,12 @@ export function createTable(host, { onHover = () => {} } = {}) {
   /** Jump everything in the air to its end. */
   function settle() {
     for (const m of [...moving]) {
+      // A number still floating up is about a blow that has landed. Let it finish.
+      if (m.floats) continue;
+      moving.delete(m);
       m.step(1);
       m.done();
     }
-    moving.clear();
   }
 
   // ------------------------------------------------------------- the camera
@@ -493,8 +546,37 @@ export function createTable(host, { onHover = () => {} } = {}) {
     });
   }
 
-  function light(id) {
+  function spot(id) {
     for (const s of stands.values()) s.glow.visible = s.id === id;
+    draw();
+  }
+
+  /** Lift one mini a little, so it can be found from the turn order. Null for none. */
+  function peek(id) {
+    for (const s of stands.values()) s.tip.position.y = s.id === id ? 0.35 : 0;
+    draw();
+  }
+
+  // --------------------------------------------------------- the lit squares
+
+  let clickable = new Set();
+
+  /** Colour these squares and no others: `[{ square, tone }]`. */
+  function light(list) {
+    marks.clear();
+    clickable = new Set();
+    const count = {};
+    for (const { square, tone } of list) {
+      const { lift, pick } = TONES[tone];
+      const { x, z } = squaresToWorld([square]);
+      const tile = new THREE.Mesh(flat, tones[tone]);
+      tile.position.set(x, lift, z);
+      tile.renderOrder = lift;
+      marks.add(tile);
+      if (pick) clickable.add(square.join());
+      count[tone] = (count[tone] || 0) + 1;
+    }
+    host.dataset.lit = Object.entries(count).map(([tone, n]) => `${tone}:${n}`).join(" ");
     draw();
   }
 
@@ -620,10 +702,14 @@ export function createTable(host, { onHover = () => {} } = {}) {
   function report() {
     host.dataset.stands = String(stands.size);
     host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
+    host.dataset.where = [...stands.values()]
+      .map((s) => `${s.id}:${s.root.position.x},${s.root.position.z}`)
+      .join(" ");
   }
 
   function show(snapshot) {
     turn += 1;
+    walking.clear();
     settle();
     const fresh = buildGround(snapshot.board);
     buildOverlay(snapshot.board);
@@ -673,7 +759,7 @@ export function createTable(host, { onHover = () => {} } = {}) {
     tween(ms * 5, (t) => {
       label.position.set(s.root.position.x, from + t * 0.7, s.root.position.z);
       label.material.opacity = t < 0.6 ? 1 : (1 - t) / 0.4;
-    }).then(() => throwAway(label));
+    }, true).then(() => throwAway(label));
   }
 
   function step(s, ev, walking, ms) {
@@ -720,14 +806,15 @@ export function createTable(host, { onHover = () => {} } = {}) {
     });
   }
 
-  /** Act out one turn. Resolves early, and false, if something else takes the board. */
+  //: Who is mid-walk. Outside `play`, because a live fight arrives a few events at a time.
+  const walking = new Set();
+
+  /** Act out some events. Resolves early, and false, if a `show` takes the board. */
   async function play(events) {
-    const mine = ++turn;
-    settle();
+    const mine = turn;
     const ms = stepMs();
     if (!ms) return true;
     host.dataset.playing = "1";
-    const walking = new Set();
     try {
       for (const ev of events) {
         if (mine !== turn) return false;
@@ -736,7 +823,7 @@ export function createTable(host, { onHover = () => {} } = {}) {
         const data = ev.data || {};
         switch (ev.kind) {
           case "turn_start":
-            light(ev.actor);
+            spot(ev.actor);
             await tween(ms * 1.5, () => {});
             break;
           case "move_start":
@@ -746,7 +833,10 @@ export function createTable(host, { onHover = () => {} } = {}) {
             walking.delete(ev.actor);
             break;
           case "moved":
-            if (s && data.from && data.to) await step(s, ev, walking.has(ev.actor), ms);
+            if (s && data.from && data.to) {
+              await step(s, ev, walking.has(ev.actor), ms);
+              report();
+            }
             break;
           case "attack_rolled":
             if (s && foe && s !== foe) await strike(s, foe, ms);
@@ -794,7 +884,7 @@ export function createTable(host, { onHover = () => {} } = {}) {
       }
       return mine === turn;
     } finally {
-      if (mine === turn) delete host.dataset.playing;
+      delete host.dataset.playing;
     }
   }
 
@@ -820,28 +910,77 @@ export function createTable(host, { onHover = () => {} } = {}) {
     return null;
   }
 
+  const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  /**
+   * The square meant by pointing here, given what `under` found. Call it straight after,
+   * since it reads the same ray.
+   *
+   * A mini stands up in front of the squares behind it. A lit square wins over an unlit
+   * one, so a mini in the way does not cover somewhere you could go.
+   */
+  function squareAt(found) {
+    const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const [behind] = p ? onBoard([worldToSquare(p.x, p.z)], size) : [];
+    const theirs = (found && found.actor && found.actor.squares) || [];
+    const can = theirs.filter((sq) => clickable.has(sq.join()));
+    if (can.length) return nearestSquare(can, p.x, p.z);
+    if (behind && clickable.has(behind.join())) return behind;
+    return theirs.length ? nearestSquare(theirs, p.x, p.z) : behind || null;
+  }
+
+  function pointAt(square) {
+    const was = host.dataset.over || "";
+    const now = square ? square.join() : "";
+    host.dataset.over = now;
+    cursor.visible = Boolean(square) && host.classList.contains("aiming");
+    if (square) {
+      const { x, z } = squaresToWorld([square]);
+      cursor.position.x = x;
+      cursor.position.z = z;
+    }
+    if (now !== was) draw();
+    if (onPoint) onPoint(square);
+  }
+
   host.addEventListener("pointerdown", (ev) => {
-    if (ev.target !== renderer.domElement) return;
-    drag = { x: ev.clientX, y: ev.clientY };
+    if (ev.target !== renderer.domElement || ev.button > 0) return;
+    drag = { x: ev.clientX, y: ev.clientY, from: [ev.clientX, ev.clientY], moved: false };
     renderer.domElement.setPointerCapture(ev.pointerId);
   });
   host.addEventListener("pointermove", (ev) => {
     if (!drag) {
-      onHover(ev.target === renderer.domElement ? under(ev) : null, ev);
+      const on = ev.target === renderer.domElement;
+      const found = on ? under(ev) : null;
+      onHover(found, ev);
+      pointAt(on ? squareAt(found) : null);
       return;
     }
+    if (!drag.moved && Math.hypot(ev.clientX - drag.from[0], ev.clientY - drag.from[1]) < DRAG) return;
+    drag.moved = true;
     onHover(null, ev);
+    pointAt(null);
     const far = camera.position.distanceTo(new THREE.Vector3(size.width / 2 + view.panX, 0.4, size.height / 2 + view.panZ));
     const per = (2 * far * Math.tan((LENS * Math.PI) / 360)) / host.clientHeight;
     const right = -(ev.clientX - drag.x) * per;
     const back = (-(ev.clientY - drag.y) * per) / Math.sin(TILT);
     view.panX += right * Math.cos(view.yaw) + back * Math.sin(view.yaw);
     view.panZ += -right * Math.sin(view.yaw) + back * Math.cos(view.yaw);
-    drag = { x: ev.clientX, y: ev.clientY };
+    Object.assign(drag, { x: ev.clientX, y: ev.clientY });
     aim();
   });
-  for (const name of ["pointerup", "pointercancel"]) host.addEventListener(name, () => (drag = null));
-  host.addEventListener("pointerleave", (ev) => onHover(null, ev));
+  host.addEventListener("pointerup", (ev) => {
+    const clicked = drag && !drag.moved;
+    drag = null;
+    if (!clicked || !onPick) return;
+    const square = squareAt(under(ev));
+    if (square) onPick(square);
+  });
+  host.addEventListener("pointercancel", () => (drag = null));
+  host.addEventListener("pointerleave", (ev) => {
+    onHover(null, ev);
+    pointAt(null);
+  });
   host.addEventListener(
     "wheel",
     (ev) => {
@@ -852,5 +991,5 @@ export function createTable(host, { onHover = () => {} } = {}) {
     { passive: false },
   );
 
-  return { show, play, rotate, recentre };
+  return { show, play, light, peek, rotate, recentre };
 }

@@ -248,6 +248,9 @@ def main() -> int:
         # off by default -- so a click lands on nothing and says nothing.
         # Turned on here because clicking the board is what is being tested.
         page.evaluate("localStorage.setItem('dnd4e.freeform', 'on')")
+        # The flat board, for every check written against its DOM. The 3D table is a
+        # canvas over the same page logic and has checks of its own below.
+        page.evaluate("localStorage.setItem('dnd4e.tabletop', 'off')")
         page.reload(wait_until="networkidle")
 
         check.that(not problems, "the page loads with no script errors", "; ".join(problems[:3]))
@@ -259,6 +262,8 @@ def main() -> int:
         # next one passed, which is worse than either answer.
         _restart(page, START_SEED, served)
         _play(page, check, problems, served, calls)
+
+        _check_tabletop(page, check, problems, served, calls)
 
         # **Before chargen, because chargen navigates away.** The day's
         # controls are on the fight page, and `_check_chargen` leaves the
@@ -1942,6 +1947,180 @@ def _check_day(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN00
                f"{gone} still there")
     check.that(len(problems) == before, "no script errors across the day",
                "; ".join(problems[before:][:3]))
+
+
+def _table(page) -> dict:  # noqa: ANN001
+    """What the 3D table says is on its canvas. See the top of `web/table.js`."""
+    return page.evaluate("() => ({...document.getElementById('table').dataset})")
+
+
+def _where(page) -> dict[str, tuple[float, float]]:  # noqa: ANN001
+    """Where each mini stands, read off the mini and not off the snapshot."""
+    pairs = (p.rsplit(":", 1) for p in _table(page).get("where", "").split())
+    return {who: tuple(float(n) for n in at.split(",")) for who, at in pairs}
+
+
+def _middle(actor: dict) -> tuple[float, float]:
+    xs = [x for x, _ in actor["squares"]]
+    ys = [y for _, y in actor["squares"]]
+    return (min(xs) + max(xs) + 1) / 2, (min(ys) + max(ys) + 1) / 2
+
+
+def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
+    """Move the pointer over the canvas until it is on a wanted square.
+
+    A canvas has no element to ask for, so this looks for the square the way a hand
+    would. Returns the pointer position and the square, or None.
+    """
+    box = page.locator("#table canvas").bounding_box()
+    for i, j in itertools.product(range(6, 95, 3), range(10, 95, 3)):
+        x = box["x"] + box["width"] * i / 100
+        y = box["y"] + box["height"] * j / 100
+        page.mouse.move(x, y)
+        over = _table(page).get("over", "")
+        if over in wanted:
+            return x, y, over
+    return None
+
+
+def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
+                    served: list[dict], calls: list[str]) -> None:
+    """Play a turn on the 3D table with nothing but the mouse. #1857.
+
+    Every claim is checked against something the table did not write: the snapshot off
+    the wire, the call the page made, or the flat board's own lit squares.
+    """
+    print("\nplaying on the 3D table")
+    problems.clear()
+    page.locator("#tabletop").check()
+    ready = _became(page, lambda: int(_table(page).get("stands", 0)) > 0, timeout=20000)
+    check.that(ready, "the 3D table loads", "; ".join(problems[:3]))
+    if not ready:
+        page.locator("#tabletop").uncheck()
+        return
+    _restart(page, START_SEED, served)
+    state = served[-1]
+    check.that(page.locator(".board-wrap").is_hidden(), "the flat board steps aside for it")
+    want = {a["id"]: _middle(a) for a in state["actors"]}
+    check.that(
+        _became(page, lambda: _where(page) == want),
+        f"all {len(want)} creatures stand where the server says",
+        f"{_where(page)} vs {want}",
+    )
+
+    # Every creature square: a mini stands taller than its square, so this is a pointer
+    # on the picture as often as on the floor.
+    me = next(a for a in state["actors"] if a["id"] == state["current"])
+    on_me = _point_until(page, {f"{x},{y}" for x, y in me["squares"]})
+    card = page.locator("#card")
+    check.that(
+        on_me is not None and card.is_visible() and me["label"] in card.inner_text(),
+        "pointing at the acting mini shows its card",
+        f"found at {on_me}",
+    )
+
+    calls.clear()
+    if on_me:
+        page.mouse.click(on_me[0], on_me[1])
+    page.wait_for_timeout(300)
+    wrote = [c for c in calls if "/aim" in c or "/act" in c]
+    check.that(not wrote, "a bare click on the table sends nothing", "; ".join(wrote))
+
+    _press_move(page)
+    lit = page.evaluate(
+        "() => [...document.querySelectorAll('#movement .mv')].map(n => n.dataset.sq)")
+    tones = dict(t.split(":") for t in _table(page).get("lit", "").split())
+    check.that(
+        bool(lit) and sum(int(n) for t, n in tones.items() if t.startswith("mv-")) == len(lit),
+        "pressing Move lights the same squares on the table as on the flat board",
+        f"{len(lit)} on the flat board, {tones} on the table",
+    )
+
+    paths = (state.get("movement") or {}).get("paths") or {}
+    warned = (state.get("movement") or {}).get("warnings") or {}
+    safe = {sq for sq in lit if sq not in warned and len(paths.get(sq, [])) >= 2}
+    found = _point_until(page, safe or {sq for sq in lit if len(paths.get(sq, [])) >= 2})
+    if found is None:
+        check.that(False, "a lit square on the table can be pointed at", f"{len(lit)} lit")
+    else:
+        x, y, over = found
+        page.wait_for_timeout(100)
+        check.that(
+            f"hl-path:{len(paths[over])}" in _table(page).get("lit", "").split(),
+            "pointing at a lit square draws the route to it",
+            _table(page).get("lit", ""),
+        )
+        calls.clear()
+        # A drag from a lit square must turn into looking around, not a walk.
+        page.mouse.down()
+        page.mouse.move(x + 60, y + 30, steps=4)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        wrote = [c for c in calls if "/aim" in c or "/act" in c]
+        check.that(not wrote, "dragging the table moves the view and nobody on it",
+                   "; ".join(wrote))
+        page.locator("#recentre").click()
+        page.mouse.click(x, y)
+        page.wait_for_timeout(600)
+        aims = [c for c in calls if "/aim" in c]
+        sq = [int(n) for n in over.split(",")]
+        check.that(
+            len(aims) == 1 and aims[0].startswith("200") and f'"square":{sq}'.replace(" ", "")
+            in aims[0].replace(" ", ""),
+            f"clicking it asks to walk to {over}",
+            "; ".join(aims) or "no /aim call",
+        )
+
+        def arrived() -> bool:
+            now = {a["id"]: _middle(a) for a in served[-1]["actors"]}
+            return _where(page) == now and now[me["id"]] != want[me["id"]]
+
+        check.that(_became(page, arrived, timeout=15000), "and the mini ends up there",
+                   f"{_where(page).get(me['id'])} from {want[me['id']]}")
+
+    _restart(page, BLAST_SEED, served)
+    state = served[-1]
+    power = next((p for p in state["roster"] or [] if p.get("footprints")), None)
+    if power is None:
+        check.skip("a blast shows on the table what it would hit",
+                   "the acting creature has no blast to aim")
+    else:
+        page.locator("#actions button").filter(
+            has_text=re.compile(rf"^\s*{re.escape(power['name'])}", re.I)).first.click()
+        spot = _point_until(page, set(power["footprints"]))
+        page.wait_for_timeout(100)
+        hits = len(power["footprints"][spot[2]]) if spot else -1
+        check.that(
+            f"hl-hit:{hits}" in _table(page).get("lit", "").split(),
+            f"{power['name']} shows on the table the {hits} squares it would hit",
+            _table(page).get("lit", ""),
+        )
+
+    # Played back at speed, so a walk is a walk and not a jump to the end.
+    _set_speed(page, "fast")
+    _restart(page, ANIM_SEED, served)
+    began = _where(page)
+    end = page.locator("#actions button").filter(has_text=re.compile(r"^\s*end turn", re.I))
+    end.first.click()
+    seen = {tuple(sorted(_where(page).items()))}
+    for _ in range(150):
+        page.wait_for_timeout(100)
+        seen.add(tuple(sorted(_where(page).items())))
+        if len(seen) > 4:
+            break
+    check.that(len(seen) > 4, "the monsters' turns are walked out square by square",
+               f"{len(seen)} different boards seen, from {len(began)} minis")
+    _set_speed(page, "instant")
+    _became(page, lambda: not _table(page).get("playing"), timeout=20000)
+
+    page.locator("#tabletop").uncheck()
+    check.that(
+        page.locator("#table").is_hidden() and page.locator("#board .token").count() > 0
+        and page.locator(".board-wrap").is_visible(),
+        "switching it off brings the flat board back",
+    )
+    check.that(not problems, "no script errors on the 3D table", "; ".join(problems[:3]))
+    problems.clear()
 
 
 def _check_footprint(page, check: Checks, state: dict | None) -> None:  # noqa: ANN001

@@ -1539,8 +1539,14 @@ main {
 }
 /* `display` above and on `.board-wrap` would beat the browser's own `[hidden]`. */
 .table-stage[hidden],
-.replay-page .board-wrap[hidden] {
+.board-wrap[hidden] {
   display: none;
+}
+.table-stage.aiming canvas {
+  cursor: crosshair;
+}
+body.tabletop:not(.replay-page) main {
+  grid-template-columns: minmax(0, 1fr) 22rem 20rem;
 }
 .replay-page.tabletop .replay-main {
   grid-template-columns: minmax(0, 1fr) 20rem 19rem;
