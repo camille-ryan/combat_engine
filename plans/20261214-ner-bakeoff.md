@@ -1270,8 +1270,12 @@ Claude Sonnet         6/6          16      15
 * **Asked for a bare letter, both local models failed their controls.** A
   one-sentence reason first is what made them usable at all.
 * Claude also wrote the labels, so its row may be flattered.
-* **The other ~5,400 `unsure` pairs have not been sent.** `verifier` takes
-  `passages=` and a `role` for whoever does.
+* **All of them have since been sent to the 14B**, which is the one that
+  matters: Camille wants a book to be processed locally. 5,500 pairs are
+  2,267 once spellings are folded; it called 306 `same`. On the 280 labelled
+  pairs, right joins of 84 and wrong ones: 56 and 8 before, 54 and 4 using
+  every answer, **60 and 8 using only its `same`**. Its `different` vetoes
+  good joins, so leave those `unsure`.
 
 ### NER on 11 new pages
 
@@ -1292,3 +1296,64 @@ The search takes capitalised names only; without that it adds `book` and
 compared on these pages**, so the choice between the close ones is soft; the
 20-point gain over GLiNER alone is not. The credits page is 22 of the 134,
 and without it the same rows read 72.1 and 85.5.
+
+### Re-check of the `X of Y` change, and a fault in the rank rule
+
+Of the 30 `different` rulings the registry disputed, 17 are now `same` and 1
+is `unsure`. **But `contrasted` added new ones: disputed `different` rulings
+went 30 to 42 overall.** It fires when only ONE name has a colour or rank, so
+a place whose name holds a colour is split from its own short form. Some of
+the 42 are the registry merging a kind with its sort. Not fixed yet: fire
+only when both names carry such a word, and send the rest to the model.
+
+## What the graph is for: individuals, kinds and placements
+
+Camille, 2026-12-22, on creature types scored as entities:
+
+> *"The idea here is to create a knowledge graph that the AI DM can interact
+> with in order to maintain a consistent world and advance the adventure.
+> Something like "This room contains two hobgoblin soldiers" is important
+> information there, but story persistence isn't relevant for them."*
+
+Claude's reading, not a ruling: an **individual** is remembered all campaign;
+a **kind** is reference; a **placement** (how many of a kind, where) is a
+fact about a scene. So counts and map keys are data to save before the fold
+strips them, and matching should be strictest on individuals.
+
+## The gist of a 2e encounter, by the 14B
+
+> *"NONE of the combat statistics will map to 4e directly. The edition
+> conversion requires that we get the gist of an encounter, and then the 4e
+> encounter constructer can pick relevant number and level of monsters and
+> reflavor (or not) to match that gist."*
+
+12 encounters of the off-edition module. Claude wrote the key before the
+model ran; accepted answers were sets where the page allows more than one.
+`data/ner/gist_gold.py`, `gist_score.py`, `gist_build.py`.
+
+```
+foes found                 17 of 17   (5 extra)
+count                      14 of 17
+role                       12 of 14
+rank                        9 of 12
+how dangerous               7 of 12
+fight, talk or avoid        8 of 12
+```
+
+* **Every stance error was the same way round: it said `fight`.** Four
+  scenes the page says to flee, sneak past or talk through.
+* It listed the captives in a prison as foes.
+* About 30 seconds an encounter, one at a time.
+
+**Handed to `cast_list.resolve`, the fights come out wrong for reasons on
+both sides.** The seam works; these do not:
+
+* **Words.** The model's plain words are not the ones the `monster` columns
+  use, so nothing matches on theme and the draw falls to role alone. It
+  should choose from the columns' own vocabulary.
+* **One line, one creature.** Three identical guards came back as three
+  unrelated creatures.
+* **The leader is dropped first.** The budget is spent in list order, so a
+  horde ahead of its boss leaves nothing for the boss.
+* One answer put a rank in the role field and the loader refused it. A
+  schema would stop that.
