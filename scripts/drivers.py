@@ -166952,7 +166952,12 @@ def whose_space_a_creature_may_walk_into(out: Result) -> None:
     from combat_engine.content import dummy
     from combat_engine.engine import movement
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Conjuration, Position
+    from combat_engine.engine.components import (
+        Companion,
+        Conjuration,
+        Movement,
+        Position,
+    )
     from combat_engine.engine.durations import When
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import Bus, Moved
@@ -167095,6 +167100,122 @@ def whose_space_a_creature_may_walk_into(out: Result) -> None:
     out.that(at(w, me) == (6, 5) and w.grid.occupant((4, 5)) is None,
              "nor somebody who has been taken out of play",
              f"{at(w, me)}, {w.grid.occupant((4, 5))}")
+
+    # -- the cases a second author found the ones above would miss ---------
+    def board(*who: tuple, tall: int = 1) -> tuple:
+        """The lane again, with anybody anywhere: (square, size, team, *held)."""
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        w.grid.blocking |= {(x, y) for x in range(12) for y in range(12)
+                            if not 5 <= y < 5 + tall}
+        ids = []
+        for square, size, side, *held in who:
+            one = dummy.spawn(w, square=square, team=side, conditions=tuple(held))
+            w.need(one, Position).size = size
+            movement.place(w, one, square)
+            ids.append(one)
+        return (w, *ids)
+
+    def ends(w: World, who: int) -> None:
+        w.turn = who
+        Encounter(w).end_turn()
+
+    down, limp = Condition.PRONE, Condition.HELPLESS
+    for near, off in (((4, 5), (4, 6)), ((4, 6), (4, 5))):
+        w, me, _a, _b = board(((1, 5), L, ally), (near, M, ally), (off, M, foe),
+                              tall=2)
+        movement.walk(w, me, along(w, me, 8))
+        out.that((8, 5) not in movement.reachable(w, me, 9) and at(w, me) == (2, 5),
+                 "a Large creature needs everybody abreast to let it by, and an"
+                 " enemy beside an ally does not", f"{at(w, me)}")
+    w, me, _a = board(((1, 5), M, ally), ((4, 5), M, Team.NEUTRAL))
+    out.that(far not in movement.reachable(w, me, 9), "a neutral is not an ally")
+    for what in (Condition.PETRIFIED, Condition.DYING):
+        w, me, _a = board(((1, 5), M, ally), ((4, 5), M, foe, what))
+        out.that((4, 5) in movement.reachable(w, me, 9),
+                 f"{what} is helpless too, so the space opens")
+    w, me, _a = board(((1, 5), M, ally), ((4, 5), M, ally))
+    w.add(_a, Companion(owner=me))
+    out.that((6, 5) in movement.reachable(w, me, 9), "your companion is an ally")
+    w, me, _a = board(((1, 5), M, ally), ((9, 5), M, ally))
+    w.grid.blocking.add((5, 5))
+    w.grid.links[(2, 5)] = frozenset({(9, 5)})
+    out.that((10, 5) in movement.reachable(w, me, 5),
+             "a linked square with an ally in it is passed like any other")
+    w, me, _a = board(((3, 5), M, ally), ((4, 5), M, ally))
+    movement.shift(w, me, (4, 5))
+    out.that(at(w, me) == (3, 5), "a one-square shift does not stop on an ally",
+             f"{at(w, me)}")
+    w, me, _a = board(((1, 5), M, ally), ((4, 5), M, ally))
+    movement.walk(w, me, along(w, me, 6), kind="charge")
+    out.that(at(w, me) == (6, 5), "a charge passes an ally", f"{at(w, me)}")
+    w, me, _a, puller = board(((3, 5), M, ally), ((4, 5), M, ally), ((0, 5), M, foe))
+    movement.forced(w, puller, me, Forced.PULL, 3, to=(6, 5))
+    out.that(at(w, me) == (3, 5),
+             "a shove to a named square does not go through an ally", f"{at(w, me)}")
+    w, me, _a = board(((1, 5), M, ally), ((3, 5), M, ally))
+
+    def further(ev: Moved, w: World = w, me: int = me) -> None:
+        if ev.actor == me and ev.to == (2, 5):
+            w.need(me, Movement).lengthened_in_flight = 2
+    w.bus.on(Moved, further)
+    movement.walk(w, me, [(2, 5)], prefer=lambda go: sorted(go, reverse=True))
+    out.that(at(w, me) == (4, 5), "a move made longer partway passes one too",
+             f"{at(w, me)}")
+    w, me, _a, _b = board(((1, 5), M, ally), ((3, 5), M, ally), ((4, 5), M, ally))
+    w.bus.on(Moved, lambda ev, w=w, me=me: w.grid.blocking.add((5, 5))
+             if ev.actor == me and ev.to == (4, 5) else None)
+    movement.walk(w, me, along(w, me, 8))
+    ends(w, me)
+    out.that(at(w, me) == (2, 5),
+             "a move cut short is settled on a free square, not on a second ally",
+             f"{at(w, me)}")
+    w, me, _a = board(((3, 5), M, ally), ((4, 5), M, foe))
+    w.need(me, Movement).modes["fly"] = 6
+    movement.walk(w, me, [(4, 5)], mode="fly")
+    over = at(w, me)
+    out.that(w.grid.bodies((4, 5)) == [_a],
+             "a flyer passing over somebody is not in the square with them",
+             f"{w.grid.bodies((4, 5))}")
+    ends(w, me)
+    out.that(over == (4, 5) and at(w, me) != (4, 5),
+             "a flyer over an enemy still comes down beside it", f"{at(w, me)}")
+
+    # -- everybody in a square counts, not only the first ------------------
+    w, me, host, other = board(((3, 5), M, ally), ((4, 5), M, foe, limp),
+                               ((7, 5), M, foe))
+    movement.walk(w, me, [(4, 5)])
+    ends(w, me)
+    movement.walk(w, other, [(6, 5), (5, 5), (4, 5), (3, 5)])
+    out.that(at(w, me) == (4, 5) and at(w, other) == (5, 5),
+             "an enemy cannot walk through a creature standing on its own"
+             " helpless friend", f"{at(w, other)}")
+    _die(w, host)
+    out.that(w.grid.occupant((4, 5)) == me,
+             "and when the one underneath dies the square is the other's",
+             f"{w.grid.occupant((4, 5))}")
+    w, me, _a, third = board(((3, 5), M, ally), ((4, 5), M, ally, down),
+                             ((5, 5), M, ally))
+    movement.walk(w, me, [(4, 5)])
+    out.that((4, 5) not in movement.reachable(w, third, 3)
+             and (3, 5) in movement.reachable(w, third, 3),
+             "a third ally may pass a standing one over a prone one, not stop")
+    movement.walk(w, me, [(3, 5)])
+    movement.walk(w, _a, [(5, 5), (6, 5)])
+    out.that(w.grid.bodies((4, 5)) == [] and w.grid.bodies((3, 5)) == [me],
+             "whoever steps off a shared square leaves nothing behind",
+             f"{w.grid.bodies((4, 5))}")
+    w, me, host, other = board(((2, 5), L, ally), ((4, 6), M, ally, down),
+                               ((1, 5), M, foe), tall=2)
+    movement.walk(w, me, [(3, 5)])
+    mine = footprint((3, 5), L)
+    out.that(w.grid.squares_of(me) == mine
+             and not mine & set(movement.reachable(w, other, 9)),
+             "a Large creature over a prone ally fills all four of its squares",
+             f"{sorted(w.grid.squares_of(me))}")
+    movement.walk(w, host, [(5, 6), (6, 6)])
+    out.that(all(w.grid.occupant(sq) == me for sq in mine)
+             and w.grid.occupant((6, 6)) == host,
+             "and still does once the ally has crawled out")
 
 
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:

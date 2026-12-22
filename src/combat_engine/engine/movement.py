@@ -51,8 +51,6 @@ from .query import (
     can_move,
     creatures,
     enemies,
-    is_,
-    off_the_board,
     provoked_by_allies,
     squares,
 )
@@ -197,7 +195,6 @@ def step(
     # opportunity attacks off entirely instead of extending them.
     watchers = before | _reachers(world, eid)
     from_ = pos.square
-    left_behind = pos.squares
 
     for sq in sorted(pos.squares):
         world.bus.emit(LeaveSquare(actor=eid, square=sq))
@@ -273,19 +270,10 @@ def step(
     pos.square = to
     if pos.spans:
         pos.spans = target
-    if not _occupied(world, eid, target):
+    if mode not in OVERHEAD or not _occupied(world, eid, target):
         # Overhead and directly above somebody: stay out of the occupancy
         # index until `settle` puts the creature down at the end of its turn.
-        world.grid.place(eid, target)
-    # Whoever was sharing the square just left has it to itself now, and the
-    # index holds one name a square -- so without this it stands somewhere
-    # the board thinks is empty. `before` is everybody close enough to be it,
-    # corpses and creatures out of play included, and those stay off.
-    for other in sorted(before):
-        if (squares(world, other) & left_behind
-                and not is_(world, other, Condition.DEAD)
-                and not off_the_board(world, other)):
-            world.grid.place(other, squares(world, other))
+        world.grid.share(eid, target)
 
     for sq in sorted(target):
         world.bus.emit(EnterSquare(actor=eid, square=sq))
@@ -368,7 +356,8 @@ def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[i
         under = {
             who
             for s in footprint(sq, pos.size)
-            if (who := world.grid.occupant(s)) is not None and who != eid
+            for who in world.grid.bodies(s)
+            if who != eid
         }
         if not step(world, eid, sq, kind=kind, through=True):
             break
@@ -497,33 +486,38 @@ def _clear(
                 # squares high" supplies.
                 and not over_a_wall(world, eid, sq)):
             return False
-        who = world.grid.occupant(sq)
-        if who is None or who == eid:
-            continue
-        # **"Cannot enter by any means" beats the waivers**, which is the
-        # whole of what the clause adds -- see `blocks_entry`.
-        #
-        # **The order is a style choice and not a correctness one, and a
-        # plant proved my first claim about it false.** I had written that
-        # this must be asked *before* `overhead or ghost`; moving it after
-        # left `drivers.sealed_space` green, correctly, because both
-        # branches return independently and a phasing mover simply skips
-        # the second one. Recorded rather than quietly fixed: the plant
-        # that stays green is evidence about something, and here it was
-        # evidence about the comment.
-        if blocks_entry(world, who, eid):
-            return False
-        # **Two questions, not one.** `shares_space` is the occupant's
-        # property and `may_enter` is the mover's; a creature gets through
-        # if either says so. Asked in that order because the occupant's is
-        # the cheaper read and the commoner case. #626.
-        if (not (overhead or ghost)
-                and not shares_space(world, who)
-                and not may_enter(world, eid, who, move=move)
-                and not (room != EMPTY
-                         and opens_to(world, eid, who, stop=room == STOP))):
+        if not all(_lets_in(world, eid, who, overhead=overhead or ghost,
+                            move=move, room=room)
+                   for who in world.grid.bodies(sq) if who != eid):
             return False
     return True
+
+
+def _lets_in(world: World, eid: int, who: int, *, overhead: bool,
+             move: dict[str, Any] | None, room: str) -> bool:
+    """May `eid` be in a square `who` is standing in? See `_clear`."""
+    # **"Cannot enter by any means" beats the waivers**, which is the
+    # whole of what the clause adds -- see `blocks_entry`.
+    #
+    # **The order is a style choice and not a correctness one, and a
+    # plant proved my first claim about it false.** I had written that
+    # this must be asked *before* `overhead or ghost`; moving it after
+    # left `drivers.sealed_space` green, correctly, because both
+    # branches return independently and a phasing mover simply skips
+    # the second one. Recorded rather than quietly fixed: the plant
+    # that stays green is evidence about something, and here it was
+    # evidence about the comment.
+    if blocks_entry(world, who, eid):
+        return False
+    # **Two questions, not one.** `shares_space` is the occupant's
+    # property and `may_enter` is the mover's; a creature gets through
+    # if either says so. Asked in that order because the occupant's is
+    # the cheaper read and the commoner case. #626.
+    return (overhead
+            or shares_space(world, who)
+            or may_enter(world, eid, who, move=move)
+            or (room != EMPTY
+                and opens_to(world, eid, who, stop=room == STOP)))
 
 
 def _reachers(world: World, eid: int) -> set[int]:
@@ -800,10 +794,9 @@ def blocks_entry(world: World, eid: int, mover: int) -> bool:
 
 def _occupied(world: World, eid: int, target: set[Square] | frozenset[Square]) -> bool:
     return any(
-        (who := world.grid.occupant(sq)) is not None
-        and who != eid
-        and not shares_space(world, who)
+        who != eid and not shares_space(world, who)
         for sq in target
+        for who in world.grid.bodies(sq)
     )
 
 
@@ -1375,7 +1368,7 @@ def settle(world: World, eid: int) -> bool:
     pos = world.get(eid, Position)
     if pos is None or _clear(world, eid, pos.squares, room=STOP):
         if pos is not None:
-            world.grid.place(eid, pos.squares)
+            world.grid.share(eid, pos.squares)
         return False
     here = pos.square
     for radius in range(1, max(world.grid.width, world.grid.height)):
@@ -2113,11 +2106,12 @@ def _can_stop(world: World, eid: int, target: frozenset[Square], *,
     for sq in target:
         if not world.grid.passable(sq):
             return False
-        who = world.grid.occupant(sq)
-        if who is None or who == eid or share:
+        if share:
             continue
-        if not shares_space(world, who) and not opens_to(world, eid, who, stop=True):
-            return False
+        for who in world.grid.bodies(sq):
+            if (who != eid and not shares_space(world, who)
+                    and not opens_to(world, eid, who, stop=True)):
+                return False
     return True
 
 

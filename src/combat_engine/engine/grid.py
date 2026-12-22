@@ -367,6 +367,10 @@ class Grid:
     #: for a dressed board.
     ground: str = ""
     occupants: dict[Square, int] = field(default_factory=dict)
+    #: Whoever else is standing in an occupied square, in the order they came.
+    #: On a prone ally or a helpless enemy, say. The first of them takes the
+    #: square over when its occupant goes. See `bodies`. #1858.
+    sharing: dict[Square, list[int]] = field(default_factory=dict)
     #: Where the floor of a square is, in squares above or below the board's
     #: own level. Absent means 0, which is everywhere until something digs.
     #: Read by `engine/falling.py` and by nothing else: stepping into a
@@ -414,6 +418,11 @@ class Grid:
     def occupant(self, sq: Square) -> int | None:
         return self.occupants.get(sq)
 
+    def bodies(self, sq: Square) -> list[int]:
+        """Everybody standing here. `occupant` names only the first."""
+        first = self.occupants.get(sq)
+        return [] if first is None else [first, *self.sharing.get(sq, ())]
+
     def place(self, eid: int, squares: frozenset[Square]) -> bool:
         """Index a creature's squares. **Never overwrites somebody else.**
 
@@ -423,10 +432,9 @@ class Grid:
         while `Position` still named the square, and cover, blocking and
         occupancy all read the wrong answer until that creature next moved.
 
-        Two things legitimately share a square -- a flyer directly above
-        somebody, and a creature melded with its target -- and both already
-        rely on the second one staying out of the index until it settles.
-        Refusing the write here makes that the rule rather than a habit.
+        A creature that *moved* into somebody's square goes through `share`,
+        which also remembers it. A flyer directly above somebody is not in the
+        square at all, and stays out of the index until it settles.
 
         **Returns whether every square was taken.** Refusing silently is
         right for the sharers, who expect it, and wrong for a caller that
@@ -443,12 +451,35 @@ class Grid:
                 taken = False
         return taken
 
+    def share(self, eid: int, squares: frozenset[Square]) -> None:
+        """`place`, for a creature whose move may end on somebody.
+
+        Where the square is taken it waits in `sharing`, and `lift` hands it
+        over when the first one goes. Not folded into `place`: a board that is
+        set up with two creatures on a square is a mistake, not a rule.
+        """
+        self.place(eid, squares)
+        for sq in squares:
+            if self.occupants.get(sq) != eid:
+                line = self.sharing.setdefault(sq, [])
+                if eid not in line:
+                    line.append(eid)
+
     def lift(self, eid: int) -> None:
         for sq in [s for s, who in self.occupants.items() if who == eid]:
             del self.occupants[sq]
+        for sq, line in list(self.sharing.items()):
+            if eid in line:
+                line.remove(eid)
+            if line and sq not in self.occupants:
+                self.occupants[sq] = line.pop(0)
+            if not line:
+                del self.sharing[sq]
 
     def squares_of(self, eid: int) -> frozenset[Square]:
-        return frozenset(s for s, who in self.occupants.items() if who == eid)
+        return frozenset(
+            [s for s, who in self.occupants.items() if who == eid]
+            + [s for s, line in self.sharing.items() if eid in line])
 
     # -- line of effect ----------------------------------------------------
 
