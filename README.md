@@ -6,7 +6,7 @@ By **Camille Ryan** · [LinkedIn](https://www.linkedin.com/in/camille-ryan/) · 
 
 You need no game knowledge to read this. In short: a small team of heroes explores a story, and sometimes they fight on a grid, taking turns. A human referee normally plays the monsters, tells the story and applies thousands of pages of rules. This project does all three.
 
-It is built on the 4th edition rules of Dungeons & Dragons, which makes it a hard test. There are thousands of cards, and each one can bend the rules in its own way.
+It follows the rules of a well-known fantasy tabletop game (its 4th edition), which makes it a hard test. There are thousands of cards, and each one can bend the rules in its own way.
 
 ## What is interesting here
 
