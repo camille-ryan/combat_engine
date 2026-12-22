@@ -84,7 +84,8 @@ ROOT = Path(__file__).resolve().parents[1]
 #: **`data/` is a link and not a copy on purpose**, and the root
 #: `CLAUDE.md` is the reason: ETL work happens on master, so a worktree
 #: must never rebuild. `scripts/build.py` refuses from one.
-LINKED = ("data", "localization", "modules", "compendium.sqlite")
+LINKED = ("data", "localization", "modules", "resources",
+          "compendium.sqlite")
 
 #: Where a wave's worktrees go. The existing convention on this machine --
 #: two of the four live worktrees are already here.
