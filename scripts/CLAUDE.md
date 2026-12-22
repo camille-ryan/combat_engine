@@ -337,6 +337,7 @@ sizes where a win rate is still noise.
 | `api_smoke.py` | play an encounter over HTTP |
 | `browser.py` | drive the real page in headless Chromium |
 | `spec.py` | the sanitised brief handed to an author |
+| `shapes.py` | what each monster looks like and how that is known; `--find` searches your books for the weak ones. Not in `check.py`: run it when books are added |
 | `vocab.py` | the generated `Cast` surface — the authority on what exists; `--find` searches docstrings |
 | `worktree.py` | a worktree per content agent or per session, furnished so its gates can see their subject; `--add`, `--session`, `--check`, `--remove`. Not in `check.py`: a setup tool, and a wave is rare |
 | `triage.py` | for every blocked symbol, does the thing already exist? Ranks candidates; `fixtures/triage.json` holds the verdicts and `--drift` reconciles them |

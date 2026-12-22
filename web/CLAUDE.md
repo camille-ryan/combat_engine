@@ -1,8 +1,9 @@
 # UI
 
-The page. Vanilla JS as ES modules, no build step, no framework, no
-dependencies. `app.js` (state and rendering), `card.js` (hover cards),
-`anim.js`, `coords.js`, `dom.js`, `index.html`, `style.css`.
+The page. Vanilla JS as ES modules, no build step, no framework, one
+dependency. `app.js` (state and rendering), `card.js` (hover cards),
+`anim.js`, `coords.js`, `dom.js`, `index.html`, `style.css`. `table.js` (the
+3D tabletop, replay page only so far) and `minis.js` (its paper minis).
 
 Global rules are in the root `CLAUDE.md`.
 
@@ -47,6 +48,14 @@ Global rules are in the root `CLAUDE.md`.
   nothing here is incremental.
 * **`browser.py` asserts on class names**, so renaming a CSS class is a
   two-file change. Adding nodes is safe.
+* **Three.js is the only dependency**, vendored in `vendor/three/`. Its code
+  is never edited; `leaks.py` may need a comment reworded. Import it from
+  `table.js` alone, and load `table.js` with `import()`, so the flat board
+  never downloads it.
+* **Mini art is original**, never traced or copied from a book.
+* **`minis.js` draws what `actor.mini` says and guesses nothing about gear.**
+  A shape word in `api/mini_shapes.tsv` needs a drawing in `DRAW`; one
+  without is a lettered counter.
 
 ## Seam
 

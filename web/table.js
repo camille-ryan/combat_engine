@@ -1,0 +1,856 @@
+/**
+ * The tabletop: the same snapshot `board.js` draws, as paper minis on a table.
+ *
+ * `createTable(host)` returns `show(snapshot)`, which puts everything where the snapshot
+ * says, and `play(events)`, which acts out one turn's events. **`show` is the truth and
+ * `play` is theatre**: a turn is always followed by a `show`, so an event this file
+ * misreads costs one wrong hop and never a creature left in the wrong square.
+ *
+ * Draws only when something changed. A board nobody is touching costs nothing.
+ *
+ * `host.dataset` mirrors what is on the canvas (`stands`, `down`, `playing`), because
+ * nothing outside can read a canvas back.
+ */
+
+import * as THREE from "./vendor/three/three.module.js";
+import { stepMs } from "./anim.js";
+import { onBoard, squaresOutline, squaresToWorld, worldDelta } from "./coords.js";
+import { dice, MINI_ASPECT, paintMini, recipeFor, seedOf } from "./minis.js";
+
+const TILT = 0.66;
+const LENS = 20;
+const SIDE = { pc: "#4b9bff", npc: "#ff6a4d" };
+const ZONES = ["#8f6bff", "#39c0a5", "#ffb02e", "#ff5f9e"];
+const TALL = { tiny: 1.05, small: 1.4, medium: 1.8, large: 2.8, huge: 3.8, gargantuan: 4.8 };
+/** How far a picture lights itself, so it reads whichever way the table is turned. */
+const GLOW = 0.42;
+const CARD_THICK = 0.035;
+const BASE_THICK = 0.1;
+
+const ease = (t) => t * t * (3 - 2 * t);
+const thud = (t) => (t < 0.75 ? (t / 0.75) ** 2 : 1 - Math.sin(((t - 0.75) / 0.25) * Math.PI) * 0.05);
+
+// ---------------------------------------------------------------- textures
+
+function paint(w, h, draw) {
+  const el = document.createElement("canvas");
+  el.width = w;
+  el.height = h;
+  draw(el.getContext("2d"), w, h);
+  return textureOf(el);
+}
+
+function textureOf(el) {
+  const t = new THREE.CanvasTexture(el);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function planks() {
+  const roll = dice(7);
+  return paint(1024, 1024, (c, w, h) => {
+    for (let i = 0; i < 8; i++) {
+      const y = (i * h) / 8;
+      c.fillStyle = `hsl(${22 + roll() * 6} 38% ${17 + roll() * 5}%)`;
+      c.fillRect(0, y, w, h / 8);
+      for (let j = 0; j < 46; j++) {
+        c.strokeStyle = `rgba(${roll() < 0.5 ? "0,0,0" : "255,200,140"},${0.03 + roll() * 0.07})`;
+        c.lineWidth = 1 + roll() * 2;
+        const at = y + (roll() * h) / 8;
+        c.beginPath();
+        c.moveTo(0, at);
+        c.bezierCurveTo(w / 3, at + roll() * 10 - 5, (2 * w) / 3, at + roll() * 10 - 5, w, at);
+        c.stroke();
+      }
+      c.fillStyle = "rgba(0,0,0,.55)";
+      c.fillRect(0, y, w, 3);
+    }
+  });
+}
+
+/** The printed battle map: flagstones, with an inked grid. */
+function battleMat(width, height, rough) {
+  const px = Math.min(112, Math.floor(4096 / Math.max(width, height)));
+  const roll = dice(seedOf(`${width}x${height}`));
+  return paint(width * px, height * px, (c, w, h) => {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        c.fillStyle = `hsl(${36 + roll() * 8} ${16 + roll() * 6}% ${61 + roll() * 7}%)`;
+        c.fillRect(x * px, y * px, px, px);
+        c.strokeStyle = "rgba(70,55,40,.22)";
+        c.lineWidth = 2;
+        if (roll() < 0.3) {
+          const a = x * px + roll() * px;
+          const b = y * px + roll() * px;
+          c.beginPath();
+          c.moveTo(a, b);
+          c.lineTo(a + (roll() - 0.5) * px * 0.7, b + (roll() - 0.5) * px * 0.7);
+          c.stroke();
+        }
+      }
+    }
+    for (const [x, y] of rough) {
+      c.fillStyle = "rgba(96,72,44,.5)";
+      c.fillRect(x * px, y * px, px, px);
+    }
+    c.strokeStyle = "rgba(52,40,30,.7)";
+    c.lineWidth = Math.max(2, px / 36);
+    for (let x = 0; x <= width; x++) {
+      c.beginPath();
+      c.moveTo(x * px, 0);
+      c.lineTo(x * px, h);
+      c.stroke();
+    }
+    for (let y = 0; y <= height; y++) {
+      c.beginPath();
+      c.moveTo(0, y * px);
+      c.lineTo(w, y * px);
+      c.stroke();
+    }
+  });
+}
+
+function bricks() {
+  const roll = dice(3);
+  return paint(256, 256, (c) => {
+    c.fillStyle = "#4b4740";
+    c.fillRect(0, 0, 256, 256);
+    for (let r = 0; r < 4; r++) {
+      for (let i = -1; i < 3; i++) {
+        c.fillStyle = `hsl(38 9% ${46 + roll() * 14}%)`;
+        c.beginPath();
+        c.roundRect(i * 128 + (r % 2) * 64 + 5, r * 64 + 5, 118, 54, 9);
+        c.fill();
+      }
+    }
+  });
+}
+
+function trapTile() {
+  return paint(256, 256, (c) => {
+    c.fillStyle = "#f4ecd8";
+    c.fillRect(0, 0, 256, 256);
+    c.strokeStyle = "#c23a2b";
+    c.lineWidth = 16;
+    c.strokeRect(16, 16, 224, 224);
+    c.fillStyle = "#c23a2b";
+    c.font = "900 170px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText("!", 128, 188);
+  });
+}
+
+function words(text, colour) {
+  return paint(320, 128, (c) => {
+    c.font = "900 84px Georgia, serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.lineJoin = "round";
+    c.lineWidth = 18;
+    c.strokeStyle = "#1c1412";
+    c.strokeText(text, 160, 66);
+    c.fillStyle = colour;
+    c.fillText(text, 160, 66);
+  });
+}
+
+function throwAway(object) {
+  object.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      if (m.map && !m.map.userData.kept) m.map.dispose();
+      m.dispose();
+    }
+  });
+  object.removeFromParent();
+}
+
+// ------------------------------------------------------------------- table
+
+export function createTable(host, { onHover = () => {} } = {}) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  host.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#120d0b");
+  const camera = new THREE.PerspectiveCamera(LENS, 1, 1, 400);
+
+  scene.add(new THREE.HemisphereLight("#fff1dc", "#5b4636", 1.5));
+  const lamp = new THREE.DirectionalLight("#ffe2b8", 2.5);
+  lamp.castShadow = true;
+  lamp.shadow.mapSize.set(2048, 2048);
+  lamp.shadow.bias = -0.0008;
+  lamp.shadow.normalBias = 0.02;
+  scene.add(lamp, lamp.target);
+
+  const wood = planks();
+  wood.wrapS = wood.wrapT = THREE.RepeatWrapping;
+  wood.repeat.set(5, 5);
+  const top = new THREE.Mesh(
+    new THREE.PlaneGeometry(130, 130),
+    new THREE.MeshStandardMaterial({ map: wood, roughness: 0.75 }),
+  );
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = -0.13;
+  top.receiveShadow = true;
+  scene.add(top);
+
+  const keep = (texture) => {
+    texture.userData.kept = true;
+    return texture;
+  };
+  const brick = keep(bricks());
+  const trapFace = keep(trapTile());
+
+  const ground = new THREE.Group();
+  const overlay = new THREE.Group();
+  const effects = new THREE.Group();
+  scene.add(ground, overlay, effects);
+
+  const stands = new Map();
+  const prints = new Map();
+  const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
+  let size = { width: 0, height: 0 };
+  let groundKey = "";
+  let turn = 0;
+
+  // -------------------------------------------------------------- the clock
+
+  const moving = new Set();
+  let asked = false;
+
+  function draw() {
+    if (asked) return;
+    asked = true;
+    requestAnimationFrame((now) => {
+      asked = false;
+      for (const m of [...moving]) {
+        m.start ??= now;
+        const t = Math.min(1, (now - m.start) / m.ms);
+        m.step(t);
+        if (t === 1) {
+          moving.delete(m);
+          m.done();
+        }
+      }
+      renderer.render(scene, camera);
+      if (moving.size) draw();
+    });
+  }
+
+  function tween(ms, step) {
+    if (ms <= 0) {
+      step(1);
+      draw();
+      return Promise.resolve();
+    }
+    return new Promise((done) => {
+      moving.add({ ms, step, done, start: null });
+      draw();
+    });
+  }
+
+  /** Jump everything in the air to its end. */
+  function settle() {
+    for (const m of [...moving]) {
+      m.step(1);
+      m.done();
+    }
+    moving.clear();
+  }
+
+  // ------------------------------------------------------------- the camera
+
+  function aim() {
+    const target = new THREE.Vector3(size.width / 2 + view.panX, 0.4, size.height / 2 + view.panZ);
+    const from = new THREE.Vector3(
+      Math.sin(view.yaw) * Math.cos(TILT),
+      Math.sin(TILT),
+      Math.cos(view.yaw) * Math.cos(TILT),
+    );
+    // The nearest distance at which every corner of the board is in frame, measured on
+    // the unpanned board so that panning does not also zoom.
+    const middle = new THREE.Vector3(size.width / 2, 0.4, size.height / 2);
+    let near = 5;
+    let far = 200;
+    for (let i = 0; i < 18; i++) {
+      const d = (near + far) / 2;
+      camera.position.copy(from).multiplyScalar(d).add(middle);
+      camera.lookAt(middle);
+      camera.updateMatrixWorld();
+      if (fits()) far = d;
+      else near = d;
+    }
+    camera.position.copy(from).multiplyScalar(far / view.zoom).add(target);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    for (const s of stands.values()) s.yaw.rotation.y = yawOf(s);
+    draw();
+  }
+
+  function fits() {
+    for (const x of [0, size.width]) {
+      for (const z of [0, size.height]) {
+        for (const y of [0, 1.3]) {
+          const p = new THREE.Vector3(x, y, z).project(camera);
+          if (Math.abs(p.x) > 0.98 || Math.abs(p.y) > 0.98) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function resize() {
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    aim();
+  }
+  new ResizeObserver(resize).observe(host);
+
+  let turning = Promise.resolve();
+  function rotate(quarters) {
+    turning = turning.then(() => {
+      const from = view.yaw;
+      return tween(380, (t) => {
+        view.yaw = from + (ease(t) * quarters * Math.PI) / 2;
+        aim();
+      });
+    });
+  }
+
+  function recentre() {
+    Object.assign(view, { zoom: 1, panX: 0, panZ: 0 });
+    aim();
+  }
+
+  // -------------------------------------------------------------- the stands
+
+  /**
+   * Which way a stand is turned. The picture faces screen right, and a half turn shows
+   * its back, which is printed mirrored -- so a mini looks where it is going.
+   *
+   * One lying down goes over **sideways** on screen. Straight back would show nothing
+   * but the bottom of its base.
+   */
+  function yawOf(s) {
+    if (s.down) return view.yaw + (s.lean > 0 ? -1 : 1) * (Math.PI / 2) + s.lean * 0.6;
+    const right = s.face.x * Math.cos(view.yaw) - s.face.z * Math.sin(view.yaw);
+    return view.yaw + (right >= 0 ? 0 : Math.PI) + s.lean;
+  }
+
+  function faceTo(s, dx, dz, ms = 0) {
+    if ((!dx && !dz) || s.down) return Promise.resolve();
+    s.face = { x: dx, z: dz };
+    const from = s.yaw.rotation.y;
+    const by = yawOf(s) - from;
+    if (Math.abs(by) < 0.01) return Promise.resolve();
+    return tween(ms, (t) => {
+      s.yaw.rotation.y = from + by * ease(t);
+    });
+  }
+
+  function printOf(actor) {
+    const recipe = recipeFor(actor);
+    const key = JSON.stringify([recipe, Boolean(actor.bloodied)]);
+    if (!prints.has(key)) {
+      const { face, blank } = paintMini(recipe, { bloodied: actor.bloodied });
+      prints.set(key, { key, face: keep(textureOf(face)), blank: keep(textureOf(blank)) });
+    }
+    return prints.get(key);
+  }
+
+  function makeStand(actor, span) {
+    const radius = 0.45 * span;
+    const tall = TALL[actor.size] || TALL.medium;
+    const root = new THREE.Group();
+    const yaw = new THREE.Group();
+    // Tipping happens round the back edge of the base, not its middle.
+    const tip = new THREE.Group();
+    tip.position.z = -radius;
+    const upright = new THREE.Group();
+    upright.position.z = radius;
+    root.add(yaw);
+    yaw.add(tip);
+    tip.add(upright);
+
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.96, radius, BASE_THICK, 48),
+      new THREE.MeshStandardMaterial({ color: "#1d1a1c", roughness: 0.45 }),
+    );
+    base.position.y = BASE_THICK / 2;
+    base.castShadow = base.receiveShadow = true;
+    const health = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({ color: SIDE[actor.side] || SIDE.npc }),
+    );
+    health.rotation.x = -Math.PI / 2;
+    health.position.y = BASE_THICK + 0.006;
+
+    const glow = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 1.03, radius * 1.2, 48),
+      new THREE.MeshBasicMaterial({ color: "#ffd75e", transparent: true, opacity: 0.95 }),
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.03;
+    glow.visible = false;
+    root.add(glow);
+
+    const plane = new THREE.PlaneGeometry(tall * MINI_ASPECT, tall);
+    const card = new THREE.Group();
+    for (const at of [-1, -0.5, 0, 0.5, 1]) {
+      const sheet = new THREE.Mesh(
+        plane,
+        new THREE.MeshStandardMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 }),
+      );
+      sheet.position.z = (at * CARD_THICK) / 2;
+      sheet.castShadow = at === 0;
+      sheet.userData.printed = Math.abs(at) === 1;
+      card.add(sheet);
+    }
+    card.position.y = BASE_THICK + tall / 2 - tall * 0.02;
+    upright.add(base, health, card);
+    root.traverse((o) => {
+      o.userData.actor = actor.id;
+    });
+    scene.add(root);
+    return {
+      id: actor.id,
+      root,
+      yaw,
+      tip,
+      card,
+      health,
+      glow,
+      radius,
+      tall,
+      span,
+      size: actor.size,
+      // How far over it goes before the head touches the table.
+      flat: Math.PI / 2 + Math.atan(radius / tall),
+      lean: (dice(seedOf(actor.id))() - 0.5) * 0.3,
+      face: { x: actor.side === "pc" ? 1 : -1, z: 0 },
+      down: false,
+      print: "",
+      full: 1,
+    };
+  }
+
+  function dress(s, actor) {
+    const print = printOf(actor);
+    if (s.print === print.key) return;
+    s.print = print.key;
+    for (const sheet of s.card.children) {
+      const map = sheet.userData.printed ? print.face : print.blank;
+      sheet.material.map = map;
+      sheet.material.emissive.set("#ffffff");
+      sheet.material.emissiveMap = map;
+      sheet.material.emissiveIntensity = GLOW;
+      sheet.material.needsUpdate = true;
+    }
+  }
+
+  function fade(s, gone) {
+    for (const sheet of s.card.children) {
+      sheet.material.color.set(gone ? "#8f8a88" : "#ffffff");
+      sheet.material.emissiveIntensity = gone ? 0.12 : GLOW;
+    }
+  }
+
+  /** The coloured part of the ring is the hit points left. */
+  function setHealth(s, hp) {
+    const part = Math.max(0, Math.min(1, hp / s.full));
+    s.health.geometry.dispose();
+    s.health.geometry = new THREE.RingGeometry(
+      s.radius * 0.7, s.radius * 0.93, 48, 1, Math.PI / 2, Math.max(0.0001, part * Math.PI * 2),
+    );
+    s.health.visible = part > 0;
+  }
+
+  function tipTo(s, down, ms) {
+    if (s.down === down) return Promise.resolve();
+    s.down = down;
+    const from = s.tip.rotation.x;
+    const to = down ? -s.flat : 0;
+    const spun = s.yaw.rotation.y;
+    // The short way round.
+    const spin = Math.atan2(Math.sin(yawOf(s) - spun), Math.cos(yawOf(s) - spun));
+    return tween(ms, (t) => {
+      const e = down ? thud(t) : ease(t);
+      const over = down ? e : 1 - e;
+      s.tip.rotation.x = from + (to - from) * e;
+      s.yaw.rotation.y = spun + spin * ease(t);
+      // Slid back so the figure, not its base, lies across the square.
+      s.tip.position.z = -s.radius + over * s.tall * 0.42;
+    });
+  }
+
+  function light(id) {
+    for (const s of stands.values()) s.glow.visible = s.id === id;
+    draw();
+  }
+
+  // -------------------------------------------------------------- the ground
+
+  function buildGround(board) {
+    const key = JSON.stringify([board.width, board.height, board.blocking, board.difficult, board.obscuring]);
+    if (key === groundKey) return false;
+    groundKey = key;
+    for (const o of [...ground.children]) throwAway(o);
+    const { width, height } = board;
+    size = { width, height };
+
+    const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
+    const face = new THREE.MeshStandardMaterial({
+      map: battleMat(width, height, board.difficult || []),
+      roughness: 0.92,
+    });
+    const mat = new THREE.Mesh(new THREE.BoxGeometry(width, 0.12, height), [edge, edge, face, edge, edge, edge]);
+    mat.position.set(width / 2, -0.06, height / 2);
+    mat.receiveShadow = true;
+    ground.add(mat);
+
+    const put = (mesh, x, y, z) => {
+      mesh.position.set(x, y, z);
+      mesh.castShadow = mesh.receiveShadow = true;
+      ground.add(mesh);
+      return mesh;
+    };
+    for (const sq of board.blocking || []) {
+      const { x, z } = squaresToWorld([sq]);
+      // Low enough to see over: a mini behind one still shows its head.
+      put(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.8, 0.98), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), x, 0.4, z);
+      put(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.12, 1.04), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 })), x, 0.86, z);
+    }
+    for (const sq of board.difficult || []) {
+      const { x, z } = squaresToWorld([sq]);
+      const roll = dice(seedOf(sq.join()));
+      for (let i = 0; i < 9; i++) {
+        const r = 0.05 + roll() * 0.09;
+        const stone = put(
+          new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), new THREE.MeshStandardMaterial({ color: `hsl(34, 12%, ${Math.round(38 + roll() * 20)}%)`, flatShading: true })),
+          x + (roll() - 0.5) * 0.8, r * 0.5, z + (roll() - 0.5) * 0.8,
+        );
+        stone.rotation.set(roll() * 3, roll() * 3, 0);
+      }
+    }
+    for (const sq of board.obscuring || []) {
+      const { x, z } = squaresToWorld([sq]);
+      const roll = dice(seedOf(`fog${sq.join()}`));
+      for (let i = 0; i < 5; i++) {
+        const puff = put(
+          new THREE.Mesh(new THREE.SphereGeometry(0.2 + roll() * 0.18, 14, 10), new THREE.MeshStandardMaterial({ color: "#eef1f5", transparent: true, opacity: 0.42, depthWrite: false })),
+          x + (roll() - 0.5) * 0.7, 0.15 + roll() * 0.35, z + (roll() - 0.5) * 0.7,
+        );
+        puff.castShadow = false;
+      }
+    }
+
+    const reach = Math.hypot(width, height) / 2 + 2;
+    lamp.target.position.set(width / 2, 0, height / 2);
+    lamp.position.set(width / 2 - reach * 0.7, reach * 1.6, height / 2 + reach * 0.25);
+    Object.assign(lamp.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: reach * 4 });
+    lamp.shadow.camera.updateProjectionMatrix();
+    return true;
+  }
+
+  function buildOverlay(board) {
+    for (const o of [...overlay.children]) throwAway(o);
+    // Clear plastic templates, laid on the map.
+    (board.zones || []).forEach((zone, i) => {
+      const squares = onBoard(zone.squares, board);
+      const colour = ZONES[i % ZONES.length];
+      const sheet = new THREE.MeshStandardMaterial({ color: colour, transparent: true, opacity: 0.24, roughness: 0.2, depthWrite: false });
+      const rim = new THREE.MeshStandardMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.5 });
+      const lift = 0.012 + i * 0.006;
+      for (const sq of squares) {
+        const { x, z } = squaresToWorld([sq]);
+        const tile = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sheet);
+        tile.rotation.x = -Math.PI / 2;
+        tile.position.set(x, lift, z);
+        tile.userData.zone = zone;
+        overlay.add(tile);
+      }
+      for (const [x1, z1, x2, z2] of squaresOutline(squares)) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x2 - x1) + 0.05, 0.03, Math.abs(z2 - z1) + 0.05), rim);
+        bar.position.set((x1 + x2) / 2, lift + 0.015, (z1 + z2) / 2);
+        overlay.add(bar);
+      }
+    });
+    for (const thing of board.things || []) {
+      for (const sq of thing.squares || []) {
+        const { x, z } = squaresToWorld([sq]);
+        let mesh;
+        if (thing.kind === "trap") {
+          mesh = new THREE.Mesh(
+            new THREE.BoxGeometry(0.8, 0.04, 0.8),
+            new THREE.MeshStandardMaterial({ map: trapFace, color: thing.sprung ? "#8d8d8d" : "#ffffff", roughness: 0.9 }),
+          );
+          mesh.position.set(x, 0.03, z);
+        } else if (thing.kind === "scenery") {
+          mesh = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.6, 0.74), new THREE.MeshStandardMaterial({ color: "#8a6238", roughness: 0.85 }));
+          mesh.position.set(x, 0.3, z);
+        } else {
+          mesh = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.32, 0),
+            new THREE.MeshStandardMaterial({ color: "#8fd0ff", emissive: "#3b8fd6", transparent: true, opacity: 0.7, flatShading: true }),
+          );
+          mesh.scale.y = 1.6;
+          mesh.position.set(x, 0.6, z);
+        }
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.userData.thing = thing;
+        overlay.add(mesh);
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------- showing
+
+  let actors = new Map();
+
+  function report() {
+    host.dataset.stands = String(stands.size);
+    host.dataset.down = String([...stands.values()].filter((s) => s.down).length);
+  }
+
+  function show(snapshot) {
+    turn += 1;
+    settle();
+    const fresh = buildGround(snapshot.board);
+    buildOverlay(snapshot.board);
+    actors = new Map((snapshot.actors || []).map((a) => [a.id, a]));
+
+    for (const [id, s] of stands) {
+      if (!actors.has(id)) {
+        throwAway(s.root);
+        stands.delete(id);
+      }
+    }
+    for (const actor of actors.values()) {
+      const at = squaresToWorld(actor.squares && actor.squares.length ? actor.squares : [actor.square]);
+      let s = stands.get(actor.id);
+      if (s && (s.span !== at.span || s.size !== actor.size)) {
+        throwAway(s.root);
+        s = null;
+      }
+      if (!s) {
+        s = makeStand(actor, at.span);
+        stands.set(actor.id, s);
+        s.yaw.rotation.y = yawOf(s);
+      }
+      s.root.position.set(at.x, 0, at.z);
+      s.full = actor.hp_max || 1;
+      dress(s, actor);
+      setHealth(s, actor.hp);
+      const out = actor.dead || actor.hp <= 0;
+      fade(s, out);
+      tipTo(s, out || (actor.conditions || []).includes("prone"), 0);
+      s.glow.visible = Boolean(actor.is_current) && !out;
+    }
+    report();
+    if (fresh) aim();
+    draw();
+  }
+
+  // ----------------------------------------------------------------- playing
+
+  const above = (s) => (s.down ? 0.7 : s.tall + 0.25);
+
+  function say(s, text, colour, ms) {
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(text, colour), depthTest: false, transparent: true }));
+    label.scale.set(1.5, 0.6, 1);
+    const from = above(s);
+    effects.add(label);
+    tween(ms * 5, (t) => {
+      label.position.set(s.root.position.x, from + t * 0.7, s.root.position.z);
+      label.material.opacity = t < 0.6 ? 1 : (1 - t) / 0.4;
+    }).then(() => throwAway(label));
+  }
+
+  function step(s, ev, walking, ms) {
+    const { dx, dz } = worldDelta(ev.data.from, ev.data.to);
+    const from = s.root.position.clone();
+    if (walking) faceTo(s, dx, dz, ms * 0.8);
+    return tween(ms * (walking ? 1.15 : 0.7), (t) => {
+      const e = walking ? ease(t) : t;
+      s.root.position.set(from.x + dx * e, walking ? Math.sin(t * Math.PI) * 0.26 : 0, from.z + dz * e);
+      s.yaw.rotation.z = walking ? Math.sin(t * Math.PI * 2) * 0.09 : 0;
+    });
+  }
+
+  async function strike(s, foe, ms) {
+    const dx = foe.root.position.x - s.root.position.x;
+    const dz = foe.root.position.z - s.root.position.z;
+    const far = Math.hypot(dx, dz);
+    if (!far) return;
+    await faceTo(s, dx, dz, ms * 0.7);
+    const from = s.root.position.clone();
+    const close = far < (s.span + foe.span) / 2 + 0.6;
+    const lunge = (by) => (t) => {
+      const e = Math.sin(t * Math.PI) * by;
+      s.root.position.set(from.x + (dx / far) * e, 0, from.z + (dz / far) * e);
+      s.tip.rotation.x = s.down ? -s.flat : -Math.sin(t * Math.PI) * 0.06;
+    };
+    if (close) return tween(ms * 1.9, lunge(0.5));
+
+    tween(ms * 1.2, lunge(-0.14));
+    const bolt = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), new THREE.MeshBasicMaterial({ color: "#ffe9a8" }));
+    bolt.scale.z = 3;
+    effects.add(bolt);
+    const arc = Math.min(1.4, far * 0.12);
+    await tween(Math.max(ms * 1.3, far * ms * 0.28), (t) => {
+      bolt.position.set(from.x + dx * t, 0.85 + Math.sin(t * Math.PI) * arc, from.z + dz * t);
+      bolt.lookAt(from.x + dx * (t + 0.05), 0.85 + Math.sin((t + 0.05) * Math.PI) * arc, from.z + dz * (t + 0.05));
+    });
+    throwAway(bolt);
+  }
+
+  function rock(s, ms) {
+    return tween(ms * 1.8, (t) => {
+      s.yaw.rotation.z = Math.sin(t * Math.PI * 4) * 0.2 * (1 - t);
+    });
+  }
+
+  /** Act out one turn. Resolves early, and false, if something else takes the board. */
+  async function play(events) {
+    const mine = ++turn;
+    settle();
+    const ms = stepMs();
+    if (!ms) return true;
+    host.dataset.playing = "1";
+    const walking = new Set();
+    try {
+      for (const ev of events) {
+        if (mine !== turn) return false;
+        const s = stands.get(ev.actor);
+        const foe = stands.get(ev.target);
+        const data = ev.data || {};
+        switch (ev.kind) {
+          case "turn_start":
+            light(ev.actor);
+            await tween(ms * 1.5, () => {});
+            break;
+          case "move_start":
+            walking.add(ev.actor);
+            break;
+          case "move_end":
+            walking.delete(ev.actor);
+            break;
+          case "moved":
+            if (s && data.from && data.to) await step(s, ev, walking.has(ev.actor), ms);
+            break;
+          case "attack_rolled":
+            if (s && foe && s !== foe) await strike(s, foe, ms);
+            break;
+          case "attack_hit":
+            if (foe) rock(foe, ms);
+            break;
+          case "attack_miss":
+            if (foe) say(foe, "miss", "#e9e2d0", ms);
+            await tween(ms, () => {});
+            break;
+          case "damage_taken":
+            if (foe && data.amount) {
+              say(foe, `-${data.amount}`, "#ff6a5a", ms);
+              if (data.hp !== undefined) setHealth(foe, data.hp);
+              await tween(ms * 1.6, () => {});
+            }
+            break;
+          case "healed":
+            if (foe) {
+              say(foe, `+${data.amount}`, "#8be58f", ms);
+              if (data.hp !== undefined) setHealth(foe, data.hp);
+              if (data.hp > 0 && foe.down) {
+                fade(foe, false);
+                await tipTo(foe, false, ms * 2);
+              } else await tween(ms * 1.6, () => {});
+            }
+            break;
+          case "bloodied":
+            if (s && actors.has(ev.actor)) dress(s, { ...actors.get(ev.actor), bloodied: true });
+            break;
+          case "dropped":
+            if (s) {
+              await tipTo(s, true, ms * 2.6);
+              fade(s, true);
+              report();
+            }
+            break;
+          case "condition_applied":
+            if (foe && data.condition === "prone") await tipTo(foe, true, ms * 2);
+            break;
+          default:
+            break;
+        }
+      }
+      return mine === turn;
+    } finally {
+      if (mine === turn) delete host.dataset.playing;
+    }
+  }
+
+  // ----------------------------------------------------------------- pointer
+
+  const ray = new THREE.Raycaster();
+  let drag = null;
+
+  function under(ev) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(
+      new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, 1 - ((ev.clientY - r.top) / r.height) * 2),
+      camera,
+    );
+    for (const hit of ray.intersectObjects([...[...stands.values()].map((s) => s.root), overlay], true)) {
+      const { actor, zone, thing } = hit.object.userData;
+      // The card is wider than the figure printed on it.
+      if (actor && hit.object.parent.children.length === 5 && Math.abs(hit.uv.x - 0.5) > 0.32) continue;
+      if (actor) return { actor: actors.get(actor) };
+      if (zone) return { zone };
+      if (thing) return { thing };
+    }
+    return null;
+  }
+
+  host.addEventListener("pointerdown", (ev) => {
+    if (ev.target !== renderer.domElement) return;
+    drag = { x: ev.clientX, y: ev.clientY };
+    renderer.domElement.setPointerCapture(ev.pointerId);
+  });
+  host.addEventListener("pointermove", (ev) => {
+    if (!drag) {
+      onHover(ev.target === renderer.domElement ? under(ev) : null, ev);
+      return;
+    }
+    onHover(null, ev);
+    const far = camera.position.distanceTo(new THREE.Vector3(size.width / 2 + view.panX, 0.4, size.height / 2 + view.panZ));
+    const per = (2 * far * Math.tan((LENS * Math.PI) / 360)) / host.clientHeight;
+    const right = -(ev.clientX - drag.x) * per;
+    const back = (-(ev.clientY - drag.y) * per) / Math.sin(TILT);
+    view.panX += right * Math.cos(view.yaw) + back * Math.sin(view.yaw);
+    view.panZ += -right * Math.sin(view.yaw) + back * Math.cos(view.yaw);
+    drag = { x: ev.clientX, y: ev.clientY };
+    aim();
+  });
+  for (const name of ["pointerup", "pointercancel"]) host.addEventListener(name, () => (drag = null));
+  host.addEventListener("pointerleave", (ev) => onHover(null, ev));
+  host.addEventListener(
+    "wheel",
+    (ev) => {
+      ev.preventDefault();
+      view.zoom = Math.max(0.7, Math.min(4, view.zoom * Math.exp(-ev.deltaY * 0.0012)));
+      aim();
+    },
+    { passive: false },
+  );
+
+  return { show, play, rotate, recentre };
+}

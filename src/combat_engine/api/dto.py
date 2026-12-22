@@ -139,6 +139,29 @@ class PowerDTO(BaseModel):
     cost_note: str | None = None
 
 
+class MiniWeaponDTO(BaseModel):
+    slug: str
+    group: str = ""
+    hands: str = ""
+
+
+class MiniDTO(BaseModel):
+    """The parts of a creature's paper mini. `api/mini.py` fills it, `web/minis.js` draws it."""
+
+    #: An outline from `mini_shapes.tsv`. Empty when nobody has said, which the page draws
+    #: as a lettered counter.
+    shape: str = ""
+    head: str = ""
+    #: Empty is "not known to wear any", which is most monsters.
+    armour: str = ""
+    #: 0 none, 1 light, 2 heavy.
+    shield: int = 0
+    cloak: bool = False
+    helm: bool = False
+    held: list[MiniWeaponDTO] = Field(default_factory=list)
+    stowed: list[MiniWeaponDTO] = Field(default_factory=list)
+
+
 class ActorDTO(BaseModel):
     """A creature, in as much detail as choosing a target needs."""
 
@@ -184,6 +207,8 @@ class ActorDTO(BaseModel):
     #: **Not a hit probability**, which is what this used to carry -- the two are
     #: both small floats and a consumer cannot tell them apart by looking. #262.
     threat: float = 0.0
+    #: What the tabletop view draws. Not a rule, and nothing may read it as one.
+    mini: MiniDTO = Field(default_factory=MiniDTO)
 
 
 class ForecastDTO(BaseModel):

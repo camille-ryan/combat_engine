@@ -39,7 +39,23 @@
 
     <main class="replay-main">
       <section class="pane">
-        <h2>board</h2>
+        <h2>
+          board
+          <button id="run" type="button">Play</button>
+          <label class="field">
+            speed
+            <select id="speed"></select>
+          </label>
+          <label class="field"><input id="tabletop" type="checkbox" /> tabletop</label>
+        </h2>
+        <!-- `table.js` puts its canvas in here. Drag to pan, wheel to zoom. -->
+        <div id="table" class="table-stage" hidden>
+          <div class="table-tools">
+            <button id="turn-left" type="button" title="Turn the table (Q)">&#8634;</button>
+            <button id="turn-right" type="button" title="Turn the table (E)">&#8635;</button>
+            <button id="recentre" type="button" title="Whole board">&#8962;</button>
+          </div>
+        </div>
         <!-- The three overlay layers, same size, absolutely positioned, siblings
              inside `.board-wrap`. `coords.place` writes identical offsets into
              all three, so nesting them differently draws the board in the wrong
