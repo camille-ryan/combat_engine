@@ -12,7 +12,7 @@ A better prompt wasn't enough. The design had to change:
 
 - **The model never decides an outcome.** It describes and suggests. The rules engine rolls the dice.
 - **It chooses from a short list.** When a player says what they want to try, the model matches it to an action the scene allows, or answers "none".
-- **It never sees secrets it shouldn't tell.** Telling a model to keep a secret is weaker than not giving it the secret. Imported books still break this rule in places, and that is being fixed ([#1872](https://github.com/camille-ryan/combat_engine/issues/1872)).
+- **It never sees secrets it shouldn't tell.** Telling a model to keep a secret is weaker than not giving it the secret. When a book is imported, players are told only its own read-aloud text or sentences copied from the page and filtered. If neither is safe, they get just the scene's title.
 - **Every fact has a source:** from the book, earned in play, or invented on the spot. Invented facts stay consistent, and can be removed if they clash with the book.
 - **"I don't know" is a real answer.** Searching for the closest match always returns something. A graph lookup can return nothing.
 
