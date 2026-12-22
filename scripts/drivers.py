@@ -167512,6 +167512,60 @@ def a_body_does_not_block(out: Result) -> None:
              "CONTROL: one shoved alive blocks where it lands")
 
 
+def everybody_starts_somewhere_they_fit(out: Result) -> None:
+    """No fight starts with two creatures on one square, or with one hanging
+    off the board. #1887.
+
+    Asked of `field_encounter`, the door every fight comes through. Seeds 302
+    and 323 are the two of 120 that got it wrong: a Huge creature with the next
+    one inside it, and a Large one over the edge.
+    """
+    from combat_engine import story
+    from combat_engine.db import game
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.query import creatures, squares
+
+    def wrong(world: World) -> list:
+        """(creature, what) for everybody badly placed."""
+        filled: dict = {}
+        bad = []
+        for who in creatures(world):
+            for sq in squares(world, who):
+                if not world.grid.passable(sq):
+                    bad.append((who, "not on open floor", sq))
+                if sq in filled:
+                    bad.append((who, "on top of", filled[sq]))
+                filled.setdefault(sq, who)
+            if world.grid.squares_of(who) != squares(world, who):
+                bad.append((who, "not listed where it stands"))
+        return bad
+
+    def sizes(world: World) -> set:
+        return {world.need(who, Position).size.squares for who in creatures(world)}
+
+    big = set()
+    for seed, level in ((302, 10), (323, 10)):
+        world = story.field_encounter(seed, level, scaling="full").world
+        big |= sizes(world)
+        out.that(not wrong(world),
+                 f"seed {seed} level {level}: everybody starts where they fit",
+                 f"{wrong(world)[:4]}")
+    out.that({2, 3} <= big, "premise: Large and Huge creatures were among them",
+             f"{sorted(big)}")
+
+    # Crowded: the same Huge creature six times on the ordinary floor.
+    huge = game().execute("SELECT ref FROM monster WHERE size = 'huge' AND level <= 10"
+                      " AND coalesce(defect, '') = '' ORDER BY ref LIMIT 1").fetchone()
+    got = story.field_encounter(301, 10, scaling="full", enemies=[huge["ref"]] * 6)
+    out.that(not wrong(got.world) and not got.clamped,
+             "six Huge creatures all find room", f"{wrong(got.world)[:4]}")
+    # More than the floor can hold: it says so instead of stacking in silence.
+    got = story.field_encounter(301, 10, scaling="full", enemies=[huge["ref"]] * 30)
+    out.that(any("no room" in line for line in got.clamped),
+             "thirty do not fit, and the setup says which had no room",
+             f"{len(got.clamped)} said")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -173635,6 +173689,8 @@ DRIVERS = {
                        " prone"),
     "bodies": (a_body_does_not_block,
                "a dead creature blocks no square, shoved or not"),
+    "starts": (everybody_starts_somewhere_they_fit,
+               "no fight starts with two creatures on one square"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

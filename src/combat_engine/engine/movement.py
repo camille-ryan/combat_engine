@@ -108,6 +108,38 @@ def place(world: World, eid: int, square: Square) -> None:
         world.bus.emit(Note(text=f"{eid} placed on an occupied square {square}"))
 
 
+def _nearest_room(world: World, eid: int) -> Square | None:
+    """The closest square where all of this creature fits, nobody in the way.
+
+    Ties break in sorted order, so two runs of a seed agree.
+    """
+    pos = world.need(eid, Position)
+    here = pos.square
+    for radius in range(1, max(world.grid.width, world.grid.height)):
+        for sq in sorted(spread({here}, radius)):
+            if distance(sq, here) == radius and _clear(world, eid, standing_at(pos, sq)):
+                return sq
+    return None
+
+
+def make_room(world: World, eid: int) -> bool:
+    """Setup only: move a creature that does not fit where it was put.
+
+    A starting layout hands out single squares and a Huge creature fills nine,
+    so the next one along could start inside it, or a Large one hang off the
+    edge. Says nothing to the board, like `place`. False if there is no room
+    anywhere, and then it stays where it was put. #1887.
+    """
+    pos = world.need(eid, Position)
+    if _clear(world, eid, pos.squares):
+        return True
+    to = _nearest_room(world, eid)
+    if to is None:
+        return False
+    place(world, eid, to)
+    return True
+
+
 def standing_at(pos: Position, square: Square) -> frozenset[Square]:
     """The squares this creature would fill standing at `square`.
 
@@ -1384,19 +1416,13 @@ def settle(world: World, eid: int) -> bool:
         if pos is not None:
             world.grid.share(eid, pos.squares)
         return False
-    here = pos.square
-    for radius in range(1, max(world.grid.width, world.grid.height)):
-        ring = sorted(
-            sq
-            for sq in spread({here}, radius)
-            if distance(sq, here) == radius and _clear(world, eid, footprint(sq, pos.size))
-        )
-        if ring:
-            world.bus.emit(MoveStart(actor=eid, kind_="land", to=ring[0]))
-            step(world, eid, ring[0], kind="place", mode="walk")
-            world.bus.emit(MoveEnd(actor=eid, at=ring[0]))
-            return True
-    return False
+    to = _nearest_room(world, eid)
+    if to is None:
+        return False
+    world.bus.emit(MoveStart(actor=eid, kind_="land", to=to))
+    step(world, eid, to, kind="place", mode="walk")
+    world.bus.emit(MoveEnd(actor=eid, at=to))
+    return True
 
 
 def room_to_stand(world: World, eid: int) -> list[Square] | None:

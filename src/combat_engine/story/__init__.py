@@ -2094,6 +2094,7 @@ def field_encounter(
     # are computed independently and collide on any board small enough
     # for the bands to meet.
     from combat_engine.engine.components import Position
+    from combat_engine.engine.movement import make_room
 
     standing_now = {
         spot.square
@@ -2103,11 +2104,16 @@ def field_encounter(
     facing = line_up(enemy_at, len(pool), room, inward=-1,
                      taken=standing_now)
     for i, ref in enumerate(pool):
-        loader.spawn(
+        foe = loader.spawn(
             world, ref,
             facing[i] if i < len(facing) else enemy_at,
             team=Team.ENEMY,
         )
+        # `line_up` hands out single squares, and a big creature fills more
+        # than one. #1887.
+        if not make_room(world, foe):
+            clamped.append(f"{ref} has no room on this board, so it starts on"
+                           " somebody else's square")
 
     number_repeats(world)
     return Fielded(world=world, enemies=list(pool), found_at=found_at,
