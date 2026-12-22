@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import gist, intake, llm, propose
+from combat_engine.story import gist, importer, intake, llm, propose
 from combat_engine.story import module as module_mod
 
 ARM = "v4"
@@ -56,7 +56,7 @@ def main() -> int:
     old = json.loads(source.read_text())
     ask = gist.reader(llm.Role(
         model=args.model, base_url=args.url, temperature=0.0,
-        max_tokens=900, num_ctx=8192, timeout=600),
+        max_tokens=900, num_ctx=8192, timeout=600, think=False),
         party=int(old.get("party_size", 4)))
 
     def text(page: int) -> str:
@@ -86,13 +86,18 @@ def main() -> int:
 
     started = time.monotonic()
     raw = gist.weave(old, text, read,
-                     say=lambda line: print("  " + line, flush=True))
+                     say=lambda line: print("  " + line, flush=True),
+                     chapters=gist.chapters(json.loads(
+                         (importer.MODULES / args.module / "outline.json")
+                         .read_text())))
     raw["_arm"] = ARM
     view = into / "module.view.json"
     module_mod.parse(raw, view)
     view.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
+    rests = [s["extended"] for s in raw["scenes"] if s["kind"] == "rest"]
     fights = [s for s in raw["scenes"] if s["kind"] == "combat"]
     print(f"\n{len(raw['scenes'])} scenes, {len(fights)} fights, "
+          f"{sum(rests)} nights, {len(rests) - sum(rests)} short rests, "
           f"{time.monotonic() - started:.0f}s\n  wrote {view}\n  next: uv run "
           f"scripts/play.py --play {view} --solo --no-llm")
     return 0

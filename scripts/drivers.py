@@ -167943,6 +167943,10 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         page = next(n for n, body in pages.items()
                     if body in messages[1]["content"])
         about_beings = "beings" in schema["properties"]
+        if "night" in schema["properties"]:
+            return {"night": "no", "quote": ""}
+        if "page" in schema["properties"]:
+            return {"page": "now", "clue": ""}
         asked.append((page, about_beings))
         stance, beings, danger = said[page]
         if not about_beings:
@@ -167969,12 +167973,12 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
     scenes = {s["id"]: s for s in woven["scenes"]}
     out.that([(s["id"], s["kind"]) for s in woven["scenes"]]
              == [("gate", "combat"), ("yard", "roleplay"),
-                 ("yard-p3", "combat")],
+                 ("gist-rest-1", "rest"), ("yard-p3", "combat")],
              "a page meant as a fight becomes one, a later page of the same "
              "scene gets a scene of its own, and talk stays talk",
              f"{[(s['id'], s['kind']) for s in woven['scenes']]}")
     out.that([s["exits"] for s in woven["scenes"]]
-             == [["yard"], ["yard-p3"], []],
+             == [["yard"], ["gist-rest-1"], ["yard-p3"], []],
              "and the new scene is on the road between its neighbours")
     kept = scenes["yard"].get("_gist", [{}])[0]
     out.that([f["name"] for f in kept.get("foes", ())] == ["Vorlan"]
@@ -168008,6 +168012,121 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
              "and the result loads and fields both lines", f"{names}")
     out.that(raw["scenes"][0]["kind"] == "roleplay",
              "the adventure handed in is left as it was")
+
+
+def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
+    out: Result,
+) -> None:
+    """`story/gist.py`: what the page only tells about, and where rests go.
+
+    A party that never rested died in its fourth fight, and that fight was a
+    page of summary. No model here; the reader, the weave and the played
+    campaign are real.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import gist, llm
+    from combat_engine.story import module as module_mod
+
+    kind = gist.vocabulary()[0]
+    # page: (stance, run from this page?, night, the words claimed for it)
+    told = {
+        1: ("none", "now", "before", "The party slept well"),
+        2: ("fight", "now", "no", ""),
+        3: ("fight", "about", "no", ""),
+        4: ("fight", "now", "no", ""),
+        5: ("none", "now", "before", "The next night"),
+        6: ("fight", "now", "after", "they make camp"),
+        7: ("fight", "now", "no", ""),
+        8: ("none", "now", "no", ""),
+        9: ("fight", "now", "no", ""),
+        # A tired party, and a night the page never gave them.
+        10: ("none", "now", "before", "a week went by in peace"),
+        11: ("none", "now", "after", "they sleep at the ford"),
+        # Rested, and nothing since.
+        12: ("none", "now", "before", "Another night goes by"),
+    }
+    pages = {n: f"Page {n} of the book. {words}." if n != 10
+             else "Page 10 of the book. No time passes at all."
+             for n, (_s, _w, _n, words) in told.items()}
+    asked: list[tuple[int, str]] = []
+
+    def answer(_role: object, messages: list[dict], schema: dict,
+               *, tag: str = "") -> dict:
+        page = next(n for n, body in pages.items()
+                    if messages[1]["content"].split("THE PAGE:\n")[1]
+                    .startswith(body))
+        stance, when, night, words = told[page]
+        have = schema["properties"]
+        which = next(k for k in ("beings", "night", "page", "stance")
+                     if k in have)
+        asked.append((page, which))
+        return {
+            "beings": {"beings": [{
+                "name": f"warden {page}", "count": 1, "side": "foe",
+                "role": "soldier", "rank": "standard", "nature": kind,
+                "theme": ""}], "danger": "easy", "arrives_later": "",
+                "goal": "", "special": ""},
+            "night": {"night": night, "quote": words},
+            "page": {"page": when, "clue": ""},
+            "stance": {"stance": stance, "quote": ""},
+        }[which]
+
+    raw = {"id": "rest-probe", "party_level": 4, "start": "s1", "scenes": [
+        {"id": f"s{lo}", "name": f"Place {lo}", "kind": "roleplay",
+         "brief": "A place.", "_pages": f"{lo}-{hi}", "exits": []}
+        for lo, hi in ((1, 1), (2, 4), (5, 6), (7, 7), (8, 8), (9, 9), (10, 10),
+                       (11, 12))]}
+    outline = [{"title": "Chapter II", "depth": 1, "page": 1},
+               {"title": "Chapter  ii", "depth": 0, "page": 8},
+               {"title": "The Chapter House", "depth": 0, "page": 4}]
+    starts = gist.chapters(outline)
+    out.that(starts == {8},
+             "a chapter starts where it is, not where the contents lists it",
+             f"{starts}")
+    real = llm.structured
+    llm.structured = answer  # ty: ignore[invalid-assignment]
+    try:
+        woven = gist.weave(raw, lambda n: pages[n], gist.reader(llm.Role()),
+                           say=lambda _line: None, chapters=starts)
+    finally:
+        llm.structured = real
+
+    def short(s: dict) -> str:
+        if s["kind"] == "rest":
+            return "night" if s["extended"] else "breath"
+        return ("fight " if s["kind"] == "combat" else "") + s["id"]
+
+    road = [short(s) for s in woven["scenes"]]
+    out.that("s2-p3" not in " ".join(road) and (3, "beings") not in asked,
+             "a fight the page only tells the DM about is not fielded",
+             f"{road}")
+    out.that((1, "page") not in asked and (2, "page") in asked,
+             "and only a fight is asked whether it is happening")
+    out.that(road == [
+        "s1", "fight s2", "breath", "fight s2-p4", "night", "s5",
+        "fight s5-p6", "night", "fight s7", "night", "s8", "fight s9",
+        "s10", "s11", "night"],
+        "a night goes where the page or a new chapter gives one, breath "
+        "between two fights without one, and no rest before the first fight, "
+        "on words the page does not have, or twice with nothing between", f"{road}")
+    slept = next(s for s in woven["scenes"] if s["kind"] == "rest"
+                 and s["extended"])
+    out.that(slept["brief"] == "The next night",
+             "the rest says why, in the page's words", f"{slept['brief']!r}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp) / "probe.json"
+        where.write_text(json.dumps(woven))
+        built = module_mod.load(str(where))
+    seen, at = [], built.start
+    while at and len(seen) < 40:
+        seen.append(at)
+        at = built.next_of(built.scene(at))
+    out.that(len(seen) == len(road) and len(set(seen)) == len(seen),
+             "and it loads, with every rest on the road", f"{seen}")
 
 
 def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
@@ -170632,6 +170751,11 @@ DRIVERS = {
     "encounter_gist": (
         an_encounters_gist_becomes_a_scene_the_builder_can_field,
         "a model's reading of a page becomes scenes that load and field",
+    ),
+    "gist_rests": (
+        an_imported_book_lets_the_party_rest_and_skips_its_summaries,
+        "an imported book lets the party rest, and a page that only tells "
+        "about a fight does not field it",
     ),
     "roster_line": (
         a_roster_line_is_one_creature_and_nobody_goes_unpaid,

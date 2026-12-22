@@ -11,11 +11,16 @@ So a model reads one page and says who is there, what part each plays and how
 dangerous it feels; `cast_list` does the rest. **No number is taken from the
 page but a count of bodies.**
 
-Two questions, asked apart, because asked together the model called every
+The questions are asked apart, because asked together the model called every
 encounter a fight:
 
 * `STANCE` -- fight, talk, avoid, or nothing here -- with the sentence that
   shows it, checked against the page.
+* `NOW` -- asked of a fight only: is it run from this page, or is this the
+  chapter telling the DM about it beforehand? Offered as a fifth stance it was
+  never once chosen; as its own question it works.
+* `NIGHT` -- does the party sleep? A book says so in passing and a party that
+  never rests dies in its fourth fight.
 * `BEINGS` -- everyone present, each with a side. Asking for the foes alone
   got the captives too; asking which side each is on does not.
 
@@ -26,12 +31,13 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
+from .importer import _CHAPTER
 from .module import RANKS, ROLES
 
 if TYPE_CHECKING:
@@ -40,6 +46,9 @@ if TYPE_CHECKING:
 #: What a scene can be meant as. `none` is a page with nobody to oppose the
 #: party, which is most of an adventure.
 STANCES = ("fight", "talk", "avoid", "none")
+
+#: When the party sleeps, against what happens on the page.
+NIGHTS = ("before", "after", "no")
 
 #: How dangerous it feels -> `module.DIFFICULTY`. The last has no band of its
 #: own: a fight the page calls hopeless is as hard as this engine builds.
@@ -82,6 +91,24 @@ Reply with only JSON:
  "special": terrain, hazards and tricks worth keeping, no numbers}
 
 List every being present in THIS encounter, not elsewhere on the page. An ordinary person is human, unless the page says otherwise. Do not call anything undead or a construct unless it is. Use the old numbers only as clues to who is strong and who is weak; never copy them. Untrained workers and mobs are minions. Danger is for the whole encounter against four heroes: a few weak guards is easy."""  # noqa: E501
+
+NOW = """\
+You sort the pages of a fantasy adventure book for the person running it.
+
+Answer which one this page mostly is:
+now    it is run at the table from this page: it describes a place or a scene as it happens, says what the people or creatures here do when the heroes arrive, often with text to read aloud
+about  it is told to the person running the game beforehand: what the chapter is about, the villain's plan, what happened before, a numbered list of what will happen, how a kind of creature behaves in general, or a roll of who lives somewhere
+
+Reply with only JSON: {"clue": a few words copied from the page that show it, "page": "now" or "about"}"""  # noqa: E501
+
+NIGHT = """\
+You read one page of a fantasy adventure book. Decide whether the heroes get a night's sleep, or a day or more passes for them, in the story on this page.
+
+before  it happens before the main events of this page: "the next night", "days later", "a full day's travel brings them", "while they are resting at the inn"
+after   the page ends with it: they are offered beds, make camp, or stay the night
+no      no such thing happens to the heroes. Also answer no when it is about other people, about how a place works at night, when something stops them before they can rest, or when only a few hours pass
+
+Reply with only JSON: {"quote": the words copied exactly from the page that show it, or "" if none, "night": "before", "after" or "no"}"""  # noqa: E501
 
 #: Not told to the model: words every creature carries, or none is known by.
 _PLAIN = frozenset({
@@ -130,10 +157,19 @@ def _schemas(words: tuple[str, ...]) -> tuple[dict[str, Any], dict[str, Any]]:
     )
 
 
+_WHEN = {"type": "object", "required": ["clue", "page"], "properties": {
+    "clue": {"type": "string", "maxLength": 160},
+    "page": {"enum": ["now", "about"]}}}
+_SLEPT = {"type": "object", "required": ["quote", "night"], "properties": {
+    "quote": {"type": "string", "maxLength": 200},
+    "night": {"enum": list(NIGHTS)}}}
+
+
 @dataclass
 class Gist:
     """One page's encounter. `foes` is ready for a scene's own field."""
 
+    #: One of `STANCES`, or `"told"`: a fight this page only talks about.
     stance: str
     #: The page's own words for why, or `""` when it did not ground.
     quote: str = ""
@@ -142,6 +178,9 @@ class Gist:
     later: str = ""
     goal: str = ""
     special: str = ""
+    night: str = "no"
+    #: The page's words for the night. A rest is a gift, so no words, no rest.
+    slept: str = ""
 
 
 def _foe(being: dict[str, Any], party: int) -> dict[str, Any]:
@@ -175,10 +214,10 @@ def reader(role: llm.Role,
     first, second = _schemas(words)
 
     def ask(system: str, title: str, body: str, schema: dict) -> dict:
+        about = f"\n\nTHE ENCOUNTER: {title}" if title else ""
         return llm.structured(role, [
             {"role": "system", "content": system},
-            {"role": "user", "content":
-                f"THE PAGE:\n{body}\n\nTHE ENCOUNTER: {title}"},
+            {"role": "user", "content": f"THE PAGE:\n{body}{about}"},
         ], schema, tag="gist")
 
     def read(title: str, body: str) -> Gist | None:
@@ -188,7 +227,14 @@ def reader(role: llm.Role,
                 return None
             shown = ground(meant["quote"], body)
             out = Gist(meant["stance"], shown[0] if shown else "")
-            if out.stance == "none":
+            slept = ask(NIGHT, "", body, _SLEPT)
+            said = ground(slept.get("quote", ""), body)
+            if said and slept["night"] != "no":
+                out.night, out.slept = slept["night"], said[0]
+            if (out.stance == "fight"
+                    and ask(NOW, "", body, _WHEN).get("page") == "about"):
+                out.stance = "told"
+            if out.stance in ("none", "told"):
                 return out
             told = ask(f"{BEINGS}\n\nTHE WORD LIST: {', '.join(words)}",
                        title, body, second)
@@ -219,9 +265,20 @@ def _pages(scene: dict[str, Any]) -> range:
     return range(int(lo), int(hi or lo) + 1)
 
 
+def chapters(outline: list[dict[str, Any]]) -> set[int]:
+    """The first page of each chapter.
+
+    A contents page lists them all too, so the last page a title is on wins.
+    """
+    return set({
+        " ".join(h["title"].lower().split()): int(h["page"]) for h in outline
+        if _CHAPTER.match(h["title"].strip())}.values())
+
+
 def weave(raw: dict[str, Any], page_text: Callable[[int], str],
           read: Callable[[str, str], Gist | None],
-          say: Callable[[str], None] = print) -> dict[str, Any]:
+          say: Callable[[str], None] = print,
+          chapters: Container[int] = ()) -> dict[str, Any]:
     """The same adventure with every page's encounter put in.
 
     **A fight on a later page of a scene becomes a scene after it.** A
@@ -231,17 +288,73 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
     What the page means as talk, or as hopeless, stays the scene it was and
     keeps its foes in `_gist`: somebody may still draw a sword.
 
+    **Rests go in where they are owed.** A night where the page gives one and
+    where a chapter starts (`chapters`, their first pages), but only if there
+    has been a fight since the last; and the usual five minutes between two
+    fights with no night between them.
+
     `raw` is not changed. Fights it already had are asked about again rather
     than trusted, since they came from the reader this replaces.
     """
     scenes: list[dict[str, Any]] = []
     last: set[str] = set()
+    #: A fight since the last night, and since the last rest of any kind.
+    tired = winded = False
+    rests = 0
+
+    def rest(at: int, page: int, why: str, *, night: bool) -> int:
+        """Put one in at `at`. How many went in."""
+        nonlocal tired, winded, rests
+        if not (tired if night else winded):
+            return 0
+        tired, winded = tired and not night, False
+        rests += 1
+        scenes.insert(at, {
+            "id": f"gist-rest-{rests}", "kind": "rest", "extended": night,
+            "name": "A Night's Rest" if night else "Catching Breath",
+            "_pages": f"{page}-{page}", "brief": why})
+        say(f"p{page}: {'a night' if night else 'five minutes'} -- {why[:70]}")
+        return 1
+
+    def field_it(scene: dict[str, Any], page: int, title: str, got: Gist,
+                 spot: int) -> None:
+        nonlocal tired, winded, last
+        note = {"page": page, **asdict(got)}
+        if got.stance != "fight":
+            scene.setdefault("_gist", []).append(note)
+            return
+        names = {f["name"].lower() for f in got.foes}
+        if names <= last:
+            # A page of statistics restates the fight before it. #1821.
+            say(f"p{page}: the fight before it again, not fielded twice")
+            return
+        last = names
+        rest(spot, page, "The party stops to get its breath back.",
+             night=False)
+        tired = winded = True
+        fight = {"kind": "combat", "foes": got.foes,
+                 "difficulty": got.difficulty, "_gist": [note]}
+        if page == _pages(scene)[0]:
+            scene |= fight
+            return
+        scenes.append({
+            "id": f"{scene['id']}-p{page}", "name": title,
+            "_pages": f"{page}-{page}",
+            "brief": " ".join(page_text(page).split())[:1200],
+            **({"level": scene["level"]} if scene.get("level") else {}),
+            **fight})
+
     for old in raw["scenes"]:
         scene = {k: v for k, v in old.items()
                  if k not in ("foes", "difficulty", "exits")}
         scene["kind"] = "roleplay"
         scenes.append(scene)
         for page in _pages(scene):
+            #: Before the scene on its first page, after it on any other.
+            spot = len(scenes) - (page == _pages(scene)[0])
+            if page in chapters:
+                spot += rest(spot, page, "One chapter ends and the party "
+                             "rests before the next.", night=True)
             body = page_text(page)
             if not body.strip():
                 continue
@@ -252,30 +365,12 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                 continue
             say(f"p{page} {title[:40]!r}: {got.stance} {got.difficulty} "
                 + ", ".join(f"{f['count']} {f['name']}" for f in got.foes))
-            if got.stance == "none" or not got.foes:
-                continue
-            names = {f["name"].lower() for f in got.foes}
-            if got.stance != "fight":
-                scene.setdefault("_gist", []).append(
-                    {"page": page, **asdict(got)})
-                continue
-            if names <= last:
-                # A page of statistics restates the fight before it. #1821.
-                say(f"p{page}: the fight before it again, not fielded twice")
-                continue
-            last = names
-            fight = {"kind": "combat", "foes": got.foes,
-                     "difficulty": got.difficulty,
-                     "_gist": [{"page": page, **asdict(got)}]}
-            if page == _pages(scene)[0]:
-                scene |= fight
-                continue
-            scenes.append({
-                "id": f"{scene['id']}-p{page}", "name": title,
-                "_pages": f"{page}-{page}",
-                "brief": " ".join(body.split())[:1200],
-                **({"level": scene["level"]} if scene.get("level") else {}),
-                **fight})
+            if got.night == "before":
+                spot += rest(spot, page, got.slept, night=True)
+            if got.stance not in ("none", "told") and got.foes:
+                field_it(scene, page, title, got, spot)
+            if got.night == "after":
+                rest(len(scenes), page, got.slept, night=True)
     for here, after in pairwise(scenes):
         here["exits"] = [after["id"]]
     scenes[-1]["exits"] = []

@@ -124,6 +124,10 @@ class Role:
     #: page takes minutes -- the first ingest run died on the module
     #: constant with a bare `timed out`, having done the work.
     timeout: int = TIMEOUT
+    #: `False` tells ollama to skip a reasoning model's thinking, `None`
+    #: leaves the model its own habit. Qwen3 thinks unless told not to, and
+    #: that spends `max_tokens` before the answer starts.
+    think: bool | None = None
 
     @property
     def local(self) -> bool:
@@ -278,6 +282,8 @@ def _ollama(role: Role, messages: list[dict], schema: dict | None,
         "options": options,
         "messages": messages,
     }
+    if role.think is not None:
+        body["think"] = role.think
     if schema is not None:
         body["format"] = schema
     request = urllib.request.Request(
@@ -446,6 +452,7 @@ def stream(role: Role, messages: list[dict],
             "stream": True,
             "options": options,
             "messages": messages,
+            **({} if role.think is None else {"think": role.think}),
         }).encode(),
         headers={"content-type": "application/json"},
     )
