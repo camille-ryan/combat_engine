@@ -1,6 +1,8 @@
 # Combat Engine
 
-**A tabletop role-playing game that runs on a computer, with an AI that plays the monsters and a language model that runs the story.** One person directs it. AI coding agents write almost all of the code.
+**A tabletop role-playing game that runs on a computer, with an AI that plays the monsters and a language model that runs the story.** Directed by one person, with AI coding agents writing almost all of the code.
+
+By **Camille Ryan** · [LinkedIn](https://www.linkedin.com/in/camille-ryan/) · [GitHub](https://github.com/camille-ryan)
 
 You need no game knowledge to read this. In short: a small team of heroes explores a story, and sometimes they fight on a grid, taking turns. A human referee normally plays the monsters, tells the story and applies thousands of pages of rules. This project does all three.
 
@@ -77,3 +79,7 @@ uv run scripts/fight.py --seed 7 --level 5                    # or watch the AI 
 - [Design notes](docs/DESIGN_NOTES.md): the original ideas and house rules
 - [Story graph design](docs/STORY_GRAPH.md): how the story engine keeps facts straight
 - [Open issues](https://github.com/camille-ryan/combat_engine/issues): what is being worked on now
+
+## License
+
+[Apache 2.0](LICENSE). You may use, change and share this code, including in paid work, if you keep the copyright and [NOTICE](NOTICE) with it. The license covers this project's own code, not the game it is based on. This is an unofficial project, with no connection to the game's publisher.
