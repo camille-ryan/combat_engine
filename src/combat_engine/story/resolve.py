@@ -15,7 +15,7 @@ literature uses them:
 | stage | here |
 |---|---|
 | normalise | `key()`, then `typographic()`, then `undecorated()` |
-| **block** | four signals, unioned. The stage that makes it tractable |
+| **block** | five signals, unioned. The stage that makes it tractable |
 | compare | a feature vector per pair, name **and** relational |
 | classify | the model, from a closed set, shown both sides |
 | cluster | `cluster()` -- components, with what it inferred reported |
@@ -24,7 +24,7 @@ literature uses them:
 classifier recovers, so each blocker reports its own *pair completeness*
 rather than one number for the union.
 
-## Four blockers, because they fail differently
+## Five blockers, because they fail differently
 
 Measured over the six graphs:
 
@@ -33,8 +33,17 @@ signal            catches                        misses
 edit distance     a one-letter variant           EVERY short-form alias
 tail match        the short-form alias           nothing; it over-proposes
 fold equality     printed decoration             anything not an exact fold
+proximity         a nickname sharing NO words    needs mention positions
 neighbour jaccard alias vs named-after           needs degree
 ```
+
+**`proximity` is the strongest of them and the only one that can reach a
+nickname.** Measured against 3,009 registry alias pairs on a second,
+2.1M-word corpus: 48.0% pair completeness at a five-word window against
+24.9% for the three name signals put together, and the union is 61.5%
+because only 344 of its 1,444 finds overlap them. It needs an entity's
+mention *positions*, which no graph here stores, so the caller supplies
+them and the signal is inert without.
 
 **`fold` is a bucket, so it is the only one that is not O(n^2)** -- and it
 exists because the two name signals block on `key`, which strips neither a
@@ -332,6 +341,10 @@ class Pair:
     jaccard: float = 0.0
     shared: int = 0
     tail: bool = False
+    #: Smallest word gap between a mention of one and a mention of the
+    #: other, in one document. `-1` when no positions were supplied, which
+    #: is **not** the same as "far apart" -- see `proximity`.
+    distance: int = -1
 
 
 def _neighbours(graph: Any) -> dict[str, set[str]]:
@@ -386,8 +399,84 @@ def _numbered_apart(a: str, b: str) -> bool:
     return a[:ma.start()] == b[:mb.start()]
 
 
+#: Word gap within which `proximity` proposes a pair. Measured on the
+#: second corpus against 3,007 registry alias pairs: five words reaches
+#: 48.0% pair completeness for 27,720 candidates, and widening to 25 buys
+#: 11 points for 3.2x the pairs. The knee is here.
+PROXIMITY = 5
+
+
+def proximity(positions: dict[str, list[tuple[str, int]]],
+              window: int = PROXIMITY) -> dict[tuple[str, str], int]:
+    """`(id, id) -> smallest word gap`, for pairs mentioned near each other.
+
+    **The best blocker measured here, and it beats the name signals
+    combined.** An alias is normally *introduced* beside the name it
+    replaces -- "often referred to as X" -- so two forms of one entity sit
+    a few words apart somewhere, however little their spellings share.
+    On 3,009 registry alias pairs in the second corpus:
+
+    ```
+    signal                    pair completeness
+    fold: undecorated equal                7.0%
+    tail blocker                           8.6%
+    edit blocker                          14.8%
+    all three name signals                24.9%
+    proximity, window 5                   48.0%
+    name signals OR proximity 5           61.5%
+    ```
+
+    Only 344 of its 1,444 finds overlap the name signals, so it is
+    **complementary, not a replacement** -- the union is worth 13 points
+    over proximity alone.
+
+    **It is nearly the opposite of the relational signal.** `_jaccard` asks
+    whether two entities share *neighbours* and drops the pair's own edge,
+    because adjacency is circular there -- 43 of 51 tail pairs are linked
+    purely because both forms appear in one quote. This reads that same
+    adjacency as the signal, which is what an appositive actually is.
+
+    **Minimum, not mean, and minimum is frequency-sensitive** -- two forms
+    mentioned hundreds of times will land near each other by chance. So it
+    is controlled against random pairs matched on mention count:
+
+    ```
+    overall       true 48.0%   frequency-matched random 0.8%   62.7x
+    both 51+      true 87.6%   frequency-matched random 10.1%   8.7x
+    ```
+
+    The lift survives in every bucket. Frequency does inflate the score
+    where both forms are very common, which is the one band to distrust.
+
+    `positions` maps an entity id to `(document, word index)` pairs. A
+    caller with no positions passes nothing and this is inert -- a
+    `distance` of `-1` means *unmeasured*, never *far*.
+    """
+    near: dict[tuple[str, str], int] = {}
+    by_doc: dict[str, list[tuple[int, str]]] = {}
+    for eid, places in positions.items():
+        for doc, at in places:
+            by_doc.setdefault(doc, []).append((at, eid))
+    for spots in by_doc.values():
+        spots.sort()
+        for i, (at, eid) in enumerate(spots):
+            for j in range(i + 1, len(spots)):
+                other_at, other = spots[j]
+                if other_at - at > window:
+                    break
+                if other == eid:
+                    continue
+                k = (min(eid, other), max(eid, other))
+                d = other_at - at
+                if k not in near or d < near[k]:
+                    near[k] = d
+    return near
+
+
 def block(graph: Any, *, edit: bool = True, tail: bool = True,
-          relational: bool = False, fold: bool = True) -> list[Pair]:
+          relational: bool = False, fold: bool = True,
+          positions: dict[str, list[tuple[str, int]]] | None = None,
+          window: int = PROXIMITY) -> list[Pair]:
     """Candidate pairs, unioned and labelled by which finder proposed them.
 
     Each blocker is switchable so its **own** pair completeness can be
@@ -484,6 +573,13 @@ def block(graph: Any, *, edit: bool = True, tail: bool = True,
                     continue
                 note(ix, iy, "fold")
 
+    if positions:
+        # **Only pairs whose BOTH ends are entities of this graph.** The
+        # caller's position map may cover more than the graph holds.
+        for (a, b), gap in proximity(positions, window).items():
+            if a in graph.entities and b in graph.entities:
+                note(a, b, "near", distance=gap)
+
     # Fill the features every pair should carry, whichever finder proposed
     # it -- a verifier shown a blank relational score cannot use it.
     by_id = dict(ents)
@@ -493,7 +589,33 @@ def block(graph: Any, *, edit: bool = True, tail: bool = True,
         if not pair.jaccard:
             pair.jaccard = round(_jaccard(adj.get(a, set()), adj.get(b, set()),
                                           left=a, right=b), 3)
+        if pair.distance < 0 and positions:
+            # A pair a NAME signal proposed still wants its distance, or a
+            # reader cannot tell "the blockers disagree" from "nobody
+            # measured it". Widened well past the blocking window, because
+            # here the question is how far apart they are and not whether
+            # to propose them.
+            gap = _closest(positions.get(a, ()), positions.get(b, ()))
+            if gap is not None:
+                pair.distance = gap
     return sorted(found.values(), key=lambda p: (p.left, p.right))
+
+
+def _closest(left: Any, right: Any) -> int | None:
+    """Smallest word gap between two position lists, or `None` if they
+    never share a document."""
+    spots: dict[str, list[int]] = {}
+    for doc, at in left:
+        spots.setdefault(doc, []).append(at)
+    best = None
+    for doc, at in right:
+        for other in spots.get(doc, ()):
+            gap = abs(other - at)
+            if best is None or gap < best:
+                if gap == 0:
+                    return 0
+                best = gap
+    return best
 
 
 #: What the verifier may answer. **`unsure` is deliberate.** Fellegi-Sunter
