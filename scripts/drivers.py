@@ -167926,6 +167926,9 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
            "would talk. The party is badly outmatched here. A tame bear naps.",
         7: "# The Ford\nToll takers watch the ford and look dangerous.",
         8: "# The Grass\nLancers leap out and demand the party's weapons.",
+        9: "# The Bridge\nTwo reavers hold the bridge. If the party steps on "
+           "it, they strike. Mourners fall on the party, but only fools "
+           "would attack them first.",
     }
     # name: (count, rank, what the model says starts it, the words, the proof)
     beings: dict[int, dict[str, tuple[int, str, str, str, str]]] = {
@@ -167946,8 +167949,18 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
                             "none")},
         8: {"Lancers": (200, "standard", "attacks", "Lancers leap out",
                         "starts")},
+        9: {"reavers": (2, "standard", "if", "hold the bridge", ""),
+            "Mourners": (3, "standard", "attacks", "fall on the party",
+                         "starts")},
     }
     odds = {6: ("badly outmatched", "hard"), 1: ("an evil fate", "hard")}
+    # name: (the words, what a hero does)
+    sparks = {
+        "reavers": ("If the party steps on it, they strike", "step on the "
+                    "bridge"),
+        "Mourners": ("only fools would attack them first", "attack them"),
+        "Osric": ("Osric hates the smell of garlic bread", "eat garlic"),
+    }
     asked: list[tuple[int, str]] = []
 
     def answer(_role: object, messages: list[dict], schema: dict,
@@ -167958,8 +167971,8 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         have = schema["properties"]
         inner = have.get("beings", {}).get("items", {}).get("properties", {})
         which = ("starts" if "starts" in inner else "beings" if inner else
-                 next(k for k in ("night", "page", "hard", "answer", "stance")
-                      if k in have))
+                 next(k for k in ("night", "page", "hard", "answer", "stance",
+                                  "wants", "trigger") if k in have))
         asked.append((page, which))
         if which == "starts":
             return {"beings": [{"name": n, "does": b[3], "starts": b[2]}
@@ -167969,7 +167982,15 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
                 {"name": n, "count": b[0], "side": "foe", "role": "soldier",
                  "rank": b[1], "nature": kind, "theme": ""}
                 for n, b in them.items()], "danger": "overwhelming",
-                "arrives_later": "", "goal": "", "special": ""}
+                "arrives_later": "", "goal": "to hold the place",
+                "special": "a long drop"}
+        if which == "wants":
+            who = said.rsplit("THE BEING: ", 1)[1]
+            return {"wants": f"what {who} wants", "doing": "standing about",
+                    "hides": f"the secret of {who}"}
+        if which == "trigger":
+            quote, does = sparks.get(said.rsplit("THE BEING: ", 1)[1], ("", ""))
+            return {"quote": quote, "trigger": does}
         if which == "answer":
             return {"cause": "", "answer": them[
                 said.rsplit("THE BEING: ", 1)[1]][4]}
@@ -167988,7 +168009,7 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
         {"id": "gate", "name": "The Gate", "kind": "roleplay",
          "brief": "A gate.", "_pages": "1-1", "exits": ["yard"]},
         {"id": "yard", "name": "The Yard", "kind": "roleplay",
-         "brief": "A yard.", "_pages": "2-8", "exits": []}]}
+         "brief": "A yard.", "_pages": "2-9", "exits": []}]}
     real = llm.structured
     llm.structured = answer  # ty: ignore[invalid-assignment]
     try:
@@ -168039,6 +168060,27 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
              and "yard-p8-fight" not in kinds
              and kinds.get("yard-p8") == "roleplay",
              "nor does somebody on a page that is meant as talk", f"{kinds}")
+    bridge = scenes.get("yard-p9", {})
+    ways = {a["what"]: a["leads_to"] for a in bridge.get("affordances", ())}
+    out.that(ways.get("step on the bridge") == "yard-p9-if",
+             "what the page says sets somebody off is a way into their fight",
+             f"{ways}")
+    out.that(names("yard-p9-if") == ["reavers", "Mourners"]
+             and "yard-p9-fight" not in kinds,
+             "somebody the page only has fight back does not start it",
+             f"{names('yard-p9-if')}")
+    out.that(len(ways) == 2 and len(scenes["yard-p6"]["affordances"]) == 2,
+             "and being attacked is not a second trigger, nor is one the page "
+             "does not have", f"{ways}")
+    out.that([(n["name"], n["wants"]) for n in bridge.get("npcs", ())]
+             == [("reavers", "what reavers wants"),
+                 ("Mourners", "what Mourners wants")]
+             and "secret" not in str(woven),
+             "they stand in the scene with what they want, and what they hide "
+             "is not written down", f"{bridge.get('npcs')}")
+    out.that(bridge.get("_gist", [{}])[0].get("goal") == "to hold the place"
+             and bridge["_gist"][0]["special"] == "a long drop",
+             "what the foes are after and the lie of the land are kept")
     out.that((5, "starts") not in asked and (5, "stance") in asked,
              "a page with nobody on it is not asked who is there")
     out.that("yard-p4" not in kinds, "a page of figures is not a new fight")
@@ -168067,6 +168109,9 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
              "too many to count is a horde, and one for each hero is as many "
              "as there are heroes")
     built = module_mod.parse(woven, Path("probe.json"))
+    held = built.scene("yard-p9").npcs
+    out.that([n.looks for n in held] == ["standing about"] * 2,
+             "and the loader reads them as people", f"{held}")
     board = cast_list.resolve(built.scene("yard-p3"), party_level=4,
                               draw=random.Random(7))
     fielded = {d.name for d in board.flavours}
@@ -168123,7 +168168,7 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
         stance, when, night, words = told[page]
         have = schema["properties"]
         which = next(k for k in ("beings", "night", "page", "hard", "answer",
-                                 "stance") if k in have)
+                                 "stance", "trigger") if k in have)
         if which == "beings" and "starts" in have["beings"]["items"][
                 "properties"]:
             which = "starts"
@@ -168133,6 +168178,7 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
                                    "starts": "attacks"}]},
             "answer": {"cause": "", "answer": "starts"},
             "hard": {"quote": "", "hard": "normal"},
+            "trigger": {"quote": "", "trigger": ""},
             "beings": {"beings": [{
                 "name": f"warden {page}", "count": 1, "side": "foe",
                 "role": "soldier", "rank": "standard", "nature": kind,

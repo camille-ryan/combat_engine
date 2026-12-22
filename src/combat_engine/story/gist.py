@@ -30,6 +30,9 @@ encounter a fight:
 * `BEINGS` -- what they are, asked about one side of the fight at a time.
 * `HARD` -- only the author's own words make a fight harder than usual. Asked
   how dangerous it looked, the model called half the book deadly.
+* `INTENT` and `TRIGGER` -- for somebody who fights only if provoked: what
+  they are after, for the DM to play, and what provokes them, which becomes a
+  way into the fight. Asked in one question they came out wrong.
 
 `plans/20261214-ner-bakeoff.md` has the measurements.
 """
@@ -135,6 +138,24 @@ none      the page does not have them attacking anyone: they are guarding, talki
 
 Reply with only JSON: {"cause": a few words, "answer": "starts", "provoked", "others" or "none"}"""  # noqa: E501
 
+INTENT = """\
+You help run a fantasy adventure. Say what the being named below is up to when the heroes meet it on this page. Use only what the page says. Leave a field "" when the page does not say.
+
+wants  what it is after, in one short plain phrase
+doing  what the heroes see it doing when they meet it, in one short plain phrase
+hides  anything it keeps from the heroes or lies about, else ""
+
+Reply with only JSON: {"wants": "", "doing": "", "hides": ""}"""  # noqa: E501
+
+TRIGGER = """\
+You help run a fantasy adventure where heroes may talk, sneak or fight. Find what the heroes would have to do to make the being named below attack them.
+
+Look for a sentence such as "if the PCs ...", "unless the PCs ...", "when they ...", or one that says what makes it angry or brings it down on them. Copy that sentence exactly. Then say the trigger as something a hero does, like "walk up to the gate" or "refuse to pay".
+
+Being stopped, questioned or disarmed is not being attacked. If the page never says what sets it off, leave both "".
+
+Reply with only JSON: {"quote": the sentence copied exactly from the page, or "", "trigger": what a hero does, or ""}"""  # noqa: E501
+
 HARD = """\
 You help run a fantasy adventure. Does the page SAY how hard this fight is meant to be for the heroes?
 
@@ -215,6 +236,14 @@ _PROOF = {"type": "object", "required": ["cause", "answer"], "properties": {
 _ODDS = {"type": "object", "required": ["quote", "hard"], "properties": {
     "quote": {"type": "string", "maxLength": 200},
     "hard": {"enum": list(HARDNESS)}}}
+_LINE = {"type": "string", "maxLength": 260}
+_AIMS = {"type": "object", "required": ["wants", "doing", "hides"],
+         "properties": {"wants": _LINE, "doing": _LINE, "hides": _LINE}}
+_SPARK = {"type": "object", "required": ["quote", "trigger"],
+          "properties": {"quote": _LINE, "trigger": _LINE}}
+
+#: How many of the people on a page get lines to say. The rest only fight.
+SPEAKERS = 3
 
 
 @dataclass
@@ -230,6 +259,9 @@ class Gist:
     foes: list[dict[str, Any]] = field(default_factory=list)
     #: Who fights only if the party makes them.
     wary: list[dict[str, Any]] = field(default_factory=list)
+    #: The wary as people: `name`, `wants`, `doing`, and the `trigger` that
+    #: sets them off, which is `""` unless the page's own words say it.
+    people: list[dict[str, str]] = field(default_factory=list)
     later: str = ""
     goal: str = ""
     special: str = ""
@@ -289,12 +321,30 @@ def reader(role: llm.Role,
             PROVE, being["name"], body, _PROOF,
             "THE BEING").get("answer") == "starts"
 
-    def side(names: list[str], body: str) -> list[dict[str, Any]]:
+    def trigger(name: str, body: str) -> str:
+        told = ask(TRIGGER, name, body, _SPARK, "THE BEING")
+        return (" ".join(told["trigger"].split()).rstrip(".")
+                if ground(told.get("quote", ""), body) else "")
+
+    def person(name: str, body: str) -> dict[str, str]:
+        # `hides` is asked for so that a secret has somewhere to go other
+        # than `wants`. It is mostly invented, so it is not kept.
+        aim = ask(INTENT, name, body, _AIMS, "THE BEING")
+        spark = trigger(name, body)
+        return {"name": name, "wants": aim["wants"].strip().rstrip("."),
+                "doing": aim["doing"].strip().rstrip("."),
+                "trigger": "" if _just_attacked(spark) else spark}
+
+    def side(names: list[str], body: str,
+             out: Gist) -> list[dict[str, Any]]:
         """These beings and nobody else on the page, as foe lines."""
         if not names:
             return []
         told = ask(f"{BEINGS}\n\nTHE WORD LIST: {', '.join(words)}",
                    f"the fight with {', '.join(names)}", body, second)
+        out.later = out.later or told["arrives_later"]
+        out.goal = out.goal or told["goal"]
+        out.special = out.special or told["special"]
         wanted = [_stems(n) for n in names]
         them = [b for b in told.get("beings", ())
                 if len(b["name"].strip()) > 1
@@ -321,13 +371,17 @@ def reader(role: llm.Role,
             # a whole reads as talk. Wrong this way round, the fight waits
             # behind a choice. Wrong the other way, the party dies.
             start = [] if out.stance == "talk" else [
-                b["name"] for b in who if attacks(b, body)]
+                b["name"] for b in who if attacks(b, body)
+                # The page says what sets them off, and it is being attacked.
+                and not _just_attacked(trigger(b["name"], body))]
             if start and ask(NOW, "", body, _WHEN).get("page") == "about":
                 out.stance = "told"
                 return out
-            out.foes = side(start, body)
+            out.foes = side(start, body, out)
             out.wary = side(
-                [b["name"] for b in who if b["name"] not in start], body)
+                [b["name"] for b in who if b["name"] not in start], body, out)
+            out.people = [person(f["name"], body)
+                          for f in out.wary[:SPEAKERS]]
             if out.foes or out.wary:
                 odds = ask(HARD, "", body, _ODDS)
                 out.difficulty = HARDNESS[
@@ -343,6 +397,14 @@ def reader(role: llm.Role,
 def _stems(name: str) -> set[str]:
     """The words of a name, near enough to match a plural to its singular."""
     return {w[:5] for w in re.findall(r"[a-z]{3,}", name.lower())}
+
+
+def _just_attacked(trigger: str) -> bool:
+    """Is this trigger nothing but the party attacking? That is a choice in
+    every scene already."""
+    return " or " not in trigger and "," not in trigger and bool(re.match(
+        r"(to )?(attack|fight|strike|(initiate|start|begin) (a )?"
+        r"(combat|fight|battle))", trigger.strip(), re.I))
 
 
 def _only_if(quote: str, body: str) -> bool:
@@ -397,8 +459,9 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
     scene found five fights in a whole book.
 
     **Whoever fights only if provoked gets a scene to talk in**, with a
-    choice that starts the fight. That fight is off the road: nobody reaches
-    it who did not pick it.
+    choice that starts the fight and another for whatever sets them off. That
+    fight is off the road: nobody reaches it who did neither. They stand in
+    the scene as people, because a DM told only the place played nobody.
 
     **Rests go in where they are owed.** A night where the page gives one and
     where a chapter starts (`chapters`, their first pages), but only if there
@@ -448,6 +511,9 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                 talk = {"id": base, "kind": "roleplay", **here}
                 scenes.append(talk)
             talk["_gist"] = [note]
+            if got.people:
+                talk["npcs"] = [{"name": p["name"], "wants": p["wants"],
+                                 "looks": p["doing"]} for p in got.people]
             aside[base] = {
                 "id": f"{base}-if", "kind": "combat", **here,
                 "foes": got.wary, "difficulty":
@@ -512,10 +578,15 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
             continue
         them = ", ".join(f["name"] for f in fight["foes"])
         fight["exits"] = list(scene["exits"])
+        sparks = {p["trigger"]: p["name"]
+                  for p in scene["_gist"][0]["people"] if p["trigger"]}
         scene["affordances"] = [
             {"id": "start-a-fight", "leads_to": fight["id"],
              "what": f"attack {them}, draw weapons, or start a fight",
              "win": f"the party attacks {them}"},
+            *({"id": f"sets-off-{n}", "leads_to": fight["id"], "what": what,
+               "win": f"that sets off {who}"}
+              for n, (what, who) in enumerate(sparks.items(), 1)),
             *({"id": "move-on", "leads_to": on,
                "what": "leave them be, go around them, or carry on",
                "win": "the party goes on its way without a fight"}

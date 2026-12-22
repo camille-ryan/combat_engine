@@ -1448,7 +1448,7 @@ talk rule, and that was not run again.
 
 ### Intent: what they want, what sets them off, when they stop
 
-A trial only; nothing is built. Camille, 2026-12-22:
+Tried first, then built. Camille, 2026-12-22:
 
 > *"I'm thinking maybe having the encounters have an "intent" that is passed
 > to the DM might be useful?"*
@@ -1472,5 +1472,17 @@ of the if. Tried on 13 beings from 11 pages, answers written first.
   never answers. In the fourth the page's own fight takes over both ways,
   before anybody has rolled.
 
-Owed: the reader stopped saving the foes' goal, who joins later, and the
-terrain when it was rewritten for who starts it. Nothing read them.
+**Built, and the book read again.** 35 scenes have people in them, 28 have a
+trigger, and somebody whose only trigger is being attacked no longer starts
+it. The goal, late arrivals and terrain are saved again.
+
+| | before | now |
+|---|---|---|
+| right on 28 labelled pages | 22 | 23 |
+| replays that finish, of 6 | 2 | 4 |
+
+* Typed at 10 live scenes: the trigger starts the fight 10 of 10, walking
+  away 10 of 10. **Plain talk set one off 3 times in 20**: two of the three
+  on a trigger that is not something a hero does, such as looking weak.
+* Some triggers are wrong readings of the page. Nobody has counted them.
+* 10 deliberate breaks, all caught.
