@@ -700,16 +700,62 @@ def resolve(
     #: the budget and loses nothing. One such scene is on disk.
     cut = False
 
+    #: `(line, its creatures, its dressing)`, in the module's own order.
+    lines: list[tuple[FoeSpec, list[str], Reflavour]] = []
     for spec in scene.foes:
         pool, flavour = _draw_for(spec, scene, party_level, draw, out)
         if not pool:
             continue
+        # **One named line is one creature.** The pool holds everything that
+        # would do, and dealing down it gave three guards three unrelated
+        # bodies under one name. A line with no name is a shape rather than
+        # a creature, and still deals variety.
+        lines.append((spec, pool[:1] if spec.name else pool, flavour))
+    board = [entry for entry in lines if not entry[0].arrives]
 
-        # **A line that walks on later is a wave, not part of the board.**
-        # The module's wave encounter imported as a flat cast with every
-        # reinforcement standing there at round 1, which is a different
-        # fight: the party faces the whole roster at once with no reason
-        # to hurry and no escalation. #962.
+    def cost_of(line: int, i: int) -> float:
+        pool = board[line][1]
+        return float(_facts(pool[i % len(pool)])[0])
+
+    # **Everyone gets a body before anyone gets a second, best rank first.**
+    # Spent in list order, a horde written above its leader took the whole
+    # budget and the leader never came. A roster inside its budget is
+    # untouched by this: it only decides who goes short.
+    taken = [0] * len(board)
+    for line in sorted(range(len(board)), key=lambda n: (
+            -WORTH.get(board[n][0].rank, 1.0), board[n][0].count)):
+        cost = cost_of(line, 0)
+        if not any(taken) or spent + cost <= want * OVER:
+            taken[line] = 1
+            spent += cost
+    for line, (spec, pool, flavour) in enumerate(board):
+        # **Every requested creature is priced, taken or not**: `asked` is
+        # what the module's own roster costs, which is the figure that
+        # explains a clamp. See the note after this loop.
+        asked += sum(cost_of(line, i) for i in range(spec.count))
+        while 0 < taken[line] < spec.count:
+            cost = cost_of(line, taken[line])
+            if spent + cost > want * OVER:
+                break
+            taken[line] += 1
+            spent += cost
+        out.refs += [pool[i % len(pool)] for i in range(taken[line])]
+        out.flavours += [flavour] * taken[line]
+    for (spec, *_), got in zip(board, taken, strict=True):
+        if got < spec.count:
+            cut = True
+            out.notes.append(
+                f"{scene.id}: the module asks for {spec.count}x "
+                f"{spec.name or spec.rank} and the budget pays for {got} "
+                f"({spent:.0f} of {want:.0f} XP spent)"
+            )
+
+    # **A line that walks on later is a wave, not part of the board.**
+    # The module's wave encounter imported as a flat cast with every
+    # reinforcement standing there at round 1, which is a different
+    # fight: the party faces the whole roster at once with no reason
+    # to hurry and no escalation. #962.
+    for spec, pool, flavour in lines:
         if spec.arrives:
             picked = tuple(pool[i % len(pool)] for i in range(spec.count))
             out.waves.append(Wave(
@@ -737,36 +783,6 @@ def resolve(
                 f"{spec.at}"
                 + (f" and every {spec.every} round(s) to {spec.until}"
                    if spec.every else "")
-            )
-            continue
-
-        taken = 0
-        for i in range(spec.count):
-            ref = pool[i % len(pool)]
-            cost = float(_facts(ref)[0])
-            # **Every requested creature is priced, taken or not.** `asked`
-            # is what the module's own roster costs, which is the figure
-            # that explains a clamp -- see the note after this loop.
-            #
-            # **Priced before the `break`, and the rest priced inside it**,
-            # because the pool cycles: the i-th creature's cost is only
-            # knowable at index i, so the remainder cannot be priced as
-            # `(count - taken) * cost`.
-            asked += cost
-            if (taken or out.refs) and spent + cost > want * OVER:
-                asked += sum(float(_facts(pool[j % len(pool)])[0])
-                             for j in range(i + 1, spec.count))
-                break
-            out.refs.append(ref)
-            out.flavours.append(flavour)
-            spent += cost
-            taken += 1
-        if taken < spec.count:
-            cut = True
-            out.notes.append(
-                f"{scene.id}: the module asks for {spec.count}x "
-                f"{spec.name or spec.rank} and the budget pays for {taken} "
-                f"({spent:.0f} of {want:.0f} XP spent)"
             )
 
     # **Why the clamp above fired, which the per-line notes cannot say.**

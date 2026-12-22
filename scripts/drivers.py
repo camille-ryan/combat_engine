@@ -167899,6 +167899,69 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "and without the sentence are never even compared")
 
 
+def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
+    """A named line fields one creature, and a short budget cuts the horde.
+
+    Both found by building an off-edition adventure. A line drawn from the
+    pool dealt down it, so three guards came back as three unrelated bodies
+    under one name; and the budget was spent in list order, so a horde
+    written above its leader left nothing for the leader.
+    """
+    import json
+    import random
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import cast_list
+    from combat_engine.story import module as module_mod
+
+    def fielded(*foes: dict) -> tuple[list[tuple[str, str]], list[str]]:
+        raw = {"id": "roster-probe", "party_level": 4, "start": "fight",
+               "scenes": [{"id": "fight", "name": "Hall", "kind": "combat",
+                           "brief": "They hold the hall.",
+                           "foes": list(foes), "exits": []}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            where = Path(tmp) / "probe.json"
+            where.write_text(json.dumps(raw))
+            scene = module_mod.load(str(where)).scenes["fight"]
+        got = cast_list.resolve(scene, party_level=4, draw=random.Random(7))
+        return [(d.name, ref) for d, ref in
+                zip(got.flavours, got.refs, strict=True)], got.notes
+
+    trio = {"count": 3, "name": "vessarine wardens", "words": ["humanoid"]}
+    same, _ = fielded(trio)
+    out.that(len(same) == 3 and len(set(same)) == 1,
+             "three of one named creature are three of one creature",
+             f"{same}")
+    loose, _ = fielded({k: v for k, v in trio.items() if k != "name"})
+    out.that(len({ref for _n, ref in loose}) > 1,
+             "THE CONTROL: a line with no name is a shape, and still deals "
+             "variety", f"{loose}")
+
+    horde = {"count": 12, "name": "vessarine wardens", "words": ["humanoid"]}
+    boss = {"count": 1, "name": "the warden-captain", "rank": "elite",
+            "words": ["humanoid"]}
+    got, notes = fielded(horde, boss)
+    names = [n for n, _ref in got]
+    out.that(names.count("the warden-captain") == 1
+             and 0 < names.count("vessarine wardens") < 12,
+             "a leader written BELOW a horde the budget cannot afford still "
+             "arrives, and the horde is what is cut", f"{names}")
+    out.that(any("12x vessarine wardens" in n for n in notes)
+             and not any("1x the warden-captain" in n for n in notes),
+             "and the cut is said out loud, for the line that was cut")
+    out.that(names[0] == "vessarine wardens",
+             "the board keeps the module's own order; only the spending "
+             "goes by rank", f"{names}")
+
+    crowd = [{"count": 1, "name": f"warden {n}", "words": ["humanoid"]}
+             for n in range(6)]
+    names = [n for n, _ref in fielded(*crowd, boss)[0]]
+    out.that("the warden-captain" in names and len(names) < 7,
+             "and when there is not even one body each to be had, the leader "
+             "is still paid for first", f"{names}")
+
+
 def a_lone_named_creature_is_fielded_as_a_boss_not_a_mook(
     out: Result,
 ) -> None:
@@ -170454,6 +170517,11 @@ DRIVERS = {
     "scene_allies": (
         a_scene_can_field_allies_on_the_party_side,
         "a scene can field allies on the party's side (#961)",
+    ),
+    "roster_line": (
+        a_roster_line_is_one_creature_and_nobody_goes_unpaid,
+        "a named roster line is one creature, and a short budget cuts the "
+        "horde before the leader",
     ),
     "reinforcements": (
         reinforcements_arrive_on_their_round_and_not_at_the_start,
