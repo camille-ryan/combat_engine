@@ -305,12 +305,12 @@ class Step:
     #: How many obstacle checks were **refused for want of the action**.
     #: Expected to be **zero**, and asserted as zero. `#1841`.
     #:
-    #: **The refusal branch is unreachable, by ordering rather than by
-    #: accident.** `_obstacle_try` runs before `take_turn`, so the creature
-    #: still has its whole budget and `can_spend` is always true -- measured
-    #: zero over six seeds. The cost is still real: it comes out of the
-    #: budget *before* the turn, so `take_turn` has less to spend and the
-    #: character does less.
+    #: **Zero by ordering rather than by accident.** `_obstacle_try` runs
+    #: before `take_turn`, so a creature that can act still has its whole
+    #: budget. One that cannot act at all, dying or stunned, is passed over
+    #: and not counted: it is not short of an action. #1856. The cost is
+    #: still real: it comes out of the budget *before* the turn, so
+    #: `take_turn` has less to spend and the character does less.
     #:
     #: So this is a **drift detector**, not a payment check. If the try is
     #: ever moved after the turn, or a second mechanism starts spending
@@ -2277,8 +2277,9 @@ def _obstacle_try(
     # change to it costs to gate.
     from combat_engine.dc import dc as printed_dc
     from combat_engine.engine import skills
+    from combat_engine.engine.query import can_act
 
-    if actor not in set(floor.eids):
+    if actor not in set(floor.eids) or not can_act(encounter.world, actor):
         return
     for i, obstacle in enumerate(scene.obstacles):
         if i in opened:
