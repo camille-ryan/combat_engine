@@ -1380,6 +1380,7 @@ so only the last column is a test. The key is Claude's and unchecked.
   riders become one. A group should be `standard` unless the page says so.
 * **It answers outside the word list** for some beings, and the answer is
   then dropped: a demon arrived with no theme at all.
-* About 4 minutes for 32 questions, six at a time.
+* **Slow: 15 minutes for 32 questions**, six at a time, where the 24 of the
+  run before took just over 3. The cause is not known.
 
 Not wired in. `intake.enrich_scene(roster=)` is the seam for it.
