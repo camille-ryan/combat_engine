@@ -1,5 +1,12 @@
 # Working on this
 
+**This project does not take outside contributions.** Please don't open pull
+requests; they will be closed without being merged. You are welcome to fork it
+and do what you like with your fork, under the [license](LICENSE).
+
+The rest of this page is old notes for the project's own agents, and parts of
+it are out of date.
+
 ## The one rule
 
 **Nobody writing a power is shown what it is called.** Specs come out of

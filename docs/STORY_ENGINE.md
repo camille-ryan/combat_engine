@@ -38,7 +38,7 @@ currently lives, or mistake the log renderer for a story engine.
 
 ## What it is meant to do
 
-From `README.md`: select monsters for an encounter and **reflavour** them —
+From `docs/DESIGN_NOTES.md`: select monsters for an encounter and **reflavour** them —
 generating names and descriptions, sometimes changing damage types — so the
 same stat block can be a gang of bandits or a pack of ghouls. Above that, the
 adventuring day: several encounters against one party, with rests between.
