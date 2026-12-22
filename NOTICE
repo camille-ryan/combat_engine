@@ -1,0 +1,9 @@
+Combat Engine
+Copyright 2026 Camille Ryan
+https://github.com/camille-ryan/combat_engine
+
+This license covers the code and documents in this repository. It does not
+cover the tabletop game the rules come from, or that game's text, names or
+trademarks. Those belong to their publisher and are not included here.
+
+web/vendor/three/ is Three.js, under its own MIT license in that folder.
