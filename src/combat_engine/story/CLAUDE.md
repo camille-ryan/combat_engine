@@ -25,6 +25,8 @@ between all of them. The combat engine is a thing this drives.
 | `dc.py` | what a check has to beat, by level and band. |
 | `beat.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they already know, what it changes. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
+| `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
+| `resolve.py` | which names mean the same thing. **Nothing in play calls it yet** (#1838). |
 | `scripts/ingest.py` | an adventure's pages into a graph, locally, every fact quoted and checked against the page. |
 | `llm.py` | the model. A `Role` per job, two backends, a URL that can be a Tailscale host. |
 | `dm.py` | the Anthropic DM. Predates `llm.py` and is **unexercised live** (#794). |
@@ -173,6 +175,25 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
   first-call timing as the model's speed.
 * **A bigger model is not the fix.** A 14B reasoning model gave identical
   coverage at twice the latency.
+
+## Importing an adventure
+
+Any edition, locally:
+
+```
+uv run scripts/convert.py <module>          pages into scenes
+uv run scripts/gist.py <module> --url ...   people and fights into scenes
+uv run scripts/gist.py <module> --score     against a key, if there is one
+```
+
+* **No number carries over from another edition** but a count of bodies.
+* **A fight starts by itself only if the page has somebody attack whatever
+  the party does.** Everybody else is talked to, with the fight behind a
+  choice or behind what sets them off.
+* **One short question at a time.** Asked together, a 14B calls everything a
+  fight, and an example in the prompt comes back as the answer.
+* **What the page does not say is left blank.** A trigger, a night's rest and
+  a harder fight each need words found on the page.
 
 ## The graph
 

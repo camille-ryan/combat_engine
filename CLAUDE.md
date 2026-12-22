@@ -11,13 +11,14 @@ of these files, the self-correction narrative that used to fill them, the
 figures that decay in them, and whether any rule is stated twice. **Load the
 `edit-claude-md` skill before adding anything to one.**
 
-**Two procedures are skills, not context**, because neither is needed by
-most tasks and together they were 59% of this file:
+**Three procedures are skills, not context**, because none is needed by
+most tasks:
 
 | load | before |
 |---|---|
 | **`work-issue`** | starting on an issue — how to read one, check its cited blockers, trust a quoted table, file and close |
 | **`gate-a-change`** | committing, merging or pushing — what covers a change and what it costs |
+| **`parallel-sessions`** | working while another session is open — who owns what, when to message, how a branch reaches master |
 
 **`CONTRIBUTING.md` is stale** and contradicts this file on the name rule.
 Do not work from it. #1748.
@@ -271,11 +272,11 @@ without the shared suite**:
   **batch** instead, which gets the same saving: the gate is per-run, not
   per-change.
 
-### Branch per session; the controller owns master
+### Branch and worktree per session; the controller owns master
 
-The infrastructure already assumes this. The only missing piece was that
-**merging had no owner**, which is how a branch tip became `origin/master`
-while local master carried 34 unmerged commits.
+**Nobody but the controller works in the main checkout.** Everybody else has
+a worktree, commits on its branch, and asks the controller to merge.
+`parallel-sessions` has the names, the messages and the steps.
 
 ### A controller that also authors must gate itself
 
