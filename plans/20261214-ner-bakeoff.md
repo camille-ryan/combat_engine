@@ -1195,3 +1195,51 @@ The truth here is the registry's alias lists, so these are agreement
 figures against another pipeline, not correctness. What the comparison
 does establish is the **ordering**, which is reproducible in a way the
 absolute numbers are not.
+
+### End to end with real detector positions, which cuts proximity down
+
+A third GLiNER pass kept the mention offsets the first two discarded,
+carried back to book-level word indices through the splitter's own
+`(word, start, end)` table. 9,963 entities, 63,451 positioned mentions.
+
+**On detector output the signal is a quarter of what it was on registry
+names.** Completeness over the 871 alias pairs whose *both* forms our
+detector produced:
+
+```
+finder                  proposes   of the true pairs
+fold                          97               11.1%
+tail                          89               10.2%
+edit                         212               24.3%
+near                          84                9.6%
+the three name signals       321               36.9%
+ALL FIVE                     389               44.7%
+```
+
+9.6%, against 48.0% measured on registry names. And the precision of what
+it proposes alone is **2.8%** -- 88 true pairs out of 3,134 judgeable --
+where `fold` alone runs at 97.6%.
+
+**The arithmetic explains it and the explanation is the finding.**
+Proximity depends on catching *the one sentence* where an alias is
+introduced. A detector that finds a given mention about half the time
+catches **both** ends of that one sentence about a quarter of the time, and
+0.48 x 0.25 is 0.12 against the 0.096 observed. Name signals have no such
+requirement: they only need the string to be seen *somewhere*.
+
+* **Proximity is far more sensitive to detector recall than any name
+  signal**, because it is conditioned on a specific co-occurrence rather
+  than on a string existing. A blocker measured on curated names is being
+  measured at a recall it will not see in production.
+* **It still earns its place, narrowly**: 68 pairs no name signal proposes,
+  7.8% of the truth set, taking the union from 36.9% to 44.7%. The cost is
+  6,843 candidates, about 100 per additional true pair -- affordable for a
+  cheap classifier, not for a model.
+
+**And the fix is not a better blocker.** The registry-name measurement
+worked because it searched *every* occurrence of each name in the raw text,
+141,376 mentions against the detector's 63,451. So the proximity pass
+should run as a **back-search of already-known names into the text**, not
+over detector spans -- which is the gazetteer arm from the top of this
+file, in a role it is actually good at. It was the worst arm for *finding*
+entities and it is the right instrument for *locating* ones already found.
