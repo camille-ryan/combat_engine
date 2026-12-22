@@ -168244,6 +168244,126 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
              "and it loads, with every rest on the road", f"{seen}")
 
 
+def an_imported_scene_never_shows_the_players_the_notes(
+    out: Result,
+) -> None:
+    """`story/sight.py`: what the players are told, never the DM's page.
+
+    `Scene.seen` is printed to the player and handed to every model that
+    speaks for somebody in the scene. An imported scene had only the raw page
+    to give it. #1872. No model here; the reader, the weave and the loader
+    are real.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import gist, llm, sight
+    from combat_engine.story import module as module_mod
+
+    aloud = ("You climb the last stair and the wind takes your breath. A bell "
+             "with no rope hangs over an empty chair.")
+    secret = "The bellman is the murderer and means to flee tonight."
+    pages = {
+        1: f"# The Tower\n{secret}\n> *You climb the last stair and the wind\n"
+           "> takes your breath.* A bell with no rope hangs over an empty "
+           "chair.",
+        2: "# The Yard\n> \"You may as well sit down, all of you, since you "
+           "will be here until the tide turns and your boat comes back.\"\n\n"
+           "> You never miss the water till the well runs dry, and you never "
+           "miss your purse till the bill comes. \u2014 An Old Saying\n\n"
+           "> The DM should say that you hear chains here only if the PCs "
+           "have already been down to the cellar and come back up again.\n\n"
+           "> The well was dug in a dry year by a family that has since moved "
+           "away, and nobody in the town has drunk from it in living "
+           "memory.\n\n"
+           "> \"I am done for, friends.\" The old woman grips your hand, "
+           "coughs for a long while, and presses a key into it before her "
+           "eyes close.\n\n"
+           f"{secret} As they get their bearings, the PCs find themselves by "
+           "a dry well. If the heroes look down, they see a rope. Two men are "
+           "hidden behind the well wall. A tall man called Ossin sweeps the "
+           "yard. The gate will fall shut at dusk behind the last of them.",
+        3: f"# The Ledger\n{secret}",
+        4: f"# The Silence\n{secret}",
+        5: f"# The Guards\n{secret} Two guards lean on their spears by the "
+           "door.",
+        6: f"# The Told\n{secret}",
+    }
+    claimed = {
+        2: ["As they get their bearings, the PCs find themselves by a dry "
+            "well.", "If the heroes look down, they see a rope.",
+            "Two men are hidden behind the well wall.",
+            "A tall man called Ossin sweeps the yard.",
+            "The gate will fall shut at dusk behind the last of them.",
+            "A grey cat with one white ear sleeps on a barrel of salt."],
+        3: [],
+        5: ["Two guards lean on their spears by the door."],
+    }
+    asked: list[int] = []
+
+    def answer(_role: object, messages: list[dict], _schema: dict,
+               *, tag: str = "") -> dict:
+        page = next(n for n, body in pages.items()
+                    if body in messages[1]["content"])
+        asked.append(page)
+        if page == 4:
+            raise llm.NoModel("nobody home")
+        return {"plain": claimed.get(page, [])}
+
+    guards = {"count": 2, "name": "guards", "role": "soldier",
+              "rank": "standard", "words": ["humanoid"]}
+
+    def read(_title: str, body: str) -> gist.Gist:
+        got = gist.Gist(stance="talk", quote="", difficulty="standard")
+        if body in (pages[3], pages[5]):
+            got.wary = [guards]
+        if body == pages[3]:
+            got.people = [{"name": "Ossin", "wants": "to be left alone",
+                           "doing": "reading", "trigger": ""}]
+        return got
+
+    raw = {"id": "sight-probe", "party_level": 4, "start": "s1", "scenes": [
+        {"id": f"s{n}", "name": f"Place {n}", "kind": "roleplay",
+         "brief": pages[n], "_pages": f"{n}-{n}", "exits": [],
+         **({"sets": "A line somebody wrote."} if n == 6 else {})}
+        for n in pages]}
+    look = sight.reader(llm.Role())
+    real = llm.structured
+    llm.structured = answer  # ty: ignore[invalid-assignment]
+    try:
+        woven = gist.weave(raw, lambda n: pages[n], read,
+                           say=lambda _line: None,
+                           sight=lambda _page, body: look(body))
+    finally:
+        llm.structured = real
+    built = module_mod.parse(woven, Path("probe.json"))
+    seen = {at: s.seen for at, s in built.scenes.items()}
+    out.that(seen.get("s1") == aloud and 1 not in asked,
+             "text the book prints to be read out is used as it stands, and "
+             "no model is asked", f"{seen.get('s1')!r}")
+    out.that(seen.get("s2") == "As you get your bearings, you find yourselves "
+             "by a dry well.",
+             "else only what a newcomer could see: nothing with an if, "
+             "hidden, named, still to come or not on the page; nor a speech, "
+             "a saying or a note", f"{seen.get('s2')!r}")
+    out.that(seen.get("s3") == "Place 3."
+             and seen.get("s4") == "Place 4.",
+             "a page with nothing safe on it, and a model that does not "
+             "answer, give the scene's title and neither the page nor who waits "
+             "there",
+             f"{seen.get('s3')!r} {seen.get('s4')!r}")
+    out.that(seen.get("s5") == claimed[5][0]
+             and seen.get("s5-if") == sight.FIGHT,
+             "a fight that grows out of a talk does not describe the place "
+             "again", f"{seen.get('s5-if')!r}")
+    out.that(seen.get("s6") == "A line somebody wrote." and 6 not in asked,
+             "and what is already written is left alone", f"{seen.get('s6')!r}")
+    told = [at for at, text in seen.items() if "murderer" in text]
+    out.that(len(seen) == 8 and not told,
+             "the secret is on every page and in no scene's text", f"{told}")
+    out.that("murderer" in built.scene("s2").brief,
+             "THE CONTROL: the DM's half still has it")
+
+
 def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
     """A named line fields one creature, and a short budget cuts the horde.
 
@@ -170872,6 +170992,11 @@ DRIVERS = {
         an_imported_book_lets_the_party_rest_and_skips_its_summaries,
         "an imported book lets the party rest, and a page that only tells "
         "about a fight does not field it",
+    ),
+    "arrival_text": (
+        an_imported_scene_never_shows_the_players_the_notes,
+        "an imported scene tells the players what they can see, never the "
+        "DM's page",
     ),
     "roster_line": (
         a_roster_line_is_one_creature_and_nobody_goes_unpaid,

@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from .importer import _CHAPTER
 from .module import RANKS, ROLES
+from .sight import FIGHT, title_only
 
 if TYPE_CHECKING:
     from . import llm
@@ -425,12 +426,16 @@ def _only_if(quote: str, body: str) -> bool:
     return bool(re.search(r"\bif\b", body[start:end], re.I))
 
 
+#: What a page with no heading is called when the model is asked about it.
+_UNNAMED = "the main encounter on this page"
+
+
 def _title(scene: dict[str, Any], page: int, body: str) -> str:
     """What to call this page's encounter when asking about it."""
     if page == _pages(scene)[0]:
-        return str(scene.get("name") or "the main encounter on this page")
+        return str(scene.get("name") or _UNNAMED)
     heads = re.findall(r"^#+\s+(.+?)\s*$", body, re.M)
-    return heads[0] if heads else "the main encounter on this page"
+    return heads[0] if heads else _UNNAMED
 
 
 def _pages(scene: dict[str, Any]) -> range:
@@ -451,7 +456,9 @@ def chapters(outline: list[dict[str, Any]]) -> set[int]:
 def weave(raw: dict[str, Any], page_text: Callable[[int], str],
           read: Callable[[str, str], Gist | None],
           say: Callable[[str], None] = print,
-          chapters: Container[int] = ()) -> dict[str, Any]:
+          chapters: Container[int] = (),
+          sight: Callable[[int, str], str | None] | None = None,
+          ) -> dict[str, Any]:
     """The same adventure with every page's encounter put in.
 
     **An encounter on a later page of a scene becomes a scene after it.** A
@@ -467,6 +474,9 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
     where a chapter starts (`chapters`, their first pages), but only if there
     may have been a fight since the last; and the usual five minutes between two
     fights with no night between them.
+
+    **`sight` says what the players are told on arriving**, for every scene
+    that does not say already. Without it the raw page is shown to them.
 
     `raw` is not changed. Fights it already had are asked about again rather
     than trusted, since they came from the reader this replaces.
@@ -499,7 +509,8 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
         note = {"page": page, **asdict(got)}
         first = page == _pages(scene)[0]
         level = {"level": scene["level"]} if scene.get("level") else {}
-        here = {"name": title, "_pages": f"{page}-{page}", **level,
+        name = scene["name"] if title == _UNNAMED else title
+        here = {"name": name, "_pages": f"{page}-{page}", **level,
                 "brief": " ".join(page_text(page).split())[:1200]}
         base = scene["id"] if first else f"{scene['id']}-p{page}"
         if got.wary:
@@ -591,4 +602,16 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                "what": "leave them be, go around them, or carry on",
                "win": "the party goes on its way without a fight"}
               for on in scene["exits"])]
-    return {**raw, "scenes": [*scenes, *aside.values()]}
+    scenes += aside.values()
+    told: set[int] = set()
+    for scene in scenes:
+        if not sight or scene["kind"] == "rest" or scene.get("sets"):
+            continue
+        body = page_text(page := _pages(scene)[0])
+        if page in told and scene["kind"] == "combat":
+            # Reached by talking on this same page, which said it already.
+            scene["sets"] = FIGHT
+            continue
+        told.add(page)
+        scene["sets"] = (body.strip() and sight(page, body)) or title_only(scene)
+    return {**raw, "scenes": scenes}
