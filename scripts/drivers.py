@@ -167335,6 +167335,102 @@ def standing_up_in_a_shared_square(out: Result) -> None:
     out.that(at(w, me) == (5, 5), "nor does a mount move its own rider")
 
 
+def sleep_knocks_you_prone(out: Result) -> None:
+    """*Unconscious*: *"The creature falls prone, if possible."* #1885.
+
+    So every way of being put to sleep puts a creature on the floor, and it
+    is still there when it wakes. Asked through real rows as well as the
+    verbs, since a row is what lays one in play.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, ConditionApplied
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Team
+
+    PRONE, OUT = Condition.PRONE, Condition.UNCONSCIOUS
+
+    def pose(*held: Condition) -> tuple[World, int, Cast]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        me = dummy.spawn(w, square=(3, 5), team=Team.ENEMY)
+        them = dummy.spawn(w, square=(4, 5), team=Team.PC, conditions=held)
+        return w, them, Cast(world=w, me=me, ref="drivers:sleep", target=them)
+
+    def holds(w: World, who: int, what: Condition) -> list:
+        return [e for e in w.effects.of(who) if what in e.conditions]
+
+    ways = {
+        "`c.unconscious`": lambda c, on: c.unconscious(on=on),
+        "`c.condition`": lambda c, on: c.condition(OUT, until=When.EONT, on=on),
+        "a hold with a second condition": lambda c, on: c.condition(
+            Condition.DAZED, OUT, until=When.EONT, on=on),
+        "a failed save that worsens a daze": lambda c, on: c.world.effects.worsen(
+            c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=on), OUT),
+    }
+    for what, lay in ways.items():
+        w, them, c = pose()
+        lay(c, them)
+        out.that(is_(w, them, OUT) and is_(w, them, PRONE),
+                 f"{what} puts a creature to sleep and on the floor")
+        for eff in holds(w, them, OUT):
+            w.effects.end(eff, "saved")
+        out.that(not is_(w, them, OUT) and is_(w, them, PRONE),
+                 f"{what}: awake again, it is still prone")
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(them)
+        out.that(any(a.kind == "stand" for a in legal(w, enc, them)),
+                 f"{what}: and has to spend its action standing up")
+
+    w, them, c = pose()
+    c.condition(Condition.STUNNED, Condition.HELPLESS, on=them)
+    out.that(not is_(w, them, PRONE), "CONTROL: a stun does not floor anybody")
+
+    # -- "if possible" --------------------------------------------------------
+    w, them, c = pose()
+    c.immune(PRONE, on=them, until=When.ENCOUNTER)
+    c.unconscious(on=them)
+    out.that(is_(w, them, OUT) and not is_(w, them, PRONE),
+             "one that cannot be knocked prone sleeps on its feet")
+    w, them, c = pose()
+    c.immune(OUT, on=them, until=When.ENCOUNTER)
+    c.unconscious(on=them)
+    out.that(not is_(w, them, OUT) and not is_(w, them, PRONE),
+             "one that cannot be put to sleep does not fall over either")
+    w, them, c = pose()
+    w.bus.on(ConditionApplied, lambda ev: ev.cancel()
+             if ev.condition is OUT else None)
+    c.unconscious(on=them)
+    out.that(not is_(w, them, PRONE),
+             "nor does one whose sleep was refused as it landed")
+    w, them, c = pose(PRONE)
+    c.unconscious(on=them)
+    out.that(len(holds(w, them, PRONE)) == 1,
+             "one already on the floor is not knocked down twice",
+             f"{len(holds(w, them, PRONE))}")
+
+    w, them, c = pose()
+    c.unconscious(on=them, until=When.EOT)
+    w.turn = c.me
+    Encounter(w).end_turn()
+    out.that(not is_(w, them, OUT) and is_(w, them, PRONE),
+             "a sleep that runs out by itself leaves it on the floor too")
+
+    # -- a row that asks for its own hold by name ------------------------------
+    w, them, c = pose()
+    c.condition(OUT, on=them, until=When.EONT, label="drivers:sleep down")
+    for eff in holds(w, them, OUT):
+        w.effects.end(eff, "woke")
+    out.that(not any(e.label == "drivers:sleep down" for e in w.effects.of(them)),
+             "the fall does not go by the sleep's name once the sleep is over")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -173453,6 +173549,9 @@ DRIVERS = {
     "stand_shared": (standing_up_in_a_shared_square,
                      "standing up in a square somebody else is in moves you"
                      " out of it"),
+    "sleep_is_prone": (sleep_knocks_you_prone,
+                       "anything that knocks a creature unconscious knocks it"
+                       " prone"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

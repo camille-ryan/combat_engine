@@ -38,7 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import immune_to, immune_to_power
+from .query import immune_to, immune_to_power, is_
 from .types import ActionType, Condition, DamageType, Relation
 
 if TYPE_CHECKING:
@@ -806,10 +806,31 @@ class Effects:
         self._warn_sustainless(eff)
 
         self._install_conditions(eff, source, when.value)
+        self._fall_asleep(eff, source)
 
         if when is When.INSTANT:
             self.end(eff, "instant")
         return eff
+
+    def _fall_asleep(self, eff: Effect, source: int) -> None:
+        """*"The creature falls prone, if possible"* -- printed on
+        *Unconscious*, so it is true of every row that lays one.
+
+        **A second effect, not a second condition on the first.** Waking up
+        ends the sleep and leaves the creature on the floor, where it still has
+        to stand. Labelled with the row and not with `eff.label`: a row that
+        finds its own hold by name would find this one after the hold ended.
+
+        Asked after `_install_conditions`, which takes a refused sleep back off
+        the effect, so a creature that refused it does not fall over. #1885.
+        """
+        if (Condition.UNCONSCIOUS not in eff.conditions
+                or is_(self.world, eff.owner, Condition.PRONE)):
+            return
+        by = getattr(eff, "by", "")
+        self.apply(eff.owner, source, When.ENCOUNTER, label=by,
+                   conditions=(Condition.PRONE,), by=by,
+                   weapon=getattr(eff, "weapon", ""))
 
     def worsen(self, eff: Effect, cond: Condition, source: int = 0) -> bool:
         """Add a condition to a hold that is already standing.
@@ -869,6 +890,7 @@ class Effects:
             conds.remove(cond)
             eff.conditions = tuple(x for x in eff.conditions if x != cond)
             return False
+        self._fall_asleep(eff, source or eff.owner)
         return True
 
     # -- installing and lifting ----------------------------------------------
