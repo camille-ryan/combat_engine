@@ -1383,4 +1383,22 @@ so only the last column is a test. The key is Claude's and unchecked.
 * **Slow: 15 minutes for 32 questions**, six at a time, where the 24 of the
   run before took just over 3. The cause is not known.
 
-Not wired in. `intake.enrich_scene(roster=)` is the seam for it.
+Built as `story/gist.py` and `scripts/gist.py`, page by page.
+
+### The whole off-edition module, 126 pages, 46 minutes
+
+59 scenes and 19 fights, where the older import had 45 and 5. It loads and
+walks end to end with fights skipped. **Played for real, the party dies in
+its fourth fight at all three seeds tried.** Two causes:
+
+* **10 of the 19 are not encounters.** They are chapter openings, backstory,
+  lists of what is to come, a creature's habits, a garrison roll. 8 are real
+  and one is the players' choice. (Claude's reading of the pages.)
+* **Nobody rests.** The import writes no rest scenes, so more fights only
+  means a party more worn down. All three parties entered the last fight
+  with somebody dying.
+
+Offering `summary` as a fifth stance did nothing: it was never chosen in 22
+pages. **Asked as its own question** -- run from this page, or told about
+beforehand -- it is right on 17 of 22, dropping 7 of the 10 false fights and
+none of the 8 real ones. Not built in yet, and not tried on another book.
