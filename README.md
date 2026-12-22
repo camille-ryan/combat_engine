@@ -80,6 +80,10 @@ uv run scripts/fight.py --seed 7 --level 5                    # or watch the AI 
 - [Story graph design](docs/STORY_GRAPH.md): how the story engine keeps facts straight
 - [Open issues](https://github.com/camille-ryan/combat_engine/issues): what is being worked on now
 
+## Contributing
+
+This project doesn't take outside contributions, so please don't open pull requests. Forks are welcome: take it and make it your own.
+
 ## License
 
 [Apache 2.0](LICENSE). You may use, change and share this code, including in paid work, if you keep the copyright and [NOTICE](NOTICE) with it. The license covers this project's own code, not the game it is based on. This is an unofficial project, with no connection to the game's publisher.
