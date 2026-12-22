@@ -1345,15 +1345,41 @@ fight, talk or avoid        8 of 12
 * It listed the captives in a prison as foes.
 * About 30 seconds an encounter, one at a time.
 
-**Handed to `cast_list.resolve`, the fights come out wrong for reasons on
-both sides.** The seam works; these do not:
+**Handed to `cast_list.resolve`**, two faults were the builder's and are
+fixed there: one line became several unrelated creatures, and the budget was
+spent on the horde before its leader (`roster_line` in `drivers.py`).
+*(An earlier note here said the model's theme words matched nothing. The
+probe had split some of them into single letters.)*
 
-* **Words.** The model's plain words are not the ones the `monster` columns
-  use, so nothing matches on theme and the draw falls to role alone. It
-  should choose from the columns' own vocabulary.
-* **One line, one creature.** Three identical guards came back as three
-  unrelated creatures.
-* **The leader is dropped first.** The budget is spent in list order, so a
-  horde ahead of its boss leaves nothing for the boss.
-* One answer put a rank in the role field and the loader refused it. A
-  schema would stop that.
+### Second version, on ten encounters it had not seen
+
+"Is this a fight" became its own question with a quoted sentence. Roles,
+ranks and theme words come from the builder's lists. Every being is listed
+with a side, and only foes are kept. The key was written first.
+
+```
+                          first 12         first 12       ten fresh
+                          version one      version two    version two
+fight, talk or avoid         8 of 12         11 of 12        8 of 10
+how dangerous                7 of 12          9 of 12        7 of 8
+foes found                  17 of 17         17 of 17       11 of 11
+foes that are not               5                3              2
+count                       14 of 17         16 of 17       11 of 11
+role                        12 of 14         13 of 14       10 of 10
+rank                         9 of 12          9 of 12        8 of 10
+```
+
+Version two was written after reading version one's errors on the first 12,
+so only the last column is a test. The key is Claude's and unchecked.
+
+* **Asking for a side works where asking it to leave victims out did not.**
+* **One ambush was read as `talk`**, off a sentence about the attacker
+  fleeing once beaten.
+* 20 of 22 quotes are on the page. The other two are close paraphrases.
+* **It ranks whole groups `elite`**, which costs double each, so three
+  riders become one. A group should be `standard` unless the page says so.
+* **It answers outside the word list** for some beings, and the answer is
+  then dropped: a demon arrived with no theme at all.
+* About 4 minutes for 32 questions, six at a time.
+
+Not wired in. `intake.enrich_scene(roster=)` is the seam for it.
