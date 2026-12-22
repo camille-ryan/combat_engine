@@ -17,7 +17,8 @@ Several sessions work here at once, each on one component. Camille,
 | `policy` | `policy` | `policy/`, and `scorecard`, `doctrine`, `winrate` |
 
 `engine/`, `content/`, `etl/` and `chargen/` have no session. Ask the
-controller before changing one: it widens everybody's gate.
+controller before changing one: it widens everybody's gate, and an engine
+change to where a creature can go moves every number `policy` is tuning.
 
 `ListAgents` shows the names. A session under some other name needs Camille
 to type `/rename story` (or `ui`, `policy`) in it.
@@ -40,12 +41,13 @@ files. Then read `git log master -10`.
 
 | shared | so |
 |---|---|
-| `data/`, `localization/`, `modules/` | links to one copy. **Never rebuild from a worktree.** `story` alone writes in `modules/` |
+| `data/`, `localization/`, `modules/`, `resources/` | links to one copy. **Never rebuild from a worktree.** `story` alone writes in `modules/` |
 | `scripts/drivers.py` | everybody adds rules to it. Add beside your own component's, and commit soon |
 | this machine | one long job at a time. Ask before a sweep; use `remote.py` for the desktop |
 | the desktop's graphics card | one model at a time. `story` uses it for imports |
 | `git stash` | one stack for every worktree. Do not use it |
-| port 8765 | `ui` has it. Pick another |
+| ports 8765 and 8791 | `ui` has them. Pick another |
+| another session's worktree | never remove or tidy it without asking. It may be serving a page |
 
 `logs/` and `saves/` are your own.
 
@@ -78,7 +80,9 @@ The controller owns merging, rebuilds, wide sweeps, baselines and pushes.
    conflict there, and run your component's gate **after** the merge.
 2. **You → controller**: the branch, the commit, what ran and what it said,
    and anything still owed.
-3. **Controller**, in the main checkout: `git merge --ff-only <branch>`. If
+3. **Controller**, in the main checkout, which means leaving its own tree
+   first (`ExitWorktree`, keep) and going back after, because a session in a
+   worktree may not run git outside it: `git merge --ff-only <branch>`. If
    it refuses, master moved; back to step 1. No conflict is ever settled in
    the main checkout, because the person there did not write either side.
 4. **Controller → everyone**: master is now at this commit, merge it before
