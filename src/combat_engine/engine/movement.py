@@ -30,7 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from .components import Movement, Position
+from .components import Health, Movement, Position
 from .events import (
     AdjacencyGained,
     AdjacencyLost,
@@ -1383,6 +1383,53 @@ def settle(world: World, eid: int) -> bool:
             world.bus.emit(MoveEnd(actor=eid, at=ring[0]))
             return True
     return False
+
+
+def room_to_stand(world: World, eid: int) -> list[Square] | None:
+    """Where a prone creature would shift to as it stands up.
+
+    `None` when nobody else is in its space, so it stands where it is. An
+    empty list means it cannot stand: *"If the creature's space is occupied by
+    another creature, the creature can stand up and shift 1 square to an
+    unoccupied space. It can't stand up if no unoccupied space is adjacent to
+    it."* A rider and its mount are in one space on purpose, and so is anybody
+    in the square of a creature that `shares_space`. #1884.
+    """
+    from .conditions import rules_for
+    from .query import active, can_act
+
+    pos = world.get(eid, Position)
+    if pos is None:
+        return None
+    riding = {*world.relations.targets(Relation.RIDDEN_BY, eid),
+              *world.relations.sources(Relation.RIDDEN_BY, eid)}
+    if not any(who != eid and who not in riding and world.get(who, Health) is not None
+               and not shares_space(world, who)
+               for sq in pos.squares for who in world.grid.bodies(sq)):
+        return None
+    # `can_shift` says no to anybody prone, and this one is about to not be.
+    rest = [rules_for(world, eid, c) for c in active(world, eid)
+            if c is not Condition.PRONE]
+    if not can_act(world, eid) or any(r.no_shift or r.cannot_move for r in rest):
+        return []
+    shut = world.barred(eid, "shift")
+    return [sq for sq in sorted(neighbours(pos.square))
+            if not standing_at(pos, sq) & shut
+            and _clear(world, eid, standing_at(pos, sq))]
+
+
+def stand(world: World, eid: int) -> bool:
+    """Get up, stepping out of a shared space. False if there is no room."""
+    room = room_to_stand(world, eid)
+    if room == []:
+        return False
+    for eff in world.effects.of(eid):
+        if Condition.PRONE in eff.conditions:
+            world.effects.end(eff, "stood up")
+    world.bus.emit(Note(text=f"{eid} stands"))
+    if room:
+        shift(world, eid, world.decide(eid, "shift", room, "stand up and shift 1"))
+    return True
 
 
 def shift(

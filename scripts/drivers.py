@@ -167218,6 +167218,123 @@ def whose_space_a_creature_may_walk_into(out: Result) -> None:
              "and still does once the ally has crawled out")
 
 
+def standing_up_in_a_shared_square(out: Result) -> None:
+    """*"If the creature's space is occupied by another creature, the
+    creature can stand up and shift 1 square to an unoccupied space. It can't
+    stand up if no unoccupied space is adjacent to it."* #1884.
+
+    Asked of the turn menu and of the action it offers, never of the helper.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine import movement
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, OpportunityWindow
+    from combat_engine.engine.grid import Grid, distance, footprint
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Relation, Size, Team
+
+    ally, foe = Team.PC, Team.ENEMY
+    M, L = Size.MEDIUM, Size.LARGE
+
+    def at(w: World, who: int) -> tuple[int, int]:
+        return w.need(who, Position).square
+
+    def pose(*others: tuple, shut: set = frozenset(), size: Size = M,
+             held: tuple = ()) -> tuple:
+        """A prone creature on (5, 5), on its turn. Each other is
+        (from, to, team) and walks in; then `shut` squares become wall."""
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        me = dummy.spawn(w, square=(5, 5), team=ally,
+                         conditions=(Condition.PRONE, *held))
+        w.need(me, Position).size = size
+        movement.place(w, me, (5, 5))
+        ids = []
+        for start, to, side in others:
+            one = dummy.spawn(w, square=start, team=side)
+            if to != start:
+                movement.walk(w, one, [to])
+            ids.append(one)
+        w.grid.blocking |= set(shut)
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        return (w, enc, me, *ids)
+
+    def offers(w: World, enc: Encounter, me: int) -> list:
+        return [a for a in legal(w, enc, me) if a.kind == "stand"]
+
+    ring = {(x, y) for x in (4, 5, 6) for y in (4, 5, 6)} - {(5, 5)}
+    onto = ((4, 5), (5, 5), ally)
+
+    w, enc, me = pose()
+    out.that(perform(w, enc, me, offers(w, enc, me)[0]) and at(w, me) == (5, 5)
+             and not is_(w, me, Condition.PRONE),
+             "alone in its square, it stands where it is", f"{at(w, me)}")
+
+    w, enc, me, pal = pose(onto)
+    out.that(at(w, pal) == (5, 5), "premise: an ally is standing on it")
+    out.that(perform(w, enc, me, offers(w, enc, me)[0])
+             and not is_(w, me, Condition.PRONE)
+             and distance(at(w, me), (5, 5)) == 1 and at(w, pal) == (5, 5),
+             "with somebody on it, it stands and shifts 1 square, and the"
+             " other one stays", f"{at(w, me)}, other at {at(w, pal)}")
+    out.that(w.grid.bodies((5, 5)) == [pal] and w.grid.bodies(at(w, me)) == [me],
+             "and the board has each of them in one square")
+
+    w, enc, me, _p, _watcher = pose(onto, ((6, 6), (6, 6), foe),
+                                   shut=ring - {(4, 4), (6, 6)})
+    seen: list = []
+    w.bus.on(OpportunityWindow, seen.append)
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(at(w, me) == (4, 4) and not seen,
+             "it takes the one free square, and a shift provokes nothing",
+             f"{at(w, me)}, {len(seen)} windows")
+
+    w, enc, me, _p = pose(onto, shut=ring)
+    out.that(not offers(w, enc, me),
+             "with no free square beside it, it cannot stand")
+    w, enc, me, _p, _q = pose(onto, ((6, 6), (6, 6), ally), shut=ring - {(6, 6)})
+    out.that(not offers(w, enc, me),
+             "a square with an ally in it is not an unoccupied one")
+    w, enc, me = pose(shut=ring)
+    out.that(bool(offers(w, enc, me)),
+             "but walled in and alone it stands where it is")
+    w, enc, me, _p = pose(onto)
+    w.zones.create(me, "drivers:closed", ring, When.ENCOUNTER,
+                   closed_to=("shift",))
+    out.that(not offers(w, enc, me),
+             "nor can it where the ground beside it refuses a shift")
+    w, enc, me, _p = pose(onto, held=(Condition.IMMOBILIZED,))
+    out.that(not offers(w, enc, me),
+             "held in place, it cannot take the shift standing up needs")
+
+    # A Large creature has to fit all of itself in the new place.
+    fits = footprint((4, 5), L) | footprint((5, 5), L)
+    w, enc, me, pal = pose(((7, 6), (6, 6), ally), size=L, shut={
+        (x, y) for x in range(12) for y in range(12)} - fits)
+    got = offers(w, enc, me)
+    out.that(at(w, pal) == (6, 6) and bool(got)
+             and perform(w, enc, me, got[0]) and at(w, me) == (4, 5),
+             "a Large creature steps clear of one standing on its corner",
+             f"{at(w, me)}, other at {at(w, pal)}")
+
+    w, enc, me, pal = pose(onto)
+    Cast(world=w, me=pal, ref="drivers:swarm").shares_space(on=pal)
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(at(w, me) == (5, 5),
+             "a creature that lets others share its space moves nobody")
+    w, enc, me, pal = pose(onto)
+    w.relations.set(Relation.RIDDEN_BY, pal, me)
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(at(w, me) == (5, 5), "nor does a mount move its own rider")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -173333,6 +173450,9 @@ DRIVERS = {
     "occupied_square": (whose_space_a_creature_may_walk_into,
                         "whose space a creature may walk into, and whose it may"
                         " stop in"),
+    "stand_shared": (standing_up_in_a_shared_square,
+                     "standing up in a square somebody else is in moves you"
+                     " out of it"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

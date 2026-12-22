@@ -3880,6 +3880,8 @@ def _mounting(world: World, encounter: Encounter, actor: int) -> list[Action]:
 
 
 def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    from .movement import room_to_stand
+
     out: list[Action] = []
     # **And a row may forbid standing outright**, which `PINNED` beside it
     # could not say: that is a printed condition with its own card, and
@@ -3900,6 +3902,8 @@ def _recovery(world: World, encounter: Encounter, actor: int) -> list[Action]:
         is_(world, actor, Condition.PRONE)
         and not is_(world, actor, Condition.PINNED)
         and not pinned_by_a_row
+        # Somebody else is in its space and there is nowhere to step. #1884.
+        and room_to_stand(world, actor) != []
     ):
         # A move action to stand is the rule; `c.grant_action` is the
         # printed line that changes it ("allies within 3 squares of you can
@@ -5000,11 +5004,9 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         return True
 
     if action.kind == "stand":
-        for eff in world.effects.of(actor):
-            if Condition.PRONE in eff.conditions:
-                world.effects.end(eff, "stood up")
-        world.bus.emit(Note(text=f"{actor} stands"))
-        return True
+        from .movement import stand
+
+        return stand(world, actor)
 
     if action.kind == "move_companion":
         # The grant says a square and `Cast.move` is what walks anybody,
