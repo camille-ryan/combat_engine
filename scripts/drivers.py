@@ -167431,6 +167431,87 @@ def sleep_knocks_you_prone(out: Result) -> None:
              "the fall does not go by the sleep's name once the sleep is over")
 
 
+def a_body_does_not_block(out: Result) -> None:
+    """A dead creature fills no square. `resolve._die` takes it off the
+    board; being shoved, or its turn slot ending, put it back. #1886.
+
+    Every death here is real damage, and every turn is the encounter's.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine import movement
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Forced, Team
+
+    def lane() -> tuple[World, int, int, int]:
+        """One square wide: me, then somebody, then a third far off."""
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        w.grid.blocking |= {(x, y) for x in range(12) for y in range(12) if y != 5}
+        return (w, dummy.spawn(w, square=(2, 5), team=Team.PC),
+                dummy.spawn(w, square=(4, 5), team=Team.ENEMY),
+                dummy.spawn(w, square=(11, 5), team=Team.ENEMY))
+
+    def kill(w: World, by: int, who: int) -> None:
+        w.damage(by, who, w.need(who, Health).hp + 200)
+
+    def way(w: World, me: int) -> bool:
+        return (8, 5) in movement.reachable(w, me, 6)
+
+    w, me, them, _far = lane()
+    out.that(not way(w, me), "premise: alive, it blocks the lane")
+    kill(w, me, them)
+    out.that(is_(w, them, Condition.DEAD) and way(w, me),
+             "dead, it does not")
+
+    movement.forced(w, me, them, Forced.PUSH, 2)
+    spot = w.need(them, Position).square
+    out.that(spot == (6, 5) and w.grid.bodies(spot) == [] and way(w, me),
+             "a body can be shoved along and still blocks nothing",
+             f"at {spot}, {w.grid.bodies(spot)}")
+
+    w, me, them, _far = lane()
+    kill(w, me, them)
+    w.turn = them
+    Encounter(w).end_turn()
+    out.that(w.grid.bodies((4, 5)) == [] and way(w, me),
+             "nor does it once its place in the turn order has gone by",
+             f"{w.grid.bodies((4, 5))}")
+
+    w, me, them, _far = lane()
+    kill(w, me, them)
+    movement.walk(w, me, [(3, 5), (4, 5)])
+    w.turn = them
+    Encounter(w).end_turn()
+    out.that(w.grid.bodies((4, 5)) == [me]
+             and w.need(them, Position).square == (4, 5),
+             "and a body somebody is standing on is not moved aside",
+             f"{w.grid.bodies((4, 5))}, body at {w.need(them, Position).square}")
+
+    # -- out of play, not dead ------------------------------------------------
+    w, me, them, _far = lane()
+    gone = w.effects.apply(them, them, When.ENCOUNTER, label="drivers:away",
+                           conditions=(Condition.REMOVED,))
+    w.turn = them
+    Encounter(w).end_turn()
+    out.that(w.grid.bodies((4, 5)) == [] and way(w, me),
+             "somebody taken out of play stays out when its turn ends")
+    w.effects.end(gone, "back")
+    out.that(w.grid.bodies((4, 5)) == [them] and not way(w, me),
+             "and blocks again when it comes back")
+
+    # -- the living are still put back ----------------------------------------
+    w, me, them, _far = lane()
+    movement.forced(w, me, them, Forced.PUSH, 2)
+    out.that(w.grid.bodies((6, 5)) == [them] and not way(w, me),
+             "CONTROL: one shoved alive blocks where it lands")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -173552,6 +173633,8 @@ DRIVERS = {
     "sleep_is_prone": (sleep_knocks_you_prone,
                        "anything that knocks a creature unconscious knocks it"
                        " prone"),
+    "bodies": (a_body_does_not_block,
+               "a dead creature blocks no square, shoved or not"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

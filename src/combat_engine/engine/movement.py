@@ -51,6 +51,8 @@ from .query import (
     can_move,
     creatures,
     enemies,
+    is_,
+    off_the_board,
     provoked_by_allies,
     squares,
 )
@@ -134,6 +136,15 @@ def standing_at(pos: Position, square: Square) -> frozenset[Square]:
         return footprint(square, pos.size)
     dx, dy = square[0] - pos.square[0], square[1] - pos.square[1]
     return frozenset((x + dx, y + dy) for x, y in pos.spans)
+
+
+def in_play(world: World, eid: int) -> bool:
+    """Is this creature filling the squares it stands in?
+
+    A body can be shoved and still has a place in the turn order, and somebody
+    taken out of play has a turn. Neither is on the board. #1886.
+    """
+    return not is_(world, eid, Condition.DEAD) and not off_the_board(world, eid)
 
 
 def _neighbours(world: World, eid: int) -> set[int]:
@@ -270,7 +281,8 @@ def step(
     pos.square = to
     if pos.spans:
         pos.spans = target
-    if mode not in OVERHEAD or not _occupied(world, eid, target):
+    if in_play(world, eid) and (
+            mode not in OVERHEAD or not _occupied(world, eid, target)):
         # Overhead and directly above somebody: stay out of the occupancy
         # index until `settle` puts the creature down at the end of its turn.
         world.grid.share(eid, target)
@@ -1362,6 +1374,8 @@ def settle(world: World, eid: int) -> bool:
     The nearest square it fits in wins, and ties are broken in sorted order so
     two runs of a seed land it in the same place.
     """
+    if not in_play(world, eid):
+        return False            # nobody is there to put down. #1886
     mv = world.get(eid, Movement)
     if mv is not None and mv.using == "fly":
         mv.using = ""       # it comes down; it is not flying any more
