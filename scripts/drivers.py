@@ -174916,6 +174916,11 @@ def main() -> int:
     if unknown:
         print(f"no such driver: {', '.join(unknown)}", file=sys.stderr)
         return 2
+    # A fifth of the suite is about five minutes. #1874.
+    if len(wanted) > len(DRIVERS) // 5:
+        import heavy
+
+        heavy.take("cpu", "drivers.py " + " ".join(sys.argv[1:]))
 
     # **Every rule starts from the production value of the draw flag.**
     # `#1037`: `chargen.SCORED_CHOICES` is module state, `import audit`

@@ -345,6 +345,7 @@ sizes where a win rate is still noise.
 | `show.py` | one row, printed text beside emitted events |
 | `build.py` | rebuild `data/game.db` |
 | `moved.py` | which refs a rebuild actually moved, by digesting two `game.db` copies per ref. **Not a gate -- a selector**, and it fails open to WIDE on any doubt. An empty diff means an `etl/` change moved no number a row reads, so **no audit is owed**; otherwise it prints the `audit.py` line. Measured: a one-field parser change goes from the wide sweep to **2.5s over one row**. Needs the previous database, so it is not in `check.py` |
+| `heavy.py` | one heavy job at a time on this Mac, on the desktop and on its card. Bare: who has what. `run cpu\|gpu -- <command>` holds a lock for a job that does not take its own. Not a gate |
 | `scorecard.py` | how well the AI is playing, per side against a committed baseline. **AI policy only** |
 | `winrate.py` | how often the party wins. **AI policy only** — see above |
 | `beats.py` | what the DM and the companions actually wrote: facts echoed, covered, secrets out, a party member narrated who declared nothing. `--covered` judges and needs a model; `--compare` reads two arms. **Not a gate** — every legitimate change on that path moves every figure |

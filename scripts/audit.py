@@ -16318,6 +16318,11 @@ def _dead_premises() -> list[str]:
     return out
 
 
+#: Rows in one run before it is a heavy job: about four minutes at the
+#: ledger's wide-sweep rate. #1874.
+HEAVY_ROWS = 4000
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -16728,6 +16733,14 @@ def main() -> int:
     # other event. **Only** an event set that is `ItemConsumed` alone is
     # excused -- a row emitting it *and* a heal is still awake, which is the
     # case the subtraction below would have let through.
+    # Here, where the row count is known: a wide `--changed` looks like a
+    # narrow one until now. #1874.
+    if len(chosen) + len(inert) > HEAVY_ROWS:
+        import sys
+
+        import heavy
+
+        heavy.take("cpu", "audit.py " + " ".join(sys.argv[1:]))
     awake = [
         r for r in _run_all(inert, args.jobs)
         if not r.error

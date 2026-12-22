@@ -155,6 +155,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import heavy
+
 ROOT = Path(__file__).resolve().parent.parent
 
 #: Where the work goes, and how it gets back. **Every one reads an
@@ -332,6 +334,27 @@ def _ssh(script: str) -> str:
     return (done.stdout + done.stderr).replace("\x00", "")
 
 
+#: Put in front of anything that changes the desktop's tree, because a sweep
+#: may be reading it. Held for that one script; the job takes its own. #1874.
+_ALONE = f"""
+mkdir -p ~/{heavy.LOCKS.name}
+exec 9>>~/{heavy.LOCKS.name}/cpu.lock
+if ! flock -w 1 9; then
+  echo "HEAVY BUSY $(cat ~/{heavy.LOCKS.name}/cpu.lock)"; exit 0
+fi
+"""
+
+
+def _idle(out: str) -> None:
+    for line in out.splitlines():
+        if line.startswith("HEAVY BUSY "):
+            print("BUSY: a heavy job already has the desktop, so nothing"
+                  " there was touched.\n  "
+                  + heavy.who(line.removeprefix("HEAVY BUSY ")),
+                  file=sys.stderr)
+            raise SystemExit(heavy.BUSY)
+
+
 def _local(*argv: str) -> str:
     return subprocess.run(argv, cwd=ROOT, capture_output=True,
                           text=True).stdout.strip()
@@ -379,7 +402,7 @@ def sync(*, rebuild: bool = False, venv: bool = False) -> str:
     # blocking the sync. Scoped to that directory: anything else dirty
     # over there is somebody editing the remote, which is not a thing
     # the remote is for, and the checkout below will still refuse. #1629.
-    out = _ssh(f"""
+    out = _ssh(_ALONE + f"""
 git checkout --quiet -- scripts/fixtures 2>/dev/null || true
 git fetch --quiet "{HERE}:{HERE_REPO}" HEAD 2>&1 | tail -3
 git checkout --quiet --detach {sha} 2>&1 | tail -3
@@ -391,6 +414,7 @@ if [ ! -f compendium.sqlite ]; then
     && echo "COMPENDIUM OK" || echo "COMPENDIUM FAILED"
 fi
 """)
+    _idle(out)
     if f"SHA {sha}" not in out:
         raise SystemExit(f"the desktop is not at {sha[:9]}:\n{out}")
     if "COMPENDIUM FAILED" in out:
@@ -416,7 +440,9 @@ fi
             "    sudo cp ~/dict-web2a /usr/share/dict/web2a")
 
     if rebuild:
-        out = _ssh("echo BUILDING; uv run scripts/build.py 2>&1 | tail -3")
+        out = _ssh(_ALONE
+                   + "echo BUILDING; uv run scripts/build.py 2>&1 | tail -3")
+        _idle(out)
         print(out.strip())
     else:
         out = _ssh('test -f data/game.db || echo "NODB"')
@@ -557,21 +583,33 @@ log={RUNS}/{name}-{sha[:9]}.log
 if [ -f "$log".pid ] && kill -0 "$(cat "$log".pid)" 2>/dev/null; then
   echo "ALREADY RUNNING $(cat "$log".pid)"; exit 0
 fi
+rm -f "$log".sh.rc
+cat > "$log".job <<'JOB'
+if [ "$(git rev-parse HEAD)" != "{sha}" ]; then
+  echo "the desktop was moved to another commit before this started"; exit 1
+fi
+{argv}
+JOB
 cat > "$log".sh <<'RUNNER'
 cd {THERE}
 export PATH="$HOME/.local/bin:$PATH"
 export PYTHONUNBUFFERED=1
-{argv}
+uv run scripts/heavy.py run cpu -- bash "${{0%.sh}}.job"
 echo $? > "$0".rc
 RUNNER
 setsid bash "$log".sh < /dev/null > "$log" 2>&1 &
 echo $! > "$log".pid
 disown || true
-sleep 2
-if kill -0 "$(cat "$log".pid)" 2>/dev/null; then
+# Until it has the lock: a refused job is alive for its first second too.
+for _ in $(seq 30); do
+  grep -q "^# heavy: took" "$log" && break
+  kill -0 "$(cat "$log".pid)" 2>/dev/null || break
+  sleep 1
+done
+if grep -q "^# heavy: took" "$log"; then
   echo "LAUNCHED pid=$(cat "$log".pid) $log"
 else
-  echo "LAUNCH FAILED -- the pid is already gone"; tail -5 "$log"
+  echo "LAUNCH FAILED -- it never got the lock"; tail -5 "$log"
 fi
 """)
     if "LAUNCH FAILED" in out:

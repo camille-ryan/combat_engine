@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import heavy
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -765,6 +767,7 @@ def main() -> int:
         wide_why = "--all was asked for"
     no_opinion = False
     empty_scope = False
+    verdict = ""
     if not args.all and args.calls is None:
         mapped, why, verdict = _rows_from_map()
         # **Four states, and the gate gets each as a named value.** This read
@@ -830,6 +833,13 @@ def main() -> int:
                 print(f"  {c.name:9} PAUSED  {c.paused}")
         return 0
 
+    # Taken before anything starts, so a refusal costs nothing. `drivers`
+    # never narrows, and an unmapped engine change audits every row. #1874.
+    names = {c.name for c in wanted}
+    if "drivers" in names or (
+            "audit" in names and (args.all or verdict == REFUSED)):
+        heavy.take("cpu", "check.py " + " ".join(sys.argv[1:]))
+
     failed: list[str] = []
     #: Instruments that exited `audit.NOTHING_IN_SCOPE` -- they ran and
     #: checked nothing. Counted apart from `failed` because a skip is not
@@ -872,7 +882,10 @@ def main() -> int:
         drifted_run = done.returncode == TYPE_DRIFT
         if drifted_run:
             drifted.append(c.name)
-        mark = ("SKIP" if skipped_run else "DRIFT" if drifted_run
+        # It never ran, so it is red here and stays out of the ledger, where
+        # `--history` would count it as a catch. #1874.
+        refused = done.returncode == heavy.BUSY
+        mark = ("BUSY" if refused else "SKIP" if skipped_run else "DRIFT" if drifted_run
                 else "ok  " if done.returncode == 0 else "FAIL")
         print(f"  {mark}  {c.name:{width}}  {took:5.1f}s  {tail}")
         # **A SKIP is not a failure in the ledger either.** This passed
@@ -890,13 +903,14 @@ def main() -> int:
         # anything was asked, which is the same split `Checks.skip` makes
         # and for the same reason. Rows written before this have no
         # `skipped` key, so every reader uses `.get`.
-        _record(c.name, took, done.returncode in (0, NOTHING_IN_SCOPE), at,
-                _scope(done.stdout), skipped=skipped_run,
-                by=("impact" if mapped and c.name == "audit"
-                    else "calls" if narrowed and c.name == "audit"
-                    else ""),
-                wide_because=(wide_why if c.name == "audit" and not mapped
-                              and not narrowed else ""))
+        if not refused:
+            _record(c.name, took, done.returncode in (0, NOTHING_IN_SCOPE),
+                    at, _scope(done.stdout), skipped=skipped_run,
+                    by=("impact" if mapped and c.name == "audit"
+                        else "calls" if narrowed and c.name == "audit"
+                        else ""),
+                    wide_because=(wide_why if c.name == "audit"
+                                  and not mapped and not narrowed else ""))
         # **A skip is not a failure either**, and the first version of this
         # made it one: exit 3 is non-zero, so `audit` landed in `failed` and
         # a clean-tree run -- the normal state after a commit -- went red
@@ -1482,7 +1496,8 @@ def _run_one(c: Instrument) -> tuple[float, subprocess.CompletedProcess]:
         lock.acquire()
     try:
         started = time.monotonic()
-        done = subprocess.run(c.argv, cwd=ROOT, capture_output=True, text=True)
+        done = subprocess.run(c.argv, cwd=ROOT, capture_output=True, text=True,
+                              pass_fds=heavy.passing())
         return time.monotonic() - started, done
     finally:
         for lock in reversed(held):
@@ -2037,41 +2052,5 @@ def _summary(text: str) -> str:
     return ""
 
 
-#: Written while a run is in progress and removed on the way out, so one
-#: run can tell "a sweep is running" from "a shell mentioned this file".
-#: Written for `nightly.sh`, which is retired; kept because two concurrent
-#: `check.py` runs still void each other, which is the hazard the root
-#: `CLAUDE.md` describes at length. **It could not**, and that cost a
-#: night's sweep: its guard was
-#: `pgrep -f "scripts/check\.py"`, a substring match over every command
-#: line on the machine, so a session that merely *grepped* for check.py
-#: inside the nightly's window matched -- and on 2026-10-15 at 03:07 one
-#: did, leaving `SKIPPED ... a check.py is already running` with nothing
-#: running at all.
-#:
-#: A pid and `kill -0` instead of a pattern, which is the rule this repo
-#: already learned from the other side: a `pgrep` waiter matched its own
-#: command line and stranded three of them.
-LOCK = ROOT / "logs" / "check.pid"
-
-
-def _hold_lock() -> None:
-    """Record this run's pid, and leave no lock behind on the way out."""
-    import atexit
-    import os
-
-    LOCK.parent.mkdir(parents=True, exist_ok=True)
-    LOCK.write_text(f"{os.getpid()}\n")
-
-    def release() -> None:
-        # Only our own: a crash elsewhere must not let this run delete a
-        # live sweep's lock.
-        if LOCK.exists() and LOCK.read_text().strip() == str(os.getpid()):
-            LOCK.unlink()
-
-    atexit.register(release)
-
-
 if __name__ == "__main__":
-    _hold_lock()
     raise SystemExit(main())

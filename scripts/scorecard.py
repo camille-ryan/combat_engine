@@ -76,6 +76,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import fight
+import heavy
 from combat_engine.engine import Encounter, Ident, World
 from combat_engine.engine.components import (
     Budget,
@@ -1331,6 +1332,8 @@ def main() -> int:
                          "and the aggregate percentage cannot answer it")
     args = ap.parse_args()
     levels = tuple(args.level) if args.level else LEVELS
+    if len(SEEDS) * len(levels) * args.fights > heavy.FIGHTS:
+        heavy.take("cpu", "scorecard.py " + " ".join(sys.argv[1:]))
     was = json.loads(BASELINE.read_text()) if BASELINE.exists() else None
     stale = staleness(was)
     # **Always a dict, passed only when asked.** The first version was

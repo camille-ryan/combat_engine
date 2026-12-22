@@ -115,6 +115,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import fight
+import heavy
 from combat_engine import chargen
 from combat_engine.engine import Ident
 from combat_engine.engine.events import AttackRolled, OpportunityWindow
@@ -251,6 +252,8 @@ def main() -> int:
     args = ap.parse_args()
     levels = args.level or [1, 5, 10]
     draws = args.draw or list(DRAWS)
+    if args.seeds * len(levels) * len(draws) > heavy.FIGHTS:
+        heavy.take("cpu", "winrate.py " + " ".join(sys.argv[1:]))
 
     print(f"{args.seeds} seeds per cell, round cap {args.rounds}, "
           f"one policy on both sides")
