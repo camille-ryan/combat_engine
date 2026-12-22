@@ -15,7 +15,7 @@ literature uses them:
 | stage | here |
 |---|---|
 | normalise | `key()`, then `typographic()`, then `undecorated()` |
-| **block** | five signals, unioned. The stage that makes it tractable |
+| **block** | six signals, unioned. The stage that makes it tractable |
 | compare | a feature vector per pair, name **and** relational |
 | classify | the model, from a closed set, shown both sides |
 | cluster | `cluster()` -- components, with what it inferred reported |
@@ -24,7 +24,7 @@ literature uses them:
 classifier recovers, so each blocker reports its own *pair completeness*
 rather than one number for the union.
 
-## Five blockers, because they fail differently
+## Six blockers, because they fail differently
 
 Measured over the six graphs:
 
@@ -33,16 +33,17 @@ signal            catches                        misses
 edit distance     a one-letter variant           EVERY short-form alias
 tail match        the short-form alias           nothing; it over-proposes
 fold equality     printed decoration             anything not an exact fold
-proximity         a nickname sharing NO words    needs mention positions
+proximity         a nickname sharing NO words    noisy; needs mention spans
+stated alias      a nickname the text explains   most are never explained
 neighbour jaccard alias vs named-after           needs degree
 ```
 
-**`proximity` is the strongest of them and the only one that can reach a
-nickname.** Measured against 3,009 registry alias pairs on a second,
-2.1M-word corpus: 48.0% pair completeness at a five-word window against
-24.9% for the three name signals put together, and the union is 61.5%
-because only 344 of its 1,444 finds overlap them. It needs an entity's
-mention *positions*, which no graph here stores, so the caller supplies
+**`proximity` reaches names that share no word, and it is noisy.** On a
+second, 2.1M-word corpus it finds 30.0% of 3,007 alias pairs at a five-word
+window, 751 of them reachable by neither a name signal nor containment.
+But those pairs came from a model-built registry, and of 40 near pairs
+drawn from *detector* output and labelled by hand, **none** was one thing.
+It needs mention spans, which no graph here stores, so the caller supplies
 them and the signal is inert without.
 
 **`fold` is a bucket, so it is the only one that is not O(n^2)** -- and it
@@ -90,18 +91,12 @@ reason.
 
 ## What is deliberately not here
 
-**A correlation objective.** This section used to say clustering was not
-built *because* transitivity breaks -- `A~B` and `B~C` with `A!~C` -- and
-that PIVOT or a hierarchical cut was owed. `cluster()` now exists and the
-premise was measured: **0 violations** over the six graphs, largest group
-4 entities. So there is nothing for a correlation objective to correct,
-and an approximation whose guarantee is never exercised would hide the day
-it started mattering. `Clustering.violations` is the trigger; until it is
-non-empty, components is the whole answer.
-
-What the closure *does* do is **infer** -- 12 pairs inside a group that
-nothing ever compared, and 1 it talked over as `unsure`. Reported, not
-repaired.
+**A correlation objective.** Plain components looked sufficient on the six
+module graphs: no violations, largest group 4. **That did not hold on a
+larger corpus**, where the largest group reached 37 and folded ranks of one
+creature kind together with no violation reported, because the pairs that
+would have objected were never compared. `cluster` now takes the weak
+verdicts separately and makes them earn a join; see there.
 
 **`kind` as evidence.** `#1822` is that the field is too noisy to carry the
 decision, so the verifier is shown it and told it is unreliable.
@@ -111,7 +106,7 @@ from __future__ import annotations
 import itertools
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -341,10 +336,12 @@ class Pair:
     jaccard: float = 0.0
     shared: int = 0
     tail: bool = False
-    #: Smallest word gap between a mention of one and a mention of the
-    #: other, in one document. `-1` when no positions were supplied, which
+    #: Fewest words between a mention of one and a mention of the other, in
+    #: one document, overlapping mentions excluded. `-1` when no positions were supplied, which
     #: is **not** the same as "far apart" -- see `proximity`.
     distance: int = -1
+    #: The sentence that says outright these are one thing, if one does.
+    stated: str = ""
 
 
 def _neighbours(graph: Any) -> dict[str, set[str]]:
@@ -399,84 +396,67 @@ def _numbered_apart(a: str, b: str) -> bool:
     return a[:ma.start()] == b[:mb.start()]
 
 
-#: Word gap within which `proximity` proposes a pair. Measured on the
-#: second corpus against 3,007 registry alias pairs: five words reaches
-#: 48.0% pair completeness for 27,720 candidates, and widening to 25 buys
-#: 11 points for 3.2x the pairs. The knee is here.
+#: Words allowed between two mentions for `proximity` to propose the pair.
+#: Completeness keeps climbing past it (30.0% at 5, 44.6% at 25) and so does
+#: the cost (37k candidates, 110k), so this is a budget and not a knee.
 PROXIMITY = 5
 
+#: `(document, first word, one past the last word)`.
+Span = tuple[str, int, int]
 
-def proximity(positions: dict[str, list[tuple[str, int]]],
+
+def proximity(positions: dict[str, list[Span]],
               window: int = PROXIMITY) -> dict[tuple[str, str], int]:
-    """`(id, id) -> smallest word gap`, for pairs mentioned near each other.
+    """`(id, id) -> fewest words between them`, for mentions near each other.
 
-    **The best blocker measured here, and it beats the name signals
-    combined.** An alias is normally *introduced* beside the name it
-    replaces -- "often referred to as X" -- so two forms of one entity sit
-    a few words apart somewhere, however little their spellings share.
-    On 3,009 registry alias pairs in the second corpus:
+    An alias is often introduced beside the name it replaces, so two forms
+    of one entity may sit close together however little they share.
 
-    ```
-    signal                    pair completeness
-    fold: undecorated equal                7.0%
-    tail blocker                           8.6%
-    edit blocker                          14.8%
-    all three name signals                24.9%
-    proximity, window 5                   48.0%
-    name signals OR proximity 5           61.5%
-    ```
-
-    Only 344 of its 1,444 finds overlap the name signals, so it is
-    **complementary, not a replacement** -- the union is worth 13 points
-    over proximity alone.
-
-    **It is nearly the opposite of the relational signal.** `_jaccard` asks
-    whether two entities share *neighbours* and drops the pair's own edge,
-    because adjacency is circular there -- 43 of 51 tail pairs are linked
-    purely because both forms appear in one quote. This reads that same
-    adjacency as the signal, which is what an appositive actually is.
-
-    **Minimum, not mean, and minimum is frequency-sensitive** -- two forms
-    mentioned hundreds of times will land near each other by chance. So it
-    is controlled against random pairs matched on mention count:
+    **Overlapping mentions do not count, and that is the whole correction.**
+    A short name sits inside every mention of its long form, so measuring
+    start to start scored containment as closeness: 565 of the 1,442 pairs
+    first credited to this were one name printed inside the other. With
+    disjoint mentions, on 3,007 registry alias pairs:
 
     ```
-    overall       true 48.0%   frequency-matched random 0.8%   62.7x
-    both 51+      true 87.6%   frequency-matched random 10.1%   8.7x
+    window   found   random, matched on frequency   candidates
+         5   30.0%                           0.5%       36,993
+        25   44.6%                           1.9%      110,283
+    name signals alone                      24.1%
+    names, containment and window 5         58.2%
     ```
 
-    The lift survives in every bucket. Frequency does inflate the score
-    where both forms are very common, which is the one band to distrust.
+    The registry is another model's output, so this is agreement and not
+    correctness. On detector output, 0 of 40 hand-labelled near pairs were
+    one thing: **treat a near pair as a question, never as evidence.**
 
-    `positions` maps an entity id to `(document, word index)` pairs. A
-    caller with no positions passes nothing and this is inert -- a
+    A caller with no positions passes nothing and this is inert -- a
     `distance` of `-1` means *unmeasured*, never *far*.
     """
     near: dict[tuple[str, str], int] = {}
-    by_doc: dict[str, list[tuple[int, str]]] = {}
+    by_doc: dict[str, list[tuple[int, int, str]]] = {}
     for eid, places in positions.items():
-        for doc, at in places:
-            by_doc.setdefault(doc, []).append((at, eid))
+        for doc, start, end in places:
+            by_doc.setdefault(doc, []).append((start, end, eid))
     for spots in by_doc.values():
         spots.sort()
-        for i, (at, eid) in enumerate(spots):
-            for j in range(i + 1, len(spots)):
-                other_at, other = spots[j]
-                if other_at - at > window:
+        for i, (_start, end, eid) in enumerate(spots):
+            for start, _end, other in spots[i + 1:]:
+                gap = start - end
+                if gap > window:
                     break
-                if other == eid:
+                if gap < 0 or other == eid:
                     continue
                 k = (min(eid, other), max(eid, other))
-                d = other_at - at
-                if k not in near or d < near[k]:
-                    near[k] = d
+                near[k] = min(gap, near.get(k, gap))
     return near
 
 
 def block(graph: Any, *, edit: bool = True, tail: bool = True,
           relational: bool = False, fold: bool = True,
-          positions: dict[str, list[tuple[str, int]]] | None = None,
-          window: int = PROXIMITY) -> list[Pair]:
+          positions: dict[str, list[Span]] | None = None,
+          window: int = PROXIMITY,
+          stated: Iterable[Stated] = ()) -> list[Pair]:
     """Candidate pairs, unioned and labelled by which finder proposed them.
 
     Each blocker is switchable so its **own** pair completeness can be
@@ -573,6 +553,16 @@ def block(graph: Any, *, edit: bool = True, tail: bool = True,
                     continue
                 note(ix, iy, "fold")
 
+    if stated:
+        ids_of: dict[str, list[str]] = {}
+        for e in graph.entities.values():
+            ids_of.setdefault(undecorated(e.name), []).append(e.id)
+        for s in stated:
+            for ix in ids_of.get(undecorated(s.name), ()):
+                for iy in ids_of.get(undecorated(s.alias), ()):
+                    if ix != iy:
+                        note(ix, iy, "stated", stated=s.quote)
+
     if positions:
         # **Only pairs whose BOTH ends are entities of this graph.** The
         # caller's position map may cover more than the graph holds.
@@ -601,21 +591,17 @@ def block(graph: Any, *, edit: bool = True, tail: bool = True,
     return sorted(found.values(), key=lambda p: (p.left, p.right))
 
 
-def _closest(left: Any, right: Any) -> int | None:
-    """Smallest word gap between two position lists, or `None` if they
-    never share a document."""
-    spots: dict[str, list[int]] = {}
-    for doc, at in left:
-        spots.setdefault(doc, []).append(at)
-    best = None
-    for doc, at in right:
-        for other in spots.get(doc, ()):
-            gap = abs(other - at)
-            if best is None or gap < best:
-                if gap == 0:
-                    return 0
-                best = gap
-    return best
+def _closest(left: Iterable[Span], right: Iterable[Span]) -> int | None:
+    """Fewest words between two disjoint mentions, or `None` if there are
+    none in one document."""
+    spots: dict[str, list[tuple[int, int]]] = {}
+    for doc, start, end in left:
+        spots.setdefault(doc, []).append((start, end))
+    gaps = [max(start - b, a - end)
+            for doc, start, end in right
+            for a, b in spots.get(doc, ())
+            if start >= b or a >= end]
+    return min(gaps, default=None)
 
 
 #: What the verifier may answer. **`unsure` is deliberate.** Fellegi-Sunter
@@ -648,6 +634,33 @@ not, even when one name contains the other.
 
 The "kind" field is unreliable -- the same thing is often filed under two
 kinds -- so do not decide on it alone."""
+
+#: For a pair whose source sentences are to hand. **A verbatim literal.**
+#: On the 65 `unsure` pairs labelled by hand, 15 of them truly one thing:
+#:
+#:     qwen2.5 7B     said same  4, right  1     controls 4/6
+#:     qwen3 14B      said same  9, right  7     controls 5/6
+#:     Claude Sonnet  said same 16, right 15     controls 6/6
+#:
+#: The labels were Claude's too, so the last row may flatter it. The reason
+#: comes BEFORE the verdict: asked for a bare letter, both local models
+#: failed their controls outright.
+ASK_WITH_TEXT = """\
+You check an index built from fantasy game books. Decide whether two entries are ONE thing written two ways, or TWO things.
+
+ONE: a misprint or scan error; singular and plural; a short form and full form; a title added to a person's name; a nickname; a description added without picking out a different thing.
+TWO: a kind and one sort of that kind (dragons, red dragons); a person and their group; a place and what is in it; an object named after someone; two items in a list; two names that only look alike; the same word used for different things.
+
+"because" is one short sentence saying what each entry is. "verdict" is same for ONE, different for TWO, and unsure only when the passages do not say."""  # noqa: E501
+
+SCHEMA_WITH_TEXT: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "because": {"type": "string"},
+        "verdict": {"enum": list(VERDICTS)},
+    },
+    "required": ["because", "verdict"],
+}
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -688,16 +701,31 @@ def _about(graph: Any, eid: str, facts: int = 2) -> str:
             + "\n   ".join(s[:220] for s in said if s))
 
 
-def verifier(role: llm.Role | None = None) -> Any:
-    """One pair in, one verdict out. `""` when the model is away."""
+def verifier(role: llm.Role | None = None, *,
+             passages: Callable[[str], list[str]] | None = None) -> Any:
+    """One pair in, one verdict out. `""` when the model is away.
+
+    `passages` maps an entity id to sentences that use its name. Given it,
+    the model reads those under `ASK_WITH_TEXT`. **Pass a `role` stronger
+    than the default with it** -- the default 7B found 1 of 15.
+    """
     from . import llm
 
     use: llm.Role = role if role is not None else llm.Role(
         model="qwen2.5:7b-instruct", temperature=0.0, max_tokens=250,
         num_ctx=8192, seed=7)
 
+    def quoted(graph: Any, eid: str) -> str:
+        assert passages is not None
+        return "\n".join([graph.entities[eid].name,
+                          *(f'  "{p}"' for p in passages(eid)[:2])])
+
     def ask(graph: Any, pair: Pair) -> tuple[str, str]:
+        system, schema = ((ASK, SCHEMA) if passages is None
+                          else (ASK_WITH_TEXT, SCHEMA_WITH_TEXT))
         told = (
+            f"A: {quoted(graph, pair.left)}\nB: {quoted(graph, pair.right)}"
+            if passages is not None else
             f"ENTRY A\n   {_about(graph, pair.left)}\n\n"
             f"ENTRY B\n   {_about(graph, pair.right)}\n\n"
             f"HOW MUCH OF THEIR SURROUNDINGS THEY SHARE: "
@@ -708,9 +736,9 @@ def verifier(role: llm.Role | None = None) -> Any:
         try:
             got = llm.structured(
                 use,
-                [{"role": "system", "content": ASK},
+                [{"role": "system", "content": system},
                  {"role": "user", "content": told}],
-                SCHEMA, tag="resolve")
+                schema, tag="resolve")
         except llm.NoModel:
             return "", ""
         return str(got.get("verdict", "")), str(got.get("because", ""))
@@ -760,44 +788,45 @@ class Clustering:
         return [g for g in self.groups if len(g) > 1]
 
 
+def grounded(pair: Pair, left_name: str, right_name: str) -> bool:
+    """Does a `same` here rest on the names or the text, not on neighbours?
+
+    What `cluster` wants to know: a pair for which this is false belongs in
+    its `weak`.
+    """
+    short_name, long_name = sorted((left_name, right_name), key=len)
+    return bool(pair.stated
+                or undecorated(left_name) == undecorated(right_name)
+                or plane_of(long_name, short_name))
+
+
 def cluster(verdicts: dict[tuple[str, str], str],
-            ids: Iterable[str] = ()) -> Clustering:
+            ids: Iterable[str] = (),
+            weak: Iterable[tuple[str, str]] = ()) -> Clustering:
     """Pairwise verdicts into groups, reporting what the closure invented.
 
-    **Connected components, and that is a measured choice rather than the
-    lazy one.** This module's own docstring argued for correlation
-    clustering because transitivity breaks when `A~B` and `B~C` while
-    `A!~C`. Measured over the six graphs at the current operating point:
+    **Two passes, because the verdicts are not equally good.** A `same`
+    earned by the names, or by a sentence saying so, is joined outright.
+    One earned by shared neighbours goes in `weak`, and joins two groups
+    only when
 
-    ```
-    cluster sizes          124 pairs, 24 triples, 7 quads; largest is 4
-    transitivity violations                                            0
-    pairs inside a cluster nothing ever compared                      12
-    pairs inside a cluster ruled `unsure`                              1
-    ```
+    * at least half the pairs across them are themselves `same`, and
+    * none is `different`.
 
-    **Zero violations, so there is nothing for a correlation objective to
-    correct** -- PIVOT or a hierarchical cut would be machinery against a
-    problem this data does not have, and an approximation algorithm whose
-    3-approximation is never exercised is worse than components plus a
-    check, because nothing would show when it started mattering.
+    So one lucky neighbourhood can still pair two lone names and can no
+    longer weld two groups. Plain components did weld them: on the second
+    corpus one group reached 37 names and mixed ranks of a creature kind.
 
-    So the risk here is not contradiction, it is **silent inference**: the
-    closure asserts 12 merges no decision supports and talks over one
-    `unsure`. Both are reported rather than fixed, because the honest
-    answer to "is this group one thing" is sometimes "nobody asked".
-
-    **A violation is referred up, never repaired by guessing.** Which edge
-    to cut is a judgement -- the weakest `same` on the path, or the whole
-    group -- and the tree's rule is to refer a garbled case rather than
-    pick. `violations` being non-empty is the signal that components has
-    stopped being sufficient and the correlation objective is now owed.
+    **A violation is referred up, never repaired by guessing.** `violations`
+    can still be non-empty, from the first pass, and an empty one is not a
+    clean bill: it sees only pairs somebody compared. Read `inferred` too.
 
     `verdicts` maps a sorted id pair to `same | different | unsure`. `ids`
     adds entities with no blocked pair at all, so they appear as
     singletons; without it a clustering silently covers only what blocking
     proposed.
     """
+    held = {(min(p), max(p)) for p in weak}
     parent: dict[str, str] = {}
 
     def find(x: str) -> str:
@@ -811,10 +840,24 @@ def cluster(verdicts: dict[tuple[str, str], str],
         find(node)
     for (left, right), verdict in verdicts.items():
         find(left), find(right)
-        if verdict == "same":
+        if verdict == "same" and (left, right) not in held:
             a, b = find(left), find(right)
             if a != b:
                 parent[a] = b
+
+    members_of: dict[str, set[str]] = {}
+    for node in list(parent):
+        members_of.setdefault(find(node), set()).add(node)
+    for left, right in sorted(held):
+        a, b = find(left), find(right)
+        if a == b or verdicts.get((left, right)) != "same":
+            continue
+        across = [verdicts.get((min(x, y), max(x, y)))
+                  for x in members_of[a] for y in members_of[b]]
+        if "different" in across or 2 * across.count("same") < len(across):
+            continue
+        parent[a] = b
+        members_of[b] |= members_of.pop(a)
 
     grouped: dict[str, set[str]] = {}
     for node in list(parent):
@@ -858,6 +901,106 @@ def merge(graph: Any, left: str, right: str) -> str:
     return keep.id
 
 
+#: Phrases that say outright that what follows is another name. Bare
+#: `called` is absent: it introduces a thing's only name far more often.
+_CUE = re.compile(
+    r"\b(?:(?:is|are|was|were|be|been)\s+)?(?:(?:also|often|sometimes|commonly|"
+    r"better|otherwise|usually|formerly|once)\s+)*"
+    r"(?:referred\s+to\s+as|known\s+as|nicknamed|a\.?k\.?a\.?|"
+    r"(?:also|often|sometimes|commonly|usually)\s+called)\s+", re.I)
+_ALIAS = re.compile(
+    r"[\"'\u201c\u2018*_]*(?:(?:the|a|an)\s+)?[\"'\u201c\u2018*_]*"
+    r"([A-Z][\w'\u2019-]*(?:\s+(?:(?:of|the|and)\s+)*[A-Z][\w'\u2019-]*)*)")
+_SENTENCE = re.compile(r"(?<=[.!?])[\"'\u201d\u2019*_)]*\s+|\n\s*\n")
+#: A pronoun, perhaps with a noun after it, and then straight into the cue.
+_ANAPHOR = re.compile(
+    r"^\W*(?:this|it|they|these|he|she)(?:\s+(?:place|plane|realm|town|city|"
+    r"region|layer|creature|group|sect|faction))?(?:['\u2019]s|['\u2019]re)?\s*$",
+    re.I)
+#: All that may stand between a name and the phrase renaming it.
+_BRIDGE = re.compile(r"^[\s,(*_\"'\u201d\u2019\u2014-]*$")
+#: Bare, it narrows rather than renames: `the priest known as Y` is one
+#: priest. `X, also known as Y` and `X is known as Y` are the renaming ones.
+_PICKS_ONE_OUT = re.compile(r"^(?:known|referred)\b", re.I)
+#: A name after one of these is where the thing is, not what it is:
+#: `a faction in X, also called Y` says nothing about X.
+_OBLIQUE = re.compile(
+    r"\b(?:in|of|at|on|to|from|near|by|with|for|into|within|under)\s+"
+    r"(?:the\s+)?[*_]*$", re.I)
+#: A capital straight before means a longer name the caller did not know.
+_CLIPPED = re.compile(r"[a-z,]\s+(?:the\s+)?[A-Z][\w'\u2019-]*\s+$")
+_CAP_WORD = re.compile(r"[A-Za-z][\w'\u2019-]*")
+
+
+@dataclass(frozen=True)
+class Stated:
+    """The text saying one thing has two names."""
+
+    name: str
+    alias: str
+    quote: str
+
+
+def _names_in(text: str, known: set[str],
+              longest: int = 6) -> list[tuple[int, int]]:
+    """Spans of known names in reading order, leftmost-longest."""
+    words = list(_CAP_WORD.finditer(text))
+    out, i = [], 0
+    while i < len(words):
+        for n in range(min(longest, len(words) - i), 0, -1):
+            at = words[i].start(), words[i + n - 1].end()
+            printed = text[slice(*at)]
+            if printed[:1].isupper() and key(printed) in known:
+                out.append(at)
+                i += n
+                break
+        else:
+            i += 1
+    return out
+
+
+def stated_aliases(text: str, names: Iterable[str]) -> list[Stated]:
+    """Aliases the text states: `... is often referred to as "the Y"`.
+
+    The one signal that reaches a nickname sharing no word with its name
+    and sitting a sentence away from it. The alias need not be known
+    already; the thing it names must be, or there is nothing to attach to.
+
+    **The name has to touch the phrase.** Taking the nearest name in the
+    sentence was right about a third of the time, because a sentence names
+    where a thing is as readily as what it is. So the subject is the name
+    immediately before the phrase and not governed by a preposition; or,
+    when the sentence is a bare pronoun up to that point, the first name of
+    the sentence before, which is what the pronoun usually picks up.
+    """
+    known = {key(n) for n in names} - {""}
+    out: list[Stated] = []
+    before = ""
+    for sentence in _SENTENCE.split(text):
+        for cue in _CUE.finditer(sentence):
+            alias = _ALIAS.match(sentence, cue.end())
+            if alias is None:
+                continue
+            lead, subject = sentence[:cue.start()], ""
+            if _ANAPHOR.match(lead):
+                at = next(iter(_names_in(before, known)), None)
+                if at and not _OBLIQUE.search(before[:at[0]]):
+                    subject = before[slice(*at)]
+            elif here := _names_in(lead, known):
+                start, end = here[-1]
+                if (not _PICKS_ONE_OUT.match(cue.group())
+                        and _BRIDGE.match(lead[end:])
+                        and not _OBLIQUE.search(lead[:start])
+                        and not _CLIPPED.search(lead[:start])):
+                    subject = lead[start:end]
+            if (subject and not _ANAPHOR.match(subject)
+                    and undecorated(subject) != undecorated(alias.group(1))):
+                out.append(Stated(subject, alias.group(1),
+                                  " ".join(f"{before} {sentence}".split())))
+        before = sentence
+    return out
+
+
 #: A head noun followed by a reference to another entity. **Positional, not
 #: a vocabulary.** A temple *of* a god, a symbol *of* a god, a quest *to*
 #: do something: the head is the entity and the tail names a different one.
@@ -866,9 +1009,56 @@ def merge(graph: Any, left: str, right: str) -> str:
 REFERENTIAL = (" of ", " to ", ":")
 
 
-def referential(long_name: str) -> bool:
-    """Does the longer name point at another entity rather than qualify it?"""
-    return any(token in long_name.lower() for token in REFERENTIAL)
+def referential(long_name: str, short_name: str = "") -> bool:
+    """Does the longer name point at another entity rather than qualify it?
+
+    **Not when both names carry the connective.** `X of Y` against a
+    misprint of `X of Y` is one name spelled twice, and neither half points
+    anywhere the other does not.
+    """
+    fires = [token for token in REFERENTIAL if token in long_name.lower()]
+    return any(token not in short_name.lower() for token in fires)
+
+
+#: `the Plane of X` *is* X. Planes only: a `City of X` or a `Demiplane of X`
+#: was as often named after a common noun as after itself in the labelled
+#: pairs, so those stay with the reviewer.
+_PLANE_OF = re.compile(
+    r"^(?:the\s+)?(?:\w+\s+)?(?:quasi|para)?plane\s+of\s+(?:the\s+)?(.+)$", re.I)
+
+
+def plane_of(long_name: str, short_name: str) -> bool:
+    """`<some> Plane of X` against a capitalised `X`.
+
+    The capital is load-bearing: the element is a common noun and the plane
+    is a name, and case is the only thing on the page that separates them.
+    """
+    got = _PLANE_OF.match(long_name.strip())
+    return bool(got and short_name[:1].isupper()
+                and key(got.group(1)) == key(short_name))
+
+
+#: Words that divide one kind into sorts. Two names alike but for one of
+#: these are two sorts, or a sort and its kind -- never one thing twice.
+#: Closed and short on purpose: `old` and `great` are absent because prose
+#: also uses them as mere description.
+SORTS = frozenset({
+    "greater", "lesser", "least", "minor", "major", "upper", "lower",
+    "inner", "outer", "male", "female",
+    "northern", "southern", "eastern", "western",
+    "black", "white", "red", "blue", "green", "gray", "grey",
+    "gold", "golden", "silver", "bronze", "copper", "brass",
+    "first", "second", "third", "fourth", "fifth",
+})
+
+
+def contrasted(left: str, right: str) -> bool:
+    """Alike but for a word that names a rank, a colour or a side."""
+    a, b = undecorated(left).split(), undecorated(right).split()
+    rest = [w for w in a if w not in SORTS]
+    if not rest or rest != [w for w in b if w not in SORTS]:
+        return False
+    return [w for w in a if w in SORTS] != [w for w in b if w in SORTS]
 
 
 def decide(pair: Pair, left_name: str, right_name: str, *,
@@ -940,6 +1130,8 @@ def decide(pair: Pair, left_name: str, right_name: str, *,
         # is the bracketed half, applied here so a pair reaching `decide`
         # from any blocker gets it, not only from `fold`.
         return "different"
+    if contrasted(left_name, right_name):
+        return "different"
     if typographic(left_name) == typographic(right_name):
         # **First, and `referential` is the test it has to beat.** An equal
         # fold means the two are one name modulo a plural, a capital and a
@@ -972,8 +1164,12 @@ def decide(pair: Pair, left_name: str, right_name: str, *,
         # against `X of Y` fires it, and they are plainly one thing, which
         # is why this cannot go after it.
         return "same"
-    long_name = max((left_name, right_name), key=len)
-    if referential(long_name):
+    if pair.stated:
+        return "same"
+    short_name, long_name = sorted((left_name, right_name), key=len)
+    if plane_of(long_name, short_name):
+        return "same"
+    if referential(long_name, short_name):
         return "different"
     if pair.jaccard >= jaccard:
         return "same"

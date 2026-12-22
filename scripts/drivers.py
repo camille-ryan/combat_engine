@@ -167831,6 +167831,72 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "into the thing it is named after -- the folds differ, so "
              "`referential` still rules this `different`")
 
+    # -- two sorts of one kind, and a sort against its kind, never merge
+    lone = rs.Pair("a", "b", jaccard=0.9)
+    ruled = [rs.decide(lone, a, b) for a, b in (
+        ("Greater Lurkers", "lesser lurker"), ("Lurkers", "Greater Lurker"))]
+    out.that(ruled == ["different", "different"],
+             "two names alike but for a rank word are two sorts, however "
+             "much company they share", f"-> {ruled}")
+    out.that(rs.decide(lone, "Marsh Lurkers", "Lurker") == "same",
+             "THE CONTROL: an extra word that is not a rank still leaves the "
+             "neighbours to decide")
+
+    # -- `X of Y`: a plane of Y is Y, a shrine of Y is not
+    out.that(rs.decide(pair, "Brine", "the Quasielemental Plane of Brine")
+             == "same", "a Plane of X is X")
+    out.that(rs.decide(pair, "brine", "the Quasielemental Plane of Brine")
+             == "different",
+             "THE CONTROL: in lower case it is the stuff and not the plane")
+    out.that(rs.decide(pair, "Hall of Vorlan", "Hall of Vorlam") == "unsure",
+             "when both names carry the `of`, neither points away from the "
+             "other, so a misprint is not ruled `different`")
+
+    # -- a neighbour match may pair two names and may not weld two groups
+    firm = {("a", "b"): "same", ("c", "d"): "same", ("b", "c"): "same"}
+    sizes = [sorted(map(len, rs.cluster(firm, weak=w).groups))
+             for w in ((), [("b", "c")])]
+    out.that(sizes == [[4], [2, 2]],
+             "one weak match between two pairs joins nothing, where the same "
+             "match counted as firm makes a group of four", f"{sizes}")
+    backed = firm | {("a", "c"): "same"}
+    held = [("b", "c"), ("a", "c")]
+    out.that(len(rs.cluster(backed, weak=held).groups) == 1,
+             "THE CONTROL: with half the cross pairs agreeing it does join")
+    out.that(len(rs.cluster(backed | {("a", "d"): "different"},
+                            weak=held).groups) == 2,
+             "and one `different` across the groups stops it")
+
+    # -- nearness counts words BETWEEN mentions, so a name is not near itself
+    out.that(rs.proximity({"long": [("d", 0, 4)], "short": [("d", 3, 4)]})
+             == {}, "a short name inside its own long form is not `near` it")
+    gaps = [rs.proximity({"a": [("d", 0, 2)], "b": [("d", 2 + g, 3 + g)]})
+            for g in (0, rs.PROXIMITY, rs.PROXIMITY + 1)]
+    out.that(gaps == [{("a", "b"): 0}, {("a", "b"): rs.PROXIMITY}, {}],
+             "and the window is counted from the end of one to the start of "
+             "the next, inclusive", f"{gaps}")
+
+    # -- a name the text explains
+    told = rs.stated_aliases(
+        "The Plane of Brine lies past the reef. This place is often referred "
+        "to as \u201cthe Vessarine Flat,\u201d for it never moves. Vorlan "
+        "(also called the Grey Hand) rules a guild in Tarn, also known as "
+        "the Lamplighters. The priest known as Odrin fled.",
+        ["Plane of Brine", "Vorlan", "Tarn", "Priest"])
+    got = [(s.name, s.alias) for s in told]
+    out.that(got == [("The Plane of Brine", "Vessarine Flat"),
+                     ("Vorlan", "Grey Hand")],
+             "an alias is read off the sentence that states it, through a "
+             "pronoun if need be -- and NOT credited to the town a guild is "
+             "in, nor to a kind narrowed to one member", f"{got}")
+    nick = gr.Graph(entities={
+        "p": gr.Entity("p", "Plane of Brine", "place"),
+        "v": gr.Entity("v", "Vessarine Flat", "place")})
+    found = rs.block(nick, stated=told)
+    out.that([rs.decide(p, "Plane of Brine", "Vessarine Flat")
+              for p in found] == ["same"] and not rs.block(nick),
+             "so two names sharing no word are proposed and ruled `same`, "
+             "and without the sentence are never even compared")
 
 
 def a_lone_named_creature_is_fielded_as_a_boss_not_a_mook(

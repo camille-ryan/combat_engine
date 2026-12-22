@@ -740,9 +740,9 @@ Neither file stores entity ids -- deliberately, so neither carries a name.
 
 All 40 ids resolve, but **10 of those pairs are no longer blocked at all**,
 and 9 of the 10 are labelled `different`. Every one is refused by a gate
-added *after* they were labelled: `EDIT_SHARE` (6), `_numbered_apart` (4,
-**exactly reproducing its own docstring's "4 of the 9 false pairs"**), with
-the kind guard co-firing on 8.
+named in `block`: `EDIT_SHARE` (6) or `_numbered_apart` (4, matching its own
+docstring's "4 of the 9 false pairs"). *(Corrected 2026-12-22: this also
+credited a "kind guard". `block` has none; the kinds merely matched.)*
 
 Reporting only the survivors makes the edit class 30 same / 0 different, so
 `decide()`'s MCC on it reads **+0.000** and its precision a meaningless
@@ -968,7 +968,7 @@ OCR corpus on the desktop, and look for a **network effect** -- whether an
 entity appearing in more than one source is thereby more trustworthy.
 
 **27 books, 2,107,966 words** -- 5.7x this tree's corpus. The project also
-ships a hand-curated registry of **4,269 entities**, each carrying the list
+ships a registry of **4,269 entities**, extracted by Claude and then cleaned, each carrying the list
 of books it appears in, which makes it a *silver standard*: agreement with
 it is agreement with another pipeline, never correctness.
 
@@ -1006,6 +1006,11 @@ chunk chars   max tokens   p95   median   over 384
   truncation that gets ignored twice.
 
 ### The headline result, which is a negative
+
+> **Softened 2026-12-22.** The registry is a model's output, not a curated
+> list, and generic kinds may be left out of it on purpose. So a broad, thin
+> common noun scores as a miss here whether or not it is an entity. "Breadth
+> adds nothing" holds against this registry and is not settled beyond it.
 
 Agreement with the registry, by how many books our entity appears in:
 
@@ -1128,73 +1133,38 @@ two counters the run reads as "the pipeline tightened 373 entities".
   sparse for neighbourhood overlap to mean anything; the repo's quote-level
   edges are denser per entity than page-level edges are.
 
-## Blocking on distance within the source, which beats every name signal
+## Blocking on distance within the source: useful, and first overstated
 
-Camille's idea, and it targets exactly the class that defeated everything
-else: an alias is usually *introduced* beside the name it replaces, so two
-forms of one entity sit a few words apart somewhere in the text.
+Camille's idea: an alias is often introduced beside the name it replaces.
 
-**Distinct from the jaccard, and almost its opposite.** The relational
-signal asks *do these two have the same neighbours* and deliberately drops
-the pair's own edge, because adjacency was circular there -- 43 of 51 tail
-pairs are linked purely because both forms appear in one quote. Proximity
-blocking asks *are they adjacent to each other*, which is the appositive
-signature rather than a confound.
+**Rewritten 2026-12-22, because the first version was wrong.** It measured
+from the start of one mention to the start of the other, over every
+occurrence of every name. A short name occurs inside each mention of its
+long form, so containment was scored as closeness: **565 of the 1,442 pairs
+credited to proximity were one name printed inside the other.** The control
+used then matched random pairs on frequency and could not see it, since two
+random names are rarely nested.
 
-Measured on the second corpus with the registry's own alias lists as the
-truth, and **on the text directly rather than on detector output**, so a
-miss is a property of proximity and not of GLiNER's recall. 3,009 alias
-pairs with both forms occurring.
+Counting the words *between* disjoint mentions, on the same 3,007 pairs:
 
 ```
-signal                      found   pair completeness
-fold: undecorated equal       212                7.0%
-tail blocker                  258                8.6%
-edit blocker                  445               14.8%
-ALL THREE name signals        750               24.9%
-proximity, window 5          1444               48.0%
-proximity, window 25         1788               59.4%
-name signals OR prox 5       1850               61.5%
+                                found   random pairs   candidates
+first version, window 5         48.0%           0.8%       27,720
+corrected, window 5             30.0%           0.5%       36,993
+corrected, window 25            44.6%           1.9%      110,283
+the three name signals          24.1%
+names or containment            33.2%
+names, containment, window 5    58.2%
 ```
 
-**Proximity at five words nearly doubles all three name signals put
-together**, and it is complementary rather than redundant: only 344 of its
-1,444 finds overlap with them, which is why the union adds 13 points on top
-of its 48.
+So it still reaches 751 pairs nothing else does. **But on detector output it
+is nearly all noise:** 0 of 40 near pairs labelled by hand were one thing.
 
-And the cost is affordable, which is the half a completeness figure alone
-never answers:
-
-```
-window   candidates   reduction ratio   per true pair found
-     5       27,720          99.696%                   19.2
-    10       47,537          99.478%                   29.6
-    25       89,697          99.015%                   50.2
-   100      205,816          97.741%                  103.1
-```
-
-Against the name blockers' 11,525 candidates on this corpus, window 5 costs
-about 2.4x the pairs for about 2x the completeness, and reaches a class the
-others cannot reach at all.
-
-* **Co-location blocks for sameness, not only for relatedness.** The
-  intuition was that two *different* entities being near each other implies
-  a relationship; the measurement says two *forms of one* entity being near
-  each other is the stronger signal, because that is how prose introduces
-  an alias.
-* **This is blocking, not deciding.** 27,720 candidates at window 5 are
-  mostly pairs of genuinely different entities that co-occur. The
-  classifier still has to do its job, and `decide()` has no proximity term
-  to do it with.
-* **Our pipeline cannot feed this yet.** A proximity blocker needs mention
-  *positions*, and both GLiNER passes aggregated them away -- the first to
-  per-book counts, the second to chunk indices. The offsets are in GLiNER's
-  output and were discarded.
-
-The truth here is the registry's alias lists, so these are agreement
-figures against another pipeline, not correctness. What the comparison
-does establish is the **ordering**, which is reproducible in a way the
-absolute numbers are not.
+* **A control has to be able to show the fault you would mind.** Frequency
+  was the last fault found, so frequency was what got controlled.
+* **The motivating pair is 25 words apart, not three.** Three was the gap
+  typed into the check that was said to prove it. No five-word window finds
+  it; reading the sentence that states the alias does.
 
 ### End to end with real detector positions, which cuts proximity down
 
@@ -1216,30 +1186,109 @@ the three name signals       321               36.9%
 ALL FIVE                     389               44.7%
 ```
 
-9.6%, against 48.0% measured on registry names. And the precision of what
+9.6%, against 30.0% (corrected) on registry names. And the precision of what
 it proposes alone is **2.8%** -- 88 true pairs out of 3,134 judgeable --
 where `fold` alone runs at 97.6%.
 
-**The arithmetic explains it and the explanation is the finding.**
-Proximity depends on catching *the one sentence* where an alias is
-introduced. A detector that finds a given mention about half the time
-catches **both** ends of that one sentence about a quarter of the time, and
-0.48 x 0.25 is 0.12 against the 0.096 observed. Name signals have no such
-requirement: they only need the string to be seen *somewhere*.
+*(Corrected 2026-12-22. This credited the drop to the detector missing one
+end of the sentence, as 0.48 x 0.25. The 871 pairs were already limited to
+names it found, the 0.48 was itself wrong, and most of the gap was the
+nesting above. The cause of what remains is not measured.)*
 
-* **Proximity is far more sensitive to detector recall than any name
-  signal**, because it is conditioned on a specific co-occurrence rather
-  than on a string existing. A blocker measured on curated names is being
-  measured at a recall it will not see in production.
 * **It still earns its place, narrowly**: 68 pairs no name signal proposes,
   7.8% of the truth set, taking the union from 36.9% to 44.7%. The cost is
   6,843 candidates, about 100 per additional true pair -- affordable for a
   cheap classifier, not for a model.
 
-**And the fix is not a better blocker.** The registry-name measurement
-worked because it searched *every* occurrence of each name in the raw text,
-141,376 mentions against the detector's 63,451. So the proximity pass
-should run as a **back-search of already-known names into the text**, not
-over detector spans -- which is the gazetteer arm from the top of this
-file, in a role it is actually good at. It was the worst arm for *finding*
-entities and it is the right instrument for *locating* ones already found.
+## The seven steps, 2026-12-22
+
+Every pair and page below was labelled by Claude, reading the source
+sentences, with the rule that proposed it hidden. Camille has not checked
+them. The files are git-ignored: `er-pairs.json` (200),
+`er-pairs-fresh.json` (80) and `new-gold.json` (11 pages) in `data/ner/`.
+
+### The answer key, and what it says of the resolver as it stood
+
+200 pairs: 42 same, 156 different, 2 unclear.
+
+```
+drawn from                      pairs   one thing
+never compared, in a big group     30           3
+joined on shared neighbours        35          18
+ruled `different`                  30           6
+`unsure`, a short form             40           3
+`unsure`, a near spelling          25          12
+within 5 words                     25           0
+6 to 25 words                      15           0
+```
+
+### Chains, ranks, and `X of Y`
+
+`cluster(weak=)` lets a neighbour match pair two lone names and makes it
+earn a join between groups. `contrasted` rules two ranks or colours of a
+kind `different`. `plane_of` rules a Plane of X to be X, and `referential`
+no longer fires when both names carry the `of`.
+
+```
+                      before   after
+largest group             37      10
+pairs joined           7,324   5,291
+inferred, never asked  1,180      65
+on the 200:  right        23      17   of 42
+             wrong        44       3
+```
+
+**The rules were written after reading those 200**, so 80 fresh pairs were
+drawn from what changed and labelled blind. Leaving out 7 unclear:
+
+```
+newly joined       24 of 24 right
+no longer joined   26 of 29 rightly
+still joined       15 of 20 right
+```
+
+### Aliases the text states
+
+`stated_aliases` reads "also known as" and its kin. Taking the nearest name
+in the sentence was right about one time in three: a sentence says where a
+thing is as readily as what it is. Requiring the name to touch the phrase,
+or a bare pronoun pointing at the sentence before, leaves 22 pairs in 2.1M
+words, nearly all right by eye. **It is precise and it is small.** It does
+find the motivating nickname, from the real text.
+
+### `unsure`, sent to a stronger model with the sentences
+
+65 labelled `unsure` pairs, 15 of them one thing:
+
+```
+                 controls   said same   right
+qwen2.5 7B            4/6           4       1
+qwen3 14B             5/6           9       7
+Claude Sonnet         6/6          16      15
+```
+
+* **Asked for a bare letter, both local models failed their controls.** A
+  one-sentence reason first is what made them usable at all.
+* Claude also wrote the labels, so its row may be flattered.
+* **The other ~5,400 `unsure` pairs have not been sent.** `verifier` takes
+  `passages=` and a `role` for whoever does.
+
+### NER on 11 new pages
+
+112 names and 22 credited people, from the second corpus, none of it seen
+while tuning. A twelfth page was unreadable scan and was dropped.
+
+```
+                                      P      R     F1
+GLiNER as frozen                   92.9   48.5   63.7
++ borderline spans to the 14B      82.1   82.1   82.1
++ search the book for found names  92.6   56.0   69.8
+both                               82.0   85.1   83.5
+both, searching all 27 books       73.6   87.3   79.9
+```
+
+The search takes capitalised names only; without that it adds `book` and
+`plan`. Borderline is a mean score from 0.25 to 0.50. **Several setups were
+compared on these pages**, so the choice between the close ones is soft; the
+20-point gain over GLiNER alone is not. The credits page is 22 of the 134,
+and without it the same rows read 72.1 and 85.5.
