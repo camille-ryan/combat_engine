@@ -166933,6 +166933,170 @@ def a_passage_permission_is_not_a_destination(out: Result) -> None:
              f"{meld_total} destinations, {meld_occ} occupied")
 
 
+def whose_space_a_creature_may_walk_into(out: Result) -> None:
+    """The printed *Occupied Square* rule, case by case. #1858, #1859.
+
+    *"A creature can enter an ally's space, but it can end its move in an
+    ally's space only if the ally is prone. ... A creature can't enter an
+    enemy's space unless that enemy is helpless or two size categories
+    larger or smaller than it. A creature can end its move in an enemy's
+    space only if the enemy is helpless. ... A Tiny creature can enter a
+    larger creature's space and end its move there, regardless of whether
+    the larger creature is an ally or enemy."*
+
+    Every case is a corridor exactly as wide as the creature standing in
+    it, so there is no way round and the only question is the printed one.
+    Each is asked three ways: is the far side offered, does the walk get
+    there, and does a walk told to stop in the space do so.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine import movement
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Conjuration, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus, Moved
+    from combat_engine.engine.grid import Grid, footprint
+    from combat_engine.engine.resolve import _die
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Forced, Size, Team
+
+    far = (9, 5)
+
+    def lane(mine: Size, theirs: Size, side: Team,
+             *held: Condition) -> tuple[World, int, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        w.grid.blocking |= {
+            (x, y) for x in range(12) for y in range(12)
+            if not 5 <= y < 5 + theirs.squares}
+        me = dummy.spawn(w, square=(1, 5), team=Team.PC)
+        them = dummy.spawn(w, square=(4, 5), team=side, conditions=held)
+        for who, size in ((me, mine), (them, theirs)):
+            pos = w.need(who, Position)
+            pos.size = size
+            movement.place(w, who, pos.square)
+        return w, me, them
+
+    def at(w: World, who: int) -> tuple[int, int]:
+        return w.need(who, Position).square
+
+    # Straight along the lane, so no route-finding decides the answer.
+    def along(w: World, me: int, to: int) -> list[tuple[int, int]]:
+        return [(x, 5) for x in range(at(w, me)[0] + 1, to + 1)]
+
+    ally, foe = Team.PC, Team.ENEMY
+    M, S, T, L = Size.MEDIUM, Size.SMALL, Size.TINY, Size.LARGE
+    for what, mine, theirs, side, held, through, stop in (
+        ("a standing ally", M, M, ally, (), True, False),
+        ("a prone ally", M, M, ally, (Condition.PRONE,), True, True),
+        ("an enemy", M, M, foe, (), False, False),
+        ("a prone enemy", M, M, foe, (Condition.PRONE,), False, False),
+        ("a helpless enemy", M, M, foe, (Condition.HELPLESS,), True, True),
+        ("an unconscious enemy", M, M, foe, (Condition.UNCONSCIOUS,), True, True),
+        ("an enemy one size larger", M, L, foe, (), False, False),
+        ("an enemy two sizes larger", S, L, foe, (), True, False),
+        ("an enemy two sizes smaller", M, T, foe, (), True, False),
+        ("an enemy one size larger, for a Tiny mover", T, S, foe, (), True, True),
+        ("a standing ally, for a Tiny mover", T, M, ally, (), True, True),
+        ("a Tiny enemy, for a Tiny mover", T, T, foe, (), False, False),
+        ("a standing Tiny ally, for a Tiny mover", T, T, ally, (), True, False),
+    ):
+        w, me, them = lane(mine, theirs, side, *held)
+        offered = movement.reachable(w, me, 9)
+        inside = footprint((4, 5), theirs)
+        out.that((far in offered) is through,
+                 f"{what}: the far side is {'' if through else 'NOT '}offered",
+                 f"{sorted(offered)}")
+        out.that(bool(inside & set(offered)) is stop,
+                 f"{what}: ending there is {'' if stop else 'NOT '}offered",
+                 f"{sorted(inside & set(offered))}")
+        movement.walk(w, me, along(w, me, far[0]))
+        out.that((at(w, me) == far) is through,
+                 f"{what}: the walk {'gets' if through else 'does not get'} past",
+                 f"stopped at {at(w, me)}")
+        out.that(all(w.grid.occupant(sq) == them for sq in inside),
+                 f"{what}: whoever was walked through is still on the board")
+        w, me, them = lane(mine, theirs, side, *held)
+        movement.walk(w, me, along(w, me, 4))
+        out.that((at(w, me) == (4, 5)) is stop,
+                 f"{what}: a walk told to stop there"
+                 f" {'does' if stop else 'does not'}",
+                 f"stopped at {at(w, me)}")
+        w.turn = me
+        Encounter(w).end_turn()
+        out.that((at(w, me) == (4, 5)) is stop,
+                 f"{what}: and that is still true once the turn has ended",
+                 f"{at(w, me)}")
+
+    # A shift walks its squares too.
+    w, me, them = lane(M, M, ally)
+    movement.shift(w, me, (6, 5), path=along(w, me, 6))
+    out.that(at(w, me) == (6, 5), "a shift passes through an ally too",
+             f"{at(w, me)}")
+
+    # -- what still needs an empty square --------------------------------
+    w, me, them = lane(M, M, ally, Condition.PRONE)
+    shover = dummy.spawn(w, square=(0, 5), team=foe)
+    movement.forced(w, shover, me, Forced.PUSH, 6)
+    out.that(at(w, me) == (3, 5),
+             "a shove stops short of an ally, prone or not", f"{at(w, me)}")
+    w, me, them = lane(M, M, ally, Condition.PRONE)
+    movement.teleport(w, me, (4, 5))
+    out.that(at(w, me) == (1, 5), "nor does a teleport land on one",
+             f"{at(w, me)}")
+
+    # -- "by any means" beats both exceptions ----------------------------
+    w, me, them = lane(M, M, foe, Condition.HELPLESS)
+    Cast(world=w, me=them, ref="drivers:sealed").blocks_entry()
+    out.that(not set(movement.reachable(w, me, 9)) & {(4, 5), far},
+             "a sealed enemy stays shut even when helpless")
+
+    # -- a thing is nobody's ally ----------------------------------------
+    w, me, them = lane(M, M, ally)
+    w.add(them, Conjuration(by=me))
+    out.that(far not in movement.reachable(w, me, 9),
+             "a conjuration on your side is not an ally to walk through")
+
+    # -- a move cut short in an ally's space ------------------------------
+    w, me, them = lane(M, M, ally)
+    w.bus.on(Moved, lambda ev: w.grid.blocking.add((5, 5))
+             if ev.actor == me and ev.to == (4, 5) else None)
+    movement.walk(w, me, along(w, me, far[0]))
+    out.that(at(w, me) == (4, 5),
+             "premise: the way ahead shut and the walk ended on the ally",
+             f"{at(w, me)}")
+    w.turn = me
+    Encounter(w).end_turn()
+    out.that(at(w, me) == (3, 5) and w.grid.occupant((3, 5)) == me
+             and w.grid.occupant((4, 5)) == them,
+             "the end of the turn puts it in the nearest free square",
+             f"{at(w, me)}")
+
+    # -- the one left behind is still on the board -------------------------
+    w, me, them = lane(T, M, foe)
+    movement.walk(w, me, along(w, me, 4))
+    movement.walk(w, them, [(5, 5), (6, 5)])
+    out.that(at(w, me) == (4, 5) and w.grid.occupant((4, 5)) == me,
+             "a Tiny creature left alone in a square is found there",
+             f"{w.grid.occupant((4, 5))}")
+    w, me, them = lane(M, M, foe)
+    # Dead with hit points above the line, as three failed death saves
+    # leave a character. `alive` calls that one alive.
+    _die(w, them)
+    movement.walk(w, me, along(w, me, 6))
+    out.that(at(w, me) == (6, 5) and w.grid.occupant((4, 5)) is None,
+             "but walking over a corpse does not put the corpse back",
+             f"{at(w, me)}, {w.grid.occupant((4, 5))}")
+    w, me, them = lane(M, M, foe)
+    w.effects.apply(them, them, When.ENCOUNTER, label="drivers:away",
+                    conditions=(Condition.REMOVED,))
+    movement.walk(w, me, along(w, me, 6))
+    out.that(at(w, me) == (6, 5) and w.grid.occupant((4, 5)) is None,
+             "nor somebody who has been taken out of play",
+             f"{at(w, me)}, {w.grid.occupant((4, 5))}")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -173045,6 +173209,9 @@ DRIVERS = {
     "scoped_property": (a_property_counting_against_one_creature,
                         "a weapon property narrowed to the creature being "
                         "struck, not laid on the weapon"),
+    "occupied_square": (whose_space_a_creature_may_walk_into,
+                        "whose space a creature may walk into, and whose it may"
+                        " stop in"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

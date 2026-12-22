@@ -51,10 +51,12 @@ from .query import (
     can_move,
     creatures,
     enemies,
+    is_,
+    off_the_board,
     provoked_by_allies,
     squares,
 )
-from .types import Forced, Relation, Size
+from .types import Condition, Forced, Relation, Size
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -76,6 +78,15 @@ PRICED_KINDS = frozenset({"walk", "shift", "charge", "run"})
 #: Teleport is not one of them -- it has no path to pass along, so it has to
 #: arrive somewhere it fits.
 OVERHEAD = {"fly", "swim", "burrow"}
+
+
+#: What a creature already in the square means for a step into it.
+#:
+#: `EMPTY` -- nobody may be there. Forced movement, teleports and `settle`
+#: need this, and it is the default so a new caller is strict until it says
+#: otherwise. `PASS` -- on the way through. `STOP` -- the last square of a
+#: move. The last two are the printed *Occupied Square* rule. #1858, #1859.
+EMPTY, PASS, STOP = "empty", "pass", "stop"
 
 
 def place(world: World, eid: int, square: Square) -> None:
@@ -140,8 +151,12 @@ def step(
     mode: str = "walk",
     through: bool = False,
     stretched: int = 0,
+    room: str = EMPTY,
 ) -> bool:
     """Move one square. Returns False if the square could not be entered.
+
+    `room` is what somebody already standing there means for this step --
+    see `EMPTY`. A step nobody labelled needs the square empty.
 
     The order matters: leaving is announced from the old square, the
     opportunity window opens while the mover is still standing there, and
@@ -162,7 +177,7 @@ def step(
     # standing in. Terrain still blocks, which is what `overhead` already
     # means to `_clear`.
     overhead = mode in OVERHEAD or through
-    if not _clear(world, eid, target, overhead=overhead):
+    if not _clear(world, eid, target, overhead=overhead, room=room):
         return False
     # **Asked here as well as in the search, and the second place is the one
     # that matters.** A route built any other way -- a scripted path, a
@@ -182,6 +197,7 @@ def step(
     # opportunity attacks off entirely instead of extending them.
     watchers = before | _reachers(world, eid)
     from_ = pos.square
+    left_behind = pos.squares
 
     for sq in sorted(pos.squares):
         world.bus.emit(LeaveSquare(actor=eid, square=sq))
@@ -261,6 +277,15 @@ def step(
         # Overhead and directly above somebody: stay out of the occupancy
         # index until `settle` puts the creature down at the end of its turn.
         world.grid.place(eid, target)
+    # Whoever was sharing the square just left has it to itself now, and the
+    # index holds one name a square -- so without this it stands somewhere
+    # the board thinks is empty. `before` is everybody close enough to be it,
+    # corpses and creatures out of play included, and those stay off.
+    for other in sorted(before):
+        if (squares(world, other) & left_behind
+                and not is_(world, other, Condition.DEAD)
+                and not off_the_board(world, other)):
+            world.grid.place(other, squares(world, other))
 
     for sq in sorted(target):
         world.bus.emit(EnterSquare(actor=eid, square=sq))
@@ -443,9 +468,13 @@ def _clear(
     *,
     overhead: bool = False,
     move: dict[str, Any] | None = None,
+    room: str = EMPTY,
 ) -> bool:
     """Can `eid` be in these squares? Terrain always blocks; a creature only
-    blocks somebody moving along the ground."""
+    blocks somebody moving along the ground.
+
+    `room` lets the ordinary rule for occupied squares answer as well as a
+    card's permission -- see `EMPTY` and `opens_to`."""
     ghost = phasing(world, eid)
     for sq in target:
         # Phasing walks through earth and rock. It still has to *stop*
@@ -490,7 +519,9 @@ def _clear(
         # the cheaper read and the commoner case. #626.
         if (not (overhead or ghost)
                 and not shares_space(world, who)
-                and not may_enter(world, eid, who, move=move)):
+                and not may_enter(world, eid, who, move=move)
+                and not (room != EMPTY
+                         and opens_to(world, eid, who, stop=room == STOP))):
             return False
     return True
 
@@ -682,6 +713,47 @@ def may_enter(world: World, mover: int, occupant: int, *,
     # direction: no permission rather than a standing one.
     ctx = {"mover": mover, "occupant": occupant, **(move or {})}
     return mods.total("may_enter", ctx) > 0
+
+
+def opens_to(world: World, mover: int, occupant: int, *,
+             stop: bool = False) -> bool:
+    """May `mover` walk into this creature's space, with no card involved?
+
+    The printed *Occupied Square* rule. `stop` asks about ending there.
+
+    ==================  =============================  ====================
+    whose space         pass through                   end the move there
+    ==================  =============================  ====================
+    an ally's           yes                            if the ally is prone
+    an enemy's          if helpless, or two sizes      if helpless
+                        larger or smaller
+    anybody's larger,   yes                            yes
+    for a Tiny mover
+    ==================  =============================  ====================
+
+    Creatures only. A conjuration or a wall fills its square and is nobody's
+    ally, so those stay shut. A sealed creature is `_clear`'s question, asked
+    first (`blocks_entry`). `may_enter` and `shares_space` are what a card
+    grants on top of this. #1858, #1859.
+    """
+    from .components import Barrier, Conjuration
+    from .conditions import rules_for
+    from .query import active, team
+
+    mine, theirs = team(world, mover), team(world, occupant)
+    me, them = world.get(mover, Position), world.get(occupant, Position)
+    if mine is None or theirs is None or me is None or them is None:
+        return False
+    if any(world.get(occupant, what) is not None for what in (Barrier, Conjuration)):
+        return False
+    if me.size is Size.TINY and them.size.order > me.size.order:
+        return True
+    held = active(world, occupant)
+    if mine is theirs:
+        return not stop or Condition.PRONE in held
+    if any(rules_for(world, occupant, c).helpless for c in held):
+        return True
+    return not stop and abs(me.size.order - them.size.order) >= 2
 
 
 def blocks_entry(world: World, eid: int, mover: int) -> bool:
@@ -1169,7 +1241,8 @@ def walk(
             over = hops and n != last
             if mv is not None:
                 mv.passing = over
-            if not step(world, eid, sq, kind=kind, mode=mode):
+            if not step(world, eid, sq, kind=kind, mode=mode,
+                        room=STOP if n == last else PASS):
                 if mv is not None:
                     mv.passing = False
                 return False
@@ -1291,14 +1364,16 @@ def settle(world: World, eid: int) -> bool:
     """Put a creature down at the end of its turn.
 
     A flyer may stop over an enemy's head mid-turn; it may not still be there
-    when the turn ends. The nearest square it fits in wins, and ties are
-    broken in sorted order so two runs of a seed land it in the same place.
+    when the turn ends. Nor may a walker whose move was cut short in an
+    ally's space. Somebody allowed to end there, on a prone ally say, stays.
+    The nearest square it fits in wins, and ties are broken in sorted order so
+    two runs of a seed land it in the same place.
     """
     mv = world.get(eid, Movement)
     if mv is not None and mv.using == "fly":
         mv.using = ""       # it comes down; it is not flying any more
     pos = world.get(eid, Position)
-    if pos is None or _clear(world, eid, pos.squares):
+    if pos is None or _clear(world, eid, pos.squares, room=STOP):
         if pos is not None:
             world.grid.place(eid, pos.squares)
         return False
@@ -1368,7 +1443,8 @@ def shift(
         last = i == len(route) - 1
         if not step(world, eid, square, kind="shift", mode=walked,
                     through=share and last,
-                    stretched=stretched if last else 0):
+                    stretched=stretched if last else 0,
+                    room=STOP if last else PASS):
             break
         moved = True
     pos = world.get(eid, Position)
@@ -1825,7 +1901,7 @@ def reachable(
             if nxt in shut:
                 continue
             if not _clear(world, eid, standing_at(pos, nxt),
-                          overhead=overhead or share,
+                          overhead=overhead or share, room=PASS,
                           move={"kind": kind, "squares": budget, "by": by}):
                 continue
             full = price(here, nxt)
@@ -2040,7 +2116,7 @@ def _can_stop(world: World, eid: int, target: frozenset[Square], *,
         who = world.grid.occupant(sq)
         if who is None or who == eid or share:
             continue
-        if not shares_space(world, who):
+        if not shares_space(world, who) and not opens_to(world, eid, who, stop=True):
             return False
     return True
 
