@@ -1127,3 +1127,71 @@ two counters the run reads as "the pipeline tightened 373 entities".
   Chunk co-occurrence over 9,400 chunks at a median of 4 spans each is too
   sparse for neighbourhood overlap to mean anything; the repo's quote-level
   edges are denser per entity than page-level edges are.
+
+## Blocking on distance within the source, which beats every name signal
+
+Camille's idea, and it targets exactly the class that defeated everything
+else: an alias is usually *introduced* beside the name it replaces, so two
+forms of one entity sit a few words apart somewhere in the text.
+
+**Distinct from the jaccard, and almost its opposite.** The relational
+signal asks *do these two have the same neighbours* and deliberately drops
+the pair's own edge, because adjacency was circular there -- 43 of 51 tail
+pairs are linked purely because both forms appear in one quote. Proximity
+blocking asks *are they adjacent to each other*, which is the appositive
+signature rather than a confound.
+
+Measured on the second corpus with the registry's own alias lists as the
+truth, and **on the text directly rather than on detector output**, so a
+miss is a property of proximity and not of GLiNER's recall. 3,009 alias
+pairs with both forms occurring.
+
+```
+signal                      found   pair completeness
+fold: undecorated equal       212                7.0%
+tail blocker                  258                8.6%
+edit blocker                  445               14.8%
+ALL THREE name signals        750               24.9%
+proximity, window 5          1444               48.0%
+proximity, window 25         1788               59.4%
+name signals OR prox 5       1850               61.5%
+```
+
+**Proximity at five words nearly doubles all three name signals put
+together**, and it is complementary rather than redundant: only 344 of its
+1,444 finds overlap with them, which is why the union adds 13 points on top
+of its 48.
+
+And the cost is affordable, which is the half a completeness figure alone
+never answers:
+
+```
+window   candidates   reduction ratio   per true pair found
+     5       27,720          99.696%                   19.2
+    10       47,537          99.478%                   29.6
+    25       89,697          99.015%                   50.2
+   100      205,816          97.741%                  103.1
+```
+
+Against the name blockers' 11,525 candidates on this corpus, window 5 costs
+about 2.4x the pairs for about 2x the completeness, and reaches a class the
+others cannot reach at all.
+
+* **Co-location blocks for sameness, not only for relatedness.** The
+  intuition was that two *different* entities being near each other implies
+  a relationship; the measurement says two *forms of one* entity being near
+  each other is the stronger signal, because that is how prose introduces
+  an alias.
+* **This is blocking, not deciding.** 27,720 candidates at window 5 are
+  mostly pairs of genuinely different entities that co-occur. The
+  classifier still has to do its job, and `decide()` has no proximity term
+  to do it with.
+* **Our pipeline cannot feed this yet.** A proximity blocker needs mention
+  *positions*, and both GLiNER passes aggregated them away -- the first to
+  per-book counts, the second to chunk indices. The offsets are in GLiNER's
+  output and were discarded.
+
+The truth here is the registry's alias lists, so these are agreement
+figures against another pipeline, not correctness. What the comparison
+does establish is the **ordering**, which is reproducible in a way the
+absolute numbers are not.
