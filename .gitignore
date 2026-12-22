@@ -71,7 +71,8 @@ docs/blocked.csv
 # `compendium.sqlite` and `/modules/`: bring your own, and it never enters the
 # tree. The whole directory, because the point of it is to be the place such a
 # thing can be dropped without anyone thinking about it.
-/resources/
+# No trailing slash: a worktree has a link here, and a slash misses a link.
+/resources
 
 # And by extension anywhere, because the first one did not land in
 # `/resources/` -- it arrived at the repository root, where `git add -A` would
