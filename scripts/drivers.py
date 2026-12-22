@@ -167899,6 +167899,117 @@ def resolution_blocks_what_it_should_and_refuses_what_it_should_not(
              "and without the sentence are never even compared")
 
 
+def an_encounters_gist_becomes_a_scene_the_builder_can_field(
+    out: Result,
+) -> None:
+    """`story/gist.py`: a model's reading of a page, down to a fielded board.
+
+    No model here. What it says is written out and everything after that is
+    real: the reader, the weave, the loader and `cast_list`.
+    """
+    import random
+    from pathlib import Path
+
+    from combat_engine.story import cast_list, gist, llm
+    from combat_engine.story import module as module_mod
+
+    kind = gist.vocabulary()[0]
+
+    def being(name: str, count: int, side: str, rank: str) -> dict:
+        return {"name": name, "count": count, "side": side, "role": "soldier",
+                "rank": rank, "nature": kind, "theme": ""}
+
+    pages = {
+        1: "The gate stands open. Three wardens bar the way and will fight.",
+        2: "# The Yard\nVorlan would sooner bargain than draw his sword.",
+        3: "# The Pit\nThe pit crew rush the party, their captain behind.",
+        4: "# Numbers\nThe pit crew again, set out as figures.",
+        5: "# The Road\nNobody is about, and the road runs north.",
+    }
+    crew = [being("pit crew", 0, "foe", "minion"),
+            being("the captain", 1, "foe", "elite"),
+            being("the chained miners", 6, "victim", "minion")]
+    said = {
+        1: ("fight", [being("wardens", 3, "foe", "elite"),
+                      being("shades", -1, "foe", "standard")], "hard"),
+        2: ("talk", [being("Vorlan", 1, "foe", "elite")], "standard"),
+        3: ("fight", crew, "overwhelming"), 4: ("fight", crew[:1], "hard"),
+        5: ("none", [], "easy"),
+    }
+    asked: list[tuple[int, bool]] = []
+
+    def answer(_role: object, messages: list[dict], schema: dict,
+               *, tag: str = "") -> dict:
+        page = next(n for n, body in pages.items()
+                    if body in messages[1]["content"])
+        about_beings = "beings" in schema["properties"]
+        asked.append((page, about_beings))
+        stance, beings, danger = said[page]
+        if not about_beings:
+            quote = pages[page].splitlines()[-1]
+            return {"stance": stance, "quote": (
+                "They were never going to listen to reason." if page == 2
+                else quote.upper())}
+        return {"beings": beings, "danger": danger, "arrives_later": "",
+                "goal": "", "special": ""}
+
+    raw = {"id": "gist-probe", "party_level": 4, "start": "gate", "scenes": [
+        {"id": "gate", "name": "The Gate", "kind": "roleplay",
+         "brief": "A gate.", "_pages": "1-1", "exits": ["yard"]},
+        {"id": "yard", "name": "The Yard", "kind": "roleplay",
+         "brief": "A yard.", "_pages": "2-5", "exits": []}]}
+    real = llm.structured
+    llm.structured = answer  # ty: ignore[invalid-assignment]
+    try:
+        woven = gist.weave(raw, lambda n: pages[n], gist.reader(llm.Role(), 5),
+                           say=lambda _line: None)
+    finally:
+        llm.structured = real
+
+    scenes = {s["id"]: s for s in woven["scenes"]}
+    out.that([(s["id"], s["kind"]) for s in woven["scenes"]]
+             == [("gate", "combat"), ("yard", "roleplay"),
+                 ("yard-p3", "combat")],
+             "a page meant as a fight becomes one, a later page of the same "
+             "scene gets a scene of its own, and talk stays talk",
+             f"{[(s['id'], s['kind']) for s in woven['scenes']]}")
+    out.that([s["exits"] for s in woven["scenes"]]
+             == [["yard"], ["yard-p3"], []],
+             "and the new scene is on the road between its neighbours")
+    kept = scenes["yard"].get("_gist", [{}])[0]
+    out.that([f["name"] for f in kept.get("foes", ())] == ["Vorlan"]
+             and not scenes["yard"].get("foes"),
+             "whoever would sooner talk is kept in reserve, not fielded")
+    out.that(kept.get("quote") == ""
+             and scenes["gate"]["_gist"][0]["quote"] == pages[1],
+             "a reason the page does not give is dropped, and one it does is "
+             "kept in the page's own words",
+             f"{scenes['gate']['_gist'][0]['quote']!r}")
+    out.that((5, True) not in asked and (5, False) in asked,
+             "a page with nobody on it is not asked who is there")
+
+    foes = {f["name"]: f for s in woven["scenes"] for f in s.get("foes", ())}
+    out.that("the chained miners" not in foes and "the captain" in foes,
+             "a victim is not a foe", f"{sorted(foes)}")
+    out.that(foes["wardens"]["rank"] == "standard"
+             and foes["the captain"]["rank"] == "elite",
+             "a group called elite is fielded standard, and a leader is not")
+    out.that(foes["pit crew"]["count"] == gist.HORDE
+             and scenes["yard-p3"]["difficulty"] == "deadly",
+             "too many to count is a horde, and hopeless is as hard as a "
+             "fight here gets")
+    out.that(foes["shades"]["count"] == 5,
+             "and one for each hero is as many as there are heroes")
+    built = module_mod.parse(woven, Path("probe.json"))
+    board = cast_list.resolve(built.scene("yard-p3"), party_level=4,
+                              draw=random.Random(7))
+    names = {d.name for d in board.flavours}
+    out.that(names == {"pit crew", "the captain"},
+             "and the result loads and fields both lines", f"{names}")
+    out.that(raw["scenes"][0]["kind"] == "roleplay",
+             "the adventure handed in is left as it was")
+
+
 def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
     """A named line fields one creature, and a short budget cuts the horde.
 
@@ -170517,6 +170628,10 @@ DRIVERS = {
     "scene_allies": (
         a_scene_can_field_allies_on_the_party_side,
         "a scene can field allies on the party's side (#961)",
+    ),
+    "encounter_gist": (
+        an_encounters_gist_becomes_a_scene_the_builder_can_field,
+        "a model's reading of a page becomes scenes that load and field",
     ),
     "roster_line": (
         a_roster_line_is_one_creature_and_nobody_goes_unpaid,
