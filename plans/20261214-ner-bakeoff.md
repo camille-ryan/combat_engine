@@ -1068,3 +1068,62 @@ types sit `location` (3), `power` (3), `sourcebook` (1), `demiplane` (1),
 `region` (1) and `adventure module` (1) -- singletons that duplicate or
 cut across the main set. The same one-symbol-many-needs shape this tree
 has paid for twice.
+
+### And the resolution itself, which the first pass had NOT applied
+
+The pass above applied `undecorated()` only -- the **normalise** stage. The
+rest of the pipeline, `block()` then `decide()` then `cluster()`, was run
+separately and the result is the more interesting one.
+
+**Without edges it degenerates to its normaliser, exactly.**
+
+```
+block()    11,505 candidate pairs (tail 4,253, fold 3,309, edit 2,581, ...)
+decide()   unsure 6,395   same 4,671   different 439
+cluster()  9,948 -> 7,245 groups, 1,615 merging
+the fold alone      7,245 groups, 1,615 merging
+                    so the pipeline adds EXACTLY NOTHING
+```
+
+The cause is one line of the run: **jaccard 0.000 on every pair**, because
+GLiNER output carries no links and a per-book aggregation had thrown away
+which spans shared a chunk. The `tail` and `edit` classes depend on the
+jaccard term to reach `same`, so 56% of pairs land in `unsure` and the only
+merges are ones the fold had already made.
+
+* **`decide()`'s measured figures do not transfer to a link-free graph.**
+  They were taken on graphs with co-occurrence edges; on this one the
+  classifier is the fold with extra steps.
+
+**With edges it adds 19 merging groups, and that is still the small half of
+the story.** A second run recorded chunk membership, and two entities share
+an edge when they were named in one chunk -- coarser than the repo's
+`derive()`, which uses a quote:
+
+```
+77,186 edges, degree median 7, max 1,768
+jaccard   nonzero 6,181/11,525   median 0.014   (threshold is 0.15)
+decide()  unsure 5,823   same 5,261   different 441
+cluster() 9,963 -> 6,881 groups, 1,639 merging
+the fold alone     7,254 groups, 1,620 merging
+```
+
+So 19 more merging groups but **373 fewer groups overall** -- the groups got
+longer rather than more numerous. And where that came from is the finding:
+
+```
+inferred    1,180      pairs inside a group that NOTHING compared
+overridden    883      pairs `decide` sent to the adjudicator band
+violations      0
+```
+
+**2,063 of the merges rest on transitive closure over pairs the classifier
+never confidently judged**, against 19 groups' worth of genuine new
+agreement. That is chaining, not resolution, and on a corpus 5.7x larger it
+is what the `Clustering` report was built to make visible -- without those
+two counters the run reads as "the pipeline tightened 373 entities".
+
+* **A median jaccard of 0.014 against a 0.15 threshold is a dead feature.**
+  Chunk co-occurrence over 9,400 chunks at a median of 4 spans each is too
+  sparse for neighbourhood overlap to mean anything; the repo's quote-level
+  edges are denser per entity than page-level edges are.
