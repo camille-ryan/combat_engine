@@ -1445,3 +1445,32 @@ talk rule, and that was not run again.
 * The replays are silent players, so they never pick a fight.
 * 21 deliberate breaks, all caught. One was missed at first and the check was
   made stricter.
+
+### Intent: what they want, what sets them off, when they stop
+
+A trial only; nothing is built. Camille, 2026-12-22:
+
+> *"I'm thinking maybe having the encounters have an "intent" that is passed
+> to the DM might be useful?"*
+
+The scenes with a choice list no characters, so the DM gets the page's first
+words and nobody to play. And a being that fights "only if" keeps no record
+of the if. Tried on 13 beings from 11 pages, answers written first.
+
+* **Eight fields in one question failed.** An example in the prompt, fighting
+  to the death, came back for almost everybody.
+* **Three short questions work.** What sets them off: 10 of 13, one of those
+  a lucky match on the wrong sentence. When they stop: 11 of 13. Same
+  answers, same key, so the second try had seen the first one fail.
+* **What they hide is mostly made up.** Dropped.
+* **It cannot tell a real attacker from a false one.** Asked about the 12
+  fights that start by themselves, it finds something for every one. The only
+  safe use there: a trigger that is just "attack" means they do not start it,
+  which fits one page and no real attacker.
+* **The DM plays the right person in 3 of 4 scenes with it, 0 of 4 without.**
+  One reply each, on the 7B, read by Claude. Without it the person spoken to
+  never answers. In the fourth the page's own fight takes over both ways,
+  before anybody has rolled.
+
+Owed: the reader stopped saving the foes' goal, who joins later, and the
+terrain when it was rewritten for who starts it. Nothing read them.
