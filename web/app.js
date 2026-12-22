@@ -1122,10 +1122,13 @@ function force() {
     return;
   }
   if (!pendingState) return;
+  // Whatever was half-aimed described the board before this snapshot. **Unless it is the
+  // same board again**, which the stream sends when it connects: that one arrives after a
+  // quick player has already pressed Move, and used to put the choice back down.
+  const same = state && state.id === pendingState.id && state.seq === pendingState.seq;
+  if (!same) aiming = null;
   state = pendingState;
   pendingState = null;
-  // Whatever was half-aimed described the board before this snapshot.
-  aiming = null;
   render();
 }
 

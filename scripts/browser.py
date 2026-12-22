@@ -1730,13 +1730,13 @@ def _check_enumerated_move(page, check: Checks) -> None:  # noqa: ANN001
 
 #: A fight whose first turn belongs to somebody holding an area power. The
 #: form's own fields, so this is the fight a player typing this seed gets.
-BLAST_SEED = 2
+BLAST_SEED = 7
 
 #: A fight whose first actor carries a burst that takes no aim -- a close
-#: burst 5 covering 88 squares with nothing to point at. Pinned for the same
+#: burst with nothing to point at. Pinned for the same
 #: reason every other seed here is: whether such a row is in the kit is
 #: otherwise a coin toss, and a check that skips itself is not a check.
-AIMLESS_SEED = 1
+AIMLESS_SEED = 27
 
 #: A fight whose board carries a trap the party's passive Perception is good
 #: enough to spot, and which has not gone off. Pinned because whether a trap
@@ -1748,7 +1748,11 @@ TRAP_SEED = 22
 #: The fight the whole run opens on. Picked because every check has its
 #: precondition met under it -- somebody with a kit is acting, there is a
 #: free square to walk to, and the turn carries a power of each usage band.
-START_SEED = 2
+#:
+#: **A `skip` naming a missing power or square means one of these has gone stale**, since
+#: any change to chargen or the dealer deals them a different fight. Pick another then;
+#: do not leave the skip standing.
+START_SEED = 7
 
 
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
@@ -2096,20 +2100,35 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             _table(page).get("lit", ""),
         )
 
-    # Played back at speed, so a walk is a walk and not a jump to the end.
+    # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
+    # is the claim: a mini seen on a square it neither started nor finished on.
     _set_speed(page, "fast")
     _restart(page, ANIM_SEED, served)
-    began = _where(page)
     end = page.locator("#actions button").filter(has_text=re.compile(r"^\s*end turn", re.I))
-    end.first.click()
-    seen = {tuple(sorted(_where(page).items()))}
-    for _ in range(150):
-        page.wait_for_timeout(100)
-        seen.add(tuple(sorted(_where(page).items())))
-        if len(seen) > 4:
+    between = moved = 0
+    for _ in range(4):
+        began, seen = _where(page), []
+        end.first.click()
+        page.wait_for_timeout(300)
+        for _ in range(200):
+            seen.append(_where(page))
+            page.wait_for_timeout(50)
+            if not _table(page).get("playing") and end.count() and end.first.is_enabled():
+                break
+        final = _where(page)
+        moved += sum(final.get(who) != at for who, at in began.items())
+        between += sum(
+            any(w.get(who) not in (at, final.get(who), None) for w in seen)
+            for who, at in began.items()
+        )
+        if between:
             break
-    check.that(len(seen) > 4, "the monsters' turns are walked out square by square",
-               f"{len(seen)} different boards seen, from {len(began)} minis")
+    if moved:
+        check.that(between > 0, "a creature's turn is walked out on the table, not jumped",
+                   f"{moved} moved, none seen on the way")
+    else:
+        check.skip("a creature's turn is walked out on the table, not jumped",
+                   "nobody moved in four turns")
     _set_speed(page, "instant")
     _became(page, lambda: not _table(page).get("playing"), timeout=20000)
 
