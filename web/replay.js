@@ -10,8 +10,17 @@
  * the timeline, the decision panel and the notes.
  */
 
-import { renderBoard, renderOrder, withNames } from "./board.js";
-import { choiceCard, hideCard, moveCard, showCard } from "./card.js";
+import * as anim from "./anim.js";
+import { actorsById, renderBoard, renderOrder, withNames } from "./board.js";
+import {
+  choiceCard,
+  creatureCard,
+  hideCard,
+  moveCard,
+  showCard,
+  thingCard,
+  zoneCard,
+} from "./card.js";
 import { clear, div } from "./dom.js";
 
 const el = {
@@ -29,6 +38,11 @@ const el = {
   notes: document.getElementById("notes"),
   log: document.getElementById("log"),
   showRaw: document.getElementById("show-raw"),
+  run: document.getElementById("run"),
+  speed: document.getElementById("speed"),
+  tabletop: document.getElementById("tabletop"),
+  table: document.getElementById("table"),
+  flat: document.querySelector(".board-wrap"),
 };
 
 //: The recording on screen, and where in it we are.
@@ -82,7 +96,7 @@ function renderTimeline() {
     const chip = div(`leg${i === at ? " current" : ""}`);
     chip.appendChild(div("leg-n", String(frame.round)));
     chip.appendChild(div("leg-note", frame.current || "—"));
-    chip.addEventListener("click", () => show(i));
+    chip.addEventListener("click", () => jump(i));
     el.timeline.appendChild(chip);
   });
 }
@@ -198,6 +212,79 @@ async function pinNote() {
   }
 }
 
+// ----------------------------------------------------------------- tabletop
+
+const STORE_KEY = "dnd4e.tabletop";
+
+//: The 3D board, or null while the flat one is showing.
+let table = null;
+let built = null;
+
+function hoverCard({ actor, zone, thing }) {
+  if (actor) return creatureCard(actor, withNames);
+  if (thing) return thingCard(thing);
+  return zoneCard(zone, (actorsById().get(zone.owner) || {}).label || zone.owner);
+}
+
+/** Fetched on first use, so a reader of the flat board never downloads the library. */
+async function useTable(on) {
+  if (on && !built) {
+    try {
+      const { createTable } = await import("./table.js");
+      el.table.hidden = false;
+      let over = null;
+      built = createTable(el.table, {
+        onHover(found, ev) {
+          const now = found && (found.actor || found.zone || found.thing);
+          if (now && now === over) moveCard(ev);
+          else if (now) showCard(hoverCard(found), ev);
+          else hideCard();
+          over = now;
+        },
+      });
+    } catch (err) {
+      say(`no 3D board here: ${err.message || err}`, "bad");
+      el.tabletop.checked = on = false;
+    }
+  }
+  stop();
+  table = on ? built : null;
+  el.table.hidden = !on;
+  el.flat.hidden = on;
+  document.body.classList.toggle("tabletop", on);
+  show(at);
+}
+
+// ------------------------------------------------------------------ running
+
+//: Bumped to stop a run, so a turn still being acted out knows it is stale.
+let running = 0;
+
+function stop() {
+  running = 0;
+  el.run.textContent = "Play";
+}
+
+async function run() {
+  if (running) {
+    stop();
+    show(at);
+    return;
+  }
+  const mine = (running = Date.now());
+  el.run.textContent = "Stop";
+  if (at >= shown.frames.length - 1) show(0);
+  while (running === mine && at < shown.frames.length - 1) {
+    const from = shown.frames[at].seq;
+    const to = shown.frames[at + 1].seq;
+    if (table) await table.play(shown.events.filter((e) => e.seq > from && e.seq <= to));
+    if (running !== mine) return;
+    show(at + 1);
+    await new Promise((done) => setTimeout(done, table ? anim.stepMs() : 700));
+  }
+  if (running === mine) stop();
+}
+
 // ------------------------------------------------------------------ showing
 
 function show(i) {
@@ -211,6 +298,7 @@ function show(i) {
     traits: (shown.cast || {})[a.id] || [],
   }));
   renderBoard({ board: frame.board, actors });
+  if (table) table.show({ board: frame.board, actors });
   renderOrder({ actors });
   renderTimeline();
   renderDecision(frame);
@@ -218,7 +306,14 @@ function show(i) {
   say(`${shown.name} · round ${frame.round} · frame ${at + 1}/${shown.frames.length}`);
 }
 
+/** Go to a frame by hand, which stops a run. */
+function jump(i) {
+  stop();
+  show(i);
+}
+
 async function open(name) {
+  stop();
   shown = await getJSON(`/api/replay/${encodeURIComponent(name)}`);
   shown.notes = [];
   at = 0;
@@ -264,10 +359,32 @@ el.showRaw.addEventListener("change", () =>
 );
 // Arrow keys step the timeline, because scrubbing one turn at a time is the whole gesture.
 document.addEventListener("keydown", (ev) => {
-  if (ev.target === el.note) return;
-  if (ev.key === "ArrowLeft") show(at - 1);
-  if (ev.key === "ArrowRight") show(at + 1);
+  if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName)) return;
+  if (ev.key === "ArrowLeft") jump(at - 1);
+  if (ev.key === "ArrowRight") jump(at + 1);
+  if (table && ev.key === "q") table.rotate(-1);
+  if (table && ev.key === "e") table.rotate(1);
 });
+
+el.run.addEventListener("click", run);
+for (const [name, spec] of Object.entries(anim.SPEEDS)) {
+  const opt = document.createElement("option");
+  opt.value = name;
+  opt.textContent = spec.label;
+  el.speed.appendChild(opt);
+}
+el.speed.value = anim.getSpeed();
+el.speed.addEventListener("change", () => anim.setSpeed(el.speed.value));
+
+document.getElementById("turn-left").addEventListener("click", () => table?.rotate(-1));
+document.getElementById("turn-right").addEventListener("click", () => table?.rotate(1));
+document.getElementById("recentre").addEventListener("click", () => table?.recentre());
+el.tabletop.addEventListener("change", () => {
+  localStorage.setItem(STORE_KEY, el.tabletop.checked ? "on" : "off");
+  useTable(el.tabletop.checked);
+});
+el.tabletop.checked = localStorage.getItem(STORE_KEY) !== "off";
+if (el.tabletop.checked) useTable(true);
 
 refreshList()
   .then((all) => (all.length ? open(all[0].name) : say("nothing recorded yet")))

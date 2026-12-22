@@ -1,11 +1,11 @@
-// coords.js — the ONLY place engine (x, y) squares become screen positions.
+// coords.js — the ONLY place engine (x, y) squares become positions.
 //
 // The engine board is flat: there is no vertical axis at all. #194 settled
 // flight as three privileges on a flat board, so nothing in the engine carries
-// a z. An isometric view is therefore a *projection* of this same flat board —
-// a renderer concern and nothing else. Replacing squareToScreen /
-// screenToSquare (and the rect helpers built on them) with an iso transform is
-// the entire change; no other file needs to know it happened.
+// a z. Any height the tabletop view shows is decoration.
+//
+// Two targets: screen pixels for the flat board, and world units for the
+// tabletop in `table.js`, where one square is one unit on the ground (x, z).
 //
 // Consequence: no other module may do arithmetic on engine coordinates. If you
 // need a new kind of geometry, add a function here.
@@ -100,4 +100,40 @@ export function place(el, rect) {
   el.style.width = `${rect.width}px`;
   el.style.height = `${rect.height}px`;
   return el;
+}
+
+// ------------------------------------------------------------ the tabletop
+
+/** The middle of a creature's squares on the table, and how many wide it is. */
+export function squaresToWorld(squares) {
+  const xs = squares.map(([x]) => x);
+  const ys = squares.map(([, y]) => y);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const wide = Math.max(...xs) - left + 1;
+  const deep = Math.max(...ys) - top + 1;
+  return { x: left + wide / 2, z: top + deep / 2, span: Math.min(wide, deep) };
+}
+
+/** The squares that are on the board. An aura is sent whole, edge or no edge. */
+export function onBoard(squares, { width, height }) {
+  return squares.filter(([x, y]) => x >= 0 && y >= 0 && x < width && y < height);
+}
+
+/** One step of a walk, in world units. */
+export function worldDelta(from, to) {
+  return { dx: to[0] - from[0], dz: to[1] - from[1] };
+}
+
+/** The outside edges of an area, as `[x1, z1, x2, z2]` in world units. */
+export function squaresOutline(squares) {
+  const inside = new Set(squares.map(([x, y]) => `${x},${y}`));
+  const out = [];
+  for (const [x, y] of squares) {
+    if (!inside.has(`${x},${y - 1}`)) out.push([x, y, x + 1, y]);
+    if (!inside.has(`${x},${y + 1}`)) out.push([x, y + 1, x + 1, y + 1]);
+    if (!inside.has(`${x - 1},${y}`)) out.push([x, y, x, y + 1]);
+    if (!inside.has(`${x + 1},${y}`)) out.push([x + 1, y, x + 1, y + 1]);
+  }
+  return out;
 }

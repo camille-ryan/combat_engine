@@ -1504,6 +1504,48 @@ main {
   padding: 0.25rem 0;
 }
 
+/* The tabletop view. Takes the width the flat board never needed. */
+.table-stage {
+  position: relative;
+  height: 68vh;
+  min-height: 24rem;
+  border-radius: 6px;
+  overflow: hidden;
+  touch-action: none;
+}
+.table-stage canvas {
+  display: block;
+  cursor: grab;
+}
+.table-stage canvas:active {
+  cursor: grabbing;
+}
+.table-tools {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  display: flex;
+  gap: 0.3rem;
+}
+.table-tools button {
+  width: 2.1rem;
+  height: 2.1rem;
+  font-size: 1.1rem;
+  background: rgba(20, 22, 27, 0.75);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  cursor: pointer;
+}
+/* `display` above and on `.board-wrap` would beat the browser's own `[hidden]`. */
+.table-stage[hidden],
+.replay-page .board-wrap[hidden] {
+  display: none;
+}
+.replay-page.tabletop .replay-main {
+  grid-template-columns: minmax(0, 1fr) 20rem 19rem;
+}
+
 /* -- the story page ------------------------------------------------------
    A line's kind says who wrote it, which is the same split the story graph
    draws between `page`, `earned` and `invented`. The adventure's prose is
