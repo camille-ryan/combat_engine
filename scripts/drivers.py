@@ -167905,7 +167905,9 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
     """`story/gist.py`: a model's reading of a page, down to a fielded board.
 
     No model here. What it says is written out and everything after that is
-    real: the reader, the weave, the loader and `cast_list`.
+    real: the reader, the weave, the loader and `cast_list`. The claim is that
+    a fight starts by itself only when the page has somebody attack whatever
+    the party does, and everybody else is a choice.
     """
     import random
     from pathlib import Path
@@ -167914,54 +167916,100 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
     from combat_engine.story import module as module_mod
 
     kind = gist.vocabulary()[0]
-
-    def being(name: str, count: int, side: str, rank: str) -> dict:
-        return {"name": name, "count": count, "side": side, "role": "soldier",
-                "rank": rank, "nature": kind, "theme": ""}
-
     pages = {
-        1: "The gate stands open. Three wardens bar the way and will fight.",
-        2: "# The Yard\nVorlan would sooner bargain than draw his sword.",
+        1: "The gate stands open. Three wardens attack at once, with shades.",
+        2: "# The Yard\nVorlan smiles. If he is struck, Vorlan fights back.",
         3: "# The Pit\nThe pit crew rush the party, their captain behind.",
         4: "# Numbers\nThe pit crew again, set out as figures.",
         5: "# The Road\nNobody is about, and the road runs north.",
+        6: "# The Cage\nThe wild hounds leap at the party. Osric the keeper "
+           "would talk. The party is badly outmatched here. A tame bear naps.",
+        7: "# The Ford\nToll takers watch the ford and look dangerous.",
+        8: "# The Grass\nLancers leap out and demand the party's weapons.",
+        9: "# The Bridge\nTwo reavers hold the bridge. If the party steps on "
+           "it, they strike. Mourners fall on the party, but only fools "
+           "would attack them first.",
     }
-    crew = [being("pit crew", 0, "foe", "minion"),
-            being("the captain", 1, "foe", "elite"),
-            being("the chained miners", 6, "victim", "minion")]
-    said = {
-        1: ("fight", [being("wardens", 3, "foe", "elite"),
-                      being("shades", -1, "foe", "standard")], "hard"),
-        2: ("talk", [being("Vorlan", 1, "foe", "elite")], "standard"),
-        3: ("fight", crew, "overwhelming"), 4: ("fight", crew[:1], "hard"),
-        5: ("none", [], "easy"),
+    # name: (count, rank, what the model says starts it, the words, the proof)
+    beings: dict[int, dict[str, tuple[int, str, str, str, str]]] = {
+        1: {"wardens": (3, "elite", "attacks", "wardens attack at once",
+                        "starts"),
+            "shades": (-1, "standard", "attacks", "with shades", "starts")},
+        2: {"Vorlan": (1, "solo", "attacks", "Vorlan fights back", "starts")},
+        3: {"pit crew": (0, "minion", "attacks", "rush the party", "starts"),
+            "the captain": (1, "solo", "attacks", "their captain behind",
+                            "starts"),
+            "chained miners": (6, "minion", "no", "chained", "none")},
+        4: {"pit crew": (0, "minion", "attacks", "The pit crew", "starts")},
+        6: {"wild hounds": (4, "standard", "attacks", "leap at the party",
+                            "starts"),
+            "Osric": (1, "elite", "if", "would talk", ""),
+            "a tame bear": (1, "standard", "no", "naps", "")},
+        7: {"Toll takers": (3, "standard", "attacks", "watch the ford",
+                            "none")},
+        8: {"Lancers": (200, "standard", "attacks", "Lancers leap out",
+                        "starts")},
+        9: {"reavers": (2, "standard", "if", "hold the bridge", ""),
+            "Mourners": (3, "standard", "attacks", "fall on the party",
+                         "starts")},
     }
-    asked: list[tuple[int, bool]] = []
+    odds = {6: ("badly outmatched", "hard"), 1: ("an evil fate", "hard")}
+    # name: (the words, what a hero does)
+    sparks = {
+        "reavers": ("If the party steps on it, they strike", "step on the "
+                    "bridge"),
+        "Mourners": ("only fools would attack them first", "attack them"),
+        "Osric": ("Osric hates the smell of garlic bread", "eat garlic"),
+    }
+    asked: list[tuple[int, str]] = []
 
     def answer(_role: object, messages: list[dict], schema: dict,
                *, tag: str = "") -> dict:
-        page = next(n for n, body in pages.items()
-                    if body in messages[1]["content"])
-        about_beings = "beings" in schema["properties"]
-        if "night" in schema["properties"]:
-            return {"night": "no", "quote": ""}
-        if "page" in schema["properties"]:
-            return {"page": "now", "clue": ""}
-        asked.append((page, about_beings))
-        stance, beings, danger = said[page]
-        if not about_beings:
-            quote = pages[page].splitlines()[-1]
-            return {"stance": stance, "quote": (
-                "They were never going to listen to reason." if page == 2
-                else quote.upper())}
-        return {"beings": beings, "danger": danger, "arrives_later": "",
-                "goal": "", "special": ""}
+        said = messages[1]["content"]
+        page = next(n for n, body in pages.items() if body in said)
+        them = beings.get(page, {})
+        have = schema["properties"]
+        inner = have.get("beings", {}).get("items", {}).get("properties", {})
+        which = ("starts" if "starts" in inner else "beings" if inner else
+                 next(k for k in ("night", "page", "hard", "answer", "stance",
+                                  "wants", "trigger") if k in have))
+        asked.append((page, which))
+        if which == "starts":
+            return {"beings": [{"name": n, "does": b[3], "starts": b[2]}
+                               for n, b in them.items()]}
+        if which == "beings":
+            return {"beings": [
+                {"name": n, "count": b[0], "side": "foe", "role": "soldier",
+                 "rank": b[1], "nature": kind, "theme": ""}
+                for n, b in them.items()], "danger": "overwhelming",
+                "arrives_later": "", "goal": "to hold the place",
+                "special": "a long drop"}
+        if which == "wants":
+            who = said.rsplit("THE BEING: ", 1)[1]
+            return {"wants": f"what {who} wants", "doing": "standing about",
+                    "hides": f"the secret of {who}"}
+        if which == "trigger":
+            quote, does = sparks.get(said.rsplit("THE BEING: ", 1)[1], ("", ""))
+            return {"quote": quote, "trigger": does}
+        if which == "answer":
+            return {"cause": "", "answer": them[
+                said.rsplit("THE BEING: ", 1)[1]][4]}
+        quote, hard = odds.get(page, ("", "normal"))
+        return {
+            "night": {"night": "no", "quote": ""},
+            "page": {"page": "now", "clue": ""},
+            "hard": {"quote": quote, "hard": hard},
+            "stance": {"stance": "none" if page == 5 else "avoid"
+                       if page == 7 else "talk" if page == 8 else "fight",
+                       "quote": "They would never listen to reason."
+                       if page == 2 else pages[page].splitlines()[-1].upper()},
+        }[which]
 
     raw = {"id": "gist-probe", "party_level": 4, "start": "gate", "scenes": [
         {"id": "gate", "name": "The Gate", "kind": "roleplay",
          "brief": "A gate.", "_pages": "1-1", "exits": ["yard"]},
         {"id": "yard", "name": "The Yard", "kind": "roleplay",
-         "brief": "A yard.", "_pages": "2-5", "exits": []}]}
+         "brief": "A yard.", "_pages": "2-9", "exits": []}]}
     real = llm.structured
     llm.structured = answer  # ty: ignore[invalid-assignment]
     try:
@@ -167969,47 +168017,106 @@ def an_encounters_gist_becomes_a_scene_the_builder_can_field(
                            say=lambda _line: None)
     finally:
         llm.structured = real
-
     scenes = {s["id"]: s for s in woven["scenes"]}
-    out.that([(s["id"], s["kind"]) for s in woven["scenes"]]
-             == [("gate", "combat"), ("yard", "roleplay"),
-                 ("gist-rest-1", "rest"), ("yard-p3", "combat")],
-             "a page meant as a fight becomes one, a later page of the same "
-             "scene gets a scene of its own, and talk stays talk",
-             f"{[(s['id'], s['kind']) for s in woven['scenes']]}")
-    out.that([s["exits"] for s in woven["scenes"]]
-             == [["yard"], ["gist-rest-1"], ["yard-p3"], []],
-             "and the new scene is on the road between its neighbours")
-    kept = scenes["yard"].get("_gist", [{}])[0]
-    out.that([f["name"] for f in kept.get("foes", ())] == ["Vorlan"]
-             and not scenes["yard"].get("foes"),
-             "whoever would sooner talk is kept in reserve, not fielded")
-    out.that(kept.get("quote") == ""
+    kinds = {s["id"]: s["kind"] for s in woven["scenes"]}
+
+    def names(at: str) -> list[str]:
+        return [f["name"] for f in scenes.get(at, {}).get("foes", ())]
+
+    def road(at: str) -> list[str]:
+        seen = []
+        while at and at not in seen:
+            seen.append(at)
+            at = next(iter(scenes[at]["exits"]), "")
+        return seen
+
+    walk = road("gate")
+    out.that(kinds["gate"] == "combat" and kinds.get("yard-p3") == "combat",
+             "somebody who attacks whatever the party does is a fight, and on "
+             "a later page it is a fight of its own", f"{kinds}")
+    out.that(kinds["yard"] == "roleplay" and names("yard-if") == ["Vorlan"]
+             and "yard-if" not in walk,
+             "somebody whose own sentence begins with an if is talked to, and "
+             "the fight waits off the road", f"{walk}")
+    choices = {a["leads_to"]: a["what"]
+               for a in scenes["yard"].get("affordances", ())}
+    out.that("Vorlan" in choices.get("yard-if", "")
+             and scenes["yard"]["exits"][0] in choices,
+             "the party can choose the fight by name, or choose to go on",
+             f"{choices}")
+    out.that(scenes["yard-if"]["exits"] == scenes["yard"]["exits"],
+             "and a chosen fight comes back to the road where it left")
+    out.that(names("yard-p6-fight") == ["wild hounds"]
+             and names("yard-p6-if") == ["Osric"]
+             and kinds.get("yard-p6") == "roleplay",
+             "a page with both keeps them apart, and a bystander is in "
+             "neither", f"{names('yard-p6-fight')} {names('yard-p6-if')}")
+    out.that(names("yard-p7-if") == ["Toll takers"]
+             and not any(at.startswith("yard-p7") and kinds[at] == "combat"
+                         for at in walk),
+             "somebody who only stands guard does not start it, though the "
+             "first answer said so", f"{walk}")
+    out.that(names("yard-p8-if") == ["Lancers"]
+             and "yard-p8-fight" not in kinds
+             and kinds.get("yard-p8") == "roleplay",
+             "nor does somebody on a page that is meant as talk", f"{kinds}")
+    bridge = scenes.get("yard-p9", {})
+    ways = {a["what"]: a["leads_to"] for a in bridge.get("affordances", ())}
+    out.that(ways.get("step on the bridge") == "yard-p9-if",
+             "what the page says sets somebody off is a way into their fight",
+             f"{ways}")
+    out.that(names("yard-p9-if") == ["reavers", "Mourners"]
+             and "yard-p9-fight" not in kinds,
+             "somebody the page only has fight back does not start it",
+             f"{names('yard-p9-if')}")
+    out.that(len(ways) == 2 and len(scenes["yard-p6"]["affordances"]) == 2,
+             "and being attacked is not a second trigger, nor is one the page "
+             "does not have", f"{ways}")
+    out.that([(n["name"], n["wants"]) for n in bridge.get("npcs", ())]
+             == [("reavers", "what reavers wants"),
+                 ("Mourners", "what Mourners wants")]
+             and "secret" not in str(woven),
+             "they stand in the scene with what they want, and what they hide "
+             "is not written down", f"{bridge.get('npcs')}")
+    out.that(bridge.get("_gist", [{}])[0].get("goal") == "to hold the place"
+             and bridge["_gist"][0]["special"] == "a long drop",
+             "what the foes are after and the lie of the land are kept")
+    out.that((5, "starts") not in asked and (5, "stance") in asked,
+             "a page with nobody on it is not asked who is there")
+    out.that("yard-p4" not in kinds, "a page of figures is not a new fight")
+    out.that(scenes["yard"]["_gist"][0]["quote"] == ""
              and scenes["gate"]["_gist"][0]["quote"] == pages[1],
              "a reason the page does not give is dropped, and one it does is "
              "kept in the page's own words",
              f"{scenes['gate']['_gist'][0]['quote']!r}")
-    out.that((5, True) not in asked and (5, False) in asked,
-             "a page with nobody on it is not asked who is there")
+    out.that([scenes[at]["difficulty"] for at in (
+        "gate", "yard-p6-fight", "yard-p7-if")]
+        == ["standard", "hard", "deadly"],
+        "a fight is ordinary unless the page's own words say otherwise, and "
+        "one the page warns off is the hardest there is",
+        f"{[(k, v.get('difficulty')) for k, v in scenes.items()]}")
 
     foes = {f["name"]: f for s in woven["scenes"] for f in s.get("foes", ())}
-    out.that("the chained miners" not in foes and "the captain" in foes,
-             "a victim is not a foe", f"{sorted(foes)}")
+    out.that("chained miners" not in foes and "the captain" in foes,
+             "a captive is not a foe", f"{sorted(foes)}")
     out.that(foes["wardens"]["rank"] == "standard"
-             and foes["the captain"]["rank"] == "elite",
-             "a group called elite is fielded standard, and a leader is not")
+             and foes["the captain"]["rank"] == "elite"
+             and foes["Vorlan"]["rank"] == "solo",
+             "a group called elite is standard, a solo with a crew is an "
+             "elite, and a solo alone stays one")
     out.that(foes["pit crew"]["count"] == gist.HORDE
-             and scenes["yard-p3"]["difficulty"] == "deadly",
-             "too many to count is a horde, and hopeless is as hard as a "
-             "fight here gets")
-    out.that(foes["shades"]["count"] == 5,
-             "and one for each hero is as many as there are heroes")
+             and foes["shades"]["count"] == 5,
+             "too many to count is a horde, and one for each hero is as many "
+             "as there are heroes")
     built = module_mod.parse(woven, Path("probe.json"))
+    held = built.scene("yard-p9").npcs
+    out.that([n.looks for n in held] == ["standing about"] * 2,
+             "and the loader reads them as people", f"{held}")
     board = cast_list.resolve(built.scene("yard-p3"), party_level=4,
                               draw=random.Random(7))
-    names = {d.name for d in board.flavours}
-    out.that(names == {"pit crew", "the captain"},
-             "and the result loads and fields both lines", f"{names}")
+    fielded = {d.name for d in board.flavours}
+    out.that(fielded == {"pit crew", "the captain"},
+             "and the result loads and fields both lines", f"{fielded}")
     out.that(raw["scenes"][0]["kind"] == "roleplay",
              "the adventure handed in is left as it was")
 
@@ -168060,10 +168167,18 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
                     .startswith(body))
         stance, when, night, words = told[page]
         have = schema["properties"]
-        which = next(k for k in ("beings", "night", "page", "stance")
-                     if k in have)
+        which = next(k for k in ("beings", "night", "page", "hard", "answer",
+                                 "stance", "trigger") if k in have)
+        if which == "beings" and "starts" in have["beings"]["items"][
+                "properties"]:
+            which = "starts"
         asked.append((page, which))
         return {
+            "starts": {"beings": [{"name": f"warden {page}", "does": "",
+                                   "starts": "attacks"}]},
+            "answer": {"cause": "", "answer": "starts"},
+            "hard": {"quote": "", "hard": "normal"},
+            "trigger": {"quote": "", "trigger": ""},
             "beings": {"beings": [{
                 "name": f"warden {page}", "count": 1, "side": "foe",
                 "role": "soldier", "rank": "standard", "nature": kind,
@@ -168104,7 +168219,7 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
              "a fight the page only tells the DM about is not fielded",
              f"{road}")
     out.that((1, "page") not in asked and (2, "page") in asked,
-             "and only a fight is asked whether it is happening")
+             "and only an attack is asked whether it is happening")
     out.that(road == [
         "s1", "fight s2", "breath", "fight s2-p4", "night", "s5",
         "fight s5-p6", "night", "fight s7", "night", "s8", "fight s9",
@@ -170750,7 +170865,8 @@ DRIVERS = {
     ),
     "encounter_gist": (
         an_encounters_gist_becomes_a_scene_the_builder_can_field,
-        "a model's reading of a page becomes scenes that load and field",
+        "a fight starts by itself only when the page has somebody attack "
+        "whatever the party does; the rest is a choice",
     ),
     "gist_rests": (
         an_imported_book_lets_the_party_rest_and_skips_its_summaries,

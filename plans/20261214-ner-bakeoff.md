@@ -1402,3 +1402,87 @@ Offering `summary` as a fifth stance did nothing: it was never chosen in 22
 pages. **Asked as its own question** -- run from this page, or told about
 beforehand -- it is right on 17 of 22, dropping 7 of the 10 false fights and
 none of the 8 real ones. Not built in yet, and not tried on another book.
+
+### Rests, and pages that only tell of a fight
+
+Both built in. `qwen3:14b` on the desktop: now-or-about right on 19 of 22
+pages, nights on 24 of 27. The book came out at 15 fights with 9 nights and
+5 short rests. **The party still died in all 24 replays**, 18 of them in one
+fight: a solo monster fielded with eight helpers.
+
+### Who starts it?
+
+Most encounters in this book are not fights. So a fight now starts by itself
+only when the page has somebody attack whatever the party does. Anybody else
+gets a scene to talk in, with the fight behind a choice.
+
+* Two questions: who starts it, then a check on each attacker the first one
+  names. Code drops one whose own sentence has an `if` in it.
+* The page as a whole must not read as talk.
+* A solo in company is an elite. A fight is ordinary unless the page's own
+  words say otherwise.
+
+| | before | now |
+|---|---|---|
+| right on 28 labelled pages | about 15 | 22 |
+| fights the party cannot skip | 15 | 12 |
+| fights behind a choice | 0 | 36 |
+| replays that finish the book, of 6 | 0 | 2 |
+
+**The labels are Claude's and nobody has checked them, and the 28 pages were
+used to pick the rule.** So 22 flatters it. On 13 more pages with no attacker,
+two false alarms before the talk rule and none after; those two pages helped
+prompt that rule. On ten pages of six other adventures it got 7, before the
+talk rule, and that was not run again.
+
+* **Four replays die: three on one page, one on another.** The three are a
+  false alarm, a page that warns the party off attacking two hundred.
+* Letting only pages read as `fight` start one fixes that page and loses two
+  real attackers: 21 of 28. Not built.
+* **Typed lines pick the right choice 24 of 24**, on 8 of the 36 scenes, with
+  the 7B: attack, ask, walk away. Played through, an attack starts the fight
+  and the story carries on after it.
+* The replays are silent players, so they never pick a fight.
+* 21 deliberate breaks, all caught. One was missed at first and the check was
+  made stricter.
+
+### Intent: what they want, what sets them off, when they stop
+
+Tried first, then built. Camille, 2026-12-22:
+
+> *"I'm thinking maybe having the encounters have an "intent" that is passed
+> to the DM might be useful?"*
+
+The scenes with a choice list no characters, so the DM gets the page's first
+words and nobody to play. And a being that fights "only if" keeps no record
+of the if. Tried on 13 beings from 11 pages, answers written first.
+
+* **Eight fields in one question failed.** An example in the prompt, fighting
+  to the death, came back for almost everybody.
+* **Three short questions work.** What sets them off: 10 of 13, one of those
+  a lucky match on the wrong sentence. When they stop: 11 of 13. Same
+  answers, same key, so the second try had seen the first one fail.
+* **What they hide is mostly made up.** Dropped.
+* **It cannot tell a real attacker from a false one.** Asked about the 12
+  fights that start by themselves, it finds something for every one. The only
+  safe use there: a trigger that is just "attack" means they do not start it,
+  which fits one page and no real attacker.
+* **The DM plays the right person in 3 of 4 scenes with it, 0 of 4 without.**
+  One reply each, on the 7B, read by Claude. Without it the person spoken to
+  never answers. In the fourth the page's own fight takes over both ways,
+  before anybody has rolled.
+
+**Built, and the book read again.** 35 scenes have people in them, 28 have a
+trigger, and somebody whose only trigger is being attacked no longer starts
+it. The goal, late arrivals and terrain are saved again.
+
+| | before | now |
+|---|---|---|
+| right on 28 labelled pages | 22 | 23 |
+| replays that finish, of 6 | 2 | 4 |
+
+* Typed at 10 live scenes: the trigger starts the fight 10 of 10, walking
+  away 10 of 10. **Plain talk set one off 3 times in 20**: two of the three
+  on a trigger that is not something a hero does, such as looking weak.
+* Some triggers are wrong readings of the page. Nobody has counted them.
+* 10 deliberate breaks, all caught.

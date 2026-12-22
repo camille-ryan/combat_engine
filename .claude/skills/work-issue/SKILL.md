@@ -19,10 +19,9 @@ body's census has been off by tenfold. If nothing printed, run it again as
 1. **Read the `CLAUDE.md` for the component you are working in**, and
    `docs/AUTHORING.md` before writing any content row. Load
    `gate-a-change` before you commit.
-2. **Implement it. Commit to master with `git cc`** (author
+2. **Implement it. Commit with `git cc`, on your session's branch** (author
    `Claude (Camille)`), one `Closes #N` **per issue** — `Closes #12, #13`
-   closes only #12. No branch, no PR; that is not how this repo records
-   work. If `git cc` is missing it is an untracked alias; use
+   closes only #12. No PR; `parallel-sessions` says how it reaches master. If `git cc` is missing it is an untracked alias; use
    `git -c author.name='Claude (Camille)' -c author.email='rdbrady@gmail.com' commit`.
 3. **`Closes` does nothing until a push**, which this repo rarely does. So
    **close by hand, with the measurement.**

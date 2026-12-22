@@ -3,11 +3,17 @@
 
     uv run scripts/gist.py modron-ocr --url http://localhost:11435 --model qwen3:14b
     uv run scripts/gist.py modron-ocr --pages 36-42 ...     some pages only
+    uv run scripts/gist.py modron-ocr --score               against the key
 
 Starts from what `convert.py` built (`v3/`), asks about every page, and
 writes `v4/` beside it, so the two can be played against each other. Answers
 are kept in `v4/gists.jsonl` as they arrive: stop it and run it again to
 carry on. Delete that file to ask afresh.
+
+`--score` needs no model. It reads `modules/<id>/gist-key.json`, which says
+per page who attacks whatever the party does (`{"attacks": {"21": ["part of
+a name"], "48": []}}`), and prints every page the reading has wrong. The key
+holds names, so it stays out of the tree. **Run it after changing a prompt.**
 
 `src/combat_engine/story/gist.py` is what it asks and why.
 """
@@ -28,15 +34,47 @@ from combat_engine.story import module as module_mod
 ARM = "v4"
 
 
+def score(module: str) -> int:
+    """The last reading against a person's. Exit 1 if there is no key."""
+    key = importer.MODULES / module / "gist-key.json"
+    kept = intake.where(module, ARM) / "gists.jsonl"
+    if not key.exists() or not kept.exists():
+        print(f"needs both {key} and {kept}")
+        return 1
+    read: dict[str, dict] = {}
+    for line in kept.read_text().splitlines():
+        row = json.loads(line)
+        read[row["page"]] = row["gist"]
+    right = asked = 0
+    for page, want in json.loads(key.read_text())["attacks"].items():
+        if page not in read:
+            print(f"  p{page}: not read")
+            continue
+        asked += 1
+        got = [f["name"].lower() for f in read[page]["foes"]]
+        if bool(got) == bool(want) and all(
+                any(w in name for w in want) for name in got):
+            right += 1
+        else:
+            print(f"  p{page}: want {want or 'nobody'}, got {got or 'nobody'}"
+                  f" ({read[page]['stance']})")
+    print(f"{right} of {asked} pages right on who attacks")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("module", help="a folder under modules/")
     ap.add_argument("--url", default="http://127.0.0.1:11434")
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--model", default="qwen3:14b")
+    ap.add_argument("--score", action="store_true",
+                    help="compare the last reading with gist-key.json")
     ap.add_argument("--pages", default="", help="e.g. 36-42. Default: all")
     args = ap.parse_args()
+    if args.score:
+        return score(args.module)
 
     source = intake.where(args.module, propose.ARM) / "module.view.json"
     if not source.exists():

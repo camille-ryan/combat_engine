@@ -84,7 +84,7 @@ ROOT = Path(__file__).resolve().parents[1]
 #: **`data/` is a link and not a copy on purpose**, and the root
 #: `CLAUDE.md` is the reason: ETL work happens on master, so a worktree
 #: must never rebuild. `scripts/build.py` refuses from one.
-LINKED = ("data", "localization", "modules")
+LINKED = ("data", "localization", "modules", "compendium.sqlite")
 
 #: Where a wave's worktrees go. The existing convention on this machine --
 #: two of the four live worktrees are already here.
@@ -165,9 +165,9 @@ def _stale_leaks(wt: Path) -> bool:
     return "NOTHING_IN_SCOPE" not in path.read_text(errors="ignore")
 
 
-def check() -> int:
+def check(only: Path | None = None) -> int:
     """Audit every worktree. Exit 1 if any one's gates are not live."""
-    trees = _worktrees()
+    trees = [only] if only else _worktrees()
     if not trees:
         print("no worktrees. Nothing to check.")
         return 0
@@ -242,7 +242,7 @@ def check() -> int:
     return 0
 
 
-def add(name: str, base: str) -> int:
+def add(name: str, base: str, branch: str = "") -> int:
     """Create and furnish one worktree, and refuse to report success blind."""
     wt = WAVES / name
     if wt.exists():
@@ -250,7 +250,7 @@ def add(name: str, base: str) -> int:
         return 2
 
     WAVES.mkdir(parents=True, exist_ok=True)
-    branch = f"wave-{name}"
+    branch = branch or f"wave-{name}"
     print(f"worktree  {wt}  on {branch} from {base}")
     done = _run("git", "worktree", "add", "-b", branch, str(wt), base, cwd=ROOT)
     if done.returncode != 0:
@@ -282,7 +282,7 @@ def add(name: str, base: str) -> int:
         return 1
 
     print("\nverifying -- a worktree whose gates are blind is worse than none")
-    return check()
+    return check(only=wt)
 
 
 def remove(name: str) -> int:
@@ -308,6 +308,10 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--add", metavar="NAME",
                     help="create and furnish a worktree for one agent")
+    ap.add_argument("--session", metavar="NAME",
+                    help="the same for a whole session, on a branch of that "
+                    "name. The `parallel-sessions` skill says how they work "
+                    "together")
     ap.add_argument("--base", default="HEAD",
                     help="what to branch from (default HEAD)")
     ap.add_argument("--remove", metavar="NAME", help="tear one down")
@@ -317,6 +321,12 @@ def main() -> int:
 
     if args.add:
         return add(args.add, args.base)
+    if args.session:
+        bad = add(args.session, args.base, args.session)
+        if not bad:
+            print(f"\nstart it:  cd {WAVES / args.session} && claude\n"
+                  f"then type: /rename {args.session}")
+        return bad
     if args.remove:
         return remove(args.remove)
     return check()

@@ -317,6 +317,7 @@ sizes where a win rate is still noise.
 | `leaks.py` | has a printed name got into the repo, a spec, a quoted run in a comment, a commit message or an issue, or has a **changed** file quoted an adventure the user owns, named its cast, or named one of its own graph's entities; `--specs`, `--cited`, `--modules`, `--categories`, `--ingest`, `--everything`, `--history`, `--issues`, `--staged` |
 | `symbols.py` | the authoring vocabulary, sorted into categories and written to `docs/`. Verifies the committed files; `--write` |
 | `parity.py` | is every row the compendium prints accounted for in `game.db` — a reasoning error rather than a bug, so it is asked rather than assumed |
+| `gist.py` | who is on each page of an imported adventure and who starts a fight, with a local model. `--score` checks it against a key and needs none. Not in `check.py`: needs `modules/` |
 | `intake.py` | arm two's skeleton for a module, and what it dropped; `--all`, `--check-table` |
 | `ingest.py` | a module's pages into a story graph, locally. Not in `check.py` — `--ingest` there is `leaks.py`'s flag, which is a different question |
 | `parse.py` | does every parser agree with the column the compendium states for itself — the **parse-level harness** `build.py` names, so an `etl/` change is checkable without a rebuild. Reads `compendium.sqlite`, never `game.db`; `--show <id>`, `--limit` |
@@ -338,7 +339,7 @@ sizes where a win rate is still noise.
 | `spec.py` | the sanitised brief handed to an author |
 | `shapes.py` | what each monster looks like and how that is known; `--find` searches your books for the weak ones. Not in `check.py`: run it when books are added |
 | `vocab.py` | the generated `Cast` surface — the authority on what exists; `--find` searches docstrings |
-| `worktree.py` | a worktree per content agent, furnished so its gates can see their subject; `--add`, `--check`, `--remove`. Not in `check.py`: a setup tool, and a wave is rare |
+| `worktree.py` | a worktree per content agent or per session, furnished so its gates can see their subject; `--add`, `--session`, `--check`, `--remove`. Not in `check.py`: a setup tool, and a wave is rare |
 | `triage.py` | for every blocked symbol, does the thing already exist? Ranks candidates; `fixtures/triage.json` holds the verdicts and `--drift` reconciles them |
 | `twins.py` | for every blocked row, has somebody written the same card? Ranks pairs — **not a gate**. `--declared-twice` **is** one and is in `check.py` |
 | `fight.py` | play a whole fight and print the log |
