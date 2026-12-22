@@ -1,91 +1,79 @@
 # Combat Engine
 
-This project aims to recreate 4e D&D as a playable combat engine.
+**A tabletop role-playing game that runs on a computer, with an AI that plays the monsters and a language model that runs the story.** One person directs it. AI coding agents write almost all of the code.
 
-## Legally Distinct 4e
+You need no game knowledge to read this. In short: a small team of heroes explores a story, and sometimes they fight on a grid, taking turns. A human referee normally plays the monsters, tells the story and applies thousands of pages of rules. This project does all three.
 
-Game systems are not able to be trademarked, but prose is. All potentially trademarked content is to be stripped out of the main engine and stored in a separate lookup table. For example, powers will be referenced as p#### instead of "power name" within the code. If this project is distributed, users can supply their own localization. When agents are translating powers, monsters, etc. into code, they MUST NOT be supplied the flavor text or power names. Monster abilities should be stored similar to powers and should share ops.
+It is built on the 4th edition rules of Dungeons & Dragons, which makes it a hard test. There are thousands of cards, and each one can bend the rules in its own way.
 
- ## Game Paradim
- We will use Entity Component System to handle game data. Most if not all actions will need to be treated as events, becuase many of 4e's abilities trigger off of them. For example:
- - Creature enters zone
- - Creature enters square adjacenet to another creature.
- - Creature attacks another creature.
- - Creature leaves a space adjacent to another creature.
+## What is interesting here
 
- ## Creation process
- The goal is to make things playable as we go along. This must start with a basic framework, followed by materials required for level 1 play, then level 2, then level 3, etc. Currently, the scope of this project is up to level 10 for PCs, and level 13 for monsters.
+| Skill | What was done | Read more |
+|---|---|---|
+| **Agentic coding** | AI agents wrote 99.6% of 4,071 commits in 90 days, working from a public issue tracker, with written rules and automatic checks | [How the agents work](docs/guide/agentic-coding.md) |
+| **LLM engineering** | A story engine on small local models, built to limit what the model can make up, and to keep it from deciding any outcome | [Story engine](docs/guide/story-engine.md) |
+| **Machine learning** | Compared ways to find names in text and fine-tuned small classifiers, with controls, baselines and results that didn't work out | [ML experiments](docs/guide/ml-experiments.md) |
+| **Game AI** | A scoring AI that plays both sides. Tuning by self-play is next, then reinforcement learning | [Combat AI](docs/guide/combat-ai.md) |
+| **Data engineering** | A pipeline from a messy database of 121 tables to clean, typed data, with checks for lost or changed rows | [Data pipeline](docs/guide/data-pipeline.md) |
+| **Software design** | An event-driven rules engine that replays any fight exactly from its seed | [Rules engine](docs/guide/rules-engine.md) |
+| **Evaluation** | Over 30 automatic checks that run the real game, and are themselves tested by breaking the code on purpose | [Checking the work](docs/guide/evaluation.md) |
+| **Web** | FastAPI and plain JavaScript, with a 3D tabletop view | [Web app](docs/guide/web-app.md) |
 
- Base set includes fighter, cleric, thief, and wizard.
+## How it fits together
 
- Powers and monster abilities in 4e are well defined, but often complex.
+```mermaid
+flowchart LR
+    DB[(Rules database)] --> ETL[Data pipeline]
+    ETL --> Cards[Rules cards as code]
+    Cards --> Engine[Rules engine]
+    AI[Combat AI] <--> Engine
+    Books[Adventure books] --> Import[Import with language models]
+    Import --> Story[Story engine]
+    Story <--> Engine
+    Engine --> Web[Web app]
+    Story --> Web
+```
 
- The corpus of effects should grow as we implement powers, monsters, feats, etc. An entity MUST be fully implemented before it is added, **or it carries a marker saying what it is waiting for** — `todo=`, `dropped=` or `narrative=`. This started life as a flat no-stubs rule; `CONTRIBUTING.md` explains why that was reversed deliberately at ~1,900 items and ~1,675 feats, and why a half-written row still cannot look finished.
+The parts are kept apart on purpose, and an automatic check fails if one reaches into another where it shouldn't. The rules engine never talks to a language model. A model can suggest and describe, but only the engine decides what happens.
 
- All powers, monsters, etc. should be *hand coded* by claude rather than produced programmatically through regex. The one exception is a small `_feature(ref, what)`-style helper for a run of rows that genuinely share a marker.
+## Size
 
- ## System notes
- There are several kinds of effects.
- - Effects which apply only to a single entity, for example:
-    - Blinded
-    - Dazed
-    - Deafened
-    - Dying
-    - Grabbed
-    - Helpless
-    - Immobilized
-    - Marked
-    - Petrified
-    - Prone
-    - Removed from play
-    - Restrained
-    - Slowed
-    - Stunned
-    - Surprised
-    - Unconscious
-    - Weakened
- - Effects which are relational
-    - Grabbed (x is grabbed by y, also: x is grabbing y)
-    - Hidden (x is hidden from y)
-    - Marked (x is marked by y, note that a creature can only be marked by a single other entity)
-    - Dominated (x is dominated by y)
-    - Flanked (x is flanked by y and z. Therefore, x grants combat advantage to y and z)
-    - Combat advantage (usually. Some effects may cause a creature to grant combat advantage to all enemies)
-    - Ally of (creatures are not allies to themselves)
-    - Enemy of
- - There are also many conditional effects which are specified by powers and monster abilities. These can be thins like "+1 ac until the end of your next turn
+Counted on 2026-12-22.
 
- - There are several types of actions:
-   - Standard, Move, and Minor actions can be taken on a creature's turn. A standard action can be converted to a move action. A move action can be conveted to a minor action.
-   - Immediate interrupts occur before the trigger.
-   - Immediate reactions occur after the trigger.
-   - A creature can only take one immediate action per round.
-   - Opportunity attacks can be taken once per turn.
-   - Free or no actions may be taken outside of a creature's turn if the power species.
- - Effects can have severla kinds of durations:
-   - Until end of your next turn.
-   - Until the end of the target's next turn.
-   - Save ends
-   - Until the end of combat
-   - Sustain (action type) requires an action (usually minor) to be used to prolongue the effect.
+| | |
+|---|---|
+| Rules written as code | 23,919 entries, 99% finished |
+| Python | about 840,000 lines in the app, most of it rules cards, and 238,000 in checks and tools |
+| Monsters in the data | 3,142 |
+| Issues | about 1,880 filed, 1,770 closed |
+| Commits | 4,071 since 2026-09-24 |
 
- - Some powers can create zones, conurations, auras, etc. If a power has an ongoing "allies adacent" or "enemies adjacent", treat it as an aura 1. These must track who originated them. They typically act on the creator's turn, and can sometimes be dispelled or interrupted by interacting with the caster.
+Lines of code measure size, not quality. The rules cards are long because each one is written separately from its printed card, not generated by a script. [Checking the work](docs/guide/evaluation.md) covers quality.
 
- ## Combat AI
- - To start, we use preprogrammed policies to determine monster actions. Open questions:
-   - How do we handle compound actions like "attack dealing x damage, then move up to 2 squares". Is this treated as 25 separate options for a singal target?
-   - How do we handle different ordering? (Action first, then move or vice versa)
- - Ideally at some point we can use RLHF to determine policies based on watching how the player plays.
+## What works today
 
- ## House Rules
- - Level bonuses are stored separately so that we can "mod" the game to remove or attenuate them (likely +1 per 5 levels). Related: Option to gift players the flat attack and defence bonuses the feat tax assumes. Additional option to gift the feat that lets a class make its melee basic attack off its best ability (`f1016`) to relevant classes. 
- - Default mounts in 4e are creatures that die easily to AoE. Optionally, treat mounts as magic items which alter the rider's movement modes and space, and allow the mount's actions (attacks, etc.) to be used in place of the rider's. For example, use a standard action to use one of that mount's standard action abilities.
- - hex map mode
- - Compound monsters. Pseudo solos and elites made by having two monster statblocks share the same space, hp pool, initiative, etc. They should act on multiple initiatives. 3 paradigms.
-  - HP damage makes the monster more dangerous. Sequential monsters in the entity become active at hp thresholds.
-  - HP damage makes the monster less dangerous. Sequential monsters die off at hp thresholds.
-  - HP damage has no effect on the monster. It has all abilities until its full hp pool is depleted.
-  - In all of these, control effects with single targets only disable one part of the monster.
+- **Fights** run from start to finish. A person can play the heroes, or the AI can play both sides.
+- **Characters** are built automatically. The rules cover play up to level 10 for PCs, and level 13 for monsters. (PCs are player characters, the heroes.)
+- **Adventures** play as a chain of scenes: talking, skill challenges, fights and rest. Wounds and used-up powers carry over.
+- **The web app** plays fights on a flat board. The 3D table shows recorded fights, and playing on it is being built.
 
- ## Reflavoring
- - The eventual story engine should be able to select monsters and reflavor them to fit the story. Usually this will be just generating their names and descriptions, but sometimes this may also involve changing damage types, e.g. from fire to necrotic. 
+**Not done yet:** training the combat AI, a knowledge graph that takes in setting books as well as adventures, and dropping in any adventure without cleaning it up by hand.
+
+## Running it
+
+**The game data is not included, because the book text belongs to its publisher.** The code holds rules and ID numbers only. Names and descriptions stay in a private file, and automatic checks look for any that slip into the code. Without your own copy of the rules database you can read the code, but not play.
+
+With `compendium.sqlite` in the main folder, Python 3.13 and [uv](https://docs.astral.sh/uv/):
+
+```
+uv sync --extra api
+uv run scripts/build.py                                       # build the game data
+uv run uvicorn combat_engine.api.app:app --port 8765          # play in a browser
+uv run scripts/fight.py --seed 7 --level 5                    # or watch the AI play itself
+```
+
+## More
+
+- [Design notes](docs/DESIGN_NOTES.md): the original ideas and house rules
+- [Story graph design](docs/STORY_GRAPH.md): how the story engine keeps facts straight
+- [Open issues](https://github.com/camille-ryan/combat_engine/issues): what is being worked on now
