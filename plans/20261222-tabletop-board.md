@@ -1,6 +1,6 @@
 # Tabletop board: paper minis on a 3D table
 
-Status: step 1 built, on the replay page. Waiting for Camille to judge the feel.
+Status: steps 1 to 3 built, on the replay page. Camille liked the feel. Next: step 4.
 
 ## Decided with Camille (paraphrase, chat 2026-12-22)
 
@@ -67,9 +67,10 @@ like get one cutout per creature kind.
    Built: `web/table.js`, `web/minis.js`. Gear is **guessed** from class and
    role until step 2. Walls are low instead of fading. Not in `browser.py` yet;
    that is step 4.
-2. **Recipe.** Add `mini` to `ActorDTO`. Fill it from `Gear`.
-3. **Parts.** One build, all armours, shields, main weapon groups, four grips.
-   Show: swap a weapon mid-fight, the mini changes.
+2. **Recipe.** Built: `mini` on `ActorDTO`, filled by `api/mini.py` from `Gear`,
+   the race, and a monster's printed equipment.
+3. **Parts.** Built: every shape, head, armour and shield, and most weapon
+   groups. Drawing another weapon changes the mini.
    *Stop: Camille judges the art.*
 4. **Play on it.** Clicks, hover cards, aim and move squares, zones.
    Port the `browser.py` checks before the new board becomes the default.
@@ -77,6 +78,19 @@ like get one cutout per creature kind.
 6. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
 
 Step 1 touches `web/` only. Step 2 also touches `api/`.
+
+## What each monster looks like
+
+`api/mini_shapes.tsv` has a shape for all 3,142, looked up in this order:
+
+1. the card: 2,199
+2. books in `resources/` and `modules/`: 133
+3. the web: 362
+4. nothing found: 246 from memory, 202 guessed
+
+`scripts/shapes.py --find` searches the books again when new ones are added.
+No monster manual is in `resources/`, and that is the biggest gap.
+Most web answers rest on search summaries of fan sites, some about other editions.
 
 ## Open
 

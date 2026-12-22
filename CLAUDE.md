@@ -150,7 +150,12 @@ issue holds the design and its two load-bearing proofs.
 * **The main session may read a name and tell Camille**, in chat. That is
   not redistribution and is sometimes the only way to settle a question.
 * **Search the web for a *mechanic* you do not understand — never for a
-  name.** Those are different questions and only the second is forbidden.
+  name, except to learn what a creature looks like.** Only a plain shape
+  word comes back into a tracked file. Look in the card first, then the
+  books. Camille, 2026-12-22:
+
+  > *"and if not in KB then google search to see if we can find descriptions
+  > in a D&D wiki for example."*
 
 ## Global rules
 

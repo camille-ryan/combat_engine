@@ -46,6 +46,7 @@ from combat_engine.engine.types import ActionType, Condition, Defense
 from combat_engine.engine.zones import Zone
 
 from . import dto
+from .mini import mini
 from .session import Session
 from .wire import Wire
 
@@ -292,6 +293,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         immune=", ".join(sorted(d.value for d in res.immune)) if res and res.immune else None,
         threat=_threat(session, eid),
         subtypes=None,
+        mini=mini(world, eid),
     )
 
 

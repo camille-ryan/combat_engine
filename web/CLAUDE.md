@@ -53,6 +53,9 @@ Global rules are in the root `CLAUDE.md`.
   `table.js` alone, and load `table.js` with `import()`, so the flat board
   never downloads it.
 * **Mini art is original**, never traced or copied from a book.
+* **`minis.js` draws what `actor.mini` says and guesses nothing about gear.**
+  A shape word in `api/mini_shapes.tsv` needs a drawing in `DRAW`; one
+  without is a lettered counter.
 
 ## Seam
 
