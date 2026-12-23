@@ -81,7 +81,9 @@ like get one cutout per creature kind.
    every fight. Not saved with a saved party yet: that needs a place in its file.
 6. **Dice.** Built. Every attack and saving throw rolls a d20 on the table, showing the
    number the server rolled. Damage dice are not shown: only their total is sent.
-7. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
+7. **Counters and glass walls.** Built. Each condition is a round counter by the base,
+   four at most. A wall goes see-through while somebody is behind it.
+8. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
 
 Step 1 touches `web/` only. Step 2 also touches `api/`.
 

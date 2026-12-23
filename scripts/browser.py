@@ -2068,6 +2068,69 @@ def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN0
     page.locator("#looks-panel").get_by_text("Done", exact=True).click()
 
 
+def _check_glass(page, check: Checks, state: dict) -> None:  # noqa: ANN001
+    """A wall goes see-through when somebody is behind it, from where the viewer sits.
+
+    The table opens looking from the corner where x and y are largest, so a wall hides
+    whoever is just past it at a smaller x + y. Half a turn makes that the other way about.
+    """
+    walls = {tuple(sq) for sq in state["board"]["blocking"]}
+    where = [_middle(a) for a in state["actors"]]
+
+    def clear() -> set[tuple[int, int]]:
+        pairs = (sq.split(",") for sq in _table(page).get("clear", "").split())
+        return {(int(x), int(y)) for x, y in pairs}
+
+    def behind(wall: tuple[int, int], way: int) -> bool:
+        """Is anybody straight past this wall, close enough for it to cover them?"""
+        gaps = [((wall[0] + 0.5 - x) * way, (wall[1] + 0.5 - y) * way) for x, y in where]
+        return any(0.5 < dx + dy < 4 and abs(dx - dy) <= 2 for dx, dy in gaps)
+
+    near = {w for w in walls if behind(w, 1)}
+    far = {w for w in walls if behind(w, -1)}
+    if not near or near == far:
+        check.skip("a wall hiding a mini goes see-through", "no wall hides anybody on this seed")
+        return
+    check.that(_became(page, lambda: clear() == near), "a wall hiding a mini goes see-through",
+               f"{clear()} are, {near} should be, of {len(walls)}")
+    for _ in range(2):
+        page.locator("#turn-right").click()
+    check.that(_became(page, lambda: clear() == far),
+               "and is solid again once the table is turned",
+               f"{clear()} are clear, {far} should be")
+    for _ in range(2):
+        page.locator("#turn-left").click()
+    _became(page, lambda: clear() == near)
+    page.wait_for_timeout(500)  # the last quarter turn is still going round
+
+
+def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Whoever is suffering something has a counter for it, and nobody else has one."""
+    _restart(page, AURA_SEED, served)
+    unseen = {"prone", "dead", "dying", "removed"}  # shown by the mini lying down
+    want = {}
+    for a in served[-1]["actors"]:
+        words = {w.replace(" ", "_") for w in a["conditions"] if w not in unseen}
+        words |= {"ongoing"} if any(e.get("ongoing") for e in a["effects"]) else set()
+        if words and a["hp"] > 0:
+            want[a["id"]] = words
+
+    def laid() -> dict[str, set[str]]:
+        pairs = (c.split(":") for c in _table(page).get("counters", "").split())
+        return {who: set(words.split(",")) for who, words in pairs}
+
+    if not want:
+        check.skip("a condition is a counter by the mini", "nobody has one on this seed")
+        return
+    # A stun already says dazed, so fewer counters than words is right; other words are not.
+    check.that(
+        _became(page, lambda: laid().keys() == want.keys()
+                and all(words <= want[who] for who, words in laid().items())),
+        f"a condition is a counter by the mini ({', '.join(sorted(set().union(*want.values())))})",
+        f"{laid()} on the table, {want} on the wire",
+    )
+
+
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
     """Play a turn on the 3D table with nothing but the mouse. #1857.
@@ -2093,6 +2156,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         f"all {len(want)} creatures stand where the server says",
         f"{_where(page)} vs {want}",
     )
+
+    _check_glass(page, check, state)
 
     # Every creature square: a mini stands taller than its square, so this is a pointer
     # on the picture as often as on the floor.
@@ -2235,6 +2300,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         )
 
     _check_looks(page, check, served)
+    _check_counters(page, check, served)
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
     # is the claim: a mini seen on a square it neither started nor finished on.

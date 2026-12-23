@@ -13,6 +13,9 @@
  * `lit` (how many squares of each tone), `over` (the square under the pointer) and `dice`
  * (the last few dice, `event:number`, the number read off the face turned to the viewer).
  *
+ * `counters` is who has which counters by their base (`id:word,word`), and `clear` is the
+ * wall squares gone see-through because somebody is behind them.
+ *
  * It knows no rules. `light(marks)` colours squares it is told to, and `onPick(square)`
  * says where somebody clicked.
  */
@@ -27,6 +30,7 @@ import {
   worldDelta,
   worldToSquare,
 } from "./coords.js";
+import { countersFor, paintCounter } from "./counters.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, paintMini, seedOf } from "./minis.js";
 
@@ -197,6 +201,10 @@ function words(text, colour, wide) {
   });
 }
 
+/** Counters: how big across, and how far apart. */
+const COUNTER = 0.36;
+/** How solid a wall is while it hides somebody. */
+const GLASS = 0.3;
 const DIE = 0.46;
 /** From the middle of a d20 to the middle of a face, for a radius of one. */
 const DIE_FLAT = 0.7947;
@@ -313,6 +321,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   };
   const brick = keep(bricks());
   const trapFace = keep(trapTile());
+  const counterFaces = new Map();
+  const disc = new THREE.CircleGeometry(COUNTER / 2, 28);
   const die = d20();
   const dieSkins = {};
   for (const [side, colour] of Object.entries(DIE_COLOUR)) {
@@ -421,8 +431,42 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     camera.position.copy(from).multiplyScalar(far / view.zoom).add(target);
     camera.lookAt(target);
     camera.updateMatrixWorld();
-    for (const s of stands.values()) s.yaw.rotation.y = yawOf(s);
+    for (const s of stands.values()) {
+      s.yaw.rotation.y = yawOf(s);
+      s.tray.rotation.y = view.yaw;
+    }
+    seeThrough();
     draw();
+  }
+
+  /** Make glass of any wall that stands between the viewer and a mini. */
+  function seeThrough() {
+    const blocks = ground.children.filter((o) => o.userData.wall);
+    const hiding = new Set();
+    const side = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
+    const look = new THREE.Raycaster();
+    ground.updateMatrixWorld();
+    for (const s of stands.values()) {
+      for (const up of [0.1, 0.4, 0.75]) {
+        for (const across of [-0.7, 0, 0.7]) {
+          const spot = s.root.position.clone().addScaledVector(side, across * s.radius);
+          spot.y = up * (s.down ? 0.4 : s.tall);
+          const to = spot.clone().sub(camera.position);
+          look.far = to.length();
+          look.set(camera.position, to.normalize());
+          for (const hit of look.intersectObjects(blocks, false)) hiding.add(hit.object.userData.wall);
+        }
+      }
+    }
+    for (const block of blocks) {
+      const glass = hiding.has(block.userData.wall);
+      if (block.material.transparent === glass) continue;
+      block.material.transparent = glass;
+      block.material.opacity = glass ? GLASS : 1;
+      block.material.depthWrite = !glass;
+      block.material.needsUpdate = true;
+    }
+    host.dataset.clear = [...hiding].sort().join(" ");
   }
 
   function fits() {
@@ -550,6 +594,10 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     }
     card.position.y = BASE_THICK + tall / 2 - tall * SUNK;
     upright.add(base, health, card);
+    // Turned to the viewer apart from the figure, which faces where it is going.
+    const tray = new THREE.Group();
+    tray.rotation.y = view.yaw;
+    root.add(tray);
     root.traverse((o) => {
       o.userData.actor = actor.id;
     });
@@ -562,6 +610,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       card,
       health,
       glow,
+      tray,
+      counters: [],
       radius,
       tall,
       span,
@@ -595,6 +645,23 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       sheet.material.color.set(gone ? "#8f8a88" : "#ffffff");
       sheet.material.emissiveIntensity = gone ? 0.12 : GLOW;
     }
+  }
+
+  /** Lay out a mini's counters in a row at the front of its base. */
+  function lay(s, words) {
+    if (s.counters.join() === words.join()) return;
+    s.counters = words;
+    s.tray.clear();
+    words.forEach((word, i) => {
+      if (!counterFaces.has(word)) {
+        counterFaces.set(word, new THREE.MeshBasicMaterial({ map: keep(textureOf(paintCounter(word))) }));
+      }
+      const counter = new THREE.Mesh(disc, counterFaces.get(word));
+      counter.position.set((i - (words.length - 1) / 2) * COUNTER * 1.05, 0.2, s.radius + 0.06);
+      counter.rotation.x = -TILT;
+      counter.userData.actor = s.id;
+      s.tray.add(counter);
+    });
   }
 
   /** The coloured part of the ring is the hit points left. */
@@ -688,9 +755,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     };
     for (const sq of board.blocking || []) {
       const { x, z } = squaresToWorld([sq]);
+      const wall = (mesh, y) => {
+        put(mesh, x, y, z).userData.wall = sq.join();
+      };
       // Low enough to see over: a mini behind one still shows its head.
-      put(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.8, 0.98), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), x, 0.4, z);
-      put(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.12, 1.04), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 })), x, 0.86, z);
+      wall(new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.8, 0.98), new THREE.MeshStandardMaterial({ map: brick, roughness: 0.9 })), 0.4);
+      wall(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.12, 1.04), new THREE.MeshStandardMaterial({ color: "#9b9382", roughness: 0.9 })), 0.86);
     }
     for (const sq of board.difficult || []) {
       const { x, z } = squaresToWorld([sq]);
@@ -785,6 +855,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     host.dataset.where = [...stands.values()]
       .map((s) => `${s.id}:${s.root.position.x},${s.root.position.z}`)
       .join(" ");
+    host.dataset.counters = [...stands.values()]
+      .filter((s) => s.counters.length)
+      .map((s) => `${s.id}:${s.counters.join(",").replace(/ /g, "_")}`)
+      .join(" ");
+    seeThrough();
   }
 
   function show(snapshot) {
@@ -817,6 +892,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       s.full = actor.hp_max || 1;
       dress(s, actor);
       setHealth(s, actor.hp);
+      lay(s, countersFor(actor));
       const out = actor.dead || actor.hp <= 0;
       fade(s, out);
       tipTo(s, out || (actor.conditions || []).includes("prone"), 0);
@@ -976,6 +1052,20 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     });
   }
 
+  /** Put down the counter for something that has just landed on a creature. */
+  async function suffer(s, id, word, ms) {
+    const actor = actors.get(id);
+    if (!actor || (actor.conditions || []).includes(word)) return;
+    // Only added to: the `show` after the turn is what takes a counter away.
+    actors.set(id, { ...actor, conditions: [...(actor.conditions || []), word] });
+    const was = s.counters;
+    lay(s, countersFor(actors.get(id)));
+    if (s.counters !== was) {
+      report();
+      await tween(ms * 1.5, (t) => (s.tray.position.y = (1 - thud(t)) * 0.9));
+    }
+  }
+
   //: Who is mid-walk. Outside `play`, because a live fight arrives a few events at a time.
   const walking = new Set();
 
@@ -1048,6 +1138,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             break;
           case "dropped":
             if (s) {
+              lay(s, []);
               await tipTo(s, true, ms * 2.6);
               fade(s, true);
               report();
@@ -1055,6 +1146,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             break;
           case "condition_applied":
             if (foe && data.condition === "prone") await tipTo(foe, true, ms * 2);
+            else if (foe) await suffer(foe, ev.target, data.condition, ms);
             break;
           default:
             break;
