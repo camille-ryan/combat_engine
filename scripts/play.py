@@ -46,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import Party, importer, intake
+from combat_engine.story import Party, importer, intake, reached
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import maker as maker_mod
 from combat_engine.story import module as module_mod
@@ -86,6 +86,8 @@ def validate(path: str) -> int:
     print("  scenes      " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
     if module.flags:
         print("  flags       " + ", ".join(f"{k}={v}" for k, v in module.flags.items()))
+    if lost := reached.report(module):
+        print(f"  pages       {lost}")
     return 0
 
 
@@ -529,6 +531,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
                     f"adventure is written for {module.party_level}"
                 )
         print(f"=== {module.id}, seed {seed}, party level {module.party_level} ===")
+        if lost := reached.report(module):
+            print(f"   pages: {lost}")
 
     director = None
     if solo or everyone or all_ai:

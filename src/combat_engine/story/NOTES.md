@@ -3204,3 +3204,24 @@ it is the figure a DM wanting no items would use.
 found: the heading is in small caps and extracts as nonsense, so three
 searches came back empty. The root `CLAUDE.md` carries the general lesson
 -- grep a phrase from a table's **body**, never its heading.
+
+## Which pages a campaign has been to (#1915, 2026-12-23)
+
+The graph is the whole book, so the DM could be handed what is printed fifty
+pages on. No converted scene says what page it came from: `_pages` was in the
+draft and the converters dropped it, as the brief told them they could.
+
+The outline still has it. Over the six adventures, 184 scenes: 176 placed, 7
+rests with nothing on a page, and 1 conclusion that has no heading.
+
+* **A heading is not where a scene is.** Two opening scenes sat under a
+  heading 5 and 10 pages before their read-aloud text, one of them on the
+  publisher's own front matter. The wording settled both.
+* **Text can be printed twice.** One of those two shares 40 runs with a second
+  page. Counting every run made it a tie, and the wrong heading won. Only runs
+  one page has to itself are counted.
+* **A set of pages, not "up to here".** One adventure steps backwards 14 times
+  in 50 scenes.
+* **Being placed does not open the book.** With every scene visited, 1,993 of
+  3,158 facts are on a visited page. The rest are on background, maps and
+  reference pages no scene covers, and need the "anybody may know" sort.

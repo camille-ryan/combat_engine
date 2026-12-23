@@ -1275,6 +1275,9 @@ class Scene:
     #: Which chapter and session of the published adventure this came from.
     #: Carried for reporting only -- the graph is what plays.
     chapter: str = ""
+    #: The pages of the book this came from, `"12-15"`, as `_pages` states
+    #: them. Usually empty: `reached.place` works it out. #1915.
+    pages: str = ""
     #: **The location this scene happens at**, when that is not the scene
     #: itself. Scenes sharing a `place` share their per-location memory --
     #: what was killed here, and which `once` lore has been rolled.
@@ -3063,6 +3066,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         brief=str(raw.get("brief", "")),
         sets=str(raw.get("sets", "")),
         chapter=str(raw.get("chapter", "")).strip(),
+        pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),
         grants=grants,
         exposure=exposure,

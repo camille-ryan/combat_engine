@@ -103,7 +103,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from combat_engine.db import ROOT  # noqa: E402
 from combat_engine.engine.skills import SKILLS  # noqa: E402
-from combat_engine.story import importer as imp  # noqa: E402
+from combat_engine.story import reached  # noqa: E402
 
 MODULES = ROOT / "modules"
 
@@ -330,30 +330,8 @@ def carried(scene: dict) -> dict[str, dict[str, list[str]]]:
 
 
 def ranges_for(module_id: str) -> dict[str, tuple[int, int, str]]:
-    """Each scene's `(lo, hi, heading)`, derived from the outline **at run
-    time**.
-
-    **Not read off `module.draft.json`.** One draft on disk predates
-    `_unsummarise` and carries both copies of ten scenes -- the summary
-    section's and the real one's -- so reading it would hand half the scenes
-    a one-page overview as their source. Deriving from the outline means a
-    stale draft cannot poison the comparison, and it works for a module
-    whose draft was never regenerated.
-
-    The heading comes back too, because a page range alone cannot attribute
-    a check -- see `slice_for`.
-    """
-    where = MODULES / module_id
-    raw = json.loads((where / "outline.json").read_text())
-    items = raw if isinstance(raw, list) else raw.get("outline") or []
-    heads = [imp.Heading(title=h["title"], depth=h.get("depth", 0),
-                         page=h.get("page", -1)) for h in items]
-    total = max([h.page for h in heads] + [1]) + 2
-    out = {}
-    for s in imp.draft(module_id, heads, total)["scenes"]:
-        lo, _, hi = (s.get("_pages") or "0-0").partition("-")
-        out[s["id"]] = (int(lo or 0), int(hi or lo or 0), s.get("name", ""))
-    return out
+    """Each scene's `(lo, hi, heading)`. See `reached.ranges_for`."""
+    return reached.ranges_for(MODULES / module_id)
 
 
 def slice_for(text: str, heading: str, others: list[str]) -> str:
@@ -399,55 +377,6 @@ def slice_for(text: str, heading: str, others: list[str]) -> str:
     return text[start:min(ends)] if ends else text[start:]
 
 
-def _edits(a: str, b: str, cap: int = 2) -> int:
-    """Levenshtein distance between `a` and `b`, stopping above `cap`.
-
-    **A real edit distance, because the fault is an insertion.** The first
-    draft compared character by character after aligning on the shorter
-    string, which counts a single inserted letter as a difference at every
-    position after it -- `encouter` against `encounter` scored about twenty
-    rather than one, so the match it was written for never fired.
-    """
-    if abs(len(a) - len(b)) > cap:
-        return cap + 1
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1,
-                           prev[j - 1] + (ca != cb)))
-        if min(cur) > cap:
-            return cap + 1
-        prev = cur
-    return prev[-1]
-
-
-def _near(sid: str,
-          pages: dict[str, tuple[int, int, str]],
-          ) -> tuple[int, int, str] | None:
-    """The outline entry whose id is a corrected spelling of `sid`, or None.
-
-    **Guarded by the digits, not by similarity.** A scene id is a slug of a
-    printed heading, so the ids of two different rooms in one dungeon differ
-    only in a number -- `area-1-...` against `area-2-...` is one edit, and
-    any distance-based match would pair them and silently score a scene
-    against its neighbour's pages. Requiring the **digit sequence to be
-    identical** separates the case this exists for, a converter fixing a
-    misspelled word, from the case that would be a disaster.
-    """
-    if not sid:
-        return None
-    mine = re.findall(r"\d+", sid)
-    best: tuple[int, tuple[int, int, str]] | None = None
-    for other, rng in pages.items():
-        if other == sid or re.findall(r"\d+", other) != mine:
-            continue
-        d = _edits(sid, other)
-        if d <= 2 and (best is None or d < best[0]):
-            best = (d, rng)
-    return best[1] if best else None
-
-
 def report(module_id: str, only: str = "", module_file: str = "") -> int:
     """Score one conversion against its own pages.
 
@@ -482,7 +411,7 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
     #
     # So this is the page range's own neighbourhood, computed once: for each
     # scene, every skill any page-overlapping scene carries.
-    rng_of = {s["id"]: (pages.get(s["id"]) or _near(s["id"], pages))
+    rng_of = {s["id"]: (pages.get(s["id"]) or reached.near(s["id"], pages))
               for s in scenes}
     held = {s["id"]: {sk for chan in carried(s).values() for sk in chan}
             for s in scenes}
@@ -515,7 +444,7 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
             # hand-added verdict, because that verdict is the cheapest
             # provenance signal available and a false one of it sent a whole
             # measurement down the wrong path once already.
-            rng = _near(sid, pages)
+            rng = reached.near(sid, pages)
         if rng is None:
             # **Not a defect.** A scene the outline has never heard of was
             # added by hand, so it has no pages to be faithful to. This is
@@ -671,7 +600,7 @@ def report(module_id: str, only: str = "", module_file: str = "") -> int:
             # own ids -- down to those already live, so the misspelled entry
             # had nothing left to match against and reported as dropped.
             left = [s for s in left
-                    if not any(_edits(s["id"], k) <= 2
+                    if not any(reached.edits(s["id"], k) <= 2
                                and re.findall(r"\d+", s["id"])
                                == re.findall(r"\d+", k)
                                for k in live)]

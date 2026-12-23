@@ -1287,8 +1287,9 @@ resources it counts: `{{"renown": 0}}`.
 
 ## What to leave out
 
-`_pages` is a note to you and is ignored by the loader. Delete the key or
-leave it; either is fine.
+But not `_pages`: **keep that on every scene**. It is how the game knows
+which pages the party has been to, and what not to give away yet. For a scene
+you add yourself, write the pages it came from, like `"12-15"`.
 
 Do not invent mechanics the page does not state. A creature you cannot find a
 word for gets `words: []` and is fielded on role and rank alone -- that is

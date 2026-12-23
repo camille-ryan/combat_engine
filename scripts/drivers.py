@@ -172469,6 +172469,121 @@ def a_reach_refusal_says_what_is_true(out: Result) -> None:
         out.that(got == want, f"{what}: {want}", got)
 
 
+def a_page_is_reached_only_by_a_scene_that_is_surely_on_it(out: Result) -> None:
+    """Where a campaign has been in the book. #1915.
+
+    The claim: a printed fact is open once the party has been in a scene
+    that is on its page, and not before. A scene nobody can place opens
+    nothing, and is named.
+    """
+    import json
+    import tempfile
+    from itertools import pairwise
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import reached
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.graph import Fact
+
+    told = ("Grey water slides under the broken wheel and the boards of the "
+            "loft creak though nobody is standing on them any more tonight")
+    both = ("Smoke hangs over the low roofs and every shutter in the lane is "
+            "closed against a wind that smells of wet ash and old rope")
+    heads = [("Encounter 1: The Broken Wheel", 2), ("Encounter 2: The Weir", 4),
+             ("Encounter 3: The Lane", 5), ("Encounter 4: The Causeway", 6),
+             ("The Lower Town", 7), ("Loose Ends", 8), ("Loose Ends", 9)]
+    book = {n: f"Page {n} has only its own few words." for n in range(12)}
+    book[10] = f"Read this aloud. {told}. Then roll."
+    book[1] = book[11] = both
+
+    def scene(sid: str, sets: str = "", kind: str = "roleplay",
+              **more: Any) -> dict[str, Any]:
+        return {"id": sid, "name": sid, "kind": kind, "sets": sets,
+                "exits": [], **more}
+
+    # In an order the book is not in, the lost one first.
+    scenes = [scene("a-hut-nobody-can-place", "A hut."),
+              scene("encounter-4-the-causeway"),
+              scene("encounter-2-the-wier"), scene("encounter-7-the-weir"),
+              scene("encounter-1-the-broken-wheel", told),
+              scene("encounter-3-the-lane", both),
+              scene("the-lower-town"), scene("loose-ends"),
+              scene("said-outright", told, _pages="3-4"),
+              scene("said-badly", _pages="4-3"),
+              scene("a-quiet-night", kind="rest")]
+    for one, two in pairwise(scenes):
+        one["exits"] = [two["id"]]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "pages").mkdir()
+        for n, text in book.items():
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        (folder / "outline.json").write_text(json.dumps(
+            [{"title": h, "depth": 1, "page": p} for h, p in heads]))
+        where = folder / "module.json"
+        where.write_text(json.dumps(
+            {"id": "placed", "title": "Placed", "party_level": 1,
+             "start": scenes[0]["id"], "scenes": scenes}))
+        module = mod.load(str(where))
+        placed = reached.place(module, folder)
+        lost = reached.missing(module, folder)
+        said = reached.report(module, folder)
+
+        campaign = run_mod.begin(module, seed=7)
+        walked = [reached.so_far(campaign, module, folder)]
+        for _ in range(2):
+            run_mod.step(campaign, module, record=False)
+            walked.append(reached.so_far(campaign, module, folder))
+
+    out.that(placed.get("encounter-4-the-causeway") == (6, 6),
+             "a scene made from a heading is on that heading's page",
+             f"{placed}")
+    out.that(placed.get("encounter-2-the-wier") == (4, 4)
+             and "encounter-7-the-weir" not in placed,
+             "a heading with a typo mended still finds its page, and another "
+             "encounter's number never does", f"{placed}")
+    out.that(placed.get("encounter-1-the-broken-wheel") == (10, 10),
+             "read-aloud text printed on one page beats a heading that is "
+             "pages away from it", f"{placed}")
+    out.that(placed.get("encounter-3-the-lane") == (5, 5),
+             "THE CONTROL: text printed on two pages settles nothing, so the "
+             "heading stands", f"{placed}")
+    out.that(placed.get("the-lower-town") == (7, 7)
+             and "loose-ends" not in placed,
+             "a place with a heading of its own is found, and a heading "
+             "printed twice is not guessed at", f"{placed}")
+    out.that(placed.get("said-outright") == (3, 4)
+             and "said-badly" not in placed,
+             "a page the scene states wins over both, and one that cannot be "
+             "read places nothing", f"{placed}")
+    out.that(lost == ["a-hut-nobody-can-place", "encounter-7-the-weir",
+                      "loose-ends", "said-badly"]
+             and all(x in said for x in lost),
+             "every scene with no page is named out loud, and a rest is not "
+             "one of them", f"{lost} | {said}")
+
+    page = [Fact(text="x", source="page", where=f"p{n}") for n in range(12)]
+
+    def opened(at: frozenset[int]) -> list[int]:
+        return [n for n, f in enumerate(page) if reached.is_open(f, at)]
+
+    out.that(opened(walked[0]) == [],
+             "**a scene with no page opens nothing**, and not everything",
+             f"{opened(walked[0])}")
+    out.that(opened(walked[1]) == [6] and opened(walked[2]) == [4, 6],
+             "walking on opens the page walked to, and page 4 stays shut "
+             "while the party is on page 6",
+             f"{opened(walked[1])} then {opened(walked[2])}")
+    out.that(not reached.is_open(Fact(text="x", source="page", where="6"),
+                                 frozenset({6})),
+             "a printed fact whose page cannot be read stays shut", "")
+    out.that(all(reached.is_open(Fact(text="x", source=s, where="somewhere"),
+                                 frozenset()) for s in ("earned", "invented")),
+             "what the table earned or made up is always open", "")
+
+
 DRIVERS = {
     "reach_refusal": (
         a_reach_refusal_says_what_is_true,
@@ -173916,6 +174031,12 @@ DRIVERS = {
         a_heading_the_summary_repeats_becomes_one_scene,
         "a heading an adventure's summary repeats becomes one scene, the "
         "copy further into the book winning (#1829)",
+    ),
+    "pages_reached": (
+        a_page_is_reached_only_by_a_scene_that_is_surely_on_it,
+        "a printed fact is open once the party has been in a scene that is "
+        "surely on its page, and a scene nobody can place opens nothing "
+        "(#1915)",
     ),
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,
