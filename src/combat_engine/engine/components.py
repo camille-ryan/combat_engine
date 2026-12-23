@@ -4019,6 +4019,17 @@ class Gear:
         """
         return next((w for w in self.held if w.thrown), None)
 
+    def main_is(self, word: str) -> bool:
+        """Is what is being swung of this group, or treated as it?
+
+        `main` by itself misses `counts_as`: *"you can use those weapons with
+        any power that normally requires"* the group. #1943.
+        """
+        arm = self.main
+        return arm is not None and (arm.of_group(word) or any(
+            as_ == word and arm.of_group(held)
+            for held, as_ in self.counts_as))
+
     @property
     def melee(self) -> list[Weapon]:
         """What is in hand that can actually be swung at somebody.
