@@ -2173,6 +2173,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         and page.locator(".board-wrap").is_visible(),
         "switching it off brings the flat board back",
     )
+    _set_freeform(page, False)  # as it was found; the day is played with it off
     check.that(not problems, "no script errors on the 3D table", "; ".join(problems[:3]))
     problems.clear()
 
