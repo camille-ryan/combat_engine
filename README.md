@@ -4,6 +4,8 @@
 
 By **Camille Ryan** · [LinkedIn](https://www.linkedin.com/in/camille-ryan/) · [GitHub](https://github.com/camille-ryan)
 
+![A fight on the 3D table: four heroes on blue bases face five monsters on red bases. Lit squares show where the wizard can move.](docs/images/3d-table.jpg)
+
 You need no game knowledge to read this. In short: a small team of heroes explores a story, and sometimes they fight on a grid, taking turns. A human referee normally plays the monsters, tells the story and applies thousands of pages of rules. This project does all three.
 
 It follows the rules of a well-known fantasy tabletop game (its 4th edition), which makes it a hard test. There are thousands of cards, and each one can bend the rules in its own way.
@@ -78,6 +80,7 @@ uv run scripts/fight.py --seed 7 --level 5                    # or watch the AI 
 
 - [Design notes](docs/DESIGN_NOTES.md): the original ideas and house rules
 - [Story graph design](docs/STORY_GRAPH.md): how the story engine keeps facts straight
+- [An earlier project](https://github.com/camille-ryan/planescapeRAG): turns 27 scanned game books into a knowledge graph, then answers questions with page numbers. It shares the code, not the books or the finished graph. The story engine's new graph aims to improve on it.
 - [Open issues](https://github.com/camille-ryan/combat_engine/issues): what is being worked on now
 
 ## Contributing
