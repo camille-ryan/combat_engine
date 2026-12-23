@@ -127909,7 +127909,7 @@ def one_skill_cannot_carry_a_whole_challenge(out: Result) -> None:
 
     # **A chooser that insists on a capped skill.** The default one stops
     # offering it, so `attempt`'s own refusal is never reached through
-    # `taking_turns` -- two plants (deleting that refusal, and never
+    # `leading` -- two plants (deleting that refusal, and never
     # counting a skill's successes) both stayed green until this. The
     # case the refusal is for is a chooser that does not know about caps:
     # a model, or anything passed as `choose`.
@@ -131129,7 +131129,7 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
     fight = {"kind": "combat", "foes": [
         {"count": 2, "role": "soldier", "rank": "standard"}]}
     lost = {"kind": "skill_challenge", "complexity": 1,
-            "primary": ["arcana"], "level": 10, "cost": [
+            "primary": [{"skill": "arcana", "dc": 60}], "cost": [
                 {"what": "surge", "each": 1}, {"what": "rest"}]}
 
     def ail(campaign: Any) -> None:
@@ -131211,7 +131211,7 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
         "Encounter: ": fights,
         " rounds -- ": fights,
         "Challenge: ": [ln for s in range(1, 9) for ln in played(
-            {**lost, "level": 1, "primary": ["athletics", "arcana",
+            {**lost, "level": 5, "primary": ["athletics", "arcana",
                                              "religion"]}, s)],
     }
     unreached = [k for k, lines in want.items()
@@ -131333,6 +131333,221 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
         "a talk": refused(kind="roleplay", failures=6, complexity=0,
                           primary=[])}.items() if not text]
     out.that(not wrong, "what it cannot read it refuses", f"let through: {wrong}")
+
+
+def the_party_works_a_challenge_together(out: Result) -> None:
+    """The best hero leads, the able ones help, and a page's odd rules count.
+
+    The compendium's aid another entry: up to four may help one check against
+    10 + half their level, +2 for each that manages it and -1 for each that
+    does not, and the highest modifier leads. #1931.
+    """
+    import collections
+    from random import Random
+
+    from combat_engine.story import challenge as ch
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+
+    def built(primary: list[Any], **more: Any) -> Any:
+        return mod.parse({
+            "id": "probe", "party_level": 1, "party_size": 6, "start": "a",
+            "scenes": [{"id": "a", "kind": "skill_challenge", "sets": "A door.",
+                        "complexity": 1, "exits": [], "primary": primary,
+                        **more}]}, Path("<driver>"))
+
+    def laid(primary: list[Any], mods: dict[str, list[int]],
+             **more: Any) -> tuple[Any, Any]:
+        """A board where each hero's bonus is stated, slot by slot."""
+        module = built(primary, **more)
+        table = table_mod.lay(run_mod.begin(module, seed=2).party, seed=5)
+        table.modifier = lambda slot, skill: mods[skill][slot]
+        return ch.open_challenge(module.scene("a"), party_level=1), table
+
+    def rolls(primary: list[Any], mods: dict[str, list[int]], n: int = 60,
+              busy: Any = (), **more: Any) -> list[Any]:
+        """Many first checks, with the dice real and the bonuses stated."""
+        from combat_engine.engine.skills import CheckResult
+
+        made = []
+        run, table = laid(primary, mods, **more)
+        dice = Random(11)
+
+        def check(slot: int, skill: str, dc: int, **_: Any) -> CheckResult:
+            face = dice.randint(1, 20)
+            total = face + mods[skill][slot]
+            return CheckResult(skill=skill, natural=face, bonus=total - face,
+                               total=total, dc=dc, success=total >= dc)
+
+        table.check = check
+        for _ in range(n):
+            run = ch.open_challenge(run.scene, party_level=1)
+            slot, skill = ch.leading(run, table)
+            made.append(ch.resolve(run, table, slot, skill, busy))
+        return made
+
+    # Slots:        0  1  2  3  4  5
+    able = {"arcana": [2, 9, 5, 5, 5, 5], "bluff": [0, 0, 0, 0, 0, -3]}
+    wide = rolls(["arcana"], able)
+    out.that({m.slot for m in wide} == {1},
+             "whoever is best at it leads, every time",
+             f"{collections.Counter(m.slot for m in wide)}")
+    out.that(all(len(m.helped) == 4 for m in wide),
+             "and four help and no more, with five able to",
+             f"{collections.Counter(len(m.helped) for m in wide)}")
+    wrong = [m for m in wide if m.total != m.natural + 9 + sum(
+        2 if ok else -1 for _, ok in m.helped)]
+    out.that(not wrong and {ok for m in wide for _, ok in m.helped}
+             == {True, False},
+             "each who manages it adds two and each who botches it takes one",
+             f"{[str(m) for m in wrong[:2]]}")
+    weak = rolls(["bluff"], {"bluff": [6, -1, 0, -3, -4, -9]})
+    out.that({i for m in weak for i, _ in m.helped} == {1, 2},
+             "a hero with worse than even odds stays out of it",
+             f"{ {i for m in weak for i, _ in m.helped} }")
+    held = rolls(["arcana"], able, busy={2, 3})
+    out.that({i for m in held for i, _ in m.helped} == {0, 4, 5},
+             "and so does one busy with something else",
+             f"{ {i for m in held for i, _ in m.helped} }")
+    fallen, floor = laid(["arcana"], able)
+    floor.party.sheets[1].max_hp, floor.party.sheets[1].hp = 30, -40
+    out.that(floor.party.sheets[1].down and ch.leading(fallen, floor)[0] != 1
+             and 1 not in ch.helpers_for(fallen, floor, 0, "arcana"),
+             "and one who is down neither leads nor helps")
+
+    # -- the page's own number is what the choice is made on
+    dear = [{"skill": "arcana", "dc": 26}, {"skill": "bluff", "dc": 10}]
+    even = {"arcana": [6] * 6, "bluff": [4] * 6}
+    out.that(ch.leading(*laid(dear, even))[1] == "bluff",
+             "a hero picks by the number the page prints, not by the table")
+
+    # -- a skill that gets harder, and one worth the whole thing
+    run, table = laid([{"skill": "arcana", "dc": 5, "rises": 5}],
+                      {"arcana": [40] * 6})
+    faced = [ch.attempt(run, table, 0, "arcana").dc for _ in range(3)]
+    out.that(faced == [5, 10, 15],
+             "a skill the page makes harder each time is", f"{faced}")
+    run, table = laid([{"skill": "arcana", "dc": 5, "counts": 4}, "bluff"],
+                      {"arcana": [40] * 6, "bluff": [0] * 6}, caps={"arcana": 1})
+    ch.attempt(run, table, 0, "arcana")
+    out.that(run.won and len(run.attempts) == 1,
+             "and one good try ends it where the page says it does", run.tally)
+    run, table = laid(["bluff"], {"bluff": [0] * 6, "arcana": [40] * 6},
+                      secondary=[{"skill": "arcana", "dc": 5, "rises": 5,
+                                  "grants": "cancel"}])
+    run.failures = 2
+    twice = [(a.rolled, a.dc) for a in (
+        ch.attempt(run, table, 0, "arcana") for _ in range(2))]
+    out.that(twice == [(True, 5), (True, 10)],
+             "a helping skill that rises may be used again", f"{twice}")
+    begun = ch.open_challenge(built(["arcana"], ahead=1).scene("a"))
+    most = ch.open_challenge(built(["arcana"], ahead=9).scene("a"))
+    out.that((begun.successes, most.successes) == (1, 3),
+             "a head start counts, and never wins it before a roll",
+             f"{begun.tally}; {most.tally}")
+
+    # -- a helping skill is rolled when it is worth it
+    safe = {"arcana": [2] * 6, "bluff": [0] * 6}
+    helps = {"secondary": [{"skill": "bluff", "dc": 2, "grants": "bonus"}]}
+    run, table = laid([{"skill": "arcana", "dc": 19}], safe, **helps)
+    first = ch.leading(run, table)[1]
+    run.pending_bonus = 2
+    out.that((first, ch.leading(run, table)[1]) == ("bluff", "arcana"),
+             "a safe +2 comes first, and never on top of one not yet spent",
+             f"{first}")
+    risky = {"secondary": [{"skill": "bluff", "dc": 8, "grants": "bonus"}]}
+    out.that(ch.leading(*laid([{"skill": "arcana", "dc": 19}], safe,
+                              **risky))[1] == "arcana",
+             "one that could easily fail is left alone")
+
+    # -- what the player is told
+    said = run_mod.told_try(wide[0], "Ann", ["Bo", "Cy"], ["Di"])
+    out.that("Bo and Cy" in said and "Di" in said
+             and not re.search(r"\d", said),
+             "the line says who helped and who got in the way", said)
+    refused = []
+    for name, raw in {
+        "counts on a helper": {"secondary": [
+            {"skill": "bluff", "dc": 5, "counts": 2}]},
+        "ahead below nought": {"ahead": -1},
+    }.items():
+        try:
+            built(["arcana"], **raw)
+            refused.append(name)
+        except mod.ModuleError:
+            pass
+    for name, one in {"rises from nothing": {"skill": "arcana", "rises": 5},
+                      "counts nought": {"skill": "arcana", "counts": 0}}.items():
+        try:
+            built([one])
+            refused.append(name)
+        except mod.ModuleError:
+            pass
+    out.that(not refused, "what it cannot read it refuses", f"{refused}")
+
+
+def in_a_talked_challenge_only_the_free_help(out: Result) -> None:
+    """A hero trying something of their own is not also helping. #1931.
+
+    Through `run.step` with a director who answers without a model, so the
+    party, the matching and the scoring are the ones a game uses. The person's
+    own hero never helps unasked: what they do is theirs to say.
+    """
+    from combat_engine.story import beat as bt
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    class Two(bt.Director):
+        """Slots 1 and 2 speak up; slot 1 tries the lock, slot 2 the hinge."""
+
+        def __init__(self, trying: dict[int, str]) -> None:
+            super().__init__(roles={})
+            self.mine = trying
+
+        def joins(self, playing: Any, actors: list[Any]) -> list[int]:
+            return [1, 2]
+
+        def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+            return bt.Intent(slot=actor.slot, name=actor.name, played=True,
+                             speech="Let me.", doing="works at it")
+
+        def match(self, playing: Any, intents: list[Any]) -> dict[int, str]:
+            return {i.slot: self.mine.get(i.slot, "none") for i in intents}
+
+        def react(self, *_: Any, **__: Any) -> str:
+            return "It creaks."
+
+    built = mod.parse({
+        "id": "probe", "party_level": 1, "party_size": 5, "start": "a",
+        "scenes": [{"id": "a", "kind": "skill_challenge", "sets": "A door.",
+                    "complexity": 1, "exits": [], "failures": 9, "primary": [
+                        {"skill": s, "dc": 12, "what": f"work the {s}"}
+                        for s in ("athletics", "arcana")]}]},
+        Path("<driver>"))
+    helpers: dict[str, set[int]] = {}
+    for name, trying in {"one": {1: "athletics"},
+                         "two": {1: "athletics", 2: "arcana"}}.items():
+        seen: set[int] = set()
+        leads: set[int] = set()
+        for seed in range(6):
+            campaign = run_mod.begin(built, seed=seed)
+            campaign.control = ["human"] + ["ai"] * 4
+            made = run_mod.step(campaign, built, record=False,
+                                director=Two(trying),
+                                ask_human=lambda _a, _s: ("", "I wait."))
+            for intent_try in (made.challenge_tries or []):
+                leads.add(intent_try.slot)
+                seen |= {i for i, _ in intent_try.helped}
+        helpers[name] = seen
+        out.that(leads == set(trying),
+                 f"{name}: whoever spoke up is who tries", f"{leads}")
+    out.that(2 in helpers["one"] and 0 not in helpers["one"],
+             "the free ones help, and the player's own hero does not unasked",
+             f"{helpers}")
+    out.that(not helpers["two"] & {0, 1, 2} and helpers["two"],
+             "and nobody helps while trying something of their own",
+             f"{helpers}")
 
 
 def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
@@ -132040,7 +132255,7 @@ def a_challenge_says_what_each_check_meant(out: Result) -> None:
 
     # -- a roll that did not count says nothing ---------------------------
     # **Posed with a chooser, because the default one never refuses.**
-    # Eight seeds of `taking_turns` produced 0 refused attempts, so an
+    # Eight seeds of `leading` produced 0 refused attempts, so an
     # assertion counting refusals in a normal run passes without testing
     # anything -- which is what the first draft of this did.
     def picks(skill: str):  # noqa: ANN202
@@ -144495,7 +144710,7 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
              " intent stretched onto the wrong skill",
              f"tries={len(scene.tries)}")
     out.that(not run_mod._narratable(scene, beat_mod.Director(scripted=True)),
-             "and a scripted director is NOT narratable, so `taking_turns`"
+             "and a scripted director is NOT narratable, so `leading`"
              " stays the fallback rather than being replaced by a loop with"
              " nobody to declare anything")
     out.that(not run_mod._narratable(scene, None),
@@ -176219,6 +176434,16 @@ DRIVERS = {
         every_line_a_player_reads_is_in_plain_words,
         "every line a player reads is in plain words, and names are added "
         "by whoever may show them (#1945)",
+    ),
+    "challenge_teamwork": (
+        the_party_works_a_challenge_together,
+        "in a challenge the best hero leads, the able ones help, and a "
+        "page's odd rules count (#1931)",
+    ),
+    "challenge_who_helps": (
+        in_a_talked_challenge_only_the_free_help,
+        "in a talked challenge nobody helps while busy, nor the player's own "
+        "hero unasked (#1931)",
     ),
     "challenge_loss": (
         a_challenge_is_lost_the_way_its_page_says,

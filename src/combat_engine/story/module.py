@@ -1011,6 +1011,12 @@ class Try:
     #: fight nothing spends an action, so a module writing one has written a
     #: field that is never read. #922.
     action: str = ""
+    #: How much the printed DC goes up each time the skill is used. One that
+    #: rises may be used again even as a secondary. #1931.
+    rises: int = 0
+    #: How many successes one success is worth. A page where picking the lock
+    #: opens the door outright gives it all of them. #1931.
+    counts: int = 1
     #: **The DC the page prints for this skill**, preferred over the band.
     #:
     #: Root `CLAUDE.md`: *"The printed row wins over a printed table"*. The
@@ -1505,6 +1511,9 @@ class Scene:
     #: How many failures lose it, where the page prints its own number. 0 is
     #: the rule's three. Early books print six. #1931.
     failures: int = 0
+    #: Successes the party starts with, where the page gives one for the way
+    #: they came.
+    ahead: int = 0
     #: The page pays this challenge's XP even to a party that loses it. #1931.
     xp_if_lost: bool = False
     #: Per-skill prose: what is now true because a check went that way.
@@ -1729,6 +1738,11 @@ class Scene:
             if named == skill.lower():
                 return most
         return self.complexity if self.capped else 0
+
+    def trying(self, skill: str) -> Try:
+        """What the module wrote for a skill, or an empty entry."""
+        return next((t for t in self.tries if t.skill == skill.lower()),
+                    Try(skill=skill.lower()))
 
     def printed_dc(self, skill: str) -> int:
         """The DC the page prints for this skill. 0 means it printed none.
@@ -2305,6 +2319,17 @@ def _stated_dc(raw: Any, where: str, what: str,
     return got
 
 
+def _whole(raw: Any, key: str, least: int, where: str, skill: str,
+           problems: list[str]) -> int:
+    """A whole number no lower than `least`, which is also the default."""
+    got = raw.get(key, least)
+    if not isinstance(got, int) or isinstance(got, bool) or got < least:
+        problems.append(f"{where}: '{skill}' has {key} {got!r}; it must be a "
+                        f"whole number, {least} or more")
+        return least
+    return got
+
+
 def _as_lore(raw: Any, where: str, problems: list[str]) -> Lore | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: a lore entry must be an object")
@@ -2519,8 +2544,21 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 # third spelling of it: all three mean "the DC the page
                 # printed, or 0 and use the band". #1792.
                 printed = _stated_dc(item, where, f"{key} {skill!r}", problems)
+                rises = _whole(item, "rises", 0, where, skill, problems)
+                counts = _whole(item, "counts", 1, where, skill, problems)
+                if rises and not printed:
+                    problems.append(
+                        f"{where}: {key} '{skill}' rises with use, which "
+                        "needs a dc to rise from")
+                if counts != 1 and key == "secondary":
+                    problems.append(
+                        f"{where}: secondary '{skill}' cannot count as "
+                        "successes -- it only helps")
+                    counts = 1
                 said.append(Try(
                     skill=skill,
+                    rises=rises,
+                    counts=counts,
                     dc=printed,
                     win=str(item.get("win", "")).strip(),
                     lose=str(item.get("lose", "")).strip(),
@@ -2717,6 +2755,14 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         problems.append(f"{where}: failures must be a positive integer, got "
                         f"{failures!r}")
         failures = 0
+    ahead = raw.get("ahead", 0)
+    if not isinstance(ahead, int) or isinstance(ahead, bool) or ahead < 0:
+        problems.append(f"{where}: ahead must be a positive integer, got "
+                        f"{ahead!r}")
+        ahead = 0
+    if ahead and not rolls:
+        problems.append(f"{where}: ahead is only read where a challenge is "
+                        "rolled")
     if_lost = raw.get("xp_if_lost", False)
     if not isinstance(if_lost, bool):
         problems.append(f"{where}: xp_if_lost must be true or false, got "
@@ -2756,7 +2802,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if caps and rolls and primary:
         stated = dict(caps)
         if all(s in stated for s in primary):
-            most = sum(stated[s] for s in primary)
+            worth = {t.skill: t.counts for t in tries}
+            most = ahead + sum(stated[s] * worth.get(s, 1) for s in primary)
             needs = complexity_table().get(complexity, (0, 0, 0))[0]
             if most < needs:
                 problems.append(
@@ -3237,6 +3284,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
         failures=failures,
+        ahead=ahead,
         xp_if_lost=if_lost,
         learns=learns,
         features=tuple(features),
