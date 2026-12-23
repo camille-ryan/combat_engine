@@ -489,7 +489,7 @@ def _check_line_names(page, check: Checks) -> None:  # noqa: ANN001
                    f"{len(named)} lines and {len(plain)}, {len(moved)} differ")
         off = [a for a, b in moved if not any(
             n in a and n not in b for n in known if len(n) > 3)]
-        check.that(moved and not off, "and what they add is a printed name",
+        check.that(bool(moved) and not off, "and what they add is a printed name",
                    f"{len(off)} do not")
         bad = [x for x in plain + named if ref.search(x)]
         check.that(not bad, f"and no line shows a ref, with {why} or without",
