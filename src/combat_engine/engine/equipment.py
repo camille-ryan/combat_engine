@@ -868,7 +868,7 @@ def _rider_for(world, ref: str, label: str):  # noqa: ANN001,ANN202
                 return world.rng.roll("1d10").total
 
             return Mod(what="crit_damage", value=0, kind="untyped",
-                       when=gate, label=label, roll=ten)
+                       when=gate, label=label, roll=ten, dice=("1d10",))
         # "Distant: the range of your area and ranged attack powers
         # increases by 2." Read through `dsl._stretched`.
         if prop == "distant":

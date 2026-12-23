@@ -101571,8 +101571,16 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     # -- asking is free ----------------------------------------------------
     mods.items = list(standing)
     items = [m for m in standing if m.what == "crit_damage" and m.roll is not None]
-    out.that(bool(items), "the fighter's own item adds dice to a critical")
+    keen = one(Ledger, True, True, "damage", "1d8", 2)
+    mods.items = [m for m in standing if m.what != "crit_damage"]
+    dull = one(Ledger, True, True, "damage", "1d8", 2)
+    mods.items = list(standing)
+    out.that(bool(items) and keen > dull,
+             "the fighter's own item adds dice to a critical, and they count",
+             f"{dull} -> {keen}")
     lay.bonus("damage", 0, dice="1d6", on=me, until=When.ENCOUNTER, label="rolled")
+    lay.bonus("damage", 0, roll=lambda: w.rng.roll("1d10").total, on=me,
+              until=When.ENCOUNTER, label="its own")
     lay.bonus("damage", 7, on=me, until=When.ENCOUNTER, once=True, label="next")
     known = w.get(me, Powers)
     if known is None:

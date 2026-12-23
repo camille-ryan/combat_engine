@@ -286,6 +286,10 @@ def _roll_here(w: Any, me: int) -> None:
     for m in held.items if held is not None else ():
         if m.dice:
             m.roll = lambda dice=m.dice: sum(w.rng.roll(d).total for d in dice)
+        else:
+            # Its own function and no dice listed: it may roll the fight's, so it
+            # is left out of the estimate rather than called.
+            m.roll = None
 
 
 def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
