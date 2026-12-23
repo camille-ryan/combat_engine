@@ -26,6 +26,7 @@ they finished in, never the numbers. #314.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import math
 import multiprocessing
@@ -117,7 +118,8 @@ def main() -> int:
         show(folder)
         return 0
 
-    import cma
+    # An optional library, so asked for by name: most trees do not have it.
+    cma = importlib.import_module("cma")
 
     saved = folder / "state.pickle"
     if saved.exists() != args.resume:

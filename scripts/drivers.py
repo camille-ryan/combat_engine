@@ -100838,7 +100838,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                 foes = [at for e in D.foes(w, me) if (at := D._square_of(w, e))]
                 if len(walks) > D.KEEP and foes:
                     def gap(a: Action, foes: list = foes) -> int:
-                        return min(distance(a.dest, f) for f in foes)
+                        # Every one of them has a square; `walks` asked.
+                        return min(distance(a.dest, f) for f in foes) if a.dest else 0
 
                     kept = D.worth_standing(w, me, walks)
                     steps += 1
