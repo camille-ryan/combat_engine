@@ -1241,7 +1241,10 @@ The sentence is read out before they start, so write it for the players. What
 they are told by how many successes they scored, win or lose, goes in
 `learns`:
 
-    {{"at": 2, "says": "The key is iron."}}
+    {{"at": 2, "about": "the key", "says": "The key is iron."}}
+
+`about` is the word a player would use to ask about it later, because that is
+how the DM finds it again.
 
 **A penalty that fits none of these is not charged**, so leave it in `brief`
 and announce nothing.

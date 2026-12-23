@@ -3093,13 +3093,22 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
         )
 
 
-def learn(scene: Scene, made: Step) -> None:
-    """Tell the party what their successes bought, won or lost. #1931."""
+def learn(campaign: Campaign, scene: Scene, made: Step) -> None:
+    """Tell the party what their successes bought, won or lost. #1931.
+
+    **Kept as well as said**, in the record every later scene is answered
+    from, or the DM contradicts what the party was just told.
+    """
     if made.challenge is None:
         return
     for item in scene.learns:
-        if made.challenge[0] >= item.at:
-            made.say(item.says, "scene")
+        if made.challenge[0] < item.at:
+            continue
+        made.say(item.says, "scene")
+        held = campaign.told.find(item.about)
+        if held is None or item.says not in [f.text for f in held.facts]:
+            campaign.told.remember(item.about, item.says, where=scene.id,
+                                   kind="thing", source="earned")
 
 
 def stake(scene: Scene, made: Step) -> None:
@@ -4088,7 +4097,7 @@ def step(
     quests(campaign, module, scene, made)
     reward(campaign, module, scene, made)
     hoard(campaign, module, scene, made)
-    learn(scene, made)
+    learn(campaign, scene, made)
     charge(campaign, scene, made)
 
     # **The hours the scene took, before the grant and after the body.**

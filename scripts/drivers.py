@@ -130221,6 +130221,7 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     """
     import json as js
 
+    from combat_engine.story import beat as beat_mod
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -130228,9 +130229,10 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     EASY = ("arcana", "athletics", "nature", "stealth")
     PRICE = [{"what": "surge", "each": 2, "most": 1},
              {"what": "surge", "each": 1, "least": 2, "most": 3}]
-    TELLS = [{"at": 0, "says": "The door is old."},
-             {"at": 2, "says": "The key is iron."},
-             {"at": 4, "says": "The key is under the stair."}]
+    TELLS = [{"at": 0, "about": "the door", "says": "The door is old."},
+             {"at": 2, "about": "the key", "says": "The key is iron."},
+             {"at": 4, "about": "the key",
+              "says": "The key is under the stair."}]
 
     def scene(sid: str, nxt: str, **more: Any) -> dict:
         return {"id": sid, "kind": "skill_challenge", "name": sid.upper(),
@@ -130284,6 +130286,31 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     out.that(len(said) == 1 and said[0] < first,
              "the stake is said once, before the first roll", f"{said}")
 
+    # -- and the DM is handed it when a player asks, after a save ----------
+    asks = {"id": "t", "kind": "roleplay", "name": "T", "brief": "x",
+            "exits": ["a"], "npcs": [{"name": "Odo", "wants": "quiet"}]}
+    quest = built(scene("a", "t", learns=TELLS), asks)
+    taught, _made = play(quest, 2)
+    taught = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(taught))))
+    taught.control = ["human"] * 4
+    talk_made = run_mod.step(
+        taught, quest, record=False, director=beat_mod.Director(scripted=True),
+        ask_human=lambda _who, _what: ("What about the key?", ""))
+    handed = {f for beat in getattr(talk_made.played, "beats", ())
+              for st in beat.standing if st.about == "the key"
+              for f in st.facts}
+    out.that(handed == {"The key is iron."},
+             "a later scene's DM is handed what was learned, as already "
+             "true, and not what the party fell short of", f"{handed}")
+    out.that({f.source for e in taught.told.entities.values()
+              for f in e.facts} == {"earned"},
+             "on record as earned, not as something the DM made up")
+    _c, again = play(quest, 2, taught)
+    key = taught.told.find("the key")
+    kept = [f.text for f in key.facts] if key else []
+    out.that(again.scene.id == "a" and kept == ["The key is iron."],
+             "and hearing it twice records it once", f"{kept}")
+
     later = [scene("b", "")]
     chain = built(scene("a", "b", cost=[{"what": "failure", "scene": "b"}]),
                   *later)
@@ -130334,8 +130361,10 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
             {"what": "surge", "least": 3, "most": 1}]),),
         "only on a win": (scene("a", "", cost=[
             {"what": "surge", "least": 4}]),),
-        "out of reach": (scene("a", "", learns=[{"at": 5, "says": "x"}]),),
-        "no words": (scene("a", "", learns=[{"at": 1}]),),
+        "out of reach": (scene("a", "", learns=[
+            {"at": 5, "about": "x", "says": "x"}]),),
+        "no words": (scene("a", "", learns=[{"at": 1, "about": "x"}]),),
+        "about nothing": (scene("a", "", learns=[{"at": 1, "says": "x"}]),),
         # Each at a bound no other refusal reaches, so the kind is what is
         # refused.
         "bands on a talk": ({**talk, "cost": [

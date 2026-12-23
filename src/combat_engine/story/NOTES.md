@@ -3272,5 +3272,5 @@ less (`Scene.learns`, read out win or lose). Pages that count six failures
 print bands up to twelve successes; ours stop at three failures, so a
 converter has to fit the bands to the challenge's own length.
 
-What is learned is read out and not yet stored, so the DM does not know the
-party knows it.
+What is learned is read out and kept in `Campaign.told` as `earned`, under the
+name the module gives it. The DM finds it only when a player says that name.
