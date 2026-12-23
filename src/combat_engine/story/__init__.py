@@ -238,6 +238,9 @@ class Sheet:
     #: with, and not what they find. Empty is what the build starts with, which
     #: is every dealt character. #1950.
     arms: list[str] = field(default_factory=list)
+    #: Which ability the player put the race's own +2 on. Empty is the
+    #: dealer's pick. #1950.
+    race_up: str = ""
     #: The background this character was dealt, as a ref. Carried for the
     #: same reason `skills` is, and against the same measurement: `spawn`
     #: deals one keyed on the **fight's** seed, so the same cleric came out
@@ -571,6 +574,7 @@ class Sheet:
             powers=list(self.powers), feats=list(self.feats),
             skills=tuple(self.skills),
             arms=tuple(self.arms),
+            race_up=self.race_up,
             # **Handed back, or `spawn` deals a fresh one.** This is the
             # read half of #1156: the field exists so the board stops
             # dealing its own off the fight's seed, and it only stops if

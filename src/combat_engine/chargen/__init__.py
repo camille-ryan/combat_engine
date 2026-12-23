@@ -2611,16 +2611,31 @@ class RaceLine:
                 return [ref]
         return []
 
-    def taken(self, build: Build) -> list[Ability]:
+    @property
+    def raises(self) -> tuple[Ability, ...]:
+        """What the player's own +2 may go on, or `()` where the page fixes both."""
+        return self.choices or (() if self.fixed else tuple(Ability))
+
+    @property
+    def fork(self) -> tuple[str, ...]:
+        """The traits and powers of which a player takes one, or `()`."""
+        from combat_engine.engine.dsl import REGISTRY
+
+        legs = tuple(m for m in self.one_of if m in REGISTRY)
+        return legs if len(legs) > 1 else ()
+
+    def taken(self, build: Build, chosen: str = "") -> list[Ability]:
         """Which abilities actually go up, for a character on this leg.
 
         The fixed ones always, plus the one of the printed pair that the
         build is built on -- which is the choice a player makes and the
         only part of the line that is not already decided. A race whose
         whole line is "+2 to one ability score of your choice" puts it on
-        the primary, for the same reason.
+        the primary, for the same reason. `chosen` is a player's own answer. #1950.
         """
         out = list(self.fixed)
+        if chosen and Ability(chosen) in self.raises:
+            return [*out, Ability(chosen)]
         if self.choices:
             out.append(
                 next(
@@ -3648,6 +3663,9 @@ class Character:
     #: used `race=""` as its raceless control and the control had a race.
     #: #688.
     race: str = ""
+    #: Which ability a player put the race's own +2 on, or `""` for the
+    #: dealer's pick. #1950.
+    race_up: str = ""
     #: **The theme this character took, as its `x7_` ref, or `""` for
     #: none.** `#1282`: 509 declared rows carry a theme ref in `cls=` and
     #: not one could reach a board, because nothing held the choice.
@@ -4226,6 +4244,8 @@ class PowerSlot:
     suits: frozenset[str]
     #: What the dealer would put here, or `""` where it would leave the slot empty.
     dealt: str
+    #: What the dealer would put in all the slots like this one.
+    usual: tuple[str, ...] = ()
     #: Which of several alike this is, from 0, and how many there are.
     nth: int = 0
     of: int = 1
@@ -4507,7 +4527,7 @@ def loadout(
                 dealt = next((r for r in chosen if r not in picked), "")
                 said = choose(PowerSlot(
                     usage.value if usage is not None else "utility", at,
-                    left, suits, dealt, nth, slots))
+                    left, suits, dealt, tuple(chosen), nth, slots))
                 if said in left or dealt:
                     picked.append(said if said in left else dealt)
             chosen = picked
@@ -4803,6 +4823,8 @@ def feat_slots(level: int, race: str = "") -> int:
 #: The one race whose extra first-level feat is a rule rather than a
 #: trait. Held as a ref for the same reason everything else is.
 HUMAN = "r7"
+#: A hero whose people are not picked yet: none, and none dealt. #1950.
+NO_RACE = "none"
 
 
 _FEATURE_ALIAS: dict[str, str] | None = None
@@ -11909,6 +11931,19 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
     return out
 
 
+def race_skill_pool(cls: str, race: str) -> tuple[str, ...]:
+    """The skills a race lets a player pick one more from, or `()`."""
+    from combat_engine.db import game
+
+    got = game().execute(
+        "SELECT trains_choice, trains_from FROM race WHERE ref = ?", (race,)).fetchone()
+    if got is None:
+        return ()
+    if got["trains_from"]:
+        return skill_pool(cls)[0]
+    return tuple(sorted(s for s in (got["trains_choice"] or "").split(",") if s))
+
+
 def _is_small(who: Character) -> bool:
     """Is this character Small? `#1246`.
 
@@ -12028,7 +12063,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # rather than drawing a second answer that could disagree with it.
     scores = base_scores(who, line, build)
     if race is not None:
-        for ability in race.taken(build):
+        for ability in race.taken(build, who.race_up):
             scores[ability] = scores.get(ability, 10) + 2
     # Level 4, 8 and so on raise two scores by one. Applied here rather than
     # recorded, so a level 8 character is derivable from its class and level.
@@ -12551,6 +12586,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # the first printed option, which is what it did before
                 # anything could act on the answer. #1085.
                 *took_options,
+                # A power a racial trait borrows, picked by a player. #1950.
+                *(c for c in who.choices_pinned if c.startswith("option:rt:")),
                 # The pool draw above, under the same `option:` key, so
                 # one reader (`Cast.chosen_option`) answers both. #1114.
                 *swapped_in,
@@ -12909,7 +12946,7 @@ def sheet(who: Character) -> str:
     race = RACES.get(who.race) if who.race else None
     scores = base_scores(who, line, build)
     if race is not None:
-        for ability in race.taken(build):
+        for ability in race.taken(build, who.race_up):
             scores[ability] = scores.get(ability, 10) + 2
     # Primary and secondary, the same as `spawn` -- Camille's `#1013` ruling,
     # quoted in full there. The two have to agree or the sheet a human reads

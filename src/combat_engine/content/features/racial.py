@@ -623,6 +623,8 @@ def rt_r6_t3(c: Cast) -> None:
         and p.usage is AT_WILL and p.attack is not None
         and not ref.startswith("cf:")
     ]
+    if own := c.build_choice(f"option:{c.ref}:"):
+        among = [own]
     taken = c.borrow_row(among=among, uses=1)
     if (taken and c.feat("f2442")
             and Keyword.MARTIAL in c.keywords_of(REGISTRY[taken])):
@@ -670,7 +672,9 @@ def rt_r7_t4(c: Cast) -> None:
     if _holds(c, "p13213"):
         return
     mine = _my_class(c)
-    if mine:
+    if own := c.build_choice(f"option:{c.ref}:"):
+        c.borrow_row(among=[own], uses=0)
+    elif mine:
         c.borrow_row(mine, level=1, usage=AT_WILL, uses=0)
 
 

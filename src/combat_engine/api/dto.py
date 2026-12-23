@@ -605,6 +605,10 @@ class HeroGroupDTO(BaseModel):
 
     title: str
     note: str = ""
+    #: What a button would pick here, in one press.
+    suggested: list[str] = Field(default_factory=list)
+    #: Set on a group that starts closed: what its lid says.
+    fold: str = ""
     slots: list[HeroSlotDTO] = Field(default_factory=list)
 
 
@@ -616,13 +620,15 @@ class HeroStepDTO(BaseModel):
 
 
 class HeroSheetDTO(BaseModel):
-    """The hero as picked so far, with every pick not made yet suggested."""
+    """The hero as picked so far, with most picks not made yet suggested."""
 
     title: str
     mini: MiniDTO
     #: Label and number, in the order to show them.
     numbers: list[tuple[str, int]] = Field(default_factory=list)
+    #: Trained in for certain. `unpicked` more are the player's to choose.
     skills: list[str] = Field(default_factory=list)
+    unpicked: int = 0
     holds: str = ""
     belt: str = ""
 
@@ -635,5 +641,7 @@ class HeroDraftDTO(BaseModel):
     undone: list[str] = Field(default_factory=list)
     #: What the player should know before saving: a picked power that will not work.
     warnings: list[str] = Field(default_factory=list)
+    #: Names that would suit, for a player who wants one.
+    names: list[str] = Field(default_factory=list)
     #: The answers that still stand, by slot id.
     answers: dict[str, str] = Field(default_factory=dict)

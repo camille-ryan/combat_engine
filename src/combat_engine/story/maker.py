@@ -97,6 +97,8 @@ class Question:
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
+    #: What a dealt hero takes in all the questions asked from this same list.
+    usual: tuple[str, ...] = ()
 
     @property
     def dealt(self) -> str:
@@ -187,6 +189,70 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
     took = [ref for ref in (main, off, far) if ref]
     same = sorted(took) == sorted(w.ref for w in own)
     return [] if same and not meant else took
+
+
+#: The race's trait that borrows a power, and how often it can be used.
+BORROWS = {"rt:r7-t4": "its own class", "rt:r6-t3": "another class"}
+
+
+def borrowable(trait: str, cls: str) -> list[str]:
+    """The level 1 at-will attack powers a racial trait may borrow."""
+    from combat_engine.engine import AT_WILL
+    from combat_engine.engine.dsl import REGISTRY
+
+    own = trait == "rt:r7-t4"
+    word = chargen.class_word(cls)
+    return sorted(
+        ref for ref, p in REGISTRY.items()
+        if p.cls and p.level == 1 and p.usage is AT_WILL and p.attack is not None
+        and not p.unfinished and ref[1:].isdigit() and (p.cls == word) == own
+        and p.cls in {chargen.class_word(c) for c in chargen.CLASSES})
+
+
+def ask_people(answer: Answerer, cls: str, build: chargen.Build,
+               race: str) -> tuple[str, set[str]]:
+    """What a race leaves to the player: its own +2, and one trait of several. #1950.
+
+    `(ability, records)`, each empty where nobody answered: a dealt hero's +2 goes
+    on its best ability, and its trait is drawn when it is put on the board.
+    """
+    line = chargen.RACES.get(race)
+    if line is None:
+        return "", set()
+    up, records = "", set()
+
+    def ask(key: str, prompt: str, refs: list[str], usual: str = "") -> str:
+        """The answer, or `""` where nobody gave one."""
+        options = [Option(ref=r) for r in refs]
+        question = Question(key=key, prompt=prompt, options=options,
+                            default=_index_of(options, usual))
+        took = options[answer(question)].ref
+        return took if question.meant else ""
+
+    if len(line.raises) > 1:
+        up = ask("boost", "Which ability gets your people's +2?",
+                 [a.value for a in line.raises], line.taken(build)[-1].value)
+    if line.fork:
+        leg = ask("trait", "Which of these do your people give you?", list(line.fork))
+        if leg:
+            records.add(f"manifest:{race}:{leg}")
+        if leg in BORROWS:
+            own = ask("borrow", f"Which power from {BORROWS[leg]}?", borrowable(leg, cls))
+            if own:
+                records.add(f"option:{leg}:{own}")
+    return up, records
+
+
+#: Feats that open one weapon of the player's choice.
+ANY_WEAPON = ("f178",)
+
+
+def untrained(line: chargen.ClassLine, build: chargen.Build, race: str) -> list[str]:
+    """The printed weapons a hero would need a feat for."""
+    known = {w.ref for w in chargen.trained_arms(line, build, race)}
+    return [w.ref for w in sorted(chargen.PRINTED.values(), key=_best_weapon)
+            if w.ref in chargen._bought_weapons() and w.ref not in known
+            and not w.natural]
 
 
 def interview(
@@ -294,6 +360,8 @@ def interview(
         build = chargen.deal_build(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
 
+    race_up, records = ask_people(answer, cls, build, race)
+
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
@@ -318,6 +386,7 @@ def interview(
             kind=slot.kind,
             level=slot.level,
             suits=slot.suits,
+            usual=slot.usual,
         )
         return options[answer(question)].ref
 
@@ -460,17 +529,31 @@ def interview(
     # else", which is what `extra` is.
     extra = set(dealt_skills) - granted - set(want)
     picked: list[str] = []
+    more = chargen.race_skill_pool(cls, race)
+    owed = next((s for s in sorted(extra) if s in more), "")
+    extra.discard(owed)
+    if owed and more == pool:
+        # One more from the same list, so it is one question with the rest.
+        want, picks = [*want, owed], picks + 1
     for slot in range(min(picks, len(pool))):
         offer = [Option(ref=s) for s in pool if s not in picked]
         if not offer:
             break
+        usual = next((s for s in want if s not in picked), "")
         question = Question(
             key="skill",
             prompt=f"Skill {slot + 1} of {min(picks, len(pool))}?",
             options=offer,
-            default=_index_of(offer, want[slot]) if slot < len(want) else 0,
+            default=_index_of(offer, usual),
             many=True,
+            usual=tuple(want),
         )
+        picked.append(offer[answer(question)].ref)
+    if owed and more != pool:
+        offer = [Option(ref=s) for s in more if s not in {*picked, *granted, *extra}]
+        question = Question(
+            key="skill", kind="people", prompt="One more skill, from your people",
+            options=offer, default=_index_of(offer, owed))
         picked.append(offer[answer(question)].ref)
     trained = sorted(granted | set(picked) | extra)
     # **And the background, on the same key for the same reason.** The rule
@@ -498,9 +581,24 @@ def interview(
     # Same key, same stream, and the arguments are `Party.of`'s: the hand
     # and the feats together, because a `cf:` row or an item power can
     # carry a `BUILD_OPTIONS` entry as readily as a feat.
-    picked = sorted(chargen._build_options(
-        [*taken, *kept], None, build.name,
-        key=f"{seed}:{cls}:build-option"))
+    def forks(pinned: tuple[str, ...] = ()) -> set[str]:
+        return chargen._build_options(
+            [*taken, *kept], None, build.name,
+            key=f"{seed}:{cls}:build-option", pinned=pinned)
+
+    dealt_forks = forks()
+    # A feat that opens any one weapon: which? #1950.
+    for ref in (f for f in taken if f in ANY_WEAPON):
+        usual = next((o.rsplit(":", 1)[1] for o in sorted(dealt_forks)
+                      if o.startswith(f"option:{ref}:")), "")
+        offer = [Option(ref=w) for w in untrained(line, build, race)]
+        question = Question(
+            key="opens", kind=ref, prompt="Which weapon do you learn?",
+            options=offer, default=_index_of(offer, usual))
+        took = offer[answer(question)].ref
+        if question.meant:
+            records.add(f"option:{ref}:{took}")
+    picked = sorted(forks(tuple(records)) | records)
     # **And the ability array, which is `#793`'s item (3) and the SEVENTH
     # thing this function has had to be taught rather than inherit.**
     # `chargen.base_scores` prefers a chosen array over the class page's
@@ -539,7 +637,7 @@ def interview(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
         background=history, consumables=potions, choices=picked,
-        scores=chose, arms=arms, xp=xp.at(level),
+        scores=chose, arms=arms, race_up=race_up, xp=xp.at(level),
     )
 
 

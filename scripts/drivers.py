@@ -74671,6 +74671,13 @@ def a_character_may_advance_a_level(out: Result) -> None:
     more = [r for r in chargen.advance(early, seed=1).powers if r not in early.powers]
     out.that(len(more) == 1, "a hero who came by the next power early gets another one"
              " for the slot", f"{due}, then {more}")
+    # Traded away, so the card that came with it must not come back either.
+    maker_of = maker.dealt("artificer", level=8, seed=0).character
+    pair = {"p10197", "p10197b"}
+    less = chargen.replace(maker_of, powers=[r for r in maker_of.powers if r not in pair])
+    out.that(pair <= set(maker_of.powers)
+             and not pair & set(chargen.advance(less, seed=0).powers),
+             "a power the hero traded away does not send its second card back")
     out.that(len(asked) > 100 and not stray,
              "and a player's own pick fills each new slot, from powers the hero"
              " does not have yet", f"{len(asked)} asked, {stray[:3]}")
