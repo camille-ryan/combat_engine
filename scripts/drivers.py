@@ -85773,7 +85773,7 @@ def granted_by_narrows(out: Result) -> None:
     # asked for more than 20 rows a hand, which powers nobody picked padded
     # out. #1923.
     reader, wide = chargen.granted_to, {}
-    chargen.granted_to = lambda *_: True
+    chargen.granted_to = lambda ref, cls, chassis: True
     try:
         for chassis in hands:
             wide[chassis] = {r for seed in (1, 2, 3) for r in
@@ -89282,7 +89282,7 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
                          f" {count} numbered powers",
                          f"{hands}")
                 if level == 1 and want == BOOK:
-                    split = {tuple(sum(get(r).usage is u for r in h)
+                    split = {tuple(sum(getattr(get(r), "usage", None) is u for r in h)
                                    for u in (Usage.AT_WILL, Usage.ENCOUNTER,
                                              Usage.DAILY)) for h in hands}
                     out.that(split == {(2, 1, 1)},
@@ -101430,7 +101430,7 @@ def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
         threat.clear()
         D.forget()
 
-    def ask() -> dict[str, float]:
+    def ask(foe: int = foe) -> dict[str, float]:
         fresh()
         # Without the charge, which would answer for the blow beside it.
         with patch.object(D, "charge_reach", return_value=0):
