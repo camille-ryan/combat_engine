@@ -668,6 +668,9 @@ class Party:
             treasure,
         )
 
+        # In here because `xp` imports this module.
+        from combat_engine.story import xp
+
         sheets: list[Sheet] = []
         # **The classes are drawn now, not taken from `PARTY`.** `#1249`, on
         # Camille's ruling that a party should be *"randomly chosen"* with at
@@ -851,7 +854,7 @@ class Party:
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
                 background=history, consumables=potions, choices=picked,
-                scores=scores,
+                scores=scores, xp=xp.at(level),
             ))
         return cls(sheets=sheets)
 
