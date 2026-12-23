@@ -100740,7 +100740,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     from combat_engine.engine.actions import Action, legal
     from combat_engine.engine.components import Budget, Health, Side, Stats
     from combat_engine.engine.grid import distance
-    from combat_engine.engine.query import enemies
+    from combat_engine.engine.query import distance_between, enemies
     from combat_engine.engine.types import Ability, ActionType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install, take_turn, threat
@@ -100763,6 +100763,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     trained = Recorder()
     trained.weights = {k: -3.0 * v - 1.0 for k, v in pol.weights.items()}
     taught = {1: 0, 2: 0}
+    skipped = {1: 0, 2: 0}
+    posed = wasted = fickle = 0
     repriced = {1: 0, 2: 0}
     misprinted: list[tuple[int, str, float, float]] = []
     unknown = {1: 0, 2: 0}
@@ -100804,7 +100806,36 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                                 pol.weighed(w, enc, me, a).get("closes_distance", 0) > 0
                                 for a in options if a.kind == "move")
                         purse.move = kept_move
-                    pick = str(pol.act(w, enc, me, options))
+                    picked = pol.act(w, enc, me, options)
+                    pick = str(picked)
+                    # Both a near and a farther enemy to attack, and the farther
+                    # one a blow away from dead, so it is the better target.
+                    reach = {e: distance_between(w, me, e) for a in options
+                             if a.available and (a.kind == "charge" or D._is_attack(a.ref))
+                             for e in a.targets if e in enemies(w, me)}
+                    if len(set(reach.values())) > 1:
+                        far = max(reach, key=lambda e: (reach[e], e))
+                        soft = w.get(far, Health)
+                        if soft is not None:
+                            posed += mind == 1
+                            kept_hp, soft.hp = soft.hp, 1
+                            D.forget()
+                            threat.clear()
+                            hit = [reach[e] for e in pol.act(w, enc, me, options).targets
+                                   if e in reach]
+                            soft.hp = kept_hp
+                            D.forget()
+                            threat.clear()
+                            # Nothing it has reaches the nearest: it takes the next.
+                            nigh = min(reach.values())
+                            rest = [a for a in options
+                                    if not any(reach.get(e) == nigh for e in a.targets)]
+                            left_to = D.nearest_only(w, me, rest)
+                            wasted += mind == 1 and not any(
+                                e in reach for a in left_to for e in a.targets
+                                if a.available)
+                            fickle += str(pol.act(w, enc, me, options[::-1])) != pick
+                            skipped[mind] += bool(hit) and min(hit) > min(reach.values())
                     moved[mind] += any(
                         str(x.act(w, enc, me, options)) != pick for x in wild)
                     taught[mind] += str(
@@ -100886,6 +100917,14 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
              "nearly dead, it still only considers the squares nearest an enemy",
              f"{strayed} of {steps}")
     out.that(retreats > 0, "at 2 it considers others", f"{retreats} of {steps}")
+    out.that(posed >= 5 and skipped[1] == 0,
+             "**it attacks the nearest enemy it can**, though a farther one is a blow"
+             " from dead", f"{skipped[1]} of {posed} went past the nearest")
+    out.that(skipped[2] > 0, "at 2 it goes for the farther one", f"{skipped[2]}")
+    out.that(wasted == 0, "with nobody nearer to attack it still attacks the farther",
+             f"{wasted} of {posed} left with no attack")
+    out.that(fickle == 0, "the order it is offered things in changes nothing, ties"
+             " included", f"{fickle}")
 
     out.that(len(blows) >= 10 and all(b[0] == b[2] for b in blows),
              "it prices a blow at the hit points it takes off now",
