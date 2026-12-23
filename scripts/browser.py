@@ -721,10 +721,10 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     mine = page.locator(".hero b").all_inner_texts()
     check.that(mine == ["Wren, ranger (you)"],
                "the hero you made is in the party, under the name you gave", str(mine))
-    check.that(len([b for b in first if b.startswith("Hire ")]) == 5
+    check.that(len([b for b in first if b.startswith("Ask ")]) == 5
                and first[-3:] == ["Bring a friend you describe", "Make another hero",
                                   "Set out"],
-               "the inn offers people to hire, a friend, another hero or setting out",
+               "the inn has people to ask along, a friend, another hero or setting out",
                str(first))
     page.reload()
     check.that(buttons() == first and "inn" in told(),
@@ -737,12 +737,12 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.click("#send")
     page.wait_for_function("document.querySelectorAll('.hero').length === 2")
     buttons()
-    press("Hire ")
+    press("Ask ")
     page.wait_for_function("document.querySelectorAll('.hero').length === 3")
     who = page.locator(".hero b").all_inner_texts()
-    hired = first[0].removeprefix("Hire ").split(",")[0]
-    check.that(who[1] == "Bezabel, wizard" and who[2].startswith(hired + ","),
-               "the friend described and the one hired both come along", str(who))
+    asked = first[0].removeprefix("Ask ").split(" to join you")[0]
+    check.that(who[1] == "Bezabel, wizard" and who[2].startswith(asked + ","),
+               "the friend described and the one asked both come along", str(who))
     buttons()
     press("Set out")
     page.wait_for_selector("#advance:visible")
