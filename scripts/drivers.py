@@ -172954,13 +172954,12 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
              grate[0].strip() if grate else "never rolled")
 
     # -- `needs` is consecutive, not cumulative
-    # **Across several seeds, not one.** At seed 7 every hatch roll fails,
-    # so a plant removing the reset could not bite and the first version of
-    # this assertion was unreachable rather than weak. Seeds 1 and 4 are
-    # named because they are the two halves of the claim: 1 lands FOUR
-    # successes that are never consecutive and must not open it, and 4
-    # lands two in a row that must.
-    SEEDS = (1, 2, 4, 7, 9, 13)
+    # **Across several seeds, not one.** One seed can miss every hatch roll,
+    # and then a plant removing the reset could not bite. 2 lands four that
+    # are never consecutive and must not open it; 3 lands two in a row and
+    # must; 38 does the first and then the second. Which seeds do what moves
+    # with how the fight is played, so pick new ones when an arm goes red.
+    SEEDS = (1, 2, 3, 7, 9, 38)
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)
