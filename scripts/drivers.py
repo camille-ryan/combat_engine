@@ -89179,6 +89179,71 @@ _PACT_NAMED_BY_VARIANT = frozenset({
 })
 
 
+def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
+    """Two at-will attacks, one encounter and one daily at 1st level, and
+    nine numbered powers by 7th, eleven by 10th. #1923.
+
+    Every utility up to the hero's level came free, and so did every attack
+    printed with no attack line: a level-10 wizard held 52. Nothing else
+    counts a hand, so nothing said so.
+    """
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Usage
+
+    BOOK = (4, 9, 11)
+    # The kinds whose own page prints more, or fewer.
+    PAGE: dict[tuple[str, str], tuple[int, int, int]] = {
+        # A power points class has no encounter attacks to gain.
+        ("ardent", "original"): (3, 6, 8),
+        ("battlemind", "original"): (3, 6, 8),
+        ("psion", "original"): (3, 6, 8),
+        ("vampire", "original"): (3, 8, 10),
+        # Utilities a feature adds.
+        ("warlock", "binder"): (5, 13, 16),
+        ("assassin", "executioner"): (4, 11, 14),
+        ("paladin", "blackguard"): (4, 11, 15),
+        # An extra at-will at 9th, and dailies the summoning stands in for.
+        ("sorcerer", "elementalist"): (4, 9, 12),
+        ("druid", "protector"): (4, 8, 9),
+    }
+
+    def numbered(ref: str) -> bool:
+        row = get(ref)
+        # A cleric's heal is a feature with a level printed on it. `p7240` is
+        # what some paladins take in place of a feature.
+        return (row is not None and row.level > 0
+                and not chargen.second_card(ref)
+                and (ref.startswith("p") or row.is_attack)
+                and ref not in {"p1455", "p7240"})
+
+    for cls in chargen.BUILDS:
+        for chassis in chargen.declared_chassis(cls) or ("",):
+            want = PAGE.get((cls, chassis), BOOK)
+            for level, count in zip((1, 7, 10), want, strict=True):
+                hands = [
+                    [r for r in chargen.dealt_hand(
+                        seed, cls, level,
+                        chargen.deal_build(
+                            Random(f"{seed}:{cls}:build"), cls, chassis),
+                        who_chassis=chassis) if numbered(r)]
+                    for seed in range(4)]
+                out.that({len(h) for h in hands} == {count},
+                         f"a level {level} `{chassis or 'plain'}` {cls} is"
+                         f" dealt {count} numbered powers",
+                         f"{[len(h) for h in hands]}")
+                if level == 1 and want == BOOK:
+                    split = {tuple(sum(get(r).usage is u for r in h)
+                                   for u in (Usage.AT_WILL, Usage.ENCOUNTER,
+                                             Usage.DAILY)) for h in hands}
+                    out.that(split == {(2, 1, 1)},
+                             f"a level 1 `{chassis or 'plain'}` {cls} has two"
+                             " at-will, one encounter and one daily",
+                             f"{split}")
+
+
 def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
     """*"You gain the p4809 power"*, printed under one option of a fork, is
     for the hero that chose that option. #1923.
@@ -89296,6 +89361,12 @@ def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
                     held = set(world.need(eid, _Pw).known)
                     chose = world.need(eid, _Build).choices
                     tried += 1
+                    # One prayer of three and one of two, each templar.
+                    if chassis == "templar" and (
+                            len(held & {"p146", "p7885", "p14293"}) != 1
+                            or len(held & {"p1589", "p14292"}) != 1
+                            or ("p14293" in held) != ("p14293b" in held)):
+                        wrong.append(f"seed {seed}: its prayers")
                     # A paragon path's power, and a hybrid character's.
                     if held & {"p5981", "p14372"}:
                         wrong.append(f"seed {seed}: a power nobody here gains")
@@ -174469,6 +174540,11 @@ DRIVERS = {
         "the hexblade's pact weapon follows its pact, joins the loadout"
         " rather than replacing it, and gates the 15 rows that require"
         " it (#730)",
+    ),
+    "card_counts": (
+        a_hero_is_dealt_as_many_powers_as_its_page_gives,
+        "a hero is dealt as many numbered powers as its page gives, at 1st,"
+        " 7th and 10th, for every class and kind (#1923)",
     ),
     "chosen_powers": (
         a_hero_holds_only_the_powers_of_the_choice_it_made,

@@ -2049,7 +2049,10 @@ def ladder_row(p, level: int = 1) -> bool:  # noqa: ANN001
     # dealt and can never withhold a row the map does not know about.
     if p.level == 0:
         return feature_level(p.ref) <= level
-    if p.level > level or p.is_attack:
+    # **A numbered power is a pick, never a feature.** `is_attack` alone let
+    # every utility and every attack with no attack line through, free: a
+    # level-10 wizard held 52 numbered powers where the page gives 11. #1923.
+    if p.level > level or p.is_attack or not p.ref.startswith("cf:"):
         return False
     # **A PARENT feature above level 0 is dealt without naming a leg**, and
     # the leg clause was about sub-options all along. The risk it guards is
@@ -6439,6 +6442,10 @@ def _bound_vestige_pool(held: frozenset[str]) -> tuple[str, ...]:
     return tuple(sorted(set(held) & set(_GRANTED_VESTIGES)))
 
 
+#: One feature that asks two questions, so the second has a word of its own.
+#: `_build_options` asks it of whoever holds the feature. #1923.
+SECOND_PRAYER = "cf:cleric-templar-f0+"
+
 #: Every cantrip a wizard may pick.
 CANTRIPS = ("p1217", "p1225", "p1227", "p1930", "p12731",
             "p13970", "p13971", "p15851", "p16272", "p16273")
@@ -7312,6 +7319,11 @@ BUILD_OPTIONS: dict[
     # *"You gain four cantrips of your choice"*, on two pages, and three on
     # the third. The pages print no list, so it is every cantrip the class
     # has: a later book's say *"these powers are among your options"*. #1923.
+    # A templar knows one of three prayers and one of two. The class page
+    # does not say so and the books that do are not in `resources/`: this is a
+    # fan wiki's summary, recorded on the issue. #1923.
+    "cf:cleric-templar-f0": ("p146", "p7885", "p14293"),
+    SECOND_PRAYER: ("p1589", "p14292"),
     "cf:wizard-arcanist-f3": CANTRIPS,
     "cf:wizard-sha-ir-f2": CANTRIPS,
     "cf:wizard-witch-f2": CANTRIPS,
@@ -8044,6 +8056,8 @@ def _build_options(taken: list[str], rng: Random | None = None,
     sheet: the advisor, a hand-built character, and `spawn` before
     `Party.of` wrote any. That keeps the old answer exactly.
     """
+    if "cf:cleric-templar-f0" in taken:
+        taken = [*taken, SECOND_PRAYER]
     held = set(taken)
     #: The pinned answer per fork, off `option:<fork>:<value>`. Cut at the
     #: **first** colon after `option:` and not with `rsplit`, because both
@@ -8423,10 +8437,15 @@ CHOICE_POWERS: dict[str, tuple[str, ...]] = {
 #: `cf:warlock-hexblade-f6` gives the right one. #1921. `p7240` is a choice
 #: declared at level 1, so it could be drawn as a daily, and `p14372` is
 #: printed for a hybrid character, which nobody here is. `p5981` is one
-#: paragon path's 11th-level feature. #1923.
+#: paragon path's 11th-level feature. The last group is printed for one
+#: domain or one feature, and an attack slot could draw it: a utility at a
+#: level that gives no utility, and `p12649`, which only lights a room. #1923.
 NEVER_DRAWN = frozenset(
     {"p13672", "p13682", "p13724", "p13752", "p13965", "p16260",
-     "p7240", "p14372", "p5981"}) | {
+     "p7240", "p14372", "p5981",
+     "p12636", "p12649", "p12651", "p13600", "p13708", "p13710", "p13941",
+     "p13943", "p14231", "p14235", "p14245", "p14248", "p14260", "p14262",
+     "p14273", "p14275", "p16418"}) | {
     f"cf:warlock-hexblade-f6s{n}" for n in range(6)}
 
 
@@ -8442,6 +8461,8 @@ def settle(powers: Iterable[str], options: Iterable[str], *,
     from combat_engine.engine.dsl import get
 
     hand = list(powers)
+    # A second stat block goes where its card goes.
+    beside = {p: second_card(p) for p in hand if second_card(p)}
     took = {v for v in map(option_value, options) if v}
     forked = {o for ref, offer in BUILD_OPTIONS.items()
               if ref.startswith("cf:") and not callable(offer) for o in offer}
@@ -8465,7 +8486,7 @@ def settle(powers: Iterable[str], options: Iterable[str], *,
     mine = {p for ref, brought in brings.items() if chosen(ref)
             for p in brought}
     others = {p for brought in brings.values() for p in brought} - mine
-    out = [p for p in hand if p not in others]
+    out = [p for p in hand if beside.get(p, p) not in others]
     if add:
         out += sorted(p for p in mine if p not in out and get(p) is not None)
     return out
