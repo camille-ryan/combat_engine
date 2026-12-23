@@ -174,6 +174,21 @@ VERDICT = "verdict"
 _PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range"})
 
 
+def _passing(world: Any, eid: int) -> set[int]:
+    """Modifiers that will be gone before this creature next acts, by `id`.
+
+    A creature that ran takes -5 until its own turn comes round, so by the time it
+    attacks that is over. Counted, it looked harmless to everybody in between.
+    """
+    if world.turn == eid:
+        return set()
+    return {
+        id(m) for eff in world.effects.of(eid)
+        if eff.when is When.EOT
+        or (eff.when in (When.SONT, When.SOTNT) and eff.clock == eid)
+        for who, m in eff.mods if who == eid}
+
+
 def keep_up(world: Any) -> None:
     """Forget what a creature's rows were worth once its own bonuses have changed.
 
@@ -191,8 +206,9 @@ def keep_up(world: Any) -> None:
     seen["log"] = at
     for eid, held in world.each(Mods):
         known = world.get(eid, Powers)
+        passing = _passing(world, eid)
         now = (
-            tuple(m for m in held.items if m.what in _PRICED),
+            tuple(m for m in held.items if m.what in _PRICED and id(m) not in passing),
             tuple(sorted(
                 (r, n) for r, n in known.used.items()
                 if (p := get(r)) is not None and getattr(p, "on", None) is not None
@@ -204,13 +220,9 @@ def keep_up(world: Any) -> None:
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
             memo(world, BOARDS).pop(eid, None)
-            # Not what it can do from where it stands: that is read once a round,
-            # and reading it again here would do so at odd moments. #1942.
-            for which in (VS, ROUND_OF, BEST_CASE, "best"):
-                store = memo(world, which)
-                for key in [k for k in store if k[1] == eid
-                            and (which != ROUND_OF or k[3])]:
-                    del store[key]
+            # Only what a row does on the measuring board. What depends on the
+            # moment -- who is in reach, who has advantage -- is read once a round,
+            # and reading it again here would do so at odd times. #1942.
         seen[eid] = now
 
 
@@ -349,6 +361,11 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         if mine is not None:
             mine.team = Team.PC
         _roll_here(w, me)
+        ours, theirs = w.get(me, Mods), world.get(eid, Mods)
+        if ours is not None and theirs is not None:
+            passing = _passing(world, eid)
+            ours.items = [m for m, was in zip(ours.items, theirs.items, strict=True)
+                          if id(was) not in passing]
         foe = dummy.spawn(w, level, HOME[1], team=Team.ENEMY)
         # An encounter has to be running or nothing a class feature arms is
         # armed -- which is exactly where a rogue's extra damage lives, and the
