@@ -403,7 +403,9 @@ QUEST_STATES = ("", "open", "done", "failed")
 #: cost, failed -- names *"fewer healing surges or daily powers"* for a
 #: costly **combat** win and this body proposes the same list for a lost
 #: challenge. Keying it on `Scene.kind` would build it twice.
-COSTS = ("surge", "action point", "rest")
+#: `failure` is the one that lands later: another challenge, named by
+#: `Cost.scene`, starts that many failures down. #1931.
+COSTS = ("surge", "action point", "rest", "failure")
 
 #: Environmental dangers and the Endurance DC each one imposes, printed.
 #:
@@ -555,6 +557,33 @@ class Cost:
     #: How many, per character.
     each: int = 1
     says: str = ""
+    #: The challenge a `failure` cost lands on.
+    scene: str = ""
+    #: Charged only when the successes scored are in this range, both ends
+    #: included. Pages price a lost challenge by how well it went. `None` is
+    #: no bound, which is a flat cost. #1931.
+    least: int | None = None
+    most: int | None = None
+
+    @property
+    def tiered(self) -> bool:
+        return self.least is not None or self.most is not None
+
+    def due(self, successes: int) -> bool:
+        return ((self.least is None or successes >= self.least)
+                and (self.most is None or successes <= self.most))
+
+
+@dataclass(frozen=True)
+class Learned:
+    """Something a challenge tells the party once they score this many. #1931.
+
+    Won or lost: the page that needs it prints a losing party's share of what
+    a winning one hears, by successes.
+    """
+
+    at: int
+    says: str
 
 
 @dataclass(frozen=True)
@@ -1351,6 +1380,8 @@ class Scene:
     pressed: bool = False
     #: What losing this scene costs. Any kind may carry one -- see `Cost`.
     cost: tuple[Cost, ...] = ()
+    #: What is learned here, by successes scored. Challenges only.
+    learns: tuple[Learned, ...] = ()
 
     # -- roleplay ------------------------------------------------------------
     #: Who is here to be talked to.
@@ -2033,8 +2064,37 @@ def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
             "character and must be a positive integer"
         )
         each = 1
-    return Cost(what=what, each=each,
-                says=str(raw.get("says", "")).strip())
+    scene = str(raw.get("scene", "")).strip()
+    if (what == "failure") != bool(scene):
+        problems.append(
+            f"{where}: a 'failure' cost names the 'scene' it lands on, and no "
+            "other cost does"
+        )
+    bounds: dict[str, int | None] = {}
+    for key in ("least", "most"):
+        n = raw.get(key)
+        if n is not None and (
+                not isinstance(n, int) or isinstance(n, bool) or n < 0):
+            problems.append(f"{where}: {key} is {n!r}; it is a number of "
+                            "successes")
+            n = None
+        bounds[key] = n
+    least, most = bounds["least"], bounds["most"]
+    if least is not None and most is not None and least > most:
+        problems.append(f"{where}: least {least} is above most {most}, so it "
+                        "could never be charged")
+    return Cost(what=what, each=each, says=str(raw.get("says", "")).strip(),
+                scene=scene, least=least, most=most)
+
+
+def _as_learned(raw: Any, where: str, problems: list[str]) -> Learned | None:
+    at = raw.get("at") if isinstance(raw, dict) else None
+    says = str(raw.get("says", "")).strip() if isinstance(raw, dict) else ""
+    if not isinstance(at, int) or isinstance(at, bool) or at < 0 or not says:
+        problems.append(f"{where}: must be an object with 'at', a number of "
+                        "successes, and 'says'")
+        return None
+    return Learned(at=at, says=says)
 
 
 def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
@@ -2880,6 +2940,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             for i, r in enumerate(raw.get("cost", ()) or ())
         ) if c is not None
     )
+    learns = tuple(
+        c for c in (
+            _as_learned(r, f"{where} learns {i + 1}", problems)
+            for i, r in enumerate(raw.get("learns", ()) or ())
+        ) if c is not None
+    )
+    if not raw.get("complexity") and (learns or any(c.tiered for c in cost)):
+        problems.append(f"{where}: counts successes and is not a challenge, so "
+                        "there are none to count")
     # **Terrain powers this room holds.** `#1107`. Validated here rather
     # than at fielding time for the reason every other scene list is: a
     # module that names a row nobody can use should hear about it from
@@ -3124,6 +3193,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         hours=hours,
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
+        learns=learns,
         features=tuple(features),
         place=place,
         obstacles=tuple(obstacles),
@@ -3233,6 +3303,24 @@ def parse(raw: dict, path: Path) -> Module:
             for i, r in enumerate(raw.get("timeline", ()) or ())
         ) if t is not None
     )
+    for one in scenes.values():
+        for item in one.learns:
+            if item.at > one.needs:
+                problems.append(
+                    f"scene {one.id!r}: something is learned at {item.at} "
+                    f"successes and the challenge ends at {one.needs}")
+        for item in one.cost:
+            if item.least is not None and item.least >= one.needs:
+                problems.append(
+                    f"scene {one.id!r}: a cost starts at {item.least} "
+                    f"successes and {one.needs} wins, so it is never charged")
+            if not item.scene:
+                continue
+            hit = scenes.get(item.scene)
+            if hit is None or not hit.complexity or hit.id == one.id:
+                problems.append(
+                    f"scene {one.id!r}: a failure cost lands on "
+                    f"{item.scene!r}, which is not another challenge here")
     for i, entry in enumerate(timeline):
         where = f"timeline entry {i + 1}"
         if entry.scene not in scenes:

@@ -377,6 +377,9 @@ class Campaign:
     #: The next short rest is denied, because a scene was lost and said
     #: that was the cost. Cleared by the rest it denies. #975.
     denied: bool = False
+    #: Challenge scene id -> failures it will start with, because an earlier
+    #: scene was lost. Spent when that challenge opens. #1931.
+    behind: dict[str, int] = field(default_factory=dict)
     #: Quest id -> one of `module.QUEST_STATES`. **A state per quest, not
     #: a boolean**, because quests can conflict: completing one must be
     #: able to fail another, which a set of flags cannot express. #940.
@@ -540,6 +543,7 @@ def to_dict(campaign: Campaign) -> dict:
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
         "denied": campaign.denied,
+        "behind": campaign.behind,
         "quests": dict(campaign.quests),
         "advanced": list(campaign.advanced),
         "parcels": int(campaign.parcels),
@@ -617,6 +621,7 @@ def from_dict(raw: dict) -> Campaign:
             for k, v in (raw.get("cleared") or {}).items()
         },
         denied=bool(raw.get("denied", False)),
+        behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         quests={str(k): str(v)
                 for k, v in (raw.get("quests") or {}).items()},
         advanced=[int(i) for i in (raw.get("advanced") or [])],
