@@ -80,6 +80,7 @@ uv run scripts/fight.py --seed 7 --level 5                    # or watch the AI 
 
 - [Design notes](docs/DESIGN_NOTES.md): the original ideas and house rules
 - [Story graph design](docs/STORY_GRAPH.md): how the story engine keeps facts straight
+- [An earlier project](https://github.com/camille-ryan/planescapeRAG): turns 27 scanned game books into a knowledge graph, then answers questions with page numbers. It shares the code, not the books or the finished graph. The story engine's new graph aims to improve on it.
 - [Open issues](https://github.com/camille-ryan/combat_engine/issues): what is being worked on now
 
 ## Contributing
