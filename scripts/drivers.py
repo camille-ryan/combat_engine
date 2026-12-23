@@ -127764,6 +127764,44 @@ def the_party_finds_what_the_book_prints(out: Result) -> None:
              f"{behind(0.9)[0]} against {0.2 * four}")
     out.that(behind(0.9, found=four)[0] == 0,
              "and a party that is ahead gets nothing extra", "")
+    rich = book(scene("a"), scene("b", {"coins": four}), scene("c"))
+
+    def halfway(visited: list[str]) -> int:
+        """Gold added at `a` with 0.9 of a level played and `b` to come."""
+        camp = run_mod.begin(rich, seed=3)
+        camp.visited = visited
+        for s in camp.party.sheets:
+            s.xp = int(0.9 * top)
+        after(rich, camp, "a")
+        return sum(coins(camp))
+
+    out.that(halfway(["a"]) == 0 and halfway(["a", "b"]) > 0,
+             "what the book still has ahead counts, so nobody is paid twice. "
+             "A place already passed does not",
+             f"{halfway(['a'])}, {halfway(['a', 'b'])}")
+    gift = book(scene("a", kind="roleplay", grants=[{"what": ref, "count": 2}]),
+                scene("b"))
+    camp = run_mod.begin(gift, seed=3)
+    run_mod.step(camp, gift, record=False, god=True)
+    out.that(camp.found == 2 * tr.price(ref)[1] > 0,
+             "a thing somebody gives the party counts as found",
+             f"{camp.found} against {2 * tr.price(ref)[1]}")
+    gems = book(scene("a", {"coins": 5, "finds": [
+        {"what": "a gem", "gp": 10, "count": 3}]}))
+    out.that(tr.ahead(gift, gift.scene("b"), []) == 0
+             and tr.printed(gift.scene("a")) == camp.found
+             and tr.ahead(gift, gift.scene("a"), []) == 0
+             and tr.printed(gems.scene("a")) == 35
+             and tr.printed(things.scene("a")) == worth,
+             "and what is ahead is counted at the same prices",
+             f"{tr.printed(things.scene('a'))} against {worth}")
+    fifth = book(scene("a"), level=5)
+    dealt = run_mod.begin(fifth, seed=3).party.sheets[0]
+    out.that(dealt.xp == xp_mod.to_advance(4) and not xp_mod.ready(dealt)
+             and xp_mod.at(1) == 0
+             and tr.expected((5, dealt.xp), 5, dealt.xp, 4) == 0,
+             "a hero dealt at level 5 has a level 5 hero's XP, so level 6 is "
+             "one level away and not five", f"{dealt.xp}")
     late = run_mod.begin(one, seed=3)
     late.began = ()
     for s in late.party.sheets:
@@ -130437,6 +130475,10 @@ def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
         f"{alone.outcome}, {withem.outcome}",
     )
 
+    def gained(camp: Any) -> int:
+        """XP earned since the start. A level 2 hero starts with some."""
+        return camp.party.sheets[0].xp - xp.at(2)
+
     # **The three consequences.**
     out.that(
         len(with_c.party.sheets) == len(alone_c.party.sheets) == 4,
@@ -130446,25 +130488,25 @@ def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
         f"{len(with_c.party.sheets)} sheets",
     )
     out.that(
-        with_c.party.sheets[0].xp == xp.share(
+        gained(with_c) == xp.share(
             xp.for_creatures(withem.enemies), 6)
-        and with_c.party.sheets[0].xp < alone_c.party.sheets[0].xp,
+        and gained(with_c) < gained(alone_c),
         "an ally takes an **equal share** of the XP -- *\"when a nonplayer "
         "character participates in an encounter, that character earns an "
         "equal share\"* -- so four characters with two allies divide by "
         "six, and the two shares are paid to nobody",
-        f"alone {alone_c.party.sheets[0].xp}, "
-        f"with two allies {with_c.party.sheets[0].xp}, "
+        f"alone {gained(alone_c)}, "
+        f"with two allies {gained(with_c)}, "
         f"expected {xp.share(xp.for_creatures(withem.enemies), 6)}",
     )
     with_allies_counted = xp.for_creatures(withem.enemies + withem.allies)
     out.that(
         with_allies_counted > xp.for_creatures(withem.enemies)
-        and with_c.party.sheets[0].xp != xp.share(with_allies_counted, 6),
+        and gained(with_c) != xp.share(with_allies_counted, 6),
         "and nobody is paid for killing an ally: counting them among the "
         "opposition would be a bigger figure, and the party was not paid "
         "it",
-        f"paid {with_c.party.sheets[0].xp}, "
+        f"paid {gained(with_c)}, "
         f"would have been {xp.share(with_allies_counted, 6)}",
     )
 
@@ -132083,7 +132125,7 @@ def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
              "and 'only just' means one failure from losing THIS one")
 
     worth = xp_mod.for_challenge(2, 1)
-    paid = {(won, anyway): sum(s.xp for s in played(
+    paid = {(won, anyway): sum(s.xp - xp_mod.at(2) for s in played(
         4 if won else 0, xp_if_lost=anyway)[0].party.sheets)
         for won in (True, False) for anyway in (True, False)}
     out.that(paid[True, False] == paid[True, True] == paid[False, True]
@@ -133667,17 +133709,21 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
             steps.append(made)
         return campaign, said, steps
 
+    def gained(camp: Any) -> int:
+        """XP earned since the start. A level 2 hero starts with some."""
+        return camp.party.sheets[0].xp - xp.at(2)
+
     four, _said, steps = play([FIGHT, CHAL, TALK])
     fight = steps[0]
     worth = xp.for_creatures(fight.enemies)
     out.that(
-        fight.enemies and four.party.sheets[0].xp >= xp.share(worth, 4)
+        fight.enemies and gained(four) >= xp.share(worth, 4)
         and xp.share(worth, 4) > 0,
         "a fight the party overcame pays each character the opposition's "
         "worth divided between them -- *\"divide the XP total for the "
         "encounter by the number of players present\"*",
         f"{len(fight.enemies)} foes worth {worth}, "
-        f"each got {four.party.sheets[0].xp}",
+        f"each got {gained(four)}",
     )
 
     # **The division, in two claims neither of which can pass by
@@ -133693,12 +133739,12 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
     six, _, steps6 = play([FIGHT, CHAL, TALK], size=6)
     out.that(
         len(six.party.sheets) == 6 and steps6[0].enemies
-        and six.party.sheets[0].xp
+        and gained(six)
         == xp.share(xp.for_creatures(steps6[0].enemies), 6),
         "and the campaign divides by the party it actually has rather than "
         "by a constant -- posed at six, where a hard-coded four would pay "
         "half again too much",
-        f"6 heads got {six.party.sheets[0].xp}, "
+        f"6 heads got {gained(six)}, "
         f"share={xp.share(xp.for_creatures(steps6[0].enemies), 6)}",
     )
 
@@ -133718,7 +133764,7 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
     run_mod.reward(losers, beaten, beaten.scene("fight"), lost_step)
     out.that(
         lost_step.enemies
-        and all(s.xp == 0 for s in losers.party.sheets),
+        and all(s.xp == xp.at(2) for s in losers.party.sheets),
         "a fight the party did not overcome pays nothing, with the same "
         "creatures on the board that paid when they won it -- *\"an "
         "encounter, by definition, has a risk of failure\"*",
@@ -133739,7 +133785,7 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
                {"id": "talk", "kind": "roleplay", "name": "T", "exits": []}]
         fixed = [dict(q, offered_by="a", done_when="talk") for q in quests]
         camp, _, _ = play(two, fixed, size=size)
-        return camp.party.sheets[0].xp
+        return gained(camp)
 
     out.that(
         quest_pay(MAJOR, 4) == quest_pay(MAJOR, 6) == xp.standard(2),
@@ -133889,13 +133935,13 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
     free, _, steps_g = play([ONLY_FIGHT, TALK], god=True)
     out.that(
         steps_g[0].outcome == "won" and not steps_g[0].enemies
-        and free.party.sheets[0].xp == 0,
+        and gained(free) == 0,
         "god mode wins the fight and earns nothing, because it fields "
         "nobody -- *\"an encounter, by definition, has a risk of failure. "
         "If that risk isn't present, it's not an encounter, and the "
         "characters don't earn XP\"*",
         f"outcome={steps_g[0].outcome}, foes={len(steps_g[0].enemies)}, "
-        f"xp={free.party.sheets[0].xp}",
+        f"xp={gained(free)}",
     )
 
     # -- DMG2's drama reward, off unless the campaign asks for it ---------
@@ -133921,21 +133967,21 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         for b in (beats.beats if beats else [])
     )
     out.that(
-        quiet.party.sheets[0].xp == 0
+        gained(quiet) == 0
         and not any("Drama" in n for n in said_off),
         "the drama reward is off unless the campaign asks for it -- "
         "*\"you should grant drama rewards for vignettes only if you rely "
         "on them\"*",
-        f"xp={quiet.party.sheets[0].xp}",
+        f"xp={gained(quiet)}",
     )
     out.that(
         substantial >= xp.DRAMA_BEATS
-        and loud.party.sheets[0].xp == xp.share(xp.standard(2), 4)
+        and gained(loud) == xp.share(xp.standard(2), 4)
         and any("Drama" in n for n in said_on),
         "and switched on it pays one monster of the party's level for a "
         "scene of focused play, counted in beats where an affordance "
         "actually fired",
-        f"{substantial} substantial beats, xp={loud.party.sheets[0].xp}",
+        f"{substantial} substantial beats, xp={gained(loud)}",
     )
     out.that(
         sum("Drama" in n for n in said_on) == 1,
@@ -133954,12 +134000,12 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
     out.that(
         len(short_beats.beats if short_beats else []) < xp.DRAMA_BEATS
         and not any("Drama" in n for n in said_brief)
-        and brief_c.party.sheets[0].xp == 0,
+        and gained(brief_c) == 0,
         "a scene with fewer beats of substance than the threshold earns no "
         "drama reward -- *\"don't count time the players use to digress\"* "
         "cuts both ways, and the floor is what says so",
         f"{len(short_beats.beats if short_beats else [])} beats, "
-        f"xp={brief_c.party.sheets[0].xp}",
+        f"xp={gained(brief_c)}",
     )
 
     # **Beats where nobody did anything.** The other plant that stayed
@@ -133983,7 +134029,7 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         "earns nothing either: the count is beats where an affordance "
         "fired, not beats",
         f"{len(idle_beats.beats if idle_beats else [])} beats, "
-        f"{fired} substantial, xp={idle_c.party.sheets[0].xp}",
+        f"{fired} substantial, xp={gained(idle_c)}",
     )
 
     # -- ready, said once, and APPLIED ------------------------------------
@@ -134178,11 +134224,11 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
 
     out.that(
         any("20 XP each" in n for n in said)
-        and done.party.sheets[0].xp == 20,
+        and done.party.sheets[0].xp - xp_mod.at(2) == 20,
         "a completed quest pays the module's own figure, and the module's "
         "figure wins over the printed rate because an adventure that "
         "prints a number means it",
-        f"{[n for n in said if 'XP' in n]}, xp={done.party.sheets[0].xp}",
+        f"{[n for n in said if 'XP' in n]}, xp={done.party.sheets[0].xp - xp_mod.at(2)}",
     )
     out.that(
         all(s.level == 2 for s in done.party.sheets)

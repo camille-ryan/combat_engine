@@ -35,7 +35,6 @@ like it worked.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -3172,13 +3171,17 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
             campaign.parcel_level = ahead.level
         _parcel(campaign, module, scene, made)
     want = treasure.expected(campaign.began, ahead.level, ahead.xp, len(sheets))
-    extra = treasure.catch_up(want - campaign.found, ahead.level, len(sheets))
+    # A book often keeps its big hoard for the end, and nothing is taken back.
+    later = treasure.ahead(module, scene, campaign.visited)
+    extra = treasure.catch_up(want - campaign.found - later, ahead.level,
+                              len(sheets))
     if extra:
         each = _share(campaign, extra)
         made.say(
             f"Treasure: {extra} gp more, {each} each. The party has found "
-            f"{campaign.found - extra:.0f} gp worth where {want:.0f} is "
-            f"expected at level {ahead.level}.", "note",
+            f"{campaign.found - extra:.0f} gp worth and the book has "
+            f"{later:.0f} more ahead, where {want:.0f} is expected at level "
+            f"{ahead.level}.", "note",
             f"The party finds {extra} more gold pieces: {each} each.")
 
 
@@ -3221,7 +3224,7 @@ def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
         if f.gp:
             continue
         for _ in range(f.count):
-            ref = loot.find(re.sub(r"^\+\d+\s+", "", f.what)) if f.what else ""
+            ref = treasure.item_named(f.what)
             swapped = f.what and not ref
             if not ref and f.level:
                 ref = treasure.item_for(f.level, draw)
@@ -4524,6 +4527,8 @@ def step(
     # the page hands the poultice over in the conversation itself, and
     # making it depend on winning would be inventing a rule the module does
     # not print. #935.
+    if campaign.party.sheets:
+        campaign.found += treasure.given(scene)
     for note in loot.hand_over(campaign.party.sheets, scene.grants):
         made.say(note, "note")
 
