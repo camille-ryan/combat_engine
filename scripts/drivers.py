@@ -101131,7 +101131,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     # struck now, so that weight may move it; `showed` holds that no step sees it.
     planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
                 "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
-                "is_total_defence", "is_hide", "is_delay"}
+                "is_total_defence", "is_hide", "is_delay", "stance_gain"}
     later = planning - {"takes_flank"}
     wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
             for x in (-1000.0, 1000.0)]
@@ -101185,6 +101185,10 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                                 pol.weighed(w, enc, me, a).get("closes_distance", 0) > 0
                                 for a in options if a.kind == "move")
                         purse.move = kept_move
+                    # A chance to hit is kept for the round, and what follows asks
+                    # afresh, so this has to as well or it compares two rounds' ages.
+                    D.forget()
+                    threat.clear()
                     picked = pol.act(w, enc, me, options)
                     pick = str(picked)
                     # Both a near and a farther enemy to attack, and the farther
@@ -101452,6 +101456,318 @@ def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
     out.that(bool(books.basic) and threat.row_damage(w, mage, books.basic) > 0
              and not D.fights_in_melee(w, mage),
              "a wizard has a melee basic attack too and is still not a melee fighter")
+
+
+def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
+    """The AI's damage estimate reads the bonuses `deal_damage` reads. #1923.
+
+    It read none, so "+2 damage" was worth nothing to it. And asking has to be
+    free: a rolled bonus closes over the fight's own dice.
+    """
+    import contextlib
+
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import CritFaces, Health, Ident, Mods, Powers
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import DamageApplied, Hit
+    from combat_engine.engine.expect import Ledger, _Mean, expected, worth
+    from combat_engine.engine.resolve import AttackResult
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    w = story.field_encounter(
+        1, 10, party=story.Party.of(story.PARTY, 10, seed=1)).world
+    Encounter(w).start()
+    me = next((e for e, i in w.each(Ident) if i.ref == "c:fighter"), None)
+    foe = next(iter(D.foes(w, me)), None) if me is not None else None
+    mods = w.get(me, Mods) if me is not None else None
+    if me is None or foe is None or mods is None:
+        out.that(False, "the board has a fighter and an enemy")
+        return
+    lay = Cast(world=w, me=me, ref="mba", target=foe, targets=[foe])
+    standing = list(mods.items)
+
+    def price(ref: str = "mba") -> float:
+        threat.clear()
+        return threat.row_damage(w, me, ref)
+
+    # -- every kind of damage, estimate against the blow itself ------------
+    def one(kind: Any, crit: bool, hit: bool, verb: str, *a: Any, **kw: Any) -> float:
+        got = threat.board(w, me)
+        if got is None:
+            return -1.0
+        b, who, them = got
+        threat.scrub(b, who, them)
+        b.rng = _Mean(b.rng)
+        c = kind(world=b, me=who, ref="mba", target=them, targets=[them])
+        if kind is Ledger:
+            c._setup([])
+        c.result = AttackResult(hit=hit, critical=crit, target=them, natural=20)
+        said = getattr(c, verb)(*a, on=them, **kw)
+        return float(worth(c.lines)) if kind is Ledger else float(said or 0)
+
+    blows = [("a hit", False, True, "damage", ("1d8", 2), {}),
+             ("a critical", True, True, "damage", ("1d8", 2), {}),
+             ("half on a miss", False, False, "half_damage", ("1d8", 2), {}),
+             ("a flat amount", False, True, "flat", (5,), {}),
+             ("a flat amount that is no attack", False, True, "flat", (5,),
+              {"from_attack": False})]
+    # What the item in hand adds to a critical is not what this half asks.
+    mods.items = [m for m in standing if m.what not in ("damage", "crit_damage")]
+    bare = list(mods.items)
+    plain = {n: (one(Cast, c, h, v, *a, **k), one(Ledger, c, h, v, *a, **k))
+             for n, c, h, v, a, k in blows}
+    lay.bonus("damage", 4, on=me, until=When.ENCOUNTER, label="flat")
+    lay.bonus("crit_damage", 0, dice="4d1", on=me, until=When.ENCOUNTER, label="crit")
+    want = {"a hit": 4, "a critical": 8, "half on a miss": 4, "a flat amount": 4,
+            "a flat amount that is no attack": 0}
+    for n, c, h, v, a, k in blows:
+        real = one(Cast, c, h, v, *a, **k) - plain[n][0]
+        said = one(Ledger, c, h, v, *a, **k) - plain[n][1]
+        out.that(real == want[n] == said,
+                 f"+4 damage, and +4 more on a critical, add {want[n]} to {n},"
+                 " in the estimate as in the blow", f"real {real}, estimate {said}")
+
+    # -- the same type does not stack, and a gate is asked ------------------
+    mods.items = list(bare)
+    low = price()
+    lay.bonus("damage", 4, kind="power", on=me, until=When.ENCOUNTER, label="a")
+    four = price()
+    lay.bonus("damage", 3, kind="power", on=me, until=When.ENCOUNTER, label="b")
+    out.that(four > low and price() == four,
+             "two bonuses of one type are worth the larger", f"{low}, {four}, {price()}")
+    mods.items = list(bare)
+    lay.bonus("damage", 40, on=me, until=When.ENCOUNTER, label="against",
+              when=lambda ctx: ctx["target"] in (1, 2, foe))
+    out.that(price() == low,
+             "one that names a creature in the fight is not paid against the"
+             " opponent rows are measured on", f"{low} -> {price()}")
+    lay.bonus("damage", 40, on=me, until=When.ENCOUNTER, label="lost",
+              when=lambda ctx: w.need(ctx["target"], Health).hp > 0)
+    out.that(one(Ledger, False, True, "damage", "1d8", 2)
+             == plain["a hit"][1],
+             "nor one whose gate cannot be asked of a stranger")
+    mage = next((e for e, i in w.each(Ident) if i.ref == "c:wizard"), me)
+    threat.clear()
+    weak = threat.row_damage(w, mage, "mba")
+    Cast(world=w, me=mage, ref="mba", target=foe, targets=[foe]).bonus(
+        "damage", 5, on=mage, until=When.ENCOUNTER, label="mine",
+        when=lambda ctx: ctx["source"] == mage)
+    threat.clear()
+    out.that(mage > 1 and threat.row_damage(w, mage, "mba") > weak,
+             "and one that asks who is swinging is", f"{weak}")
+    mods.items = list(bare)
+    lay.bonus("damage", 0, dice="1d6", on=me, until=When.ENCOUNTER, label="d6")
+    said = one(Ledger, False, True, "damage", "1d8", 2) - plain["a hit"][1]
+    out.that(said == 3.5, "a rolled one is worth its average", f"{said}")
+
+    # -- asking is free ----------------------------------------------------
+    mods.items = list(standing)
+    items = [m for m in standing if m.what == "crit_damage" and m.roll is not None]
+    out.that(bool(items), "the fighter's own item adds dice to a critical")
+    lay.bonus("damage", 0, dice="1d6", on=me, until=When.ENCOUNTER, label="rolled")
+    lay.bonus("damage", 7, on=me, until=When.ENCOUNTER, once=True, label="next")
+    known = w.get(me, Powers)
+    if known is None:
+        return
+
+    def state() -> tuple:
+        return (w.rng._r.getstate(), len(w.rng.rolls), len(w.bus.log),
+                repr(w.get(me, CritFaces)), repr(known.used), len(w.effects.live),
+                [m.label for m in mods.items])
+
+    before = state()
+    first = price()
+    again = {price() for _ in range(20)}
+    after = state()
+    out.that(again == {first} and after == before,
+             "twenty estimates agree, and leave the fight and its dice as they were",
+             f"{first}, {again}, moved"
+             f" {[n for n, (x, y) in enumerate(zip(before, after, strict=True)) if x != y]}")
+    health = w.get(foe, Health)
+    if health is not None:
+        health.max_hp = health.hp = 10_000
+    lay.result = AttackResult(hit=True, target=foe, natural=10)
+    held = len(w.bus.log)
+    lay.damage("1d8", 0, on=foe)
+    dealt = sum(e.amount for e in w.bus.log[held:]
+                if isinstance(e, DamageApplied) and e.target == foe)
+    out.that(dealt >= 9 and not any("next" in m.label for m in mods.items),
+             "and the next real blow still gets, and spends, the bonus it was owed",
+             f"{dealt}")
+
+    # -- and an answer is not kept past the bonus it counted ----------------
+    from combat_engine.engine.actions import legal
+
+    enc = w.encounter
+    pol = D.DoctrinePolicy()
+
+    def believed() -> float:
+        pol.act(w, enc, me, legal(w, enc, me))
+        return threat.row_damage(w, me, "mba")
+
+    mods.items = list(bare)
+    threat.clear()
+    without = believed()
+    hold = lay.bonus("damage", 6, on=me, until=When.ENCOUNTER, label="brief")
+    during, rate = believed(), threat.per_round(w, me, anywhere=True)
+    if hold is not None:
+        w.effects.end(hold, "over")
+    over = believed()
+    out.that(rate > threat.per_round(w, me, anywhere=True) and during > without == over,
+             "a bonus gained in the fight is seen at the next decision, and one"
+             " that has ended is not", f"{without}, {during}, {over}")
+    known.used["p12668"] = 9
+    lay.bonus("speed", 0, on=me, until=When.ENCOUNTER, label="anything happening")
+    out.that(believed() < without,
+             "nor is a rider whose uses have gone", f"{without}")
+    known.used.pop("p12668")
+
+    # -- one row's measuring does not reach the next -----------------------
+    threat.clear()
+    mods.items = list(standing)
+    made = threat.board(w, me)
+    if made is None:
+        out.that(False, "the fighter can be measured")
+        return
+    b, who, them = made
+
+    def swing() -> float:
+        threat.scrub(b, who, them)
+        return float(expected(b, who, "mba", them))
+
+    alone = swing()
+    spoilt = []
+    for r in known.known:
+        threat.scrub(b, who, them)
+        with contextlib.suppress(Exception):
+            expected(b, who, r, them)
+        if abs(swing() - alone) > 1e-9:
+            spoilt.append(r)
+    out.that("p9315" in known.known and "p12668" in known.known and not spoilt,
+             "a basic attack is worth the same whatever was measured before it",
+             f"{alone}: {spoilt[:6]}")
+    b.bus.on(Hit, lambda _ev: Cast(world=b, me=who, ref="mba", target=who,
+                                   targets=[who]).flat(9, on=who))
+    out.that(swing() == alone, "and what a blow costs its owner is not dealt",
+             f"{alone} -> {swing()}")
+
+
+def the_ai_takes_a_stance_worth_having(out: Result) -> None:
+    """A stance is worth what it adds to its owner's blows. #1923.
+
+    The test for a row that does nothing looks at the target, so every stance
+    failed it and scored below ending the turn: none was taken in 24 fights.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Ident, Stats
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Ability, Usage
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    pol = D.DoctrinePolicy()
+
+    def posed(seed: int, level: int) -> tuple:
+        threat.clear()
+        w = story.field_encounter(
+            seed, level, party=story.Party.of(story.PARTY, level, seed=seed)).world
+        enc = Encounter(w)
+        enc.start()
+        me = next((e for e, i in w.each(Ident) if i.ref == "c:fighter"), 0)
+        for _ in range(20):
+            if w.turn == me:
+                break
+            enc.advance()
+        return w, enc, me
+
+    w, enc, me = posed(1, 10)
+    options = legal(w, enc, me)
+    stance = {a.ref: a for a in options if D.is_stance(w, me, a.ref)}
+    end = next((a for a in options if a.kind == "end"), None)
+    blows = [a for a in options if a.ref == "mba" and a.available]
+    hard, plain = "p12662", "p12690"       # +2 damage; a step after a hit
+    if not {hard, plain} <= set(stance) or end is None:
+        out.that(False, "the fighter is offered both stances", f"{sorted(stance)}")
+        return
+
+    def score(a: Action) -> float:
+        return pol.score(w, enc, me, a)
+
+    def chosen(*among: Action) -> str:
+        return pol.act(w, enc, me, list(among)).ref or "end"
+
+    out.that(threat.stance_gain(w, me, hard) > 0 == threat.stance_gain(w, me, plain),
+             "one that adds damage is measured as adding it, and one that adds a step"
+             " is not", f"{threat.stance_gain(w, me, hard)},"
+             f" {threat.stance_gain(w, me, plain)}")
+    counted = [bool(pol.weighed(w, enc, me, stance[r]).get("is_power"))
+               for r in (hard, plain)]
+    out.that(counted == [True, False],
+             "the first counts as a power that does something, the second does not",
+             f"{counted}")
+    out.that(chosen(*stance.values(), end) == hard,
+             "in none, it takes the one that adds damage")
+    out.that(chosen(stance[plain], end) == plain,
+             "and the other sooner than nothing")
+    out.that(score(stance[plain]) < 1 and all(
+        score(stance[plain]) < score(a) for a in blows),
+             "which is worth less than any blow", f"{score(stance[plain])}")
+
+    def enter(ref: str) -> None:
+        p = get(ref)
+        if p is not None and p.body is not None:
+            p.body(Cast(world=w, me=me, ref=ref, target=me, targets=[me]))
+
+    fresh = D.stance_value(w, me, hard)
+    enter(plain)
+    out.that(abs(D.stance_value(w, me, hard) - fresh) < 1e-9
+             and D.stance_value(w, me, plain) == 0,
+             "in the one that adds a step, the better is still worth all it adds")
+    enter(hard)
+    out.that(w.effects.stance_of(me) is not None and D.stance_value(w, me, plain) < 0,
+             "in the one that adds damage, the other is a loss",
+             f"{D.stance_value(w, me, plain)}")
+    out.that(chosen(*stance.values(), end) == "end",
+             "so it stays, and spends nothing on swapping")
+    out.that(threat.stance_gain(w, me, hard) > 0,
+             "what it is in is measured against having none",
+             f"{threat.stance_gain(w, me, hard)}")
+
+    stats = w.get(me, Stats)
+    for e in list(w.effects.stances_of(me)):
+        w.effects.end(e, "over")
+    if stats is not None:
+        was, stats.scores = stats.scores, {**stats.scores, Ability.INT: 1}
+        out.that("stance_gain" not in pol.weighed(w, enc, me, stance[hard]),
+                 "a mindless creature is not shown what it would gain later")
+        stats.scores = was
+
+    # -- one a day ---------------------------------------------------------
+    w, enc, me = posed(20, 10)
+    options = legal(w, enc, me)
+    daily = next((a for a in options if D.is_stance(w, me, a.ref)
+                  and (p := get(a.ref)) is not None and p.usage is Usage.DAILY), None)
+    end = next((a for a in options if a.kind == "end"), None)
+    if daily is None or end is None:
+        out.that(False, "the fighter is offered a daily stance")
+        return
+    with patch.object(threat, "stance_gain", return_value=0.0):
+        out.that(D.stance_value(w, me, daily.ref) == 0 and chosen(daily, end) == "end",
+                 "a daily one that adds nothing is not spent just to be in one")
+    with (patch.object(threat, "stance_gain", return_value=4.0),
+          patch.object(D, "reserved", side_effect=lambda _w, _a, worth: worth / 2)):
+        shown = pol.weighed(w, enc, me, daily)
+    out.that(shown.get("stance_gain", 0) > 0
+             and shown.get("reserve_cost") == shown["stance_gain"] / 2,
+             "and one worth having is held back like any other daily", f"{shown}")
 
 
 def prose_does_not_quote_a_weight_the_tables_lack(out: Result) -> None:
@@ -174184,6 +174500,16 @@ DRIVERS = {
         a_hero_with_only_basic_attacks_still_counts,
         "a hero who knows no attack power is judged by the basic attack, and not as"
         " somebody who deals nothing (#1923)",
+    ),
+    "damage_estimate": (
+        the_estimate_counts_what_a_real_blow_adds,
+        "the AI's damage estimate counts the bonuses a real blow gets, and asking"
+        " for it changes nothing in the fight (#1923)",
+    ),
+    "takes_a_stance": (
+        the_ai_takes_a_stance_worth_having,
+        "the AI takes a stance for what it adds to its blows, stays in it, and does"
+        " not spend a daily just to be in one (#1923)",
     ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,
