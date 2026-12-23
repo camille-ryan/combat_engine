@@ -38,7 +38,7 @@ from .events import (
     TurnEnd,
     TurnStart,
 )
-from .query import immune_to, immune_to_power, is_
+from .query import immune_to, immune_to_power
 from .types import ActionType, Condition, DamageType, Relation
 
 if TYPE_CHECKING:
@@ -818,17 +818,25 @@ class Effects:
 
         **A second effect, not a second condition on the first.** Waking up
         ends the sleep and leaves the creature on the floor, where it still has
-        to stand. Labelled with the row and not with `eff.label`: a row that
-        finds its own hold by name would find this one after the hold ended.
+        to stand. Its own label too: healing ends whatever is called "dropped",
+        and a row finds its own hold by name.
 
         Asked after `_install_conditions`, which takes a refused sleep back off
         the effect, so a creature that refused it does not fall over. #1885.
+
+        **Being prone already is not enough to skip it**, only being prone
+        until it stands. Dropping to 0 lays both in one effect, so healing took
+        both away, and the card says a healed creature *"is still prone until
+        he or she takes an action to stand up"*.
         """
-        if (Condition.UNCONSCIOUS not in eff.conditions
-                or is_(self.world, eff.owner, Condition.PRONE)):
+        if Condition.UNCONSCIOUS not in eff.conditions or any(
+                Condition.PRONE in other.conditions
+                and Condition.UNCONSCIOUS not in other.conditions
+                and other.when is When.ENCOUNTER and not other.suspended
+                for other in self.of(eff.owner)):
             return
         by = getattr(eff, "by", "")
-        self.apply(eff.owner, source, When.ENCOUNTER, label=by,
+        self.apply(eff.owner, source, When.ENCOUNTER, label="prone",
                    conditions=(Condition.PRONE,), by=by,
                    weapon=getattr(eff, "weapon", ""))
 
@@ -1326,6 +1334,7 @@ class Effects:
         eff.suspended = False
         self._install_state(eff)
         self._install_conditions(eff, eff.source, eff.when.value)
+        self._fall_asleep(eff, eff.source)
         for fn in eff.on_resume:
             fn()
         self.world.bus.emit(

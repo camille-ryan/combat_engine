@@ -167388,12 +167388,14 @@ def sleep_knocks_you_prone(out: Result) -> None:
     """*Unconscious*: *"The creature falls prone, if possible."* #1885.
 
     So every way of being put to sleep puts a creature on the floor, and it
-    is still there when it wakes. Asked through real rows as well as the
-    verbs, since a row is what lays one in play.
+    is still there when it wakes. The card on healing says the same: it *"is
+    still prone until he or she takes an action to stand up"*.
     """
     from combat_engine.content import dummy
+    from combat_engine.engine import movement
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
     from combat_engine.engine.durations import When
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import Bus, ConditionApplied
@@ -167419,6 +167421,12 @@ def sleep_knocks_you_prone(out: Result) -> None:
         "`c.condition`": lambda c, on: c.condition(OUT, until=When.EONT, on=on),
         "a hold with a second condition": lambda c, on: c.condition(
             Condition.DAZED, OUT, until=When.EONT, on=on),
+        "`effects.apply`, by nobody": lambda c, on: c.world.effects.apply(
+            on, on, When.EONT, label="drivers:x", conditions=(OUT,)),
+        "a sleep all fight long": lambda c, on: c.condition(
+            OUT, until=When.ENCOUNTER, on=on),
+        "one hold with both": lambda c, on: c.condition(
+            OUT, PRONE, until=When.SAVE_ENDS, on=on),
         "a failed save that worsens a daze": lambda c, on: c.world.effects.worsen(
             c.condition(Condition.DAZED, until=When.SAVE_ENDS, on=on), OUT),
     }
@@ -167436,6 +167444,46 @@ def sleep_knocks_you_prone(out: Result) -> None:
         enc._begin(them)
         out.that(any(a.kind == "stand" for a in legal(w, enc, them)),
                  f"{what}: and has to spend its action standing up")
+
+    for why in ("cured", "healed"):
+        w, them, c = pose()
+        body = w.need(them, Health)
+        body.dies_at_zero = False
+        if why == "healed":
+            w.damage(c.me, them, body.hp + 1)
+            out.that(is_(w, them, Condition.DYING) and is_(w, them, OUT)
+                     and is_(w, them, PRONE), "premise: down and dying")
+            w.heal(them, them, 10)
+        else:
+            c.unconscious(on=them)
+            w.effects.cure(them, [OUT])
+        out.that(not is_(w, them, OUT) and is_(w, them, PRONE),
+                 f"{why}: awake, and still prone until it stands")
+
+    w, them, c = pose()
+    c.condition(OUT, on=them, until=When.EONT)
+    for eff in holds(w, them, OUT):
+        w.effects.end(eff, "woke")
+    for _ in range(12):
+        w.turn = them
+        Encounter(w).end_turn()
+    out.that(is_(w, them, PRONE), "no saving throw gets it up, only standing does")
+
+    w, them, c = pose()
+    older = w.effects.apply(them, c.me, When.EONT, label="drivers:trip",
+                            conditions=(PRONE,))
+    c.unconscious(on=them)
+    w.effects.end(older, "expired")
+    out.that(is_(w, them, PRONE), "a shorter prone running out does not lift a sleeper")
+
+    w, them, c = pose()
+    nap = c.condition(OUT, until=When.SAVE_ENDS, on=them)
+    w.effects.suspend(nap)
+    movement.stand(w, them)
+    out.that(not is_(w, them, PRONE), "premise: up while the sleep is paused")
+    w.effects.resume(nap)
+    out.that(is_(w, them, OUT) and is_(w, them, PRONE),
+             "a sleep that comes back knocks it down again")
 
     w, them, c = pose()
     c.condition(Condition.STUNNED, Condition.HELPLESS, on=them)
