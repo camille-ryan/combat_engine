@@ -23407,6 +23407,8 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
     # with the entry removed.
     # The pick is counted, not named: a skill power may stand in for a utility,
     # and everything else a vampire has comes from its features.
+    from combat_engine.engine.dsl import get
+
     def pool_at(level: int, seed: int) -> int:
         hand = chargen.dealt_hand(seed, "vampire", level,
                                   chargen.build_of("vampire", ""))
