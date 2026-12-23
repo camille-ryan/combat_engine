@@ -52,7 +52,7 @@ from functools import cache
 from typing import Any
 from weakref import WeakKeyDictionary
 
-from combat_engine.engine.components import Health, Ident, Position, Powers, Side
+from combat_engine.engine.components import Gear, Health, Ident, Position, Powers, Side
 from combat_engine.engine.durations import When
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
@@ -295,8 +295,25 @@ def unarmed(world: Any, eid: int) -> bool:
     threat is zero because it has no rows -- not because measuring it failed.
     Worth keeping apart: both come back as 0.0 and only one of them is a bug.
     """
+    return not swings(world, eid)
+
+
+def swings(world: Any, eid: int) -> list[str]:
+    """Every row this creature could use: what it knows, and its basic attacks.
+
+    **Judge a creature by this and never by `Powers.known`.** Some heroes know no
+    attack power at all and fight with basic attacks; read off `known` alone they
+    deal nothing, threaten nobody and have no reason to stand anywhere. #1923.
+
+    The ranged one counts only with something in hand to fire.
+    """
     known = world.get(eid, Powers)
-    return known is None or not known.known
+    if known is None:
+        return []
+    gear = world.get(eid, Gear)
+    shoots = gear is not None and gear.ranged is not None
+    return [r for r in known.all
+            if r in known.known or r != known.ranged or shoots]
 
 
 def raw(world: Any, eid: int) -> float:
@@ -317,7 +334,7 @@ def raw(world: Any, eid: int) -> float:
     if known is None:
         return 0.0
     scored: list[float] = []
-    for ref in known.known:
+    for ref in swings(w, me):
         scrub(w, me, foe)      # see `scrub`: without it each row inherits the last
         try:
             got = float(expected(w, me, ref, foe))
@@ -1226,7 +1243,7 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
         return 0.0
     speed = _speed_under(world, eid, pin)
     best = 0.0
-    for ref in known.known:
+    for ref in swings(world, eid):
         p = get(ref)
         if p is None or p.reach is None or p.reach.kind == "personal":
             continue
@@ -1433,7 +1450,7 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
     if known is None:
         return None
     best: float | None = None
-    for ref in known.known:
+    for ref in swings(world, eid):
         p = get(ref)
         if p is None or not known.available(ref):
             continue

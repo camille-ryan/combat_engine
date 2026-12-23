@@ -101119,7 +101119,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     from combat_engine.engine.actions import Action, legal
     from combat_engine.engine.components import Budget, Health, Side, Stats
     from combat_engine.engine.grid import distance
-    from combat_engine.engine.query import enemies
+    from combat_engine.engine.query import distance_between, enemies
     from combat_engine.engine.types import Ability, ActionType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install, take_turn, threat
@@ -101142,6 +101142,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     trained = Recorder()
     trained.weights = {k: -3.0 * v - 1.0 for k, v in pol.weights.items()}
     taught = {1: 0, 2: 0}
+    skipped = {1: 0, 2: 0}
+    posed = wasted = fickle = kicked = stood = 0
     repriced = {1: 0, 2: 0}
     misprinted: list[tuple[int, str, float, float]] = []
     unknown = {1: 0, 2: 0}
@@ -101183,7 +101185,55 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                                 pol.weighed(w, enc, me, a).get("closes_distance", 0) > 0
                                 for a in options if a.kind == "move")
                         purse.move = kept_move
-                    pick = str(pol.act(w, enc, me, options))
+                    picked = pol.act(w, enc, me, options)
+                    pick = str(picked)
+                    # Both a near and a farther enemy to attack, and the farther
+                    # one a blow away from dead, so it is the better target.
+                    reach = {e: distance_between(w, me, e) for a in options
+                             if a.available and (a.kind == "charge" or D._is_attack(a.ref))
+                             for e in a.targets if e in enemies(w, me)}
+                    if len(set(reach.values())) > 1:
+                        far = max(reach, key=lambda e: (reach[e], e))
+                        soft = w.get(far, Health)
+                        if soft is not None:
+                            posed += mind == 1
+                            kept_hp, soft.hp = soft.hp, 1
+                            D.forget()
+                            threat.clear()
+                            hit = [reach[e] for e in pol.act(w, enc, me, options).targets
+                                   if e in reach]
+                            soft.hp = kept_hp
+                            D.forget()
+                            threat.clear()
+                            # Nothing it has reaches the nearest: it takes the next.
+                            nigh = min(reach.values())
+                            rest = [a for a in options
+                                    if not any(reach.get(e) == nigh for e in a.targets)]
+                            left_to = D.nearest_only(w, me, rest)
+                            wasted += mind == 1 and not any(
+                                e in reach for a in left_to for e in a.targets
+                                if a.available)
+                            fickle += str(pol.act(w, enc, me, options[::-1])) != pick
+                            skipped[mind] += bool(hit) and min(hit) > min(reach.values())
+                        # The nearest have fallen and another has not.
+                        fallen = [(b, b.hp) for e in reach if reach[e] < reach[far]
+                                  and (b := w.get(e, Health)) is not None]
+                        for b, _ in fallen:
+                            b.hp = 0
+                        D.forget()
+                        threat.clear()
+                        left_to = D.nearest_only(w, me, options)
+                        standing = mind == 1 and soft is not None and soft.hp > 0
+                        stood += standing
+                        kicked += standing and any(
+                            (a.kind == "charge" or D._is_attack(a.ref))
+                            and any(e in reach for e in a.targets)
+                            and not any(reach.get(e) == reach[far] for e in a.targets)
+                            for a in left_to)
+                        for b, hp_was in fallen:
+                            b.hp = hp_was
+                        D.forget()
+                        threat.clear()
                     moved[mind] += any(
                         str(x.act(w, enc, me, options)) != pick for x in wild)
                     taught[mind] += str(
@@ -101203,7 +101253,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     at = a.targets[0]
                     now = min(threat.expected_vs(w, me, a.ref, at),
                               float(threat.effective_hp(w, at)))
-                    if at not in enemies(w, me) or now <= 0:
+                    down = w.get(at, Health)
+                    if at not in enemies(w, me) or now <= 0 or not down or down.hp <= 0:
                         continue
                     got = []
                     for mind in (1, 2):
@@ -101265,6 +101316,16 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
              "nearly dead, it still only considers the squares nearest an enemy",
              f"{strayed} of {steps}")
     out.that(retreats > 0, "at 2 it considers others", f"{retreats} of {steps}")
+    out.that(posed >= 5 and skipped[1] == 0,
+             "**it attacks the nearest enemy it can**, though a farther one is a blow"
+             " from dead", f"{skipped[1]} of {posed} went past the nearest")
+    out.that(skipped[2] > 0, "at 2 it goes for the farther one", f"{skipped[2]}")
+    out.that(stood >= 5 and kicked == 0, "with the nearest already down it leaves them for one who"
+             " is standing", f"{kicked} of {stood}")
+    out.that(wasted == 0, "with nobody nearer to attack it still attacks the farther",
+             f"{wasted} of {posed} left with no attack")
+    out.that(fickle == 0, "the order it is offered things in changes nothing, ties"
+             " included", f"{fickle}")
 
     out.that(len(blows) >= 10 and all(b[0] == b[2] for b in blows),
              "it prices a blow at the hit points it takes off now",
@@ -101314,6 +101375,83 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     stats.scores = {}
     out.that(stats is not None and not mindless(w, me),
              "a creature with no scores printed is not mindless")
+
+
+def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
+    """A hero who knows no attack power is judged by the basic attack. #1923.
+
+    By the printed tables some heroes pick no attack at all. Read off what they
+    know, the AI had one dealing nothing: no threat to a monster, and no reason
+    to stand beside one.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import story
+    from combat_engine.engine.components import Gear, Ident, Powers, Side, Weapon
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import _attacks_would_provoke, threat
+    from combat_engine.policy import doctrine as D
+
+    w = story.field_encounter(
+        3, 5, party=story.Party.of(story.PARTY, 5, seed=3)).world
+    who = {i.ref: e for e, i in w.each(Ident)
+           if (s := w.get(e, Side)) is not None and s.team is Team.PC}
+    me, mage = who["c:fighter"], who["c:wizard"]
+    known, books, gear = w.get(me, Powers), w.get(mage, Powers), w.get(me, Gear)
+    foe = next(iter(D.foes(w, me)), None)
+    at = D._square_of(w, foe) if foe is not None else None
+    if known is None or books is None or gear is None or at is None:
+        out.that(False, "the board has a fighter, a wizard and an enemy")
+        return
+
+    def fresh() -> None:
+        threat.clear()
+        D.forget()
+
+    def ask() -> dict[str, float]:
+        fresh()
+        # Without the charge, which would answer for the blow beside it.
+        with patch.object(D, "charge_reach", return_value=0):
+            beside = D.best_from(w, me, (at[0] - 1, at[1]))
+        return {"melee": D.fights_in_melee(w, me), "reach": D.melee_reach(w, me),
+                "charge": D.charge_reach(w, me), "far": D.best_reach(w, me),
+                "round": threat.per_round(w, me, anywhere=True),
+                "fight": threat.raw(w, me), "hit": threat._best_hit(w, me, foe) or 0,
+                "beside": beside,
+                "provokes": _attacks_would_provoke(w, me)}
+
+    # Knows one row that looks like an attack and rolls nothing, as a fighter's
+    # worn item can, and no other.
+    hollow = [r for r in ("i1492p1",) if get(r) is not None]
+    known.known, gear.weapons = [], [x for x in gear.weapons if not x.ranged]
+    fresh()
+    swing = threat.row_damage(w, me, known.basic)
+    bare = ask()
+    known.known = list(hollow)
+    odd = ask()
+    out.that(swing > 0 and bare["round"] > 0 and bare["fight"] > 0 and bare["hit"] > 0,
+             "knowing no attack power, a fighter still deals what the basic deals",
+             f"basic {swing}, {bare}")
+    out.that(bool(bare["melee"]) and bare["charge"] > 1 and bare["reach"] >= 1,
+             "and is a melee fighter, who can charge", f"{bare}")
+    out.that(bare["beside"] > 0, "and has a reason to stand beside an enemy",
+             f"{bare['beside']}")
+    out.that(bool(hollow) and bool(odd["melee"]),
+             "a row that only looks like an attack does not change that", f"{odd}")
+    out.that(bare["far"] == 1 and not bare["provokes"],
+             "with nothing to fire, no ranged attack is counted", f"{bare}")
+
+    known.known = []
+    gear.weapons = [Weapon("w:any", damage="1d10", group="bow", ranged=(20, 40))]
+    archer = ask()
+    out.that(archer["far"] > 1 and bool(archer["provokes"]),
+             "with a bow in hand, it is", f"{archer}")
+
+    fresh()
+    out.that(bool(books.basic) and threat.row_damage(w, mage, books.basic) > 0
+             and not D.fights_in_melee(w, mage),
+             "a wizard has a melee basic attack too and is still not a melee fighter")
 
 
 def prose_does_not_quote_a_weight_the_tables_lack(out: Result) -> None:
@@ -174037,6 +174175,11 @@ DRIVERS = {
         the_struck_creature_pays_the_surge,
         "a monster's hit drains a healing surge from whoever it struck and not"
         " from itself (#1914)",
+    ),
+    "basic_counts": (
+        a_hero_with_only_basic_attacks_still_counts,
+        "a hero who knows no attack power is judged by the basic attack, and not as"
+        " somebody who deals nothing (#1923)",
     ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,

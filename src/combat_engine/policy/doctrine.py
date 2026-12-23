@@ -235,6 +235,7 @@ from combat_engine.engine.grid import distance
 from combat_engine.engine.query import (
     alive,
     creatures,
+    distance_between,
     enemies,
     flanked_by,
     flankers,
@@ -1227,7 +1228,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
     if known is None or theirs is None:
         return 0.0
     best = 0.0
-    for ref in known.known:
+    for ref in T.swings(world, actor):
         # **Only what it could actually use.** Counting a spent daily inflated
         # every destination equally by the best thing the creature owns, which is
         # both wrong and invisible -- the move looks worth an opportunity attack
@@ -1294,7 +1295,12 @@ def fights_in_melee(world: Any, actor: int) -> bool:
             continue
         if p.reach.kind == "melee":
             return True
-    return False
+    # A hero who knows no melee power may still live by the sword in hand. Asked
+    # of the damage and not of the rows, because a wizard's basic attack is a
+    # melee one too and a row that rolls nothing can still look like an attack.
+    hit = T.row_damage(world, actor, known.basic) if known.basic else 0.0
+    return hit > 0 and all(
+        hit >= T.row_damage(world, actor, r) for r in T.swings(world, actor))
 
 
 def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
@@ -1899,6 +1905,29 @@ def mindless(world: Any, actor: int) -> bool:
     return stats is not None and stats.score(Ability.INT) <= MINDLESS
 
 
+def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
+    """Drop every attack that misses out the nearest enemy it could attack. #1926.
+
+    Camille, 2026-12-22: *"mindless zombies attacking the nearest thing"*.
+
+    Nearest **of those it can attack now**: somebody closer that no attack
+    reaches does not stop it, and nor does somebody already down while another
+    is standing. Which attack it uses is still scored, and so is
+    which of two equally near, where `act`'s own tie-break keeps a seed the same.
+    """
+    prey = set(foes(world, actor))
+    aimed = {id(a): got for a in options
+             if (a.kind == "charge" or _is_attack(a.ref))
+             and (got := prey.intersection(a.targets))}
+    if not aimed:
+        return options
+    can = set().union(*aimed.values())
+    up = {e for e in can if (h := world.get(e, Health)) is not None and h.hp > 0}
+    far = {e: distance_between(world, actor, e) for e in up or can}
+    near = {e for e, d in far.items() if d == min(far.values())}
+    return [a for a in options if id(a) not in aimed or aimed[id(a)] & near]
+
+
 #: Action kinds that put the creature in a new square.
 #: The kinds `act` prunes before scoring. **`charge` is deliberately not one.**
 #:
@@ -1931,7 +1960,7 @@ def best_reach(world: Any, actor: int) -> int:
     if known is None:
         return 1
     far = 1
-    for ref in known.known:
+    for ref in T.swings(world, actor):
         p = get(ref)
         if p is None or p.attack is None or p.reach is None:
             continue
@@ -1954,7 +1983,7 @@ def melee_reach(world: Any, eid: int) -> int:
     if known is None:
         return 0
     far = 0
-    for ref in known.known:
+    for ref in T.swings(world, eid):
         p = get(ref)
         if p is None or p.attack is None or p.reach is None:
             continue
@@ -2433,6 +2462,8 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
+        if mindless(world, actor):
+            usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
         # The tie-break used to be `str(a)` alone, and `"power..."` sorts
         # above `"end..."`, so a row worth exactly as much as ending the
