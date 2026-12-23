@@ -1234,6 +1234,14 @@ learns it -- the player hears it directly, a companion tells them.
     {{"fact": "the bridge here collapsed two winters ago",
       "skill": "history", "dc": 15}}
 
+A **combat** scene takes no `lore`. What its page lets a sharp-eyed character
+see or hear before the fight goes in `notices`, in the page's own words:
+
+    {{"skill": "perception", "dc": 15,
+      "says": "Something scrapes along the far side of the door."}}
+
+`scripts/checks.py` fills in the ones the page prints plainly.
+
 **This is the single easiest thing to harvest and the page has it in bulk.**
 An adventure writes a skill heading and hangs numbered facts off it:
 

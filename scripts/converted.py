@@ -272,7 +272,7 @@ READS = {
     # still reported as missing it, and a stale "nothing can be done here"
     # is indistinguishable from a check that stopped looking. That is the
     # waiver failure `scripts/CLAUDE.md` names, pointed at a new field.
-    "combat": ("obstacles",),
+    "combat": ("obstacles", "notices"),
 }
 
 #: Pages a scene may span before it is reported as having **annexed** its

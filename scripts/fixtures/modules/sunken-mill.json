@@ -190,6 +190,13 @@
       "name": "The Drained Cellar",
       "chapter": "one",
       "brief": "The water goes out in a rush and leaves the floor slick and littered. Whatever was swimming down here is now walking, and it is not pleased about the change.",
+      "notices": [
+        {
+          "skill": "perception",
+          "dc": 12,
+          "says": "Wet footprints cross the slick floor toward the stair, and they stop halfway."
+        }
+      ],
       "difficulty": "standard",
       "terrain": [
         "aquatic"

@@ -172712,6 +172712,249 @@ def what_anybody_may_know_is_marked_and_the_rest_is_kept_back(out: Result) -> No
              f"{opened(frozenset({9}))}")
 
 
+def what_may_be_noticed_before_a_fight_is_rolled_and_costs_nothing(out: Result) -> None:
+    """A page's look-and-listen block, before the first turn. #1928.
+
+    The claims, from how the block is printed: everybody rolls, whoever
+    beats a number is told its sentence, and a higher number beaten is the
+    lower one beaten too. It takes no action, so **the fight that follows is
+    the same fight**, blow for blow.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    low = "Something drips in the dark."
+    high = "It is dripping upward."
+    never = "Nobody could hear this."
+    look = [{"skill": "Perception", "dc": 5, "says": low},
+            {"skill": "perception", "dc": 24, "says": high},
+            {"skill": "perception", "dc": 90, "says": never}]
+
+    def book(rows: list | None, kind: str = "combat") -> dict:
+        yard: dict[str, Any] = {
+            "id": "yard", "name": "The Yard", "kind": kind,
+            "brief": "A walled yard.", "exits": ["again"]}
+        again = {"id": "again", "name": "The Yard Again", "kind": "combat",
+                 "brief": "The yard, later.", "exits": [], "place": "walled",
+                 "foes": [{"count": 2, "name": "x", "rank": "standard"}]}
+        yard["place"] = "walled"
+        if kind == "combat":
+            yard["foes"] = [{"count": 2, "name": "x", "rank": "standard"}]
+        if rows is not None:
+            yard["notices"] = rows
+            again["notices"] = rows
+        return {"id": "probe", "title": "Probe", "party_level": 3,
+                "start": "yard", "scenes": [yard, again]}
+
+    def played(rows: list | None, seed: int, god: bool = False, hurt: bool = False,
+               ) -> tuple[Any, Any, Any]:
+        module = mod.parse(book(rows), Path("<driver>"))
+        campaign = run_mod.begin(module, seed=seed)
+        if hurt:
+            campaign.party.sheets[0].hp = 0
+        return module, campaign, run_mod.step(
+            campaign, module, record=False, god=god)
+
+    def said(step: Any) -> list[str]:
+        return [line.strip() for line in step.lines]
+
+    _m, was, plain = played(None, 7)
+    module, now, step = played(look, 7)
+    party = len(now.party.sheets) or 4
+    by: dict[int, set[int]] = {}
+    for slot, _skill, _dc, total in step.noticing:
+        by.setdefault(slot, set()).add(total)
+    out.that(len(by) >= 4 and all(len(t) == 1 for t in by.values()),
+             "everybody rolls, and once however many numbers are printed",
+             f"{by}, party {party}")
+    heard = both = 0
+    wrong = []
+    for seed in range(1, 9):
+        _m2, _c2, s = played(look, seed, god=True)
+        best = max((t for _s, _k, _d, t in s.noticing), default=0)
+        text = said(s)
+        for words, dc in ((low, 5), (high, 24), (never, 90)):
+            if (words in text) != (best >= dc):
+                wrong.append((seed, dc, best))
+        heard += low in text and high not in text
+        both += low in text and high in text
+    out.that(not wrong and heard > 0 and both > 0,
+             "**a sentence is told exactly when somebody beat its number** -- "
+             "both ways round over eight seeds, handed-over fights included",
+             f"wrong {wrong}, low only {heard}, both {both}")
+    top = max((t for _s, _k, _d, t in step.noticing), default=0)
+    level, above = (played([{"skill": "perception", "dc": n, "says": low}], 7,
+                           god=True)[2] for n in (top, top + 1))
+    out.that(low in said(level) and low not in said(above),
+             "matching the number is enough and one short of it is not",
+             f"best roll {top}")
+    out.that(never not in said(step)
+             and not any("90" in line for line in said(step)),
+             "a miss is not printed, because that is a hint", f"{said(step)[:6]}")
+    extra = [x for x in said(step) if x not in said(plain)]
+    out.that([x for x in said(step) if x in said(plain)] == said(plain)
+             and 0 < len(extra) <= 4,
+             "**the fight after it is the same fight**, line for line",
+             f"{extra}")
+    out.that([(s.hp, s.surges) for s in now.party.sheets]
+             == [(s.hp, s.surges) for s in was.party.sheets],
+             "and the party comes out of it with the same hit points and "
+             "surges", "")
+    _m3, _c3, hurt = played(look, 7, god=True, hurt=True)
+    out.that({r[0] for r in hurt.noticing} == {1, 2, 3} | set(range(4, party)),
+             "somebody who is down does not look round",
+             f"{sorted({r[0] for r in hurt.noticing})}")
+
+    back = run_mod.begin(module, seed=7)
+    first = run_mod.step(back, module, record=False, god=True)
+    second = run_mod.step(back, module, record=False, god=True)
+    out.that(bool(first.noticing) and not second.noticing,
+             "going back to a place does not notice it all again",
+             f"{len(first.noticing)}, {len(second.noticing)}")
+
+    bare = mod.parse(book(None), Path("<driver>"))
+    half = run_mod.begin(bare, seed=7)
+    held = save_mod.from_dict(copy.deepcopy(save_mod.to_dict(half)))
+    later = run_mod.step(held, module, record=False, god=True)
+    out.that(low in said(later),
+             "a campaign saved before the lines were added loads, and gets "
+             "them in a scene it has not reached", f"{said(later)[:4]}")
+
+    def refused(rows: list, kind: str = "combat") -> str:
+        try:
+            mod.parse(book(rows, kind), Path("<driver>"))
+        except mod.ModuleError as error:
+            return str(error)
+        return ""
+
+    out.that("notices" in refused(look, "rest"),
+             "only a fight may carry them: nothing else reads them", "")
+    for row, why in (({"skill": "perception", "says": low}, "'dc'"),
+                     ({"skill": "peering", "dc": 5, "says": low}, "peering"),
+                     ({"skill": "perception", "dc": 5}, "says nothing")):
+        out.that(why in refused([row]), f"one without its {why} is refused",
+                 refused([row])[:200])
+
+
+def a_books_checks_are_read_off_the_page_or_left_to_a_person(out: Result) -> None:
+    """`scripts/checks.py`, on an invented page. #1928, #1792.
+
+    The claim: what the page prints plainly is put in, word for word, and
+    **anything doubtful is listed and never written**.
+    """
+    import contextlib
+    import importlib
+    import io
+    import json
+    import sys
+    import tempfile
+    from pathlib import Path
+
+    checks = importlib.import_module("checks")
+    fight = (
+        "Encounter 1: The Low Hall\n"
+        "Perception Check\nDC 1\n5: You hear water drip\nping beyond the \n"
+        "far door. \nDC 20 T\nhe water is dripping upward.\n"
+        "The door is false and the DM knows it.\n"
+        "Tactics\nThey wait by the door and the far water.\n"
+        "Insight Check\nDC 12: The warden is lying.\n"
+        "Perception Check\nDC 13: The characters are not surprised.\n"
+        "Perception Check\nDC 14: The far door is xqzzt.\n"
+        "Perception Check (speaks Giant)\nDC 16: The far door is open.\n"
+        "The wall needs a DC 10 Athletics check to climb.\n")
+    talks = (
+        "Encounter 2: The Long Talk\n"
+        "Primary Skills: Bluff, Diplomacy, Arcana, Stealth.\n"
+        "Bluff (DC 14): The warden hears a story.\n"
+        "Diplomacy (DC 11): The warden hears a plea.\n"
+        "Stealth (DC 10): The warden hears nothing.\n"
+        "Stealth (DC 17): The warden still hears nothing.\n"
+        "A chest here opens with a DC 25 Arcana check.\n")
+    filler = ("You hear the water beyond the far door dripping upward. The "
+              "warden is lying open. ") * 4
+    raw = {"id": "low", "title": "Low", "party_level": 3, "start": "encounter-1-the-low-hall",
+           "scenes": [
+        {"id": "encounter-1-the-low-hall", "name": "Encounter 1: The Low Hall", "kind": "combat",
+         "brief": "A hall.", "_pages": "1", "exits": ["encounter-2-the-long-talk"],
+         "foes": [{"count": 2, "name": "x", "rank": "standard"}]},
+        {"id": "encounter-2-the-long-talk", "name": "Encounter 2: The Long Talk",
+         "kind": "skill_challenge", "brief": "Talk.", "_pages": "2",
+         "complexity": 1, "exits": [],
+         "primary": [{"skill": "bluff"}, {"skill": "Diplomacy"},
+                     {"skill": "arcana"}, {"skill": "stealth"}]}]}
+
+    def run(root: Path, *flags: str) -> tuple[int, str]:
+        old, sys.argv = sys.argv, ["checks.py", "low", "--root", str(root), *flags]
+        text = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(text):
+                return checks.main(), text.getvalue()
+        finally:
+            sys.argv = old
+
+    english = checks.ENGLISH
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        pages = root / "low" / "pages"
+        pages.mkdir(parents=True)
+        for n, text in enumerate((filler, fight, talks)):
+            (pages / f"{n:04d}.txt").write_text(text)
+        (root / "low" / "outline.json").write_text(json.dumps([
+            {"title": s["name"], "depth": 1, "page": n}
+            for n, s in enumerate(raw["scenes"], 1)]))
+        path = root / "low" / "module.json"
+        path.write_text(json.dumps(raw))
+        before = path.read_text()
+        checks.ENGLISH = root / "no-word-list"
+        try:
+            ranges = checks.converted.reached.ranges_for(root / "low")
+            code, shown = run(root)
+            dry = path.read_text() == before
+            run(root, "--write")
+            made = json.loads(path.read_text())
+            kept = path.with_name("module.json.before-checks").read_text()
+            _code, again = run(root)
+        finally:
+            checks.ENGLISH = english
+
+    hall, talk = made["scenes"]
+    out.that({s["id"] for s in raw["scenes"]} <= set(ranges), "THE CONTROL: both scenes have "
+             "their page", f"{ranges}")
+    out.that(code == 0 and dry and kept == before,
+             "nothing is written unless asked, and then the old file is kept",
+             f"{code}, {dry}")
+    out.that(hall.get("notices") == [
+        {"skill": "perception", "dc": 15,
+         "says": "You hear water dripping beyond the far door."},
+        {"skill": "perception", "dc": 20,
+         "says": "The water is dripping upward."}],
+             "**both numbers and their words, with the words and the number "
+             "the scan cut in two put back together** -- and the DM's line "
+             "after them left out", f"{hall.get('notices')}")
+    unsure = [x for x in shown.splitlines() if x.strip().startswith("?")]
+    for why, about in (("already met", "a judgement of somebody already met"),
+                       ("note to the DM", "a line written for the DM"),
+                       ("xqzzt", "a word no book uses"),
+                       ("speaks Giant", "one only some may hear")):
+        out.that(sum(why in x for x in unsure) == 1,
+                 f"{about} is listed and not written", f"{unsure}")
+    dcs = {r["skill"].lower(): r.get("dc") for r in talk["primary"]}
+    out.that(dcs == {"bluff": 14, "diplomacy": 11, "arcana": None,
+                     "stealth": None},
+             "a challenge gets the numbers in its own list, and neither the "
+             "chest's nor a skill printed with two", f"{dcs}")
+    out.that(sum("arcana" in x or "stealth" in x for x in unsure) == 2,
+             "and those two are listed", f"{unsure}")
+    out.that("\n0 thing(s) to notice, 0 challenge number(s)" in again
+             and "already met" in again,
+             "running it again adds nothing twice and still lists what a "
+             "person has to decide", again[-300:])
+
+
 DRIVERS = {
     "reach_refusal": (
         a_reach_refusal_says_what_is_true,
@@ -174159,6 +174402,16 @@ DRIVERS = {
         a_heading_the_summary_repeats_becomes_one_scene,
         "a heading an adventure's summary repeats becomes one scene, the "
         "copy further into the book winning (#1829)",
+    ),
+    "fight_notices": (
+        what_may_be_noticed_before_a_fight_is_rolled_and_costs_nothing,
+        "what a page lets somebody notice before a fight is rolled once "
+        "each, told to whoever beat it, and leaves the fight alone (#1928)",
+    ),
+    "page_checks": (
+        a_books_checks_are_read_off_the_page_or_left_to_a_person,
+        "a book's look-and-listen lines and challenge numbers are put in "
+        "word for word, or listed for a person (#1928, #1792)",
     ),
     "common_knowledge": (
         what_anybody_may_know_is_marked_and_the_rest_is_kept_back,

@@ -386,6 +386,8 @@ design.
   because an allowance may be too small and must not overspend.
   `None` means "nobody worked it out", not "none" — which is what keeps
   every arcade board bit for bit what it was.
+* **What is noticed before a fight goes in `notices`, never `obstacles`.** An
+  obstacle is tried unasked and costs the party an action.
 * **A room's default does not move.** `bands_of(FLOOR)` reproduces the old
   constants and `line_up` is byte-identical to the expressions it replaced.
   A cut corner is **blocking squares**, the mechanism a pillar already uses.

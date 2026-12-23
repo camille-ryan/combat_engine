@@ -342,6 +342,9 @@ class Step:
     #: one that did not. Four green plants in this component have been
     #: exactly that.
     features: list[str] = field(default_factory=list)
+    #: Every roll to notice something before a fight, hit or miss:
+    #: `(slot, skill, dc, total)`. #1928.
+    noticing: list[tuple[int, str, int, int]] = field(default_factory=list)
     #: Every obstacle check made in this fight: `(what, skill, success)`.
     #: `#1837`, and recorded for the same reason `features` just above is
     #: -- a roll made on somebody's turn leaves nothing behind once the
@@ -2174,6 +2177,42 @@ def _in_combat_try(
             step.say(f"    {meant}", "scene")
 
 
+def look_round(campaign: Campaign, module: Module, scene: Scene,
+               step: Step) -> None:
+    """Roll for what the page lets somebody notice before a fight. #1928.
+
+    **One roll a character a skill, however many numbers the page prints**,
+    so a result that beats the higher one has beaten the lower one too.
+
+    On a scratch board that is never struck: a look costs nothing, so nothing
+    about it may reach the sheets, and its own stream leaves the fight after
+    it with the dice it always had. A miss is not printed, because "you
+    missed something" is a hint. It is on `Step.noticing`.
+    """
+    been = {module.scenes[s].where for s in campaign.visited
+            if s in module.scenes}
+    if not scene.notices or scene.where in been:
+        return
+    table = table_mod.lay(campaign.party,
+                          seed=seed_for(campaign, scene, "notice"))
+    totals: dict[tuple[int, str], int] = {}
+    for notice in scene.notices:
+        saw = []
+        for slot, sheet in enumerate(campaign.party.sheets):
+            if sheet.hp is not None and sheet.hp <= 0:
+                continue
+            key = (slot, notice.skill)
+            if key not in totals:
+                totals[key] = table.check(slot, notice.skill, notice.dc).total
+            step.noticing.append((*key, notice.dc, totals[key]))
+            if totals[key] >= notice.dc:
+                saw.append(campaign.persona(slot).name or sheet.cls.title())
+        if saw:
+            step.say(f"  {notice.skill.title()} DC {notice.dc}: "
+                     f"{', '.join(saw)}", "roll")
+            step.say(notice.says, "scene")
+
+
 def _within(world: World, actor: int, position: str, reach: int) -> bool:
     """Is this creature near enough to the position word to work on it?
 
@@ -3793,6 +3832,7 @@ def step(
         _roleplay(campaign, module, scene, made, director, ask_human,
                   may_end=may_end)
     elif scene.kind == "combat":
+        look_round(campaign, module, scene, made)
         if god:
             _win(scene, made)
         else:
