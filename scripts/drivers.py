@@ -9878,7 +9878,10 @@ def rider_on_an_offered_aiming(out: Result) -> None:
         return
     printed = len(row.branches)
 
-    # The weapon is not in hand yet: nothing qualifies.
+    # The weapon is not in hand yet: nothing qualifies. A sorcerer starts with
+    # it since #1943, so another is put there first.
+    gear.weapons[:] = [replace(gear.weapons[0], ref="w3596", slug="mace"),
+                       *gear.weapons[1:]]
     out.that(not _through_an_offered_aiming(c, hit(ranged, printed)),
              "without the named weapon in hand, an offered aiming does not"
              " qualify -- the gate `f1028` itself applies")
@@ -31082,7 +31085,6 @@ def brawler_manoeuvres(out: Result) -> None:
     modifiers on this board, so an absolute reading measures the harness.
     """
     from combat_engine.content import loader  # noqa: F401
-    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Mods
     from combat_engine.engine.dsl import REGISTRY
 
@@ -31093,37 +31095,20 @@ def brawler_manoeuvres(out: Result) -> None:
 
     world, me, _ = _board(ref)
 
-    # **The board does not arm this one, so the body is fired by hand.**
-    # Measured: the dealt fighter is a slayer carrying a shield, and no
-    # modifier on it is labelled with this ref -- the row is gated on
-    # `on_leg("brawling")` and a different chassis was drawn. The usual
-    # warning about double-arming a row the board already armed does not
-    # apply here, and the check below is what says so rather than trust.
+    # The board fields the leg this trait belongs to, with a hand free, since
+    # #1943 -- so the fight arms it and firing the body here would double it.
     before = world.get(me, Mods)
     armed = 0 if before is None else sum(1 for m in before.items
                                          if m.label.startswith(ref))
-    out.that(armed == 0,
-             "the dealt fighter does not already carry this trait, so"
-             f" firing the body cannot double-arm it ({armed} modifier(s))")
+    out.that(armed > 0,
+             "the dealt fighter carries this trait and the fight has armed it",
+             f"{armed} modifier(s)")
 
-    # *"Your off hand is free or grabbing a creature."* The dealt fighter
-    # has a shield, which occupies the hand exactly as a second weapon
-    # does, so the Requirement has to be posed rather than assumed -- a
-    # shielded fighter returns before laying anything and every reading
-    # below would have been 0. It was, on the first run of this rule.
-    # `Gear.off` is derived from `held` and has no setter, so the hand is
-    # emptied by leaving one melee weapon in `weapons` -- writing the
-    # property is an `AttributeError` and was.
+    # *"Your off hand is free or grabbing a creature."*
     gear = world.need(me, Gear)
-    gear.shield = 0
-    one = gear.main
-    if one is None:
-        out.skip("the dealt fighter holds no melee weapon")
-        return
-    gear.weapons = [one]
-    gear.stowed = set()
-
-    REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
+    out.that(gear.main is not None and gear.hands_free == 1 and not gear.shield,
+             "and holds one weapon with its other hand free",
+             f"held {[w.ref for w in gear.held]}, shield {gear.shield}")
 
     mods = world.get(me, Mods)
     if mods is None:
@@ -75722,6 +75707,8 @@ def a_weapon_the_build_chose(out: Result) -> None:
         for ref in (getattr(row, "proficiency", ()) or ())
     }
     chassis = {w.ref for w in (_chargen.CLASSES["rogue"].weapons or ())}
+    # A Small one carries the crossbow it can use in place of the other. #1943.
+    chassis |= {_chargen.SMALL_FOR.get(r, r) for r in chassis}
     out.that(trained <= by_header | chassis,
              "and nothing is trained that neither a header nor the chassis"
              " names",
@@ -101803,10 +101790,16 @@ def the_ai_takes_a_stance_worth_having(out: Result) -> None:
         stats.scores = was
 
     # -- one a day ---------------------------------------------------------
-    w, enc, me = posed(20, 10)
-    options = legal(w, enc, me)
-    daily = next((a for a in options if D.is_stance(w, me, a.ref)
-                  and (p := get(a.ref)) is not None and p.usage is Usage.DAILY), None)
+    # The first seed whose fighter was dealt one: which it is moves with the draw.
+    daily = None
+    for seed in range(20, 60):
+        w, enc, me = posed(seed, 10)
+        options = legal(w, enc, me)
+        daily = next((a for a in options if D.is_stance(w, me, a.ref)
+                      and (p := get(a.ref)) is not None
+                      and p.usage is Usage.DAILY), None)
+        if daily is not None:
+            break
     end = next((a for a in options if a.kind == "end"), None)
     if daily is None or end is None:
         out.that(False, "the fighter is offered a daily stance")
