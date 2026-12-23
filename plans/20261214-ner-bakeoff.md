@@ -1532,4 +1532,11 @@ its places shown together. The 14B decides; there is no list of words.
   a heading under 12 letters could never be a scene.
 * The 2nd-edition book rebuilt with all three, saved page readings reused: no
   fight or person lost, three recaps gone, three real places gained.
-* **The copy on disk has not been rebuilt.** That needs the 7B as well.
+* **The copy on disk is rebuilt**, without the 7B: `convert.py --skeleton`,
+  then `gist.py`, which now fills in the page text itself.
+* **A page's answer changes with the title it is asked under.** Six pages got
+  new titles. Asked again, one lost a wrong fight and one started a fight the
+  page says to sneak past. So a saved answer now goes by page alone, and the
+  wrong ones stay until #1871.
+* Same fights and rests on the road before and after. Replays still move with
+  the dice: the old copy finished 5 of 9 and the new one 4 of 9.
