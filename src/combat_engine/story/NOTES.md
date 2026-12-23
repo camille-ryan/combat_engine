@@ -3509,6 +3509,21 @@ the made-up parcels too, for the same reason.
 Of 35 breaks tried on purpose, one was not caught at first: a named item
 swapped for another of its level. The rule's named item had no level then.
 
+## Quests nobody was paid for (#1975, #1976)
+
+Three converted adventures wrote their quests on a scene. The loader reads
+them at the top of the file and said nothing, so five never paid. With them
+back, and the other printed ones written in, one adventure pays 1,036 XP a
+hero by its third chapter. The book's own totals for the first two are 511
+and 525. Before, it was 976, and level 2 takes 1,000.
+
+A printed figure is the whole party's. A "2nd-level major quest (625 XP)" is
+five monsters at 125. The code paid every hero all of it, which nobody saw
+because no such quest loaded. One adventure prints its awards per hero, so
+its figures are written in times five.
+
+A quest that rested on a fight was also done when the fight was lost.
+
 ## What is found when the fight is over (#1964)
 
 The clue report (#1949) counted 41 things for players to work out in six

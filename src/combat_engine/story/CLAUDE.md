@@ -439,9 +439,9 @@ design.
 * **A quest carries a state, not a flag** — `"" | "open" | "done" |
   "failed"` — because two active quests may be mutually exclusive, so
   completing one must be able to **fail** the other and a failed quest must
-  stay failed. **Any kind of scene may grant one.** Its XP is carried and
-  **not** awarded, and the line says `unspent` so nobody reads it as
-  working.
+  stay failed. **Any kind of scene may grant one.** Its `xp` is the whole
+  party's figure, it goes at the top of the module and never on a scene, and
+  one resting on a fight needs the fight won.
 * **A found item is carried, not worn**, and that is the whole reason no
   `winrate` run is owed: nothing in a fight reads `Sheet.carried`.
   **Equipping from inventory is the part that would owe the measurement**,

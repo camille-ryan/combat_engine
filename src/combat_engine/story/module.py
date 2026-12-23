@@ -536,10 +536,7 @@ class Quest:
     `fails` names other quests this one's completion ends -- the conflict
     case, which is why a quest has a state rather than a flag.
 
-    `xp` is carried and **spent by nothing**: `Sheet` has no XP field and
-    nothing in the story engine advances a character, which is #967. The
-    figure is recorded so that award has something to read, the same way
-    `Step.clean` waits for it.
+    `xp` is the figure the page prints, which is the whole party's. #1976.
     """
 
     id: str
@@ -2630,6 +2627,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if kind not in KINDS:
         problems.append(f"{where}: kind {kind!r} is not one of {', '.join(KINDS)}")
         return None
+
+    if raw.get("quests"):
+        # Read by nothing here, so five printed ones never paid. #1975.
+        problems.append(
+            f"{where}: `quests` go at the top of the module, beside `scenes`. "
+            "`offered_by` is the id of the scene that gives one")
 
     terrain = tuple(str(w).strip().lower() for w in raw.get("terrain", ()) if str(w).strip())
     for word in terrain:

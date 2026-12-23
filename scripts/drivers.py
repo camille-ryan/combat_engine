@@ -134700,17 +134700,16 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
     from combat_engine.story import xp as xp_mod
 
     out.that(
-        any("20 XP each" in n for n in said)
-        and done.party.sheets[0].xp - xp_mod.at(2) == 20,
-        "a completed quest pays the module's own figure, and the module's "
-        "figure wins over the printed rate because an adventure that "
-        "prints a number means it",
+        any("5 XP each" in n for n in said)
+        and done.party.sheets[0].xp - xp_mod.at(2) == 5,
+        "a completed quest pays the module's own figure, which is the whole "
+        "party's: 20 for a party of four is 5 each",
         f"{[n for n in said if 'XP' in n]}, xp={done.party.sheets[0].xp - xp_mod.at(2)}",
     )
     out.that(
         all(s.level == 2 for s in done.party.sheets)
         and not xp_mod.ready(done.party.sheets[0]),
-        "and nothing advances off the back of it -- 20 XP is not a level, "
+        "and nothing advances off the back of it -- 5 XP is not a level, "
         "and applying one is #1013 either way",
         f"levels={[s.level for s in done.party.sheets]}",
     )
@@ -134788,6 +134787,31 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
         "a combat scene can grant a quest, which the adventure's own "
         "chapter 5 does",
         f"{states[0]}",
+    )
+
+    # -- a fight has to be won ---------------------------------------------
+    for outcome, state in (("lost", "open"), ("won", "done")):
+        built = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "brief", "scenes": MIXED,
+             "quests": [{"id": "beat-them", "done_when": "brief",
+                         "xp": 625}]}, Path("<driver>"))
+        camp = run_mod.begin(built, seed=3)
+        made = run_mod.Step(built.scene("brief"), outcome=outcome)
+        run_mod.quests(camp, built, built.scene("brief"), made)
+        got = camp.party.sheets[0].xp - xp_mod.at(2)
+        out.that(
+            camp.quests.get("beat-them") == state
+            and got == (125 if outcome == "won" else 0),
+            f"a quest that rests on a fight is {state} when it is {outcome}, "
+            "and a 625 one pays each of five 125",
+            f"{camp.quests}, {got} each",
+        )
+    out.that(
+        "go at the top of the module" in refused(
+            [], [{**THREE[0], "quests": [{"id": "q", "done_when": "save"}]},
+                 *THREE[1:]]),
+        "one written on a scene is refused, because nothing reads it there",
     )
 
     # -- the refusals ------------------------------------------------------

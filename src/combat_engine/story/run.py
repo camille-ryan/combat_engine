@@ -2880,9 +2880,7 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
     player can see it: *"don't be shy about letting the players know what
     their quests are [...] that avoids searching for the fun."*
 
-    The XP is **not** awarded: `Sheet` has no XP field and nothing in the
-    story engine advances a character. That is #967, and the figure is
-    carried so the award has something to read.
+    The XP is paid here, and `reward` applies a level it brings.
     """
     if not module.quests:
         return
@@ -2909,20 +2907,27 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
 
         if state != "open":
             continue
-        if quest.done_when != scene.id and quest.done_when not in won:
+        # A fight or a challenge has to be won. #1975.
+        here = quest.done_when == scene.id and (
+            scene.kind not in ("combat", "skill_challenge")
+            or made.outcome == "won")
+        if not here and quest.done_when not in won:
             continue
         campaign.quests[quest.id] = "done"
         # **The module's own figure wins, and divides by its kind.** An
         # adventure prints a quest's XP, so a stated number is better
         # evidence than the printed rate -- but *how* it divides is the
-        # rule's to decide, not the module's: a major quest pays each
-        # character the stated figure whatever the party's size, and a
-        # minor one is split. #967.
+        # rule's to decide, not the module's. **The figure is the whole
+        # party's**: a printed "2nd-level major quest (625 XP)" is five
+        # monsters at 125. So a major quest pays each hero one share of the
+        # party the book was written for, whatever the size of this one, and
+        # a minor one is split. #967, #1976.
         paid = xp_mod.for_quest(quest.kind, scene.level or module.party_level)
         if quest.xp:
             paid = xp_mod.Award(
                 "quest",
-                each=quest.xp if quest.kind == "major" else 0,
+                each=xp_mod.share(quest.xp, module.party_size)
+                if quest.kind == "major" else 0,
                 total=quest.xp,
                 why=f"the module's own figure for {quest.id}",
             )
