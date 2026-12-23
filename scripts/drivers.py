@@ -167232,7 +167232,7 @@ def standing_up_in_a_shared_square(out: Result) -> None:
     from combat_engine.engine.components import Position
     from combat_engine.engine.durations import When
     from combat_engine.engine.ecs import World
-    from combat_engine.engine.events import Bus, OpportunityWindow
+    from combat_engine.engine.events import Bus, MoveStart, OpportunityWindow
     from combat_engine.engine.grid import Grid, distance, footprint
     from combat_engine.engine.query import is_
     from combat_engine.engine.rng import Rng
@@ -167333,6 +167333,55 @@ def standing_up_in_a_shared_square(out: Result) -> None:
     w.relations.set(Relation.RIDDEN_BY, pal, me)
     perform(w, enc, me, offers(w, enc, me)[0])
     out.that(at(w, me) == (5, 5), "nor does a mount move its own rider")
+    third = dummy.spawn(w, square=(4, 6), team=ally)
+    Cast(world=w, me=third, ref="drivers:trip", target=me).prone(on=me)
+    w.grid.lift(third)
+    w.need(third, Position).square = (5, 5)
+    w.grid.share(third, {(5, 5)})
+    enc._begin(me)
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(at(w, third) == (5, 5) and at(w, me) != (5, 5),
+             "but somebody else on top of a ridden one does")
+
+    # -- who counts, and where it may step -------------------------------------
+    w, enc, me, _p = pose(onto, shut=ring - {(6, 6)})
+    low = dummy.spawn(w, square=(6, 6), team=ally, conditions=(Condition.PRONE,))
+    out.that(not offers(w, enc, me),
+             "a prone ally's square is not an unoccupied one either")
+    w.damage(low, low, 10_000)
+    out.that(bool(offers(w, enc, me)), "a dead one's is")
+    w, enc, me, _p = pose(onto, shut=ring - {(4, 4)})
+    w.grid.difficult[(4, 4)] = "rubble"
+    out.that(not offers(w, enc, me),
+             "rough ground costs 2 squares, so a 1-square shift cannot take it")
+
+    w, enc, me = pose()
+    over = dummy.spawn(w, square=(1, 1), team=foe)
+    w.grid.lift(over)
+    w.need(over, Position).square = (5, 5)
+    w.grid.share(over, {(5, 5)})
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(at(w, me) != (5, 5), "an enemy on top moves it the same way")
+
+    w, enc, me, pal = pose(onto)
+    w.effects.apply(me, pal, When.ENCOUNTER, label="drivers:again",
+                    conditions=(Condition.PRONE,))
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(at(w, me) != (5, 5) and not is_(w, me, Condition.PRONE),
+             "knocked down twice, it stands once")
+
+    # -- a step that comes to nothing -------------------------------------------
+    w, enc, me, _p = pose(onto)
+    got = offers(w, enc, me)[0]
+    w.grid.blocking |= ring
+    perform(w, enc, me, got)
+    out.that(is_(w, me, Condition.PRONE) and at(w, me) == (5, 5),
+             "if the room is gone by then, it stays down")
+    w, enc, me, _p = pose(onto)
+    w.bus.on(MoveStart, lambda ev: ev.cancel())
+    perform(w, enc, me, offers(w, enc, me)[0])
+    out.that(is_(w, me, Condition.PRONE) and at(w, me) == (5, 5),
+             "and if its shift is refused, it stays down")
 
 
 def sleep_knocks_you_prone(out: Result) -> None:

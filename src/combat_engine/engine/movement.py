@@ -1453,28 +1453,37 @@ def room_to_stand(world: World, eid: int) -> list[Square] | None:
     if not can_act(world, eid) or any(r.no_shift or r.cannot_move for r in rest):
         return []
     shut = world.barred(eid, "shift")
+    price = world.crossing(eid, "shift")
     return [sq for sq in sorted(neighbours(pos.square))
-            if not standing_at(pos, sq) & shut
+            if price(pos.square, sq) <= 1       # rough ground costs 2
+            and not standing_at(pos, sq) & shut
             and _clear(world, eid, standing_at(pos, sq))]
 
 
 def stand(world: World, eid: int) -> bool:
-    """Get up, stepping out of a shared space. False if there is no room."""
+    """Get up, stepping out of a shared space. False if it could not.
+
+    The step comes first: one that is refused leaves the creature on the
+    floor, since it cannot stand where somebody else is.
+    """
     room = room_to_stand(world, eid)
     if room == []:
         return False
-    for eff in world.effects.of(eid):
-        if Condition.PRONE in eff.conditions:
-            world.effects.end(eff, "stood up")
+    down = [e for e in world.effects.of(eid) if Condition.PRONE in e.conditions]
+    if room and not shift(
+            world, eid, world.decide(eid, "shift", room, "stand up and shift 1"),
+            rising=True):
+        return False
+    for eff in down:
+        world.effects.end(eff, "stood up")
     world.bus.emit(Note(text=f"{eid} stands"))
-    if room:
-        shift(world, eid, world.decide(eid, "shift", room, "stand up and shift 1"))
     return True
 
 
 def shift(
     world: World, eid: int, to: Square, *, mode: str | None = None,
     share: bool = False, stretched: int = 0, path: list[Square] | None = None,
+    rising: bool = False,
 ) -> bool:
     """A shift is a move that does not provoke. One square unless a power says otherwise.
 
@@ -1507,7 +1516,8 @@ def shift(
     """
     from .query import can_shift
 
-    if not can_shift(world, eid):
+    # `rising` is `stand`, which has asked everything but whether it is prone.
+    if not rising and not can_shift(world, eid):
         return False
     # The route is computed below, so the destination is spelled the
     # same way here: an explicit `path` ends where it ends, and a bare
