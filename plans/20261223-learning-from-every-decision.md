@@ -100,6 +100,13 @@ at levels 1, 5 and 10. That is 600 pairs of days for each side that learned.
 * It also reports days cleared, and any day that hit the round limit.
 * Today's AI, new heroes and new monsters: 1,800 days, about 2 hours 15 minutes.
 
+**One party only.** Every game here has the same four heroes: a fighter, a cleric,
+a rogue and a wizard. So what it learns, and this test, only speak for that party.
+**Before step 2's result goes into the game**, play it against today's AI with
+other parties, on ordinary seeds. If it is clearly worse with any of them, it does
+not go in. Which parties, and how many days, is set before that check runs. This
+is not part of step 1, and its time is not in the table at the top.
+
 ## 4. Mindless monsters
 
 They never plan ahead in training either:
@@ -108,7 +115,8 @@ They never plan ahead in training either:
   ahead, so their decisions are left out of what the AI learns from.
 * **They keep today's rule and today's numbers.** Today every creature shares one
   table of settings, so training would change mindless monsters too. They need
-  their own fixed copy. **B and C need this as well.**
+  their own fixed copy, which is its own piece of work: #1924. **B and C need it as
+  well.** Step 1 does not, because only the heroes learn there.
 * **Two checks.** Training stops if a mindless decision gets into its data. The
   `mindless` driver rule runs on the trained AI. I will break both on purpose to
   see that they catch it.
