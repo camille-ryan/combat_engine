@@ -127677,9 +127677,11 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
                              count=1, level=3, seed="x")[0].who.name == last,
              "nor have they a name somebody in the party has", "")
 
-    alone, asked, _ = night(["set out"])
+    alone, asked, said = night(["set out"])
     out.that(len(alone.party.sheets) == 1 and len(asked) == 1,
              "or they may set out with nobody", f"{len(alone.party.sheets)}")
+    out.that("meant for 5" in said[-1],
+             "and are told the fights are meant for more", f"{said[-1]}")
     full, asked, said = night([], have=5)
     out.that(not asked and not said and len(full.party.sheets) == 5,
              "a party that is full already is not stopped", f"{said}")

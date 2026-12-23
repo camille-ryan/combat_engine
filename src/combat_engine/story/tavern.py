@@ -47,6 +47,11 @@ OPENING = (
     "sets out from here alone if they can help it.")
 
 
+#: A short party has one foe fewer to a fight, however short it is.
+SHORT = ("The fights ahead are meant for {n}, and they hardly shrink for "
+         "fewer.")
+
+
 @dataclass
 class Comer:
     """Somebody who may come along."""
@@ -335,7 +340,7 @@ def gather(
             options=options))
         picked = options[at].ref
         if picked == "set out":
-            say("You set out as you are.")
+            say(f"You set out as you are. {SHORT.format(n=places)}")
             return
         if picked == "friend":
             line = tell("Who are they? A name, and what they are like.").strip()
