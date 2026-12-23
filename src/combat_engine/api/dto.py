@@ -555,3 +555,64 @@ class PartySwapsDTO(BaseModel):
 
     name: str
     party: list[PartySwapDTO] = Field(default_factory=list)
+
+
+class HeroOptionDTO(BaseModel):
+    """One thing a player could pick while making a hero. #1950."""
+
+    ref: str
+    label: str
+    #: A line of our own words, there with names on or off.
+    facts: str = ""
+    #: The whole printed text. Empty with names off.
+    text: str = ""
+    #: False on a power that is allowed and does not suit the build.
+    suits: bool = True
+    #: On a class only: what its paper mini is made of.
+    mini: MiniDTO | None = None
+
+
+class HeroSlotDTO(BaseModel):
+    """One pick, and what could fill it."""
+
+    #: Sent back beside the ref picked. The same slot keeps the same id.
+    id: str
+    prompt: str
+    picked: str
+    suggested: str
+    options: list[HeroOptionDTO] = Field(default_factory=list)
+
+
+class HeroGroupDTO(BaseModel):
+    """Picks made from one list: *pick 2 of these*."""
+
+    title: str
+    note: str = ""
+    slots: list[HeroSlotDTO] = Field(default_factory=list)
+
+
+class HeroStepDTO(BaseModel):
+    key: str
+    title: str
+    note: str = ""
+    groups: list[HeroGroupDTO] = Field(default_factory=list)
+
+
+class HeroSheetDTO(BaseModel):
+    """The hero as picked so far, with every pick not made yet suggested."""
+
+    title: str
+    mini: MiniDTO
+    #: Label and number, in the order to show them.
+    numbers: list[tuple[str, int]] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    holds: str = ""
+
+
+class HeroDraftDTO(BaseModel):
+    steps: list[HeroStepDTO] = Field(default_factory=list)
+    hero: HeroSheetDTO
+    #: Picks an earlier answer made impossible, as the page should say them.
+    undone: list[str] = Field(default_factory=list)
+    #: The answers that still stand, by slot id.
+    answers: dict[str, str] = Field(default_factory=dict)

@@ -91,6 +91,11 @@ class Question:
     #: What sort of power is asked for, and at which level it is gained.
     kind: str = ""
     level: int = 0
+    #: Which of the powers offered suit the build. The rest are allowed.
+    suits: frozenset[str] = frozenset()
+    #: Set by an answerer that means its answer, even where it is the default. A
+    #: later draw may move a default and never one of these.
+    meant: bool = False
 
     @property
     def dealt(self) -> str:
@@ -106,7 +111,7 @@ def take_default(question: Question) -> int:
     return question.default
 
 
-def _ranked(found: list[ranking.Choice], *, limit: int = SHOW) -> list[Option]:
+def _ranked(found: list[ranking.Choice], *, limit: int | None = SHOW) -> list[Option]:
     return [
         Option(
             ref=c.ref, score=c.score,
@@ -125,10 +130,14 @@ def _index_of(options: list[Option], ref: str) -> int:
 
 def interview(
     answer: Answerer, *, level: int = 1, seed: int = 0, cls: str = "",
+    show: int | None = SHOW,
 ) -> Sheet:
     """Walk somebody through a character and hand back a `Sheet`.
 
     `cls` skips the first question, for a caller who already knows.
+
+    `show` is how many races, feats and items to offer at once, `None` for all
+    of them. Powers are always all offered. #1950.
     """
     # -- class -------------------------------------------------------------
     if not cls:
@@ -194,6 +203,8 @@ def interview(
             default=_index_of(options, build.name),
         )
         build = chargen.build_of(cls, options[answer(question)].ref)
+        if question.meant:
+            default_build = ""
 
     # -- race --------------------------------------------------------------
     race = ""
@@ -201,7 +212,7 @@ def interview(
         # **The dealer, off the key `Party.of` uses.** Re-deriving a "best
         # race" here would be a second opinion, and the two would drift.
         dealt = chargen.deal_race(Random(f"{seed}:{cls}:race"), cls, build)
-        options = _ranked(ranking.race_options(cls, level, build))
+        options = _ranked(ranking.race_options(cls, level, build), limit=show)
         if dealt and dealt not in [o.ref for o in options]:
             options.insert(0, Option(ref=dealt, why="what you would be dealt"))
         question = Question(
@@ -241,6 +252,7 @@ def interview(
             many=True,
             kind=slot.kind,
             level=slot.level,
+            suits=slot.suits,
         )
         return options[answer(question)].ref
 
@@ -255,7 +267,7 @@ def interview(
     taken: list[str] = []
     for slot in range(chargen.feat_slots(level, race)):
         legal = ranking.legal_feats(cls, level, build, race, taken)
-        ranked = [o for o in _ranked(ranking.feat_options(legal, cls, build))
+        ranked = [o for o in _ranked(ranking.feat_options(legal, cls, build), limit=show)
                   if o.ref not in taken]
         want = dealt_feats[slot] if slot < len(dealt_feats) else ""
         if want and want not in [o.ref for o in ranked]:
@@ -307,9 +319,9 @@ def interview(
             pool,
             key=lambda r: (-(rating(r["ref"], cls) or UNRATED), r["ref"]),
         )
-        shown = scored[:SHOW]
+        shown = scored[:show]
         if all(r["ref"] != dealt["ref"] for r in shown):
-            shown = [dealt, *shown[:SHOW - 1]]
+            shown = [dealt, *shown[:-1]]
         offer = [
             Option(ref=r["ref"], score=rating(r["ref"], cls) or UNRATED)
             for r in shown

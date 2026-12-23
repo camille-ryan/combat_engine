@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import llm
@@ -31,6 +31,7 @@ from combat_engine.story.module import ModuleError
 
 from . import day as day_mode
 from . import dto, render, replay
+from . import hero as hero_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
 from .story import STORIES
@@ -810,6 +811,33 @@ def say_story(story_id: str, body: Said) -> dict:
         raise HTTPException(409, "nothing is waiting for a line")
     story_mode.say(made, body.speech, body.doing)
     return story_mode.state(made)
+
+
+class HeroDraft(BaseModel):
+    """What has been picked so far. The server keeps nothing between calls. #1950."""
+
+    level: int = Field(1, ge=1, le=10)
+    #: Decides what is suggested. The page rolls one per hero and keeps it.
+    seed: int = 0
+    #: A saved group to join, or empty.
+    group: str = ""
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class NewHero(HeroDraft):
+    name: str = ""
+
+
+@app.post("/api/hero/draft")
+def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
+    return hero_mode.draft(body.level, body.seed, body.group, body.answers)
+
+
+@app.post("/api/hero")
+def save_hero(body: NewHero) -> dict[str, object]:
+    if not body.group.strip():
+        raise HTTPException(400, "say which group to save the hero in")
+    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name)
 
 
 if WEB.exists():
