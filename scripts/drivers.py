@@ -85694,6 +85694,8 @@ def granted_by_narrows(out: Result) -> None:
     and an empty map means no narrowing, which is silently the old
     behaviour. This is the loud half of that bargain.
     """
+    from unittest.mock import patch
+
     from combat_engine import chargen
     from combat_engine.db import game
 
@@ -85773,14 +85775,11 @@ def granted_by_narrows(out: Result) -> None:
     # asked for more than 20 rows a hand, which powers nobody picked padded
     # out. #1923.
     reader, wide = chargen.granted_to, {}
-    chargen.granted_to = lambda ref, cls, chassis: True
-    try:
+    with patch.object(chargen, "granted_to", lambda ref, cls, chassis: True):
         for chassis in hands:
             wide[chassis] = {r for seed in (1, 2, 3) for r in
                              chargen.dealt_hand(seed, "fighter", 1, build,
                                                 who_chassis=chassis)}
-    finally:
-        chargen.granted_to = reader
     out.that(all(h and h <= wide[c] and wide[c] - h
                  and not any(reader(r, "fighter", c) for r in wide[c] - h)
                  for c, h in hands.items()),
@@ -101434,8 +101433,9 @@ def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
         threat.clear()
         D.forget()
 
-    def ask(foe: int = foe) -> dict[str, float]:
+    def ask() -> dict[str, float]:
         fresh()
+        assert foe is not None
         # Without the charge, which would answer for the blow beside it.
         with patch.object(D, "charge_reach", return_value=0):
             beside = D.best_from(w, me, (at[0] - 1, at[1]))
