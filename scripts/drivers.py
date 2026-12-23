@@ -131545,6 +131545,8 @@ def a_fight_says_how_it_went_and_the_next_scene_carries_it(out: Result) -> None:
     # below were taken again on this exact scene.
     HARD = {"id": "fight", "kind": "combat", "name": "F", "exits": ["talk"],
             "difficulty": "hard",
+            # The sheets are read after the scene, and a rest would mend them.
+            "no_rest": "There is no time.",
             "foes": [{"count": 6, "role": "soldier", "rank": "standard"}]}
     TALK = {"id": "talk", "kind": "roleplay", "name": "T",
             "brief": "A quiet room.", "max_beats": 2, "exits": ["after"],
@@ -135858,6 +135860,8 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
         scene: dict = {"id": f"f{i}", "kind": "combat", "name": f"F{i}",
                        "exits": [nxt] if nxt else [],
                        "difficulty": "standard",
+                       # The party rests by itself otherwise. #1981.
+                       "no_rest": "There is no time.",
                        "foes": [{"count": count, "role": "soldier",
                                  "rank": "standard"}]}
         if xp:
@@ -135870,6 +135874,7 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
 
     def talk(nxt: str) -> dict:
         return {"id": "t", "kind": "roleplay", "name": "T",
+                "no_rest": "There is no time.",
                 "exits": [nxt] if nxt else []}
 
     def walk(scenes: list[dict], start: str) -> list[tuple]:
@@ -135994,6 +135999,257 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
         "when it was reached without a rest -- the same boundary #977 "
         "draws, for the same reason",
         f"{[(r[0], r[1], r[2]) for r in stated]}",
+    )
+
+
+def the_party_rests_when_nothing_stops_it(out: Result) -> None:
+    """A short rest after a fight, and a night when a player asks. #1981.
+
+    > *A short rest allows a creature to regain the use of encounter powers
+    > and spend healing surges to regain hit points. [...] A creature can
+    > take an unlimited number of short rests per day.*
+
+    > *Once per Day: After a creature finishes an extended rest, it has to
+    > wait 12 hours before beginning another one.*
+
+    The party used to rest only where the book had a page about resting, and
+    three converted books have none.
+    """
+    import json as js
+    from pathlib import Path
+
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def fight(i: int, nxt: str, **more: Any) -> dict:
+        return {"id": f"f{i}", "kind": "combat", "name": f"F{i}",
+                "exits": [nxt] if nxt else [], "xp": 100,
+                "foes": [{"count": 1, "role": "soldier"}], **more}
+
+    def talk(nxt: str, **more: Any) -> dict:
+        return {"id": "t", "kind": "roleplay", "name": "T", "max_beats": 1,
+                "npcs": [{"name": "Oda", "wants": "company"}],
+                "exits": [nxt] if nxt else [], **more}
+
+    def start(scenes: list[dict]) -> tuple[Any, Any]:
+        built = mod.parse({"id": "probe", "party_level": 2, "party_size": 4,
+                           "start": scenes[0]["id"], "scenes": scenes},
+                          Path("<driver>"))
+        return built, run_mod.begin(built, seed=1)
+
+    def heard(made: Any, text: str) -> int:
+        return sum(text in str(line.shown or line) for line in made.lines)
+
+    def worn(campaign: Any) -> list[tuple]:
+        return [(s.hp, s.surges, sorted(s.spent)) for s in campaign.party.sheets]
+
+    def tire(campaign: Any) -> None:
+        # What a hard day leaves, so that a night has something to give back.
+        for sheet in campaign.party.sheets:
+            sheet.max_hp = sheet.max_hp or 30
+            sheet.hp, sheet.surges = 5, 3
+
+    # -- five minutes, by itself -------------------------------------------
+    on, a = start([fight(1, "f2"), fight(2, "")])
+    after = run_mod.step(a, on, record=False)
+    off, b = start([fight(1, "f2", no_rest="The roof is coming down."),
+                    fight(2, "")])
+    barred = run_mod.step(b, off, record=False)
+    out.that(
+        heard(after, "takes a short rest") == 1
+        and run_mod.rested_since_the_last_fight(a, on)
+        and worn(a) != worn(b),
+        "the party takes five minutes after a fight with nobody asking, and "
+        "is in better shape than the same party after the same fight without",
+        f"{worn(a)} against {worn(b)}",
+    )
+    out.that(
+        heard(barred, "The roof is coming down.") == 1
+        and not heard(barred, "takes a short rest")
+        and not run_mod.rested_since_the_last_fight(b, off),
+        "where the page says there is no time they do not, and the players "
+        "are told why, once",
+        f"{[str(x) for x in barred.lines][-3:]}",
+    )
+    then = run_mod.step(b, off, record=False)
+    out.that(
+        not heard(then, "The roof is coming down."),
+        "and it is not said again as the next scene opens",
+        f"{[str(x) for x in then.lines][:3]}",
+    )
+
+    # -- a save from before this -------------------------------------------
+    old_module, old = start([fight(1, "f2"), fight(2, "")])
+    run_mod.step(old, old_module, record=False)
+    raw = js.loads(js.dumps(save_mod.to_dict(old)))
+    raw.pop("camps")
+    raw.pop("wants_rest")
+    older = save_mod.from_dict(raw)
+    woke = run_mod.step(older, old_module, record=False)
+    out.that(
+        heard(woke, "takes a short rest") == 1
+        and "short rest" in str(woke.lines[0].shown),
+        "a game saved before the party could rest does so before its next "
+        "scene, not after it",
+        f"{[str(x) for x in woke.lines][:2]}",
+    )
+    out.that(
+        save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(a)))).camps
+        == a.camps and a.camps,
+        "a rest taken is still taken after saving and loading",
+        f"{a.camps}",
+    )
+
+    # -- the night ----------------------------------------------------------
+    m, c = start([fight(1, "f2"), fight(2, "t", asleep="You dream of water."),
+                  talk("f3"), fight(3, "")])
+    run_mod.step(c, m, record=False)
+    early = run_mod.rest(c, m, night=True)
+    out.that(
+        early.outcome == "refused" and c.rests == 0,
+        "one fight into the day is too soon to sleep again",
+        f"{early.outcome}, {[str(x) for x in early.lines]}",
+    )
+    run_mod.step(c, m, record=False)
+    tire(c)
+    c.encounters = 2
+    slept = run_mod.rest(c, m, night=True)
+    out.that(
+        all(s.hp is None and s.surges is None and not s.spent
+            for s in c.party.sheets)
+        and (c.rests, c.encounters) == (1, 0)
+        and heard(slept, "You dream of water.") == 1,
+        "asked for after two, a night gives everything back, starts the count "
+        "to a milestone again, and says what the page says happens",
+        f"{worn(c)}, nights {c.rests}, encounters {c.encounters}",
+    )
+    again = run_mod.rest(c, m, night=True)
+    out.that(
+        again.outcome == "refused" and c.rests == 1,
+        "and a second straight after is refused",
+        f"{again.outcome}, nights {c.rests}",
+    )
+    m, c = start([fight(1, "f2"), fight(2, "f3", no_night="They will find you."),
+                  fight(3, "")])
+    run_mod.step(c, m, record=False)
+    run_mod.step(c, m, record=False)
+    tire(c)
+    no = run_mod.rest(c, m, night=True)
+    held = worn(c)
+    five = run_mod.rest(c, m)
+    out.that(
+        no.outcome == "refused" and heard(no, "They will find you.") == 1
+        and all(row[0] == 5 for row in held) and five.outcome != "refused",
+        "a place that is not safe to sleep in says so and gives nothing back, "
+        "and still allows five minutes",
+        f"{held}, then {five.outcome}",
+    )
+
+    # -- what a lost scene cost ----------------------------------------------
+    m, c = start([fight(1, "f2"), fight(2, "")])
+    c.denied = True
+    lost = run_mod.step(c, m, record=False)
+    out.that(
+        heard(lost, "gets nothing from this rest") == 1 and not c.denied
+        and not heard(lost, "takes a short rest"),
+        "a rest the party forfeited is the next one it would have had",
+        f"{[str(x) for x in lost.lines][-2:]}",
+    )
+
+    # -- asking out loud ------------------------------------------------------
+    m, c = start([fight(1, "f2"), fight(2, "t"), talk("f3"), fight(3, "")])
+    run_mod.step(c, m, record=False)
+    run_mod.step(c, m, record=False)
+    c.control = ["human"] + ["ai"] * (len(c.party.sheets) - 1)
+    tire(c)
+    made = run_mod.step(
+        c, m, record=False, director=beat_mod.Director(scripted=True),
+        ask_human=lambda _a, _s: ("We make camp for the night.", ""))
+    out.that(
+        heard(made, "takes a long rest") == 1 and c.rests == 1
+        and str(made.lines[-1].shown).startswith("The party takes a long"),
+        "a player who says so in a conversation gets the night once it is over",
+        f"{[str(x) for x in made.lines][-3:]}",
+    )
+    # **The DM is told the answer before it writes a word**, or it describes a
+    # night that never came. What it is handed, caught on the wire.
+    def handed(line: str, **more: Any) -> tuple[str, Any, Any]:
+        m, c = start([fight(1, "f2"), fight(2, "t"), talk("f3", **more),
+                      fight(3, "")])
+        run_mod.step(c, m, record=False)
+        run_mod.step(c, m, record=False)
+        c.control = ["human"] * len(c.party.sheets)
+        said = iter([line])
+        sent: list[str] = []
+        real = llm.chat
+
+        def tap(role: Any, messages: list[dict], schema: Any = None,
+                **_: object) -> str:
+            del role
+            if schema is None:
+                sent.append(messages[-1]["content"])
+            return "{}" if schema else "Oda nods."
+
+        llm.chat = tap  # ty: ignore[invalid-assignment]
+        try:
+            made = run_mod.step(
+                c, m, record=False, director=beat_mod.Director(roles=llm.ROLES),
+                ask_human=lambda _a, _s: (next(said, ""), ""))
+        finally:
+            llm.chat = real
+        return "\n".join(sent), made, c
+
+    yes, went, slept_c = handed("We make camp for the night.")
+    out.that(
+        run_mod.REST_YES["night"] in yes and slept_c.rests == 1
+        and heard(went, "takes a long rest") == 1,
+        "told it may sleep, the DM is told so, and not to write the night",
+        f"nights {slept_c.rests}; {yes[-160:]!r}",
+    )
+    no_p, stayed, awake = handed("We make camp for the night.",
+                                 no_night="They will find you.")
+    out.that(
+        run_mod.REST_NO + "They will find you." in no_p
+        and run_mod.REST_YES["night"] not in no_p and awake.rests == 0
+        and heard(stayed, "They will find you.") == 1,
+        "refused, the DM is told that nobody sleeps and why, and the player is "
+        "told once",
+        f"nights {awake.rests}; {no_p[-160:]!r}",
+    )
+    out.that(
+        "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
+        "and is not told in the same breath that asking came to nothing",
+        f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
+    )
+    # Its own words never reach the DM, so what is looked for is the page.
+    plain_p, _made, _c = handed("What about the rest of the gold?")
+    out.that(
+        "ASKED TO" not in plain_p and "asked to rest" not in plain_p
+        and "ATTEMPTED ONLY" in plain_p and "Oda: wants company." in plain_p,
+        "and nobody asking leaves the DM's page as it was",
+        f"{plain_p[:200]!r}",
+    )
+    lines = {
+        "We make camp for the night.": "night",
+        "I want to rest until morning.": "night",
+        "Let's get some sleep.": "night",
+        "Let's take a short rest.": "short",
+        "I'd like to rest.": "short",
+        "I don't want to rest.": "",
+        "What about the rest of the gold?": "",
+        "We should kill the rest.": "",
+        "Where did you sleep last night?": "",
+        "Is it safe to camp here?": "",
+        "We should stop them for the night watch.": "",
+    }
+    got = {x: run_mod.asks_to_rest(x) for x in lines}
+    out.that(
+        got == lines,
+        "asking to rest is told from talking about rest",
+        f"{ {k: v for k, v in got.items() if v != lines[k]} }",
     )
 
 
@@ -178112,6 +178368,10 @@ DRIVERS = {
     "feat_in_prose": (
         a_feat_named_in_monster_prose_resolves_to_the_feat,
         "a feat named in a monster's Requirement resolves to the feat (#1056)",
+    ),
+    "party_rests": (
+        the_party_rests_when_nothing_stops_it,
+        "a short rest after a fight, and a night when asked for (#1981)",
     ),
     "rest_lockout": (
         an_extended_rest_is_once_per_day_and_a_refusal_is_printed,
