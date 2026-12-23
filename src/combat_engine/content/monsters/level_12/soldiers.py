@@ -661,7 +661,7 @@ def m695a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.spend_surge()
+    c.spend_surge(on=c.target)
     c.condition(Condition.IMMOBILIZED, Condition.WEAKENED, until=When.EOTNT)
 
 

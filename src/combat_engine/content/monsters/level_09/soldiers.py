@@ -1241,7 +1241,7 @@ def m80a0(c: Cast) -> None:
     nothing back -- `c.surge` would heal the victim for it."""
     if c.strike():
         c.hit()
-        c.spend_surge()
+        c.spend_surge(on=c.target)
         c.immobilized(until=When.EONT)
 
 

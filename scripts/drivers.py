@@ -100597,6 +100597,129 @@ def a_deity_carries_its_alignment_and_its_domains(out: Result) -> None:
              f" parsed-not-asked={sorted(parsed - wanted)}")
 
 
+def the_struck_creature_pays_the_surge(out: Result) -> None:
+    """"The target loses a healing surge", asked of every monster row printing it.
+
+    `Cast.spend_surge` bills the **caster** unless told otherwise, and nine rows
+    left it unsaid: the monster paid for its own hit. Two more named an argument
+    `surge_value` does not have and raised. So the rows come off the cards, and
+    each is swung until it lands.
+    """
+    import random
+    import re
+    import sqlite3
+
+    from combat_engine import db, story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defenses, Health, Ident
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Bloodied, TurnStart, UseRestored
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import distance_between, enemies
+    from combat_engine.engine.types import Condition
+
+    con = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
+    printed = [r for r, spec in con.execute("select ref, spec from monster_power")
+               if re.search(r"target (also )?loses (a|1|one) healing surge", spec)
+               and (p := REGISTRY.get(r)) is not None and p.attack is not None
+               and not p.trigger]
+    con.close()
+
+    def posed(ref: str, seed: int, surges: int = 5):  # noqa: ANN202
+        w, me, _ = _board(ref, seed, pose=True)
+        foe = min(enemies(w, me), key=lambda e: distance_between(w, me, e))
+        mine, theirs = w.get(me, Health), w.get(foe, Health)
+        defences = w.get(foe, Defenses)
+        assert mine and theirs and defences
+        mine.surges, theirs.surges = 3, surges
+        theirs.hp = theirs.max_hp = 400
+        defences.values = dict.fromkeys(defences.values, -60)
+        Cast(world=w, me=me, ref="probe").condition(
+            Condition.IMMOBILIZED, Condition.DAZED, until=When.ENCOUNTER, on=foe)
+        beside(w, me, foe)
+        return w, me, foe, mine, theirs
+
+    def beside(w: Any, who: int, to: int, gap: int = 1) -> None:
+        for x in range(w.grid.width):
+            for y in range(w.grid.height):
+                if w.grid.passable((x, y)) and w.grid.occupant((x, y)) is None:
+                    was = _at(w, who)
+                    w.grid.lift(who)
+                    place(w, who, (x, y))
+                    if distance_between(w, who, to) == gap:
+                        return
+                    w.grid.lift(who)
+                    place(w, who, was)
+
+    paid, wrong, never = [], [], []
+    for ref in printed:
+        # A row that drains only on a critical has to be swung until one comes.
+        for seed in range(1, 90):
+            w, me, foe, mine, theirs = posed(ref, 1)
+            w.rng._r = random.Random(seed)
+            use(w, me, ref, targets=[foe], spend=False)
+            if mine.surges != 3 or theirs.surges not in (4, 5):
+                wrong.append(ref)
+                break
+            if theirs.surges == 4:
+                paid.append(ref)
+                break
+        else:
+            never.append(ref)
+    nine = {"m80a0", "m135a0", "m455a0", "m695a0", "m1144a0", "m1617a0", "m1978a2",
+            "m1982a0", "m1987a2"}
+    out.that(not wrong, "the creature struck pays, and the monster does not", f"{wrong}")
+    out.that(nine | {"m1985a1", "m1986a2"} <= set(paid),
+             "every row this was written for was seen to drain one",
+             f"paid {len(paid)} of {len(printed)}; never seen: {never}")
+
+    # Nothing is printed for a target with none left.
+    w, me, foe, mine, theirs = posed("m1985a1", 1, surges=0)
+    use(w, me, "m1985a1", targets=[foe], spend=False)
+    out.that(theirs.hp == 400 and theirs.surges == 0,
+             "with none left to lose, m1985a1 takes nothing instead", f"{theirs.hp}")
+
+    # "When a creature adjacent to it becomes bloodied", and not two squares off.
+    for ref in ("m1985a1", "m1986a2"):
+        heard: dict[str, int] = {}
+        for name in ("two off", "itself", "adjacent"):
+            w, me, foe, mine, theirs = posed(ref, 1)
+            use(w, me, ref, targets=[foe], spend=True)
+            back: list[str] = []
+            w.bus.on(UseRestored, lambda ev, back=back: back.append(ev.power))
+            if name == "two off":
+                beside(w, foe, me, gap=2)
+            w.bus.emit(Bloodied(actor=me if name == "itself" else foe, source=me))
+            heard[name] = len(back)
+        out.that(heard == {"two off": 0, "itself": 0, "adjacent": 1},
+                 f"{ref} recharges for somebody adjacent and nobody else", f"{heard}")
+
+    # The aura, which does print what a creature with none left loses. In a fight
+    # that has started: the audit board runs the trait more than once.
+    for surges, asleep, lost in ((2, True, (1, 0)), (0, True, (0, 100)),
+                                 (2, False, (0, 0))):
+        w = story.field_encounter(5, 6, enemies=["m6674"]).world
+        enc = Encounter(w)
+        enc.start()
+        me = next(e for e, who in w.each(Ident) if who.ref == "m6674")
+        foe = enemies(w, me)[0]
+        body = w.get(foe, Health)
+        assert body is not None
+        body.surges, body.hp, body.max_hp = surges, 400, 400
+        probe = Cast(world=w, me=me, ref="probe")
+        if asleep:
+            probe.condition(Condition.UNCONSCIOUS, until=When.ENCOUNTER, on=foe)
+        # Resistance is no help: it "loses" them.
+        probe.resist(10, until=When.ENCOUNTER, on=foe)
+        beside(w, foe, me)
+        w.bus.emit(TurnStart(actor=foe, round=w.round))
+        got = (surges - body.surges, 400 - body.hp)
+        out.that(got == lost, f"m6674a0, {surges} left, "
+                 f"{'out cold' if asleep else 'awake'}: loses {lost}", f"{got}")
+
+
 def prose_does_not_quote_a_weight_the_tables_lack(out: Result) -> None:
     """No comment under `policy/` puts a number beside a dead weight. `#1110`.
 
@@ -173034,6 +173157,11 @@ DRIVERS = {
         "a deity carries its alignment and the domains its page prints, and"
         " the parsed domain set is EXACTLY the one 196 feats' prerequisites"
         " ask about (#454)",
+    ),
+    "surge_drain": (
+        the_struck_creature_pays_the_surge,
+        "a monster's hit drains a healing surge from whoever it struck and not"
+        " from itself (#1914)",
     ),
     "weights_named": (
         prose_does_not_quote_a_weight_the_tables_lack,

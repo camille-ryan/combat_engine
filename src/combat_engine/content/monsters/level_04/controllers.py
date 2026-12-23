@@ -121,7 +121,7 @@ def m135a0(c: Cast) -> None:
     `c.spend_surge` is: the pool drops and the creature is not healed."""
     if c.strike():
         c.hit()
-        c.spend_surge()
+        c.spend_surge(on=c.target)
 
 
 @power(
