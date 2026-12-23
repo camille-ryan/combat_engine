@@ -141070,6 +141070,62 @@ def a_feat_named_in_monster_prose_resolves_to_the_feat(out: Result) -> None:
     )
 
 
+def a_page_s_list_of_foes_is_read_whole(out: Result) -> None:
+    """The importer lost every creature a page printed with no number. #1993.
+
+    A book writes "3 cave rats" and then the name of the one who leads them,
+    with no count, because there is one of him. Only counted lines were read,
+    so a fight arrived without its leader. The same page carries each
+    creature's numbers under a counted heading, and those were read as more
+    creatures.
+    """
+    from combat_engine.story import intake
+
+    def read(text: str) -> list[tuple[int, str]]:
+        return [(f["count"], f["name"]) for f in intake.roster_in(text)]
+
+    got = read("The Mill\nSetup\nOld Brannick, mill boss (B)\n"
+               "3 mill hands  (H)\n2 yard dogs (see below)\n"
+               "Falling sack trap (T)\nThe hands are asleep until\nnoon.\n"
+               "3 Mill Hands (H)\nLevel 2 Brute\n")
+    out.that(
+        (1, "Old Brannick, mill boss") in got,
+        "somebody the page lists with no number is one of them, and is read",
+        f"{got}",
+    )
+    out.that(
+        [n for n, name in got if name.lower() == "mill hands"] == [3],
+        "a creature's own numbers further down do not make more of it",
+        f"{got}",
+    )
+    out.that(
+        (2, "yard dogs") in got and len(got) == 3,
+        "a line that says to see below is still a creature; a trap and the "
+        "sentence after the list are not",
+        f"{got}",
+    )
+    got = read("Setup\nThe party comes in by the yard. This encounter "
+               "includes the following\ncreatures.\nBrannick (B)\n"
+               "14 mill hands (H)\nWhen the party enters, read:\n")
+    out.that(
+        got == [(1, "Brannick"), (14, "mill hands")],
+        "a list that starts after some talk is found",
+        f"{got}",
+    )
+    got = read("Setup\nTam and Wat, mill hands (H)\n1 yard dog (D)\n")
+    out.that(
+        got == [(2, "mill hands"), (1, "yard dog")],
+        "two people named on one line are two",
+        f"{got}",
+    )
+    out.that(
+        read("Setup\nNobody is here. The wheel turns.\nIt is loud (very).\n")
+        == [],
+        "a page that lists nobody gives nobody",
+        "something was read",
+    )
+
+
 def an_extended_rest_is_once_per_day_and_a_refusal_is_printed(
     out: Result,
 ) -> None:
@@ -178421,6 +178477,10 @@ DRIVERS = {
     "party_rests": (
         the_party_rests_when_nothing_stops_it,
         "a short rest after a fight, and a night when asked for (#1981)",
+    ),
+    "roster_read": (
+        a_page_s_list_of_foes_is_read_whole,
+        "the importer reads a page's whole list of foes, leader too (#1993)",
     ),
     "rest_lockout": (
         an_extended_rest_is_once_per_day_and_a_refusal_is_printed,
