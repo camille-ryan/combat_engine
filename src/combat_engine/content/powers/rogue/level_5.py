@@ -65,12 +65,12 @@ ROGUE_GROUPS = frozenset({"light blade", "crossbow", "sling"})
 
 def _light_blade(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
-    return bool(gear and gear.main and gear.main.is_light_blade)
+    return bool(gear and gear.main_is("light blade"))
 
 
 def _rogue_weapon(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
-    return bool(gear and gear.main and gear.main.group in ROGUE_GROUPS)
+    return bool(gear and any(gear.main_is(g) for g in ROGUE_GROUPS))
 
 
 @power(

@@ -11844,6 +11844,11 @@ class Cast:
         ]
         if not pool:
             return ""
+        # One the borrower's own gear can make, if there is one. #1943.
+        from .dsl import unmet_requirement
+
+        pool = [ref for ref in pool if not unmet_requirement(
+            self.world, self.me, REGISTRY[ref])] or pool
         taken = self.choose(sorted(pool), self.ref)
         if not taken:
             return ""

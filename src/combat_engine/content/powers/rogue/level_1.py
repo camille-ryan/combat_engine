@@ -53,7 +53,7 @@ ROGUE_GROUPS = frozenset({"light blade", "crossbow", "sling"})
 
 def _light_blade(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
-    return bool(gear and gear.main and gear.main.is_light_blade)
+    return bool(gear and gear.main_is("light blade"))
 
 
 # `dsl.get` under an alias, for the two clauses that ask whether a poison
@@ -80,7 +80,7 @@ def _rogue_weapon(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
     if not (gear and gear.main):
         return False
-    if gear.main.group in ROGUE_GROUPS:
+    if any(gear.main_is(g) for g in ROGUE_GROUPS):
         return True
     known = world.get(eid, Powers)
     return (gear.main.ref == "w3623"
