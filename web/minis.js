@@ -399,22 +399,55 @@ function weaponArt(w) {
  * How somebody stands, by what they are for in a fight. `lean` tips them forward from the
  * hips, `hand` and `off` are the two fists with an elbow each, `turn` tips the weapon, and
  * `legs` is a knee and a foot each, back then front. `head` is moved, tipped and scaled.
+ * `sink` lowers the hips onto bent knees, and `low` squashes the whole figure.
  */
-const PLAIN = { lean: 0, broad: 0, hand: [190, 176], elbow: [178, 150], turn: 0.3, off: [90, 188], offElbow: [78, 158], head: [0, 0, 0, 1], legs: null, low: 1 };
+const PLAIN = { lean: 0, broad: 0, hand: [190, 176], elbow: [178, 150], turn: 0.3, off: [90, 188], offElbow: [78, 158], head: [0, 0, 0, 1], legs: null, low: 1, sink: 0 };
 const POSES = {
   brute: { lean: 0.07, broad: 13, hand: [184, 108], elbow: [204, 146], turn: 0.3, off: [60, 206], offElbow: [48, 160], head: [6, 12, 0, 0.9], legs: [[86, 240], [84, 280], [172, 240], [168, 280]] },
   skirmisher: { lean: 0.2, hand: [186, 180], elbow: [172, 166], turn: 0.85, off: [62, 164], offElbow: [74, 172], head: [2, 2, -0.12, 1], legs: [[92, 236], [58, 280], [176, 226], [168, 280]], low: 0.95 },
   artillery: { lean: -0.07, hand: [206, 150], elbow: [184, 142], turn: 0.12, off: [84, 150], offElbow: [62, 160], legs: [[100, 240], [88, 280], [156, 240], [172, 280]] },
   controller: { lean: -0.03, hand: [204, 104], elbow: [192, 138], turn: 0.16, off: [50, 134], offElbow: [66, 164] },
-  lurker: { lean: 0.3, hand: [158, 206], elbow: [178, 176], turn: 1.1, off: [96, 200], offElbow: [74, 172], head: [8, 12, -0.22, 1], legs: [[88, 238], [84, 280], [162, 232], [150, 280]], low: 0.9 },
+  // Down on one hand, with the blade held ready.
+  lurker: { lean: 0.62, hand: [204, 116], elbow: [184, 150], turn: 0.1, off: [222, 194], offElbow: [164, 172], head: [8, 8, -0.5, 1], legs: [[84, 246], [48, 280], [172, 236], [148, 280]], low: 0.9, sink: 36 },
   shamble: { lean: 0.15, hand: [208, 146], elbow: [182, 140], turn: 0.5, off: [196, 172], offElbow: [150, 170], head: [6, 4, 0.24, 1], legs: [[104, 240], [74, 280], [150, 236], [160, 280]] },
 };
 /** The walking dead all reach and lurch, each in its own way. Laid over `shamble`, for empty hands. */
 const DEAD = {
+  artillery: { lean: -0.12, hand: [206, 70], elbow: [212, 118], off: [196, 160], offElbow: [160, 172], head: [4, 2, 0.12, 1], legs: [[96, 240], [78, 280], [158, 238], [176, 280]] },
   brute: { lean: 0.1, hand: [218, 70], elbow: [214, 116], off: [52, 74], offElbow: [48, 122], head: [8, 14, 0.2, 0.92], legs: [[86, 240], [80, 280], [172, 240], [170, 280]] },
   skirmisher: { lean: 0.3, legs: [[88, 226], [44, 276], [180, 224], [172, 280]], low: 0.96 },
-  controller: { lean: 0.04, hand: [212, 120], elbow: [186, 142], off: [92, 206], offElbow: [82, 166], head: [4, 4, 0.34, 1], legs: [[108, 240], [98, 280], [146, 240], [156, 280]] },
+  controller: { lean: 0.04, hand: [208, 112], elbow: [190, 144], off: [92, 206], offElbow: [82, 166], head: [4, 4, 0.34, 1], legs: [[108, 240], [98, 280], [146, 240], [156, 280]] },
   lurker: { lean: 0.78, hand: [252, 198], elbow: [206, 150], turn: 0.3, off: [234, 220], offElbow: [160, 190], head: [6, 6, -0.6, 1], legs: [[86, 256], [40, 278], [128, 268], [84, 282]], low: 0.74 },
+};
+/** The colour of what is thrown or cast, and of its bright middle. */
+const ELEMENT = {
+  acid: ["#7fae2e", "#d6f07a"], cold: ["#5fa9d6", "#e2f5ff"], fire: ["#e8671f", "#ffd35a"], force: ["#8a7be0", "#e4deff"],
+  lightning: ["#4f86e8", "#f4f7c0"], necrotic: ["#3f5a35", "#a4d65e"], poison: ["#5f8f2e", "#c7e86a"], psychic: ["#b04fa0", "#f7c3ee"],
+  radiant: ["#e8b93a", "#fff6d0"], thunder: ["#5b6f96", "#d5e2f5"], plain: ["#a8987c", "#f2e8d0"],
+};
+/** What an empty hand is about to let go of: a dripping lump, or a light around the fingers. */
+const glow = (p, [edge, core], [x, y]) => {
+  const c = p.c;
+  const light = c.createRadialGradient(x, y - 6, 4, x, y - 6, 46);
+  light.addColorStop(0, core);
+  light.addColorStop(0.45, `${edge}cc`);
+  light.addColorStop(1, `${edge}00`);
+  c.fillStyle = light;
+  c.fillRect(x - 48, y - 54, 96, 96);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    p.line([[x + 24 * Math.cos(a), y - 6 + 24 * Math.sin(a)], [x + 37 * Math.cos(a), y - 6 + 37 * Math.sin(a)]], 5, core);
+  }
+  p.oval(core, x, y - 6, 13, 13, { line: 3 });
+};
+const lump = (p, [edge, core], [x, y]) => {
+  p.poly(edge, [[x - 25, y - 10], [x - 16, y - 34], [x + 8, y - 40], [x + 26, y - 24], [x + 24, y - 4], [x + 6, y + 6], [x - 14, y + 4]], { soft: 9, line: 4 });
+  for (const [dx, dy, r] of [[-7, -23, 5], [9, -15, 4], [6, -30, 3]]) p.oval(core, x + dx, y + dy, r, r, { line: 0 });
+  for (const [dx, dy, r] of [[25, 14, 5], [-23, 14, 4], [29, 31, 3]]) p.oval(edge, x + dx, y + dy, r, r * 1.5, { line: 2.5 });
+};
+const THROWN = {
+  artillery: (p, colour, m, at) => (m.pose === "shamble" && m.shape === "person" ? lump : glow)(p, colour, at),
+  controller: (p, colour, m, at) => glow(p, colour, at),
 };
 /** Long things stay near upright, or they leave the card. */
 const LONGEST_TIP = 0.42;
@@ -434,6 +467,8 @@ function person(p, m, lower) {
   const cover = metal || (armour === "leather" ? "#8b5e3a" : armour === "hide" ? "#9c8052" : m.cloth);
   const pose = { ...PLAIN, ...POSES[m.pose], ...(m.pose === "shamble" && !m.shield && !m.held?.length ? DEAD[m.role] : null) };
   if (m.pose === "shamble" && m.role === "brute") pose.broad = POSES.brute.broad;
+  // No knees to go down on, under a robe or on a ghost, so those only stoop.
+  if (pose.sink && (robe || lower === "ghost")) Object.assign(pose, { sink: 0, lean: 0.4, low: 0.82, off: [96, 200], offElbow: [74, 172] });
   // A shield arm cannot reach out in front as well.
   if (m.pose === "shamble" && m.shield) Object.assign(pose, { hand: [178, 172], turn: 0.35, off: PLAIN.off, offElbow: PLAIN.offElbow });
   const wide = (blocky ? 16 : big ? 12 : armour === "plate" ? 6 : m.head === "orc" || m.head === "dwarf" ? 7 : 0) + pose.broad;
@@ -443,14 +478,14 @@ function person(p, m, lower) {
   const thin = bones ? 9 : 17 + wide / 2;
   const spread = (wide - pose.broad) / 2;
   const hand = [pose.hand[0] + spread, pose.hand[1]];
-  const off = [pose.off[0] - (m.pose === "shamble" ? 0 : spread * 2), pose.off[1]];
+  const off = [pose.off[0] - (pose.off[0] > 128 ? 0 : spread * 2), pose.off[1]];
   lower ||= robe ? "robe" : "legs";
   // Hips stay put and the rest tips over them. A robe has no hips, so it tips from the hem.
   const tip = (draw) => {
     c.save();
     if (lower === "robe") c.transform(1, 0, -pose.lean * 0.7, 1, pose.lean * 0.7 * FOOT, 0);
     else {
-      c.translate(128, 204);
+      c.translate(128, 204 + pose.sink);
       c.rotate(pose.lean);
       c.translate(-128, -204);
     }
@@ -476,7 +511,7 @@ function person(p, m, lower) {
 
   // On the back: the first thing put away.
   const slung = (m.stowed || []).map(weaponArt).find(Boolean);
-  const reaching = m.pose === "shamble" && !m.shield && !twoHands && pose.off[0] > 128;
+  const reaching = !m.shield && !twoHands && pose.off[0] > 128;
   const offArm = () => p.limb(sleeve, [[L + 6, 132], [pose.offElbow[0] - (reaching ? 0 : wide - pose.broad), pose.offElbow[1]], off], thin);
   tip(() => {
     if (slung) {
@@ -495,7 +530,7 @@ function person(p, m, lower) {
     if (!twoHands && !reaching) offArm();
   });
 
-  const lowerBody = () => LOWER[lower](p, m, { L, R, wide, metal, armour, bones, blocky, legs: pose.legs });
+  const lowerBody = () => LOWER[lower](p, m, { L, R, wide, metal, armour, bones, blocky, legs: pose.legs, sink: pose.sink });
   if (lower === "robe") tip(lowerBody);
   else lowerBody();
   tip(() => {
@@ -574,7 +609,7 @@ function person(p, m, lower) {
 
     const upright = main && /staff|spear|polearm|bow$/.test(`${main.group} ${main.slug}`);
     const long = twoHands || (main && /two/.test(main.hands || ""));
-    const turn = upright ? (m.pose ? Math.min(pose.turn, LONGEST_TIP) * 0.6 : 0.08) : long ? Math.min(pose.turn, 0.5) : pose.turn;
+    const turn = upright ? (m.pose ? Math.min(pose.turn, LONGEST_TIP) * 0.6 : 0.08) : long ? Math.min(pose.turn, 0.5) - (pose.sink ? 0.4 : 0) : pose.turn;
     const grip = [hand[0] - 26 * Math.sin(turn), hand[1] + 26 * Math.cos(turn)];
     if (mainArt) {
       c.save();
@@ -586,6 +621,8 @@ function person(p, m, lower) {
     if (twoHands) p.limb(sleeve, [[L + 10, 134], [(L + grip[0]) / 2 - 4, Math.max(grip[1], 150) + 14], grip], thin);
     p.limb(sleeve, [[R - 6, 132], [pose.elbow[0] + spread * 2, pose.elbow[1]], hand], thin);
     p.oval(m.skin, ...hand, blocky ? 17 : 11);
+    // `plain` may be a bow its card forgot to list, so only the walking dead are given a lump for it.
+    if (m.throws && !m.held?.length && THROWN[m.role] && (m.throws !== "plain" || m.pose === "shamble")) THROWN[m.role](p, ELEMENT[m.throws] || ELEMENT.plain, m, hand);
     if (twoHands) p.oval(m.skin, ...grip, 11);
     if (metal && !blocky) p.oval(metal, R - 2, 126, 17, 14);
   });
@@ -598,14 +635,14 @@ const LOWER = {
     p.line([[128, 200], [124, FOOT - 6]], 3);
     p.line([[146, 210], [152, FOOT - 8]], 2);
   },
-  legs(p, m, { wide, metal, armour, bones, blocky, legs }) {
+  legs(p, m, { wide, metal, armour, bones, blocky, legs, sink }) {
     const leg = bones || blocky ? m.skin : armour === "plate" ? metal : "#5a4a42";
     const thick = bones ? 9 : 21 + wide / 2;
     const boot = blocky || bones ? m.skin : "#3d2c24";
     if (legs) {
       const [backKnee, back, frontKnee, front] = legs;
       for (const [hip, knee, foot] of [[116 - wide / 2, backKnee, back], [142 + wide / 2, frontKnee, front]]) {
-        p.limb(leg, [[hip, 202], knee, [foot[0], 274]], thick);
+        p.limb(leg, [[hip, 202 + sink], knee, [foot[0], 274]], thick);
         p.poly(boot, [[foot[0] - 15, 266], [foot[0] + 15, 266], [foot[0] + 27, FOOT], [foot[0] - 16, FOOT]]);
       }
       return;

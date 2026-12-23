@@ -167,6 +167,9 @@ class MiniDTO(BaseModel):
     helm: bool = False
     held: list[MiniWeaponDTO] = Field(default_factory=list)
     stowed: list[MiniWeaponDTO] = Field(default_factory=list)
+    #: The damage type of what a monster does from afar: `fire`, or `plain` for one with
+    #: no type. Empty for one that does nothing from afar.
+    throws: str = ""
 
 
 class ActorDTO(BaseModel):

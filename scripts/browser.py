@@ -2481,6 +2481,33 @@ def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: A
     )
 
 
+def _check_throws(page, check: Checks) -> None:  # noqa: ANN001
+    """A monster with empty hands holds what it throws, in the right colour."""
+    from combat_engine.api.mini import throws
+
+    got = {ref: throws(ref) for ref in ("m119", "m5765", "m467")}
+    check.that(got == {"m119": "necrotic", "m5765": "fire", "m467": ""},
+               "the server says what a monster throws from afar", str(got))
+    drawn = page.evaluate("""async (kinds) => {
+      const { paintMini, recipeFor } = await import('/minis.js');
+      const bow = { slug: 'longbow', group: 'bow', hands: 'two-handed' };
+      const paint = (role, throws, held) => paintMini(recipeFor({
+        side: 'npc', role, id: 'x', label: 'x',
+        mini: { shape: 'person', head: 'corpse', armour: '', shield: 0, held, throws },
+      })).face.toDataURL();
+      return ['artillery', 'controller', 'brute'].map((role) => ({
+        role,
+        bare: new Set(kinds.map((k) => paint(role, k, []))).size,
+        armed: new Set(kinds.map((k) => paint(role, k, [bow]))).size,
+      }));
+    }""", ["", "necrotic", "fire"])
+    check.that([d["bare"] for d in drawn] == [3, 3, 1],
+               "a shooter or a caster with empty hands holds it, and each kind looks different",
+               str(drawn))
+    check.that(all(d["armed"] == 1 for d in drawn),
+               "one that carries a weapon holds that instead", str(drawn))
+
+
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                     served: list[dict], calls: list[str]) -> None:
     """Play a turn on the 3D table with nothing but the mouse. #1857.
@@ -2497,6 +2524,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     if not ready:
         page.locator("#tabletop").uncheck()
         return
+    _check_throws(page, check)
     _set_freeform(page, True)  # the checks before this one leave it off
     _restart(page, START_SEED, served)
     state = served[-1]
