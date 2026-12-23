@@ -2122,7 +2122,9 @@ def _bar_icons(page) -> list[tuple[str, str, str]]:  # noqa: ANN001
     """
     return [tuple(x) for x in page.evaluate("""() => {
         const read = (tray, from) => [...document.querySelectorAll(from)].map(e =>
-            [tray, e.getAttribute("aria-label"), e.querySelector("svg").innerHTML]);
+            [tray, e.getAttribute("aria-label"),
+             // The drawing alone: a letter or another colour does not make two unalike.
+             [...e.querySelectorAll("svg path")].map(n => n.getAttribute("d")).join()]);
         const shut = () => document.querySelector('#bar [aria-expanded="true"]')?.click();
         shut();
         const all = read("", "#bar .bar-icon");
@@ -2182,14 +2184,20 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
                f"{len(front)} and {sorted(trays)}")
     check.that(len(set(front)) == len(front), "no two icons on the bar look alike",
                f"{[w for t, w, art in every if not t and front.count(art) > 1]}")
-    wrong = [where for where in trays
-             if ("grey" in (page.locator(f'[data-tray="{where}"]').get_attribute("class") or ""))
-             != all(": " in label for t, label, _ in every if t == where)]
     counts = {where: int(page.locator(f'[data-tray="{where}"] .bar-count').inner_text())
               for where in trays}
-    check.that(not wrong and counts == {w: sum(t == w for t, _, _ in every) for w in trays},
-               "a tray says how many are in it, and is grey only when all of them are",
-               f"{wrong} {counts}")
+    check.that(counts == {w: sum(t == w for t, _, _ in every) for w in trays},
+               "a tray says how many are in it", f"{counts}")
+
+    def greys() -> tuple[set[str], set[str]]:
+        """The trays drawn grey, and the trays with nothing in them to use."""
+        now = _bar_icons(page)
+        where = {t for t, _, _ in now if t}
+        return ({t for t in where if "grey" in (
+                    page.locator(f'[data-tray="{t}"]').get_attribute("class") or "")},
+                {t for t in where if all(": " in label for tray, label, _ in now if tray == t)})
+
+    fresh = greys()
 
     calls.clear()
     card = page.locator("#card")
@@ -2239,6 +2247,11 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     check.that(_became(page, lambda: "Second wind: already used this fight" in labels()),
                "a second wind works from the bar, once",
                f"{sent()} {[w for w in labels() if 'wind' in w]}")
+
+    after = greys()
+    check.that(fresh[0] == fresh[1] and after[0] == after[1] and after[0] > fresh[0],
+               "a tray goes grey when nothing in it can be used, and not before",
+               f"at first {fresh}, with the standard action spent {after}")
 
     # A number key is easy to hit by accident, so a thing with nothing to aim wants two.
     _restart(page, START_SEED, served)
