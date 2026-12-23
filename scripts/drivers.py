@@ -101767,6 +101767,114 @@ def an_effect_is_judged_by_its_own_penalty(out: Result) -> None:
     threat.clear()
 
 
+def anybody_may_punch(out: Result) -> None:
+    """A bow in the hands does not stop a punch, and adds nothing to it. #1952.
+
+    A creature with nothing in hand could always punch. Give it a bow and it could
+    not, so an archer beside an enemy had no opportunity attack and no charge.
+    """
+    from dataclasses import replace
+
+    from combat_engine import story
+    from combat_engine.chargen import LONGBOW
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health, Ident, Magic, Position, Powers
+    from combat_engine.engine.dsl import REGISTRY, usable, use
+    from combat_engine.engine.equipment import equip
+    from combat_engine.engine.events import AttackRolled, DamageApplied, PowerResolved
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.rng import Rng
+
+    bow = replace(LONGBOW, damage="1d12", proficiency=2)
+    magic = Magic(ref="i0", plus=3, slot="weapon", crit="1d6",
+                  enh_to="attack_damage")
+
+    #: Two at-wills that print a melee weapon.
+    cuts = ("p997", "p992")
+
+    def posed(hand: str) -> tuple:
+        w = story.field_encounter(
+            1, 5, party=story.Party.of(story.PARTY, 5, seed=1)).world
+        me = next(e for e, i in w.each(Ident) if i.ref == "c:fighter")
+        gear = w.need(me, Gear)
+        blade = next(x for x in gear.weapons if x.slug == "longsword")
+        gear.weapons = {"nothing": [], "bow": [bow], "blade": [blade],
+                        "bow, blade on the belt": [bow, blade]}[hand]
+        gear.stowed = {blade.ref} if "belt" in hand else set()
+        if "bow" in hand:
+            equip(w, me, magic, onto=bow.ref)
+        w.need(me, Powers).known += [*cuts, "f3124"]  # and the bow feat
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(20):
+            if w.turn == me:
+                break
+            enc.advance()
+        foe = min(enemies(w, me))
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        return w, enc, me, foe
+
+    def stand(w, me: int, foe: int, off: int) -> None:  # noqa: ANN001
+        x, y = w.need(foe, Position).square
+        spot = next(s for s in ((x + off, y), (x - off, y), (x, y + off), (x, y - off))
+                    if w.grid.passable(s) and w.grid.occupant(s) is None)
+        w.grid.lift(me)
+        w.need(me, Position).square = spot
+        w.grid.place(me, frozenset({spot}))
+
+    def blow(hand: str, face: int, opportunity: bool) -> tuple:
+        w, _, me, foe = posed(hand)
+        stand(w, me, foe, 1)
+        rolls: list = []
+        came: list = []
+        dealt: list = []
+        w.bus.on(AttackRolled, lambda ev: rolls.append((ev, Cast(
+            world=w, me=foe, ref="x", trigger=ev).struck_with())))
+        w.bus.on(DamageApplied, lambda ev: dealt.append((ev.detail, ev.amount))
+                 if ev.source == me else None)
+        w.bus.on(PowerResolved, lambda ev: came.extend(r.weapon for r in ev.rolls)
+                 if ev.power == "mba" else None)
+        may = usable(w, me, REGISTRY["mba"])[0]
+        w.rng = Rng(5)
+        w.rng.loaded = face
+        use(w, me, "mba", targets=[foe], opportunity=opportunity)
+        ev, by = rolls[0] if rolls else (None, None)
+        return (may, getattr(ev, "total", None), came[0] if came else None,
+                by.ref if by else "", tuple(dealt))
+
+    for face, said in ((15, "a hit"), (20, "a critical hit")):
+        for opp in (False, True):
+            bare = blow("nothing", face, opp)
+            where = f"{said}{' as an opportunity attack' if opp else ''}"
+            out.that(bare[0] and bare[4] and bare[2] == bare[3] == "",
+                     f"empty hands: {where} is a punch", f"{bare}")
+            for hand in ("bow", "bow, blade on the belt"):
+                got = blow(hand, face, opp)
+                out.that(got == bare, f"{hand}: {where} is the same punch, with nothing"
+                         " from the bow", f"{got}, empty hands {bare}")
+            armed = blow("blade", face, opp)
+            out.that(armed[0] and armed[2] and armed[1] != bare[1],
+                     f"blade in hand: {where} is made with the blade", f"{armed}")
+
+    for hand in ("nothing", "bow", "blade"):
+        w, enc, me, foe = posed(hand)
+        stand(w, me, foe, 4)
+        runs = [a for a in legal(w, enc, me) if a.kind == "charge" and a.ref == "mba"]
+        out.that(bool(runs), f"{hand}: the hero may charge", f"{len(runs)} charges")
+
+    # A power that prints a weapon still needs one.
+    may = {}
+    for hand in ("bow", "blade"):
+        w, _, me, foe = posed(hand)
+        stand(w, me, foe, 1)
+        may[hand] = {ref: usable(w, me, REGISTRY[ref]) for ref in cuts}
+    out.that(all(may["blade"][r][0] and not may["bow"][r][0] for r in cuts),
+             "a melee weapon power is refused with only a bow, and not with a blade",
+             f"{may}")
+
+
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:
     """A stance is worth what it adds to its owner's blows. #1923.
 
@@ -115078,8 +115186,16 @@ def a_weapon_barred_while_it_holds_somebody(out: Result) -> None:
              "premise: at least one of them was usable before the row was"
              " played, so there is something for the bar to take away",
              f"{free} of {arms}")
-    refused = {r: usable(world, me, REGISTRY[r])[1] for r in free}
-    out.that(all(why == "cannot attack with the weapon in hand"
+    refused = {r: usable(world, me, REGISTRY[r])[1] for r in free if r != "mba"}
+    may, why_not = usable(world, me, REGISTRY["mba"])
+    through = Cast(world=world, me=me, ref="mba")
+    out.that("mba" in free and (may or "weapon in hand" not in why_not)
+             and through._wielded() is None and through._swinging() is None,
+             "a punch is not refused for it, and does not come through the barred"
+             " weapon: the card stops attacks with that weapon (#1952)",
+             f"{may}, {why_not!r}, {through._wielded()}")
+    out.that(bool(refused)
+             and all(why == "cannot attack with the weapon in hand"
                  for why in refused.values()),
              "and every one of those is now refused, for THIS reason"
              " rather than for a requirement it was failing anyway",
@@ -176081,6 +176197,11 @@ DRIVERS = {
         "what an effect stops a creature doing is judged by its own penalty, and not"
         " by another effect that lasts as long, nor charged to the hero whose aura"
         " it is (#1944, #1946)",
+    ),
+    "may_punch": (
+        anybody_may_punch,
+        "anybody may punch, whatever is in their hands, and a bow in the hands adds"
+        " nothing to it (#1952)",
     ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,

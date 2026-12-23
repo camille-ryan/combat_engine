@@ -4635,6 +4635,17 @@ class Cast:
         # was right about the superior weapon and wrong about the warhammer.
         return gear.proficient_with(arm) or arm.ref in gear.trained
 
+    def _punching(self, gear: Gear) -> bool:
+        """Is this a punch, or a row riding on this creature's own punch? #1952."""
+        if gear.barehanded(self.ref):
+            return True
+        p = self._declared()
+        if p is not None and p.attack is not None:
+            return False
+        ev = self.trigger
+        return (getattr(ev, "attacker", None) == self.me
+                and gear.barehanded(getattr(ev, "power", "") or ""))
+
     def _wielded(self) -> Weapon | None:
         """The weapon this power swings or fires.
 
@@ -4659,6 +4670,8 @@ class Cast:
             ranged = self.ranged
         else:
             ranged = p is not None and Keyword.RANGED in self.keywords_of(p)
+        if self._punching(gear):
+            return None
         return gear.ranged if ranged and gear.ranged else gear.main
 
     def _enhancement_of(self, p: Power | None) -> int:
@@ -4858,6 +4871,8 @@ class Cast:
                 (w for w in gear.weapons if w.ref == gear.swinging), None)
             if named is not None:
                 return named
+        if self._punching(gear):
+            return None
         weapon = gear.off if hand == "off" else gear.main
         p = self._declared()
         # The branch is the better answer where there is one: a row printing
@@ -29564,6 +29579,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         fired = p is not None and reach_of(
             self.world, attacker, p
         ).kind == "ranged"
+        if p is not None and gear.barehanded(p.ref):
+            return None
         return gear.ranged if fired and gear.ranged else gear.main
 
     def ammunition(self, ev: Any = None) -> bool:
@@ -30224,7 +30241,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         disagree about the same blow.
         """
         gear = self.world.get(self.me, Gear)
-        if gear is None:
+        if gear is None or self._punching(gear):
             return None
         weapon = gear.ranged if self.ranged and gear.ranged else gear.main
         return weapon.dtype if weapon is not None else None
@@ -30247,10 +30264,12 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         attacker = getattr(ev, "attacker", None) if ev is not None else None
         if attacker is None:
             return None
+        gear = self.world.get(attacker, Gear)
+        if gear is not None and gear.barehanded(getattr(ev, "power", "") or ""):
+            return None
         magic = self.held(on=attacker, what="magic")
         if magic:
             return magic[0]
-        gear = self.world.get(attacker, Gear)
         return gear.main if gear is not None else None
 
     def decay(

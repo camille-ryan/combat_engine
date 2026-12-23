@@ -417,7 +417,8 @@ def _underwater(world: World, attacker: int, target: int, power: str,
     # takes no weapon penalty, because the printed sentence is about
     # "characters using weapons".
     gear = world.get(attacker, Gear)
-    held = gear.main if gear is not None else None
+    held = (gear.main if gear is not None and not gear.barehanded(power)
+            else None)
     # **The printed waiver, read with the attack's own context.** Two rows
     # waive this sentence at different widths and the context is what lets
     # one spelling serve both: `ctx["weapon"]` is the ref that swung, so a
