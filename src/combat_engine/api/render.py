@@ -86,6 +86,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         actors=[actor_dto(session, eid) for eid in initiative(session)],
         options=[option_dto(session, i, o) for i, o in enumerate(options)],
         roster=roster(session, options),
+        basics=basics(session, options),
         economy=economy(session),
         movement=movement(session, options),
         pending=pending(session),
@@ -648,6 +649,9 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
             return f"{name} {spot} -> {who}" if who else f"{name} {spot}"
+        # Otherwise two options on one target read the same and cost differently.
+        if action.augment:
+            name += f" (+{action.augment} power point{'s' if action.augment > 1 else ''})"
         return f"{name} -> {who}" if who else name
     if action.kind == "move":
         return f"move to {tuple(action.dest)}"
@@ -830,7 +834,9 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
         printed = session.wire.printed(ref)
         affordable = session.encounter.can_spend(actor, p.action)
         if not affordable and ok:
-            ok, why = False, "no action left"
+            ok, why = False, f"no {p.action.value.replace('_', ' ')} action left"
+        elif why == "cannot act":
+            why = _stopped(session, actor)
         out.append(
             dto.PowerDTO(
                 name=_row_label(session, actor, ref),
@@ -932,6 +938,67 @@ def _footprints(world, actor: int, p, aims_at: list) -> dict[str, list]:  # noqa
     if p.reach.kind not in ("area_burst", "close_blast"):
         return {}
     return {f"{x},{y}": sorted(area_of(world, actor, p, (x, y))) for x, y in aims_at}
+
+
+#: What the page always has a place for: its name, its usual cost, what it does.
+_BASICS = {
+    "second_wind": ("Second wind", ActionType.STANDARD,
+                    "Spend a healing surge to heal, and defend better until your next turn."),
+    "total_defence": ("Total defence", ActionType.STANDARD,
+                      "+2 to all defences until your next turn."),
+    "ready": ("Ready an action", ActionType.STANDARD,
+              "Hold an attack for when an enemy moves close."),
+    "action_point": ("Action point", ActionType.FREE, "Take one more action this turn."),
+}
+
+
+def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
+    """The actions that are not powers, with a reason on the ones not offered.
+
+    Whether one is on offer is read off the option list. Only the reason is worked out
+    here, since the engine leaves these out without saying why.
+    """
+    actor = session.current
+    if actor is None or not session.awaiting:
+        return []
+    offered = {o.kind for o in options}
+    return [
+        dto.BasicDTO(kind=kind, label=label, cost=cost.value, text=text,
+                     reason=None if kind in offered else _why_not(session, actor, kind, cost))
+        for kind, (label, cost, text) in _BASICS.items()
+    ]
+
+
+def _why_not(session: Session, actor: int, kind: str, cost: ActionType) -> str:
+    from combat_engine.engine.components import ActionPoints
+    from combat_engine.engine.query import can_act
+
+    world = session.world
+    if not can_act(world, actor):
+        return _stopped(session, actor)
+    if kind == "second_wind":
+        known, health = world.get(actor, Powers), world.get(actor, Health)
+        if known is not None and known.times("second-wind"):
+            return "already used this fight"
+        if health is None or health.surges <= 0:
+            return "no healing surges left"
+    if kind == "action_point":
+        pool = world.get(actor, ActionPoints)
+        if pool is None or pool.points <= 0:
+            return "no action points left"
+        return "already spent one"
+    if not session.encounter.can_spend(actor, cost):
+        return f"no {cost.value} action left"
+    return "not available now"
+
+
+def _stopped(session: Session, actor: int) -> str:
+    """Which condition is taking the turn away."""
+    from combat_engine.engine.conditions import rules
+    from combat_engine.engine.query import active
+
+    words = [c.value for c in active(session.world, actor) if rules(c).cannot_act]
+    return f"you are {' and '.join(words)}" if words else "cannot act"
 
 
 def economy(session: Session) -> dto.EconomyDTO:

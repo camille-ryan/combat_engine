@@ -309,6 +309,17 @@ class PendingDTO(BaseModel):
     steps: int = 1
 
 
+class BasicDTO(BaseModel):
+    """Something anybody can do that is not a power, whether or not they can now."""
+
+    kind: str
+    label: str
+    cost: str
+    text: str
+    #: Why there is no option for it, or None when there is one.
+    reason: str | None = None
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -322,6 +333,7 @@ class EncounterStateDTO(BaseModel):
     actors: list[ActorDTO]
     options: list[OptionDTO] = Field(default_factory=list)
     roster: list[PowerDTO] = Field(default_factory=list)
+    basics: list[BasicDTO] = Field(default_factory=list)
     economy: EconomyDTO = Field(default_factory=EconomyDTO)
     movement: MovementDTO | None = None
     pending: PendingDTO | None = None

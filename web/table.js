@@ -937,6 +937,9 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     const middle = end.clone().setY(1.15);
     const out = camera.position.clone().sub(middle).normalize();
     const up = new THREE.Vector3(0, 1, 0).addScaledVector(out, -out.y).normalize();
+    // Square on, a d6 is a flat card. A little off, it is a block.
+    const tilt = new THREE.Quaternion();
+    if (sides === 6) tilt.setFromAxisAngle(up.clone().add(right).normalize(), 0.4);
     const spot = { at: end, wide: Math.max(DIE_ROOM, (across * gap) / 2) };
     lying.add(spot);
 
@@ -953,7 +956,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
         stop: end.clone().addScaledVector(right, along * 0.8).addScaledVector(away, row * 0.8 + roll() * 0.25),
         high: middle.clone().addScaledVector(right, along * gap).addScaledVector(up, row * gap),
         rest: turned(face, new THREE.Vector3(0, 1, 0), away),
-        shown: turned(face, out, up),
+        shown: tilt.clone().multiply(turned(face, out, up)),
         spins: 4 + roll() * 2,
         bounce: 1 + roll() * 0.6,
       };
