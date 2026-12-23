@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+import heavy
 from combat_engine.story import gist, importer, intake, llm, propose, sight
 from combat_engine.story import module as module_mod
 
@@ -106,7 +107,10 @@ def main() -> int:
             json.loads, shown.read_text().splitlines())}
 
     def see(page: int, body: str) -> str | None:
-        if page not in looked and (sees := look(body)) is not None:
+        if page in looked:
+            return looked[page]
+        heavy.card(args.url, f"gist.py {args.module}")
+        if (sees := look(body)) is not None:
             looked[page] = sees
             with shown.open("a") as fh:
                 fh.write(json.dumps({"page": page, "sees": sees}) + "\n")
@@ -124,6 +128,7 @@ def main() -> int:
         nonlocal silent
         if str(at) in known:
             return known[str(at)]
+        heavy.card(args.url, f"gist.py {args.module}")
         got = ask(title, body)
         if got is None:
             silent += 1
