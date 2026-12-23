@@ -122,10 +122,11 @@ def _index_of(options: list[Option], ref: str) -> int:
 
 def interview(
     answer: Answerer, *, level: int = 1, seed: int = 0, cls: str = "",
+    race: str = "",
 ) -> Sheet:
     """Walk somebody through a character and hand back a `Sheet`.
 
-    `cls` skips the first question, for a caller who already knows.
+    `cls` and `race` skip their questions, for a caller who already knows.
     """
     # -- class -------------------------------------------------------------
     if not cls:
@@ -193,8 +194,7 @@ def interview(
         build = chargen.build_of(cls, options[answer(question)].ref)
 
     # -- race --------------------------------------------------------------
-    race = ""
-    if chargen.DEAL_RACES:
+    if chargen.DEAL_RACES and not race:
         # **The dealer, off the key `Party.of` uses.** Re-deriving a "best
         # race" here would be a second opinion, and the two would drift.
         dealt = chargen.deal_race(Random(f"{seed}:{cls}:race"), cls, build)
@@ -457,6 +457,6 @@ def interview(
     )
 
 
-def dealt(cls: str, *, level: int = 1, seed: int = 0) -> Sheet:
+def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "") -> Sheet:
     """What `Party.of` would deal for that class. The control."""
-    return interview(take_default, level=level, seed=seed, cls=cls)
+    return interview(take_default, level=level, seed=seed, cls=cls, race=race)

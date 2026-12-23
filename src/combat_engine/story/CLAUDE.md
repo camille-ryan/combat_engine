@@ -35,6 +35,7 @@ between all of them. The combat engine is a thing this drives.
 | `llm.py` | the model. A `Role` per job, two backends, a URL that can be a Tailscale host. |
 | `dm.py` | the Anthropic DM. Predates `llm.py` and is **unexercised live** (#794). |
 | `maker.py` | a character built by answering questions instead of being dealt. |
+| `tavern.py` | who comes along, asked before the first scene. **A name, race or tie must be the player's own word**; only a class may be the model's. |
 | `save.py`, `run.py` | the campaign, written down and played one scene at a time. |
 | `scripts/play.py` | the way in. `check.py` runs it. |
 
@@ -499,9 +500,7 @@ design.
   `policy` — the only one that touches all four, which makes it the
   integration point, the same position `api/` is in. **Prefer pushing a rule
   down to where it belongs over adding a fifth thing this layer knows.**
-* `story/` is imported by `api/session.py`, `scripts/fight.py`,
-  `scripts/replay.py` and `scripts/drivers.py`. Count it rather than quoting
-  this: `grep -rl "combat_engine.story" --include=*.py .`
+* Who imports `story/`: `grep -rl "combat_engine.story" --include=*.py .`
 
 ## Checking
 

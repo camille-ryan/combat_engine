@@ -1335,6 +1335,8 @@ def sheet_line(sheet: Sheet, who: Persona) -> str:
         bits.append(f"You are trained in {_and_list(trained)}.")
     if who.personality:
         bits.append(who.personality)
+    if who.tie:
+        bits.append(who.tie)
     return "\n" + " ".join(bits) if bits else ""
 
 
