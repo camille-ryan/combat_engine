@@ -169078,6 +169078,221 @@ def an_imported_book_lets_the_party_rest_and_skips_its_summaries(
              "and it loads, with every rest on the road", f"{seen}")
 
 
+def an_imported_scene_never_shows_the_players_the_notes(
+    out: Result,
+) -> None:
+    """`story/sight.py`: what the players are told, never the DM's page.
+
+    `Scene.seen` is printed to the player and handed to every model that
+    speaks for somebody in the scene. An imported scene had only the raw page
+    to give it. #1872. No model here; the reader, the weave and the loader
+    are real.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import gist, llm, sight
+    from combat_engine.story import module as module_mod
+
+    aloud = ("You climb the last stair and the wind takes your breath. A bell "
+             "with no rope hangs over an empty chair.")
+    secret = "The bellman is the murderer and means to flee tonight."
+    pages = {
+        1: f"# The Tower\n{secret}\n> *You climb the last stair and the wind\n"
+           "> takes your breath.* A bell with no rope hangs over an empty "
+           "chair.",
+        2: "# The Yard\n> \"You may as well sit down, all of you, since you "
+           "will be here until the tide turns and your boat comes back.\"\n\n"
+           "> You never miss the water till the well runs dry, and you never "
+           "miss your purse till the bill comes. \u2014 An Old Saying\n\n"
+           "> The DM should say that you hear chains here only if the PCs "
+           "have already been down to the cellar and come back up again.\n\n"
+           "> The well was dug in a dry year by a family that has since moved "
+           "away, and nobody in the town has drunk from it in living "
+           "memory.\n\n"
+           "> \"I am done for, friends.\" The old woman grips your hand, "
+           "coughs for a long while, and presses a key into it before her "
+           "eyes close.\n\n"
+           f"{secret} As they get their bearings, the PCs find themselves by "
+           "a dry well. If the heroes look down, they see a rope. Two men are "
+           "hidden behind the well wall. A tall man called Ossin sweeps the "
+           "yard. The gate will fall shut at dusk behind the last of them.",
+        3: f"# The Ledger\n{secret}",
+        4: f"# The Silence\n{secret}",
+        5: f"# The Guards\n{secret} Two guards lean on their spears by the "
+           "door.",
+        6: f"# The Told\n{secret}",
+    }
+    claimed = {
+        2: ["As they get their bearings, the PCs find themselves by a dry "
+            "well.", "If the heroes look down, they see a rope.",
+            "Two men are hidden behind the well wall.",
+            "A tall man called Ossin sweeps the yard.",
+            "The gate will fall shut at dusk behind the last of them.",
+            "A grey cat with one white ear sleeps on a barrel of salt."],
+        3: [],
+        5: ["Two guards lean on their spears by the door."],
+    }
+    asked: list[int] = []
+
+    def answer(_role: object, messages: list[dict], _schema: dict,
+               *, tag: str = "") -> dict:
+        page = next(n for n, body in pages.items()
+                    if body in messages[1]["content"])
+        asked.append(page)
+        if page == 4:
+            raise llm.NoModel("nobody home")
+        return {"plain": claimed.get(page, [])}
+
+    guards = {"count": 2, "name": "guards", "role": "soldier",
+              "rank": "standard", "words": ["humanoid"]}
+
+    def read(_title: str, body: str) -> gist.Gist:
+        got = gist.Gist(stance="talk", quote="", difficulty="standard")
+        if body in (pages[3], pages[5]):
+            got.wary = [guards]
+        if body == pages[3]:
+            got.people = [{"name": "Ossin", "wants": "to be left alone",
+                           "doing": "reading", "trigger": ""}]
+        return got
+
+    raw = {"id": "sight-probe", "party_level": 4, "start": "s1", "scenes": [
+        {"id": f"s{n}", "name": f"Place {n}", "kind": "roleplay",
+         "brief": pages[n], "_pages": f"{n}-{n}", "exits": [],
+         **({"sets": "A line somebody wrote."} if n == 6 else {})}
+        for n in pages]}
+    look = sight.reader(llm.Role())
+    real = llm.structured
+    llm.structured = answer  # ty: ignore[invalid-assignment]
+    try:
+        woven = gist.weave(raw, lambda n: pages[n], read,
+                           say=lambda _line: None,
+                           sight=lambda _page, body: look(body))
+    finally:
+        llm.structured = real
+    built = module_mod.parse(woven, Path("probe.json"))
+    seen = {at: s.seen for at, s in built.scenes.items()}
+    out.that(seen.get("s1") == aloud and 1 not in asked,
+             "text the book prints to be read out is used as it stands, and "
+             "no model is asked", f"{seen.get('s1')!r}")
+    out.that(seen.get("s2") == "As you get your bearings, you find yourselves "
+             "by a dry well.",
+             "else only what a newcomer could see: nothing with an if, "
+             "hidden, named, still to come or not on the page; nor a speech, "
+             "a saying or a note", f"{seen.get('s2')!r}")
+    out.that(seen.get("s3") == "Place 3."
+             and seen.get("s4") == "Place 4.",
+             "a page with nothing safe on it, and a model that does not "
+             "answer, give the scene's title and neither the page nor who waits "
+             "there",
+             f"{seen.get('s3')!r} {seen.get('s4')!r}")
+    out.that(seen.get("s5") == claimed[5][0]
+             and seen.get("s5-if") == sight.FIGHT,
+             "a fight that grows out of a talk does not describe the place "
+             "again", f"{seen.get('s5-if')!r}")
+    out.that(seen.get("s6") == "A line somebody wrote." and 6 not in asked,
+             "and what is already written is left alone", f"{seen.get('s6')!r}")
+    told = [at for at, text in seen.items() if "murderer" in text]
+    out.that(len(seen) == 8 and not told,
+             "the secret is on every page and in no scene's text", f"{told}")
+    out.that("murderer" in built.scene("s2").brief,
+             "THE CONTROL: the DM's half still has it")
+
+
+def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:
+    """`story/propose.py`: repeated headings, short ones, and lost pages.
+
+    A book prints its chapter's recap and wrap-up under the same heading every
+    chapter, and each one became a place the party walks into. #1830. The
+    model is a stand-in; the pass, its checkpoint and the module are real.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import propose
+
+    body = " The party can look around here and speak to whoever is about."
+    #: page: the headings on it. The gate is met twice, the wrap-up each time.
+    book = {
+        1: ["The Old Mill"], 2: ["Wrap-Up"], 3: ["The Gate"], 4: ["Wrap-Up"],
+        5: ["The Long Bridge"], 6: ["Wrap-Up"], 7: ["The Salt Market"],
+        8: ["The Salt Market"], 9: ["The Salt Market"],
+        10: ["The Long Bridge"], 11: ["The Watch"],
+    }
+    pages = {n: "\n".join(f"## {h}\n{body}" for h in heads)
+             for n, heads in book.items()}
+    pages[11] = "They speak of the watch over the river." + body
+    cands = [propose.Candidate(n, h, "outline", 0, body)
+             for n, heads in book.items() for h in heads]
+    asked: list[tuple[str, int]] = []
+
+    def same(places: list) -> str:
+        asked.append((places[0].text, len(places)))
+        return "part" if places[0].text == "Wrap-Up" else "name"
+
+    def rule(batch: list) -> list[dict]:
+        return [{"n": i, "action": "scene", "kind": "roleplay"}
+                for i, _c in enumerate(batch, 1)]
+
+    real = propose.candidates, propose.page_text
+    propose.candidates = (  # ty: ignore[invalid-assignment]
+        lambda *_a, **_k: cands)
+    propose.page_text = (  # ty: ignore[invalid-assignment]
+        lambda _m, n: pages.get(n, ""))
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            kept = Path(tmp) / "rulings.jsonl"
+
+            def go(ask: Callable | None) -> propose.Ruled:
+                return propose.adjudicate("label-probe", list(pages),
+                                          rule=rule, same=ask,
+                                          checkpoint=kept, say=False)
+
+            first = go(same)
+            once = list(asked)
+            again = go(same)
+            stored = [json.loads(x) for x in kept.read_text().splitlines()]
+            made = propose.as_module("label-probe", first, list(pages))
+            alone = propose.adjudicate("label-probe", list(pages), rule=rule,
+                                       say=False)
+            silent = propose.adjudicate("label-probe", list(pages), rule=rule,
+                                        same=lambda _places: "", say=False)
+    finally:
+        propose.candidates, propose.page_text = real
+
+    out.that({2, 4, 6} <= set(alone.scenes),
+             "THE CONTROL: judged one at a time, the wrap-ups are places",
+             f"{sorted(alone.scenes)}")
+    out.that(not {2, 4, 6} & set(first.scenes)
+             and [a for p, _t, a, _k in first.rulings if p in (2, 4, 6)]
+             == ["subblock"] * 3,
+             "asked about together they are folded, not thrown away",
+             f"{sorted(first.scenes)}")
+    out.that({7, 8, 9} <= set(first.scenes),
+             "a place the book comes back to stays a place",
+             f"{sorted(first.scenes)}")
+    out.that(sorted(once) == [("The Salt Market", 3), ("Wrap-Up", 3)],
+             "each is asked about once with every page it is on, and a "
+             "heading on two pages is not asked about", f"{once}")
+    out.that(asked == once and again.scenes == first.scenes
+             and sum(r.get("what") == "group" for r in stored) == 2,
+             "a run picked up again does not ask twice and lands the same",
+             f"{asked}")
+    out.that(silent.scenes == alone.scenes and not silent.parts,
+             "with no model the pass is what it was",
+             f"{sorted(silent.scenes)}")
+    out.that(3 in first.scenes and 11 not in first.scenes,
+             "a short heading on a line of its own is on the page, and one "
+             "only spoken of in a sentence",
+             f"{sorted(first.scenes)} {first.refused}")
+    spans = [tuple(map(int, s["_pages"].split("-"))) for s in made["scenes"]]
+    held = {n for lo, hi in spans for n in range(lo, hi + 1)}
+    out.that(held == set(pages) and any(
+        f["dropped"] == 5 for f in made["_folded"]),
+        "and a page whose heading is dropped for a later copy is still read",
+        f"{spans} {made['_folded']}")
+
+
 def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
     """A named line fields one creature, and a short budget cuts the horde.
 
@@ -171706,6 +171921,16 @@ DRIVERS = {
         an_imported_book_lets_the_party_rest_and_skips_its_summaries,
         "an imported book lets the party rest, and a page that only tells "
         "about a fight does not field it",
+    ),
+    "arrival_text": (
+        an_imported_scene_never_shows_the_players_the_notes,
+        "an imported scene tells the players what they can see, never the "
+        "DM's page",
+    ),
+    "repeated_headings": (
+        a_label_every_chapter_has_is_not_a_place,
+        "a heading every chapter has is folded and not a place, and no page "
+        "is lost with it",
     ),
     "roster_line": (
         a_roster_line_is_one_creature_and_nobody_goes_unpaid,

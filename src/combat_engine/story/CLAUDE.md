@@ -26,6 +26,7 @@ between all of them. The combat engine is a thing this drives.
 | `beat.py` | a roleplay scene, one exchange at a time: who speaks, what they try, what they already know, what it changes. |
 | `graph.py` | what a campaign knows: entities, facts, and where each fact came from. `docs/STORY_GRAPH.md` is the design. |
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
+| `sight.py` | what the players are told on arriving in an imported scene: the book's read-aloud text, else its own sentences sorted by rule, else the title. **Never let a model write it**, and never leave `sets` empty: `Scene.seen` falls back to the DM's page. |
 | `resolve.py` | which names mean the same thing. **Nothing in play calls it yet** (#1838). |
 | `scripts/ingest.py` | an adventure's pages into a graph, locally, every fact quoted and checked against the page. |
 | `llm.py` | the model. A `Role` per job, two backends, a URL that can be a Tailscale host. |
