@@ -1895,6 +1895,16 @@ class Module:
     def scene(self, scene_id: str) -> Scene:
         return self.scenes[scene_id]
 
+    @property
+    def by_chapter(self) -> bool:
+        """Do its scenes carry the level of the chapter they are in? #1974.
+
+        A converted older book states one nearly everywhere. A 4e book states
+        one on a challenge, where it only says how hard the rolls are.
+        """
+        return 2 * sum(bool(s.level) for s in self.scenes.values()) \
+            > len(self.scenes)
+
     def next_of(self, scene: Scene, chose: str = "") -> str:
         """Where play goes from here. `""` ends the module.
 

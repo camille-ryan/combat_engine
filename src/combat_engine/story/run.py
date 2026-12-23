@@ -4276,7 +4276,8 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
 
     **The boundary is the pitch level changing.** Every scene carries the
     midrange of its chapter's band, so a scene pitched higher than the one
-    before it is the first scene of a later chapter. Nothing else marks a
+    before it is the first scene of a later chapter -- in a book whose scenes
+    carry one, which is what `Module.by_chapter` asks. Nothing else marks a
     chapter and nothing needs to.
 
     **One level, not a jump to the band.** A party at or slightly ahead of
@@ -4288,10 +4289,12 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
     This is **not** XP advancement and does not consume any: `reward` keeps
     its own, and a character may take a level from either.
     """
-    if not made.next_id or not campaign.party.sheets:
+    if not made.next_id or not campaign.party.sheets or not module.by_chapter:
         return
     nxt = module.scenes.get(made.next_id)
     if nxt is None or not nxt.level or nxt.level <= (scene.level or 0):
+        return
+    if all(s.level >= nxt.level for s in campaign.party.sheets):
         return
     for sheet in campaign.party.sheets:
         if sheet.level >= nxt.level:

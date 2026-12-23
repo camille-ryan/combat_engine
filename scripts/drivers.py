@@ -127793,6 +127793,42 @@ def three_or_fewer_heroes_meet_a_fight_priced_by_the_head(out: Result) -> None:
              f"{len(step.enemies)} {step.notes}")
 
 
+def a_chapter_is_a_book_that_climbs(out: Result) -> None:
+    """A level on a skill challenge is not a new chapter. #1974."""
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    def played(levels: list[int], party: int = 1) -> tuple[Any, Any]:
+        """Cross from the first scene to the second."""
+        raw = {"id": "probe", "party_level": party, "party_size": 4,
+               "start": "s0", "scenes": [
+                   {"id": f"s{n}", "kind": "roleplay", "name": f"S{n}",
+                    "sets": "A room.",
+                    "exits": [f"s{n + 1}"] if n + 1 < len(levels) else [],
+                    **({"level": at} if at else {})}
+                   for n, at in enumerate(levels)]}
+        module = mod.parse(raw, Path("<driver>"))
+        camp = run_mod.begin(module, seed=5)
+        made = run_mod.Step(module.scene("s0"), next_id="s1")
+        run_mod.cross_chapter(camp, module, module.scene("s0"), made)
+        return camp, made
+
+    camp, made = played([1, 2, 2, 3])
+    out.that({s.level for s in camp.party.sheets} == {2}
+             and any("new chapter" in str(getattr(x, "told", x)) or "chapter"
+                     in str(x) for x in made.lines),
+             "a book that climbs takes the party up one, and says so",
+             f"{[s.level for s in camp.party.sheets]} {made.lines}")
+    camp, made = played([0, 2, 0, 0])
+    out.that({s.level for s in camp.party.sheets} == {1} and not made.lines,
+             "one hard challenge in a book that states no levels does not",
+             f"{[s.level for s in camp.party.sheets]} {made.lines}")
+    camp, made = played([1, 2, 2, 3], party=2)
+    out.that({s.level for s in camp.party.sheets} == {2} and not made.lines,
+             "and nobody is told they grew stronger when nobody did",
+             f"{made.lines}")
+
+
 def the_party_finds_the_letter_when_the_fight_is_won(out: Result) -> None:
     """Books put their clues on a body or in a chest. #1964."""
     from dataclasses import asdict
@@ -177610,6 +177646,10 @@ DRIVERS = {
     "short_party": (
         three_or_fewer_heroes_meet_a_fight_priced_by_the_head,
         "three or fewer heroes meet a fight priced by the head (#1963)",
+    ),
+    "chapter_level": (
+        a_chapter_is_a_book_that_climbs,
+        "a level is given for a new chapter, not for a hard challenge (#1974)",
     ),
     "found_after": (
         the_party_finds_the_letter_when_the_fight_is_won,
