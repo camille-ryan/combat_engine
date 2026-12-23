@@ -116,6 +116,7 @@
         <h2>
           Board
           <label class="raw-toggle"><input id="tabletop" type="checkbox" /> 3D table</label>
+          <label class="raw-toggle list-toggle" title="Show every option as a list, beside the table"><input id="show-list" type="checkbox" /> action list</label>
         </h2>
         <!-- `table.js` puts its canvas in here. Drag to pan, wheel to zoom. -->
         <div id="table" class="table-stage" hidden>
@@ -137,6 +138,8 @@
              — an outline drawn underneath one would simply not be there — and
              before #highlights because a hovered path is the more specific
              answer and should draw over the range it sits inside. -->
+        <!-- What the acting character can do, under the 3D table. `bar.js`. -->
+        <div id="bar" class="bar"></div>
         <div class="board-wrap">
           <div id="board" class="board"></div>
           <div id="movement" class="movement"></div>

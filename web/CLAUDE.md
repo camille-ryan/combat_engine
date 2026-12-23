@@ -1,11 +1,10 @@
 # UI
 
 The page. Vanilla JS as ES modules, no build step, no framework, one
-dependency. `app.js` (state and rendering), `card.js` (hover cards),
-`anim.js`, `coords.js`, `dom.js`, `index.html`, `style.css`. `table.js` (the
-3D table), `minis.js` (its paper minis), `stage.js` (swaps it in for the
-flat board), `looks.js` (the player's picks for a hero's mini) and
-`counters.js` (the condition counters by a mini's base).
+dependency. `app.js` (state and rendering), `card.js` (hover cards). The 3D
+table: `table.js`, `minis.js` (paper minis), `dice.js`, `counters.js`
+(conditions by a base), `looks.js` (a hero's picked looks), `bar.js` (action
+bar and trays), `icons.js`, and `stage.js` (swaps it in for the flat board).
 
 Global rules are in the root `CLAUDE.md`.
 
@@ -35,9 +34,7 @@ Global rules are in the root `CLAUDE.md`.
   click does nothing must assert **no `/aim` or `/act` call was made**, not
   merely that no token moved.
 * **Ask whether a control is enabled before clicking it.** Playwright
-  retries a disabled button for thirty seconds and then raises, so a real
-  regression reports itself as a harness timeout — true, and useless to
-  read.
+  retries a disabled button, then reports a timeout.
 * **The server decides the rules; the page draws them.** Which squares a
   burst covers, what a blast catches, whether a creature may walk somewhere
   — all come over the wire. Do not reimplement a rule here, even a simple
@@ -64,6 +61,8 @@ Global rules are in the root `CLAUDE.md`.
 * **`minis.js` draws what `actor.mini` says and guesses nothing about gear.**
   A shape word in `api/mini_shapes.tsv` needs a drawing in `DRAW`; one
   without is a lettered counter.
+* **A grey bar icon is `aria-disabled`, never `disabled`**, or its hover dies.
+  Its reason is the server's, and only `in_fight: false` takes one off the bar.
 
 ## Seam
 

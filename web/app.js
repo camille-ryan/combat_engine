@@ -13,6 +13,7 @@
 // The hover card is card.js; `div` and `clear` are dom.js, shared with it.
 
 import * as anim from "./anim.js";
+import { closeTray, drawBar, entriesOf } from "./bar.js";
 import {
   creatureCard,
   hideCard,
@@ -105,6 +106,10 @@ let freeform = readFreeform();
 // party's fighter across the room and spent the move (#139). Moving is a thing
 // you choose, exactly like attacking is.
 let aiming = null;
+// Options that all fit the last thing pressed or clicked, waiting for a choice between them.
+let offered = null;
+// A thing with nothing to aim, pressed once by its number key and waiting for the second.
+let armed = null;
 
 //: The three ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
@@ -124,6 +129,14 @@ const MOVEMENT_KINDS = new Set(Object.values(MOVE_MODES));
 // have no element in common.
 let aimed = null;
 let aimedAt = null;
+
+function readFlag(name) {
+  try {
+    return localStorage.getItem(name) === "on";
+  } catch {
+    return false;
+  }
+}
 
 function readFreeform() {
   try {
@@ -147,6 +160,7 @@ const el = {
   highlights: document.getElementById("highlights"),
   order: document.getElementById("order"),
   actions: document.getElementById("actions"),
+  bar: document.getElementById("bar"),
   log: document.getElementById("log"),
   status: document.getElementById("status"),
   turn: document.getElementById("turn"),
@@ -891,6 +905,182 @@ function rosterFor(s, index) {
   return (s.roster || []).find((p) => (p.option_indices || []).includes(index)) || null;
 }
 
+// ---------------------------------------------------------------- action bar
+
+/** More than this and the lit squares are easier to choose from than buttons. */
+const MANY_ANSWERS = 12;
+
+/** Put down whatever was picked. */
+function letGo() {
+  aiming = null;
+  offered = null;
+  armed = null;
+  highlight(null);
+}
+
+/** Whether pointing at this square could mean this option. A join on what the server sent. */
+function reaches(o, square) {
+  const at = key(square);
+  if (o.dest) return key(o.dest) === at || standsOn(o.targets, at);
+  if (o.origin) return key(o.origin) === at;
+  return standsOn(o.targets, at);
+}
+
+function standsOn(ids, at) {
+  return (state.actors || []).some((a) => (ids || []).includes(a.id) && a.squares.some((sq) => key(sq) === at));
+}
+
+/** One option for each label, the one the server scores best. */
+function distinct(indices) {
+  const best = new Map();
+  for (const i of indices) {
+    const o = state.options[i];
+    const had = best.get(o.label);
+    if (had === undefined || o.score > state.options[had].score) best.set(o.label, i);
+  }
+  return [...best.values()];
+}
+
+/** Do the only option there is, or ask which. */
+function settle(indices, none = "Not available now.") {
+  const ways = distinct(indices);
+  if (!ways.length) say(none, "warn");
+  else if (ways.length === 1) act(state.current, ways[0]);
+  else {
+    offered = ways;
+    render();
+    relight();
+  }
+}
+
+/** Light the board for what is picked. */
+function relight() {
+  if (typeof aiming === "number") showAimable((state.roster || [])[aiming]);
+  else if (isMoveMode(aiming)) paintMovement(state.movement, aiming);
+  else {
+    clear(el.movement);
+    highlight(null);
+    if (aiming) lightOptions(aiming.options);
+  }
+}
+
+/** Every place an option goes to, and brighter, everybody one can be used on. */
+function lightOptions(indices) {
+  const options = indices.map((i) => state.options[i]);
+  const who = new Set(options.flatMap((o) => o.targets || []));
+  const spots = new Map(options.filter((o) => o.dest).map((o) => [key(o.dest), o.dest]));
+  if (!who.size) for (const sq of spots.values()) tint(el.highlights, "hl hl-affected", sq);
+  for (const a of state.actors || []) {
+    if (who.has(a.id)) for (const sq of a.squares) tint(el.highlights, "hl hl-target", sq);
+  }
+}
+
+function isPicked({ pick: p }) {
+  if (p.mode) return aiming === p.mode;
+  if (p.power !== undefined) return aiming === p.power;
+  return Boolean(aiming && aiming.options && p.options.length && aiming.options[0] === p.options[0]);
+}
+
+/** `byKey` is a press off the keyboard, which is easy to do by accident. */
+function press(entry, byKey) {
+  if (settling() || !state.awaiting_input || state.pending) return;
+  if (entry.reason) {
+    say(`${entry.name}: ${entry.reason}.`, "warn");
+    return;
+  }
+  const again = isPicked(entry);
+  const sure = armed === entry.name;
+  letGo();
+  say("");
+  const { mode, power, options } = entry.pick;
+  if (!again) {
+    const ways = power === undefined ? options : entry.power.option_indices;
+    const aimless = power === undefined
+      ? options && !options.every((i) => state.options[i].dest || (state.options[i].targets || []).length === 1)
+      : !(entry.power.squares || []).length;
+    if (aimless) {
+      if (byKey && !sure && distinct(ways).length === 1) {
+        render();
+        armed = entry.name;
+        say(`${entry.name}: press again to use it.`);
+        return;
+      }
+      settle(ways);
+      return;
+    }
+    aiming = mode || (power === undefined ? { options } : power);
+  }
+  render();
+  relight();
+}
+
+function renderBar(s) {
+  if (!el.bar) return;
+  const economy = s.economy || {};
+  const mine = Boolean(s.awaiting_input) && !s.pending;
+  const moves = movementRows(s).map(([name, mode, squares, note]) => ({
+    name, mode, squares, note,
+    reason: !costPayable(s, "move") ? "no move action left" : squares.length ? null : "nowhere to go from here",
+  }));
+  let choices = null;
+  if (s.pending) {
+    const answers = s.pending.answers || [];
+    // A question about the map is answered on the map.
+    const onMap = answers.length > MANY_ANSWERS && answers.every((a) => (a.squares || []).length === 1);
+    choices = {
+      prompt: withNames(s.pending.prompt) + (onMap ? " Click a lit square." : ""),
+      answers: (onMap ? [] : answers).map((a) => ({
+        label: withNames(a.label), squares: a.squares, onPick: () => answer(s.pending.chooser, a.index),
+      })),
+    };
+  } else if (offered && mine) {
+    choices = {
+      prompt: "Which way?",
+      answers: offered.map((i) => ({
+        label: s.options[i].label, squares: affectedSquares(s.options[i]), onPick: () => act(s.current, i),
+      })),
+    };
+  }
+  const ending = (s.options || []).find((o) => o.kind === END_TURN);
+  drawBar(el.bar, {
+    who: s.current,
+    entries: mine ? entriesOf(s, moves) : [],
+    isPicked,
+    busy: settling(),
+    waiting: mine || choices ? "" : s.status === "finished" ? "Encounter over." : "Waiting on the other side.",
+    choices,
+    spent: economy.spent || [],
+    end: mine && ending ? () => act(s.current, ending.index) : null,
+    onPress: press,
+    onPeek(entry) {
+      if (settling()) return;
+      relight();
+      if (!entry) return;
+      if (entry.power) showAimable(entry.power);
+      else if (entry.pick.mode) paintMovement(s.movement, entry.pick.mode);
+      else lightOptions(entry.pick.options);
+    },
+    onLight(squares) {
+      if (squares) highlightSquares(squares);
+      else relight();
+    },
+  });
+}
+
+document.addEventListener("keydown", (ev) => {
+  if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (!state || !document.body.classList.contains("tabletop")) return;
+  if (ev.key === "Escape" && (closeTray() || aiming !== null || offered || armed)) {
+    letGo();
+    say("");
+    render();
+    relight();
+  } else if (/^[1-9]$/.test(ev.key)) {
+    const badge = [...el.bar.querySelectorAll(".bar-key")].find((n) => n.textContent === ev.key);
+    if (badge) badge.parentNode.click();
+  }
+});
+
 // ---------------------------------------------------------------------- log
 //
 // Two streams down one panel. `narration` frames are the fight as a reader
@@ -1020,6 +1210,7 @@ function renderDay() {
       }
       pip.appendChild(track);
       pip.appendChild(div("pip-count", `${s.surges}/${s.surges_max}`));
+      pip.appendChild(div("pip-points", `${s.points} AP`)).title = `${s.points} action point${s.points === 1 ? "" : "s"} left`;
       if (!s.surges) pip.classList.add("dry");
       who.appendChild(pip);
     }
@@ -1171,6 +1362,7 @@ function render() {
   renderBoard(s);
   renderOrder(s);
   renderActions(s);
+  renderBar(s);
 
   const current = (s.actors || []).find((a) => a.id === s.current);
   const who = current ? current.label || current.id : "—";
@@ -1212,8 +1404,7 @@ async function aimAt(square, powerIndex, mode) {
     if (typeof powerIndex === "number") body.power_index = powerIndex;
     if (mode) body.mode = mode;
     const reply = await postJSON(`/api/encounter/${state.id}/aim`, body);
-    aiming = null;
-    highlight(null);
+    letGo();
     if (reply.status === "finished") await refreshDay();
     commit(reply);
   } catch (e) {
@@ -1269,8 +1460,7 @@ async function act(actorId, index) {
     });
     // Whatever was picked has been spent. Left set, the movement range stayed
     // lit from the square the creature no longer stands on.
-    aiming = null;
-    highlight(null);
+    letGo();
     // The server harvests and rests the instant the fight ends — inside this
     // very request — so by the time it answers, the day already knows what the
     // fight cost. Nothing to poll for.
@@ -1550,9 +1740,21 @@ freeformBox.addEventListener("change", () => {
     /* storage off; the mode still works for this session */
   }
   // A power half-aimed in one mode means nothing in the other.
-  aiming = null;
-  highlight(null);
+  letGo();
   render();
+});
+
+const listBox = document.getElementById("show-list");
+const showList = () => document.body.classList.toggle("with-list", listBox.checked);
+listBox.checked = readFlag("dnd4e.list");
+showList();
+listBox.addEventListener("change", () => {
+  showList();
+  try {
+    localStorage.setItem("dnd4e.list", listBox.checked ? "on" : "off");
+  } catch {
+    /* storage off; it still works for this visit */
+  }
 });
 
 gear.addEventListener("click", () => {
@@ -1638,12 +1840,20 @@ function pick([x, y]) {
     else act(state.current, option.index);
     return;
   }
-  if (!freeform) return;  // powers are only aimed by pointing in freeform
+  if (typeof aiming === "object") {
+    settle(aiming.options.filter((i) => reaches(state.options[i], square)), "Nothing to do there.");
+    return;
+  }
   const power = (state.roster || [])[aiming];
   const targets = power ? targetSquares(power) : [];
   if (targets.length && here(power.squares) && !here(targets)) {
     say("There is nobody there to aim at. Click a brightly lit creature.", "warn");
-  } else if (power && here(power.squares)) aimAt(square, aiming);
+  } else if (power && here(power.squares)) {
+    // One click can fit several ways of using it: with more power points, or on a pair.
+    const fits = distinct(power.option_indices.filter((i) => reaches(state.options[i], square)));
+    if (fits.length > 1) settle(fits);
+    else aimAt(square, aiming);
+  }
   else say("That power cannot be aimed there.", "warn");
 }
 

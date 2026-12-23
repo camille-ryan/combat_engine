@@ -440,6 +440,7 @@ class Day:
         if not session.encounter.finished:
             return
         here = self.legs[self.leg]
+        reached = self.milestones
         here.rounds = int(getattr(session.world, "round", 0) or 0)
         # `encounter.winner` is a `Team`, and `render.py` reads `.value` off
         # it -- so "pc"/"enemy", not "party"/"monsters". The words below are
@@ -479,6 +480,13 @@ class Day:
         # exercised exactly that case.
         here.buried = self.party.bury()
 
+        # **A milestone is an action point each**, the way `story.run` pays it.
+        # After the burial, so nobody dead is paid; before the rest, because an
+        # extended one starts the count again at 1.
+        earned = self.milestones - reached
+        for sheet in self.party.sheets:
+            sheet.action_points += earned
+
         # **Rested is read off the sheets, not off the board.** `Party.rest`
         # is the copy that outlives the fight and is the only one that spends
         # surges to heal; the world's own short rest does not, which is why
@@ -499,6 +507,8 @@ class Day:
             if spent
             else f"After {short} nobody needed a healing surge."
         )
+        if earned and self.party.sheets and not BETWEEN_LEGS_EXTENDED:
+            here.rest_text += " That was a milestone: one more action point each."
 
         self.session_id = ""
         if here.status != "won":
@@ -528,16 +538,6 @@ class Day:
         """
         done = sum(1 for leg in self.legs if leg.status not in ("pending", "fighting"))
         return done // 2
-
-    # **What a milestone does not yet do**, so the next reader does not have
-    # to measure it: this counts them and the page prints the count, and
-    # nothing in the rules kernel reads it. `c.milestone()` is still a marker
-    # on seven rows, and a milestone's printed action point is not granted --
-    # `Party.rest(extended=True)` sets `action_points = 1`, a short rest sets
-    # nothing, and neither is "one more because the party reached a
-    # milestone". Both want `World.milestones`, which is #666's engine half
-    # and deliberately not in this commit: a field nothing reads is the #583
-    # shape, so the field, the reader and the seven rows land together.
 
     def state(self, session: Session | None = None) -> dto.DayStateDTO:
         if session is not None:
@@ -592,7 +592,7 @@ class Day:
         starts and before anything has been summoned, so the PC side is
         exactly the party. That is the one moment this list is right.
         """
-        from combat_engine.engine.components import Health, Side
+        from combat_engine.engine.components import ActionPoints, Health, Side
         from combat_engine.engine.types import Team
 
         if not leg.roster:
@@ -608,6 +608,7 @@ class Day:
                 continue
             wid = session.wire.id(eid) or str(eid)
             surges = health.surges if health.surges is not None else health.max_surges
+            points = session.world.get(eid, ActionPoints)
             leg.ceilings[wid] = (int(health.max_hp), int(health.max_surges))
             out.append(
                 dto.DaySheetDTO(
@@ -617,6 +618,7 @@ class Day:
                     hp_max=int(health.max_hp),
                     surges=int(surges),
                     surges_max=int(health.max_surges),
+                    points=points.points if points else 0,
                 )
             )
         return out
@@ -652,6 +654,7 @@ class Day:
                         sheet.surges if sheet.surges is not None else max_surges
                     ),
                     surges_max=int(max_surges),
+                    points=sheet.action_points,
                 )
             )
         return out

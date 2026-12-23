@@ -117,6 +117,13 @@ class PowerDTO(BaseModel):
     targets: str = ""
     available: bool = True
     reason: str | None = None
+    #: False for one that does nothing in a fight, like mending a cloak.
+    in_fight: bool = True
+    #: What the action bar sorts by: a plain weapon swing, or a power out of an item.
+    basic: bool = False
+    item: bool = False
+    #: True when it is stuck on more than where anybody stands: other gear, or its trigger.
+    waits: bool = False
     squares: list[Square] = Field(default_factory=list)
     #: For an area power, what each aim square in `squares` would cover,
     #: keyed `"x,y"`. Empty for everything else. `squares` says where a blast
@@ -309,6 +316,17 @@ class PendingDTO(BaseModel):
     steps: int = 1
 
 
+class BasicDTO(BaseModel):
+    """Something anybody can do that is not a power, whether or not they can now."""
+
+    kind: str
+    label: str
+    cost: str
+    text: str
+    #: Why there is no option for it, or None when there is one.
+    reason: str | None = None
+
+
 class EncounterStateDTO(BaseModel):
     id: str
     round: int
@@ -322,6 +340,7 @@ class EncounterStateDTO(BaseModel):
     actors: list[ActorDTO]
     options: list[OptionDTO] = Field(default_factory=list)
     roster: list[PowerDTO] = Field(default_factory=list)
+    basics: list[BasicDTO] = Field(default_factory=list)
     economy: EconomyDTO = Field(default_factory=EconomyDTO)
     movement: MovementDTO | None = None
     pending: PendingDTO | None = None
@@ -408,6 +427,8 @@ class DaySheetDTO(BaseModel):
     hp_max: int
     surges: int
     surges_max: int
+    #: Action points left. Personal too, and one more for every second fight.
+    points: int = 0
 
 
 class DayLegDTO(BaseModel):

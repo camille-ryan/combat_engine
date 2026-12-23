@@ -11,7 +11,8 @@
  * `host.dataset` mirrors what is on the canvas, because nothing outside can read a canvas
  * back: `stands`, `down`, `playing`, `where` (each stand's middle, off the stand itself),
  * `lit` (how many squares of each tone), `over` (the square under the pointer) and `dice`
- * (the last few dice, `event:number`, the number read off the face turned to the viewer).
+ * (the last few rolls, `event:sides:number,number`, each number read off the face that is
+ * turned to the viewer).
  *
  * `counters` is who has which counters by their base (`id:word,word`), and `clear` is the
  * wall squares gone see-through because somebody is behind them.
@@ -31,6 +32,7 @@ import {
   worldToSquare,
 } from "./coords.js";
 import { countersFor, paintCounter } from "./counters.js";
+import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
 import { dice, MINI_ASPECT, paintMini, seedOf } from "./minis.js";
 
@@ -48,11 +50,19 @@ const TONES = {
   "mv-risky": { colour: "#f0b429", fill: 0.38, lift: 0.05, pick: true },
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
-  "hl-target": { colour: "#ffe08a", fill: 0.45, lift: 0.059, pick: true },
+  "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
   "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
   "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
   "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
 };
+/** "27 + 3 = 30 damage", so the dice on the table and the number beside them agree. */
+function addsUp(rolled, amount) {
+  const sum = rolled.reduce((a, b) => a + b, 0);
+  if (sum === amount) return `${amount} damage`;
+  // Less than was rolled may be a penalty or a halving, and the page is not told which.
+  return sum < amount ? `${sum} + ${amount - sum} = ${amount} damage` : `${sum} rolled, ${amount} damage`;
+}
+
 /** Further than this between press and release is a drag, not a click. */
 const DRAG = 5;
 const CARD_THICK = 0.035;
@@ -205,70 +215,14 @@ function words(text, colour, wide) {
 const COUNTER = 0.36;
 /** How solid a wall is while it hides somebody. */
 const GLASS = 0.3;
-const DIE = 0.46;
-/** From the middle of a d20 to the middle of a face, for a radius of one. */
-const DIE_FLAT = 0.7947;
 const DIE_COLOUR = { pc: "#2c66b8", npc: "#a93226" };
 /** How much bigger a die is once lifted to be read. */
 const DIE_LIFTED = 1.5;
+/** How much floor a die needs, and how far apart they are held up. */
+const DIE_ROOM = 0.42;
+const DIE_GAP = 1.05;
+const DICE_ACROSS = 5;
 const DICE_KEPT = 40;
-
-/**
- * A d20: its shape, and for each face the number on it, which way it points, and which
- * way is up for somebody reading it. Opposite faces add up to 21, as on a real one.
- */
-function d20() {
-  const shape = new THREE.IcosahedronGeometry(DIE, 0);
-  const at = shape.attributes.position;
-  const uv = shape.attributes.uv;
-  const faces = [];
-  for (let i = 0; i < 20; i++) {
-    const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(at, i * 3 + k));
-    const middle = a.clone().add(b).add(c).divideScalar(3);
-    faces.push({ number: 0, out: middle.clone().normalize(), up: a.clone().sub(middle).normalize() });
-    for (const [k, turn] of [90, 210, 330].entries()) {
-      const x = (i % 5) + 0.5 + 0.48 * Math.cos((turn * Math.PI) / 180);
-      const y = Math.floor(i / 5) + 0.5 + 0.48 * Math.sin((turn * Math.PI) / 180);
-      uv.setXY(i * 3 + k, x / 5, y / 4);
-    }
-  }
-  let next = 1;
-  for (const face of faces) {
-    if (face.number) continue;
-    // High and low take turns, so neither side of the die is the lucky one.
-    face.number = next % 2 ? next : 21 - next;
-    faces.find((f) => f.out.dot(face.out) < -0.99).number = 21 - face.number;
-    next += 1;
-  }
-  return { shape, faces };
-}
-
-function dieSkin(faces, colour) {
-  const px = 256;
-  return paint(px * 5, px * 4, (c, w, h) => {
-    c.fillStyle = colour;
-    c.fillRect(0, 0, w, h);
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.font = "900 112px Georgia, serif";
-    faces.forEach(({ number }, i) => {
-      const x = ((i % 5) + 0.5) * px;
-      const y = h - (Math.floor(i / 5) + 0.5) * px;
-      c.beginPath();
-      for (const turn of [90, 210, 330]) {
-        const a = (turn * Math.PI) / 180;
-        c.lineTo(x + 0.47 * px * Math.cos(a), y - 0.47 * px * Math.sin(a));
-      }
-      c.closePath();
-      c.strokeStyle = "rgba(255,244,220,.45)";
-      c.lineWidth = 7;
-      c.stroke();
-      c.fillStyle = number === 20 ? "#ffd75e" : "#fff6e2";
-      c.fillText(number, x, y + 4);
-      if (number === 6 || number === 9) c.fillRect(x - 28, y + 48, 56, 9);
-    });
-  });
-}
 
 function throwAway(object) {
   object.traverse((o) => {
@@ -323,13 +277,19 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   const trapFace = keep(trapTile());
   const counterFaces = new Map();
   const disc = new THREE.CircleGeometry(COUNTER / 2, 28);
-  const die = d20();
-  const dieSkins = {};
-  for (const [side, colour] of Object.entries(DIE_COLOUR)) {
-    const map = keep(dieSkin(die.faces, colour));
-    dieSkins[side] = new THREE.MeshStandardMaterial({
-      map, emissive: "#ffffff", emissiveMap: map, emissiveIntensity: 0.3, roughness: 0.35,
-    });
+  const dieKinds = new Map();
+  /** A die of so many sides in one side's colour, made the first time it is rolled. */
+  function dieKind(sides, side) {
+    const key = `${sides}${side}`;
+    if (!dieKinds.has(key)) {
+      const die = makeDie(THREE, sides);
+      const map = keep(textureOf(paintDie(die, DIE_COLOUR[side])));
+      const skin = new THREE.MeshStandardMaterial({
+        map, emissive: "#ffffff", emissiveMap: map, emissiveIntensity: 0.3, roughness: 0.35, flatShading: true,
+      });
+      dieKinds.set(key, { ...die, skin });
+    }
+    return dieKinds.get(key);
   }
 
   const ground = new THREE.Group();
@@ -708,13 +668,34 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   let clickable = new Set();
 
   /** Colour these squares and no others: `[{ square, tone }]`. */
+  const rim = new THREE.MeshBasicMaterial({ color: TONES["hl-affected"].colour });
+  const plank = new THREE.BoxGeometry(1, 1, 1);
+
+  /** A line round the outside of some squares. */
+  function edge(squares) {
+    for (const [x1, z1, x2, z2] of squaresOutline(squares)) {
+      const bar = new THREE.Mesh(plank, rim);
+      bar.scale.set(Math.abs(x2 - x1) + 0.07, 0.03, Math.abs(z2 - z1) + 0.07);
+      bar.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2);
+      marks.add(bar);
+    }
+  }
+
   function light(list) {
     marks.clear();
     clickable = new Set();
     const count = {};
+    // When there is somebody to pick out, the rest of the range is only its edge.
+    const outlined = list.some(({ tone }) => tone === "hl-target");
+    if (outlined) edge(list.filter(({ tone }) => tone === "hl-affected").map(({ square }) => square));
     for (const { square, tone } of list) {
       const { lift, pick } = TONES[tone];
       const { x, z } = squaresToWorld([square]);
+      if (outlined && tone === "hl-affected") {
+        clickable.add(square.join());
+        count[tone] = (count[tone] || 0) + 1;
+        continue;
+      }
       const tile = new THREE.Mesh(flat, tones[tone]);
       tile.position.set(x, lift, z);
       tile.renderOrder = lift;
@@ -925,27 +906,33 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
 
   // -------------------------------------------------------------------- dice
 
-  /** Somewhere open for a die to stop, close to this mini and on the viewer's side of it. */
+  //: Where dice are lying or held up, so the next ones do not land in them.
+  const lying = new Set();
+
+  /** Somewhere open for dice to stop, close to this mini and on the viewer's side of it. */
   function clearing(s) {
-    const taken = [...stands.values()].map((o) => ({ at: o.root.position, wide: o.radius }));
-    const blocks = walls.map((sq) => ({ at: squaresToWorld([sq]), wide: 0.6 }));
-    const far = s.radius + DIE + 0.15;
+    const taken = [
+      ...[...stands.values()].map((o) => ({ at: o.root.position, wide: o.radius })),
+      ...walls.map((sq) => ({ at: squaresToWorld([sq]), wide: 0.6 })),
+      ...lying,
+    ];
+    const near = s.radius + DIE_ROOM + 0.2;
     const spots = [];
-    for (const out of [far, far + 0.7, far + 1.4]) {
+    for (const out of [0, 0.7, 1.4, 2.1]) {
       for (const turn of [0.5, -0.5, 1, -1, 0, 1.6, -1.6]) {
         const a = view.yaw + turn;
         spots.push(new THREE.Vector3(
-          s.root.position.x + Math.sin(a) * out, 0, s.root.position.z + Math.cos(a) * out,
+          s.root.position.x + Math.sin(a) * (near + out), 0, s.root.position.z + Math.cos(a) * (near + out),
         ));
       }
     }
-    return spots.find((p) => [...taken, ...blocks].every(
-      (o) => Math.hypot(p.x - o.at.x, p.z - o.at.z) > o.wide + DIE * 0.9,
+    return spots.find((p) => taken.every(
+      (o) => Math.hypot(p.x - o.at.x, p.z - o.at.z) > o.wide + DIE_ROOM,
     )) || spots[0];
   }
 
   /** The number on whichever face really looks at the viewer, not the one asked for. */
-  function reads(mesh) {
+  function reads(mesh, die) {
     const eye = camera.position.clone().sub(mesh.position);
     const faces = (f) => f.out.clone().applyQuaternion(mesh.quaternion).dot(eye);
     return die.faces.reduce((best, f) => (faces(f) > faces(best) ? f : best)).number;
@@ -959,52 +946,79 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   }
 
   /**
-   * Roll a d20 from one mini to land beside another, then lift it and turn its number to
-   * the viewer: seen from up here, a die lying flat shows its side better than its top.
-   * Resolves once it can be read. It stays a little longer, then goes.
+   * Roll dice from one mini to land beside another, then lift them and turn their numbers
+   * to the viewer: seen from up here, a die lying flat shows its side better than its top.
+   * Resolves once they can be read. They stay a little longer, then go.
    */
-  async function rollDie(from, beside, ev, text, colour, ms) {
-    const number = ev.data.natural;
-    const face = die.faces.find((f) => f.number === number);
-    if (!face) return;
-    const side = actors.get(from.id)?.side === "pc" ? "pc" : "npc";
-    const mesh = new THREE.Mesh(die.shape, dieSkins[side]);
-    mesh.castShadow = true;
-    const end = clearing(beside);
-    const start = from.root.position.clone();
-    if (start.distanceTo(end) < 1.6) {
-      start.set(end.x + Math.cos(view.yaw) * 2, 0, end.z - Math.sin(view.yaw) * 2);
-    }
+  async function rollDice(from, beside, seq, sides, numbers, text, colour, ms) {
+    if (!hasDie(sides) || !numbers.length || numbers.some((n) => !(n >= 1 && n <= sides))) return;
+    const die = dieKind(sides, actors.get(from.id)?.side === "pc" ? "pc" : "npc");
+    const right = new THREE.Vector3(Math.cos(view.yaw), 0, -Math.sin(view.yaw));
     const away = new THREE.Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));
-    const rest = turned(face, new THREE.Vector3(0, 1, 0), away);
+    const end = clearing(beside);
+    const start = from.root.position.clone().setY(0);
+    if (start.distanceTo(end) < 1.6) start.copy(end).addScaledVector(right, 2);
     const axle = new THREE.Vector3(end.z - start.z, 0, start.x - end.x).normalize();
+
+    const across = Math.min(numbers.length, DICE_ACROSS);
+    const lifted = numbers.length > 2 ? 1.15 : DIE_LIFTED;
+    const gap = (DIE_GAP * lifted) / DIE_LIFTED;
+    const middle = end.clone().setY(1.15);
+    const out = camera.position.clone().sub(middle).normalize();
+    const up = new THREE.Vector3(0, 1, 0).addScaledVector(out, -out.y).normalize();
+    // Square on, a d6 is a flat card. A little off, it is a block.
+    const tilt = new THREE.Quaternion();
+    if (sides === 6) tilt.setFromAxisAngle(up.clone().add(right).normalize(), 0.4);
+    const spot = { at: end, wide: Math.max(DIE_ROOM, (across * gap) / 2) };
+    lying.add(spot);
+
+    const roll = dice(seq);
+    const thrown = numbers.map((number, i) => {
+      const face = die.faces.find((f) => f.number === number);
+      const mesh = new THREE.Mesh(die.shape, die.skin);
+      mesh.castShadow = true;
+      effects.add(mesh);
+      const along = i % DICE_ACROSS - (Math.min(across, numbers.length - i + (i % DICE_ACROSS)) - 1) / 2;
+      const row = Math.floor(i / DICE_ACROSS);
+      return {
+        mesh,
+        stop: end.clone().addScaledVector(right, along * 0.8).addScaledVector(away, row * 0.8 + roll() * 0.25),
+        high: middle.clone().addScaledVector(right, along * gap).addScaledVector(up, row * gap),
+        rest: turned(face, new THREE.Vector3(0, 1, 0), away),
+        shown: tilt.clone().multiply(turned(face, out, up)),
+        spins: 4 + roll() * 2,
+        bounce: 1 + roll() * 0.6,
+      };
+    });
     const spin = new THREE.Quaternion();
-    effects.add(mesh);
     await tween(ms * 3.2, (t) => {
       const left = (1 - t) ** 2;
-      mesh.position.lerpVectors(start, end, 1 - left);
-      mesh.position.y = DIE * DIE_FLAT + Math.abs(Math.cos(t * Math.PI * 2.5)) * 1.3 * left;
-      spin.setFromAxisAngle(axle, -left * Math.PI * 5);
-      mesh.quaternion.multiplyQuaternions(spin, rest);
+      for (const d of thrown) {
+        d.mesh.position.lerpVectors(start, d.stop, 1 - left);
+        d.mesh.position.y = die.rests + Math.abs(Math.cos(t * Math.PI * 2.5)) * d.bounce * left;
+        spin.setFromAxisAngle(axle, -left * Math.PI * d.spins);
+        d.mesh.quaternion.multiplyQuaternions(spin, d.rest);
+      }
     });
-    const low = mesh.position.clone();
-    const high = end.clone().setY(1.15);
-    const out = camera.position.clone().sub(high).normalize();
-    const up = new THREE.Vector3(0, 1, 0).addScaledVector(out, -out.y).normalize();
-    const shown = turned(face, out, up);
+    const low = thrown.map((d) => d.mesh.position.clone());
     await tween(ms * 1.1, (t) => {
-      mesh.position.lerpVectors(low, high, ease(t));
-      mesh.quaternion.slerpQuaternions(rest, shown, ease(t));
-      mesh.scale.setScalar(1 + ease(t) * (DIE_LIFTED - 1));
+      thrown.forEach((d, i) => {
+        d.mesh.position.lerpVectors(low[i], d.high, ease(t));
+        d.mesh.quaternion.slerpQuaternions(d.rest, d.shown, ease(t));
+        d.mesh.scale.setScalar(1 + ease(t) * (lifted - 1));
+      });
     });
     const kept = (host.dataset.dice || "").split(" ").filter(Boolean).slice(1 - DICE_KEPT);
-    host.dataset.dice = [...kept, `${ev.seq}:${reads(mesh)}`].join(" ");
-    write(text, colour, high, high.y + DIE * DIE_LIFTED + 0.35, 0, ms * 7);
-    tween(ms * 7, (t) => mesh.scale.setScalar(DIE_LIFTED * (t < 0.85 ? 1 : (1 - t) / 0.15 + 0.001)), true)
-      .then(() => {
-        mesh.removeFromParent();
-        draw();
-      });
+    host.dataset.dice = [...kept, `${seq}:${sides}:${thrown.map((d) => reads(d.mesh, die)).join()}`].join(" ");
+    const rows = Math.ceil(numbers.length / DICE_ACROSS);
+    write(text, colour, middle, middle.y + 1.04 + (rows - 1) * gap, 0, ms * 7);
+    tween(ms * 7, (t) => {
+      for (const d of thrown) d.mesh.scale.setScalar(lifted * (t < 0.85 ? 1 : (1 - t) / 0.15 + 0.001));
+    }, true).then(() => {
+      lying.delete(spot);
+      for (const d of thrown) d.mesh.removeFromParent();
+      draw();
+    });
     await tween(ms * 0.8, () => {});
   }
 
@@ -1099,18 +1113,26 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             }
             break;
           case "attack_rolled":
-            if (s && foe) {
+            if (foe) {
+              // A trap has no mini, so its die rolls up beside whoever it caught.
               const sum = `${data.total} vs ${String(data.vs).toUpperCase()} ${data.defence}`;
-              await rollDie(s, foe, ev, sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
+              await rollDice(s || foe, foe, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
               if (mine !== turn) return false;
-              if (s !== foe) await strike(s, foe, ms);
+              if (s && s !== foe) await strike(s, foe, ms);
             }
             break;
           case "saving_throw":
-            if (s) await rollDie(s, s, ev, data.saved ? "saved" : "not saved", data.saved ? "#8be58f" : "#ff9a8a", ms);
+            if (s) await rollDice(s, s, ev.seq, 20, [data.natural], data.saved ? "saved" : "not saved", data.saved ? "#8be58f" : "#ff9a8a", ms);
             break;
           case "attack_hit":
             if (foe) rock(foe, ms);
+            if (foe && data.critical) say(foe, "critical!", "#ffd75e", ms);
+            break;
+          case "damage_rolled":
+            if (foe && data.dice) {
+              const { sides, rolled } = data.dice;
+              await rollDice(s || foe, foe, ev.seq, sides, rolled, addsUp(rolled, data.amount), "#ff9a8a", ms);
+            }
             break;
           case "attack_miss":
             if (foe) say(foe, "miss", "#e9e2d0", ms);

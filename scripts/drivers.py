@@ -101672,6 +101672,196 @@ def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
     )
 
 
+def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
+    """A new detail about somebody already on record binds from then on. #1919.
+
+    It was thrown away: one fact about a subject, even one that did not
+    answer, and nothing the DM added about them was saved. Now what adds to
+    the record is kept, and a repeat or a clash is not.
+
+    The model's verdicts are canned here. What it gets right is measured on
+    #1919; this is what the engine does with each.
+    """
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as tbl
+
+    known = "Odrick lodges by the north gate."
+    adds = "He walks with a stick since the flood."
+    clash = "He never went near the north gate."
+    away = "You will find him easily enough."
+    again = "Odrick has a room at the north gate."
+    reply = (f'Halvard sighs. "{again} {clash} {away} {adds} Why do you ask '
+             'about him? The rain is here and we must live with it." He '
+             'wipes his hands. "Sit down and eat."')
+    verdicts = {adds: "nothing in the record about it",
+                clash: "cannot both be true", again: "says the same"}
+    put: list[str] = []
+
+    def canned(role: llm.Role, messages: list[dict], schema: dict, *,
+               tag: str = "") -> dict:
+        del role, schema, tag
+        said = messages[-1]["content"]
+        put.append(said)
+        line = said.rsplit(": ", 1)[-1]
+        return {"record_line": "", "verdict": verdicts.get(
+            line, "nothing in the record about it")}
+
+    class Says(bt.Director):
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return reply
+
+        def match(self, *_a: Any, **_k: Any) -> dict:
+            return {}
+
+    scene = mod.parse({
+        "id": "probeK", "party_level": 1, "party_size": 1, "start": "t",
+        "scenes": [{
+            "id": "t", "kind": "roleplay", "name": "T", "sets": "Dinner.",
+            "exits": [], "max_beats": 2,
+            "npcs": [{"name": "Halvard", "wants": "an answer",
+                      "looks": "a cook"}]}]}, Path("<driver>")).scene("t")
+    canon = gr.Graph()
+    canon.add(gr.Entity(id="odrick", name="Odrick", kind="person", facts=[
+        gr.Fact(known, "page", where="p1", quote=known)]))
+    party = run_mod.Party.of(["fighter"], level=1, seed=3)
+    live = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
+    board = tbl.lay(party, seed=23)
+    camp = run_mod.Campaign(module="probeK")
+    dead = run_mod.Campaign(module="probeK")
+    try:
+        with patch.object(llm, "structured", canned):
+            beats = [bt.one_beat(
+                live, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
+                party_level=1) for _ in range(2)]
+            run_mod._keep(camp, scene, live)
+        # A model that gives no answer loses the detail, and must say so.
+        lost = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
+        with patch.object(llm, "structured", lambda *_a, **_k: {}):
+            bt.one_beat(
+                lost, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
+                party_level=1)
+            run_mod._keep(dead, scene, lost)
+        quiet = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
+        for _ in range(2):
+            bt.one_beat(
+                quiet, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+                bt.Director(scripted=True), party_level=1,
+                ask_human=lambda _a, _s: ("Where is Odrick?", ""))
+        bt.collect_kept(quiet)
+    finally:
+        board.strike()
+    asked = [st for st in beats[1].standing if st.about == "Odrick"]
+    facts = asked[0].facts if asked else ()
+    held = live.told.find("Odrick")
+    kept = [f.text for f in held.facts] if held else []
+    out.that(known in facts and adds in facts,
+             "a new detail about somebody on record is handed back on the "
+             "very next question", f"{facts}")
+    out.that(kept.count(adds) == 1, "and is kept once however often it is "
+             "said", f"{kept}")
+    out.that(clash not in kept, "a line that clashes with the record is not "
+             "kept", f"{kept}")
+    out.that(again not in kept, "nor one that only repeats it", f"{kept}")
+    out.that(not any("Why do you" in k or "Sit down" in k or "wipes" in k
+                     or "rain" in k
+                     for k in kept),
+             "nor a question, an offer, the weather or somebody's hands",
+             f"{kept}")
+    out.that(bool(put) and all(known in p for p in put),
+             "each line is compared with what is on record", f"{len(put)} asked")
+    out.that(all(v in bt._RECORD for v in bt._COMPARED),
+             "and the prompt names every verdict the schema allows",
+             f"{bt._COMPARED}")
+    out.that(any("NOT kept" in x and "Odrick" in x for x in dead.log)
+             and not any("NOT kept" in x for x in camp.log),
+             "a detail lost to a silent model is said in the log, and only "
+             "then", f"{dead.log} against {camp.log}")
+    out.that(quiet.told.find("Odrick") is None,
+             "with no model nothing is judged, so nothing is kept", "")
+
+
+def what_one_campaign_makes_up_stays_in_it(out: Result) -> None:
+    """Two campaigns of one adventure do not share inventions. #1920.
+
+    They did: the file was named after the adventure, so a second campaign
+    was handed the first one's made-up facts in its first exchange. Played
+    through `run.step` and a real save, because each half looked right alone.
+    """
+    import tempfile
+
+    from combat_engine.db import ROOT
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    module = mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json")
+    # Something on record, or ignorance means nothing and no name is noted.
+    canon = gr.Graph()
+    canon.remember("Odo", "Runs the mill.", where="p1")
+    said = '"Ferrick has a scar over one eye."'
+
+    class Fixed(bt.Director):
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return said
+
+    def asks(campaign: save_mod.Campaign) -> list[tuple[str, ...]]:
+        campaign.control = ["human"]
+        made = run_mod.step(
+            campaign, module, director=Fixed(scripted=True),
+            ask_human=lambda _a, _s: ("What does Ferrick look like?", ""),
+            god=True, record=False)
+        beats = made.played.beats if made.played else []
+        return [st.facts for b in beats[:1] for st in b.standing
+                if st.about == "Ferrick"]
+
+    def knows(campaign: save_mod.Campaign) -> list[str]:
+        found = campaign.told.find("Ferrick")
+        return [f.text for f in found.facts] if found else []
+
+    kept, was = save_mod.SAVES, run_mod._CANON.get(module.id)
+    with tempfile.TemporaryDirectory() as tmp:
+        save_mod.SAVES = Path(tmp)
+        run_mod._CANON[module.id] = canon
+        try:
+            one = run_mod.begin(module, seed=1)
+            first = asks(one)
+            out.that(first == [()] and said in knows(one),
+                     "a detail the DM makes up is kept by its campaign",
+                     f"handed {first}, kept {knows(one)}")
+            save_mod.save(one, "one")
+            again = save_mod.load("one")
+            out.that(knows(again) == knows(one) != [],
+                     "and is still there after a save and a load",
+                     f"{knows(again)}")
+            two = asks(run_mod.begin(module, seed=2))
+            out.that(two == [()],
+                     "a second campaign of the same adventure starts "
+                     "without it", f"its first exchange was handed {two}")
+            # The old shared file: counted, never read into a campaign.
+            gr.save(again.told, save_mod.SAVES / f"{module.id}.told.json")
+            fresh = run_mod.begin(module, seed=3)
+            out.that(save_mod.unclaimed(fresh) == len(knows(one))
+                     and asks(fresh) == [()],
+                     "an old shared file is counted and not loaded",
+                     f"{save_mod.unclaimed(fresh)} counted")
+        finally:
+            save_mod.SAVES = kept
+            run_mod._CANON.pop(module.id, None)
+            if was is not None:
+                run_mod._CANON[module.id] = was
+
+
 def a_beat_rolls_once_per_affordance_and_leaves_when_told(out: Result) -> None:
     """The bookkeeping around a beat, with no model in the loop at all.
 
@@ -103787,15 +103977,16 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
     back by the loader the game uses.
     """
     import contextlib
+    import dataclasses
     import importlib
     import io
     import sys
     import tempfile
     from pathlib import Path as _Path
-    from types import SimpleNamespace
 
     from combat_engine import db
     from combat_engine.story import graph as gr
+    from combat_engine.story import module as module_mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import shelf
 
@@ -103840,11 +104031,17 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
     first = gr.Graph()
     for name, kind, facts in (
             ("Orsa Quillimar", "person", [fact(mayor.strip(), 4),
-                                     fact(fall.strip(), 12)]),
+                                          fact(fall.strip(), 12)]),
             ("Tallow Bell", "thing", [fact(mayor.strip(), 4)]),
             ("Jorrick Pell", "person", [fact(heir.strip(), 13)])):
         first.add(gr.Entity(id=gr._slug(name), name=name, kind=kind,
                             facts=facts))
+    def about(name: str, graph: gr.Graph) -> gr.Entity:
+        return graph.find(name) or gr.Entity(id="", name="")
+
+    book_of = dataclasses.replace(
+        module_mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+        id="driver-after")
     root, modules, leak_root = db.ROOT, ingest.MODULES, leaks.ROOT
     argv = sys.argv
     with tempfile.TemporaryDirectory() as tmp:
@@ -103861,14 +104058,17 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
                 ingest.main()
                 ingest.main()
             run_mod.forget_canon("driver-after")
-            seen = run_mod._canon(SimpleNamespace(id="driver-after"))
+            seen = run_mod._canon(book_of)
             guarded = leaks._entity_candidates()
         finally:
             db.ROOT, ingest.MODULES, leaks.ROOT = root, modules, leak_root
             sys.argv = argv
             run_mod.forget_canon("driver-after")
         whole = gr.load(folder / "graph.json", ended=True)
-    known = [f.text for f in seen.find("Orsa Quillimar").facts]
+    if not isinstance(seen, gr.Graph):
+        out.that(False, "the game reads the graph", f"{seen!r}")
+        return
+    known = [f.text for f in about("Orsa Quillimar", seen).facts]
     out.that(known == [mayor.strip()],
              "play knows what was true before the ending and not after",
              f"{known}")
@@ -103876,12 +104076,13 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
              "and somebody met only after it is a stranger")
     out.that(seen.find("Quillimar") is None,
              "nor is anybody known by a name first used after it",
-             f"{seen.find('Orsa Quillimar').aliases}")
+             f"{about('Orsa Quillimar', seen).aliases}")
     text = " ".join(p.text for p in seen.passages)
     out.that("Orsa Quillimar keeps" in text and "lies dead" not in text
              and "rules Low Dunmere" not in text,
              "nor does a paragraph give it away", f"{len(seen.passages)} kept")
-    out.that([f.after for f in whole.find("Orsa Quillimar").facts] == [False, True]
+    held = [f.after for f in about("Orsa Quillimar", whole).facts]
+    out.that(held == [False, True]
              and whole.find("Jorrick Pell") is not None
              and any(p.after and "lies dead" in p.text for p in whole.passages),
              "all of it is still in the file after two refreshes")
@@ -172176,7 +172377,74 @@ def a_heading_the_summary_repeats_becomes_one_scene(out: Result) -> None:
              "session in a summary and a recap before the section itself",
              f"{[(s['id'], s['_pages']) for s in thrice['scenes']]}")
 
+def a_reach_refusal_says_what_is_true(out: Result) -> None:
+    """The reason on a power that can land on nobody is true of the board. #1912.
+
+    It is a sentence a player reads. It said "nearest is 0 squares away" of the caster,
+    and blamed distance for somebody standing behind a wall.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers, Side
+    from combat_engine.engine.dsl import REGISTRY, usable
+    from combat_engine.engine.types import Team
+
+    def said(ref: str, foe: tuple[int, int], *, ally: tuple[int, int] | None = None,
+             wall: bool = False, bound: bool = False) -> str:
+        world = World(Grid(24, 16), Rng(3), Bus())
+
+        def stand(at: tuple[int, int], team: Team) -> int:
+            who = chargen.spawn(world, chargen.Character(
+                cls="fighter", level=1, build="", feats=[], powers=[]), at)
+            must(world.get(who, Side), "a side").team = team
+            return who
+
+        me = stand((2, 5), Team.PC)
+        must(world.get(me, Powers), "powers").known.append(ref)
+        stand(foe, Team.ENEMY)
+        if ally:
+            stand(ally, Team.PC)
+        if wall:
+            world.grid.blocking.update((4, y) for y in range(16))
+        if bound:
+            Cast(world=world, me=me, ref="probe").must_attack(on=me)
+        ok, why = usable(world, me, must(REGISTRY.get(ref), ref))
+        return "usable" if ok else why
+
+    # Reach 1 and enemies only; ranged 10 and enemies only; a blast of 3 catching others;
+    # and a blast of 5 whose target line is anybody at all, the caster included.
+    near, far, blast, whole = "mba", "p13913", "p13974", "p5186"
+    for what, got, want in (
+        ("too far", said(near, (9, 5)), "no enemy within 1 square; the nearest is 7 away"),
+        ("too far for a shot", said(far, (15, 5)),
+         "no enemy within 10 squares; the nearest is 13 away"),
+        ("behind a wall, in range", said(far, (7, 5), wall=True),
+         "something solid is in the way of everybody within 10 squares"),
+        ("an ally beside you, no enemy near", said(near, (9, 5), ally=(3, 5)),
+         "no enemy within 1 square; the nearest is 7 away"),
+        ("it can catch others", said(blast, (12, 5)),
+         "nobody you can target within 3 squares; the nearest is 10 away"),
+        ("it can catch anybody, and the caster is not the nearest", said(whole, (12, 5)),
+         "nobody you can target within 5 squares; the nearest is 10 away"),
+        ("it can catch others, and an ally is the nearest",
+         said(blast, (12, 5), ally=(8, 5)),
+         "nobody you can target within 3 squares; the nearest is 6 away"),
+        ("made to attack the nearest, who is a friend", said(far, (7, 5), ally=(3, 5), bound=True),
+         "something decides who you must attack, and this cannot be aimed at them"),
+        ("in reach", said(near, (3, 5)), "usable"),
+        ("in range of a shot", said(far, (7, 5)), "usable"),
+        ("in reach of a blast", said(blast, (4, 5)), "usable"),
+    ):
+        out.that(got == want, f"{what}: {want}", got)
+
+
 DRIVERS = {
+    "reach_refusal": (
+        a_reach_refusal_says_what_is_true,
+        "the reason on a power that can land on nobody gives the range and the nearest,"
+        " or says a wall is in the way, and never counts the caster",
+    ),
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
         "a `weapon_prof` prerequisite reads the chassis line's printed"
@@ -173248,6 +173516,14 @@ DRIVERS = {
     "invent_not_contradict": (
         the_dm_may_invent_but_not_contradict,
         "the DM may make things up and may not contradict the page (#830)",
+    ),
+    "told_when_known": (
+        a_made_up_detail_is_kept_when_the_subject_is_known,
+        "a new detail is kept, a repeat or a clash is not (#1919)",
+    ),
+    "told_per_campaign": (
+        what_one_campaign_makes_up_stays_in_it,
+        "what the DM makes up belongs to one campaign (#1920)",
     ),
     "story_graph": (
         the_graph_answers_no_and_says_where_a_fact_came_from,

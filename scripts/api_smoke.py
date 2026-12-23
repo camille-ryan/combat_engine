@@ -660,6 +660,14 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
         check.that(hurt <= back <= full,
                    f"leg {leg_no}'s rest healed and did not overheal",
                    f"ended {hurt}, rested {back}, full {full}")
+        # Matched by id, since the dead are in `ended` and not in `rested`.
+        had = {c["id"]: c["points"] for c in done["ended"]}
+        paid = [c["points"] - had[c["id"]] for c in done["rested"]]
+        owed = 1 if leg_no % 2 else 0
+        check.that(all(p == owed for p in paid),
+                   f"leg {leg_no} pays each living hero {owed} action point(s)"
+                   " -- a milestone is every second fight, and pays one each",
+                   f"{paid}")
         worst[leg_no] = (back, full, sum(s["surges"] for s in done["rested"]))
 
         if state["finished"]:
@@ -730,13 +738,13 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
         # fight, `entering` off the next fight's board -- so matching them
         # exactly is what proves the hand-over is lossless. A `<=` passed
         # while the carry was dropping surges.
-        check.that([(c["hp"], c["surges"]) for c in walked_in]
-                   == [(c["hp"], c["surges"]) for c in rested],
+        check.that([(c["hp"], c["surges"], c["points"]) for c in walked_in]
+                   == [(c["hp"], c["surges"], c["points"]) for c in rested],
                    f"leg {leg_no + 1} walks in exactly as leg {leg_no} rested"
-                   " -- the carry is the whole point of a day, and the two"
+                   " -- the carry is the whole point of a day, and the"
                    " numbers come from the sheets and from the board",
-                   f"in {[(c['hp'], c['surges']) for c in walked_in]}"
-                   f" vs rested {[(c['hp'], c['surges']) for c in rested]}")
+                   f"in {[(c['hp'], c['surges'], c['points']) for c in walked_in]}"
+                   f" vs rested {[(c['hp'], c['surges'], c['points']) for c in rested]}")
         check.that(any(c["surges"] < c["surges_max"] for c in walked_in)
                    or all(c["surges"] == c["surges_max"] for c in rested),
                    "and a party that spent surges walks in short of them"
@@ -903,7 +911,7 @@ def check_roster(check: Checks, state: dict) -> None:
     # under it, with nothing wrong.
     vague = [
         p["name"] for p in greyed
-        if "squares away" in (p["reason"] or "")
+        if "the nearest is" in (p["reason"] or "")
         and not any(ch.isdigit() for ch in p["reason"])
     ]
     check.that(

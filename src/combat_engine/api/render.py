@@ -31,7 +31,14 @@ from combat_engine.engine import (
     usable,
 )
 from combat_engine.engine.actions import legal
-from combat_engine.engine.dsl import aim_points, area_of, candidates, keywords_of
+from combat_engine.engine.basic import MELEE, RANGED
+from combat_engine.engine.dsl import (
+    aim_points,
+    area_of,
+    candidates,
+    keywords_of,
+    unmet_requirement,
+)
 from combat_engine.engine.durations import When
 from combat_engine.engine.events import Event
 from combat_engine.engine.movement import risk_along
@@ -43,7 +50,7 @@ from combat_engine.engine.query import (
     speed,
     squares,
 )
-from combat_engine.engine.types import ActionType, Condition, Defense
+from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
 
 from . import dto
@@ -86,6 +93,7 @@ def state(session: Session, seq: int = 0) -> dto.EncounterStateDTO:
         actors=[actor_dto(session, eid) for eid in initiative(session)],
         options=[option_dto(session, i, o) for i, o in enumerate(options)],
         roster=roster(session, options),
+        basics=basics(session, options),
         economy=economy(session),
         movement=movement(session, options),
         pending=pending(session),
@@ -648,6 +656,9 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         if action.origin is not None:
             spot = f"at {tuple(action.origin)}"
             return f"{name} {spot} -> {who}" if who else f"{name} {spot}"
+        # Otherwise two options on one target read the same and cost differently.
+        if action.augment:
+            name += f" (+{action.augment} power point{'s' if action.augment > 1 else ''})"
         return f"{name} -> {who}" if who else name
     if action.kind == "move":
         return f"move to {tuple(action.dest)}"
@@ -830,7 +841,15 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
         printed = session.wire.printed(ref)
         affordable = session.encounter.can_spend(actor, p.action)
         if not affordable and ok:
-            ok, why = False, "no action left"
+            ok, why = False, f"no {p.action.value.replace('_', ' ')} action left"
+        elif why == "cannot act":
+            why = _stopped(session, actor)
+        elif why == "expended":
+            why = "already used today" if p.usage is Usage.DAILY else "already used this fight"
+        elif ok and p.out_of_combat:
+            why = "not for use in a fight"
+        elif ok and (p.trigger or p.triggers) and not p.also_chosen:
+            why = "waits for its trigger"
         out.append(
             dto.PowerDTO(
                 name=_row_label(session, actor, ref),
@@ -857,8 +876,16 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 effect_text=printed.get("effect") or None,
                 targets=session.wire.in_text(str(p.target)),
                 available=bool(indices),
-                reason=None if indices else (why or "cannot be used here"),
+                # A requirement can name another power by its ref.
+                reason=None if indices else session.wire.in_text(why or "cannot be used here"),
                 squares=aims_at,
+                in_fight=not p.out_of_combat,
+                basic=ref in (MELEE, RANGED),
+                item=ref.startswith("i"),
+                waits=not indices and (
+                    unmet_requirement(world, actor, p)
+                    or (bool(p.trigger or p.triggers) and not p.also_chosen)
+                ),
                 shows=sorted(
                     {sq for b in p.branches for sq in _shows(world, actor, p, b)}
                 ),
@@ -932,6 +959,67 @@ def _footprints(world, actor: int, p, aims_at: list) -> dict[str, list]:  # noqa
     if p.reach.kind not in ("area_burst", "close_blast"):
         return {}
     return {f"{x},{y}": sorted(area_of(world, actor, p, (x, y))) for x, y in aims_at}
+
+
+#: What the page always has a place for: its name, its usual cost, what it does.
+_BASICS = {
+    "second_wind": ("Second wind", ActionType.STANDARD,
+                    "Spend a healing surge to heal, and defend better until your next turn."),
+    "total_defence": ("Total defence", ActionType.STANDARD,
+                      "+2 to all defences until your next turn."),
+    "ready": ("Ready an action", ActionType.STANDARD,
+              "Hold an attack for when an enemy moves close."),
+    "action_point": ("Action point", ActionType.FREE, "Take one more action this turn."),
+}
+
+
+def basics(session: Session, options: list[Action]) -> list[dto.BasicDTO]:
+    """The actions that are not powers, with a reason on the ones not offered.
+
+    Whether one is on offer is read off the option list. Only the reason is worked out
+    here, since the engine leaves these out without saying why.
+    """
+    actor = session.current
+    if actor is None or not session.awaiting:
+        return []
+    offered = {o.kind for o in options}
+    return [
+        dto.BasicDTO(kind=kind, label=label, cost=cost.value, text=text,
+                     reason=None if kind in offered else _why_not(session, actor, kind, cost))
+        for kind, (label, cost, text) in _BASICS.items()
+    ]
+
+
+def _why_not(session: Session, actor: int, kind: str, cost: ActionType) -> str:
+    from combat_engine.engine.components import ActionPoints
+    from combat_engine.engine.query import can_act
+
+    world = session.world
+    if not can_act(world, actor):
+        return _stopped(session, actor)
+    if kind == "second_wind":
+        known, health = world.get(actor, Powers), world.get(actor, Health)
+        if known is not None and known.times("second-wind"):
+            return "already used this fight"
+        if health is None or health.surges <= 0:
+            return "no healing surges left"
+    if kind == "action_point":
+        pool = world.get(actor, ActionPoints)
+        if pool is None or pool.points <= 0:
+            return "no action points left"
+        return "already spent one"
+    if not session.encounter.can_spend(actor, cost):
+        return f"no {cost.value} action left"
+    return "not available now"
+
+
+def _stopped(session: Session, actor: int) -> str:
+    """Which condition is taking the turn away."""
+    from combat_engine.engine.conditions import rules
+    from combat_engine.engine.query import active
+
+    words = [c.value for c in active(session.world, actor) if rules(c).cannot_act]
+    return f"you are {' and '.join(words)}" if words else "cannot act"
 
 
 def economy(session: Session) -> dto.EconomyDTO:
@@ -1129,6 +1217,8 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
     # in Python and is not one in JavaScript.
     if "from_" in payload:
         payload["from"] = payload.pop("from_")
+    if thrown := _thrown(event):
+        payload["dice"] = thrown
     return dto.EventDTO(
         # One-based on the wire. The page treats `from` as exclusive and only
         # animates events newer than its cursor, which starts at zero -- so a
@@ -1140,6 +1230,19 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         text=narrate(session, event),
         data=payload,
     )
+
+
+def _thrown(event: Event) -> dict[str, int | list[int]] | None:
+    """The damage dice behind a blow, as they came up. None when none were rolled.
+
+    `resolve.deal_damage` hangs the roll on the event beside its fields, so `wire()` does
+    not carry it. A critical hit has none: it takes the highest instead of rolling.
+    """
+    roll = getattr(event, "roll", None) if event.kind == "DamageRolled" else None
+    found = re.match(r"\d*d(\d+)", roll.expr) if roll is not None else None
+    if roll is None or found is None or not roll.dice:
+        return None
+    return {"sides": int(found[1]), "rolled": list(roll.dice)}
 
 
 def _wire_value(wire: Wire, key: str, value):  # noqa: ANN001, ANN202
@@ -1208,6 +1311,37 @@ def _effect_name(wire: Wire, what: str) -> str:
     return wire.power(label)
 
 
+#: What a trait leaves in the log when it looked and had nothing to do.
+_IDLE = {"PowerUsed", "PowerResolved", "ActionSpent"}
+
+
+def _idle_trait(events: list[Event]) -> bool:
+    """Whether this is only a trait being switched on, or one that did nothing.
+
+    Nobody chose either, and a fight opens with dozens. A trait set off by something
+    keeps its line when anything came of it: it is why somebody just moved. #1913.
+    """
+    p = get(events[0].wire()["power"]) if events[0].kind == "PowerUsed" else None
+    if p is None or p.action is not ActionType.NONE:
+        return False
+    kinds = {e.kind for e in events}
+    return not (p.trigger or p.triggers) or ("PowerResolved" in kinds and kinds <= _IDLE)
+
+
+def _name(session: Session, eid: int | None) -> str:
+    """What to call anything on the board. A trap is no creature, so `label` has no word."""
+    from combat_engine.engine.components import Conjuration, Scenery, Trap
+
+    world, wire = session.world, session.wire
+    if eid is None or wire.id(eid):
+        return wire.label(eid)
+    for part in (Trap, Conjuration):
+        if (found := world.get(eid, part)) is not None:
+            return wire.power(found.ref)
+    prop = world.get(eid, Scenery)
+    return (prop.kind or "object") if prop is not None else wire.label(eid)
+
+
 def narrate_span(session: Session, events: list[Event]) -> str:
     """One sentence for one thing that happened.
 
@@ -1227,7 +1361,10 @@ def narrate_span(session: Session, events: list[Event]) -> str:
         d = event.wire()
         kind = event.kind
         if kind == "PowerUsed":
-            lines.append(f"{wire.label(d['actor'])} uses {wire.power(d['power'])}")
+            if not _idle_trait(events):
+                lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}")
+        elif kind == "TrapSprung":
+            lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
             lines.append(
                 f"{wire.label(d['target'])}: {d['natural']}{d['bonus']:+d} "
@@ -1288,7 +1425,7 @@ def narrate(session: Session, event: Event) -> str:
 
     def who(key: str) -> str:
         v = d.get(key)
-        return wire.label(v) if isinstance(v, int) else "?"
+        return _name(session, v) if isinstance(v, int) else "?"
 
     kind = event.kind
     if kind == "RoundStart":
@@ -1300,6 +1437,8 @@ def narrate(session: Session, event: Event) -> str:
         return ""
     if kind == "PowerUsed":
         return f"{who('actor')} uses {wire.power(d['power'])}"
+    if kind == "TrapSprung":
+        return f"{who('trap')} goes off"
     if kind == "AttackRolled":
         return (
             f"{who('attacker')} rolls {d['natural']}{d['bonus']:+d} = {d['total']} "
@@ -1310,6 +1449,11 @@ def narrate(session: Session, event: Event) -> str:
         return f"hit{' -- critical!' if d.get('critical') else ''}"
     if kind == "Miss":
         return "miss"
+    if kind == "DamageRolled":
+        thrown = _thrown(event)
+        if thrown is None:
+            return f"{d['amount']} damage, no dice rolled"
+        return f"{d['amount']} damage, d{thrown['sides']} rolled {thrown['rolled']}"
     if kind == "DamageApplied":
         # Two different reductions and the reader cannot tell them apart
         # from the number alone: `absorbed` is temporary hit points spent,

@@ -377,10 +377,15 @@ not request it.**
   other two licence it and set the register. Measured on twelve obvious
   cases, six each way: **12 of 12, balanced 6/6**.
 * **What gets invented is written down**, tagged `invented`, so the next
-  beat is bound by it too. Only for subjects that had nothing on record --
-  a subject with page facts is not re-recorded, because the DM was told
-  not to contradict those and storing its paraphrase beside them blurs the
-  two.
+  beat is bound by it too. For a subject with nothing on record the whole
+  reply is kept. For one with facts, only the spoken lines that add to them
+  (#1919): of 100 questions, all 100 were about somebody with a fact, so
+  under the first rule none of those replies would have been kept. Asked straight, a 7B let 3 of 10
+  clashes through; asked yes or no, 10 of 10; made to copy the nearest line
+  of the record first, 0 of 10, then 2 of 17 on lines it was not tuned on.
+* **It belongs to the campaign and is in its save** (#1920). In a file named
+  after the adventure, some 25 runs of one adventure had pooled 61 facts,
+  and nothing says whose any of them is.
 
 **Only the player's line is mined.** A companion's intent came out of the
 same model that is about to answer it, so resolving it feeds the model its

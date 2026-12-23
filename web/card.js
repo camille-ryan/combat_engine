@@ -37,6 +37,17 @@ export function showCard(node, ev) {
   moveCard(ev);
 }
 
+/** Put a card just above something, so it does not cover what is beside it. */
+export function showCardAbove(node, over) {
+  const at = over.getBoundingClientRect();
+  showCard(node);
+  const box = panel();
+  if (!box) return;
+  const r = box.getBoundingClientRect();
+  box.style.left = `${Math.max(MARGIN, Math.min(at.left, window.innerWidth - MARGIN - r.width))}px`;
+  box.style.top = `${Math.max(MARGIN, at.top - MARGIN - r.height)}px`;
+}
+
 export function hideCard() {
   const box = panel();
   if (box) {
@@ -312,6 +323,18 @@ export function powerCard(p) {
   if (!p.available && p.reason) {
     card.appendChild(div("card-bad", p.reason));
   }
+  return card;
+}
+
+/** Something that is not a power: moving, a second wind, an action point. */
+export function actionCard(name, text, reason) {
+  const card = div("card-body");
+  const head = div("card-head");
+  head.appendChild(div("card-name", name));
+  if (reason) head.appendChild(div("card-id", "unavailable"));
+  card.appendChild(head);
+  if (text) card.appendChild(div("card-kind", text));
+  if (reason) card.appendChild(div("card-bad", reason));
   return card;
 }
 
