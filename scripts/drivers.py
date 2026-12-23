@@ -101496,6 +101496,7 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     #1919; this is what the engine does with each.
     """
     from pathlib import Path
+    from unittest.mock import patch
 
     from combat_engine.story import beat as bt
     from combat_engine.story import graph as gr
@@ -101516,8 +101517,9 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
                 clash: "cannot both be true", again: "says the same"}
     put: list[str] = []
 
-    def canned(_role: Any, messages: list[dict], _schema: dict,
-               **_k: Any) -> dict:
+    def canned(role: llm.Role, messages: list[dict], schema: dict, *,
+               tag: str = "") -> dict:
+        del role, schema, tag
         said = messages[-1]["content"]
         put.append(said)
         line = said.rsplit(": ", 1)[-1]
@@ -101543,14 +101545,24 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
         gr.Fact(known, "page", where="p1", quote=known)]))
     party = run_mod.Party.of(["fighter"], level=1, seed=3)
     live = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
-    board, real = tbl.lay(party, seed=23), llm.structured
-    llm.structured = canned
+    board = tbl.lay(party, seed=23)
+    camp = run_mod.Campaign(module="probeK")
+    dead = run_mod.Campaign(module="probeK")
     try:
-        beats = [bt.one_beat(
-            live, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-            Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
-            party_level=1) for _ in range(2)]
-        run_mod._keep(run_mod.Campaign(module="probeK"), scene, live)
+        with patch.object(llm, "structured", canned):
+            beats = [bt.one_beat(
+                live, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
+                party_level=1) for _ in range(2)]
+            run_mod._keep(camp, scene, live)
+        # A model that gives no answer loses the detail, and must say so.
+        lost = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
+        with patch.object(llm, "structured", lambda *_a, **_k: {}):
+            bt.one_beat(
+                lost, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
+                party_level=1)
+            run_mod._keep(dead, scene, lost)
         quiet = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
         for _ in range(2):
             bt.one_beat(
@@ -101559,7 +101571,6 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
                 ask_human=lambda _a, _s: ("Where is Odrick?", ""))
         bt.collect_kept(quiet)
     finally:
-        llm.structured = real
         board.strike()
     asked = [st for st in beats[1].standing if st.about == "Odrick"]
     facts = asked[0].facts if asked else ()
@@ -101583,6 +101594,10 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     out.that(all(v in bt._RECORD for v in bt._COMPARED),
              "and the prompt names every verdict the schema allows",
              f"{bt._COMPARED}")
+    out.that(any("NOT kept" in x and "Odrick" in x for x in dead.log)
+             and not any("NOT kept" in x for x in camp.log),
+             "a detail lost to a silent model is said in the log, and only "
+             "then", f"{dead.log} against {camp.log}")
     out.that(quiet.told.find("Odrick") is None,
              "with no model nothing is judged, so nothing is kept", "")
 
