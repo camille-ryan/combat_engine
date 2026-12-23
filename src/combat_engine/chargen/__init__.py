@@ -4208,10 +4208,28 @@ def second_card(ref: str) -> str:
     return ref[:-1] if ref[-1:].isalpha() and ref[:-1] in REGISTRY else ""
 
 
+@dataclass(frozen=True)
+class PowerSlot:
+    """One power a person may choose, and everything that could fill it. #1960."""
+
+    #: `at-will`, `encounter`, `daily`, or `utility` for whatever is printed there.
+    kind: str
+    level: int
+    offers: tuple[str, ...]
+    #: Those of `offers` that suit this build. The rest are legal and worse at it.
+    suits: frozenset[str]
+    #: What the dealer would put here.
+    dealt: str
+    #: Which of several alike this is, from 0, and how many there are.
+    nth: int = 0
+    of: int = 1
+
+
 def loadout(
     cls: str, level: int = 1, build: Build | None = None, rng: Random | None = None,
     who_chassis: str = "", trained: Iterable[str] = (),
     feats: Iterable[str] = (), race: str = "", theme: str = "",
+    choose: Callable[[PowerSlot], str] | None = None,
 ) -> list[str]:
     """What one character knows, drawn from the leg of the fork it took.
 
@@ -4250,6 +4268,10 @@ def loadout(
 
     Empty by default, so every existing caller deals exactly the hand it
     did. See `dsl.SkillPowers`.
+
+    **`choose` is asked for each power a player would pick**, after the dealer
+    has drawn its own, so answering with `PowerSlot.dealt` every time is the
+    dealt hand. Class features and what a feat buys are not asked about. #1960.
     """
     # Imported for the side effect: this is what registers the rows.
     import combat_engine.content
@@ -4452,10 +4474,25 @@ def loadout(
         pool = sorted(p.ref for p in (on_leg or here) if p.ref not in out)
         spare = sorted(p.ref for p in here if p.ref not in out and p.ref not in pool)
         chosen = _best_of(pool, count, cls, build, pick)
+        # A row not finished yet is refused in play, so nobody is offered one.
+        offers = [r for r in (*pool, *spare)
+                  if r in chosen or not REGISTRY[r].unfinished]
+        suits = frozenset(pool)
         # A thin leg is topped up from the rest of the class rather than
         # leaving the character with one at-will.
         while len(chosen) < count and spare:
             chosen.append(spare.pop(0))
+            offers += [r for r in chosen if r not in offers]
+        if choose is not None:
+            picked: list[str] = []
+            for nth in range(len(chosen)):
+                left = tuple(r for r in offers if r not in picked)
+                dealt = next((r for r in chosen if r not in picked), left[0])
+                said = choose(PowerSlot(
+                    usage.value if usage is not None else "utility", at,
+                    left, suits, dealt, nth, len(chosen)))
+                picked.append(said if said in left else dealt)
+            chosen = picked
         return sorted(chosen)
 
     # **And the gains a dealt class feature takes AWAY.** Read against
@@ -4556,7 +4593,8 @@ def dealt_hand(seed: int | str, cls: str, level: int,
                build: Build, who_chassis: str = "", race: str = "",
                trained: Iterable[str] | None = None,
                feats: Iterable[str] = (), theme: str = "",
-               pinned: tuple[str, ...] = ()) -> list[str]:
+               pinned: tuple[str, ...] = (),
+               choose: Callable[[PowerSlot], str] | None = None) -> list[str]:
     """The hand a seed deals this class, **before** `power_swap` takes its
     card back. One derivation, for everybody who needs to predict it.
 
@@ -4608,7 +4646,7 @@ def dealt_hand(seed: int | str, cls: str, level: int,
     # addition behaviour-neutral for every existing draw. #1282.
     hand = loadout(cls, level, build, Random(f"{seed}:{cls}:{build.name}"),
                    who_chassis=who_chassis, trained=trained, feats=feats,
-                   race=race, theme=theme)
+                   race=race, theme=theme, choose=choose)
     # The same key `spawn` and `Party.of` record the options on, so the powers
     # kept are the ones the sheet says were chosen. #1923.
     return settle(hand, _build_options(

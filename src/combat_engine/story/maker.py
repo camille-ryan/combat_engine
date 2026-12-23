@@ -88,6 +88,9 @@ class Question:
     default: int = 0
     #: True when the answer may be repeated -- feats and powers are lists.
     many: bool = False
+    #: What sort of power is asked for, and at which level it is gained.
+    kind: str = ""
+    level: int = 0
 
     @property
     def dealt(self) -> str:
@@ -224,32 +227,30 @@ def interview(
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
     # dealer and that one produce the identical `Sheet`. #1162.
-    dealt_hand = chargen.dealt_hand(seed, cls, level, build,
-                                    who_chassis=chassis, race=race)
-    hand: list[str] = []
-    for slot, printed in enumerate(dealt_hand):
-        # Candidates for this slot are the powers the dealer could have put
-        # there. `power_options` ranks them; the dealt one is the default.
-        ranked = _ranked(ranking.power_options(list(dealt_hand), cls, build))
-        if printed not in [o.ref for o in ranked]:
-            ranked.insert(0, Option(ref=printed, why="what you would be dealt"))
-        ranked = [o for o in ranked if o.ref not in hand]
-        if not ranked:
-            hand.append(printed)
-            continue
+    def _pick_the_power(slot: chargen.PowerSlot) -> str:
+        # All of them, best first, with what suits this build ahead of the rest.
+        found = ranking.power_options(list(slot.offers), cls, build)
+        options = _ranked(
+            sorted(found, key=lambda c: c.ref not in slot.suits), limit=len(found))
+        which = f" ({slot.nth + 1} of {slot.of})" if slot.of > 1 else ""
         question = Question(
             key="power",
-            prompt=f"Power {slot + 1} of {len(dealt_hand)}?",
-            options=ranked,
-            default=_index_of(ranked, printed),
+            prompt=f"Which level {slot.level} {slot.kind} power?{which}",
+            options=options,
+            default=_index_of(options, slot.dealt),
             many=True,
+            kind=slot.kind,
+            level=slot.level,
         )
-        hand.append(ranked[answer(question)].ref)
+        return options[answer(question)].ref
+
+    hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
+                              race=race, choose=_pick_the_power)
 
     # -- feats -------------------------------------------------------------
     dealt_feats = chargen.feats_for(
         cls, level, build,
-        Random(f"{seed}:{cls}:{build.name}:feats"), list(dealt_hand), race,
+        Random(f"{seed}:{cls}:{build.name}:feats"), list(hand), race,
     )
     taken: list[str] = []
     for slot in range(chargen.feat_slots(level, race)):

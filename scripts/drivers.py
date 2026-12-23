@@ -102790,6 +102790,46 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
         f"{len(dealt.powers)} powers dealt, "
         f"{len(set(by_power.powers) ^ set(dealt.powers))} differ",
     )
+    # **A question that offers only what was coming anyway is not a choice.** It
+    # changed the hand's order, which the line above took for a change. #1960.
+    asked: list[mk.Question] = []
+
+    def sworn(question: mk.Question) -> int:
+        # The kind that picks its powers: a knight's page hands it all of them.
+        if question.key == "chassis":
+            return [o.ref for o in question.options].index("weaponmaster")
+        return question.default
+
+    def last(question: mk.Question) -> int:
+        if question.key != "power":
+            return sworn(question)
+        asked.append(question)
+        return len(question.options) - 1
+
+    by_last = mk.interview(last, level=1, seed=7, cls="fighter")
+    plain = mk.interview(sworn, level=1, seed=7, cls="fighter")
+    out.that(
+        [(q.kind, q.level) for q in asked]
+        == [("at-will", 1), ("at-will", 1), ("encounter", 1), ("daily", 1)],
+        "a level 1 fighter is asked for two powers for every turn, one for"
+        " each fight and one for each day, and for none its class hands it",
+        str([(q.kind, q.level) for q in asked]),
+    )
+    out.that(
+        bool(asked) and all(
+            any(o.ref not in plain.powers for o in q.options) for q in asked),
+        "and each question offers powers it was not going to be dealt",
+        str([len(q.options) for q in asked]),
+    )
+    took = [q.options[-1].ref for q in asked]
+    gone = set(plain.powers) - set(by_last.powers)
+    out.that(
+        len(set(took)) == len(took) and set(took) <= set(by_last.powers)
+        and {q.dealt for q in asked} - set(took) <= gone,
+        "and every one picked is held, in place of the one it was dealt",
+        f"took {took}, holds {[r for r in took if r in by_last.powers]},"
+        f" gave up {sorted(gone)}",
+    )
     by_skill = mk.interview(only("skill"), level=2, seed=7, cls="fighter")
     out.that(
         sorted(by_skill.skills) != sorted(dealt.skills)
