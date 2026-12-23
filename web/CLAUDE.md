@@ -3,7 +3,8 @@
 The page. Vanilla JS as ES modules, no build step, no framework, one
 dependency. `app.js` (state and rendering), `card.js` (hover cards),
 `anim.js`, `coords.js`, `dom.js`, `index.html`, `style.css`. `table.js` (the
-3D tabletop, replay page only so far) and `minis.js` (its paper minis).
+3D table), `minis.js` (its paper minis) and `stage.js` (swaps it in for the
+flat board).
 
 Global rules are in the root `CLAUDE.md`.
 
@@ -48,6 +49,12 @@ Global rules are in the root `CLAUDE.md`.
   nothing here is incremental.
 * **`browser.py` asserts on class names**, so renaming a CSS class is a
   two-file change. Adding nodes is safe.
+* **The flat board stays the authority, hidden, while the 3D table shows.**
+  `stage.js` copies its lit squares over and hands back a square. Light one
+  with `board.tint`, and put what a click means in `app.js`'s `pick`, never
+  in `table.js`.
+* **A skip in `browser.py` that names a missing power or square is a stale
+  seed.** Pick another; it is not a pass.
 * **Three.js is the only dependency**, vendored in `vendor/three/`. Its code
   is never edited; `leaks.py` may need a comment reworded. Import it from
   `table.js` alone, and load `table.js` with `import()`, so the flat board

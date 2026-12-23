@@ -49,6 +49,9 @@ let running = false;
 // token where it actually stands.
 const offsets = new Map();
 
+//: The 3D board's `play(events)`, while it is showing. It acts out the raw events itself.
+let stage = null;
+
 function read() {
   try {
     const saved = localStorage.getItem(STORE_KEY);
@@ -82,6 +85,11 @@ export function setSpeed(name) {
 
 export function stepMs() {
   return SPEEDS[speed].ms;
+}
+
+/** Send events to the 3D board instead of the flat one's tokens. Null to stop. */
+export function setStage(play) {
+  stage = play || null;
 }
 
 /** Whether the board is mid-playback and a render would jump ahead of it. */
@@ -127,7 +135,9 @@ export function flush() {
 export function enqueue(event) {
   if (stepMs() === 0 || !event) return;
   const kind = event.kind;
-  if (kind === "moved" && event.actor && event.data?.from && event.data?.to) {
+  if (stage) {
+    queue.push(event);
+  } else if (kind === "moved" && event.actor && event.data?.from && event.data?.to) {
     queue.push({ do: "walk", actor: event.actor, from: event.data.from, to: event.data.to });
   } else if (kind === "attack_rolled" && event.actor && event.target) {
     queue.push({ do: "lunge", actor: event.actor, at: event.target });
@@ -143,8 +153,8 @@ async function run() {
   running = true;
   try {
     while (queue.length) {
-      const step = queue.shift();
-      await play(step);
+      if (stage) await stage(queue.splice(0));
+      else await play(queue.shift());
     }
   } finally {
     running = false;

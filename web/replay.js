@@ -11,17 +11,10 @@
  */
 
 import * as anim from "./anim.js";
-import { actorsById, renderBoard, renderOrder, withNames } from "./board.js";
-import {
-  choiceCard,
-  creatureCard,
-  hideCard,
-  moveCard,
-  showCard,
-  thingCard,
-  zoneCard,
-} from "./card.js";
+import { renderBoard, renderOrder, withNames } from "./board.js";
+import { choiceCard, hideCard, moveCard, showCard } from "./card.js";
 import { clear, div } from "./dom.js";
+import { createStage } from "./stage.js";
 
 const el = {
   where: document.getElementById("where"),
@@ -40,9 +33,6 @@ const el = {
   showRaw: document.getElementById("show-raw"),
   run: document.getElementById("run"),
   speed: document.getElementById("speed"),
-  tabletop: document.getElementById("tabletop"),
-  table: document.getElementById("table"),
-  flat: document.querySelector(".board-wrap"),
 };
 
 //: The recording on screen, and where in it we are.
@@ -214,46 +204,8 @@ async function pinNote() {
 
 // ----------------------------------------------------------------- tabletop
 
-const STORE_KEY = "dnd4e.tabletop";
-
 //: The 3D board, or null while the flat one is showing.
 let table = null;
-let built = null;
-
-function hoverCard({ actor, zone, thing }) {
-  if (actor) return creatureCard(actor, withNames);
-  if (thing) return thingCard(thing);
-  return zoneCard(zone, (actorsById().get(zone.owner) || {}).label || zone.owner);
-}
-
-/** Fetched on first use, so a reader of the flat board never downloads the library. */
-async function useTable(on) {
-  if (on && !built) {
-    try {
-      const { createTable } = await import("./table.js");
-      el.table.hidden = false;
-      let over = null;
-      built = createTable(el.table, {
-        onHover(found, ev) {
-          const now = found && (found.actor || found.zone || found.thing);
-          if (now && now === over) moveCard(ev);
-          else if (now) showCard(hoverCard(found), ev);
-          else hideCard();
-          over = now;
-        },
-      });
-    } catch (err) {
-      say(`no 3D board here: ${err.message || err}`, "bad");
-      el.tabletop.checked = on = false;
-    }
-  }
-  stop();
-  table = on ? built : null;
-  el.table.hidden = !on;
-  el.flat.hidden = on;
-  document.body.classList.toggle("tabletop", on);
-  show(at);
-}
 
 // ------------------------------------------------------------------ running
 
@@ -362,8 +314,6 @@ document.addEventListener("keydown", (ev) => {
   if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName)) return;
   if (ev.key === "ArrowLeft") jump(at - 1);
   if (ev.key === "ArrowRight") jump(at + 1);
-  if (table && ev.key === "q") table.rotate(-1);
-  if (table && ev.key === "e") table.rotate(1);
 });
 
 el.run.addEventListener("click", run);
@@ -376,15 +326,14 @@ for (const [name, spec] of Object.entries(anim.SPEEDS)) {
 el.speed.value = anim.getSpeed();
 el.speed.addEventListener("change", () => anim.setSpeed(el.speed.value));
 
-document.getElementById("turn-left").addEventListener("click", () => table?.rotate(-1));
-document.getElementById("turn-right").addEventListener("click", () => table?.rotate(1));
-document.getElementById("recentre").addEventListener("click", () => table?.recentre());
-el.tabletop.addEventListener("change", () => {
-  localStorage.setItem(STORE_KEY, el.tabletop.checked ? "on" : "off");
-  useTable(el.tabletop.checked);
+createStage({
+  onFail: (why) => say(why, "bad"),
+  onSwitch(now) {
+    stop();
+    table = now;
+    show(at);
+  },
 });
-el.tabletop.checked = localStorage.getItem(STORE_KEY) !== "off";
-if (el.tabletop.checked) useTable(true);
 
 refreshList()
   .then((all) => (all.length ? open(all[0].name) : say("nothing recorded yet")))

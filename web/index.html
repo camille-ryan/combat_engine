@@ -111,7 +111,18 @@
          its own column to read down. -->
     <main>
       <section class="pane pane-board">
-        <h2>Board</h2>
+        <h2>
+          Board
+          <label class="raw-toggle"><input id="tabletop" type="checkbox" /> 3D table</label>
+        </h2>
+        <!-- `table.js` puts its canvas in here. Drag to pan, wheel to zoom. -->
+        <div id="table" class="table-stage" hidden>
+          <div class="table-tools">
+            <button id="turn-left" type="button" title="Turn the table (Q)">&#8634;</button>
+            <button id="turn-right" type="button" title="Turn the table (E)">&#8635;</button>
+            <button id="recentre" type="button" title="Whole board">&#8962;</button>
+          </div>
+        </div>
         <!-- #movement and #highlights are absolutely positioned and #board is
              not, so .board-wrap is the containing block all three resolve
              against. They must stay siblings inside it: coords.js `place()`

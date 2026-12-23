@@ -1,6 +1,6 @@
 # Tabletop board: paper minis on a 3D table
 
-Status: steps 1 to 3 built, on the replay page. Camille liked the feel. Next: step 4.
+Status: steps 1 to 4 built. Camille liked the feel. Next: step 5.
 
 ## Decided with Camille (paraphrase, chat 2026-12-22)
 
@@ -72,8 +72,10 @@ like get one cutout per creature kind.
 3. **Parts.** Built: every shape, head, armour and shield, and most weapon
    groups. Drawing another weapon changes the mini.
    *Stop: Camille judges the art.*
-4. **Play on it.** Clicks, hover cards, aim and move squares, zones.
-   Port the `browser.py` checks before the new board becomes the default.
+4. **Play on it.** Built. The flat board is hidden but still decides everything:
+   `stage.js` copies its lit squares to the table, and a click on the table goes
+   to the same code as a click on the flat board. Switch: "3D table" above the
+   board, on by default. `browser.py` plays a turn on it.
 5. **Looks.** A picker for hair, skin and colors, saved with the character.
 6. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
 

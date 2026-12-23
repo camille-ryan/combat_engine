@@ -120,6 +120,17 @@ export function onBoard(squares, { width, height }) {
   return squares.filter(([x, y]) => x >= 0 && y >= 0 && x < width && y < height);
 }
 
+/** The square a point on the table is in. */
+export function worldToSquare(x, z) {
+  return [Math.floor(x), Math.floor(z)];
+}
+
+/** Whichever of `squares` has its middle nearest a point on the table. */
+export function nearestSquare(squares, x, z) {
+  const far = ([sx, sy]) => Math.hypot(sx + 0.5 - x, sy + 0.5 - z);
+  return squares.reduce((a, b) => (far(b) < far(a) ? b : a));
+}
+
 /** One step of a walk, in world units. */
 export function worldDelta(from, to) {
   return { dx: to[0] - from[0], dz: to[1] - from[1] };
