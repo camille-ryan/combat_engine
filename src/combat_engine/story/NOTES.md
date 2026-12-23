@@ -3509,6 +3509,37 @@ the made-up parcels too, for the same reason.
 Of 35 breaks tried on purpose, one was not caught at first: a named item
 swapped for another of its level. The rule's named item had no level then.
 
+## The party that never rested (#1981)
+
+A rest happened only where a book had a page about resting. Three converted
+adventures have none, so a party went through as many as 34 fights on one
+day's strength, and a player had no way to ask. Found by accident, playing
+whole adventures to see what level the party reached (#1970): in one, a wizard
+walked into the second fight at 9 below zero.
+
+The printed rule is that a short rest needs five minutes and nothing else, so
+that is now what happens after a fight. **The page has to say no, not yes.**
+It says so rarely and plainly: a dungeon where the prisoner has hours left, a
+temple where nobody sleeps well.
+
+* **Refused is said in the players' words**, because the reason is usually the
+  story: `no_night` is read out as it is written.
+* **`NIGHT_AFTER = 2` is ours, not the book's.** The book says twelve hours and
+  `Campaign.clock` counts scenes. How often a party should sleep sets how hard
+  the game is, and is Camille's to say.
+* **The rest runs after the scene is over and again before the next.** The
+  second is for a game saved before any of this, whose party would otherwise
+  walk into one more fight unrested.
+* **A forfeited rest is now the next one**, not whichever rest scene came
+  next, which could be chapters away.
+* **A player's line is read by rule, not by the model**, so it works with none
+  running. "The rest of the gold" and "we should kill the rest" both read as
+  asking at first.
+* `drivers.unrested` had walked from fight to fight to get an unrested party.
+  Its scenes now say there is no time, which is the only way left to be one.
+* **The DM is told what was answered**, in the same words the players get.
+  Before, it could describe a night that was then refused.
+
 ## Quests nobody was paid for (#1975, #1976)
 
 Three converted adventures wrote their quests on a scene. The loader reads

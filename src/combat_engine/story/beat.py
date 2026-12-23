@@ -455,6 +455,10 @@ class Playing:
     #: includes failures, and a failed Perception does not reveal anybody.
     found: set[str] = field(default_factory=set)
     leads_to: str = ""
+    #: Asked of a player's own line: may the party rest? `""` when it is not
+    #: about that. `resting` is what the DM is told this beat, by slot. #1981.
+    rests: Callable[[str], str] | None = None
+    resting: dict[int, str] = field(default_factory=dict)
 
     def cast(self) -> tuple:
         """Who is in the scene as far as anybody can tell.
@@ -1776,6 +1780,8 @@ class Director:
                 r.affordance == START_FIGHT or r.affordance.startswith(SETS_OFF)
                 for r in rulings):
             told.append(CALM)
+        if playing.resting:
+            told += dict.fromkeys(playing.resting.values())
         # **A vignette's framing, every beat and not only the opening one.**
         # The opposite call from `THE SCENE` one block up, and for the
         # opposite reason: that text contains one-time offers, which is why
@@ -1850,6 +1856,8 @@ class Director:
             if not r.affordance or r.affordance == "none"
         } | {i.slot for i in intents
              if not any(r.slot == i.slot for r in rulings)}
+        # It has an answer, above. "It did not work" beside "it will" is two.
+        nothing -= set(playing.resting)
         mine = [i for i in intents if not i.played]
         theirs = [i for i in intents if i.played]
         def mark(i: Intent) -> str:
@@ -1888,6 +1896,8 @@ class Director:
             """
             aid = getattr(ruled.get(i.slot), "affordance", "none")
             tail = "   [ATTEMPTED ONLY]" if i.slot in nothing else ""
+            if aid == "none" and i.slot in playing.resting:
+                return f"  {i.name}: asked to rest, which is answered above"
             if aid == "none":
                 return (f"  {i.name}: something this scene has no answer "
                         f"for -- react to them, invent nothing{tail}")
@@ -2320,6 +2330,10 @@ def one_beat(
                 slot=actor.slot, name=actor.name, played=False,
                 speech=speech, doing=doing))
 
+    playing.resting = {
+        i.slot: told for i in beat.intents if playing.rests is not None
+        and (told := playing.rests(f"{i.speech} {i.doing}"))}
+
     got = pending.get()
     slots, theirs = got if got is not None else ([], [])
     beat.joined = slots
@@ -2571,6 +2585,7 @@ def play_scene(
     resolve: Resolver | None = None,
     stop: Callable[[], bool] | None = None,
     may_end: Callable[[Playing], bool] | None = None,
+    rests: Callable[[str], str] | None = None,
 ) -> Playing:
     """Run a roleplay scene to its end.
 
@@ -2582,7 +2597,7 @@ def play_scene(
     conversation that has not visibly started.
     """
     playing = Playing(scene=scene, asked=set(asked or ()), carried=carried,
-                      canon=canon, told=told, options=options)
+                      canon=canon, told=told, options=options, rests=rests)
     while not playing.over:
         made = one_beat(playing, table, actors, director,
                         ask_human=ask_human, party_level=party_level,

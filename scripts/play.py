@@ -44,6 +44,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
@@ -332,6 +333,23 @@ def scene_over(playing: beat_mod.Playing) -> bool:
     except EOFError:
         return True
     return not said.startswith("n")
+
+
+def stop_and_rest(campaign: save_mod.Campaign, module: Any, *, dice: bool,
+                  printed: Any) -> None:
+    """Go on, or stop? Only asked of somebody at a keyboard. #1981."""
+    while True:
+        try:
+            said = input("  [Enter to go on, 'rest' for five minutes, 'sleep' "
+                         "for the night] ").strip().lower()
+        except EOFError:
+            return
+        if said not in ("rest", "sleep"):
+            return
+        made = run_mod.rest(campaign, module, night=said == "sleep")
+        for line in made.lines:
+            print(f"   {line if dice else line.named(printed)}")
+        print(f"   {run_mod.party_line(campaign)}")
 
 
 def declare(actor: beat_mod.Actor, situation: str) -> tuple[str, str]:
@@ -810,6 +828,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
         if made.outcome == "lost" and made.scene.kind == "combat":
             print("The party is beaten. The campaign stops here.")
             break
+        if live and not campaign.finished:
+            stop_and_rest(campaign, module, dice=dice, printed=printed)
 
     print("=== " + ("the party is dead, and the campaign is over"
                     if campaign.ended == "wiped" else

@@ -35,7 +35,8 @@ like it worked.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+import re
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
@@ -1592,6 +1593,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
         may_end=may_end,
+        rests=_hears_rest(campaign, module, scene, step),
         # The one draw the beat loop makes -- who the DM turns to -- follows
         # the documented stream shape and so needs the campaign's seed.
     )
@@ -2120,6 +2122,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         asked=set(campaign.recalled),
         canon=_canon(module, _books(campaign)),
         told=campaign.told, carried=carried,
+        rests=_hears_rest(campaign, module, scene, step),
     )
     step.played = playing
     campaign.recalled = sorted(playing.asked)
@@ -4159,13 +4162,10 @@ def rested_since_the_last_fight(campaign: Campaign, module: Module) -> bool:
     Needs no new bookkeeping, which is what the issue noticed: `visited`
     already holds the sequence and the module already knows each kind.
     """
-    for scene_id in reversed(campaign.visited):
-        scene = module.scenes.get(scene_id)
-        if scene is None:
-            continue
-        if scene.kind == "rest":
+    for kind, _night in _back(campaign, module):
+        if kind == "rest":
             return True
-        if scene.kind == "combat":
+        if kind == "combat":
             return False
     return True
 
@@ -4195,16 +4195,181 @@ def _already_rested(campaign: Campaign, module: Module) -> bool:
     `since_rest` counter -- is another number to keep in step with the
     thing it describes.
     """
-    for scene_id in reversed(campaign.visited):
-        scene = module.scenes.get(scene_id)
-        if scene is None:
-            continue
-        if scene.kind == "rest":
-            if scene.extended:
-                return True
-            continue
-        return False
+    for kind, night in _back(campaign, module):
+        if kind != "rest":
+            return False
+        if night:
+            return True
     return False
+
+
+def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
+    """Each scene's kind and each rest, newest first, and was it a night."""
+    camps = list(campaign.camps)
+    for n in range(len(campaign.visited), -1, -1):
+        while camps and camps[-1][0] >= n:
+            yield "rest", bool(camps.pop()[1])
+        scene = module.scenes.get(campaign.visited[n - 1]) if n else None
+        if scene is not None:
+            yield scene.kind, scene.kind == "rest" and scene.extended
+
+
+#: Fights since the last night before the party may sleep again by asking. The
+#: page says twelve hours and nothing here counts hours, so this is ours. A
+#: scene the book wrote as a night's rest is not held to it. #1981.
+NIGHT_AFTER = 2
+
+#: A player's own line asking to stop. Read by rule, so it works with no model.
+_ASKS_NIGHT = re.compile(
+    r"\b(?:make|set up|pitch|strike up) camp\b|\b(?:long|extended) rest\b"
+    r"|\b(?:rest|sleep|camp|bed down|stop)\b[^.?!]{0,20}\b(?:for the night(?! \w)|"
+    r"until (?:morning|dawn|tomorrow))\b|\bspend the night\b"
+    r"|\b(?:we|let's|let us)(?: \w+){0,3} sleep\b", re.I)
+_ASKS_REST = re.compile(
+    r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
+    r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
+    r"|\btake (?:a|some) rest\b", re.I)
+_NOT_ASKED = re.compile(
+    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you)\b", re.I)
+
+
+def asks_to_rest(line: str) -> str:
+    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop."""
+    if _NOT_ASKED.search(line):
+        return ""
+    return ("night" if _ASKS_NIGHT.search(line)
+            else "short" if _ASKS_REST.search(line) else "")
+
+
+#: What the DM is told when a player asks to stop. **Settled before it writes**,
+#: or it describes a night that never happens. Orders, not facts, so neither
+#: can be read out as it stands. #1981.
+REST_YES = {
+    "night": "THE PARTY ASKED TO SLEEP HERE, and it will, once this talk is"
+             " over. Have somebody agree to it in a few words. Do not write"
+             " the night itself, and do not say that anybody has slept.",
+    "short": "THE PARTY ASKED TO STOP AND REST, and it will, for five minutes,"
+             " once this talk is over. Have somebody agree to it in a few"
+             " words. Do not write the rest itself.",
+}
+REST_NO = ("THE PARTY ASKED TO REST, and it cannot. Nobody rests, sleeps or"
+           " makes camp in what you write. Have somebody tell them why:\n  ")
+
+
+def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
+                step: Step) -> Callable[[str], str]:
+    """Answers a player's line that asks to rest, for the DM to put in words."""
+    def heard(line: str) -> str:
+        asked = asks_to_rest(line)
+        # A scene that is a rest already is one: they are at camp.
+        if not asked or scene.kind == "rest":
+            return ""
+        why = why_not_rest(campaign, module, night=asked == "night", here=scene)
+        if why:
+            step.say(f"No {asked} rest: {why}", "note", why)
+            return REST_NO + why
+        campaign.wants_rest = asked
+        return REST_YES[asked]
+    return heard
+
+
+def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
+                 here: Scene | None = None) -> str:
+    """What stops the party resting now, in words for the players, or `""`.
+
+    `here` is the scene being played. Between scenes it is the one just left.
+    """
+    if campaign.finished or not campaign.party.sheets:
+        return "There is nobody left to rest."
+    if here is None:
+        here = next((module.scenes[s] for s in reversed(campaign.visited)
+                     if s in module.scenes), None)
+    if here is not None and here.no_rest:
+        return here.no_rest
+    if not night:
+        return ""
+    if here is not None and here.no_night:
+        return here.no_night
+    fights = 0
+    for kind, slept in _back(campaign, module):
+        if kind == "rest" and slept:
+            break
+        fights += kind == "combat"
+    if fights < NIGHT_AFTER:
+        # Said by an innkeeper as often as not, so no rule is quoted in it.
+        return "It is too early to sleep. Nobody is tired enough yet."
+    return ""
+
+
+def rest(campaign: Campaign, module: Module, *, night: bool = False,
+         made: Step | None = None) -> Step:
+    """The party stops between scenes: five minutes, or a night. #1981.
+
+    > *"A short rest allows a creature to regain the use of encounter powers
+    > and spend healing surges to regain hit points."*
+
+    Whoever plays may ask for either. Refused, it says what stops them and
+    nothing changes. **The rest a lost scene cost is spent here too**, or the
+    penalty would be paid by whichever rest scene came next, chapters later.
+    """
+    here = next((module.scenes[s] for s in reversed(campaign.visited)
+                 if s in module.scenes), module.scenes[module.start])
+    if made is None:
+        made = Step(scene=here)
+    if why := why_not_rest(campaign, module, night=night):
+        made.outcome = "refused"
+        made.say(f"No {'night' if night else 'short'} rest: {why}", "note", why)
+        return made
+    campaign.camps.append([len(campaign.visited), int(night)])
+    if campaign.denied:
+        campaign.denied = False
+        made.say("Refused: the scene the party lost cost them this rest, "
+                 "so nothing comes back.", "note",
+                 "The party gets nothing from this rest, because of what it "
+                 "lost earlier.")
+        return made
+    if night and here.asleep:
+        made.say(here.asleep, "scene")
+    if night:
+        _out_of_the_cold(campaign, here, made)
+    campaign.party.rest(extended=night)
+    if night:
+        campaign.encounters = 0
+        campaign.rests += 1
+        for line in affliction.tick(
+                campaign.party, seed_for(campaign, here, "disease")):
+            made.say(line, "note")
+        made.say("Extended rest: everything back.", "note",
+                 "The party takes a long rest, and gets everything back.")
+    else:
+        made.say("Short rest: encounter powers back, surges spent to heal.",
+                 "note",
+                 "The party takes a short rest, and patches itself up.")
+    return made
+
+
+def _breather(campaign: Campaign, module: Module, made: Step, *,
+              before: bool = False) -> None:
+    """Whatever rest is owed between two scenes. #1981.
+
+    Called after a scene, and again **before** the next for a campaign saved
+    when the party could not rest. That one is silent if it is refused: it
+    was said as the last scene ended.
+    """
+    wants, campaign.wants_rest = campaign.wants_rest, ""
+    if campaign.finished or not campaign.party.sheets \
+            or module.scene(campaign.scene).kind == "rest":
+        return
+    outcome = made.outcome
+    slept = False
+    if wants == "night":
+        slept = rest(campaign, module, night=True, made=made).outcome != "refused"
+    owed = wants == "short" or not rested_since_the_last_fight(campaign, module)
+    stopped = why_not_rest(campaign, module, night=False)
+    # Asked for a night and told there is no time: that is not said twice.
+    if owed and not slept and not (stopped and (before or wants == "night")):
+        rest(campaign, module, made=made)
+    made.outcome = outcome
 
 
 def _due(campaign: Campaign, module: Module, made: Step) -> str:
@@ -4383,6 +4548,8 @@ def step(
             "note",
         )
         return made
+
+    _breather(campaign, module, made, before=True)
 
     # One line per paragraph. The read-aloud text an adventure prints is
     # several paragraphs and `importer.read_aloud` keeps the breaks, so
@@ -4653,6 +4820,7 @@ def step(
     # relabelled by a later call, and a running one keeps the empty string.
     if not campaign.scene and not campaign.ended:
         campaign.ended = "wiped" if not campaign.party.sheets else "module"
+    _breather(campaign, module, made)
     if record:
         record_scene(campaign, made)
     campaign.note(

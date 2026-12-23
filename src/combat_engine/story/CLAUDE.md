@@ -261,10 +261,10 @@ design.
   so a prevented event is retired rather than pending for ever, a
   cancellation is **announced**, and `says` is told to the players — a
   deadline is useless as pacing if it is a secret.
-* **An extended rest is once per day.** A short rest does not launder one; a
-  refused extended rest is still a short rest; the answer is derived from
-  `visited` rather than counted into a field. The refusal must not print the
-  benefit it declined to give.
+* **The party rests by itself after a fight, and sleeps when a player asks**
+  (`run.rest`). A page that forbids either says why in `no_rest` or
+  `no_night`, **in words to the players**. A night is once per day, one
+  refused in a rest scene is a short rest, and a refusal prints no benefit.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.
