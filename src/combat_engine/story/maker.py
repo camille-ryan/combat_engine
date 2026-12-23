@@ -75,6 +75,8 @@ class Option:
     #: `0.0` where the thing is not scored at all -- a class, a build.
     score: float = 0.0
     why: str = ""
+    #: Who this is, where the option is a person: a page may draw them. #1962.
+    sheet: Sheet | None = None
 
 
 @dataclass

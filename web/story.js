@@ -17,6 +17,8 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
+import { paintMini, recipeFor } from "./minis.js";
+
 const POLL_MS = 700;
 
 const state = {
@@ -104,12 +106,13 @@ function drawChoices(asked) {
   state.choices = now;
   if (!on) return;
   $("choosing-prompt").textContent = asked.prompt;
-  const button = (words, more, act) => {
+  const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "choice-button";
     const head = document.createElement("b");
     head.textContent = words;
+    if (mini) b.append(paintMini(recipeFor({ side: "pc", id: words, label: words, role: "", mini })).face);
     b.append(head);
     if (more) b.append(more);
     b.addEventListener("click", () => {
@@ -127,7 +130,8 @@ function drawChoices(asked) {
       // "NAME, a such-and-such: what they do". The name is on the button already.
       const about = o.text.replace(`${person}, `, "");
       return button(person ? `Ask ${person} to join you` : INN[o.ref] || o.ref,
-        person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text : "", () => answer({ pick: i }));
+        person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
+        () => answer({ pick: i }), o.mini);
     })));
 }
 

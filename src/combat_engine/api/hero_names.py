@@ -15,7 +15,7 @@ STONE = (
     "Vigga", "Drummond", "Keldra", "Hrodin", "Osmek", "Eldrun", "Garvolt", "Bruni",
 )
 LEAF = (
-    "Aelisse", "Thalien", "Sylwen", "Ilyan", "Merethil", "Celadrin", "Nuvielle", "Faelor",
+    "Aelisse", "Thalien", "Sylwen", "Ilyan", "Merethil", "Olivane", "Nuvielle", "Faelor",
     "Lirien", "Oristel", "Elowin", "Saerith", "Ondriel", "Emberil", "Thessaly", "Aranel",
     "Quilleth", "Yavien", "Laurion", "Nimue", "Calathes", "Rilien", "Ysmeral", "Fenwel",
 )

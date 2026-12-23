@@ -726,6 +726,13 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                                   "Set out"],
                "the inn has people to ask along, a friend, another hero or setting out",
                str(first))
+    faces = page.locator(".choice-button:has(canvas)")
+    drawn = page.locator(".choice-button canvas").evaluate_all(
+        "(all) => new Set(all.map((c) => c.toDataURL())).size")
+    check.that(faces.count() == 5 == drawn and page.locator(
+        ".choice-button", has_text="Set out").inner_text().endswith("Go alone"),
+        "each of them has a paper mini of their own, and one hero sets out alone",
+        f"{faces.count()} {drawn}")
     page.reload()
     check.that(buttons() == first and "inn" in told(),
                "a reload comes back to the same inn", str(buttons()))

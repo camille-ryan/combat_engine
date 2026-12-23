@@ -225,6 +225,12 @@ def _class_mini(cls: str) -> dto.MiniDTO:
     return mini(world, eid)
 
 
+def face(sheet: Sheet) -> dto.MiniDTO:
+    """What a hero's paper mini is made of, from the sheet alone."""
+    world = hero_gear.blank_world(0)
+    return mini(world, chargen.spawn(world, sheet.character, (3, 3)))
+
+
 def _trait_name(ref: str) -> str:
     return str((localisation().get(ref) or {}).get("name", "")) if names_enabled() else ""
 
