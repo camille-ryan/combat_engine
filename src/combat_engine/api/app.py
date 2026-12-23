@@ -19,18 +19,21 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from combat_engine.story import beat as beat_mod
-from combat_engine.story import llm
+from combat_engine.story import llm, tavern
 from combat_engine.story.module import ModuleError
+from combat_engine.story.save import SaveError
 
 from . import day as day_mode
 from . import dto, render, replay
+from . import hero as hero_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
 from .story import STORIES
@@ -723,6 +726,10 @@ class NewStory(BaseModel):
     #: No model at all -- canned answers, the path `check.py` runs. The
     #: page offers it so a machine with no ollama can still be played.
     scripted: bool = False
+    #: `ready` deals a party. `own` is the player's: a saved `group` or nobody
+    #: yet, filled up at the inn. #1768.
+    heroes: Literal["ready", "own"] = "ready"
+    group: str = ""
 
 
 class PlayOn(BaseModel):
@@ -736,6 +743,8 @@ class Said(BaseModel):
 
     speech: str = ""
     doing: str = ""
+    #: Which of the choices offered, where the question had some.
+    pick: int | None = None
 
 
 def _story(story_id: str) -> story_mode.Story:
@@ -767,8 +776,9 @@ def _director(made: story_mode.Story) -> beat_mod.Director:
 def create_story(body: NewStory | None = None) -> dict:
     ask = body or NewStory()
     try:
-        made = story_mode.start(ask.module, seed=ask.seed, god=ask.god)
-    except (OSError, ModuleError) as exc:
+        made = story_mode.start(ask.module, seed=ask.seed, god=ask.god,
+                                heroes=ask.heroes, group=ask.group)
+    except (OSError, ModuleError, SaveError) as exc:
         raise HTTPException(400, str(exc)) from exc
     made.scripted = ask.scripted
     return story_mode.state(made)
@@ -806,10 +816,66 @@ def play_on_story(story_id: str, body: PlayOn) -> dict:
 @app.post("/api/story/{story_id}/say")
 def say_story(story_id: str, body: Said) -> dict:
     made = _story(story_id)
-    if made.gate.question is None:
+    asked = made.gate.question
+    if asked is None or asked.kind == "hero":
         raise HTTPException(409, "nothing is waiting for a line")
-    story_mode.say(made, body.speech, body.doing)
+    if (asked.kind == "choose") != (body.pick is not None):
+        raise HTTPException(400, "that is not an answer to what was asked")
+    story_mode.say(made, body.speech, body.doing, body.pick)
     return story_mode.state(made)
+
+
+class HeroDraft(BaseModel):
+    """What has been picked so far. The server keeps nothing between calls. #1950."""
+
+    level: int = Field(1, ge=1, le=10)
+    #: Decides what is suggested. The page rolls one per hero and keeps it.
+    seed: int = 0
+    #: A saved group to join, or empty.
+    group: str = ""
+    #: A story whose inn is waiting for this hero. It sets the level.
+    story: str = ""
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class NewHero(HeroDraft):
+    name: str = ""
+
+
+def _awaited(story_id: str) -> tuple[story_mode.Story, int]:
+    """The story waiting for a hero, and the level it wants."""
+    made = _story(story_id)
+    level = story_mode.hero_wanted(made)
+    if not level:
+        raise HTTPException(409, "that story is not waiting for a hero")
+    return made, level
+
+
+@app.post("/api/story/{story_id}/hero")
+def join_story(story_id: str, body: NewHero | None = None) -> dict:
+    """The hero the inn was waiting for. No body is a player who thought again."""
+    made, level = _awaited(story_id)
+    came = None
+    if body is not None:
+        came = tavern.Comer(*hero_mode.made(
+            level, body.seed, made.campaign.party, body.answers, body.name))
+    made.gate.answer_free(came)
+    return story_mode.state(made)
+
+
+@app.post("/api/hero/draft")
+def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
+    if body.story:
+        made, level = _awaited(body.story)
+        return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party)
+    return hero_mode.draft(body.level, body.seed, body.group, body.answers)
+
+
+@app.post("/api/hero")
+def save_hero(body: NewHero) -> dict[str, object]:
+    if not body.group.strip():
+        raise HTTPException(400, "say which group to save the hero in")
+    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name)
 
 
 if WEB.exists():

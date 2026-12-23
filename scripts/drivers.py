@@ -102790,6 +102790,46 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
         f"{len(dealt.powers)} powers dealt, "
         f"{len(set(by_power.powers) ^ set(dealt.powers))} differ",
     )
+    # **A question that offers only what was coming anyway is not a choice.** It
+    # changed the hand's order, which the line above took for a change. #1960.
+    asked: list[mk.Question] = []
+
+    def sworn(question: mk.Question) -> int:
+        # The kind that picks its powers: a knight's page hands it all of them.
+        if question.key == "chassis":
+            return [o.ref for o in question.options].index("weaponmaster")
+        return question.default
+
+    def last(question: mk.Question) -> int:
+        if question.key != "power":
+            return sworn(question)
+        asked.append(question)
+        return len(question.options) - 1
+
+    by_last = mk.interview(last, level=1, seed=7, cls="fighter")
+    plain = mk.interview(sworn, level=1, seed=7, cls="fighter")
+    out.that(
+        [(q.kind, q.level) for q in asked]
+        == [("at-will", 1), ("at-will", 1), ("encounter", 1), ("daily", 1)],
+        "a level 1 fighter is asked for two powers for every turn, one for"
+        " each fight and one for each day, and for none its class hands it",
+        str([(q.kind, q.level) for q in asked]),
+    )
+    out.that(
+        bool(asked) and all(
+            any(o.ref not in plain.powers for o in q.options) for q in asked),
+        "and each question offers powers it was not going to be dealt",
+        str([len(q.options) for q in asked]),
+    )
+    took = [q.options[-1].ref for q in asked]
+    gone = set(plain.powers) - set(by_last.powers)
+    out.that(
+        len(set(took)) == len(took) and set(took) <= set(by_last.powers)
+        and {q.dealt for q in asked} - set(took) <= gone,
+        "and every one picked is held, in place of the one it was dealt",
+        f"took {took}, holds {[r for r in took if r in by_last.powers]},"
+        f" gave up {sorted(gone)}",
+    )
     by_skill = mk.interview(only("skill"), level=2, seed=7, cls="fighter")
     out.that(
         sorted(by_skill.skills) != sorted(dealt.skills)
@@ -102807,6 +102847,164 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
         ),
         "and each is still a complete character",
     )
+
+
+def a_player_is_offered_every_power_and_chooses_the_weapon(out: Result) -> None:
+    """Nothing is hidden from a person making a hero, and what they chose lasts.
+
+    Camille, 2026-12-23:
+
+    > *"I'm not sure about the decision to hide incompatible powers. There needs to be
+    > a path for characters to take the exotic weapon feats and power chains."*
+
+    So a slot offers all that is printed at its level for the class, whatever the
+    hero holds, and the weapon is a question asked before it. #1950.
+    """
+    import json as _json
+    from dataclasses import asdict
+
+    from combat_engine import chargen, story
+    from combat_engine.api import hero_gear
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Ident
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.policy import install, take_turn
+    from combat_engine.policy.doctrine import DoctrinePolicy
+    from combat_engine.story import maker as mk
+    from combat_engine.story import save as saves
+
+    asked: list[mk.Question] = []
+
+    def saying(**said: str) -> mk.Answerer:
+        """Answer these by key, or by which hand or kind of power; else the default."""
+        def answer(q: mk.Question) -> int:
+            asked.append(q)
+            want = said.get(f"{q.key}_{q.kind}".replace("-", "_").rstrip("_"), "")
+            refs = [o.ref for o in q.options]
+            if want in refs:
+                q.meant = True
+                return refs.index(want)
+            return q.default
+        return answer
+
+    def gear_of(sheet: story.Sheet) -> Gear:
+        world = World(Grid(8, 8), Rng(1), Bus())
+        return world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+
+    sword, axe = "w3610", "w3621"
+    mk.interview(saying(chassis="weaponmaster"), level=1, seed=3, cls="fighter")
+    offered = {o.ref for q in asked if q.key == "power" for o in q.options}
+    printed = {
+        p.ref for p in REGISTRY.values()
+        if p.cls.lower() == "fighter" and p.level == 1 and not p.unfinished
+        and p.usage.value in ("at-will", "encounter", "daily")
+        and p.ref in chargen._asks_for_gear() and not chargen.second_card(p.ref)}
+    out.that(
+        len(printed) > 10 and printed <= offered,
+        "a level 1 fighter is offered every power of its class that asks for"
+        " some gear, whether or not it starts with it",
+        f"{len(printed)} printed, not offered: {sorted(printed - offered)}")
+
+    # -- the weapon -----------------------------------------------------------
+    two_hands = next(
+        w.ref for w in chargen.trained_arms(chargen.CLASSES["fighter"], None)
+        if w.hands == "two-handed" and not w.ranged)
+    chosen = mk.interview(saying(chassis="weaponmaster", arms_main=two_hands),
+                          level=1, seed=3, cls="fighter")
+    held = gear_of(chosen)
+    out.that(
+        [w.ref for w in held.held] == [two_hands] and not held.shield,
+        "a fighter who picks a two-handed weapon holds it, with no shield",
+        f"{[w.slug for w in held.held]}, shield {held.shield}")
+    usual = mk.interview(saying(chassis="weaponmaster", arms_main=sword),
+                         level=1, seed=3, cls="fighter")
+    feat_arms = {w for f in usual.feats if f in REGISTRY for w in REGISTRY[f].proficiency}
+    out.that(
+        bool(feat_arms) and [w.ref for w in gear_of(usual).held] == [sword],
+        "one who picks the usual sword keeps it in hand, though its feat came"
+        " with a weapon of its own",
+        f"feat opens {feat_arms}, holds {[w.slug for w in gear_of(usual).held]}")
+    free = gear_of(mk.interview(
+        saying(chassis="weaponmaster", arms_main=sword, arms_off=chargen.EMPTY_HAND),
+        level=1, seed=3, cls="fighter"))
+    pair = gear_of(mk.interview(
+        saying(chassis="weaponmaster", arms_main=sword, arms_off=spare_arm(chargen)),
+        level=1, seed=3, cls="fighter"))
+    out.that(
+        not free.shield and len(free.held) == 1 and pair.two_weapon,
+        "the other hand can be kept empty, or hold a second weapon",
+        f"empty: shield {free.shield}, {len(free.held)} held; pair {pair.two_weapon}")
+    folk = next(r for r, line in chargen.RACES.items()
+                if str(line.size.value).lower() == "small")
+    small = {w.ref for w in chargen.trained_arms(
+        chargen.CLASSES["fighter"], None, folk)}
+    bought = chargen._bought_weapons()
+    out.that(
+        len(small) > 10 and not any(chargen._too_big(chargen.PRINTED[r]) for r in small)
+        and small <= bought,
+        "a small hero is offered no weapon too big for it, and nobody a magic"
+        " blade that has no price",
+        str(sorted(small - bought)))
+
+    # -- a power it cannot use yet ---------------------------------------------
+    needs_two = next(
+        r for r in sorted(printed)
+        if hero_gear.needs(r) == "a two-handed weapon"
+        and REGISTRY[r].usage.value == "at-will")
+    grey = mk.interview(
+        saying(chassis="weaponmaster", arms_main=sword, power_at_will=needs_two),
+        level=1, seed=3, cls="fighter")
+    out.that(
+        needs_two in grey.powers and not hero_gear.in_play(needs_two, gear_of(grey)),
+        "a power the weapon cannot make can be picked, and is kept",
+        f"{needs_two}: held {needs_two in grey.powers}")
+    armed = mk.interview(
+        saying(chassis="weaponmaster", arms_main=two_hands, power_at_will=needs_two),
+        level=1, seed=3, cls="fighter")
+    out.that(
+        hero_gear.in_play(needs_two, gear_of(armed)),
+        "and works once the weapon it asks for is the one picked", needs_two)
+
+    # -- and it lasts ----------------------------------------------------------
+    party = story.Party(sheets=[chosen, *story.Party.of(
+        ["cleric", "rogue", "wizard"], level=1, seed=3).sheets])
+    after = []
+    for n in (1, 2):
+        board = story.field_encounter(3 + n, 1, party=party)
+        mine = next(e for e, i in board.world.each(Ident) if i.ref == "c:fighter")
+        after.append([w.ref for w in board.world.need(mine, Gear).held])
+        fight = Encounter(board.world)
+        policy = DoctrinePolicy()
+        install(board.world, fight, {}, default=policy)
+        fight.start()
+        while not fight.finished and board.world.round <= 6:
+            if (turn := board.world.turn) is None:
+                break
+            take_turn(board.world, fight, turn, policy)
+            fight.advance()
+        story.harvest(board.world, party)
+        # The way a saved group goes to disk and back.
+        party.sheets = [saves._sheet(_json.loads(_json.dumps(asdict(s))))
+                        for s in party.sheets]
+    out.that(
+        after == [[two_hands], [two_hands]],
+        "the weapon picked is the one in hand at the start of two fights in a"
+        " row, saved and loaded between them", str(after))
+    old = asdict(chosen)
+    del old["arms"]
+    one, other = saves._sheet(old), saves._sheet(old)
+    one.arms.append(axe)
+    out.that(
+        other.arms == [] and all(s.arms == [] for s in party.sheets[1:]),
+        "a save from before weapons were asked for loads with none chosen, and"
+        " no two heroes share a list", str(other.arms))
+
+
+def spare_arm(chargen) -> str:  # noqa: ANN001
+    """An off-hand weapon a fighter knows."""
+    return next(w.ref for w in chargen.trained_arms(chargen.CLASSES["fighter"], None)
+                if "off-hand" in w.properties and not w.ranged)
 
 
 def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
@@ -127610,6 +127808,271 @@ def an_objective_moves_the_budget_one_band_and_says_so(out: Result) -> None:
         "asking past the end of the ladder says so",
         next((n for n in capped.notes if "ladder" in n), "no note"),
     )
+
+
+def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
+    """Every clue on the list is proved, and what is thin is named. #1949."""
+    from combat_engine.story import clues
+    from combat_engine.story import module as mod
+
+    def told(sid: str, to: str, **more: Any) -> dict:
+        return {"id": sid, "kind": "roleplay", "name": sid,
+                "exits": [to] if to else [], **more}
+
+    built = mod.parse({
+        "id": "probe", "party_level": 1, "party_size": 4, "start": "yard",
+        "scenes": [
+            told("yard", "well", sets="Wet ropes hang in the yard.",
+                 brief="The cooper did it.", details=["A barrel has no lid."],
+                 npcs=[{"name": "the cook", "wants": "quiet",
+                        "knows": ["the cooper was out all night"],
+                        "hides": ["she let him in"]}],
+                 lore=[{"fact": "coopers mark their own barrels",
+                        "skill": "history", "dc": 12},
+                       {"fact": "rope this wet came out of a well",
+                        "skill": "nature", "band": "easy", "certain": True}],
+                 affordances=[{"id": "look", "what": "look in the barrel",
+                               "skill": "perception",
+                               "win": "a mark is burnt inside it",
+                               "lose": "it smells of brine",
+                               "leads_to": ""}]),
+            told("well", "forge", sets="The well has no rope."),
+            {"id": "forge", "kind": "combat", "name": "forge", "exits": [],
+             "sets": "The cooper is waiting.", "difficulty": "standard",
+             "tactics": "He runs for the well.",
+             "notices": [{"skill": "perception", "dc": 12,
+                          "says": "Somebody is breathing behind the door."}],
+             "foes": [{"count": 1, "name": "the cooper",
+                       "words": ["humanoid"], "role": "brute",
+                       "rank": "standard"}]},
+        ]}, Path("<driver>"))
+
+    def ask(*said: tuple[str, str], by: str = "forge") -> Any:
+        try:
+            return clues.read([{"id": "who", "what": "who did it", "by": by,
+                                "clues": [{"scene": a, "says": b}
+                                          for a, b in said]}], built)[0]
+        except ValueError as e:
+            return str(e)
+
+    good = ask(("yard", "the cooper was OUT  all night"),
+               ("yard", "a barrel has no lid"), ("well", "no rope"))
+    out.that(not isinstance(good, str) and len(good.clues) == 3
+             and not good.worries(),
+             "three clues in two scenes, one of them in plain sight, is sound",
+             f"{good}")
+    for where, says in (("the page only the DM reads", "the cooper did it"),
+                        ("what somebody is hiding", "she let him in")):
+        got = ask(("yard", says))
+        out.that("nothing the players are shown" in str(got),
+                 f"{where} is not a clue", f"{got}")
+    out.that("nothing the players are shown" in str(ask(("forge", "runs for"))),
+             "nor is how a foe fights", "")
+    shown = {(x.how, x.free) for s in built.scenes.values()
+             for x in clues.lines(s)}
+    out.that(shown == {
+        ("read aloud", True), ("seen later in the scene", True),
+        ("if they ask the cook", False), ("history roll", False),
+        ("known without a roll", True), ("if they look in the barrel", False),
+        ("if they fail to look in the barrel", False),
+        ("perception roll", False)},
+        "each line says what it takes to hear it", f"{sorted(shown)}")
+    late = ask(("well", "no rope"), by="yard")
+    out.that("too late" in str(late), "a clue found afterwards is too late",
+             f"{late}")
+    twice = ask(("yard", "the cooper was out"), ("yard", "out all night"))
+    out.that("already counted" in str(twice), "one line is one clue", f"{twice}")
+    out.that("no scene" in str(ask(by="cellar"))
+             and "a clue needs" in str(ask(("cellar", "x"))),
+             "a scene that is not there is named", "")
+
+    def thin(*said: tuple[str, str]) -> str:
+        got = ask(*said)
+        return got if isinstance(got, str) else "; ".join(got.worries())
+
+    out.that(thin() == "0 of 3 clues"
+             and "2 of 3" in thin(("yard", "wet ropes"), ("well", "no rope")),
+             "fewer than three is thin", thin())
+    asked = thin(("yard", "out all night"), ("yard", "coopers mark"),
+                 ("forge", "somebody is breathing"))
+    out.that(asked == "every clue needs a roll or the right question",
+             "so is a thing nobody learns without a roll or a question", asked)
+    one = thin(("yard", "wet ropes"), ("yard", "no lid"), ("yard", "all night"))
+    out.that(one == "every clue is in one scene",
+             "and one the party loses by missing one scene", one)
+
+
+def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
+    """One hero for certain, then whoever they choose. #1768.
+
+    > *"the player makes one character for sure. They can decide to make
+    > others or hire npcs at a tavern or guild to fill out the party."*
+    """
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.story import Party, llm, maker, tavern
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    built = mod.parse({
+        "id": "probe", "party_level": 3, "party_size": 5, "start": "a",
+        "scenes": [{"id": "a", "kind": "roleplay", "name": "a", "exits": []}],
+    }, Path("<driver>"))
+
+    def hero() -> tavern.Comer:
+        return tavern.Comer(maker.dealt("fighter", level=3, seed=1),
+                            save_mod.Persona(name="Anka"))
+
+    def night(picks: list[str], *, have: int = 0, lines: tuple = (),
+              places: int = 5, made: Any = hero) -> tuple[Any, list, list]:
+        """An evening where the player picks these, then the first on offer."""
+        camp = run_mod.begin(built, seed=5)
+        camp.party = Party(sheets=camp.party.sheets[:have])
+        camp.control, camp.personas, camp.began = [], [], (9, 9)
+        wanted, typed, asked, said = list(picks), list(lines), [], []
+
+        def answer(q: Any) -> int:
+            asked.append(q)
+            want = wanted.pop(0) if wanted else ""
+            return next((i for i, o in enumerate(q.options)
+                         if want and o.ref.startswith(want)), 0)
+
+        tavern.gather(camp, places, answer=answer, make=made, say=said.append,
+                      tell=lambda _p: typed.pop(0) if typed else "")
+        return camp, asked, said
+
+    camp, asked, said = night([])
+    sheets, who = camp.party.sheets, camp.personas
+    out.that(len(sheets) == len(who) == len(camp.control) == 5
+             and camp.control == ["human", *["ai"] * 4]
+             and who[0].name == "Anka",
+             "the player makes the first hero, and taking what is offered "
+             "fills the other four places with people the game plays",
+             f"{[w.name for w in who]}, {camp.control}")
+    roles = [chargen.class_role(s.cls) for s in sheets]
+    out.that(len({s.cls for s in sheets}) == 5 and set(roles) == {
+        "defender", "leader", "striker", "controller"},
+        "those looking for work do what the party cannot, and no two people "
+        "are of one class", f"{[s.cls for s in sheets]}")
+    out.that(len({w.name for w in who}) == 5
+             and {s.level for s in sheets} == {3},
+             "each has their own name, and the hero's level", "")
+    out.that(len(asked[0].options) == 4 + tavern.SPARE + 3
+             and all(o.why for o in asked[0].options)
+             and all(w.name in " ".join(o.why for o in asked[0].options)
+                     for w in who[1:2]),
+             "there are more of them than places, and each says what they do",
+             f"{[o.ref for o in asked[0].options]}")
+    out.that(any(who[1].name in ln for ln in said) and said[0] ==
+             tavern.OPENING, "and the player is told who joined", f"{said}")
+
+    out.that(not any({s.cls for s in sheets[:2]}
+                     & set(tavern._wanted(sheets[:2], Random(n), 6))
+                     for n in range(40)),
+             "nor of a class the party already has, whoever is there", "")
+    last = save_mod.GIVEN_NAMES[7]
+    out.that(tavern.for_hire(sheets[:1], {*save_mod.GIVEN_NAMES} - {last},
+                             count=1, level=3, seed="x")[0].who.name == last,
+             "nor have they a name somebody in the party has", "")
+
+    alone, asked, said = night(["set out"])
+    out.that(len(alone.party.sheets) == 1 and len(asked) == 1,
+             "or they may set out with nobody", f"{len(alone.party.sheets)}")
+    out.that("meant for 5" in said[-1],
+             "and are told the fights are meant for more", f"{said[-1]}")
+    full, asked, said = night([], have=5)
+    out.that(not asked and not said and len(full.party.sheets) == 5,
+             "a party that is full already is not stopped", f"{said}")
+    nobody, asked, _ = night([], made=lambda: None)
+    out.that(not nobody.party.sheets and not asked,
+             "and with no hero made there is no party to join", "")
+    more, _, _ = night(["make", "make", "set out"])
+    out.that(more.control == ["human"] * 3,
+             "more heroes may be made, and the player plays those", f"{more.control}")
+
+    # -- a friend, in the player's own words --------------------------------
+    race = next(r for r in chargen.RACES if tavern.race_word(r).isalpha())
+    word = tavern.race_word(race)
+    line = f"I travel with my friend Bezabel, a {word} wizard"
+    pal, _, _ = night(["friend", "set out"], lines=(line,))
+    got = pal.party.sheets[-1]
+    out.that((pal.personas[-1].name, got.cls, got.race)
+             == ("Bezabel", "wizard", race) and pal.control[-1] == "ai"
+             and got.powers and got.level == 3,
+             "a friend keeps the name, race and class they were given and "
+             "the game picks the rest", f"{pal.personas[-1].name}, {got.cls}")
+    blank, asked, _ = night(["friend", "set out"], lines=("",))
+    out.that(len(blank.party.sheets) == 1 and len(asked) == 2,
+             "saying nothing brings nobody, and asks again", "")
+
+    real = llm.structured
+    try:
+        def told(**what: str) -> dict[str, str]:
+            say = what.pop(
+                "line", "my old friend Bezabel, who throws fire")
+            reply: Any = {"name": "", "race": "not said", "class": "",
+                          "tie": "", **what}
+            stub: Any = lambda *_a, **_k: reply  # noqa: E731
+            llm.structured = stub
+            return tavern.describe(say, llm.Role("x"))
+
+        out.that(told(**{"class": "sorcerer"})["cls"] == "sorcerer",
+                 "the model may name a class the player did not write", "")
+        off = told(name="Mirabel", race=word, tie="cousin")
+        out.that((off["name"], off["race"], off["tie"])
+                 == ("Bezabel", "", "friend"),
+                 "but not a name, a race or a tie they did not", f"{off}")
+        out.that(told(**{"class": "juggler"})["cls"] == "",
+                 "nor a class there is not", "")
+        out.that(told(line="my old friend Bezabel", name="Bezabel",
+                      tie="friend", **{"class": "bard"})["cls"] == "",
+                 "a name and a tie say nothing about a class, so none is "
+                 "guessed", "")
+        soldier = told(line="Juno the soldier", name="Juno", tie="soldier",
+                       **{"class": "fighter"})
+        out.that((soldier["cls"], soldier["tie"]) == ("fighter", ""),
+                 "a job is not how they know the player", f"{soldier}")
+        out.that(all(f"\n{c}: " in tavern._CLASS for c in chargen.CLASSES),
+                 "the model is told what every class does", "")
+    finally:
+        llm.structured = real
+
+    # -- what is remembered -------------------------------------------------
+    hired, them = camp.personas[1], pal.personas[-1]
+    out.that("Anka" in hired.tie and "hired" in hired.tie
+             and "friend" in them.tie and them.tie in run_mod.sheet_line(
+                 pal.party.sheets[-1], them)
+             and not camp.personas[0].tie,
+             "each knows how they come to be here", f"{hired.tie} {them.tie}")
+    note = pal.told.find("Bezabel")
+    out.that(note is not None and "Anka's friend" in note.facts[0].text
+             and camp.told.find(hired.name) is not None,
+             "and so does the story", f"{note}")
+    plain_one = save_mod.Persona(name="x", personality="Quiet.")
+    out.that(run_mod.sheet_line(pal.party.sheets[0], plain_one).endswith(
+        "Quiet."), "a party that never stopped here is prompted as before", "")
+    back = save_mod.from_dict(save_mod.to_dict(pal))
+    out.that([p.tie for p in back.personas] == [p.tie for p in pal.personas]
+             and back.told.find("Bezabel") is not None,
+             "all of it survives a save", "")
+    out.that(camp.began == (3, camp.party.sheets[0].xp) and camp.began[1] > 0,
+             "and treasure is counted from the hero who set out",
+             f"{camp.began}")
+
+    late = run_mod.begin(built, seed=5)
+    late.party = Party(sheets=late.party.sheets[:3])
+    late.personas, late.control, late.visited = [], ["human", "ai"], ["a"]
+    late.began = (1, 0)
+    was = [late.persona(n).name for n in range(3)]
+    tavern.join(late, tavern.for_hire(
+        late.party.sheets, set(was), count=1, level=3, seed="x")[0])
+    out.that([p.name for p in late.personas[:3]] == was
+             and late.control == ["human", "ai", "human", "ai"]
+             and late.began == (1, 0),
+             "somebody joining later moves nobody else's name or player",
+             f"{late.control}")
 
 
 def the_party_finds_what_the_book_prints(out: Result) -> None:
@@ -177306,6 +177769,10 @@ DRIVERS = {
         every_default_makes_the_character_the_dealer_would_have,
         "a hand-made character taking every default is the dealt one (#793)",
     ),
+    "chosen_arms": (
+        a_player_is_offered_every_power_and_chooses_the_weapon,
+        "a player is offered every power, and the weapon they chose lasts (#1950)",
+    ),
     "party_size": (
         a_module_gets_the_party_size_it_asked_for,
         "a module's stated party size reaches both the party and the budget (#789)",
@@ -177364,6 +177831,15 @@ DRIVERS = {
     # driver's, and a duplicate dict key is kept silently by the *last*
     # writer -- the second time today a new registration ran somebody
     # else's driver and reported its green assertions as mine.
+    "clue_list": (
+        a_clue_is_something_the_players_can_be_shown,
+        "a clue is something the players can be shown in time, and three are "
+        "enough (#1949)",
+    ),
+    "gather_party": (
+        the_player_gathers_a_party_at_an_inn,
+        "the player makes one hero and gathers the rest at an inn (#1768)",
+    ),
     "book_treasure": (
         the_party_finds_what_the_book_prints,
         "a party finds what its book prints, and more when it is behind "

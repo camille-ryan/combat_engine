@@ -11,6 +11,7 @@
   <h1 id="module-name">Story</h1>
   <div id="scene-line" class="scene-line"></div>
   <div id="party-line" class="party-line" aria-label="Your heroes"></div>
+  <a class="page-link" href="./hero.html">Make a hero</a>
   <button id="settings-open" class="settings-open" type="button">Settings</button>
 </header>
 
@@ -28,6 +29,12 @@
   <label><input type="checkbox" id="opt-scripted">
     No model &mdash; canned answers, no ollama needed
   </label>
+  <label>Who goes?
+    <select id="opt-heroes">
+      <option value="own">My own hero, and whoever I find at the inn</option>
+      <option value="ready">Four heroes made for me</option>
+    </select>
+  </label>
   <label>Seed <input type="number" id="opt-seed" value="0" min="0"></label>
   <label>Module <input type="text" id="opt-module"
       value="scripts/fixtures/modules/sunken-mill.json"></label>
@@ -35,16 +42,22 @@
     <button id="start" type="button">Start a new campaign</button>
     <button id="settings-close" type="button">Close</button>
   </div>
+  <p id="start-why" class="settings-note" role="status"></p>
 </div>
 
 <main>
   <div id="transcript" class="transcript" aria-live="polite"></div>
 
   <div id="asking" class="asking" hidden>
-    <label for="speech">What would you like to do?</label>
+    <label for="speech" id="asking-prompt">What would you like to do?</label>
     <input type="text" id="speech" autocomplete="off"
            placeholder="say something, or describe what you do">
     <button id="send" type="button">Send</button>
+  </div>
+
+  <div id="choosing" class="choosing" hidden>
+    <p id="choosing-prompt"></p>
+    <div id="choices"></div>
   </div>
 
   <div id="waiting" class="waiting" hidden>thinking&hellip;</div>

@@ -635,7 +635,8 @@ _KIND_WORDS = {
     "diversion": "create a diversion",
     "ready": "ready an action",
     "search": "search the area",
-    "sheathe": "put your weapon away",
+    "shield_off": "take off your shield",
+    "shield_on": "put on your shield",
     "use_second_wind": "help an ally use their second wind",
 }
 
@@ -687,6 +688,10 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         # It is also what #339 would have broken -- the ref is `w3611` now, so
         # this printed "take up w3611" until it asked the right field.
         return f"take up {_weapon_word(session, actor, action.ref)}"
+    if action.kind == "let_go":
+        return f"drop {_weapon_word(session, actor, action.ref)}"
+    if action.kind == "sheathe":
+        return f"put away {_weapon_word(session, actor, action.ref)}"
     if action.kind == "action_point":
         return f"spend an action point for a {action.ref} action"
     # A kind nobody has worded yet still loses its underscores.

@@ -42,6 +42,7 @@ import argparse
 import re
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -53,6 +54,8 @@ from combat_engine.story import maker as maker_mod
 from combat_engine.story import module as module_mod
 from combat_engine.story import run as run_mod
 from combat_engine.story import save as save_mod
+from combat_engine.story import tavern as tavern_mod
+from combat_engine.story.llm import Role
 
 #: Scenes one invocation will play before stopping. A module graph can have a
 #: cycle in it -- a published adventure legitimately loops a location -- so a
@@ -448,24 +451,15 @@ def ask(question: maker_mod.Question) -> int:
         print(f"  a number from 0 to {len(question.options) - 1}, or Enter.")
 
 
-def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
-    """Make one character and add them to a party."""
-    try:
-        party = save_mod.load_party(party_name)
-    except SystemExit:
-        party = Party()
+def make_hero(sheets: list, *, level: int, seed: int,
+              cls: str = "") -> tuple:
+    """Ask the questions that make one hero. `(sheet, persona)`."""
     sheet = maker_mod.interview(ask, level=level, seed=seed, cls=cls)
-    personas = save_mod.load_personas(party_name)
-    while len(personas) < len(party.sheets):
-        at = len(personas)
-        kind = party.sheets[at].cls
-        personas.append(save_mod.Persona.by_class(
-            kind, sum(1 for s in party.sheets[:at] if s.cls == kind)))
     # Who they are, as opposed to what they can do. Only the model reads it,
     # and only in solo play -- so every field may be left blank and a default
     # by class fills in.
     fallback = save_mod.Persona.by_class(
-        sheet.cls, sum(1 for s in party.sheets if s.cls == sheet.cls))
+        sheet.cls, sum(1 for s in sheets if s.cls == sheet.cls))
     print("\n  Who is this? Enter takes the default; only the model reads it.")
     try:
         name = input(f"    name   [{fallback.name}] ").strip() or fallback.name
@@ -474,8 +468,24 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
     except EOFError:
         name, voice, wants = fallback.name, "", fallback.wants
         print("    (taking the defaults)")
+    return sheet, save_mod.Persona(name=name, voice=voice, wants=wants)
+
+
+def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
+    """Make one character and add them to a party."""
+    try:
+        party = save_mod.load_party(party_name)
+    except SystemExit:
+        party = Party()
+    sheet, persona = make_hero(party.sheets, level=level, seed=seed, cls=cls)
+    personas = save_mod.load_personas(party_name)
+    while len(personas) < len(party.sheets):
+        at = len(personas)
+        kind = party.sheets[at].cls
+        personas.append(save_mod.Persona.by_class(
+            kind, sum(1 for s in party.sheets[:at] if s.cls == kind)))
     party.sheets.append(sheet)
-    personas.append(save_mod.Persona(name=name, voice=voice, wants=wants))
+    personas.append(persona)
     where = save_mod.save_party(party, party_name, personas)
     print(f"\n=== {personas[-1].name}, {sheet.cls} level {sheet.level} ===")
     print(f"  build    {sheet.build or '(the only one)'}")
@@ -486,12 +496,33 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
     return 0
 
 
+def company(campaign: save_mod.Campaign, module: module_mod.Module,
+            ask_model: Callable[[str], str] | None = None,
+            role: Role | None = None) -> None:
+    """The inn before an adventure: who comes with you. #1768."""
+    def make() -> tavern_mod.Comer:
+        sheets = campaign.party.sheets
+        level = max((s.level for s in sheets), default=module.party_level)
+        return tavern_mod.Comer(*make_hero(
+            sheets, level=level, seed=campaign.seed + len(sheets)))
+
+    def tell(prompt: str) -> str:
+        try:
+            return input(f"\n{prompt}\n  > ")
+        except EOFError:
+            return ""
+
+    tavern_mod.gather(
+        campaign, module.party_size, answer=ask, tell=tell, make=make,
+        say=lambda line: print(f"\n   {line}"), ask=ask_model, role=role)
+
+
 def play(path: str, *, seed: int, save_as: str, quiet: bool,
          dice: bool = False, resume: str = "", play_on: bool = False,
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
          god: bool = False, all_ai: bool = False,
-         streaming: str = "") -> int:
+         streaming: str = "", tavern: bool = False) -> int:
     """Play a module from the start, or pick one up where it was left.
 
     `streaming` names a module id whose import is still running, which turns
@@ -551,6 +582,12 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
                     f"{'/'.join(str(n) for n in sorted(levels))} and the "
                     f"adventure is written for {module.party_level}"
                 )
+        elif tavern:
+            # Nobody yet. The inn starts with making one hero.
+            campaign.party, campaign.control = Party(), []
+        if campaign.party.sheets:
+            campaign.began = (campaign.party.sheets[0].level,
+                              campaign.party.sheets[0].xp)
         print(f"=== {module.id}, seed {seed}, party level {module.party_level} ===")
         if lost := reached.report(module):
             print(f"   pages: {lost}")
@@ -608,16 +645,16 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
         # The stream is derived from the campaign seed and the word
         # "personas", the same shape every scene uses, so a replay pins and
         # adding this does not move any fight's dice.
-        if not campaign.personas:
-            import random as _random
+        ask_model = None
+        if not no_llm:
+            def ask_model(prompt: str) -> str:
+                return llm.chat(
+                    roles["companion"],
+                    [{"role": "user", "content": prompt}],
+                    tag="personality")
 
-            ask_model = None
-            if director is not None and not no_llm:
-                def ask_model(prompt: str) -> str:
-                    return llm.chat(
-                        roles["companion"],
-                        [{"role": "user", "content": prompt}],
-                        tag="personality")
+        if not campaign.personas and campaign.party.sheets:
+            import random as _random
 
             campaign.personas = save_mod.draw_personas(
                 campaign.party,
@@ -629,6 +666,9 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
                   + ", ".join(p.name for p in campaign.personas)
                   + (f"  ({told} with a temperament)" if told else
                      "  (no temperament -- nothing was serving)"))
+        if tavern and (play_on or not resume):
+            company(campaign, module, ask_model,
+                    None if no_llm else roles["match"])
         if god:
             # Loud, and above the party line. A session whose victories were
             # free has to say so every time, or a transcript of it reads as
@@ -891,6 +931,11 @@ def main() -> int:
         "picked (#793)",
     )
     ap.add_argument(
+        "--tavern", action="store_true",
+        help="before the adventure, stop at an inn: make a hero if there is "
+        "none, then hire people, describe a friend, or make more heroes",
+    )
+    ap.add_argument(
         "--group", dest="party_name", metavar="NAME", default="",
         help="a party made by hand: the group --new-character adds to, and "
         "the group --play fields instead of the dealt four",
@@ -1000,7 +1045,7 @@ def main() -> int:
             play_on=args.play_on, with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
-            streaming=args.streaming,
+            streaming=args.streaming, tavern=args.tavern,
         )
         # **A scripted arm that ran OUT of lines is a shorter measurement
         # than it looks**, because every beat after the last one had a
