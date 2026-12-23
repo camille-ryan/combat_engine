@@ -101728,7 +101728,7 @@ def an_effect_is_judged_by_its_own_penalty(out: Result) -> None:
     me = next((e for e, i in w.each(Ident) if i.ref == "c:fighter"), None)
     foes = D.foes(w, me) if me is not None else ()
     foe = next((f for f in foes if threat.potential(w, f) > 0), None)
-    if foe is None:
+    if me is None or foe is None:
         out.that(False, "the board has an enemy that deals damage")
         return
 
