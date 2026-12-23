@@ -99,6 +99,8 @@ def place(world: World, eid: int, square: Square) -> None:
     # name the squares it used to fill.
     pos.spans = frozenset()
     world.grid.lift(eid)
+    if not in_play(world, eid):
+        return
     if not world.grid.place(eid, footprint(square, pos.size)):
         # Somebody is already indexed there. `grid.place` refuses rather
         # than overwriting -- overwriting *unindexes* the sitting tenant

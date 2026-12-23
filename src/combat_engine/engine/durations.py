@@ -1028,10 +1028,10 @@ class Effects:
         """
         from .components import Position as _Pos
         from .grid import footprint as _footprint
-        from .query import off_the_board as _away
+        from .movement import in_play
 
-        if _away(self.world, who):
-            return                     # another hold still has it away
+        if not in_play(self.world, who):
+            return                     # another hold has it away, or it died
         spot = self.world.get(who, _Pos)
         if spot is None or self.world.grid.squares_of(who):
             return

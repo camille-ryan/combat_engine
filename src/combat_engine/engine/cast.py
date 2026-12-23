@@ -17426,6 +17426,7 @@ class Cast:
         from .events import Summoned
         from .movement import place
         from .query import team as side_of
+        from .resolve import _revive
 
         who = on if on is not None else self.target
         body = self.world.get(who, Health) if who is not None else None
@@ -17448,6 +17449,8 @@ class Cast:
         body.failures = 0
         if was_side is not None:
             was_side.team = team or side_of(self.world, self.me) or was_side.team
+        # It was still marked dead, and a dead creature fills no square. #1886.
+        _revive(self.world, who)
         place(self.world, who, grave)
 
         def lay_down() -> None:
@@ -31704,6 +31707,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         """
         from .components import Position
         from .grid import footprint
+        from .movement import in_play
 
         who = on if on is not None else self.me
         pos = self.world.get(who, Position)
@@ -31717,7 +31721,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         def stand_in(where: frozenset[Square]) -> None:
             self.world.grid.lift(who)
             pos.spans = where
-            self.world.grid.place(who, pos.squares)
+            if in_play(self.world, who):
+                self.world.grid.place(who, pos.squares)
 
         stand_in(frozenset(pos.squares | footprint(square, pos.size)))
 
@@ -31734,7 +31739,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             self.world.grid.lift(who)
             pos.spans = was_spans
             pos.square = keep
-            self.world.grid.place(who, pos.squares)
+            if in_play(self.world, who):
+                self.world.grid.place(who, pos.squares)
 
         held.on_end.append(shrink)
         return held

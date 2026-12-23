@@ -167536,15 +167536,16 @@ def a_body_does_not_block(out: Result) -> None:
     """
     from combat_engine.content import dummy
     from combat_engine.engine import movement
+    from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Health, Position
     from combat_engine.engine.durations import When
     from combat_engine.engine.ecs import World
-    from combat_engine.engine.events import Bus
+    from combat_engine.engine.events import Bus, OpportunityWindow
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.query import is_
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import Condition, Forced, Team
+    from combat_engine.engine.types import Condition, Forced, Size, Team
 
     def lane() -> tuple[World, int, int, int]:
         """One square wide: me, then somebody, then a third far off."""
@@ -167589,6 +167590,64 @@ def a_body_does_not_block(out: Result) -> None:
              and w.need(them, Position).square == (4, 5),
              "and a body somebody is standing on is not moved aside",
              f"{w.grid.bodies((4, 5))}, body at {w.need(them, Position).square}")
+
+    # Every other way of putting somebody on the board, tried on a body.
+    def risen_hold(w: World, me: int, them: int) -> None:
+        hold = Cast(world=w, me=me, ref="drivers:b", target=them).condition(
+            Condition.REMOVED, on=them, until=When.EONT)
+        w.effects.end(hold, "over")
+
+    def cast(w: World, me: int, them: int) -> Cast:
+        return Cast(world=w, me=me, ref="drivers:b", target=them)
+
+    ways = {
+        "teleported": lambda w, me, it: movement.teleport(w, it, (8, 5)),
+        "swapped with": lambda w, me, it: cast(w, me, it).swap(it),
+        "taken out of play and let back": risen_hold,
+        "told to reappear": lambda w, me, it: cast(w, me, it).reappear(
+            (4, 5), who=it),
+        "in two places at once": lambda w, me, it: w.effects.end(
+            cast(w, it, me).occupy_also((7, 5)), "over"),
+        "made bigger": lambda w, me, it: cast(w, me, it).resize(
+            Size.LARGE, on=it),
+    }
+    for what, do in ways.items():
+        w, me, them, _far = lane()
+        kill(w, me, them)
+        do(w, me, them)
+        out.that(not w.grid.squares_of(them), f"nor does a body {what}",
+                 f"{w.grid.squares_of(them)}")
+
+    w, me, them, _far = lane()
+    movement.walk(w, me, [(3, 5)])
+    w.bus.on(OpportunityWindow, lambda ev: kill(w, me, them), once=True)
+    movement.walk(w, them, [(5, 5)])
+    out.that(is_(w, them, Condition.DEAD) and not w.grid.squares_of(them),
+             "nor one killed as it walks away")
+
+    # -- raised, dying, and gone ----------------------------------------------
+    w, me, them, _far = lane()
+    kill(w, me, them)
+    out.that(cast(w, me, them).reanimate(on=them)
+             and not is_(w, them, Condition.DEAD), "one raised is not dead")
+    movement.forced(w, me, them, Forced.PUSH, 2)
+    out.that(w.grid.bodies((6, 5)) == [them],
+             "and still fills its square after it moves")
+
+    w, me, them, _far = lane()
+    body = w.need(them, Health)
+    body.dies_at_zero = False
+    w.damage(me, them, body.hp + 1)
+    movement.forced(w, me, them, Forced.PUSH, 2)
+    out.that(is_(w, them, Condition.DYING) and w.grid.bodies((6, 5)) == [them],
+             "CONTROL: a dying character is not a body")
+
+    w, me, them, _far = lane()
+    w.effects.apply(them, them, When.ENCOUNTER, label="drivers:away",
+                    conditions=(Condition.REMOVED,))
+    movement.forced(w, me, them, Forced.PUSH, 2)
+    out.that(not w.grid.squares_of(them),
+             "somebody out of play is not put back by a shove")
 
     # -- out of play, not dead ------------------------------------------------
     w, me, them, _far = lane()
