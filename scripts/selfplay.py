@@ -2,7 +2,8 @@
 """What does a fight cost the party? The AI against itself, or one AI against another.
 
     uv run scripts/selfplay.py --seeds 20                  single fights, 1/5/10
-    uv run scripts/selfplay.py --seeds 20 --fights 4       whole days
+    uv run scripts/selfplay.py --seeds 20 --day 0.75 1 1.25    whole days, by the
+                                                           size of each fight
     uv run scripts/selfplay.py --party new.json            a changed party AI
     uv run scripts/selfplay.py --monsters new.json         a changed monster AI
     uv run scripts/selfplay.py --read a.jsonl              print a saved run again
@@ -75,8 +76,12 @@ def _dailies(refs: Any) -> list[str]:
             and row.usage is Usage.DAILY and row.action is not ActionType.NONE]
 
 
-def bill(sheet: Any) -> dict[str, float]:
-    """What the day has cost one character so far."""
+def bill(sheet: Any, given: int = 0) -> dict[str, float]:
+    """What the day has cost one character so far.
+
+    `given` is the action points milestones handed it, on top of the one it
+    started the day with.
+    """
     each = max(1, sheet.max_hp // 4)
     dead = sheet.down
     return {
@@ -86,13 +91,19 @@ def bill(sheet: Any) -> dict[str, float]:
         "hurt": 0.0 if dead else
         SURGE * max(0, sheet.max_hp - max(0, sheet.hp or 0)) / each,
         "dailies": DAILY * sum(sheet.spent[r] for r in _dailies(sheet.spent)),
-        "points": ACTION_POINT * max(0, 1 - sheet.action_points),
+        "points": ACTION_POINT * max(0, 1 + given - sheet.action_points),
         "deaths": DEATH if dead else 0.0,
     }
 
 
-def play(job: tuple[int, int, int, dict[str, float], dict[str, float]]) -> dict:
-    """One day of `fights`. A plain dict, so it can cross a process and be saved."""
+#: Level, seed, the size of each fight, the party's weights, the monsters'.
+Job = tuple[int, int, tuple[float, ...], dict[str, float], dict[str, float]]
+#: A day's sizes and its level, then its seed.
+Key = tuple[tuple[float, ...], int, int]
+
+
+def play(job: Job) -> dict:
+    """One day. A plain dict, so it can cross a process and be saved."""
     from combat_engine import story
     from combat_engine.engine.components import Health, Ident, Powers, Side
     from combat_engine.engine.events import Dropped
@@ -100,20 +111,23 @@ def play(job: tuple[int, int, int, dict[str, float], dict[str, float]]) -> dict:
     from combat_engine.engine.types import Team
     from combat_engine.policy import Policy, doctrine, install, take_turn, threat
 
-    level, seed, fights, party_w, monster_w = job
+    level, seed, sizes, party_w, monster_w = job
+    fights = len(sizes)
     began = time.perf_counter()
     party = story.Party.of(story.PARTY, level, seed=seed)
     everybody = list(party.sheets)
     out: dict[str, Any] = {
-        "level": level, "seed": seed, "fights": fights, "won": 0,
+        "level": level, "seed": seed, "sizes": sizes, "won": 0,
         "rounds": [], "drops": 0, "stalled": False, "lost": False,
     }
     sides: dict[Team, Policy] = {
         Team.PC: doctrine.DoctrinePolicy(weights=dict(party_w)),
         Team.ENEMY: doctrine.DoctrinePolicy(weights=dict(monster_w))}
     most = 0.0
+    given = [0] * len(everybody)
     for n in range(1, fights + 1):
-        fielded = story.field_encounter(seed + n, level, scaling="full", party=party)
+        fielded = story.field_encounter(seed + n, level, scaling="full", party=party,
+                                        scale=sizes[n - 1])
         world = fielded.world
         world.paradigm = fielded.paradigm
         # A single fight is left saying nothing, which the AI reads as the first
@@ -159,9 +173,15 @@ def play(job: tuple[int, int, int, dict[str, float], dict[str, float]]) -> dict:
         party.bury()
         if n < fights:
             party.rest()
+            # A milestone is every two fights, and it is worth a point each.
+            # `story/run.py` pays it the same way.
+            for i, sheet in enumerate(everybody):
+                if n % 2 == 0 and any(sheet is one for one in party.sheets):
+                    sheet.action_points += 1
+                    given[i] += 1
     parts: dict[str, float] = defaultdict(float)
-    for sheet in everybody:
-        for what, cost in bill(sheet).items():
+    for sheet, more in zip(everybody, given, strict=True):
+        for what, cost in bill(sheet, more).items():
             parts[what] += cost
     # A lost day costs more than the dearest won one could, so no saving is
     # worth a loss. It is topped up to that and not added to the bill, which
@@ -177,19 +197,22 @@ def play(job: tuple[int, int, int, dict[str, float], dict[str, float]]) -> dict:
     return out
 
 
-def tried(job: tuple[int, int, int, dict[str, float], dict[str, float]]) -> dict:
+def tried(job: Job) -> dict:
     """`play`, but one broken game does not end a night's run."""
     try:
         return play(job)
     except Exception:
-        return {"level": job[0], "seed": job[1], "fights": job[2],
+        return {"level": job[0], "seed": job[1], "sizes": job[2],
                 "broke": traceback.format_exc()}
 
 
-def read(path: str) -> dict[tuple[int, int, int], dict]:
+def _key(r: dict) -> Key:
+    return tuple(r["sizes"]), r["level"], r["seed"]
+
+
+def read(path: str) -> dict[Key, dict]:
     rows = [json.loads(line) for line in Path(path).read_text().splitlines()]
-    return {(r["fights"], r["level"], r["seed"]): r for r in rows
-            if "cost" in r}
+    return {_key(r): r for r in rows if "cost" in r}
 
 
 def _mean(xs: list[float]) -> tuple[float, float, float]:
@@ -198,12 +221,17 @@ def _mean(xs: list[float]) -> tuple[float, float, float]:
     return statistics.fmean(xs), sd, 1.96 * sd / math.sqrt(len(xs))
 
 
-def show(games: dict[tuple[int, int, int], dict]) -> None:
-    for fights, level in sorted({k[:2] for k in games}):
-        rows = [r for k, r in sorted(games.items()) if k[:2] == (fights, level)]
+def _day(sizes: tuple[float, ...]) -> str:
+    return f"{len(sizes)} fight(s) of {' '.join(f'{s:g}' for s in sizes)}"
+
+
+def show(games: dict[Key, dict]) -> None:
+    for sizes, level in sorted({k[:2] for k in games}):
+        rows = [r for k, r in sorted(games.items()) if k[:2] == (sizes, level)]
         mean, sd, off = _mean([r["cost"] for r in rows])
         won = [r for r in rows if not r["lost"]]
-        print(f"\nlevel {level}, {fights} fight(s) a day, {len(rows)} day(s)")
+        fights = len(sizes)
+        print(f"\nlevel {level}, {_day(sizes)}, {len(rows)} day(s)")
         print(f"  cost      {mean:6.2f} +/- {off:.2f}   spread {sd:.2f}")
         if won:
             wm, ws, wo = _mean([r["cost"] for r in won])
@@ -224,15 +252,15 @@ def show(games: dict[tuple[int, int, int], dict]) -> None:
 def compare(was: dict, now: dict) -> None:
     both = sorted(set(was) & set(now))
     print(f"\n{len(both)} day(s) in both runs; {len(set(was) ^ set(now))} in only one")
-    for fights, level in sorted({k[:2] for k in both}):
-        keys = [k for k in both if k[:2] == (fights, level)]
+    for sizes, level in sorted({k[:2] for k in both}):
+        keys = [k for k in both if k[:2] == (sizes, level)]
         gap, sd, off = _mean([now[k]["cost"] - was[k]["cost"] for k in keys])
         same = sum(now[k]["cost"] == was[k]["cost"] for k in keys)
         verdict = ("no clear change" if abs(gap) <= off else
                    "costs the party more" if gap > 0 else "costs the party less")
         # What it would take to see one surge, at the usual 95% and 80%.
         need = math.ceil((2.8 * sd) ** 2)
-        print(f"  level {level}, {fights} a day: {gap:+.2f} +/- {off:.2f}, {verdict}"
+        print(f"  level {level}, {_day(sizes)}: {gap:+.2f} +/- {off:.2f}, {verdict}"
               f"  (spread {sd:.2f}, {same} of {len(keys)} the same;"
               f" {need} days to see 1 surge)")
 
@@ -243,7 +271,9 @@ def main() -> int:
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--from-seed", type=int, default=1)
     ap.add_argument("--level", type=int, action="append")
-    ap.add_argument("--fights", type=int, default=1, help="fights in a day")
+    ap.add_argument("--day", type=float, nargs="+", action="append", metavar="SIZE",
+                    help="one size per fight, 1 is the printed budget. Repeat it to"
+                         " try several days")
     ap.add_argument("--party", default="", help="weights file for the party")
     ap.add_argument("--monsters", default="", help="weights file for the monsters")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
@@ -260,17 +290,19 @@ def main() -> int:
         return 0
 
     levels = tuple(args.level or LEVELS)
-    if args.seeds * len(levels) * args.fights > heavy.FIGHTS:
+    days = [tuple(day) for day in args.day or [[1.0]]]
+    total = args.seeds * len(levels) * sum(map(len, days))
+    if total > heavy.FIGHTS:
         heavy.take("cpu", "selfplay.py " + " ".join(sys.argv[1:]))
     party_w, monster_w = _weights(args.party), _weights(args.monsters)
     # Seeds are spread out because a day's nth fight is drawn from `seed + n`,
     # so days one seed apart would share three of their four fights.
-    jobs = [(level, 100 * (args.from_seed + i), args.fights, party_w, monster_w)
-            for i in range(args.seeds) for level in levels]
+    jobs = [(level, 100 * (args.from_seed + i), day, party_w, monster_w)
+            for i in range(args.seeds) for level in levels for day in days]
     path = Path(args.out or time.strftime("logs/selfplay/%Y%m%d-%H%M%S.jsonl"))
     path.parent.mkdir(parents=True, exist_ok=True)
     began = time.perf_counter()
-    done: dict[tuple[int, int, int], dict] = {}
+    done: dict[Key, dict] = {}
     broke: list[dict] = []
     with path.open("w") as f, multiprocessing.get_context("spawn").Pool(args.jobs) as pool:
         f.write(json.dumps({"party": party_w, "monsters": monster_w,
@@ -281,11 +313,11 @@ def main() -> int:
             if "broke" in row:
                 broke.append(row)
                 continue
-            done[row["fights"], row["level"], row["seed"]] = row
+            done[_key(row)] = row
     took = time.perf_counter() - began
     show(done)
     print(f"\n{len(done)} of {len(jobs)} day(s) in {took:.0f}s on {args.jobs} job(s),"
-          f" {took / max(1, len(jobs) * args.fights):.2f}s a fight. Saved to {path}")
+          f" {took / max(1, total):.2f}s a fight. Saved to {path}")
     for row in broke:
         print(f"BROKE: level {row['level']}, seed {row['seed']}:"
               f" {row['broke'].strip().splitlines()[-1]}")
