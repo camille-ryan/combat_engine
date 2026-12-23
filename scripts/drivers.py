@@ -74627,6 +74627,54 @@ def a_character_may_advance_a_level(out: Result) -> None:
              " chose",
              f"{kept.background!r} {kept.choices_pinned} {kept.scores}")
 
+    # -- and no more than the class table gives, all the way up. #1973 ----
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.story import maker
+
+    def picks(who: chargen.Character) -> int:
+        """Powers held, less what a feat would trade away and any second card."""
+        kept = chargen.power_swap(list(who.powers), list(who.feats))
+        return sum(1 for r in kept if r in REGISTRY and REGISTRY[r].level
+                   and not r.startswith("cf:") and r[-1].isdigit())
+
+    over, asked, stray = [], [], []
+    for kind in sorted(chargen.CLASSES):
+        up = maker.dealt(kind, level=1, seed=1).character
+        while up.level < chargen.HEROIC_TOP:
+            was, slots = up, []
+
+            def last(slot: chargen.PowerSlot, seen: list = slots) -> str:
+                seen.append((slot, slot.offers[-1]))
+                return slot.offers[-1]
+
+            up = chargen.advance(was, seed=1)
+            if up.level in (4, 7, 10):
+                fresh = maker.dealt(kind, level=up.level, seed=1).character
+                if picks(up) > picks(fresh):
+                    over.append((kind, up.level, picks(up), picks(fresh)))
+            # The player's own answers, out of what the new slots offer.
+            took = chargen.advance(was, seed=1, power=last,
+                                   feat=lambda legal, dealt: legal[-1])
+            asked += slots
+            stray += [(kind, up.level, slot.kind, ref) for slot, ref in slots
+                      if ref not in took.powers or ref in was.powers
+                      or set(slot.offers) & set(was.powers)]
+            if len(took.feats) != len(up.feats) or len(set(took.feats)) != len(took.feats):
+                stray.append((kind, up.level, "feat", took.feats))
+    out.that(not over,
+             "**a hero levelled from 1 to 10 never holds more powers than one"
+             " dealt at that level**, in any class", f"{over[:4]}")
+    # A hero who came by the next power early is given another one for the slot.
+    young = maker.dealt("rogue", level=2, seed=1).character
+    [due] = set(chargen.advance(young, seed=1).powers) - set(young.powers)
+    early = chargen.replace(young, powers=[*young.powers, due])
+    more = [r for r in chargen.advance(early, seed=1).powers if r not in early.powers]
+    out.that(len(more) == 1, "a hero who came by the next power early gets another one"
+             " for the slot", f"{due}, then {more}")
+    out.that(len(asked) > 100 and not stray,
+             "and a player's own pick fills each new slot, from powers the hero"
+             " does not have yet", f"{len(asked)} asked, {stray[:3]}")
+
     # -- the ceiling, which is the arm that caught the first version -----
     at_top = chargen.Character(cls, chargen.HEROIC_TOP, build=leg, race=race)
     raised = ""
