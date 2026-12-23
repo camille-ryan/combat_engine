@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -386,8 +386,6 @@ design.
   because an allowance may be too small and must not overspend.
   `None` means "nobody worked it out", not "none" — which is what keeps
   every arcade board bit for bit what it was.
-* **What is noticed before a fight goes in `notices`, never `obstacles`.** An
-  obstacle is tried unasked and costs the party an action.
 * **A room's default does not move.** `bands_of(FLOOR)` reproduces the old
   constants and `line_up` is byte-identical to the expressions it replaced.
   A cut corner is **blocking squares**, the mechanism a pillar already uses.
