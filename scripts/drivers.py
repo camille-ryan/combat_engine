@@ -172598,6 +172598,7 @@ def what_anybody_may_know_is_marked_and_the_rest_is_kept_back(out: Result) -> No
     import sys
     import tempfile
     from pathlib import Path
+    from unittest import mock
 
     from combat_engine.story import graph as gr
     from combat_engine.story import hearsay, llm, reached
@@ -172645,7 +172646,6 @@ def what_anybody_may_know_is_marked_and_the_rest_is_kept_back(out: Result) -> No
         return {f.text: f.common for e in gr.load(where).entities.values()
                 for f in e.facts}
 
-    was = (ingest.MODULES, ingest.heavy.card, llm.structured, llm.reachable)
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "town" / "pages").mkdir(parents=True)
         (Path(tmp) / "town" / "pages" / "0009.txt").write_text(
@@ -172653,10 +172653,10 @@ def what_anybody_may_know_is_marked_and_the_rest_is_kept_back(out: Result) -> No
         where = Path(tmp) / "town" / "graph.json"
         gr.save(fresh(), where)
         plain = where.read_text()
-        try:
-            ingest.MODULES = Path(tmp)
-            ingest.heavy.card = lambda *_a, **_k: None
-            llm.structured, llm.reachable = answer, lambda _r: ""
+        with (mock.patch.object(ingest, "MODULES", Path(tmp)),
+              mock.patch.object(ingest.heavy, "card"),
+              mock.patch.object(llm, "structured", answer),
+              mock.patch.object(llm, "reachable", return_value="")):
             before = marks(where)
             code = run("town", "--common")
             first, got = list(asked), marks(where)
@@ -172675,9 +172675,6 @@ def what_anybody_may_know_is_marked_and_the_rest_is_kept_back(out: Result) -> No
             except llm.NoModel:
                 raised = True
             part = marks(where)
-        finally:
-            (ingest.MODULES, ingest.heavy.card, llm.structured,
-             llm.reachable) = was
 
     out.that(hearsay.OPEN.upper() in hearsay.SORT
              and hearsay.HELD.upper() in hearsay.SORT,
