@@ -140921,6 +140921,62 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
+    """The book, on both numbers a weapon prints: past the second a square "can't
+    be targeted", and past the first the attack "takes a -2 penalty". For a thrown
+    weapon as for one that fires.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+
+    def board(*arms: str, away: tuple[int, ...]):  # noqa: ANN202
+        w = World(bus=Bus(), grid=Grid(44, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, [], build="great-weapon", race="r5"), (2, 6))
+        foes = {dummy.spawn(w, 1, (2 + n, 6 + (i % 5) - 2), team=Team.ENEMY): n
+                for i, n in enumerate(away)}
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in arms]
+        gear.stowed.clear()
+        gear.shield = 0
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        return w, enc, me, foes
+
+    def bonus(*arms: str, away: int) -> int:
+        w, _enc, me, foes = board(*arms, away=(away,))
+        mark = len(w.bus.log)
+        use(w, me, "rba", targets=list(foes), spend=False)
+        rolled = next(e for e in w.bus.log[mark:] if type(e).__name__ == "AttackRolled")
+        return rolled.total - rolled.natural
+
+    SWORD, LONG = "w3610", "w3630"
+    for arms, normal, far in (
+            ((SWORD, "w3660"), 2, 5), (("w3594",), 5, 10),
+            (("w3661",), 4, 8), ((LONG,), 15, 30), ((LONG, "w3594"), 15, 30)):
+        what = " and ".join(arms)
+        ref = arms[0] if arms[0] != SWORD else arms[1]
+        card = chargen.PRINTED[ref]
+        out.that((card.ranged or card.thrown) == (normal, far),
+                 f"premise: {ref} prints {normal} and {far}",
+                 f"{card.ranged} {card.thrown}")
+        w, enc, me, foes = board(*arms, away=(normal, normal + 1, far, far + 1))
+        seen = {foes[a.targets[0]] for a in actions.legal(w, enc, me)
+                if a.ref == "rba"}
+        out.that(seen == {normal, normal + 1, far},
+                 f"with {what} it can be aimed {far} squares and not {far + 1}",
+                 f"{sorted(seen)}")
+        near, past = bonus(*arms, away=normal), bonus(*arms, away=normal + 1)
+        out.that(near - past == 2, f"and is at -2 from {normal + 1}", f"{near} {past}")
+
+
 def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
     """`m4008a4`: "an enemy starts its turn within 2 squares", and must attack.
 
@@ -178259,6 +178315,10 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "as_far_as_the_weapon": (
+        a_ranged_basic_attack_goes_as_far_as_its_weapon,
+        "a ranged basic attack reaches the weapon's long range, at -2 past the normal (#1987)",
     ),
     "terrain_cannot_be_ordered": (
         a_card_cannot_order_terrain_to_attack,
