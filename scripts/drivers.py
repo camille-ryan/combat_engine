@@ -167786,9 +167786,10 @@ def a_move_can_be_stopped(out: Result) -> None:
 
     from combat_engine.content import dummy
     from combat_engine.engine import movement
-    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.actions import Action, _charge_arrived, legal, perform
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.components import Health, Movement, Position
+    from combat_engine.engine.dsl import REGISTRY
     from combat_engine.engine.durations import When
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import (
@@ -167797,13 +167798,14 @@ def a_move_can_be_stopped(out: Result) -> None:
         LeaveSquare,
         Moved,
         MoveEnd,
+        MoveStart,
         OpportunityWindow,
     )
     from combat_engine.engine.grid import Grid, distance
     from combat_engine.engine.query import is_
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.turns import Encounter
-    from combat_engine.engine.types import Condition, Forced, Relation, Team
+    from combat_engine.engine.types import ActionType, Condition, Forced, Relation, Team
 
     C = Condition
 
@@ -168024,6 +168026,124 @@ def a_move_can_be_stopped(out: Result) -> None:
                      f"{what.value} as it sets off, a charge never gets there"
                      " to swing", f"at {at(w, me)}, {len(swung)} swings")
     out.that(not is_(w, me, C.STUNNED), "CONTROL: that last one was not held")
+
+    # -- shoved, then held: it stays where the shove left it ----------------------
+    def shove_and_hold(w: World, by: int, on: int) -> None:
+        for _ in range(2):
+            x, y = at(w, on)
+            movement.step(w, on, (x, y + 1), kind="slide")
+        lay(C.IMMOBILIZED)(w, by, on)
+
+    w, them, me = board()
+    on_leaving(w, them, me, shove_and_hold)
+    movement.walk(w, me, east)
+    out.that(at(w, me) == (4, 7), "slid 2 aside and held as it leaves, it stays"
+             " there", f"at {at(w, me)}")
+    w, them, me = board()
+    done: list = []
+    on_reaching(w, them, me, (5, 5), lambda *a: done or (
+        done.append(1), shove_and_hold(*a)))
+    movement.shift(w, me, (7, 5), path=[(5, 5), (6, 5), (7, 5)])
+    out.that(at(w, me) == (5, 7), "and so for a shift", f"at {at(w, me)}")
+
+    # -- held as the move is announced ----------------------------------------------
+    for what, last in ((C.IMMOBILIZED, (4, 5)), (C.PRONE, (4, 5)),
+                       (C.STUNNED, (4, 5)), (C.SLOWED, (6, 5))):
+        w, them, me = board()
+        w.bus.on(MoveStart, lambda ev, w=w, them=them, me=me, what=what:
+                 lay(what)(w, them, me) if ev.actor == me else None, once=True)
+        movement.walk(w, me, east)
+        out.that(at(w, me) == last, f"{what.value} as it sets off, before a step",
+                 f"at {at(w, me)}")
+
+    # -- squares, not cost; every leg; and in the air ----------------------------------
+    w, them, me = board()
+    w.grid.difficult[(5, 5)] = "rubble"
+    on_reaching(w, them, me, (5, 5), lay(C.SLOWED))
+    movement.walk(w, me, east)
+    out.that(at(w, me) == (6, 5), "one rough square is one square moved",
+             f"at {at(w, me)}")
+    w, them, me = board()
+    legs = w.need(me, Movement)
+    w.decide = lambda who, kind, options, why="", **k: max(options)
+
+    def longer(w: World, by: int, on: int) -> None:
+        legs.lengthened_in_flight = 2
+        lay(C.SLOWED)(w, by, on)
+
+    on_reaching(w, them, me, (7, 5), longer)
+    movement.walk(w, me, east[:3])
+    out.that(at(w, me) == (7, 5), "slowed as a move is lengthened, it takes none"
+             " of the extra", f"at {at(w, me)}")
+    for over in (False, True):
+        w, them, me = board()
+        w.need(me, Movement).modes["fly"] = 6
+        if over:
+            dummy.spawn(w, square=(6, 5), team=Team.ENEMY)
+        on_reaching(w, them, me, (6, 5), lay(C.STUNNED))
+        movement.walk(w, me, east)
+        out.that(at(w, me) == (6, 5), "stunned in the air, it stops"
+                 f"{' over whoever is there' if over else ''}", f"at {at(w, me)}")
+    w, them, me = board()
+    Cast(world=w, me=me, ref="drivers:stop").waive(C.PRONE, "no_shift", on=me)
+    on_reaching(w, them, me, (5, 5), lay(C.PRONE))
+    movement.shift(w, me, (7, 5), path=[(5, 5), (6, 5), (7, 5)])
+    out.that(at(w, me) == (7, 5), "CONTROL: one that may shift while prone is not"
+             " stopped by falling", f"at {at(w, me)}")
+
+    # -- more charges ----------------------------------------------------------------
+    def charge(what: str) -> tuple[tuple[int, int], int]:
+        w, them, me = board()
+        far = dummy.spawn(w, square=(9, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        if what.startswith("trample"):
+            w.need(me, Movement).tramples = "drivers:trample"
+            dummy.spawn(w, square=(6, 5), team=Team.ENEMY)
+        enc.start()
+        enc._begin(me)
+        w.need(me, Movement).went = 5           # an earlier walk this turn
+        run = next(a for a in legal(w, enc, me)
+                   if a.kind == "charge" and far in a.targets
+                   and (what[:7] != "trample" or (6, 5) in a.path))
+        if what == "gone":
+            on_reaching(w, them, me, run.path[1], lambda *a: w.despawn(far))
+        elif what == "held at two":
+            on_reaching(w, them, me, run.path[1], lay(C.IMMOBILIZED))
+        elif what == "trample, held":
+            on_reaching(w, them, me, (5, 5), lay(C.IMMOBILIZED))
+        elif what == "trample, floored":
+            on_reaching(w, them, me, (7, 5), lay(C.PRONE))
+        elif what == "trample, slowed":
+            on_leaving(w, them, me, lay(C.SLOWED))
+        swung = []
+        w.bus.on(AttackRolled, lambda ev: swung.append(1)
+                 if ev.attacker == me and ev.target == far else None)
+        perform(w, enc, me, run)
+        return at(w, me), len(swung)
+
+    where, hits = charge("trample")
+    out.that(where == (8, 5) and hits > 0, "CONTROL: a trample charge arrives",
+             f"at {where}, {hits}")
+    for what, last in (("trample, held", (5, 5)), ("trample, floored", (7, 5))):
+        where, hits = charge(what)
+        out.that(where == last and not hits, f"{what}, it stops and does not swing",
+                 f"at {where}, {hits}")
+    where, hits = charge("trample, slowed")
+    out.that(where != (4, 5) and not hits, "trample, slowed as it leaves: it still"
+             " gets 2 squares, whatever it walked before", f"at {where}, {hits}")
+    where, hits = charge("held at two")
+    out.that(not hits, "held 2 squares in and still out of reach, it does not"
+             " swing", f"at {where}, {hits}")
+    where, hits = charge("gone")
+    out.that(not hits, "what it charged is gone: no swing, and no crash")
+    w, them, me = board()
+    far = dummy.spawn(w, square=(9, 5), team=Team.ENEMY)
+    long = next(r for r, row in sorted(REGISTRY.items()) if row.attack and row.reach
+                and row.reach.kind == "melee" and row.reach_of(0).size == 2)
+    movement.walk(w, me, east[:3])
+    out.that(_charge_arrived(w, me, Action(
+        kind="charge", cost=ActionType.STANDARD, ref=long, targets=(far,),
+        dest=(7, 5), path=()), (4, 5)), "a reach of 2 has arrived 2 squares away")
 
 
 def nobody_goes_missing(out: Result) -> None:

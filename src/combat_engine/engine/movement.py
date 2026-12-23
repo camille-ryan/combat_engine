@@ -246,7 +246,9 @@ def _fall_back(world: World, eid: int, last: Square | None) -> None:
     pos = world.get(eid, Position)
     mv = world.get(eid, Movement)
     if (pos is None or last is None or pos.square == last or not in_play(world, eid)
-            or (mv is not None and mv.using in OVERHEAD)):
+            or (mv is not None and mv.using in OVERHEAD)
+            # It may have been shoved on from there, into a square it can keep.
+            or _clear(world, eid, pos.squares, room=STOP)):
         return
     if not step(world, eid, last, kind="place", room=STOP):
         settle(world, eid)
@@ -482,6 +484,10 @@ def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[i
     pos = world.get(eid, Position)
     if pos is None:
         return entered
+    was = _gait(world, eid, kind)
+    mv = world.get(eid, Movement)
+    if mv is not None:
+        mv.went = 0
     for sq in _line(pos.square, to)[1:]:
         under = {
             who
@@ -489,8 +495,11 @@ def overrun(world: World, eid: int, to: Square, *, kind: str = "walk") -> list[i
             for who in world.grid.bodies(s)
             if who != eid
         }
-        if not step(world, eid, sq, kind=kind, through=True):
+        if _stopped(world, eid, kind, was) or not step(
+                world, eid, sq, kind=kind, through=True):
             break
+        if mv is not None:
+            mv.went += 1
         for who in sorted(under):
             if who not in entered:
                 entered.append(who)
@@ -1270,6 +1279,8 @@ def walk(
     stale = world.get(eid, Movement)
     if stale is not None:
         stale.lengthened_in_flight = 0
+    # Read before the announcement, whose listeners can hold it where it is.
+    was = _gait(world, eid, kind)
     # The return is read. "You can cancel that movement as an immediate
     # interrupt" is a printed line on several rows, and the event was
     # emitted and thrown away -- the fourth time this session that a
@@ -1316,7 +1327,6 @@ def walk(
     # them once and prices the step, which is also what lets a tax on the way
     # *out* be charged here: the loop never knew which square it was leaving.
     price = world.crossing(eid, kind)
-    was = _gait(world, eid, kind)
     rest = _rests(world, eid)
     frm = mv.went_from if mv is not None else None
     if frm is None:
@@ -1611,6 +1621,7 @@ def shift(
     # `rising` is `stand`, which has asked everything but whether it is prone.
     if not rising and not can_shift(world, eid):
         return False
+    was = _gait(world, eid, "shift")
     # The route is computed below, so the destination is spelled the
     # same way here: an explicit `path` ends where it ends, and a bare
     # `to` is its own destination.
@@ -1621,7 +1632,6 @@ def shift(
     route = list(path) if path else [to]
     walked = mode_of(world, eid, mode)
     moved = False
-    was = _gait(world, eid, "shift")
     rest = _rests(world, eid)
     for i, square in enumerate(route):
         last = i == len(route) - 1

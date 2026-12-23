@@ -4151,7 +4151,7 @@ def _charge_arrived(
     far = p.reach_of(0).size if p is not None and p.reach else 1
     mine = squares(world, actor)
     return all(
-        min(distance(a, b) for a in mine for b in squares(world, foe)) <= max(1, far)
+        any(distance(a, b) <= max(1, far) for a in mine for b in squares(world, foe))
         for foe in action.targets
     )
 
