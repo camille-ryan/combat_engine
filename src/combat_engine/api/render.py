@@ -8,6 +8,7 @@ same order, so a click cannot do something a policy could not have chosen.
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Any
 
@@ -617,6 +618,20 @@ def _worn_base(owner: str, gear: Any) -> str:
     return ""
 
 
+#: The buttons whose kind is not already the words for it.
+_KIND_WORDS = {
+    "stand": "stand up",
+    "end": "end turn",
+    "aid_attack": "aid an ally's attack",
+    "aid_defence": "aid an ally's defence",
+    "diversion": "create a diversion",
+    "ready": "ready an action",
+    "search": "search the area",
+    "sheathe": "put your weapon away",
+    "use_second_wind": "help an ally use their second wind",
+}
+
+
 def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  # noqa: ANN001
     """What this option says on its button.
 
@@ -663,9 +678,8 @@ def _option_label(session: Session, action: Action, p, actor: int = 0) -> str:  
         return f"take up {_weapon_word(session, actor, action.ref)}"
     if action.kind == "action_point":
         return f"spend an action point for a {action.ref} action"
-    return {"stand": "stand up", "second_wind": "second wind", "end": "end turn"}.get(
-        action.kind, action.kind
-    )
+    # A kind nobody has worded yet still loses its underscores.
+    return _KIND_WORDS.get(action.kind, action.kind.replace("_", " "))
 
 
 def _pays(session: Session, action: Action) -> ActionType:
@@ -1179,6 +1193,21 @@ def _moved(d: dict) -> str:
     """
     return _MOVE_VERB.get(d.get("kind_", "walk") or "walk", "moves to")
 
+def _effect_name(wire: Wire, what: str) -> str:
+    """The name of an effect, out of `Effect.__str__`, which is written for debugging.
+
+    That reads `e7[<label> <what it does>, <how long>]`, and the label opens with the ref
+    of the row that laid it, or a plain word for one no row did.
+    """
+    found = re.match(r"e\d+\[([^\s,\]]+)", what)
+    if not found:
+        return wire.in_text(what)
+    label = found[1]
+    if label.replace("-", "").isalpha():
+        return label.replace("-", " ")
+    return wire.power(label)
+
+
 def narrate_span(session: Session, events: list[Event]) -> str:
     """One sentence for one thing that happened.
 
@@ -1241,8 +1270,11 @@ def narrate_span(session: Session, events: list[Event]) -> str:
                 f"{wire.label(d['actor'])} gets an opportunity attack on "
                 f"{wire.label(d['provoker'])}"
             )
-        elif kind == "EffectExpired":
-            lines.append(f"{d['why']}: {d['what']}")
+        elif kind == "EffectExpired" and d["why"] != "died":
+            # One hold can be several effects, all ending at once under one name.
+            line = f"{wire.label(d['actor'])}: {_effect_name(wire, d['what'])} ends"
+            if line not in lines:
+                lines.append(line)
 
     for who, amount in damage.items():
         lines.append(f"{wire.label(who)} takes {amount}")
@@ -1315,9 +1347,9 @@ def narrate(session: Session, event: Event) -> str:
     if kind == "ZoneCreated":
         return f"{wire.power(d['label'])} covers {len(d['squares'])} squares"
     if kind == "EffectExpired":
-        return f"{who('actor')}: {d['what']} ends ({d['why']})"
+        return f"{who('actor')}: {_effect_name(wire, d['what'])} ends ({wire.in_text(d['why'])})"
     if kind == "Note":
-        return d.get("text", "")
+        return wire.in_text(d.get("text", ""))
     return ""
 
 
