@@ -22227,7 +22227,10 @@ class Cast:
         # apply a standing retype (`#795`). A board region has no retype to
         # apply and takes the `deal_damage` default. #1039.
         def burn(who: int, dice: str, _dtype: str) -> None:
-            self.flat(self.roll(dice), dtype=hindering_type, on=who)
+            from .rng import dice_or_flat
+
+            # "5" is a flat amount and not dice. #1909.
+            self.flat(self.roll(dice_or_flat(dice)), dtype=hindering_type, on=who)
 
         return self.world.zones.create(
             self.me, label or self.ref, frozenset(area), until,
