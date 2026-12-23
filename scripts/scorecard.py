@@ -131,6 +131,7 @@ DERIVED = frozenset({
     "reach_gained",
     "healing_given",
     "shoved_from_prey",
+    "stance_gain",
 })
 
 #: Fixed so two runs are comparable.

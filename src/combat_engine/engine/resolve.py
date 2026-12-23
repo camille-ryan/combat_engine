@@ -1799,12 +1799,11 @@ def _destroy_conjuration(
         )
 
 
-def deal_damage(
+def damage_ctx(
     world: World,
     source: int,
     target: int,
-    amount: int,
-    dtype: DamageType = DamageType.UNTYPED,
+    types: tuple[DamageType, ...],
     detail: str = "",
     *,
     from_attack: bool = True,
@@ -1812,76 +1811,18 @@ def deal_damage(
     charge: bool = False,
     granted_by: int = -1,
     granted_via: str = "",
-    miss: bool = False,
     crit: bool = False,
     finisher: bool = False,
-    dtypes: Sequence[DamageType] = (),
-    unpreventable: bool = False,
     weapon: str = "",
-    #: Which hand swung, for the blows that came from a swing. `""` for
-    #: every other sort of damage -- ongoing, a zone's burn, a trait's
-    #: `c.flat` -- which is the honest answer rather than a default of
-    #: `"main"` that would read as a main-hand hit.
-    #:
-    #: **The attack context has carried `hand` since `#501` and the damage
-    #: context did not**, so "weapons that have the off-hand property deal
-    #: +2 damage" had nothing to gate on while the *attack* half of the
-    #: same card was exact. `cf:fighter-weaponmaster-f3s4` is the worked
-    #: case and its note is what named this: it refused to approximate the
-    #: step off `Gear.main`, because that pays the larger number on
-    #: main-hand swings of a fighter whose main weapon happens to carry the
-    #: property.
     hand: str = "",
-    roll: Roll | None = None,
-    reprice: Callable[[int], int] | None = None,
-    by_attack: bool = False,
-    #: **Which aiming of a two-range row this blow belongs to.** The
-    #: attack context has carried `branch` all along and this did not, so
-    #: the damage side answered for the row's **first** range always --
-    #: which is the comment below the `ranged` key records as *"wrong for
-    #: the handful that do"*.
-    #:
-    #: `f2202` is one of the handful: *"you can choose to make it a close
-    #: blast 1 instead of a close blast 3. If you do, add 2 to the damage
-    #: roll."* That is a rider on **which aiming was chosen**, and a
-    #: `ctx` key was not enough -- the dict is built inside this
-    #: function, so the branch has to reach the function first.
-    #:
-    #: Two keys move with it: `branch` itself, and `ranged`, which was
-    #: computing off branch 0 by hand. #1521.
     branch: int = 0,
-    #: **Half of this blow comes out as this type instead**, for a card
-    #: printing a split rather than an override: *"half the damage dealt
-    #: with this weapon is radiant damage"*. `Cast._halved_into` is the
-    #: reader and `Cast.deals(half=True)` lays the hold; this only does
-    #: the partition, so the label format stays `cast.py`'s business.
-    #: #1522.
-    half_as: DamageType | None = None,
-) -> int:
-    """Apply damage, honouring weakened, resistance, vulnerability and temp hp.
+) -> dict[str, Any]:
+    """What a damage modifier's gate may ask about a blow.
 
-    `dtypes` is for a blow that is **several types at once** -- "1d8
-    lightning and thunder damage" is one roll of two types, not two rolls.
-    The printed rule is that such a blow is resisted only as far as the
-    target resists *every* type in it, and is ignored only by an immunity
-    covering all of them, which is exactly what the per-part arithmetic
-    below already does for a typed rider. `dtype` stays the blow's primary
-    type, which is what the events carry and what every existing reader
-    asks about; leave `dtypes` empty for the ordinary one-type blow and
-    nothing below changes by so much as a point.
-
-    Returns what actually came off hit points.
+    Its own function so `expect.Ledger` prices a bonus off the same keys the
+    blow is dealt with. #1923.
     """
-    health = world.get(target, Health)
-    if health is None or not alive(world, target):
-        return 0
-
-    # Duplicates dropped rather than kept: "cold and cold" is cold, and a
-    # repeated type would have `min(resist)` and `all(immune)` read the
-    # same entry twice for no change and one more chance to be wrong.
-    types: tuple[DamageType, ...] = tuple(dict.fromkeys(dtypes)) or (dtype,)
     dtype = types[0]
-
     # `opportunity` and `charge` too: a flat rider on either could not be
     # gated without them, since the ctx named only the first two. A gate on
     # a key the ctx does not carry is silently false, which is the worst
@@ -2007,6 +1948,98 @@ def deal_damage(
         # silently false for a lightning-and-thunder blow.
         "dtypes": types,
     }
+    return dmg_ctx
+
+
+def deal_damage(
+    world: World,
+    source: int,
+    target: int,
+    amount: int,
+    dtype: DamageType = DamageType.UNTYPED,
+    detail: str = "",
+    *,
+    from_attack: bool = True,
+    opportunity: bool = False,
+    charge: bool = False,
+    granted_by: int = -1,
+    granted_via: str = "",
+    miss: bool = False,
+    crit: bool = False,
+    finisher: bool = False,
+    dtypes: Sequence[DamageType] = (),
+    unpreventable: bool = False,
+    weapon: str = "",
+    #: Which hand swung, for the blows that came from a swing. `""` for
+    #: every other sort of damage -- ongoing, a zone's burn, a trait's
+    #: `c.flat` -- which is the honest answer rather than a default of
+    #: `"main"` that would read as a main-hand hit.
+    #:
+    #: **The attack context has carried `hand` since `#501` and the damage
+    #: context did not**, so "weapons that have the off-hand property deal
+    #: +2 damage" had nothing to gate on while the *attack* half of the
+    #: same card was exact. `cf:fighter-weaponmaster-f3s4` is the worked
+    #: case and its note is what named this: it refused to approximate the
+    #: step off `Gear.main`, because that pays the larger number on
+    #: main-hand swings of a fighter whose main weapon happens to carry the
+    #: property.
+    hand: str = "",
+    roll: Roll | None = None,
+    reprice: Callable[[int], int] | None = None,
+    by_attack: bool = False,
+    #: **Which aiming of a two-range row this blow belongs to.** The
+    #: attack context has carried `branch` all along and this did not, so
+    #: the damage side answered for the row's **first** range always --
+    #: which is the comment below the `ranged` key records as *"wrong for
+    #: the handful that do"*.
+    #:
+    #: `f2202` is one of the handful: *"you can choose to make it a close
+    #: blast 1 instead of a close blast 3. If you do, add 2 to the damage
+    #: roll."* That is a rider on **which aiming was chosen**, and a
+    #: `ctx` key was not enough -- the dict is built inside this
+    #: function, so the branch has to reach the function first.
+    #:
+    #: Two keys move with it: `branch` itself, and `ranged`, which was
+    #: computing off branch 0 by hand. #1521.
+    branch: int = 0,
+    #: **Half of this blow comes out as this type instead**, for a card
+    #: printing a split rather than an override: *"half the damage dealt
+    #: with this weapon is radiant damage"*. `Cast._halved_into` is the
+    #: reader and `Cast.deals(half=True)` lays the hold; this only does
+    #: the partition, so the label format stays `cast.py`'s business.
+    #: #1522.
+    half_as: DamageType | None = None,
+) -> int:
+    """Apply damage, honouring weakened, resistance, vulnerability and temp hp.
+
+    `dtypes` is for a blow that is **several types at once** -- "1d8
+    lightning and thunder damage" is one roll of two types, not two rolls.
+    The printed rule is that such a blow is resisted only as far as the
+    target resists *every* type in it, and is ignored only by an immunity
+    covering all of them, which is exactly what the per-part arithmetic
+    below already does for a typed rider. `dtype` stays the blow's primary
+    type, which is what the events carry and what every existing reader
+    asks about; leave `dtypes` empty for the ordinary one-type blow and
+    nothing below changes by so much as a point.
+
+    Returns what actually came off hit points.
+    """
+    health = world.get(target, Health)
+    if health is None or not alive(world, target):
+        return 0
+
+    # Duplicates dropped rather than kept: "cold and cold" is cold, and a
+    # repeated type would have `min(resist)` and `all(immune)` read the
+    # same entry twice for no change and one more chance to be wrong.
+    types: tuple[DamageType, ...] = tuple(dict.fromkeys(dtypes)) or (dtype,)
+    dtype = types[0]
+
+    dmg_ctx = damage_ctx(
+        world, source, target, types, detail,
+        from_attack=from_attack, opportunity=opportunity, charge=charge,
+        granted_by=granted_by, granted_via=granted_via, crit=crit,
+        finisher=finisher, weapon=weapon, hand=hand, branch=branch,
+    )
     # **The blow is a list of typed parts, not one number.** `parts[0]` is
     # what the power itself rolled, of the power's own type; a rider that
     # names a type of its own -- "your attacks deal 2 extra fire damage" --
