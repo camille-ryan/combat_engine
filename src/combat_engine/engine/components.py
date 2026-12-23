@@ -1687,6 +1687,9 @@ class Mod:
     #: the way `when` closes over its own question, and it is called once per
     #: time the modifier is read, which is once per roll.
     roll: Callable[[], int] | None = None
+    #: What `roll` rolls, where it is plain dice, so an estimate can take the
+    #: mean without calling it.
+    dice: tuple[str, ...] = ()
     #: The damage type this modifier's points come out as, for a *damage*
     #: modifier and nothing else. Empty is the ordinary case: the rider
     #: joins the blow and is whatever the blow already was.

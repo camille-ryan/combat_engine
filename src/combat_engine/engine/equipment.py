@@ -646,7 +646,7 @@ def _lay_crit(world, eid: int, mods: Mods, magic: Magic,  # noqa: ANN001
 
     mods.items.append(
         Mod(what="crit_damage", value=0, kind="untyped", roll=roll, when=when,
-            dtype=dtype, label=f"{_LABEL}{magic.ref}{suffix}")
+            dice=(str(dice),) * plus, dtype=dtype, label=f"{_LABEL}{magic.ref}{suffix}")
     )
 
 

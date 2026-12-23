@@ -20907,6 +20907,7 @@ class Cast:
             what=key, value=value, kind=kind, when=when,
             label=f"{self.ref}:{label}" if label else self.ref,
             roll=roll or ((lambda: rng.roll(dice).total) if dice else None),
+            dice=(str(dice),) if dice else (),
             dtype=types,
         )
         if onto is not None:

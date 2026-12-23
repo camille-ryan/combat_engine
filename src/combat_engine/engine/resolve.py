@@ -1839,7 +1839,7 @@ def damage_ctx(
     # `DamageRolled` listener instead, the type would change after the
     # bonus had been decided, and "my weapon deals fire" and "+1 with fire"
     # would disagree about the same blow.
-    return {
+    dmg_ctx = {
         "target": target,
         # **Who is dealing it, which this could not say.** The attack context has
         # carried `attacker` all along and this had eleven keys and no equivalent,
@@ -1948,6 +1948,7 @@ def damage_ctx(
         # silently false for a lightning-and-thunder blow.
         "dtypes": types,
     }
+    return dmg_ctx
 
 
 def deal_damage(

@@ -52,7 +52,7 @@ from functools import cache
 from typing import Any
 from weakref import WeakKeyDictionary
 
-from combat_engine.engine.components import Gear, Health, Ident, Position, Powers, Side
+from combat_engine.engine.components import Gear, Health, Ident, Mods, Position, Powers, Side
 from combat_engine.engine.durations import When
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
@@ -159,11 +159,53 @@ BEST_CASE = "best_case"
 ROWS = "rows"
 BOARDS = "boards"
 EFFECTS = "effects"
+#: Above any id a fight reaches.
+STRANGER = 1_000_000
 PUSH = "push"
+SEEN = "seen"
 VS = "vs"
 ROUND_OF = "round_of"
 DENIED = "denied"
 VERDICT = "verdict"
+
+
+#: The modifiers a row's estimate reads.
+_PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range"})
+
+
+def keep_up(world: Any) -> None:
+    """Forget what a creature's rows were worth once its own bonuses have changed.
+
+    A row is measured once a fight, which was right while the estimate read no
+    bonus: a stance taken later never showed, and a bonus for one turn stayed.
+    So did a rider whose only use had gone. Asked before every decision, and
+    does nothing until something has happened. #1923.
+    """
+    from combat_engine.engine.dsl import get
+
+    seen = memo(world, SEEN)
+    at = len(world.bus.log)
+    if seen.get("log") == at:
+        return
+    seen["log"] = at
+    for eid, held in world.each(Mods):
+        known = world.get(eid, Powers)
+        now = (
+            tuple(m for m in held.items if m.what in _PRICED),
+            tuple(sorted(
+                (r, n) for r, n in known.used.items()
+                if (p := get(r)) is not None and getattr(p, "on", None) is not None
+            )) if known is not None else (),
+        )
+        if seen.get(eid, now) != now:
+            for which in (ROWS, EFFECTS, PUSH, VERDICT):
+                store = memo(world, which)
+                for key in [k for k in store if k[0] == eid]:
+                    del store[key]
+            memo(world, BOARDS).pop(eid, None)
+            for which in (VS, ROUND_OF, BEST_CASE, DENIED, "best"):
+                memo(world, which).clear()
+        seen[eid] = now
 
 
 def clear() -> None:
@@ -221,6 +263,25 @@ def _level_of(world: Any, eid: int) -> int:
     return int(getattr(stats, "level", 1) or 1)
 
 
+@dataclass
+class _Unspent:
+    """What a creature on a measuring board had left before anything was measured."""
+
+    powers: Powers
+
+
+def _roll_here(w: Any, me: int) -> None:
+    """Point the copied modifiers' dice at this board.
+
+    `deepcopy` copies a closure by reference, so a "+1d6" laid in the fight
+    still rolled the fight's dice when a rider read it here. #1923.
+    """
+    held = w.get(me, Mods)
+    for m in held.items if held is not None else ():
+        if m.dice:
+            m.roll = lambda dice=m.dice: sum(w.rng.roll(d).total for d in dice)
+
+
 def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     """A fresh board holding a copy of `eid` and the baseline opponent.
 
@@ -268,10 +329,16 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     try:
         parts = world.components_of(eid)
         w = World(Grid(16, 12), Rng(0), Bus())
+        # **Its own id, and the opponent one nobody in the fight has.** A copied
+        # modifier's gate still asks about ids in the fight it was laid in, so
+        # numbering from 1 made "against that creature" true of a stranger.
+        w._next = eid - 1
         me = w.spawn(*[copy.deepcopy(c) for c in parts])
+        w._next = STRANGER
         mine = w.get(me, Side)
         if mine is not None:
             mine.team = Team.PC
+        _roll_here(w, me)
         foe = dummy.spawn(w, level, HOME[1], team=Team.ENEMY)
         # An encounter has to be running or nothing a class feature arms is
         # armed -- which is exactly where a rogue's extra damage lives, and the
@@ -279,6 +346,9 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         Encounter(w).start()
         place(w, me, HOME[0])
         place(w, foe, HOME[1])
+        had = w.get(me, Powers)
+        if had is not None:
+            w.add(me, _Unspent(copy.deepcopy(had)))
     except Exception:
         # A creature that cannot be rebuilt gets no threat rather than crashing
         # a turn. `raw` then reports zero, which reads as "harmless" when it
@@ -386,6 +456,13 @@ def scrub(w: Any, me: int, foe: int) -> None:
         health = w.get(who, Health)
         if health is not None:
             health.hp = health.max_hp
+            # Left standing, they soak up what the next row deals.
+            health.temp = 0
+    # A rider with a limited number of uses is spent by the first row that sets
+    # it off, and every row after it would be measured without. #1923.
+    kept = w.get(me, _Unspent)
+    if kept is not None:
+        w.add(me, copy.deepcopy(kept.powers))
     # A push or a slide moves them, and the next row would then be measured at a
     # different range -- which silently changes whether it can reach at all.
     place(w, me, HOME[0])

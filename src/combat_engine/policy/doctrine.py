@@ -2278,6 +2278,7 @@ class DoctrinePolicy:
         a weight nothing consults: the two cases were indistinguishable in the
         report built to tell them apart. #292.
         """
+        T.keep_up(world)
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on
@@ -2434,6 +2435,7 @@ class DoctrinePolicy:
         so `worth_standing` filters before anything is scored. Sorting by `str` as well
         keeps two runs of a seed identical when several actions score the same.
         """
+        T.keep_up(world)
         moves = [a for a in options if a.kind in _STEPS and a.dest is not None]
         if len(moves) > KEEP:
             keep = set(map(id, worth_standing(world, actor, moves)))
