@@ -669,6 +669,7 @@ class Party:
             deal_build,
             deal_chassis,
             deal_consumables,
+            deal_fork,
             deal_race,
             dealt_hand,
             feats_for,
@@ -762,7 +763,8 @@ class Party:
             # that hands over a card takes one back, so a hand pinned before the
             # swap is a hand `spawn` would then alter -- which is the drift this
             # method exists to stop.
-            kept = power_swap(list(hand), list(taken))
+            traded: set[str] = set()
+            kept = power_swap(list(hand), list(taken), record=traded)
             # **The kit, dealt here for the same reason the hand is.** It was
             # dealt inside `spawn` off `world.rng.seed` -- the fight's seed --
             # so a party walked into every encounter wearing different things:
@@ -830,7 +832,7 @@ class Party:
             # second copy of the fork walk, and `BUILD_OPTIONS`,
             # `EXTRA_PICKS` and `options_for`'s `held` are all its to know.
             # Its own stream, keyed the way the other four are. #1727.
-            picked = sorted(_build_options(
+            picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option"))
             # **And the ability array, which is the SEVENTH thing this

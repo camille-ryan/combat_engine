@@ -9548,6 +9548,31 @@ def _stock_thrown(gear: Gear | None) -> None:
             gear.thrown_left.setdefault(arm.ref, THROWN)
 
 
+def hands_over(feat: str) -> bool:
+    """Does this feat bring a card of its own and take a power for it?"""
+    from combat_engine.engine.dsl import REGISTRY
+
+    trade = getattr(REGISTRY.get(feat), "swap", None)
+    return trade is not None and not trade.pool
+
+
+def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "") -> set[str]:
+    """Which of a race's "choose one" rows a character has, as `manifest:` records.
+
+    Pinned when the character is made. Left to `spawn` it was drawn off each
+    fight's seed, so a hero changed between fights. #1990. `chosen` is a
+    player's own answer, and comes first.
+    """
+    line = RACES.get(race)
+    if line is None or not line.fork:
+        return set()
+    legs = list(line.fork)
+    Random(f"{key}:{race}:racial").shuffle(legs)
+    legs.sort(key=lambda leg: leg != chosen)
+    more = sum(1 for f in feats if f in MORE_MANIFESTATIONS)
+    return {f"manifest:{race}:{leg}" for leg in legs[:1 + more]}
+
+
 def power_swap(powers: list[str], feats: list[str], *,
                cls: str = "", level: int = 0,
                multiclass: str = "",
@@ -9676,6 +9701,17 @@ def power_swap(powers: list[str], feats: list[str], *,
                 elif not live and old_gone not in out:
                     out.append(old_gone)
                 continue
+        # A feat that hands over its own card is paid for once. The hand on a
+        # sheet has already paid, and paying again on the board took a second
+        # power. #1991.
+        paid = next((c for c in was if c.startswith(f"traded:{ref}:")), "")
+        if paid:
+            gone = paid.split(":", 2)[2]
+            if gone in out:
+                out.remove(gone)
+            if record is not None:
+                record.add(paid)
+            continue
         pool = [
             p
             for p in out
@@ -9728,6 +9764,8 @@ def power_swap(powers: list[str], feats: list[str], *,
             # A row with no pool at all is the pre-`#1114` shape: the feat
             # hands over a specific card and the removal is its price, so
             # there is nothing to put back.
+            if record is not None:
+                record.add(f"traded:{ref}:{gone}")
             continue
         # **The incoming half.** Same level as the one that went, same
         # usage, this character's class, and not already in hand.
@@ -10031,15 +10069,17 @@ def advance(who: Character, *, seed: int | str = 0,
         took = said if said in legal else usual
         if took:
             feats.append(took)
-    return replace(
-        who,
-        level=at,
-        feats=feats,
-        powers=([*who.powers, *_cards_gained(who, at, seed, feats, power)]
-                if who.powers else
-                dealt_hand(seed, who.cls, at, build, who.chassis, who.race,
-                           feats=who.feats, arms=who.arms)),
-    )
+    powers = ([*who.powers, *_cards_gained(who, at, seed, feats, power)]
+              if who.powers else
+              dealt_hand(seed, who.cls, at, build, who.chassis, who.race,
+                         feats=who.feats, arms=who.arms))
+    # A new feat that hands over a card takes one back now, once. #1991.
+    paid: set[str] = set()
+    trades = [f for f in feats if f not in who.feats and hands_over(f)]
+    if trades:
+        powers = power_swap(powers, trades, record=paid)
+    return replace(who, level=at, feats=feats, powers=powers, choices_pinned=(
+        *who.choices_pinned, *sorted(c for c in paid if c.startswith("traded:"))))
 
 
 def manifest_on_rest(

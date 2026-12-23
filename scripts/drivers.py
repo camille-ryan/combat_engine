@@ -99417,6 +99417,92 @@ def a_terrain_power_comes_out_of_the_feature_not_its_user(out: Result) -> None:
              f"nearest square to the feature: {near_feature}")
 
 
+def a_hero_is_the_same_in_every_fight(out: Result) -> None:
+    """A race's choice stays made, and a trading feat is paid for once.
+
+    `r6`, `r7` and `r33` print a choice of rows. #1990: a dealt hero's was drawn
+    again in each fight. #1991: `f2956`, `f2151` and `f2152` take one power for
+    the card they bring, and took a second when the hero stood on the board.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker
+
+    def stood(who: Any, seed: int) -> frozenset[str]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        known = world.need(chargen.spawn(world, who, (3, 3)), Powers)
+        return frozenset(known.known)
+
+    moved, legs, asked = [], set(), 0
+    for cls in ("fighter", "wizard", "cleric", "rogue"):
+        for race in ("r6", "r7", "r33"):
+            fork = set(chargen.RACES[race].fork)
+            sheet = maker.dealt(cls, level=1, seed=1, race=race)
+            on = [stood(sheet.character, k) & fork for k in range(1, 7)]
+            asked += 1
+            legs |= on[0]
+            if len(set(on)) != 1 or len(on[0]) != 1:
+                moved.append((cls, race, [sorted(x) for x in on]))
+    out.that(not moved and asked == 12,
+             "a dealt hero has one of its race's choices, the same in six fights",
+             str(moved[:2]))
+    out.that(len(legs) > 3, "and which one still differs from hero to hero",
+             str(sorted(legs)))
+
+    # The two dealers agree, or a hero from one is not the hero of the other.
+    apart, forked = [], 0
+    for seed in range(12):
+        dealt = Party.of(["fighter", "wizard"], level=1, seed=seed).sheets
+        for sheet in dealt:
+            made = maker.dealt(sheet.cls, level=1, seed=seed)
+            forked += any(c.startswith("manifest:") for c in sheet.choices)
+            if sheet.choices != made.choices:
+                apart.append((sheet.cls, seed, sheet.choices, made.choices))
+    out.that(forked > 0 and not apart,
+             "both dealers record the same choices for the same hero",
+             f"{forked} with a race's choice; apart {apart[:1]}")
+
+    short, traded = [], 0
+    for cls, seed in (("artificer", 3), ("druid", 3), ("invoker", 2),
+                      ("psion", 2), ("warlord", 2)):
+        sheet = maker.dealt(cls, level=10, seed=seed)
+        traded += sum(c.startswith("traded:") for c in sheet.choices)
+        party = Party.of([cls], level=10, seed=seed).sheets[0]
+        if party.choices != sheet.choices:
+            apart.append((cls, seed, party.choices, sheet.choices))
+        lost = [p for p in sheet.powers if p not in stood(sheet.character, 1)]
+        if lost:
+            short.append((cls, lost))
+    out.that(traded == 5 and not short,
+             "a hero whose feat took a power has all the rest on the board",
+             f"{traded} traded, short {short}")
+    out.that(not apart, "and both dealers write down what it took", str(apart[:1]))
+
+    # Going up to a trading feat: one power goes, and only one.
+    who = maker.dealt("fighter", level=9, seed=1).character
+    offered: list[str] = []
+
+    def trading(legal: list[str], usual: str) -> str:
+        offered.extend(f for f in legal if chargen.hands_over(f))
+        return offered[0] if offered else usual
+
+    up = chargen.advance(who, seed=1, feat=trading)
+    out.that(bool(offered) and offered[0] in up.feats and offered[0] not in who.feats,
+             "a hero can go up to a feat that trades", str(offered[:3]))
+    if not offered:
+        return
+    paid = [c.split(":", 2)[2] for c in up.choices_pinned
+            if c.startswith(f"traded:{offered[0]}:")]
+    out.that(len(paid) == 1 and paid[0] in who.powers and paid[0] not in up.powers
+             and set(up.powers) <= stood(up, 1),
+             "and gives up one power for it, once",
+             f"{paid} {sorted(set(up.powers) - stood(up, 1))}")
+
+
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
     """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
     them. So a prerequisite asks for the number on the board. #1989."""
@@ -178013,6 +178099,11 @@ DRIVERS = {
         "a printed terrain area is centred on the feature rather than on"
         " whoever reached for it, and a close blast 3 can be aimed at all"
         " (#1127)",
+    ),
+    "same_hero": (
+        a_hero_is_the_same_in_every_fight,
+        "a dealt hero keeps its race's choice from fight to fight, and a feat"
+        " that trades a power takes one, once (#1990, #1991)",
     ),
     "feat_scores": (
         a_feat_reads_the_scores_the_hero_has,

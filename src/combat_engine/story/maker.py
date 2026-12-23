@@ -212,16 +212,16 @@ def borrowable(trait: str, cls: str) -> list[str]:
 
 
 def ask_people(answer: Answerer, cls: str, build: chargen.Build,
-               race: str) -> tuple[str, set[str]]:
+               race: str, key: str) -> tuple[str, set[str], str]:
     """What a race leaves to the player: its own +2, and one trait of several. #1950.
 
-    `(ability, records)`, each empty where nobody answered: a dealt hero's +2 goes
-    on its best ability, and its trait is drawn when it is put on the board.
+    `(ability, records, trait)`. The first two are empty where nobody answered: a
+    dealt hero's +2 goes on its best ability.
     """
     line = chargen.RACES.get(race)
     if line is None:
-        return "", set()
-    up, records = "", set()
+        return "", set(), ""
+    up, records, leg = "", set(), ""
 
     def ask(key: str, prompt: str, refs: list[str], usual: str = "") -> str:
         """The answer, or `""` where nobody gave one."""
@@ -235,14 +235,14 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
         up = ask("boost", "Which ability gets your people's +2?",
                  [a.value for a in line.raises], line.taken(build)[-1].value)
     if line.fork:
-        leg = ask("trait", "Which of these do your people give you?", list(line.fork))
-        if leg:
-            records.add(f"manifest:{race}:{leg}")
+        dealt = next(iter(chargen.deal_fork(race, (), key))).split(":", 2)[2]
+        leg = ask("trait", "Which of these do your people give you?", list(line.fork),
+                  dealt) or dealt
         if leg in BORROWS:
             own = ask("borrow", f"Which power from {BORROWS[leg]}?", borrowable(leg, cls))
             if own:
                 records.add(f"option:{leg}:{own}")
-    return up, records
+    return up, records, leg
 
 
 #: Feats that open one weapon of the player's choice.
@@ -362,7 +362,7 @@ def interview(
         build = chargen.deal_build(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
 
-    race_up, records = ask_people(answer, cls, build, race)
+    race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
 
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
@@ -466,7 +466,7 @@ def interview(
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands
     # over a card takes one back, so a hand pinned before the swap is a hand
     # `spawn` would then alter -- the drift `Sheet.powers` exists to stop.
-    kept = chargen.power_swap(list(hand), list(taken))
+    kept = chargen.power_swap(list(hand), list(taken), record=records)
     # **The kit too, because this is the second dealer and they must not
     # fork.** `drivers.chargen_defaults` asserts that `dealt()` and
     # `Party.of` produce the identical `Sheet`, and it caught exactly this:
@@ -637,7 +637,8 @@ def interview(
         took = offer[answer(question)].ref
         if question.meant:
             records.add(f"option:{ref}:{took}")
-    picked = sorted(forks(tuple(records)) | records)
+    picked = sorted(forks(tuple(records)) | records
+                    | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
