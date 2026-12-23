@@ -1511,9 +1511,11 @@ def denial(world: Any, target: int, laid: Sequence[Laid],
     # every shoved call read it back. The term fired, the numbers were identical to
     # three decimals, and nothing raised -- which is this component's "silently
     # false" failure arriving through a memo rather than through a predicate.
+    # **What it stops, not only its conditions**: a printed -2 to attack has no
+    # condition, and shared an answer with an effect that does nothing. #1944.
     store = memo(world, DENIED)
     key = (getattr(world, "round", 0), target,
-           tuple((o.when, o.conditions) for o in laid), pushed)
+           tuple((o.when, from_rules(o.conditions, o.mods)) for o in laid), pushed)
     hit = store.get(key)
     if hit is not None:
         return hit
@@ -1699,6 +1701,20 @@ def _survives(world: Any, eid: int) -> float:
     return max(1.0, min(float(ROUNDS), left / incoming))
 
 
+def _for_friends(ref: str) -> bool:
+    """A row aimed only at its owner or allies takes nothing from them.
+
+    It is measured against an enemy, so what it does to whoever is beside its
+    owner was charged to the owner: an aura that hinders enemies read as the
+    fighter hindering himself. #1946.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    return p is not None and p.target is not None and p.target.side in (
+        "self", "ally", "team")
+
+
 def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     """Hit points of `target`'s own future output that `ref` takes away.
 
@@ -1718,7 +1734,7 @@ def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     which a flat penalty could not express at all.
     """
     budget = output(world, target)
-    if budget <= 0:
+    if budget <= 0 or _for_friends(ref):
         return 0.0
     hurt = risked(world, target, expected_vs(world, eid, ref, target))
     rounds = denial(world, target, row_effects(world, eid, ref),

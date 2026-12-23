@@ -101707,6 +101707,66 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
              f"{alone} -> {swing()}")
 
 
+def an_effect_is_judged_by_its_own_penalty(out: Result) -> None:
+    """Two effects that differ only in their penalty get two answers. #1944.
+
+    The answer is kept for the round, and was filed by length and conditions. A
+    -2 to attack has no condition, so whichever effect was asked about first
+    answered for both.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.components import Ident, Mod
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat
+
+    w = story.field_encounter(
+        1, 10, party=story.Party.of(story.PARTY, 10, seed=1)).world
+    Encounter(w).start()
+    me = next((e for e, i in w.each(Ident) if i.ref == "c:fighter"), None)
+    foes = D.foes(w, me) if me is not None else ()
+    foe = next((f for f in foes if threat.potential(w, f) > 0), None)
+    if foe is None:
+        out.that(False, "the board has an enemy that deals damage")
+        return
+
+    def laid(attack: int, *conditions: Condition) -> list:
+        mods = (Mod(what="attack", value=attack),) if attack else ()
+        return [threat.Laid(when=When.EONT, conditions=conditions, mods=mods)]
+
+    kinds = {"nothing": laid(0), "-2": laid(-2), "-5": laid(-5),
+             "dazed": laid(0, Condition.DAZED), "dazed, -5": laid(-5, Condition.DAZED)}
+
+    def ask(order: list[str], push: int) -> dict[str, float]:
+        threat.clear()
+        return {k: threat.denial(w, foe, kinds[k], pushed=push) for k in order}
+
+    names = list(kinds)
+    for push in (0, 2):
+        alone = {k: ask([k], push)[k] for k in names}
+        there, back = ask(names, push), ask(names[::-1], push)
+        out.that(there == back == alone,
+                 f"pushed {push}, what an effect stops does not depend on which was"
+                 " asked about first", f"{alone}, {there}, {back}")
+        out.that(alone["-5"] > alone["-2"] > alone["nothing"],
+                 "and a bigger penalty stops more", f"{alone}")
+
+    # An aura that hinders the enemies beside its owner. #1946.
+    threat.clear()
+    aura = "p12660"
+    laid_on_foe = threat.row_effects(w, me, aura)
+    out.that(bool(laid_on_foe) and threat.potential(w, me) > 0
+             and threat.taken_from(w, me, aura, me) == 0
+             and threat.taken_from(w, me, "mba", me) > 0,
+             "what a power aimed at its owner does to an enemy is not charged to the"
+             " owner, and a blow still is",
+             f"{laid_on_foe}, {threat.taken_from(w, me, aura, me)},"
+             f" {threat.taken_from(w, me, 'mba', me)}")
+    threat.clear()
+
+
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:
     """A stance is worth what it adds to its owner's blows. #1923.
 
@@ -175762,6 +175822,12 @@ DRIVERS = {
         the_ai_takes_a_stance_worth_having,
         "the AI takes a stance for what it adds to its blows, stays in it, and does"
         " not spend a daily just to be in one (#1923)",
+    ),
+    "own_penalty": (
+        an_effect_is_judged_by_its_own_penalty,
+        "what an effect stops a creature doing is judged by its own penalty, and not"
+        " by another effect that lasts as long, nor charged to the hero whose aura"
+        " it is (#1944, #1946)",
     ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,
