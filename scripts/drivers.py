@@ -50,7 +50,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -84422,6 +84422,7 @@ def removed_from_play_is_off_the_board(out: Result) -> None:
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position
     from combat_engine.engine.durations import When
+    from combat_engine.engine.grid import distance
     from combat_engine.engine.query import (
         combatants,
         enemies,
@@ -84498,13 +84499,24 @@ def removed_from_play_is_off_the_board(out: Result) -> None:
              " could do before",
              f"{world.grid.occupant(seat)}")
     world.effects.end(held, "driver")
-    out.that(world.grid.occupant(seat) == other
-             and not world.grid.squares_of(away),
-             "and the returning creature does NOT overwrite them -- the"
-             " quiet restore declines an occupied square, and choosing"
-             " the nearest free one is `c.reappear`'s job",
-             f"occupant {world.grid.occupant(seat)},"
-             f" returner {sorted(world.grid.squares_of(away))}")
+    out.that(world.grid.occupant(seat) == other,
+             "and the returning creature does NOT overwrite them",
+             f"occupant {world.grid.occupant(seat)}")
+    # *"Typically the creature reappears in the space it left, or in the
+    # nearest unoccupied space if that space is now occupied."* #1893.
+    back = world.need(away, Position).square
+    nearer = [
+        (x, y)
+        for x in range(world.grid.width) for y in range(world.grid.height)
+        if distance((x, y), seat) < distance(back, seat)
+        and world.grid.passable((x, y))
+        and world.grid.occupant((x, y)) is None
+    ]
+    out.that(world.grid.squares_of(away) == {back} and back != seat
+             and world.grid.occupant(back) == away and not nearer,
+             "it comes back in the nearest unoccupied square instead, and"
+             " no free one is nearer",
+             f"at {back}, seat {seat}, nearer and free {nearer[:4]}")
 
 
 def a_conjuration_takes_an_attacks_damage_and_not_a_tick(
@@ -167075,7 +167087,7 @@ def whose_space_a_creature_may_walk_into(out: Result) -> None:
     w, me, them = lane(M, M, ally)
     w.grid.lift(me)
     w.need(me, Position).square = (4, 5)
-    w.grid.share(me, {(4, 5)})
+    w.grid.share(me, frozenset({(4, 5)}))
     w.turn = me
     Encounter(w).end_turn()
     out.that(at(w, me) == (3, 5) and w.grid.occupant((3, 5)) == me
@@ -167250,7 +167262,7 @@ def standing_up_in_a_shared_square(out: Result) -> None:
     def at(w: World, who: int) -> tuple[int, int]:
         return w.need(who, Position).square
 
-    def pose(*others: tuple, shut: set = frozenset(), size: Size = M,
+    def pose(*others: tuple, shut: Collection[tuple[int, int]] = (), size: Size = M,
              held: tuple = ()) -> tuple:
         """A prone creature on (5, 5), on its turn. Each other is
         (from, to, team) and walks in; then `shut` squares become wall."""
@@ -167482,7 +167494,7 @@ def sleep_knocks_you_prone(out: Result) -> None:
     out.that(is_(w, them, PRONE), "a shorter prone running out does not lift a sleeper")
 
     w, them, c = pose()
-    nap = c.condition(OUT, until=When.SAVE_ENDS, on=them)
+    nap = must(c.condition(OUT, until=When.SAVE_ENDS, on=them), "the sleep")
     w.effects.suspend(nap)
     movement.stand(w, them)
     out.that(not is_(w, them, PRONE), "premise: up while the sleep is paused")
@@ -167600,7 +167612,7 @@ def a_body_does_not_block(out: Result) -> None:
     def risen_hold(w: World, me: int, them: int) -> None:
         hold = Cast(world=w, me=me, ref="drivers:b", target=them).condition(
             Condition.REMOVED, on=them, until=When.EONT)
-        w.effects.end(hold, "over")
+        w.effects.end(must(hold, "the removal"), "over")
 
     def cast(w: World, me: int, them: int) -> Cast:
         return Cast(world=w, me=me, ref="drivers:b", target=them)
@@ -167755,8 +167767,9 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
     # A module's allies, and a wave that walks on later.
     world = got.world
     before = set(creatures(world))
-    stood = field_allies(world, SimpleNamespace(
-        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2))
+    dressed: Any = SimpleNamespace(
+        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2)
+    stood = field_allies(world, dressed)
     out.that(len(stood) == 2 and not wrong(world),
              "two Huge allies walk on beside the party and fit",
              f"{len(stood)} stood, {wrong(world)[:4]}")
@@ -168065,7 +168078,11 @@ def a_move_can_be_stopped(out: Result) -> None:
              f"at {at(w, me)}")
     w, them, me = board()
     legs = w.need(me, Movement)
-    w.decide = lambda who, kind, options, why="", **k: max(options)
+
+    def furthest(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+        return max(options)
+
+    w.decide = furthest
 
     def longer(w: World, by: int, on: int) -> None:
         legs.lengthened_in_flight = 2
@@ -168308,15 +168325,17 @@ def rows_that_stand_somebody_up(out: Result) -> None:
 
     ring = {(x, y) for x in (4, 5, 6) for y in (4, 5, 6)} - {(5, 5)}
 
+    def beside(actor: int, kind: str, options: list[Any], prompt: str = "") -> Any:
+        return min(options, key=lambda o: distance(o, (5, 5))
+                   if isinstance(o, tuple) and len(o) == 2 else 0)
+
     def play(
         ref: str, crowded: bool, shut: bool, prone: bool = True,
         decide: Callable | None = None,
     ) -> tuple[World, int]:
         w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
         # The nearest square to it, so what is conjured lands beside it.
-        w.decide = lambda who, kind, options, why="", **k: min(
-            options, key=lambda o: distance(o, (5, 5))
-            if isinstance(o, tuple) and len(o) == 2 else 0)
+        w.decide = beside
         me = dummy.spawn(w, square=(5, 5), team=Team.PC)
         aide = dummy.spawn(w, square=(4, 5), team=Team.PC)
         w.decide = decide or w.decide
@@ -168337,7 +168356,7 @@ def rows_that_stand_somebody_up(out: Result) -> None:
             top = dummy.spawn(w, square=(1, 1), team=Team.PC)
             w.grid.lift(top)
             w.need(top, Position).square = (5, 5)
-            w.grid.share(top, {(5, 5)})
+            w.grid.share(top, frozenset({(5, 5)}))
         if shut:
             w.grid.blocking |= ring
         if ref == "p12698":
