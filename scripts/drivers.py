@@ -101886,7 +101886,7 @@ def a_punch_is_paid_nothing_for_the_bow(out: Result) -> None:
     from combat_engine.engine import Encounter
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Build, Gear, Health, Ident, Powers
-    from combat_engine.engine.dsl import use
+    from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.equipment import equip
     from combat_engine.engine.events import AttackRolled, DamageApplied, EffectApplied
@@ -101963,6 +101963,23 @@ def a_punch_is_paid_nothing_for_the_bow(out: Result) -> None:
                  f"{got}, empty hands {bare}")
         does, not_ = (paid(x, bow, "rba", magic=item) for x in (row, ""))
         out.that(does != not_, f"and {row} does work on a shot", f"{does}")
+
+    # A weapon's own property, and "with your chosen weapon", stay with the weapon.
+    keen = replace(bow, properties=frozenset({*bow.properties, "brutal 3"}))
+    out.that(paid("", keen, "mba") == bare, "a brutal bow's reroll is not a punch's",
+             f"{paid('', keen, 'mba')}, empty hands {bare}")
+    w = story.field_encounter(1, 5, party=story.Party.of(["fighter"], 5, seed=1)).world
+    me = next(e for e, i in w.each(Ident) if i.ref == "c:fighter")
+    w.need(me, Gear).weapons, w.need(me, Gear).stowed = [keen], set()
+    build = w.need(me, Build)
+    build.choices = {*build.choices, f"chose:{keen.ref}"}
+    asks = {ref: (Cast(world=w, me=me, ref=ref).with_a_chosen_weapon(
+        {"power": ref, "ranged": ref == "rba"}), Cast(world=w, me=me, ref=ref)
+        ._brutal_floor(REGISTRY[ref]), len(Cast(world=w, me=me, ref=ref)._clause_keys()))
+        for ref in ("mba", "rba")}
+    out.that(asks == {"mba": (False, 0, 1), "rba": (True, 4, 2)},
+             "a chosen bow, its reroll and its trick count for a shot, not for a punch",
+             f"chosen, reroll below, clauses: {asks}")
 
 
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:

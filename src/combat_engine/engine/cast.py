@@ -2142,7 +2142,7 @@ class Cast:
         if not chosen:
             return False
         gear = self.world.get(who, Gear)
-        if gear is None:
+        if gear is None or gear.barehanded(str(ctx.get("power") or "")):
             return False
         declared = get(str(ctx.get("power") or ""))
         if declared is not None and Keyword.IMPLEMENT in declared.keywords:
@@ -19217,7 +19217,8 @@ class Cast:
         if declared is None or Keyword.WEAPON not in self.keywords_of(declared):
             return keys
         gear = self.world.get(self.me, Gear)
-        if gear is not None:
+        # A punch is made with none of them. #1953.
+        if gear is not None and not gear.barehanded(self.ref):
             keys += [WEAPON_CLAUSE + w.ref for w in gear.held]
         return keys
 
@@ -25628,7 +25629,7 @@ class Cast:
         if row is None or Keyword.WEAPON not in set(self.keywords_of(row)):
             return 0
         gear = self.world.get(self.me, Gear)
-        if gear is None:
+        if gear is None or self._punching(gear):
             return 0
         best = 0
         for weapon in gear.held:
