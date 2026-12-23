@@ -104,6 +104,7 @@ def main() -> int:
     ap.add_argument("--fights", type=int, default=20, help="days per level per table")
     ap.add_argument("--level", type=int, action="append")
     ap.add_argument("--day", type=float, nargs="+", default=[1.0])
+    ap.add_argument("--fair", action="store_true", help="`selfplay.py --fair`'s days")
     ap.add_argument("--tables", type=int, default=0, help="tables a round; 0 lets cma say")
     ap.add_argument("--step", type=float, default=0.3)
     ap.add_argument("--loss", type=float, default=1.0)
@@ -137,14 +138,15 @@ def main() -> int:
         opts: dict[str, Any] = {"seed": 1, "bounds": [-FAR, FAR], "verbose": -9}
         if args.tables:
             opts["popsize"] = args.tables
-        kept = {"side": args.side, "fights": args.fights, "day": args.day,
-                "level": args.level or list(selfplay.LEVELS), "loss": args.loss}
+        kept = {"side": args.side, "fights": args.fights, "loss": args.loss}
+        kept["days"] = {level: selfplay.FAIR[level] if args.fair else tuple(args.day)
+                        for level in args.level or selfplay.LEVELS}
         state = {"es": cma.CMAEvolutionStrategy([0.0] * len(names), args.step, opts),
                  "names": names, "base": base, "args": kept, "round": 0}
     es, names = state["es"], state["names"]
-    day, levels = tuple(kept["day"]), kept["level"]
-    each = kept["fights"] * len(levels)
-    if args.rounds * es.popsize * each * len(day) > heavy.FIGHTS:
+    days = kept["days"]
+    each = kept["fights"] * len(days)
+    if args.rounds * es.popsize * kept["fights"] * sum(map(len, days.values())) > heavy.FIGHTS:
         heavy.take("cpu", "train.py " + " ".join(sys.argv[1:]))
     print(f"{kept['side']}: {len(names)} weights, {es.popsize} tables a round,"
           f" {each} day(s) each, {args.jobs} job(s)", flush=True)
@@ -156,7 +158,7 @@ def main() -> int:
             tables = [table(base, names, x) for x in xs]
             jobs = []
             for i in range(kept["fights"]):
-                for level in levels:
+                for level, day in days.items():
                     for t in tables:
                         a, b = (t, base) if kept["side"] == "party" else (base, t)
                         seed = SEEDS + 100 * (n * kept["fights"]) + 100 * i + i % 2

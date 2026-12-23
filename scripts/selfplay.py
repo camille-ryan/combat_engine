@@ -4,6 +4,7 @@
     uv run scripts/selfplay.py --seeds 20                  single fights, 1/5/10
     uv run scripts/selfplay.py --seeds 20 --day 0.75 1 1.25    whole days, by the
                                                            size of each fight
+    uv run scripts/selfplay.py --seeds 100 --fair          the days an AI is judged on
     uv run scripts/selfplay.py --party new.json            a changed party AI
     uv run scripts/selfplay.py --monsters new.json         a changed monster AI
     uv run scripts/selfplay.py --read a.jsonl              print a saved run again
@@ -49,6 +50,10 @@ import heavy
 #: Healing surges each thing costs the party. #314.
 SURGE, DAILY, ACTION_POINT, DEATH = 1.0, 2.0, 1.0, 10.0
 LEVELS = (1, 5, 10)
+#: A day today's AI clears about half the time, so there is room to see it get
+#: better or worse. Chosen on seeds 5001 to 5040, which score nothing: 25 of 40,
+#: 16 of 40 and 19 of 38 on `cd44a298`. #314.
+FAIR = {1: (0.75, 1.0, 1.25), 5: (0.75, 1.0, 1.25), 10: (0.5, 0.75, 1.0)}
 CAP = 30
 
 
@@ -274,6 +279,8 @@ def main() -> int:
     ap.add_argument("--day", type=float, nargs="+", action="append", metavar="SIZE",
                     help="one size per fight, 1 is the printed budget. Repeat it to"
                          " try several days")
+    ap.add_argument("--fair", action="store_true",
+                    help="the day each level clears about half the time")
     ap.add_argument("--party", default="", help="weights file for the party")
     ap.add_argument("--monsters", default="", help="weights file for the monsters")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
@@ -290,15 +297,18 @@ def main() -> int:
         return 0
 
     levels = tuple(args.level or LEVELS)
-    days = [tuple(day) for day in args.day or [[1.0]]]
-    total = args.seeds * len(levels) * sum(map(len, days))
+    if args.fair and (args.day or not set(levels) <= set(FAIR)):
+        raise SystemExit(f"--fair picks the day itself, for levels {sorted(FAIR)}")
+    days = {level: [FAIR[level]] if args.fair else
+            [tuple(day) for day in args.day or [[1.0]]] for level in levels}
+    total = args.seeds * sum(len(day) for each in days.values() for day in each)
     if total > heavy.FIGHTS:
         heavy.take("cpu", "selfplay.py " + " ".join(sys.argv[1:]))
     party_w, monster_w = _weights(args.party), _weights(args.monsters)
     # Seeds are spread out because a day's nth fight is drawn from `seed + n`,
     # so days one seed apart would share three of their four fights.
     jobs = [(level, 100 * (args.from_seed + i), day, party_w, monster_w)
-            for i in range(args.seeds) for level in levels for day in days]
+            for i in range(args.seeds) for level in levels for day in days[level]]
     path = Path(args.out or time.strftime("logs/selfplay/%Y%m%d-%H%M%S.jsonl"))
     path.parent.mkdir(parents=True, exist_ok=True)
     began = time.perf_counter()
