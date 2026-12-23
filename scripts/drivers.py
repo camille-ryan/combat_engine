@@ -101375,6 +101375,83 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
              "a creature with no scores printed is not mindless")
 
 
+def a_hero_with_only_basic_attacks_still_counts(out: Result) -> None:
+    """A hero who knows no attack power is judged by the basic attack. #1923.
+
+    By the printed tables some heroes pick no attack at all. Read off what they
+    know, the AI had one dealing nothing: no threat to a monster, and no reason
+    to stand beside one.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import story
+    from combat_engine.engine.components import Gear, Ident, Powers, Side, Weapon
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import _attacks_would_provoke, threat
+    from combat_engine.policy import doctrine as D
+
+    w = story.field_encounter(
+        3, 5, party=story.Party.of(story.PARTY, 5, seed=3)).world
+    who = {i.ref: e for e, i in w.each(Ident)
+           if (s := w.get(e, Side)) is not None and s.team is Team.PC}
+    me, mage = who["c:fighter"], who["c:wizard"]
+    known, books, gear = w.get(me, Powers), w.get(mage, Powers), w.get(me, Gear)
+    foe = next(iter(D.foes(w, me)), None)
+    at = D._square_of(w, foe) if foe is not None else None
+    if known is None or books is None or gear is None or at is None:
+        out.that(False, "the board has a fighter, a wizard and an enemy")
+        return
+
+    def fresh() -> None:
+        threat.clear()
+        D.forget()
+
+    def ask() -> dict[str, float]:
+        fresh()
+        # Without the charge, which would answer for the blow beside it.
+        with patch.object(D, "charge_reach", return_value=0):
+            beside = D.best_from(w, me, (at[0] - 1, at[1]))
+        return {"melee": D.fights_in_melee(w, me), "reach": D.melee_reach(w, me),
+                "charge": D.charge_reach(w, me), "far": D.best_reach(w, me),
+                "round": threat.per_round(w, me, anywhere=True),
+                "fight": threat.raw(w, me), "hit": threat._best_hit(w, me, foe) or 0,
+                "beside": beside,
+                "provokes": _attacks_would_provoke(w, me)}
+
+    # Knows one row that looks like an attack and rolls nothing, as a fighter's
+    # worn item can, and no other.
+    hollow = [r for r in ("i1492p1",) if get(r) is not None]
+    known.known, gear.weapons = [], [x for x in gear.weapons if not x.ranged]
+    fresh()
+    swing = threat.row_damage(w, me, known.basic)
+    bare = ask()
+    known.known = list(hollow)
+    odd = ask()
+    out.that(swing > 0 and bare["round"] > 0 and bare["fight"] > 0 and bare["hit"] > 0,
+             "knowing no attack power, a fighter still deals what the basic deals",
+             f"basic {swing}, {bare}")
+    out.that(bool(bare["melee"]) and bare["charge"] > 1 and bare["reach"] >= 1,
+             "and is a melee fighter, who can charge", f"{bare}")
+    out.that(bare["beside"] > 0, "and has a reason to stand beside an enemy",
+             f"{bare['beside']}")
+    out.that(bool(hollow) and bool(odd["melee"]),
+             "a row that only looks like an attack does not change that", f"{odd}")
+    out.that(bare["far"] == 1 and not bare["provokes"],
+             "with nothing to fire, no ranged attack is counted", f"{bare}")
+
+    known.known = []
+    gear.weapons = [Weapon("w:any", damage="1d10", group="bow", ranged=(20, 40))]
+    archer = ask()
+    out.that(archer["far"] > 1 and bool(archer["provokes"]),
+             "with a bow in hand, it is", f"{archer}")
+
+    fresh()
+    out.that(bool(books.basic) and threat.row_damage(w, mage, books.basic) > 0
+             and not D.fights_in_melee(w, mage),
+             "a wizard has a melee basic attack too and is still not a melee fighter")
+
+
 def prose_does_not_quote_a_weight_the_tables_lack(out: Result) -> None:
     """No comment under `policy/` puts a number beside a dead weight. `#1110`.
 
@@ -174096,6 +174173,11 @@ DRIVERS = {
         the_struck_creature_pays_the_surge,
         "a monster's hit drains a healing surge from whoever it struck and not"
         " from itself (#1914)",
+    ),
+    "basic_counts": (
+        a_hero_with_only_basic_attacks_still_counts,
+        "a hero who knows no attack power is judged by the basic attack, and not as"
+        " somebody who deals nothing (#1923)",
     ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,

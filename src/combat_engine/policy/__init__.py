@@ -644,10 +644,9 @@ def _attacks_would_provoke(world: World, actor: int) -> bool:
     True, so requiring both matched none of them and the feature never fired. A
     ranged *utility* counts for the same reason: using it in melee provokes too.
     """
-    from combat_engine.engine.components import Powers
+    from .threat import swings
 
-    known = world.get(actor, Powers)
-    for ref in (known.known if known else ()):
+    for ref in swings(world, actor):
         declared = get(ref)
         if declared is not None and declared.provokes:
             return True
