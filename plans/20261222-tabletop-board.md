@@ -1,6 +1,6 @@
 # Tabletop board: paper minis on a 3D table
 
-Status: steps 1 to 5 built. Camille liked the feel. Next: step 6.
+Status: steps 1 to 8 built. Camille liked the feel. Next: step 9.
 
 ## Decided with Camille (paraphrase, chat 2026-12-22)
 
@@ -80,10 +80,12 @@ like get one cutout per creature kind.
    colors. Kept in the browser by class name, since the board deals new characters
    every fight. Not saved with a saved party yet: that needs a place in its file.
 6. **Dice.** Built. Every attack and saving throw rolls a d20 on the table, showing the
-   number the server rolled. Damage dice are not shown: only their total is sent.
+   number the server rolled. Damage dice roll too, with the sum: "27 + 3 = 30 damage".
 7. **Counters and glass walls.** Built. Each condition is a round counter by the base,
    four at most. A wall goes see-through while somebody is behind it.
-8. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
+8. **Action bar.** Built. Icons under the table for attacks, move, second wind, action
+   point and end turn. The rest is in four trays. Grey icons say why on hover. #1879.
+9. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
 
 Step 1 touches `web/` only. Step 2 also touches `api/`.
 

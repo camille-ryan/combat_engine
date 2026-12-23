@@ -13,7 +13,7 @@
 // The hover card is card.js; `div` and `clear` are dom.js, shared with it.
 
 import * as anim from "./anim.js";
-import { drawBar, entriesOf } from "./bar.js";
+import { closeTray, drawBar, entriesOf } from "./bar.js";
 import {
   creatureCard,
   hideCard,
@@ -1043,6 +1043,7 @@ function renderBar(s) {
   }
   const ending = (s.options || []).find((o) => o.kind === END_TURN);
   drawBar(el.bar, {
+    who: s.current,
     entries: mine ? entriesOf(s, moves) : [],
     isPicked,
     busy: settling(),
@@ -1069,12 +1070,15 @@ function renderBar(s) {
 document.addEventListener("keydown", (ev) => {
   if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (!state || !document.body.classList.contains("tabletop")) return;
-  if (ev.key === "Escape" && (aiming !== null || offered || armed)) {
+  if (ev.key === "Escape" && (closeTray() || aiming !== null || offered || armed)) {
     letGo();
     say("");
     render();
     relight();
-  } else if (/^[1-9]$/.test(ev.key)) el.bar.querySelectorAll(".bar-icon")[Number(ev.key) - 1]?.click();
+  } else if (/^[1-9]$/.test(ev.key)) {
+    const badge = [...el.bar.querySelectorAll(".bar-key")].find((n) => n.textContent === ev.key);
+    if (badge) badge.parentNode.click();
+  }
 });
 
 // ---------------------------------------------------------------------- log

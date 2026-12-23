@@ -55,6 +55,14 @@ const TONES = {
   "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
   "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
 };
+/** "27 + 3 = 30 damage", so the dice on the table and the number beside them agree. */
+function addsUp(rolled, amount) {
+  const sum = rolled.reduce((a, b) => a + b, 0);
+  if (sum === amount) return `${amount} damage`;
+  // Less than was rolled may be a penalty or a halving, and the page is not told which.
+  return sum < amount ? `${sum} + ${amount - sum} = ${amount} damage` : `${sum} rolled, ${amount} damage`;
+}
+
 /** Further than this between press and release is a drag, not a click. */
 const DRAG = 5;
 const CARD_THICK = 0.035;
@@ -1122,7 +1130,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
           case "damage_rolled":
             if (foe && data.dice) {
               const { sides, rolled } = data.dice;
-              await rollDice(s || foe, foe, ev.seq, sides, rolled, `${data.amount} damage`, "#ff9a8a", ms);
+              await rollDice(s || foe, foe, ev.seq, sides, rolled, addsUp(rolled, data.amount), "#ff9a8a", ms);
             }
             break;
           case "attack_miss":

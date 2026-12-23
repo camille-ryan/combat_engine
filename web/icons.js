@@ -1,17 +1,17 @@
 /**
  * The pictures on the action bar. Original, and drawn from what a thing does.
  *
- * `powerIcon(power, held)` picks one from the power's own keywords and range and the
- * weapon in hand; `actionIcon(kind)` is for everything that is not a power. Both return
- * an `<svg>`. The colour behind is the kind of damage.
+ * `dealGlyphs(powers, held)` finds each power its own picture from its keywords, its words
+ * and the weapon in hand, and `powerIcon` draws one; `actionIcon(kind)` is for everything
+ * that is not a power. The colour behind is the kind of damage.
  */
 
 const NS = "http://www.w3.org/2000/svg";
 
-/** Strokes in a 48 box. One starting with "!" is filled in. */
+/** Strokes in a 48 box. One starting with "!" is filled in, and with "-" is a dark hole in that. */
 const GLYPHS = {
-  sword: ["M36 10 L20 28", "M36 10 L30 10 M36 10 L36 16", "M14 24 L24 34", "M19 29 L11 37"],
-  dagger: ["M33 14 L22 26", "M17 23 L25 31", "M21 27 L14 34"],
+  sword: ["!M40 8 L38 17 L22 33 L15 26 L31 10 Z", "M12 24 L24 36", "M17 31 L9 39"],
+  dagger: ["!M35 13 L33 20 L24 29 L19 24 L28 15 Z", "M15 23 L25 33", "M19 29 L13 35"],
   axe: ["M16 38 L30 12", "!M27 10 C38 8 42 18 36 26 L24 20 Z"],
   hammer: ["M16 38 L28 18", "!M20 12 L36 20 L32 28 L16 20 Z"],
   spear: ["M12 38 L30 18", "!M38 9 L35 22 L26 14 Z"],
@@ -37,13 +37,39 @@ const GLYPHS = {
   shove: ["M8 24 H29", "M21 15 L30 24 L21 33", "M36 9 V39 M41 9 V39"],
   mask: ["!M8 15 C18 11 30 11 40 15 C41 28 34 37 30 31 C27 26 21 26 18 31 C14 37 7 28 8 15 Z"],
   eye: ["M6 24 C15 11 33 11 42 24 C33 37 15 37 6 24 Z", "!M24 24 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0"],
-  hand: ["M12 28 C18 20 24 34 36 20", "M28 18 L37 19 L36 28"],
+  hand: ["!M15 23 H34 V33 C34 39 30 42 25 42 C19 42 15 38 15 33 Z", "M17 25 V14 M23 24 V9 M29 24 V10 M34 26 V15", "M15 33 L8 26"],
   figure: ["!M24 13 m-6 0 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0", "!M11 40 C11 27 16 22 24 22 C32 22 37 27 37 40 Z"],
   gem: ["!M24 7 L37 20 L24 41 L11 20 Z"],
   wall: ["M8 13 H40 V36 H8 Z", "M8 24 H40 M19 13 V24 M30 13 V24 M14 24 V36 M25 24 V36 M35 24 V36"],
   ring: ["M24 24 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0", "!M24 24 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0"],
   sun: ["!M24 24 m-7 0 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0", "M24 7 V11 M24 37 V41 M7 24 H11 M37 24 H41 M12 12 L15 15 M33 33 L36 36 M36 12 L33 15 M15 33 L12 36"],
   stance: ["M24 9 V27", "M12 17 H36", "M24 27 L14 40 M24 27 L34 40"],
+  flame: ["!M24 6 C27 15 38 19 37 30 C36 38 30 42 24 42 C17 42 11 37 11 30 C11 24 16 22 16 15 C20 17 21 20 22 22 C25 18 25 12 24 6 Z"],
+  flake: ["M24 7 V41 M9 15.5 L39 32.5 M39 15.5 L9 32.5", "M19 9 L24 14 L29 9 M19 39 L24 34 L29 39"],
+  zigzag: ["!M28 5 L12 27 H22 L18 43 L37 19 H26 Z"],
+  waves: ["M11 17 C15 21 15 27 11 31", "M20 12 C27 19 27 29 20 36", "M30 7 C40 17 40 31 30 41"],
+  skull: ["!M24 7 C34 7 40 14 40 22 C40 28 37 31 33 33 V40 H15 V33 C11 31 8 28 8 22 C8 14 14 7 24 7 Z", "-M17 22 m-4 0 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0", "-M31 22 m-4 0 a4 4 0 1 0 8 0 a4 4 0 1 0 -8 0", "-M24 27 L27 32 H21 Z"],
+  drop: ["!M24 6 C32 18 38 25 38 31 C38 38 32 42 24 42 C16 42 10 38 10 31 C10 25 16 18 24 6 Z"],
+  drips: ["!M15 8 C20 16 23 20 23 24 C23 29 7 29 7 24 C7 20 10 16 15 8 Z", "!M33 19 C38 27 41 31 41 35 C41 40 25 40 25 35 C25 31 28 27 33 19 Z"],
+  orb: ["M24 24 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0", "!M24 24 m-9 0 a9 9 0 1 0 18 0 a9 9 0 1 0 -18 0"],
+  blink: ["M12 30 m-6 0 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0", "M19 22 L25 17", "!M34 14 m-8 0 a8 8 0 1 0 16 0 a8 8 0 1 0 -16 0"],
+  fall: ["!M12 32 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0", "M21 34 H41", "M15 13 C25 9 33 13 34 23", "M27 18 L34 24 L40 16"],
+  drag: ["M9 36 C9 20 21 14 36 17", "M28 8 L38 17 L29 26"],
+  hook: ["M32 8 V28 C32 41 14 41 14 28", "M7 33 L14 25 L21 33"],
+  sparks: ["!M18 7 L21 17 L31 20 L21 23 L18 33 L15 23 L5 20 L15 17 Z", "!M35 25 L37 31 L43 33 L37 35 L35 41 L33 35 L27 33 L33 31 Z"],
+  chain: ["M20 16 H13 a8 8 0 0 0 0 16 H20", "M28 16 H35 a8 8 0 0 1 0 16 H28", "M17 24 H31"],
+  sleep: ["M8 11 H22 L8 27 H22", "M27 22 H40 L27 38 H40"],
+  blind: ["M6 24 C15 11 33 11 42 24 C33 37 15 37 6 24 Z", "M10 39 L38 9"],
+  fright: ["!M24 24 m-17 0 a17 17 0 1 0 34 0 a17 17 0 1 0 -34 0", "-M17 19 m-3 0 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0", "-M31 19 m-3 0 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0", "-M24 31 m-5 0 a5 6 0 1 0 10 0 a5 6 0 1 0 -10 0"],
+  sights: ["M24 24 m-13 0 a13 13 0 1 0 26 0 a13 13 0 1 0 -26 0", "M24 5 V17 M24 31 V43 M5 24 H17 M31 24 H43"],
+  wane: ["!M18 7 H30 V23 H39 L24 41 L9 23 H18 Z"],
+  helm: ["!M9 30 C9 14 16 8 24 8 C32 8 39 14 39 30 V40 H9 Z", "-M14 22 H34 V27 H26 V40 H22 V27 H14 Z"],
+  note: ["M20 34 V11 L36 8 V30", "!M14 35 m-6 0 a6 5 0 1 0 12 0 a6 5 0 1 0 -12 0", "!M30 31 m-6 0 a6 5 0 1 0 12 0 a6 5 0 1 0 -12 0"],
+  flask: ["!M19 7 H29 V18 L38 35 C40 39 37 42 33 42 H15 C11 42 8 39 10 35 L19 18 Z"],
+  leaf: ["!M39 8 C20 8 9 17 10 34 C27 36 39 26 39 8 Z", "M8 41 L18 28"],
+  crown: ["!M8 36 V14 L17 23 L24 10 L31 23 L40 14 V36 Z"],
+  horned: ["!M24 20 m-8 0 a8 8 0 1 0 16 0 a8 8 0 1 0 -16 0", "M17 14 L10 5 M31 14 L38 5", "!M11 41 C11 32 17 29 24 29 C31 29 37 32 37 41 Z"],
+  winged: ["!M24 12 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0", "!M19 20 H29 L27 40 H21 Z", "!M17 21 L4 11 L8 30 Z", "!M31 21 L44 11 L40 30 Z"],
   flag: ["M14 8 V41", "!M14 9 H37 L31 17 L37 25 H14 Z"],
 };
 
@@ -94,6 +120,10 @@ function svg(glyph, tint, letter, corner) {
   // Every line twice, wide and dark underneath, so it reads on any colour.
   for (const [colour, extra] of [["#17110d", 4], ["#fff3d8", 0]]) {
     for (const line of GLYPHS[glyph]) {
+      if (line[0] === "-") {
+        if (!extra) add("path", { d: line.slice(1), fill: "#17110d" });
+        continue;
+      }
       const solid = line[0] === "!";
       add("path", {
         d: solid ? line.slice(1) : line,
@@ -122,45 +152,98 @@ function weaponGlyph(held, far) {
   return found.find((glyph) => glyph !== "bow") || "sword";
 }
 
-/** What a power that is not an attack mostly does, by its keywords and then its words. */
+const BY_DAMAGE = {
+  fire: "flame", cold: "flake", lightning: "zigzag", thunder: "waves", radiant: "sun", necrotic: "skull",
+  poison: "drop", acid: "drips", psychic: "swirl", force: "orb",
+};
+/** What else an attack does to whoever it hits, the plainest to draw first. */
+const HURTS = [
+  ["fall", /\bprone\b/],
+  ["sparks", /\b(dazed|stunned|dominated)\b/],
+  ["sleep", /\bunconscious\b/],
+  ["blind", /\bblind(ed)?\b|\bcannot see\b/],
+  ["chain", /\b(immobilized|restrained|slowed)\b/],
+  ["blink", /\bteleport/],
+  ["hook", /\bpull\b/],
+  ["drag", /\b(slide|push)\b/],
+  ["heart", /\bregains? .*hit points|healing surge/],
+  ["sights", /\bmark(ed)?\b/],
+  ["wane", /\bpenalty\b|\bvulnerab/],
+  ["shield", /\bbonus to .*(defenses|\bac\b)|\bresist/],
+  ["fright", /\bfear\b/],
+  ["mask", /\billusion\b/],
+  ["ring", /\bzone\b/],
+];
+/** What a power that is not an attack mostly does. */
 const HELPS = [
-  ["figure", /\bsummon/],
   ["heart", /\bhealing\b|regains? .*hit points|healing surge/],
-  ["swirl", /\bteleport/],
+  ["blink", /\bteleport/],
   ["gem", /\bconjur/],
   ["stance", /\bstance\b/],
-  ["ring", /\bzone\b/],
-  ["shield", /\bbonus to (all |your )*(defenses|ac|fortitude|reflex|will)\b|\bresist\b|\bto all defenses\b/],
+  ["sights", /\bmark(ed)?\b/],
   ["eye", /\binvisib|\bconceal|\bhidden\b|\bstealth\b/],
+  ["note", /\bsound\b|\bvoice\b|\bsong\b/],
+  ["hook", /\bpull\b/],
+  ["drag", /\b(slide|push)\b/],
+  ["wane", /\bpenalty\b|\breduced by\b/],
+  ["shield", /\bbonus to .*(defenses|\bac\b|fortitude|reflex|will\b)|\bresist/],
+  ["sword", /\bbonus to .*(attack|damage) rolls?/],
   ["step", /\bshift|\bfly\b|\bspeed\b|\bmoves?\b/],
-  ["sword", /\bbonus to (attack|damage|the attack|the damage)|\bbonus to .*attack rolls?/],
+  ["ring", /\bzone\b/],
   ["sun", /\bbright light\b|\bsheds? .*light/],
 ];
+/** For a second power that would look like a first, and has nothing better to show. */
+const SPARE_ATTACK = ["claw", "axe", "spear", "hammer", "crown"];
+const SPARE_HELP = ["helm", "crown", "leaf", "gem", "stance"];
 
-/** Some attacks never roll: they just hurt. */
+/** Some attacks never roll: they just hurt. One that calls a creature is not itself one. */
 export function isAttack(p) {
-  return Boolean(p.attack_text || p.damage) || (p.keywords || []).some((k) => /^(implement|weapon)$/i.test(k));
+  const words = (p.keywords || []).map((k) => k.toLowerCase());
+  if (words.includes("summoning")) return false;
+  return Boolean(p.attack_text || p.damage) || words.includes("implement") || words.includes("weapon");
 }
 
-export function powerIcon(p, held = []) {
+/** Every picture that would suit a power, best first. */
+function suits(p, held) {
   const words = (p.keywords || []).map((k) => k.toLowerCase());
+  const text = [...words, p.hit_text, p.effect_text].join(" ").toLowerCase();
+  const says = (list) => list.filter(([, word]) => word.test(text)).map(([glyph]) => glyph);
+  if (words.includes("summoning")) return ["figure", "horned", "winged"];
+  if (!isAttack(p)) return [...(p.item ? ["flask"] : []), ...says(HELPS), ...SPARE_HELP];
   const range = String(p.range_text || "").toLowerCase();
-  const kind = words.find((w) => w in TINTS);
-  const attacks = isAttack(p);
-  const letter = (p.name || "?")[0].toUpperCase();
-  let glyph;
-  if (words.includes("summoning")) glyph = "figure";
-  else if (attacks) {
-    if (range.includes("wall")) glyph = "wall";
-    else if (range.includes("blast")) glyph = "cone";
-    else if (range.includes("burst")) glyph = "burst";
-    else if (words.includes("implement")) glyph = range.startsWith("melee") ? "claw" : "bolt";
-    else glyph = weaponGlyph(held, range.startsWith("ranged"));
-  } else {
-    const text = [...words, p.effect_text, p.hit_text].join(" ").toLowerCase();
-    glyph = (HELPS.find(([, says]) => says.test(text)) || [""])[0];
+  const shape = range.includes("wall") ? "wall" : range.includes("blast") ? "cone" : range.includes("burst") ? "burst"
+    : words.includes("weapon") ? weaponGlyph(held, range.startsWith("ranged")) : range.startsWith("melee") ? "claw" : "bolt";
+  const hurts = words.filter((w) => w in BY_DAMAGE).map((w) => BY_DAMAGE[w]);
+  if (p.basic) return [shape];
+  return [...(p.item ? ["flask"] : []), ...hurts, ...says(HURTS), shape, ...SPARE_ATTACK];
+}
+
+/**
+ * A picture for each power, no two alike while there are pictures left. Dealt in the
+ * order given, so hand it the same order every time. Returns `[glyph, shared]` each:
+ * `shared` ones want their letter too.
+ */
+export function dealGlyphs(powers, held = []) {
+  const used = new Set(["walk", "run", "shift", "second_wind", "action_point", "end"].map((k) => ACTIONS[k][0]));
+  // Basic attacks keep the plain weapon, so they are dealt first.
+  const dealt = new Map();
+  for (const p of [...powers].sort((a, b) => Number(Boolean(b.basic)) - Number(Boolean(a.basic)))) {
+    const all = suits(p, held);
+    const glyph = all.find((g) => !used.has(g)) || all[0];
+    dealt.set(p, [glyph, used.has(glyph)]);
+    used.add(glyph);
   }
-  return svg(glyph, TINTS[kind] || (attacks ? STEEL : CLOTH), letter, glyph && letter);
+  return powers.map((p) => dealt.get(p));
+}
+
+export function powerIcon(p, [glyph, shared]) {
+  const kind = (p.keywords || []).map((k) => k.toLowerCase()).find((w) => w in TINTS);
+  const letter = (p.name || "?")[0].toUpperCase();
+  return svg(glyph, TINTS[kind] || (isAttack(p) ? STEEL : CLOTH), letter, shared && letter);
+}
+
+export function trayIcon(id) {
+  return svg({ attacks: "sword", utility: "leaf", moves: "run", actions: "hand" }[id], CLOTH);
 }
 
 export function actionIcon(kind) {

@@ -31,7 +31,14 @@ from combat_engine.engine import (
     usable,
 )
 from combat_engine.engine.actions import legal
-from combat_engine.engine.dsl import aim_points, area_of, candidates, keywords_of
+from combat_engine.engine.basic import MELEE, RANGED
+from combat_engine.engine.dsl import (
+    aim_points,
+    area_of,
+    candidates,
+    keywords_of,
+    unmet_requirement,
+)
 from combat_engine.engine.durations import When
 from combat_engine.engine.events import Event
 from combat_engine.engine.movement import risk_along
@@ -873,6 +880,12 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 reason=None if indices else session.wire.in_text(why or "cannot be used here"),
                 squares=aims_at,
                 in_fight=not p.out_of_combat,
+                basic=ref in (MELEE, RANGED),
+                item=ref.startswith("i"),
+                waits=not indices and (
+                    unmet_requirement(world, actor, p)
+                    or (bool(p.trigger or p.triggers) and not p.also_chosen)
+                ),
                 shows=sorted(
                     {sq for b in p.branches for sq in _shows(world, actor, p, b)}
                 ),

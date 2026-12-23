@@ -1130,6 +1130,9 @@ def _check_animation(page, check: Checks) -> None:  # noqa: ANN001
 
 
 ANIM_SEED = 4
+#: Its opening turn throws two damage dice for one blow, which a fight of single dice
+#: cannot show going wrong.
+DICE_SEED = 1
 
 
 def _set_speed(page, name: str) -> None:  # noqa: ANN001
@@ -2110,6 +2113,27 @@ def _check_glass(page, check: Checks, state: dict) -> None:  # noqa: ANN001
     page.wait_for_timeout(500)  # the last quarter turn is still going round
 
 
+def _bar_icons(page) -> list[tuple[str, str, str]]:  # noqa: ANN001
+    """Every icon on the bar and in its trays: the tray, the label, and the drawing.
+
+    Opens each tray in turn to look, and leaves them shut.
+    """
+    return [tuple(x) for x in page.evaluate("""() => {
+        const read = (tray, from) => [...document.querySelectorAll(from)].map(e =>
+            [tray, e.getAttribute("aria-label"), e.querySelector("svg").innerHTML]);
+        const shut = () => document.querySelector('#bar [aria-expanded="true"]')?.click();
+        shut();
+        const all = read("", "#bar .bar-icon");
+        const trays = [...document.querySelectorAll("#bar .bar-open")].map(b => b.dataset.tray);
+        for (const id of trays) {
+            document.querySelector(`#bar [data-tray="${id}"]`).click();
+            all.push(...read(id, "#bar .bar-tray-box .bar-icon"));
+            shut();
+        }
+        return all;
+    }""")]
+
+
 def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
                calls: list[str]) -> None:
     """The row of icons under the table, played with freeform targeting off. #1879."""
@@ -2120,11 +2144,16 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     icons = page.locator("#bar .bar-icon")
 
     def labels() -> list[str]:
-        return page.eval_on_selector_all(
-            "#bar .bar-icon", "els => els.map(e => e.getAttribute('aria-label'))")
+        return [label for _, label, _ in _bar_icons(page)]
 
     def icon(label: str):  # noqa: ANN202
-        return icons.nth(labels().index(label))
+        """The icon, with its tray open if it lives in one."""
+        tray = {name: where for where, name, _ in _bar_icons(page)}[label]
+        if tray:
+            page.locator(f'#bar .bar-open[data-tray="{tray}"]').click()
+        names = page.eval_on_selector_all(
+            "#bar .bar-icon", "els => els.map(e => e.getAttribute('aria-label'))")
+        return icons.nth(names.index(label))
 
     def sent() -> list[str]:
         return [c for c in calls if "/aim" in c or "/act" in c]
@@ -2142,6 +2171,23 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     check.that(bool(grey) and bool(ready) and not missing,
                f"all {len(grey + ready)} powers have an icon, {len(grey)} grey with the reason",
                f"wrong count for {missing[:4]}")
+
+    every = _bar_icons(page)
+    front = [art for where, _, art in every if not where]
+    trays = {where for where, _, _ in every if where}
+    check.that(0 < len(front) + len(trays) <= 18,
+               f"{len(every)} choices are {len(front)} icons and {len(trays)} trays",
+               f"{len(front)} and {sorted(trays)}")
+    check.that(len(set(front)) == len(front), "no two icons on the bar look alike",
+               f"{[w for t, w, art in every if not t and front.count(art) > 1]}")
+    wrong = [where for where in trays
+             if ("grey" in (page.locator(f'[data-tray="{where}"]').get_attribute("class") or ""))
+             != all(": " in label for t, label, _ in every if t == where)]
+    counts = {where: int(page.locator(f'[data-tray="{where}"] .bar-count').inner_text())
+              for where in trays}
+    check.that(not wrong and counts == {w: sum(t == w for t, _, _ in every) for w in trays},
+               "a tray says how many are in it, and is grey only when all of them are",
+               f"{wrong} {counts}")
 
     calls.clear()
     card = page.locator("#card")
@@ -2195,12 +2241,13 @@ def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
     # A number key is easy to hit by accident, so a thing with nothing to aim wants two.
     _restart(page, START_SEED, served)
     calls.clear()
+    page.mouse.move(5, 5)
     page.evaluate("""() => [...document.querySelectorAll('#bar .bar-icon')]
-        .find(e => e.getAttribute('aria-label') === 'Total defence').click()""")
+        .find(e => e.getAttribute('aria-label') === 'Second wind').click()""")
     page.wait_for_timeout(300)
     once = sent()
     page.evaluate("""() => [...document.querySelectorAll('#bar .bar-icon')]
-        .find(e => e.getAttribute('aria-label') === 'Total defence').click()""")
+        .find(e => e.getAttribute('aria-label') === 'Second wind')?.click()""")
     check.that(not once and _became(page, lambda: any(c.startswith("200") for c in sent())),
                "a key press asks to be sure before using a thing with nothing to aim",
                f"after one {once}, after two {sent()}")
@@ -2236,11 +2283,15 @@ def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN00
         other.locator("#tabletop").check()
         _set_speed(other, "instant")
         _restart(other, named["seed"], got)
-        icons = other.locator("#bar .bar-icon")
-        for i in range(icons.count()):
-            icons.nth(i).hover()
-            shown.append((icons.nth(i).get_attribute("aria-label") or "")
-                         + "\n" + other.locator("#card").inner_text())
+        for tray in ["", *{where for where, _, _ in _bar_icons(other) if where}]:
+            if tray:
+                other.locator(f'#bar .bar-open[data-tray="{tray}"]').click()
+            icons = other.locator("#bar .bar-tray-box .bar-icon" if tray
+                                  else "#bar .bar-icon")
+            for i in range(icons.count()):
+                icons.nth(i).hover()
+                shown.append((icons.nth(i).get_attribute("aria-label") or "")
+                             + "\n" + other.locator("#card").inner_text())
         other.close()
     found = sorted({w[:40] for w in printed for text in shown if w in text})
     check.that(len(shown) >= sum(p["in_fight"] for p in named["roster"]) and not found,
@@ -2450,7 +2501,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
     # is the claim: a mini seen on a square it neither started nor finished on.
     _set_speed(page, "fast")
-    _restart(page, ANIM_SEED, served)
+    _restart(page, DICE_SEED, served)
     end = page.locator("#actions button").filter(has_text=re.compile(r"^\s*end turn", re.I))
     between = moved = 0
     quiet = max([0, *_rolls(page)])
@@ -2469,8 +2520,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             any(w.get(who) not in (at, final.get(who), None) for w in seen)
             for who, at in began.items()
         )
-        new = [sides for seq, (sides, _) in _rolls(page).items() if seq > quiet]
-        if between and 20 in new and min(new) < 20:
+        new = [roll for seq, roll in _rolls(page).items() if seq > quiet]
+        if between and any(n == 20 for n, _ in new) and any(len(up) > 1 for _, up in new):
             break
     if moved:
         check.that(between > 0, "a creature's turn is walked out on the table, not jumped",
@@ -2489,10 +2540,10 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         name = f"every {what} in the log is rolled on the table, same numbers up"
         want = {seq: roll for seq, roll in rolled.items() if (roll[0] == 20) == mine}
         got = {seq: roll for seq, roll in dice.items() if (roll[0] == 20) == mine}
-        if want:
+        if want and (mine or any(len(up) > 1 for _, up in want.values())):
             check.that(got == want, name, f"the log has {want}, the table {got}")
         else:
-            check.skip(name, "none in those turns")
+            check.skip(name, "none in those turns" if mine else "no blow threw two dice")
     _set_speed(page, "instant")
     _became(page, lambda: not _table(page).get("playing"), timeout=20000)
 
