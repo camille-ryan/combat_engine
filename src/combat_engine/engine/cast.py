@@ -10900,7 +10900,7 @@ class Cast:
         mods = self.world.get(self.me, Mods)
         handless = mods is not None and mods.total("grab_handless", {}) > 0
         gear = self.world.get(self.me, Gear)
-        if not handless and gear is not None and len(gear.held) >= 2:
+        if not handless and gear is not None and len(gear.in_hand) >= 2:
             return False
         if not self.attack(self.str_, Defense.REF, on=who, as_="grab"):
             return False
@@ -30506,7 +30506,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear = self.world.get(who, Gear)
         if gear is None:
             return False
-        wanted = [w for w in gear.held if not ref or w.ref == ref]
+        wanted = [w for w in gear.in_hand if not ref or w.ref == ref]
         if not wanted:
             return False
         gear.stowed.add(wanted[0].ref)

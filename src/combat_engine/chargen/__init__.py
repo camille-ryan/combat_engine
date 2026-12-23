@@ -178,8 +178,8 @@ ROD = Weapon(ref="w:rod", damage="1d4", proficiency=0, group="implement")
 #: and costs an enhancement bonus per fight the moment one is magic, which
 #: is the largest bucket of magic items there is.
 ORB = Weapon(ref="w:orb", damage="1d4", proficiency=0, group="implement")
-HOLY_SYMBOL = Weapon(ref="w:holy-symbol",
-                     damage="1d4", proficiency=0, group="implement")
+HOLY_SYMBOL = Weapon(ref="w:holy-symbol", damage="1d4", proficiency=0,
+                     group="implement", worn=True)
 
 #: The three printed weapon categories, longest first so "simple one-handed
 #: melee" is read as `simple` and not matched on a bare word.
@@ -12529,7 +12529,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # would raise on it anyway.
         gear = world.need(eid, Gear)
         gear.weapons += [replace(w) for w in belt]
-        gear.stowed |= {w.ref for w in belt}
+        gear.stowed |= {w.ref for w in belt if not w.worn}
     # **Ordinary ammunition for whatever launcher it owns.** Camille's
     # ruling on #520, 2026-10-28 -- 50 pieces, a supplied number because the
     # page prints none for a character. `ammunition.MUNDANE` carries the

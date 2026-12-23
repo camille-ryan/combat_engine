@@ -419,7 +419,7 @@ def f3166(c: Cast) -> None:
         the weapon's own properties, and a longsword is versatile rather
         than two-handed, so the gate would be false in every fight.
         """
-        held = holding(world, me)
+        held = [w for w in holding(world, me) if not w.worn]
         return (
             len(held) == 1
             and held[0].ref == "w3610"

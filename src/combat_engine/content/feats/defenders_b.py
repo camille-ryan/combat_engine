@@ -162,7 +162,7 @@ def _grip(world: Any, eid: int) -> int:
     gear = world.get(eid, Gear)
     if gear is None:
         return 0
-    held = gear.held
+    held = gear.in_hand
     # `of_group`, not `.group ==`: `w3637` is a heavy blade by printed
     # property while its group is axe, so the group test alone refused
     # the field to a character holding one. #1222.

@@ -102149,6 +102149,82 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
              and [a.cost for a in kinds(b, "wield", bow)] == [minor],
              "rt:r51-t0 sheathes for nothing, and the draw after it is a minor", f"{put}")
 
+    # A light shield: its hand holds a thing and cannot attack with it.
+    b = posed([LONGSWORD], [dagger], 1)
+    w, _enc, me, gear = b
+    c = Cast(world=w, me=me, ref="mba")
+    out.that(not gear.room_for(GREATAXE) and gear.hands_free == 0,
+             "a light shield and a sword leave no hand to attack or grab with",
+             f"{gear.hands_free} free")
+    out.that(do(b, "wield") and hands(b) == {"longsword", dagger.slug}
+             and gear.shield == 1, "but the shield's hand takes a dagger", f"{hands(b)}")
+    out.that([x.slug for x in gear.melee] == ["longsword"] and gear.main is not None
+             and gear.main.slug == "longsword" and not gear.two_weapon,
+             "and only the sword can be swung", f"{[x.slug for x in gear.melee]}")
+    c.stow(sword)
+    out.that([x.slug for x in gear.melee] == [dagger.slug],
+             "with the sword away the dagger is in the hand that swings",
+             f"{[x.slug for x in gear.melee]}")
+    # Listed first, drawn second: what decides is the hand and not the list.
+    b = posed([LONGSWORD], [dagger], 1)
+    b[3].weapons.reverse()
+    out.that(do(b, "wield") and [x.slug for x in b[3].melee] == ["longsword"],
+             "the same with the dagger first in the list",
+             f"{[x.slug for x in b[3].melee]}")
+    b = posed([LONGSWORD], [GREATAXE], 1)
+    do(b, "let_go")
+    out.that(not kinds(b, "wield"), "nothing two-handed beside a light shield")
+    wand = replace(LONGSWORD, ref="w:wand", slug="wand", group="implement")
+    b = posed([LONGSWORD], [wand], 1)
+    out.that(do(b, "wield") and b[3].implement is None,
+             "a wand in the shield's hand is not an implement to attack through")
+
+    # A holy symbol works worn, so it takes no hand. Dealt, not posed: it was the
+    # dealing that lost it.
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.types import Keyword
+
+    plain = magic = 0
+    for level in (1, 5):
+        for build in chargen.BUILDS["paladin"]:
+            world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+            me = chargen.spawn(world, chargen.Character(
+                "paladin", level, [], build=build.name, race="r5"), (4, 6))
+            gear = world.need(me, Gear)
+            symbol = gear.implement
+            what = f"paladin/{build.name} at level {level}"
+            out.that(symbol is not None and symbol.worn and gear.shield == 2
+                     and gear.main is not None and gear.hands_free == 0,
+                     f"{what} has a symbol, a weapon and a heavy shield",
+                     f"{[x.ref for x in gear.held]} shield {gear.shield}")
+            if symbol is None:
+                continue
+            row = next((r for r in map(get, world.need(me, Powers).known)
+                        if r is not None and r.attack is not None
+                        and Keyword.IMPLEMENT in r.keywords
+                        and Keyword.WEAPON not in r.keywords), None)
+            if row is not None:
+                paid = Cast(world=world, me=me, ref=row.ref)._enhancement_of(row)
+                plain += symbol.enhancement == 0 and paid == 0
+                magic += symbol.enhancement > 0 and paid == symbol.enhancement
+            enc = Encounter(world)
+            enc.start()
+            for _ in range(20):
+                if world.turn == me:
+                    break
+                enc.advance()
+            about = [a.kind for a in legal(world, enc, me) if a.ref == symbol.ref
+                     and a.kind in ("wield", "sheathe", "let_go", "pick_up")]
+            out.that(not about, f"{what}: nothing to draw, put away or drop",
+                     f"{about}")
+            Cast(world=world, me=me, ref="mba").stow()
+            out.that(gear.implement is symbol and not gear.in_hand,
+                     f"{what}: putting a weapon away takes the weapon and leaves"
+                     " the symbol", f"{[x.ref for x in gear.in_hand]}")
+    out.that(magic >= 1, "a magic symbol's bonus reaches a prayer made through it",
+             f"{magic} magic, {plain} plain")
+
     # The AI is not offered half a swap by itself, however little else there is.
     w, enc, me, _ = posed([GREATAXE], [LONGBOW], 2)
     w.need(me, Budget).move = w.need(me, Budget).standard = 0

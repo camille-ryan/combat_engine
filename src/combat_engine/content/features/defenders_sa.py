@@ -69,7 +69,7 @@ def warding(world: World, eid: int) -> int:
         return 0
     if Condition.UNCONSCIOUS in active(world, eid):
         return 0
-    held = gear.held
+    held = gear.in_hand
     if not any(w.is_light_blade or w.group == _HEAVY_BLADE for w in held):
         return 0
     # "In one hand, and the other hand free (not carrying a shield, an
