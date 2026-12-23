@@ -103156,6 +103156,7 @@ def an_ambush_catches_whoever_does_not_notice(out: Result) -> None:
                       ({"dc": 12, "pasive": True}, "pasive"),
                       ({"dc": 12, "skill": "smell"}, "smell"),
                       ({"dc": 12, "safe": True}, "nothing"),
+                      ({"dc": 12, "turns": True}, "warns"),
                       ({"dc": 12, "unless": "nope"}, "nope"),
                       ({"dc": 12, "warns": "yes"}, "warns")):
         try:
@@ -127599,6 +127600,208 @@ def an_objective_moves_the_budget_one_band_and_says_so(out: Result) -> None:
         "asking past the end of the ladder says so",
         next((n for n in capped.notes if "ladder" in n), "no note"),
     )
+
+
+def the_party_finds_what_the_book_prints(out: Result) -> None:
+    """The page's own treasure, and more when the party is behind. #1930.
+
+    > *"The book. For modules converted from 2e I don't thik it can convert
+    > treasure directly. I think 4e also has an expected wealth by level,
+    > and we should adjust treasure parcels if the party starts to fall
+    > behind."*
+    """
+    import itertools
+    import random
+
+    from combat_engine.db import game
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+    from combat_engine.story import treasure as tr
+    from combat_engine.story import xp as xp_mod
+
+    def scene(sid: str, haul: Any = None, kind: str = "combat",
+              **more: Any) -> dict[str, Any]:
+        made: dict[str, Any] = {"id": sid, "kind": kind, "name": sid,
+                                "exits": [], **more}
+        if kind == "combat":
+            made |= {"difficulty": "easy", "foes": [
+                {"count": 1, "role": "soldier", "rank": "minion"}]}
+        if haul is not None:
+            made["treasure"] = haul
+        return made
+
+    def book(*scenes: dict[str, Any], level: int = 1) -> Any:
+        rows = [dict(s) for s in scenes]
+        for a, b in itertools.pairwise(rows):
+            a["exits"] = [b["id"]]
+        return mod.parse({"id": "probe", "party_level": level, "party_size": 4,
+                          "start": rows[0]["id"], "scenes": rows},
+                         Path("<driver>"))
+
+    def after(built: Any, camp: Any, sid: str, how: str = "won") -> Any:
+        step = run_mod.Step(scene=built.scene(sid))
+        step.outcome = how
+        run_mod.hoard(camp, built, built.scene(sid), step)
+        return step
+
+    def coins(camp: Any) -> list[int]:
+        return [s.coins for s in camp.party.sheets]
+
+    NECK = {"what": "a bent silver ring", "gp": 50}
+    one = book(scene("a", {"coins": 30, "finds": [NECK]}), scene("b"))
+    camp = run_mod.begin(one, seed=3)
+    beaten = after(one, camp, "a", "lost")
+    out.that(coins(camp) == [0] * 4 and not beaten.lines,
+             "a lost fight finds nothing", f"{coins(camp)}")
+    won = after(one, camp, "a")
+    said = " ".join(ln.shown for ln in won.lines)
+    out.that(coins(camp) == [20] * 4 and camp.found == 80,
+             "and the same place won pays the coins and the ring the page "
+             "prints: 80 gold, 20 each", f"{coins(camp)}, {camp.found}")
+    out.that("a bent silver ring" in said and "20 gold each" in said,
+             "and the players are told what it was", said)
+    after(one, camp, "a")
+    out.that(coins(camp) == [20] * 4, "going back does not find it again",
+             f"{coins(camp)}")
+    after(one, camp, "b")
+    out.that(camp.parcels == 0 and coins(camp) == [20] * 4
+             and not any(s.carried or s.rewards for s in camp.party.sheets),
+             "and a fight whose page prints none is not given a made-up one",
+             f"{camp.parcels}, {coins(camp)}")
+
+    old = book(scene("a"), scene("b"))
+    made_up = run_mod.begin(old, seed=3)
+    after(old, made_up, "a")
+    out.that(made_up.parcels == 1 and made_up.found > 0,
+             "where a book prints none anywhere, it is, and it is counted",
+             f"{made_up.parcels}, {made_up.found}")
+
+    small = book(scene("a", {"coins": 3.4}), scene("b", {"coins": 1}))
+    camp = run_mod.begin(small, seed=3)
+    after(small, camp, "a")
+    first = (coins(camp), camp.change)
+    after(small, camp, "b")
+    out.that(first == ([0] * 4, 3.4) and coins(camp) == [1] * 4
+             and camp.change == 0.4,
+             "34 silver is too little to split four ways, and it is kept for "
+             "the next find", f"{first}, {coins(camp)}, {camp.change}")
+
+    ref = tr.item_for(2, random.Random(1))
+    things = book(scene("a", {"finds": [
+        {"what": ref, "level": 2}, {"level": 3}, {"what": "no such thing at all",
+                                      "level": 2}, {"what": "nor this"}]},
+        kind="roleplay"))
+    camp = run_mod.begin(things, seed=3)
+    step = after(things, camp, "a", "")
+    held = [dict(s.carried) for s in camp.party.sheets]
+    levels = [tr.price(r, n)[0] for h, n in zip(held, (0, 3, 2), strict=False)
+              for r in h]
+    out.that(held[0] == {ref: 1} and [sum(h.values()) for h in held]
+             == [1, 1, 1, 0] and levels[1:] == [3, 2],
+             "a named item is that item, a level alone is one of that level, "
+             "and one we do not have is swapped for its level. One each, and "
+             "a conversation may hold them", f"{held}, {levels}")
+    out.that(any("nor this" in ln.shown and "nobody carries" in ln.shown
+                 for ln in step.lines),
+             "and one with neither is said out loud and not dropped",
+             f"{[ln.shown for ln in step.lines]}")
+    drawn = {tr.item_for(3, random.Random(n)) for n in range(200)}
+    kinds = {r[0] for r in game().execute(
+        "SELECT category FROM item WHERE ref IN "
+        f"({', '.join('?' * len(drawn))})", tuple(drawn))}
+    out.that(len(kinds) > 4 and not kinds & {
+        "Consumable", "Alchemical Item", "Ammunition"},
+        "an item drawn by level is one to keep, never a potion", f"{kinds}")
+    worth = sum(tr.price(r, n)[1] for h, n in zip(held, (0, 3, 2), strict=False)
+                for r in h)
+    out.that(camp.found == worth > 0, "items count at what they cost",
+             f"{camp.found} against {worth}")
+
+    # -- how much a party should have --------------------------------------
+    lot = 720 + 520 + 680 + 840 + 1000
+    out.that(tr.level_worth(1, 5) == lot,
+             "ten parcels of level 1 are 720 gold and four items priced one "
+             "to four levels up", f"{tr.level_worth(1, 5)} against {lot}")
+    top = xp_mod.to_advance(1)
+    got = [tr.expected((1, 0), *at, 5) for at in (
+        (1, 0), (1, top // 2), (2, top))]
+    out.that(got == [0, lot / 2, lot],
+             "so nothing is owed at the start, half of it half way, and all "
+             "of it at level 2", f"{got}")
+    out.that(tr.expected((2, top), 2, top, 5) == 0,
+             "and it is counted from where this party began", "")
+
+    def behind(part: float, found: float = 0) -> tuple[int, Any]:
+        """Gold added with this much of level 1 played and this much found."""
+        camp = run_mod.begin(one, seed=3)
+        camp.looted = ["a", "b"]
+        camp.found = found
+        for s in camp.party.sheets:
+            s.xp = int(part * top)
+        after(one, camp, "b")
+        return sum(coins(camp)), camp
+
+    four = tr.level_worth(1, 4)
+    out.that(behind(0.09)[0] == 0, "one parcel short is left alone",
+             f"{behind(0.09)[0]}")
+    half, camp = behind(0.15)
+    out.that(abs(half - 0.15 * four) <= 4 and camp.found >= half,
+             "more than that is made up in gold, and counted as found",
+             f"{half} against {0.15 * four}")
+    out.that(abs(behind(0.9)[0] - 0.2 * four) <= 4,
+             "never more than two parcels' worth at once",
+             f"{behind(0.9)[0]} against {0.2 * four}")
+    out.that(behind(0.9, found=four)[0] == 0,
+             "and a party that is ahead gets nothing extra", "")
+    late = run_mod.begin(one, seed=3)
+    late.began = ()
+    for s in late.party.sheets:
+        s.xp = 900
+    after(one, late, "b")
+    out.that(late.began == (1, 900) and coins(late) == [0] * 4,
+             "a save from before this counts as even", f"{late.began}")
+
+    made_up.parcels = 9
+    for s in made_up.party.sheets:
+        s.level = 2
+    after(old, made_up, "b")
+    kept = run_mod.begin(old, seed=3)
+    kept.parcels = 2
+    after(old, kept, "a")
+    out.that((made_up.parcels, kept.parcels) == (1, 3),
+             "a new level has its own ten parcels, and an older save keeps "
+             "its place", f"{made_up.parcels}, {kept.parcels}")
+
+    camp.change, camp.parcel_level = 0.6, 2
+    back = save_mod.from_dict(save_mod.to_dict(camp))
+    out.that(all(getattr(back, n) == getattr(camp, n) for n in (
+        "found", "began", "change", "looted", "parcel_level")),
+        "all of it survives a save", "")
+
+    played = run_mod.begin(one, seed=3)
+    run_mod.step(played, one, record=False, god=True)
+    out.that(played.looted == ["a"] and played.found >= 80,
+             "and a scene played through gives it",
+             f"{played.looted}, {played.found}")
+
+    wrong = []
+    for bad, part in (({}, "nothing"), ([], "object"), ({"gold": 3}, "gold"),
+                      ({"coins": -1}, "amount"), ({"coins": "9"}, "amount"),
+                      ({"finds": [{"gp": 5}]}, "'what'"),
+                      ({"finds": [{"what": "x", "gp": 5, "level": 1}]}, "level"),
+                      ({"finds": [{}]}, "'level'"),
+                      ({"finds": [{"level": 1, "count": 0}]}, "whole"),
+                      ({"finds": [{"level": 1, "gems": 2}]}, "gems")):
+        try:
+            book(scene("a", bad))
+        except mod.ModuleError as exc:
+            if part not in str(exc):
+                wrong.append((bad, str(exc)))
+        else:
+            wrong.append((bad, "loaded"))
+    out.that(not wrong, "treasure that is misspelt or empty is refused",
+             f"{wrong}")
 
 
 def the_party_finds_the_monetary_treasure_it_is_owed(out: Result) -> None:
@@ -176902,6 +177105,11 @@ DRIVERS = {
     # driver's, and a duplicate dict key is kept silently by the *last*
     # writer -- the second time today a new registration ran somebody
     # else's driver and reported its green assertions as mine.
+    "book_treasure": (
+        the_party_finds_what_the_book_prints,
+        "a party finds what its book prints, and more when it is behind "
+        "what the game expects (#1930)",
+    ),
     "treasure": (
         the_party_finds_the_monetary_treasure_it_is_owed,
         "the party finds the monetary treasure it is owed (#969)",

@@ -1139,6 +1139,15 @@ validation, so a stated grant is always better than a dropped one -- the
 fault this exists to fix is a thing the prose handed over and nothing
 recorded. Nothing can spend an item yet; this makes it visible and durable.
 
+**`treasure`, whenever the page prints what is found.** It is
+`{{"coins": 72, "finds": [...]}}`, the whole party's and not each one's, with
+`coins` in gold: 10 silver is 1 and a platinum is 100. A thing to sell is
+`{{"what": "a ruby", "gp": 100, "count": 3}}` with `gp` for one of them. A
+magic item is `{{"what": "the page's name for it", "level": 7}}`, and when the
+page lets the players pick, the level alone. Once any scene has one, the game
+stops making up treasure for the others, so write every one the book prints.
+An adventure from another edition gets none.
+
 **A skill challenge** -- `complexity` {complexity_lo}-{complexity_hi}, and
 `primary`/`secondary` from the skills the page lists. Only these are skills:
 
