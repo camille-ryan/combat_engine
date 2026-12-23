@@ -92700,8 +92700,10 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
     #: day the feat pool changed -- the rogue came to carry a bow as well
     #: as a dagger, the barbarian stopped carrying a bow at all. The
     #: SHAPE is what the rule is about, so it is searched for.
+    #: The seeker is here for its bow: the others' ranged weapons are second
+    #: ones, on the belt or in a light shield's hand. #1961.
     _CLASSES = ("rogue", "ranger", "fighter", "warlord", "barbarian",
-                "cleric", "wizard", "sorcerer")
+                "cleric", "wizard", "sorcerer", "seeker")
 
     def find(want: str) -> tuple[World, int, Gear | None, str]:
         """A dealt character of the wanted gear shape, searched for.
