@@ -11,6 +11,7 @@
 
 import * as anim from "./anim.js";
 import { actorsById, withNames } from "./board.js";
+import { openLooks } from "./looks.js";
 import { creatureCard, hideCard, moveCard, showCard, thingCard, zoneCard } from "./card.js";
 
 const STORE_KEY = "dnd4e.tabletop";
@@ -91,6 +92,11 @@ export function createStage({ onSwitch, onPoint, onPick, onFail = () => {} }) {
   at("turn-left").addEventListener("click", () => table?.rotate(-1));
   at("turn-right").addEventListener("click", () => table?.rotate(1));
   at("recentre").addEventListener("click", () => table?.recentre());
+  // Only the page that is played on has this button.
+  at("looks")?.addEventListener("click", () => {
+    const heroes = [...actorsById().values()].filter((a) => a.side === "pc" && a.mini?.shape === "person");
+    openLooks(at("looks-panel"), heroes, () => onSwitch(table));
+  });
   document.addEventListener("keydown", (ev) => {
     if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey) return;
     if (ev.key === "q") table?.rotate(-1);

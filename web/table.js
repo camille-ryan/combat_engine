@@ -26,7 +26,8 @@ import {
   worldDelta,
   worldToSquare,
 } from "./coords.js";
-import { dice, MINI_ASPECT, paintMini, recipeFor, seedOf } from "./minis.js";
+import { dressed } from "./looks.js";
+import { dice, MINI_ASPECT, paintMini, seedOf } from "./minis.js";
 
 const TILT = 0.66;
 const LENS = 20;
@@ -415,7 +416,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   }
 
   function printOf(actor) {
-    const recipe = recipeFor(actor);
+    const recipe = dressed(actor);
     const key = JSON.stringify([recipe, Boolean(actor.bloodied)]);
     if (!prints.has(key)) {
       const { face, blank } = paintMini(recipe, { bloodied: actor.bloodied });
