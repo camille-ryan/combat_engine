@@ -224,6 +224,9 @@ def _weapon_attack(c: Cast, *groups: str):  # noqa: ANN202
     """"Weapon attack rolls you make with an X", as an attack-context gate."""
 
     def gate(ctx: dict[str, Any]) -> bool:
+        gear = c.world.get(c.me, Gear)
+        if gear is not None and gear.barehanded(ctx.get("power") or ""):
+            return False
         return _keyworded(ctx, Keyword.WEAPON) and _group(c, *groups)
 
     return gate
