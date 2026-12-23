@@ -168154,7 +168154,7 @@ def nobody_goes_missing(out: Result) -> None:
     """
     from combat_engine.content import dummy
     from combat_engine.engine import movement
-    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.components import Health, Movement, Position
     from combat_engine.engine.durations import When
     from combat_engine.engine.ecs import World
     from combat_engine.engine.events import Bus
@@ -168243,6 +168243,47 @@ def nobody_goes_missing(out: Result) -> None:
     kill(w, steed)
     out.that(not w.grid.squares_of(me),
              "CONTROL: one out of play stays out when its mount dies")
+
+    # -- how it moved last says nothing about where it is now --------------------
+    for mode in ("swim", "burrow", "fly"):
+        w, me, other = board()
+        w.need(me, Movement).modes[mode] = 6
+        movement.walk(w, me, [(3, 6), (3, 7)], mode=mode)
+        gone = away(w, me)
+        w.effects.end(gone, "back")
+        out.that(w.grid.bodies((3, 7)) == [me], f"gone and back after it could {mode}",
+                 f"{w.grid.squares_of(me)}")
+    w, me, steed = ride()
+    w.need(me, Movement).using = "swim"
+    kill(w, steed)
+    out.that(w.grid.bodies((8, 5)) == [me], "nor for a rider that swam before it"
+             " mounted")
+
+    # -- two in one saddle, a crowd, and a mount that is away too -------------------
+    w, me, steed = ride()
+    pal = dummy.spawn(w, square=(1, 1), team=Team.PC)
+    w.grid.lift(pal)
+    w.need(pal, Position).square = at(w, me)
+    w.relations.set(Relation.RIDDEN_BY, steed, pal)
+    kill(w, steed)
+    out.that(bool(w.grid.squares_of(me)) and bool(w.grid.squares_of(pal))
+             and at(w, me) != at(w, pal), "two riders come down in two squares",
+             f"{at(w, me)}, {at(w, pal)}")
+    w, me, other = board()
+    movement.place(w, me, (8, 5))
+    gone = away(w, me)
+    for x in (7, 8, 9):
+        for y in (4, 5, 6):
+            dummy.spawn(w, square=(x, y), team=Team.PC)
+    w.effects.end(gone, "back")
+    out.that(distance(at(w, me), (8, 5)) == 2 and w.grid.bodies(at(w, me)) == [me],
+             "with every square beside it taken, it looks further", f"at {at(w, me)}")
+    w, me, steed = ride()
+    gone = away(w, me)
+    away(w, steed)
+    w.effects.end(gone, "back")
+    out.that(bool(w.grid.squares_of(me)),
+             "one back while its mount is away stands on its own")
 
 
 def rows_that_stand_somebody_up(out: Result) -> None:

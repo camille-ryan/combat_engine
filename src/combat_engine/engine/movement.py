@@ -147,15 +147,13 @@ def back_on_the_board(world: World, eid: int) -> None:
 
     *"You return to play in the space you vacated or the nearest unoccupied
     space"* is the card, for one coming back. A rider whose mount has died is
-    read the same way: no card says where it lands. One in the saddle or in
-    the air is meant to fill none.
+    read the same way: no card says where it lands. One in the saddle is
+    meant to fill none.
     """
     pos = world.get(eid, Position)
-    mv = world.get(eid, Movement)
     if (pos is None or world.grid.squares_of(eid) or not in_play(world, eid)
             or any(in_play(world, mount) for mount in
-                   world.relations.sources(Relation.RIDDEN_BY, eid))
-            or (mv is not None and mv.using in OVERHEAD)):
+                   world.relations.sources(Relation.RIDDEN_BY, eid))):
         return
     if not make_room(world, eid):
         return
