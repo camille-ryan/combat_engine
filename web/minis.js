@@ -119,6 +119,22 @@ export function recipeFor(actor) {
   };
 }
 
+/** Every look a player may pick for a hero, the rolled ones and a few more. */
+export function choicesFor(mini) {
+  const hairy = hasHair(mini.head);
+  const cloths = [...CLOTH, "#33323c", "#ddd6c4"];
+  // A cloak, a shield, a hood or a crest: nothing else on a hero is in this colour.
+  const trimmed = mini.cloak || mini.shield || mini.armour === "leather" || !hairy;
+  return {
+    skin: SKIN[mini.head] || PEOPLE,
+    hair: hairy ? [...HAIR, "#ece7da", "#3f78b5", "#3f8f5f", "#b0508f"] : [],
+    cloth: cloths,
+    trim: trimmed ? cloths : [],
+    style: hairy ? [0, 1, 2] : [],
+    beard: hairy ? [true, false] : [],
+  };
+}
+
 // ----------------------------------------------------------------- drawing
 
 /** A pen with the house line: flat fill, dark ink round it. */
@@ -690,11 +706,13 @@ const FACES = {
 };
 const SMOOTH = new Set(["plain", "human", "elf", "dwarf", "small", "orc", "pale", "corpse", "horned"]);
 
+const hasHair = (kind) => SMOOTH.has(kind) || !FACES[kind];
+
 function head(p, m, { armour, blocky }) {
   const x = 130;
   const y = 82;
   const kind = blocky && !m.head ? "stone" : m.head;
-  const hairy = SMOOTH.has(kind) || !FACES[kind];
+  const hairy = hasHair(kind);
   const caster = (m.held || []).some((w) => w.group === "implement");
   const hat = armour === "cloth" && caster && hairy && m.style !== 1;
   const hood = armour === "leather" && hairy && m.style !== 2;

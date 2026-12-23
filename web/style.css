@@ -1533,7 +1533,7 @@ main {
   gap: 0.3rem;
 }
 .table-tools button {
-  width: 2.1rem;
+  min-width: 2.1rem;
   height: 2.1rem;
   font-size: 1.1rem;
   background: rgba(20, 22, 27, 0.75);
@@ -1634,3 +1634,82 @@ body.tabletop:not(.replay-page) main {
 .swap-holding { opacity: .8; min-width: 14rem; }
 .swap-apply { padding: .25rem .6rem; }
 .swap-apply[disabled] { opacity: .5; }
+
+.table-tools #looks {
+  padding: 0 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* How the heroes look. */
+.looks-panel {
+  max-width: 62rem;
+  padding: 1rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.looks-panel::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.look-title {
+  margin-bottom: 0.75rem;
+  font-size: 1.05rem;
+}
+.look-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.look-card {
+  flex: 1 1 13rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.look-name {
+  font-weight: 700;
+}
+.look-mini {
+  display: block;
+  height: 11rem;
+  margin: 0 auto;
+}
+.look-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  margin-top: 0.45rem;
+}
+.look-part {
+  flex: 0 0 100%;
+  font-size: 0.75rem;
+  color: var(--ink-dim);
+}
+.looks-panel button {
+  padding: 0.3rem 0.6rem;
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.looks-panel .look-style {
+  padding: 0.15rem;
+}
+.look-style .look-mini {
+  height: 3.6rem;
+}
+.looks-panel .look-swatch {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: 50%;
+}
+.look-style[aria-pressed="true"],
+.look-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--warn);
+  outline-offset: 1px;
+}
