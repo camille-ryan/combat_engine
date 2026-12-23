@@ -102704,6 +102704,281 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
              "with no model nothing is judged, so nothing is kept", "")
 
 
+def an_ambush_catches_whoever_does_not_notice(out: Result) -> None:
+    """The other side springs out, and who missed it loses the round. #1947.
+
+    From the pages: some print a passive score and some a roll; on some each
+    character answers for themself, on some one who notices is enough. Whoever
+    is caught is `SURPRISED`, read off the board and not off the roll.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.skills import passive
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
+
+    line = "Something breathes in the reeds."
+
+    def book(ambush: Any, *, look: int = 0, **more: Any) -> Any:
+        foes = [{"count": 2, "name": "x", "rank": "standard"}]
+        yard: dict[str, Any] = {
+            "id": "yard", "kind": "combat", "brief": "A yard.",
+            "place": "walled", "exits": ["again"], "foes": foes, **more}
+        if ambush is not None:
+            yard["ambush"] = ambush
+        if look:
+            yard["notices"] = [
+                {"skill": "perception", "dc": look, "says": line}]
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 4, "start": "yard",
+            "scenes": [yard, {**yard, "id": "again", "exits": []}]},
+            Path("<driver>"))
+
+    def played(ambush: Any, seed: int = 7, *, down: bool = False, look: int = 0,
+               god: bool = False, **more: Any) -> tuple[Any, Any, Any]:
+        built = book(ambush, look=look, **more)
+        campaign = run_mod.begin(built, seed=seed)
+        if down:
+            campaign.party.sheets[0].hp = 0
+        return built, campaign, run_mod.step(
+            campaign, built, record=False, god=god)
+
+    everyone = [0, 1, 2, 3]
+    _b, _c, none = played(None)
+    _b, _c, seen = played({"dc": 1})
+    _b, _c, missed = played({"dc": 90})
+    out.that(none.ambushed == [] == seen.ambushed
+             and missed.ambushed == everyone,
+             "whoever misses the number is caught, and nobody else",
+             f"none {none.ambushed}, easy {seen.ambushed}, "
+             f"hard {missed.ambushed}")
+    out.that(missed.surprised == 0,
+             "and the opposition is not", f"{missed.surprised}")
+
+    built, camp, _s = played(None, god=True)
+    board = table_mod.lay(camp.party, seed=1)
+    scores = [passive(board.world, e, "perception") for e in board.eids]
+    edge = sorted(set(scores))[-1]
+    _b, _c, still = played({"dc": edge, "passive": True})
+    want = [i for i, n in enumerate(scores) if n < edge]
+    out.that(still.ambushed == want and 0 < len(want) < 4,
+             "a passive score is compared as it stands, and matching it is "
+             "enough", f"{still.ambushed} of {scores} against {edge}")
+
+    mixed = warned = None
+    for seed in range(1, 12):
+        _b, _c, one = played({"dc": 15}, seed)
+        if 0 < len(one.ambushed) < 4:
+            mixed = one
+            _b, _c, warned = played({"dc": 15, "warns": True}, seed)
+            break
+    out.that(mixed is not None and sorted(
+        n[0] for n in mixed.noticing if n[3] < 15) == mixed.ambushed,
+        "with a roll each, each answers for themself",
+        f"{mixed and (mixed.noticing, mixed.ambushed)}")
+    out.that(warned is not None and warned.ambushed == [],
+             "and where one who notices is enough, nobody is caught",
+             f"{warned and warned.ambushed}")
+    _b, _c, all_miss = played({"dc": 90, "warns": True})
+    out.that(all_miss.ambushed == everyone,
+             "unless nobody notices", f"{all_miss.ambushed}")
+
+    first = {}
+    for safe in (True, False):
+        for dc in (1, 90):
+            _b, _c, one = played(
+                {"dc": dc, "warns": True, "turns": True, "safe": safe})
+            first[safe, dc] = (one.surprised > 0, one.ambushed)
+            if dc == 1:
+                told = [ln.shown for ln in one.lines]
+    out.that(first == {(True, 1): (True, []), (True, 90): (False, []),
+                       (False, 1): (True, []), (False, 90): (False, everyone)},
+             "where a page says so, noticing gives the party the free round, "
+             "and missing may or may not cost one", f"{first}")
+    out.that(any("notices them first" in x for x in told)
+             and not any("side is ready" in x or "saw it in time" in x
+                         for x in told),
+             "and the party is told that, once", f"{told[:5]}")
+
+    # Forewarned by what somebody did in the scene before.
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+
+    def after(comes_off: bool | None) -> tuple[Any, Any]:
+        class Follows(bt.Director):
+            def match(self, *_a: Any, **_k: Any) -> dict:
+                return {} if comes_off is None else {0: "follow"}
+
+        built = mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 4, "start": "inn",
+            "flags": {"warned": 0}, "scenes": [
+                {"id": "inn", "kind": "roleplay", "sets": "An inn.",
+                 "max_beats": 1, "exits": ["yard"], "affordances": [
+                     {"id": "follow", "what": "follow them", "skill": "stealth",
+                      "dc": 1 if comes_off else 90, "win": "You see it all.",
+                      "lose": "You lose them.", "flag": "warned"}]},
+                {"id": "yard", "kind": "combat", "exits": [],
+                 "ambush": {"dc": 90, "unless": "warned"},
+                 "foes": [{"count": 2, "name": "x", "rank": "standard"}]}]},
+            Path("<driver>"))
+        campaign = run_mod.begin(built, seed=7)
+        campaign.control = ["human"]
+        with patch.object(bt.Director, "react", lambda *_a, **_k: "Rain."):
+            run_mod.step(campaign, built, record=False,
+                         director=Follows(scripted=True),
+                         ask_human=lambda _a, _s: ("I follow them.", ""))
+        return campaign, run_mod.step(campaign, built, record=False)
+
+    flags = {}
+    for how in (True, False, None):
+        camp, one = after(how)
+        flags[how] = (camp.flags["warned"], one.ambushed)
+        if how:
+            told = [ln.shown for ln in one.lines]
+    out.that(flags == {True: (1, []), False: (0, everyone),
+                       None: (0, everyone)},
+             "somebody who found out in the scene before calls it off, and "
+             "trying and failing does not", f"{flags}")
+    try:
+        mod.parse({"id": "probe", "party_level": 1, "start": "inn", "scenes": [
+            {"id": "inn", "kind": "roleplay", "exits": [], "affordances": [
+                {"id": "follow", "what": "follow them", "flag": "wraned"}]}]},
+            Path("<driver>"))
+        typo = "loaded"
+    except mod.ModuleError as exc:
+        typo = str(exc)
+    out.that("wraned" in typo, "and a flag nobody declared is refused", typo)
+    out.that(any("seen this coming" in x for x in told)
+             and not any("warned" in x for x in told),
+             "and the party is told, without the flag's name", f"{told[:4]}")
+
+    _b, _c, both = played({"dc": 15}, look=15)
+    rolls = {n[0]: set() for n in both.noticing}
+    for slot, _skill, _dc, total in both.noticing:
+        rolls[slot].add(total)
+    out.that(len(both.noticing) == 8 and all(len(t) == 1
+                                             for t in rolls.values()),
+             "the look before a fight is the same roll, not a second one",
+             f"{rolls}")
+
+    shown = [ln.shown for ln in missed.lines]
+    out.that(sum("ambush" in x for x in shown) == 1
+             and not any("90" in x for x in shown)
+             and any("saw it in time" in ln.shown for ln in seen.lines)
+             and not any("lying in wait" in ln.shown or "mbush" in ln.shown
+                         for ln in none.lines),
+             "a player is told who is caught or that they saw it, and never "
+             "the number", f"{shown[:6]}")
+
+    built, camp, _s = played({"dc": 90}, god=True)
+    again = run_mod.step(camp, built, record=False)
+    out.that(again.scene.id == "again" and again.ambushed == [],
+             "nobody is caught twice by the same place", f"{again.ambushed}")
+    _b, _c, hurt = played({"dc": 90}, down=True, god=True)
+    out.that(hurt.caught == [1, 2, 3], "and somebody who is down is not asked",
+             f"{hurt.caught}")
+
+    wrong = []
+    for bad, part in (({}, "dc"), ("yes", "object"),
+                      ({"dc": 12, "pasive": True}, "pasive"),
+                      ({"dc": 12, "skill": "smell"}, "smell"),
+                      ({"dc": 12, "safe": True}, "nothing"),
+                      ({"dc": 12, "unless": "nope"}, "nope"),
+                      ({"dc": 12, "warns": "yes"}, "warns")):
+        try:
+            book(bad)
+        except mod.ModuleError as exc:
+            if part not in str(exc):
+                wrong.append((bad, str(exc)))
+        else:
+            wrong.append((bad, "loaded"))
+    bad_with: tuple[dict[str, Any], ...] = (
+        {"readiness": "asleep"}, {"kind": "roleplay", "foes": []})
+    for more in bad_with:
+        try:
+            book({"dc": 12}, **more)
+        except mod.ModuleError as exc:
+            if "ambush" not in str(exc):
+                wrong.append((more, str(exc)))
+        else:
+            wrong.append((more, "loaded"))
+    out.that(not wrong, "and one that is misspelt, or on a scene that cannot "
+             "have it, is refused by name", f"{wrong}")
+
+
+def a_loss_can_ask_for_one_more_success_later(out: Result) -> None:
+    """Lose here and a later challenge wants more to win it. #1947.
+
+    One page prints it: the party *"need 1 additional success"* in a challenge
+    several scenes on. Won, that challenge is the size it always was.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def book(each: int = 1, **later: Any) -> Any:
+        def one(ident: str, exits: list[str], **more: Any) -> dict:
+            return {"id": ident, "kind": "skill_challenge", "sets": "A door.",
+                    "complexity": 1, "exits": exits, "primary": [
+                        {"skill": "arcana", "dc": 1},
+                        {"skill": "bluff", "dc": 90}], **more}
+        return mod.parse({
+            "id": "probe", "party_level": 2, "party_size": 4, "start": "a",
+            "scenes": [one("a", ["b"], cost=[
+                {"what": "success", "scene": "b", "each": each}]),
+                one("b", ["c"], **later), one("c", [])]}, Path("<driver>"))
+
+    def through(win: bool, *, saved: bool = False) -> tuple[list, list]:
+        built = book()
+        camp = run_mod.begin(built, seed=3)
+        made = []
+        for scene in "abc":
+            good = win or scene != "a"
+            made.append(run_mod.step(
+                camp, built, record=False, choose=lambda _r, _t, g=good: (
+                    0, "arcana" if g else "bluff")))
+            if saved:
+                camp = save_mod.from_dict(save_mod.to_dict(camp))
+        left.append(dict(camp.harder))
+        return [s.challenge for s in made], made
+
+    left: list[dict] = []
+    won, _w = through(True)
+    lost, steps = through(False)
+    out.that(won[1] == (4, 0, True) and lost[1] == (5, 0, True),
+             "after a loss the later challenge takes one success more, and "
+             "after a win it does not", f"won {won}, lost {lost}")
+    out.that(lost[2] == (4, 0, True) and left[1] == {},
+             "and it is asked for once", f"{lost}, still waiting {left}")
+    out.that(through(False, saved=True)[0] == lost,
+             "a save in between keeps it")
+    told = [ln.shown for ln in steps[1].lines]
+    out.that(any("take more to win" in x for x in told)
+             and any("later challenge harder" in ln.shown
+                     for ln in steps[0].lines),
+             "the party is told what is at stake, and then why it is harder",
+             f"{told[:3]}")
+    first = [ln.shown for ln in steps[0].lines]
+    out.that(not any("success each" in x or "1 success" in x for x in first),
+             "and not that somebody pays a success", f"{first[:3]}")
+    wrong = []
+    capped: dict[str, Any] = {"caps": {"arcana": 2, "bluff": 2}}
+    for kwargs, part in (({"each": 1, **capped}, "never be won"),):
+        try:
+            book(**kwargs)
+        except mod.ModuleError as exc:
+            if part not in str(exc):
+                wrong.append(str(exc))
+        else:
+            wrong.append("loaded")
+    out.that(not wrong, "and one that could then never be won is refused",
+             f"{wrong}")
+
+
 def what_one_campaign_makes_up_stays_in_it(out: Result) -> None:
     """Two campaigns of one adventure do not share inventions. #1920.
 
@@ -133985,7 +134260,11 @@ def losing_a_scene_costs_something_and_the_plot_goes_on(out: Result) -> None:
                   complexity: int = 5) -> dict:
         scene: dict = {"id": "c", "kind": "skill_challenge", "name": "C",
                        "exits": [nxt] if nxt else [],
-                       "complexity": complexity, "primary": ["athletics"]}
+                       "complexity": complexity,
+                       # Lost at 5 and won at 1, whoever plays it: the best
+                       # hero leading with help won the unpriced one. #1931.
+                       "primary": [{"skill": "athletics",
+                                    "dc": 60 if complexity == 5 else 1}]}
         if cost is not None:
             scene["cost"] = cost
         return scene
@@ -176434,6 +176713,15 @@ DRIVERS = {
         every_line_a_player_reads_is_in_plain_words,
         "every line a player reads is in plain words, and names are added "
         "by whoever may show them (#1945)",
+    ),
+    "ambush": (
+        an_ambush_catches_whoever_does_not_notice,
+        "the other side springs out and whoever missed it loses a round "
+        "(#1947)",
+    ),
+    "one_more_success": (
+        a_loss_can_ask_for_one_more_success_later,
+        "a loss can make a later challenge want one more success (#1947)",
     ),
     "challenge_teamwork": (
         the_party_works_a_challenge_together,

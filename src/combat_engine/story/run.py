@@ -46,6 +46,7 @@ from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
 from combat_engine.engine.query import alive
+from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType
 from combat_engine.policy import install, take_turn
@@ -88,6 +89,7 @@ from .module import (
     DEPRIVATIONS,
     EXPOSURE_HOURS,
     IN_COMBAT_ACTIONS,
+    LATER,
     SHELTERED,
     Cost,
     Module,
@@ -145,6 +147,7 @@ def record_scene(campaign: Campaign, made: Step) -> str:
         "next": made.next_id,
         "rounds": made.rounds,
         "surprised": made.surprised,
+        "ambushed": made.ambushed,
         "stood": made.stood,
         "enemies": made.enemies,
         "transcript": made.transcript,
@@ -203,6 +206,12 @@ class Step:
     #: fixture fight in the same number of rounds -- so a driver asserting
     #: on the outcome could not tell a surprise round from none. #945.
     surprised: int = 0
+    #: Party slots an ambush caught, as rolled; and who carried SURPRISED on
+    #: the board. Two, because only the second is what happened. #1947.
+    caught: list[int] = field(default_factory=list)
+    ambushed: list[int] = field(default_factory=list)
+    #: Somebody noticed first, and the opposition is the one caught.
+    turned: bool = False
     #: The board this fight was actually built on, as `(width, height)`.
     #:
     #: **Recorded because the board does not outlive the fight**, which is
@@ -836,9 +845,12 @@ def _fight(
     # balance lever as much as a narrative one.
     caught = (
         [eid for eid in _enemy_eids(world)]
-        if scene.readiness in CAUGHT else []
+        if scene.readiness in CAUGHT or step.turned else []
     )
-    encounter.start(surprised=caught)
+    # Party slots, read back the way a borrowed board does it. #1947.
+    party = table_mod.characters(world)
+    ambushed = [party[slot] for slot in step.caught if slot < len(party)]
+    encounter.start(surprised=[*caught, *ambushed])
     # **Counted off the board after `start`, not from the list before it.**
     # Recording `len(caught)` was recording what this function *meant* to
     # do: a plant that computed the list and then called `start()` with no
@@ -850,7 +862,12 @@ def _fight(
         if (held := world.get(eid, Conditions)) is not None
         and held.has(Condition.SURPRISED)
     )
-    if step.surprised:
+    if step.surprised and step.turned:
+        step.say(
+            f"Ambush turned: {step.surprised} creature(s) are surprised and "
+            "lose the first round.", "note",
+            "The party notices them first, and gets to act before they do.")
+    elif step.surprised:
         step.say(
             f"The opposition is {scene.readiness}: {step.surprised} "
             "creature(s) are surprised and lose the first round.",
@@ -858,6 +875,27 @@ def _fight(
             f"The other side is {scene.readiness}, and the party gets to act "
             "first.",
         )
+    if scene.ambush:
+        # Off the board, for the reason above.
+        step.ambushed = [
+            slot for slot, eid in enumerate(party)
+            if (held := world.get(eid, Conditions)) is not None
+            and held.has(Condition.SURPRISED)]
+        names = [campaign.persona(slot).name
+                 or campaign.party.sheets[slot].cls.title()
+                 for slot in step.ambushed]
+        if names:
+            step.say(
+                f"Ambush: {', '.join(names)} surprised for the first round.",
+                "note",
+                f"It's an ambush! {', '.join(names[:-1])}"
+                f"{' and ' if names[1:] else ''}{names[-1]} "
+                f"{'is' if len(names) == 1 else 'are'} caught off guard and "
+                "can't act yet.")
+        elif step.noticing and not (step.turned or scene.ambush.safe):
+            step.say("Ambush: noticed in time, nobody is surprised.", "note",
+                     "Somebody was lying in wait, and the party saw it in "
+                     "time.")
     # **Reinforcements, at the top of each round.** A wave encounter
     # imported as a flat cast with every arrival standing on the board at
     # round 1, which is a different fight: the party faced the whole
@@ -904,7 +942,7 @@ def _fight(
         floor = table_mod.borrow(world, encounter, campaign.party)
     if scene.in_combat_challenge:
         fighting = open_challenge(scene, party_level=module.party_level,
-                                  behind=_behind(campaign, scene, step))
+                                  **_owed(campaign, scene, step))
         # **Said before the first turn**, because DMG2 is explicit that a
         # challenge the players do not know about cannot shape how they
         # fight: the whole point of the category is choosing between
@@ -1594,6 +1632,11 @@ def _keep(campaign: Campaign, scene: Scene,
     at all by the next scene. `beat.keep_made_up` decides what is kept.
     """
     beat_mod.collect_kept(playing)
+    did = {r.affordance for b in playing.beats for r in b.rulings
+           if r.won or not r.rolled}
+    for a in scene.affordances:
+        if a.flag and a.id in did:
+            campaign.flags[a.flag] = 1
     if playing.kept:
         campaign.log.append(
             f"{scene.id}: {playing.kept} thing(s) the DM made up are now "
@@ -1878,7 +1921,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
 
     run = ch.open_challenge(scene, party_level=module.party_level,
                             record=campaign.record,
-                            behind=_behind(campaign, scene, step))
+                            **_owed(campaign, scene, step))
     meant: set[str] = set()
     people = actors_for(campaign)
     #: How many of `run.attempts` `tell` has already printed. #1146.
@@ -2180,8 +2223,8 @@ def told_try(made: challenge_mod.Attempt, who: str,
     return f"{lead} and {_went(made.total, made.dc, made.success)}{again}."
 
 
-def _behind(campaign: Campaign, scene: Scene, step: Step) -> int:
-    """Failures an earlier loss left waiting here, spent and said. #1931."""
+def _owed(campaign: Campaign, scene: Scene, step: Step) -> dict[str, int]:
+    """What an earlier loss left waiting here, spent and said. #1931, #1947."""
     if scene.ahead:
         step.say(f"Starts {scene.ahead} success(es) ahead, for the way they "
                  "came.", "note",
@@ -2191,7 +2234,12 @@ def _behind(campaign: Campaign, scene: Scene, step: Step) -> int:
         step.say(f"Starts {owed} failure(s) down, from an earlier loss.",
                  "note",
                  "What went wrong earlier makes this harder from the start.")
-    return owed
+    more = campaign.harder.pop(scene.id, 0)
+    if more:
+        step.say(f"Needs {more} success(es) more, from an earlier loss.",
+                 "note",
+                 "What went wrong earlier means this will take more to win.")
+    return {"behind": owed, "extra": more}
 
 
 def told_end(run: challenge_mod.Running) -> str:
@@ -2245,7 +2293,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     else:
         run = play_challenge(
             scene, table, party_level=module.party_level, choose=choose,
-            record=campaign.record, behind=_behind(campaign, scene, step))
+            record=campaign.record, **_owed(campaign, scene, step))
     table.strike()
     if tension.footing(campaign.record):
         step.say(tension.says(campaign.record), "note")
@@ -2397,6 +2445,12 @@ def _in_combat_try(
             step.say(f"    {meant}", "scene")
 
 
+def _happened(campaign: Campaign, what: str) -> bool:
+    """A flag that is up, or a scene already played. Empty never happened."""
+    return bool(what) and (what in campaign.visited
+                           or bool(campaign.flags.get(what, 0)))
+
+
 def look_round(campaign: Campaign, module: Module, scene: Scene,
                step: Step) -> None:
     """Roll for what the page lets somebody notice before a fight. #1928.
@@ -2411,7 +2465,13 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
     """
     been = {module.scenes[s].where for s in campaign.visited
             if s in module.scenes}
-    if not scene.notices or scene.where in been:
+    hidden = scene.ambush
+    if hidden and _happened(campaign, hidden.unless):
+        step.say(f"Ambush: off, because of {hidden.unless}.", "note",
+                 "The party has seen this coming, and nobody is caught off "
+                 "guard.")
+        hidden = None
+    if not (scene.notices or hidden) or scene.where in been:
         return
     table = table_mod.lay(campaign.party,
                           seed=seed_for(campaign, scene, "notice"))
@@ -2435,6 +2495,25 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
             if notice.about:
                 _put_on_record(campaign, scene, notice.about, notice.says,
                                told_by=tuple(saw))
+    if hidden is None:
+        return
+    # The roll a page asks for here is the one it prints the sentence for, so
+    # a character who has already looked does not look again. #1947.
+    saw, missed = [], []
+    for slot, sheet in enumerate(campaign.party.sheets):
+        if sheet.hp is not None and sheet.hp <= 0:
+            continue
+        key = (slot, hidden.skill)
+        if hidden.passive:
+            got = passive(table.world, table.eids[slot], hidden.skill)
+        else:
+            if key not in totals:
+                totals[key] = table.check(slot, hidden.skill, hidden.dc).total
+            got = totals[key]
+        step.noticing.append((*key, hidden.dc, got))
+        (saw if got >= hidden.dc else missed).append(slot)
+    step.caught = [] if hidden.safe or (hidden.warns and saw) else missed
+    step.turned = hidden.turns and bool(saw)
 
 
 def _within(world: World, actor: int, position: str, reach: int) -> bool:
@@ -3220,9 +3299,10 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
     for item in scene.cost:
         if not item.due(scored):
             continue
-        if item.what == "failure":
-            campaign.behind[item.scene] = (
-                campaign.behind.get(item.scene, 0) + item.each)
+        if item.what in LATER:
+            waiting = (campaign.behind if item.what == "failure"
+                       else campaign.harder)
+            waiting[item.scene] = waiting.get(item.scene, 0) + item.each
             made.say("Lost: this will make a later challenge harder.", "note")
             continue
         if item.what == "rest":
@@ -3293,7 +3373,7 @@ def stake(scene: Scene, made: Step) -> None:
             made.say(item.says, "note")
         elif item.tiered:
             continue
-        elif item.what == "failure":
+        elif item.what in LATER:
             made.say("Losing this will make a later challenge harder.", "note")
         elif item.what == "rest":
             # Not per character, so not "1 rest(s) each" -- a denied rest
@@ -4003,9 +4083,7 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
             continue
         # Prevented: a scene the party played, or a flag they moved.
         stopped = (
-            entry.unless
-            and (entry.unless in campaign.visited
-                 or campaign.flags.get(entry.unless, 0))
+            _happened(campaign, entry.unless)
         )
         if stopped:
             campaign.fired.append(key)

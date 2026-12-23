@@ -55,8 +55,15 @@ uv run scripts/drivers.py reflavour_retype reflavour_words skill_challenge \
     scene_allies trap_budget room_shape templates skill_cap \
     treasure camp_talk puzzle vignette market in_combat_challenge \
     told_per_campaign told_when_known pages_reached common_knowledge \
-    fight_notices page_checks challenge_plain campaign_ending challenge_price plain_rolls playing_on
+    fight_notices page_checks challenge_plain campaign_ending challenge_price plain_rolls playing_on \
+    scene_feature printed_challenge_dc challenge_standing plain_lines \
+    one_more_success challenge_teamwork challenge_who_helps challenge_loss \
+    secondary_effects group_check fixture_challenge ambush
 ```
+
+**A change to how a challenge is won or lost owes every rule that plays one**,
+not the few named after it: `grep -n skill_challenge scripts/drivers.py`.
+
 
 **Read the driver and assertion counts off the run, never off a file.** The
 run prints the total; a count written down anywhere has gone stale twice

@@ -1236,6 +1236,9 @@ already against the party names that challenge:
       "says": "It wants something of you, and it will take it."}}
     {{"what": "surge", "each": 1, "least": 2, "most": 3}}
     {{"what": "failure", "scene": "keep-hidden"}}
+    {{"what": "success", "scene": "stone-guardian"}}
+
+The last one asks for one more success there than usual.
 
 The sentence is read out before they start, so write it for the players. What
 they are told by how many successes they scored, win or lose, goes in
@@ -1265,6 +1268,20 @@ see or hear before the fight goes in `notices`, in the page's own words:
 
 `about` is the word a player would ask with later. Leave it out when the line
 matters only to this fight.
+
+A page that says who is caught off guard when the other side springs out gets
+an `ambush`, with the page's number:
+
+    {{"dc": 12, "passive": true}}
+    {{"dc": 20, "warns": true}}
+
+`passive` when the page compares a passive score and nobody rolls. `warns`
+when one character who notices is enough for all of them. `turns` when
+noticing gives the party the free round instead, and `safe` beside it when
+missing it costs nothing. `unless` names a flag that calls the ambush off, and
+an affordance puts one up with `"flag": "forewarned"`; declare it in the
+module's `flags`. A page that says
+the opposition **might** surprise them, with no number, gets nothing.
 
 `scripts/checks.py` fills in the ones the page prints plainly.
 
