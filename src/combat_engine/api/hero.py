@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import replace
 from functools import cache
 from typing import Any
 
@@ -22,7 +23,7 @@ from combat_engine.engine.types import Ability, Defense
 from combat_engine.story import Party, Sheet, maker
 from combat_engine.story import save as saves
 
-from . import dto, hero_gear
+from . import dto, hero_gear, hero_names
 from .mini import mini
 from .wire import Wire, names_enabled
 
@@ -30,7 +31,7 @@ from .wire import Wire, names_enabled
 STEPS = (
     ("class", "Class", ("class",)),
     ("build", "Build", ("chassis", "build")),
-    ("race", "People", ("race",)),
+    ("race", "People", ("race", "boost", "trait", "borrow")),
     ("ability", "Ability scores", ("ability",)),
     ("skill", "Skills", ("skill",)),
     ("arms", "Weapons", ("arms",)),
@@ -168,20 +169,43 @@ def _power(ref: str) -> tuple[str, str]:
     return ", ".join(facts), _printed(ref)
 
 
+#: What a trait that borrows a power gives, in our words.
+_BORROWED = {"rt:r7-t4": "One more power you can use every turn, from your own class.",
+             "rt:r6-t3": "A power from another class, once each fight."}
+
+
 def _race(ref: str) -> tuple[str, str]:
+    """All a people give: numbers in our words, then each trait and power as printed."""
     line = chargen.RACES[ref]
     ups = [f"+2 {ABILITIES[a.value]}" for a in line.fixed]
     if line.choices:
         ups.append("+2 " + " or ".join(ABILITIES[a.value] for a in line.choices))
-    facts = f"{', '.join(ups)}. Speed {line.speed}. {line.size.value.capitalize()}."
+    elif not ups:
+        ups.append("+2 to one ability you choose")
+    facts = [", ".join(ups)]
+    if line.skills:
+        facts.append(", ".join(f"+{n} {_title(s)}" for s, n in line.skills))
+    if chargen.feat_slots(1, ref) > chargen.feat_slots(1):
+        facts.append("One more feat")
+    if chargen.race_skill_pool("fighter", ref):
+        facts.append("One more skill")
+    if line.surges:
+        facts.append(f"{abs(line.surges)} {'more' if line.surges > 0 else 'fewer'} healing surge")
+    if line.initiative:
+        facts.append(f"+{line.initiative} to act first")
+    facts.append(SIGHT.get(line.vision.lower(), ""))
+    facts.append(f"Speed {line.speed}")
+    facts += [f"{_title(how)} {n}" for how, n in sorted(line.modes.items())]
+    facts.append(line.size.value.capitalize())
     table = localisation() if names_enabled() else {}
-    traits = []
-    for at in range(20):
-        row = table.get(f"rt:{ref}-t{at}") or {}
-        if row.get("rules_text"):
-            said = _printed(f"rt:{ref}-t{at}")
-            traits.append(f"{row.get('name') or ''}: {said}".lstrip(": "))
-    return facts, "\n".join(traits)
+    said = []
+    for row in [*(f"rt:{ref}-t{at}" for at in range(20)), *line.powers]:
+        if text := _printed(row):
+            said.append(f"{(table.get(row) or {}).get('name') or ''}: {text}")
+    return ". ".join(f for f in facts if f) + ".", "\n\n".join(said)
+
+
+SIGHT = {"low-light": "Sees in dim light", "darkvision": "Sees in the dark"}
 
 
 def _item(ref: str) -> tuple[str, str]:
@@ -199,6 +223,16 @@ def _class_mini(cls: str) -> dto.MiniDTO:
     gear.stowed = set()
     gear.shield = chargen._shield_for(line, gear.weapons, build.free_hand)
     return mini(world, eid)
+
+
+def face(sheet: Sheet) -> dto.MiniDTO:
+    """What a hero's paper mini is made of, from the sheet alone."""
+    world = hero_gear.blank_world(0)
+    return mini(world, chargen.spawn(world, sheet.character, (3, 3)))
+
+
+def _trait_name(ref: str) -> str:
+    return str((localisation().get(ref) or {}).get("name", "")) if names_enabled() else ""
 
 
 def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
@@ -228,21 +262,30 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         text = _printed(f"cf:{cls}-{ref}")
     elif q.key == "race":
         label, (facts, text) = wire.power(ref), _race(ref)
-    elif q.key == "ability":
+    elif q.key in ("ability", "boost"):
         label = ABILITIES[ref]
     elif ref == chargen.EMPTY_HAND:
         label, facts = "Nothing", "Some powers need a free hand."
-    elif q.key == "arms":
+    elif q.key == "trait":
+        label = wire.power(ref)
+        if ref.startswith("rt:"):
+            label = _trait_name(ref) or label
+            facts, text = _BORROWED.get(ref, ""), _printed(ref)
+        else:
+            facts, text = _power(ref)
+    elif q.key in ("arms", "opens"):
         arm = chargen.PRINTED[ref]
         label, facts, more["shelf"] = (
             _title(arm.slug), hero_gear.facts(arm), arm.group.capitalize())
     elif q.key == "skill":
         label = _title(ref)
-    elif q.key == "power":
+    elif q.key in ("power", "borrow"):
         label, (facts, text) = wire.power(ref), _power(ref)
         row = get(ref)
-        suits = row is None or option.ref in q.suits
-        if row is not None and row.cls.lower() in trained:
+        suits = row is None or q.key == "borrow" or option.ref in q.suits
+        if q.key == "borrow" and row is not None:
+            more["shelf"] = _title(row.cls.lower())
+        elif row is not None and row.cls.lower() in trained:
             facts += f". From your {row.cls.lower()} training"
         more["why"], more["fixes"] = fixer.why(ref)
     elif q.key == "feat":
@@ -262,13 +305,15 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
 
 
 def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
+    """The numbers of a hero as it stands on the board."""
     world = hero_gear.blank_world(0)
     eid = chargen.spawn(world, sheet.character, (3, 3))
     health, gear = world.need(eid, Health), world.need(eid, Gear)
     skills = world.get(eid, Skills)
     held = hero_gear.hands(gear)
     belt = [hero_gear.a(hero_gear.words(w)) for w in gear.weapons if w.ref in gear.stowed]
-    race = f"{wire.power(sheet.race)} " if sheet.race and wire.show_names else ""
+    known = sheet.race in chargen.RACES and wire.show_names
+    race = f"{wire.power(sheet.race)} " if known else ""
     title = f"{race}{sheet.cls}, level {sheet.level}"
     return dto.HeroSheetDTO(
         title=title[0].upper() + title[1:],
@@ -295,7 +340,8 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
     last = None
     for slot in slots:
         q = asked[slot.id]
-        same = (q.kind, q.level) if key == "power" else key if key == "skill" else slot.id
+        same = ((q.kind, q.level) if key == "power" else
+                (key, q.kind) if key == "skill" else slot.id)
         if out and same == last:
             out[-1].slots.append(slot)
             continue
@@ -310,23 +356,49 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
             title = f"Feat {len(out) + 1} of {len(slots)}"
         elif key == "feat":
             title = "Your feat"
-        elif key == "skill":
+        elif key == "skill" and not q.kind:
             title = "Skills you are trained in"
-        out.append(dto.HeroGroupDTO(title=title, note=note, slots=[slot]))
+        out.append(dto.HeroGroupDTO(
+            title=title, note=note, slots=[slot],
+            suggested=list(q.usual) or [slot.suggested]))
     return out
 
 
-def _weapon_feats(slots: list[dto.HeroSlotDTO]) -> list[dto.HeroGroupDTO]:
-    """The feats that open a weapon, offered beside the weapons: the same pick."""
-    shown = [
-        s.model_copy(update={"options": [o for o in s.options if o.shelf == "Opens a weapon"]})
-        for s in slots]
-    if not any(s.options for s in shown):
+def _untrained(fixer: hero_gear.Fixer, sheet: Sheet, wire: Wire,
+               picked: dict[str, str]) -> list[dto.HeroGroupDTO]:
+    """Every weapon this hero has no training with, and the feat that gives it."""
+    if not fixer.feat_slot:
         return []
+    who = sheet.character
+    refs = maker.untrained(who.line, chargen.build_of(sheet.cls, sheet.build), sheet.race)
+    learnt = {picked[s] for s in picked if s.startswith("opens:")}
+    for feat in sheet.feats:
+        row = get(feat)
+        learnt |= set(row.proficiency) if row is not None else set()
+    options = []
+    for ref in refs:
+        arm = chargen.PRINTED[ref]
+        fixes = [dto.HeroFixDTO(
+            label=f"Learn it: {wire.power(feat)}",
+            answers={fixer.feat_slot: feat} | (
+                {f"opens:{feat}:0": ref} if feat in maker.ANY_WEAPON else {}))
+            for feat in fixer.feats if feat in maker.ANY_WEAPON
+            or ((row := get(feat)) is not None and ref in row.proficiency)]
+        fixes += [dto.HeroFixDTO(label="Learn this one instead",
+                                 answers={f"opens:{feat}:0": ref})
+                  for feat in sheet.feats if feat in maker.ANY_WEAPON]
+        if fixes or ref in learnt:
+            options.append(dto.HeroOptionDTO(
+                ref=ref, label=_title(arm.slug), facts=hero_gear.facts(arm),
+                shelf=arm.group.capitalize(), fixes=[] if ref in learnt else fixes))
+    if not options:
+        return []
+    took = next((o.ref for o in options if not o.fixes), "")
     return [dto.HeroGroupDTO(
-        title="Weapons that need a feat",
-        note="Taking one of these uses a feat, and you get the weapon with it.",
-        slots=shown)]
+        title="Weapons you are not trained with",
+        fold="Want a weapon you aren't trained with? It costs a feat.",
+        slots=[dto.HeroSlotDTO(id="learn", prompt="", picked=took, suggested="",
+                               options=options)])]
 
 
 def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: bool) -> str:
@@ -348,12 +420,25 @@ def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: b
 
 
 def draft(level: int, seed: int, group: str, answers: dict[str, str],
-          party: Party | None = None) -> dto.HeroDraftDTO:
+          party: Party | None = None, taken: tuple[str, ...] = ()) -> dto.HeroDraftDTO:
     """`party` is who the hero would join, where that is not a saved group."""
-    party = party if party is not None else _group(group)[0]
+    if party is None:
+        party, personas = _group(group)
+        taken = tuple(p.name for p in personas)
     sheet, asked = _run(level, seed, party, answers)
     wire = Wire(show_names=names_enabled())
     hero, gear = _hero(sheet, wire)
+    settled = asked.standing
+    chosen = "race:0" in settled
+    if not chosen:
+        # The picture has to show somebody. The words and numbers wait. #1950.
+        bare = replace(sheet, race=chargen.NO_RACE)
+        hero = _hero(bare, wire)[0].model_copy(update={"mini": hero.mini})
+    # Only what is picked or given: a suggestion is not a training yet.
+    unpicked = {q.options[took].ref for slot, q, took, _ in asked.slots
+                if q.key == "skill" and slot not in settled}
+    hero.skills = [_title(s) for s in sorted(sheet.skills) if s not in unpicked]
+    hero.unpicked = len(unpicked)
     trained = {s.lower() for s in sheet.skills}
 
     questions = {slot: q for slot, q, _, _ in asked.slots}
@@ -364,6 +449,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     locked = [p for p in offered if not hero_gear.in_play(p, gear)]
     made: dict[str, list[dto.HeroSlotDTO]] = {}
     for slot, q, took, first in asked.slots:
+        if q.key in ("boost", "trait", "borrow") and not chosen:
+            continue
         if q.key == "build" and not q.meant:
             # Drawn again once the people are known, so say what it came to.
             took = first = next(i for i, o in enumerate(q.options) if o.ref == sheet.build)
@@ -377,12 +464,17 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     for key, title, keys in STEPS:
         slots = [s for k in keys for s in made.get(k, ())]
         steps.append(dto.HeroStepDTO(
-            key=key, title=title, note=_note(key, party, sheet, hero, not slots),
+            key=key, title=title,
+            note=("Nobody is picked yet. The picture is only a guess."
+                  if key == "race" and not chosen
+                  else _note(key, party, sheet, hero, not slots)),
             groups=_groups(key, slots, questions)))
         if key == "arms":
-            steps[-1].groups += _weapon_feats(made.get("feat", []))
+            steps[-1].groups += _untrained(fixer, sheet, wire, picked)
+        if key == "feat":
+            steps[-1].groups += _groups("opens", made.get("opens", []), questions)
 
-    standing = asked.standing
+    standing = settled
     warnings = [
         f"{wire.power(p)} will not work. {fixer.why(p)[0]} You can keep it all the same."
         for p in sheet.powers if p in locked
@@ -392,7 +484,9 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         if slot.startswith("power:") and ref != maker.NONE and ref not in sheet.powers
     ]
     return dto.HeroDraftDTO(
-        steps=steps, hero=hero, level=level, answers=standing, warnings=warnings,
+        steps=steps, hero=hero, level=level,
+        names=hero_names.names_for(sheet.race if chosen else "", set(taken), seed),
+        answers=standing, warnings=warnings,
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing],
     )
@@ -401,8 +495,8 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
 def _said(slot: str, ref: str, wire: Wire) -> str:
     """A pick that no longer stands, in words."""
     key = slot.split(":", 1)[0]
-    if key in ("power", "feat", "race"):
-        return wire.power(ref)
+    if key in ("power", "feat", "race", "trait", "borrow"):
+        return _trait_name(ref) or wire.power(ref)
     if key == "item":
         return wire.item(ref)
     if ref in chargen.PRINTED:

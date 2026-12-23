@@ -25,6 +25,8 @@ const state = {
   draft: null,
   at: 0,
   name: "",
+  //: How many of the server's names have been tried.
+  named: 0,
   groups: [],
   //: Groups of choices whose whole list is showing, and what is typed to narrow one.
   open: new Set(),
@@ -80,31 +82,32 @@ function say(text) {
   $("undone").hidden = !text;
 }
 
-/**
- * Put `ref` in one of the group's slots. With several slots it goes in the one the player
- * has not chosen yet, else the one chosen longest ago.
- */
-function choose(group, ref) {
-  const slots = group.slots;
-  const already = slots.find((s) => s.picked === ref);
-  if (already) {
-    // Pressing what is suggested settles it: a later change will not move it.
-    if (state.answers[already.id] === ref) return;
-    state.answers[already.id] = ref;
-    refresh();
-    return;
-  }
-  const at = slots.findIndex((s) => !(s.id in state.answers));
-  const left = slots.map((s) => s.picked);
-  left.splice(at < 0 ? 0 : at, 1);
-  // Mine first and in order, so the next pick replaces the oldest of them.
-  const mine = left.filter((r) => slots.some((s) => s.picked === r && s.id in state.answers));
-  const kept = [...mine, ref];
-  slots.forEach((s, i) => {
-    if (kept[i]) state.answers[s.id] = kept[i];
+/** What the player picked in this group, in order. A suggestion is not a pick. */
+const mine = (group) => group.slots.filter((s) => s.id in state.answers).map((s) => state.answers[s.id]);
+const full = (group) => group.slots.length > 1 && mine(group).length >= group.slots.length;
+
+/** Make these the group's picks, and leave its other slots open. */
+function settle(group, refs) {
+  group.slots.forEach((s, i) => {
+    if (refs[i]) state.answers[s.id] = refs[i];
     else delete state.answers[s.id];
   });
   refresh();
+}
+
+/**
+ * Pick `ref`, or put it back if it is picked. One pick alone is changed by picking another.
+ * Of several, none is ever taken back for the player.
+ */
+function choose(group, ref) {
+  const picked = mine(group);
+  if (picked.includes(ref)) settle(group, picked.filter((r) => r !== ref));
+  else if (full(group)) say("Unpick one first.");
+  else if (group.slots[0].id.startsWith("race:")) {
+    state.open.delete(`${group.slots[0].id}/${group.title}`);
+    settle(group, [ref]);
+  }
+  else settle(group, group.slots.length > 1 ? [...picked, ref] : [ref]);
 }
 
 /** One ability in one place. Whatever had it gives it up. */
@@ -138,14 +141,33 @@ function face(mini, label) {
 }
 
 function card(group, option) {
-  const b = button("", "pick", () => choose(group, option.ref));
+  const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
+  const take = (fix) => {
+    if (!on && full(group)) return say("Unpick one first.");
+    for (const [slot, ref] of Object.entries(fix.answers)) {
+      if (ref) state.answers[slot] = ref;
+      else delete state.answers[slot];
+    }
+    if (on || group.fold) return refresh();
+    return choose(group, option.ref);
+  };
+  // On a group that costs something, the card does what its first button says.
+  const b = button("", "pick", () => {
+    if (!group.fold) choose(group, option.ref);
+    else if (option.fixes.length) take(option.fixes[0]);
+  });
   b.dataset.ref = option.ref;
   if (option.why) b.classList.add("grey");
-  const on = group.slots.some((s) => s.picked === option.ref);
   b.setAttribute("aria-pressed", String(on));
+  if (!on && full(group)) {
+    b.setAttribute("aria-disabled", "true");
+    b.title = "Unpick one first";
+  }
+  // What the hero gets here if the player leaves it.
+  if (!on && group.slots.some((s) => s.picked === option.ref)) b.classList.add("would");
   if (option.mini) b.append(face(option.mini, option.label));
   const head = div("pick-head", option.label);
-  if (group.slots.some((s) => s.suggested === option.ref)) head.append(div("pick-tag", "Suggested"));
+  if (group.suggested.includes(option.ref)) head.append(div("pick-tag", "Suggested"));
   if (option.follows) head.append(div("pick-tag", `Builds on ${option.follows}`));
   b.append(head);
   if (option.facts) b.append(div("pick-facts", option.facts));
@@ -157,14 +179,7 @@ function card(group, option) {
   const box = div("pick-box");
   const fixes = div("pick-fixes");
   for (const fix of option.fixes) {
-    fixes.append(button(fix.label, "fix", () => {
-      for (const [slot, ref] of Object.entries(fix.answers)) {
-        if (ref) state.answers[slot] = ref;
-        else delete state.answers[slot];
-      }
-      if (on) refresh();
-      else choose(group, option.ref);
-    }));
+    fixes.append(button(fix.label, "fix", () => take(fix)));
   }
   box.append(b, fixes);
   return box;
@@ -179,24 +194,45 @@ function listed(group) {
   const seen = new Map();
   for (const s of group.slots) for (const o of s.options) if (!seen.has(o.ref)) seen.set(o.ref, o);
   const rank = (o) =>
-    group.slots.some((s) => s.suggested === o.ref) ? 0 : o.follows ? 1 : shelfOf(o) + 2;
+    group.suggested.includes(o.ref) ? 0 : o.follows ? 1 : shelfOf(o) + 2;
   return [...seen.values()].sort((a, b) => rank(a) - rank(b));
 }
 
 function choices(group) {
+  return group.fold ? folded(group) : choicesOf(group);
+}
+
+function choicesOf(group) {
   const box = div("hero-group");
   const many = group.slots.length;
   // By title as well: a feat can be picked on two steps.
   const id = `${group.slots[0].id}/${group.title}`;
-  box.append(div("group-title", many > 1 ? `${group.title}: pick ${many}` : group.title));
+  box.append(div("group-title", group.title));
+  if (many > 1) {
+    const count = div("group-count", `Pick ${many}. ${mine(group).length} picked.`);
+    if (group.suggested.some((r) => !mine(group).includes(r)))
+      count.append(button("Use the suggested ones", "chip", () => settle(group, group.suggested)));
+    box.append(count);
+  }
   if (group.note) box.append(div("group-note", group.note));
   const all = listed(group);
   const list = div("picks");
-  // Every class and every power is on the page, never behind a button.
+  // Every class, people and power is on the page, never behind a button.
   const short = id.startsWith("class:") || all.length <= FIRST;
-  const whole = short || id.startsWith("power:");
+  const whole = short || id.startsWith("power:") || id.startsWith("race:");
+  // Once a people is picked, what it asks next should be in sight, not under the rest.
+  const [picked] = mine(group);
+  const shut = id.startsWith("race:") && picked && !state.open.has(id);
   const fill = () => {
     clear(list);
+    if (shut) {
+      list.append(card(group, all.find((o) => o.ref === picked)));
+      list.append(button("Show the other people", "more", () => {
+        state.open.add(id);
+        draw();
+      }));
+      return;
+    }
     const word = (state.find[id] || "").toLowerCase();
     const shelf = state.shelf[id] || "";
     const found = all.filter(
@@ -208,7 +244,7 @@ function choices(group) {
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
     let part = 0;
     for (const o of shown) {
-      if (shelfOf(o) > part && !group.slots.some((s) => s.suggested === o.ref)) {
+      if (shelfOf(o) > part && !group.suggested.includes(o.ref)) {
         part = shelfOf(o);
         list.append(div("picks-rest", PARTS[part]));
       }
@@ -222,7 +258,7 @@ function choices(group) {
     }
     if (!found.length) list.append(div("picks-rest", "Nothing here has that word in it."));
   };
-  if (!short) {
+  if (!short && !shut) {
     const find = document.createElement("input");
     find.type = "search";
     find.placeholder = `Find a word in these ${all.length}`;
@@ -250,6 +286,18 @@ function choices(group) {
   }
   fill();
   box.append(list);
+  return box;
+}
+
+/** A group nobody has to open, under a lid that says what is in it. */
+function folded(group) {
+  const box = document.createElement("details");
+  const lid = document.createElement("summary");
+  lid.textContent = group.fold;
+  box.className = "hero-fold";
+  box.open = state.open.has(group.fold);
+  box.addEventListener("toggle", () => state.open[box.open ? "add" : "delete"](group.fold));
+  box.append(lid, choicesOf(group));
   return box;
 }
 
@@ -284,6 +332,10 @@ function naming() {
   name.maxLength = 40;
   name.value = state.name;
   name.addEventListener("input", () => (state.name = name.value));
+  box.append(button("Give me a name", "more", () => {
+    const { names } = state.draft;
+    if (names.length) name.value = state.name = names[state.named++ % names.length];
+  }));
   if (state.story) return box;
   const group = field("Which group do they join?", document.createElement("input"));
   group.id = "hero-group";
@@ -328,7 +380,9 @@ function drawHero() {
   $("hero-belt").textContent = hero.belt ? `On the belt: ${hero.belt}` : "";
   const warn = emptied($("warnings"));
   for (const line of state.draft.warnings) warn.append(div("warning", line));
-  $("hero-skills").textContent = hero.skills.length ? `Trained in: ${hero.skills.join(", ")}` : "";
+  const more = hero.unpicked ? `${hero.unpicked} ${hero.skills.length ? "more " : ""}to pick` : "";
+  $("hero-skills").textContent = hero.skills.length || more
+    ? `Trained in: ${[hero.skills.join(", "), more].filter(Boolean).join(", and ")}` : "";
 }
 
 function draw() {

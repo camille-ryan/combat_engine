@@ -2045,9 +2045,18 @@ body.tabletop:not(.replay-page) .table-stage {
 .shelves { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
 .warning { margin-top: 0.7rem; padding: 0.5rem 0.7rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
 .page-link { margin-left: auto; color: inherit; }
-.choosing { padding: 0.8rem 1rem; }
-.choosing p { margin: 0 0 0.6rem; font-weight: 700; }
-#choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
-.choice-button { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.6rem 0.8rem; font: inherit; text-align: left; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-.choice-button:hover, .choice-button:focus-visible { border-color: var(--pc); }
+.choosing { --card: #f1e7d3; --card-ink: #2c241d; padding: 1rem; color: #f1e7d3; background: #2e2620; border-radius: 8px; }
+.choosing p { margin: 0 0 0.8rem; font-size: 1.1rem; font-weight: 700; }
+#choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.7rem; }
+.choice-button { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; font: inherit; font-size: 0.9rem; text-align: left; color: var(--card-ink); background: var(--card); border: 4px solid transparent; border-radius: 8px; cursor: pointer; }
+.choice-button b { font-size: 1.05rem; }
+.choice-button canvas { width: 8rem; align-self: center; }
+.choice-button:not(:has(canvas)) { justify-content: center; color: #f1e7d3; background: #55463a; }
+.choice-button:has(canvas) + .choice-button:not(:has(canvas)) { grid-column-start: 1; }
+.choice-button:hover, .choice-button:focus-visible { border-color: #a89272; }
 .choice-button:disabled { opacity: 0.5; cursor: default; }
+.pick.would { border: 4px dashed #a89272; }
+.pick[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+.group-count { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.3rem; }
+.hero-fold { margin-top: 1.6rem; padding: 0.8rem 1rem; border: 1px dashed #7d6a55; border-radius: 8px; }
+.hero-fold summary { font-weight: 700; cursor: pointer; }

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
@@ -2610,16 +2611,31 @@ class RaceLine:
                 return [ref]
         return []
 
-    def taken(self, build: Build) -> list[Ability]:
+    @property
+    def raises(self) -> tuple[Ability, ...]:
+        """What the player's own +2 may go on, or `()` where the page fixes both."""
+        return self.choices or (() if self.fixed else tuple(Ability))
+
+    @property
+    def fork(self) -> tuple[str, ...]:
+        """The traits and powers of which a player takes one, or `()`."""
+        from combat_engine.engine.dsl import REGISTRY
+
+        legs = tuple(m for m in self.one_of if m in REGISTRY)
+        return legs if len(legs) > 1 else ()
+
+    def taken(self, build: Build, chosen: str = "") -> list[Ability]:
         """Which abilities actually go up, for a character on this leg.
 
         The fixed ones always, plus the one of the printed pair that the
         build is built on -- which is the choice a player makes and the
         only part of the line that is not already decided. A race whose
         whole line is "+2 to one ability score of your choice" puts it on
-        the primary, for the same reason.
+        the primary, for the same reason. `chosen` is a player's own answer. #1950.
         """
         out = list(self.fixed)
+        if chosen and Ability(chosen) in self.raises:
+            return [*out, Ability(chosen)]
         if self.choices:
             out.append(
                 next(
@@ -3647,6 +3663,9 @@ class Character:
     #: used `race=""` as its raceless control and the control had a race.
     #: #688.
     race: str = ""
+    #: Which ability a player put the race's own +2 on, or `""` for the
+    #: dealer's pick. #1950.
+    race_up: str = ""
     #: **The theme this character took, as its `x7_` ref, or `""` for
     #: none.** `#1282`: 509 declared rows carry a theme ref in `cls=` and
     #: not one could reach a board, because nothing held the choice.
@@ -4225,6 +4244,8 @@ class PowerSlot:
     suits: frozenset[str]
     #: What the dealer would put here, or `""` where it would leave the slot empty.
     dealt: str
+    #: What the dealer would put in all the slots like this one.
+    usual: tuple[str, ...] = ()
     #: Which of several alike this is, from 0, and how many there are.
     nth: int = 0
     of: int = 1
@@ -4506,7 +4527,7 @@ def loadout(
                 dealt = next((r for r in chosen if r not in picked), "")
                 said = choose(PowerSlot(
                     usage.value if usage is not None else "utility", at,
-                    left, suits, dealt, nth, slots))
+                    left, suits, dealt, tuple(chosen), nth, slots))
                 if said in left or dealt:
                     picked.append(said if said in left else dealt)
             chosen = picked
@@ -4802,6 +4823,8 @@ def feat_slots(level: int, race: str = "") -> int:
 #: The one race whose extra first-level feat is a rule rather than a
 #: trait. Held as a ref for the same reason everything else is.
 HUMAN = "r7"
+#: A hero whose people are not picked yet: none, and none dealt. #1950.
+NO_RACE = "none"
 
 
 _FEATURE_ALIAS: dict[str, str] | None = None
@@ -9867,63 +9890,91 @@ def swaps_on_rest(
 HEROIC_TOP = 10
 
 
-def advance(who: Character, *, seed: int | str = 0) -> Character:
-    """One level up: what the next level brings, ADDED to what is held.
+def _cards_gained(who: Character, at: int, seed: int | str, feats: list[str],
+                  choose: Callable[[PowerSlot], str] | None) -> list[str]:
+    """What level `at` adds to a pinned hand: its new slots, and its features. #1973.
 
-    `#1013`. `story.xp.ready` has said a character has earned a level for
-    as long as it has existed and `story/run.py` narrated *"advancement is
-    not implemented"*. This is the function that was missing.
-
-    **Added, not re-dealt, and that is a measurement rather than a
-    preference.** `dealt_hand` is **not monotone**: measured over every
-    class crossed with levels 1..10, re-deriving the hand at the next
-    level takes cards AWAY from a character that already had them in
-    **93 of 234** steps, up to six at once.
-
-    ```
-    (added, lost, net) per level step, 234 cases
-      (6, 6, 0)   a step that swaps six cards for six
-      (8, 0, 8)   a step that only adds
-      (11, 4, 7)  the largest
-    ```
-
-    So an advancer that simply raised the level and re-dealt would take a
-    card out of a player's hand on two steps in five. The printed rule is
-    that you keep what you have -- a power is given up only by retraining,
-    which `retrain` and `retrain_on_rest` already do -- so this keeps the
-    whole hand and appends what the new level's draw brings.
-
-    **The feats half IS exact**, which is `#1148`'s landed work paying
-    off: the level-N feat set is contained in the level-N+1 set in **234
-    of 234** cases, so the gain is a set difference and nothing is
-    guessed. `_feat_levels` is the slot-to-level map that makes it so.
-
-    **The honest approximation, stated because it is real**: the cards the
-    new level adds are drawn from a stream that assumed the hand a fresh
-    character of that level would hold, not this character's history. So a
-    levelled character is not byte-identical to a dealt one of the same
-    level -- it holds what it kept plus what the step added. That is what
-    levelling *means* under the printed rules, and the alternative is a
-    dealer rebuilt around a per-level history, which is a far larger
-    change and is `#1148`'s own closing note.
-
-    Everything already chosen is carried forward untouched: the pinned
-    options, the ability array, the background, the kit and the training.
-    A **new** `Character` either way, the way `retrain` and
-    `retrain_on_rest` promise, so a caller can offer the level and keep
-    the old sheet if the player declines.
-
-    Raises on a character already at the ceiling rather than returning it
-    unchanged, for the reason its siblings do: a silent no-op hands back a
-    sheet that looks advanced and is not.
+    **Only the new slots.** A fresh deal at the next level also fills the old
+    slots its own way, and adding those left a level 10 hero up to eight powers
+    over. So the dealer runs at both levels, each old slot is answered with
+    what the hero holds there, and what is left over is the gain.
     """
+    from combat_engine.engine.dsl import REGISTRY
+
+    build, held = who.chosen, set(who.powers)
+    had: Counter[tuple[str, int]] = Counter()
+
+    def deal(level: int, taken: list[str], new: list[str] | None) -> set[str]:
+        """The rows that come with the class, once every slot is answered."""
+        seen: Counter[tuple[str, int]] = Counter()
+        free, answered = set(held), set()
+
+        def answer(slot: PowerSlot) -> str:
+            key = (slot.kind, slot.level)
+            seen[key] += 1
+            if new is None or seen[key] <= had[key]:
+                mine = [r for r in slot.offers if r in free]
+                # A class power of the slot's own level before a skill power, which
+                # a later slot could hold as well.
+                own = next((r for r in mine if REGISTRY[r].level == slot.level
+                            and REGISTRY[r].cls == who.cls), mine[0] if mine else "")
+                free.discard(own)
+                took = own or slot.dealt
+            else:
+                left = [r for r in slot.offers if r not in held and r not in new]
+                fits = [r for r in left if r in slot.suits]
+                dealt = slot.dealt if slot.dealt in left else next(iter(_best_of(
+                    sorted(fits or left), 1, who.cls, build,
+                    Random(f"{seed}:{who.cls}:{at}:gain"))), "")
+                offer = replace(slot, offers=tuple(left), dealt=dealt)
+                said = choose(offer) if choose is not None and left else dealt
+                took = said if said in left else dealt
+                if took:
+                    new.append(took)
+            answered.add(took)
+            return took
+
+        hand = dealt_hand(seed, who.cls, level, build, who.chassis, who.race,
+                          trained=who.skills or None, feats=taken, theme=who.theme,
+                          choose=answer, arms=who.arms)
+        if new is None:
+            had.update(seen)
+        return {r for r in hand if r not in answered}
+
+    before = deal(who.level, who.feats, None)
+    new: list[str] = []
+    after = deal(at, feats, new)
+    # A feat that bought a power once does not buy a better one at every level.
+    bought = {class_word(buys.cls) for f in who.feats
+              if f in REGISTRY and (buys := REGISTRY[f].power_choice)}
+    comes = sorted(r for r in after - before - held - set(new)
+                   if not (REGISTRY[r].cls in bought and REGISTRY[r].level))
+    return [*new, *comes]
+
+
+def advance(who: Character, *, seed: int | str = 0,
+            power: Callable[[PowerSlot], str] | None = None,
+            feat: Callable[[list[str], str], str] | None = None) -> Character:
+    """One level up: what the next level brings, ADDED to what is held. #1013.
+
+    The printed rule is that you keep what you have, and a power is given up
+    only by `retrain`. Re-dealing the hand at the next level would take cards
+    away, because `dealt_hand` is not monotone.
+
+    `power` and `feat` ask a player, for a new slot, out of what is offered.
+    `feat` is handed the legal feats and the one that would be dealt. An answer
+    that was not offered takes the dealer's. #1951.
+
+    A levelled character is not the same as one dealt at that level: it holds
+    what it kept plus what the step added. It holds as many of each kind.
+
+    A **new** `Character`, so a caller can offer the level and keep the old
+    sheet. Raises at `HEROIC_TOP`: a silent no-op would hand back a sheet that
+    looks advanced and is not.
+    """
+    from .choices import legal_feats
+
     at = who.level + 1
-    # **The heroic ceiling, and the first version of this read it off
-    # `_feat_levels`, which does not stop.** That map is built for levels
-    # 1..30 by its own docstring, so `advance` from level 10 was accepted
-    # and would have dealt a paragon character out of a heroic corpus.
-    #
-    # `HEROIC_TOP` is the constant and its provenance is beside it.
     if at > HEROIC_TOP:
         raise ValueError(
             f"level {who.level} is the highest this tree deals, so there "
@@ -9931,22 +9982,30 @@ def advance(who: Character, *, seed: int | str = 0) -> Character:
         )
     build = who.chosen
     key = f"{seed}:{who.cls}:{build.name}:feats"
+    # The feats a dealt character has at a level hold every lower level's, so
+    # the difference is the dealer's pick for the new slots.
     had = feats_for(who.cls, who.level, build, Random(key),
                     list(who.powers), who.race)
     now = feats_for(who.cls, at, build, Random(key),
                     list(who.powers), who.race)
-    gained_feats = [f for f in now if f not in set(had)]
-    before = dealt_hand(seed, who.cls, who.level, build,
-                        who.chassis, who.race, feats=who.feats, arms=who.arms)
-    after = dealt_hand(seed, who.cls, at, build,
-                       who.chassis, who.race, feats=who.feats, arms=who.arms)
-    held = set(who.powers) | set(before)
-    gained_rows = [p for p in after if p not in held]
+    dealt = [f for f in now if f not in set(had) and f not in who.feats]
+    feats = list(who.feats)
+    for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
+        legal = legal_feats(who.cls, at, build, who.race,
+                            taken=[*who.powers, *feats])
+        usual = dealt.pop(0) if dealt else next(iter(legal), "")
+        said = feat(legal, usual) if feat is not None else usual
+        took = said if said in legal else usual
+        if took:
+            feats.append(took)
     return replace(
         who,
         level=at,
-        feats=[*who.feats, *gained_feats],
-        powers=[*who.powers, *gained_rows] if who.powers else list(after),
+        feats=feats,
+        powers=([*who.powers, *_cards_gained(who, at, seed, feats, power)]
+                if who.powers else
+                dealt_hand(seed, who.cls, at, build, who.chassis, who.race,
+                           feats=who.feats, arms=who.arms)),
     )
 
 
@@ -11872,6 +11931,19 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
     return out
 
 
+def race_skill_pool(cls: str, race: str) -> tuple[str, ...]:
+    """The skills a race lets a player pick one more from, or `()`."""
+    from combat_engine.db import game
+
+    got = game().execute(
+        "SELECT trains_choice, trains_from FROM race WHERE ref = ?", (race,)).fetchone()
+    if got is None:
+        return ()
+    if got["trains_from"]:
+        return skill_pool(cls)[0]
+    return tuple(sorted(s for s in (got["trains_choice"] or "").split(",") if s))
+
+
 def _is_small(who: Character) -> bool:
     """Is this character Small? `#1246`.
 
@@ -11991,7 +12063,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # rather than drawing a second answer that could disagree with it.
     scores = base_scores(who, line, build)
     if race is not None:
-        for ability in race.taken(build):
+        for ability in race.taken(build, who.race_up):
             scores[ability] = scores.get(ability, 10) + 2
     # Level 4, 8 and so on raise two scores by one. Applied here rather than
     # recorded, so a level 8 character is derivable from its class and level.
@@ -12514,6 +12586,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # the first printed option, which is what it did before
                 # anything could act on the answer. #1085.
                 *took_options,
+                # A power a racial trait borrows, picked by a player. #1950.
+                *(c for c in who.choices_pinned if c.startswith("option:rt:")),
                 # The pool draw above, under the same `option:` key, so
                 # one reader (`Cast.chosen_option`) answers both. #1114.
                 *swapped_in,
@@ -12872,7 +12946,7 @@ def sheet(who: Character) -> str:
     race = RACES.get(who.race) if who.race else None
     scores = base_scores(who, line, build)
     if race is not None:
-        for ability in race.taken(build):
+        for ability in race.taken(build, who.race_up):
             scores[ability] = scores.get(ability, 10) + 2
     # Primary and secondary, the same as `spawn` -- Camille's `#1013` ruling,
     # quoted in full there. The two have to agree or the sheet a human reads

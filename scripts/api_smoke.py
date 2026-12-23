@@ -1265,6 +1265,13 @@ HERO_GROUP = "smoke-hero-group"
 
 def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     """Making a hero over HTTP: every step at once, and nothing hidden. #1950."""
+    from combat_engine import chargen
+    from combat_engine.engine import Encounter, World
+    from combat_engine.engine.components import Gear, Powers, Stats
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Ability
     from combat_engine.story import save
 
     save.party_path(HERO_GROUP).unlink(missing_ok=True)
@@ -1327,6 +1334,46 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     taught = [o["facts"] for o in options("feat") if o["facts"].startswith("You learn")]
     check.that(len(taught) > 10, "a feat that opens gear says which, in our words",
                str(taught[:2]))
+
+    # What a people leaves open is asked, once somebody is picked.
+    human = {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7",
+             "boost:0": "cha", "trait:0": "rt:r7-t4", "feat:0": "f178",
+             "opens:f178:0": "w3622"}
+    before = {g["slots"][0]["id"] for s in got["steps"] for g in s["groups"]}
+    then = server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": human})
+    slots = {g["slots"][0]["id"]: g for s in then["steps"] for g in s["groups"]}
+    borrowed = [o["ref"] for o in slots["borrow:0"]["slots"][0]["options"]
+                if not o["why"]][-1]
+    check.that(not {"boost:0", "trait:0"} & before and not then["undone"]
+               and got["hero"]["title"] == "Fighter, level 1"
+               and ("Human" in then["hero"]["title"]) == names,
+               "people are asked about once picked, and not named before",
+               f"{got['hero']['title']} {then['hero']['title']}")
+    check.that(len(slots["skill:0"]["slots"]) == len(slots["skill:0"]["suggested"]) == 4
+               and then["hero"]["unpicked"] == 4,
+               "a human picks one more skill, and none is taken as picked", str(
+                   slots["skill:0"]["suggested"]))
+    learn = {o["ref"]: o for o in slots["learn"]["slots"][0]["options"]}
+    check.that(len(learn) > 30 and slots["learn"]["fold"]
+               and slots["learn"]["slots"][0]["picked"] == "w3622",
+               "every weapon a feat could teach is listed", str(len(learn)))
+    server.post("/api/hero", {"level": 1, "seed": 3, "group": HERO_GROUP, "name": "Elm",
+                              "answers": human | {"borrow:0": borrowed}})
+    sheet = save.load_party(HERO_GROUP).sheets[0]
+    save.party_path(HERO_GROUP).unlink()
+    stood = []
+    for seed in (1, 2, 3):
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        Encounter(world).start()
+        stood.append((world.need(eid, Stats).scores[Ability.CHA],
+                      borrowed in world.need(eid, Powers).all,
+                      "p13213" in world.need(eid, Powers).known,
+                      "w3622" in [w.ref for w in world.need(eid, Gear).weapons]))
+    check.that(len(set(stood)) == 1 and stood[0][1:] == (True, False, True)
+               and stood[0][0] == sheet.scores["cha"] + 2,
+               "a saved human keeps the +2, the power and the weapon in every fight",
+               f"{stood} {sheet.scores}")
 
     # The books' own correction notes: no date, and the rule they change kept.
     steps = {s["key"]: s for s in ask(class__0="rogue")["steps"]}

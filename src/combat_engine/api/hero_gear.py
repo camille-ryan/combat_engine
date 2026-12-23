@@ -132,6 +132,7 @@ class Fixer:
             usual = slots["arms:main:0"].dealt
             self.options["main"].sort(key=lambda r: r != usual)
         self.now = {k: picked.get(f"arms:{k}:0", maker.NONE) for k in ("main", "off", "far")}
+        self.unknown = maker.untrained(self.line, self.build, sheet.race)
         feats = [k for k in slots if k.startswith("feat:")]
         # The pick least likely to be missed: one not made yet, else the last.
         self.feat_slot = next((k for k in feats if k not in answers), (feats or [""])[-1])
@@ -189,9 +190,9 @@ class Fixer:
                 f"arms:{k}:0": "" if k == "off" and two else v for k, v in moved.items()})
         return None
 
-    def _with(self, ref: str, feat: str) -> bool:
+    def _with(self, ref: str, feat: str, weapon: str = "") -> bool:
         """Does taking the feat really do it? Only a hero built with it can say."""
-        return in_play(ref, self._gear_with(feat, ref))
+        return in_play(ref, self._gear_with(feat, ref, weapon=weapon))
 
     def opened_by(self, feat: str, powers: Iterable[str]) -> list[str]:
         """The powers the feat's own weapon makes usable, of those that are not."""
@@ -202,13 +203,17 @@ class Fixer:
             self._gear[feat] = self._gear_with(feat)
         return [p for p in mine if in_play(p, self._gear[feat])]
 
-    def _gear_with(self, feat: str, *more: str) -> Gear:
+    def _gear_with(self, feat: str, *more: str, weapon: str = "") -> Gear:
         who = self.sheet.character
         at = int(self.feat_slot.split(":")[1])
         feats = [*who.feats[:at], feat, *who.feats[at + 1:]]
+        pins = who.choices_pinned
+        if weapon:
+            mine = f"option:{feat}:"
+            pins = (*(p for p in pins if not p.startswith(mine)), mine + weapon)
         world = blank_world(0)
-        eid = chargen.spawn(
-            world, replace(who, feats=feats, powers=[*who.powers, *more]), (3, 3))
+        eid = chargen.spawn(world, replace(
+            who, feats=feats, powers=[*who.powers, *more], choices_pinned=pins), (3, 3))
         return world.need(eid, Gear)
 
     def feat(self, ref: str) -> dto.HeroFixDTO | None:
@@ -221,6 +226,14 @@ class Fixer:
             if (shield or opens & set(row.proficiency)) and self._with(ref, feat):
                 return dto.HeroFixDTO(label=f"Take the feat: {self.wire.power(feat)}",
                                       answers={self.feat_slot: feat})
+        # No feat is made for that weapon: one that opens any single weapon.
+        for feat in (f for f in maker.ANY_WEAPON if f in self.feats):
+            for arm in self.unknown:
+                if arm in opens and self._with(ref, feat, arm):
+                    return dto.HeroFixDTO(
+                        label=f"Learn the {words(chargen.PRINTED[arm])}:"
+                              f" {self.wire.power(feat)}",
+                        answers={self.feat_slot: feat, f"opens:{feat}:0": arm})
         return None
 
     def why(self, ref: str) -> tuple[str, list[dto.HeroFixDTO]]:
@@ -269,7 +282,7 @@ def leads(feat: str, powers: Iterable[str], fixer: Fixer) -> list[str]:
     gates = feat_gates()
     then = []
     for ref in follows().get(feat, ()):
-        at = max((int(v) for k, v in _atoms(gates[ref]) if k == "level"), default=1)
+        at = max((int(str(v)) for k, v in _atoms(gates[ref]) if k == "level"), default=1)
         then.append(wire.power(ref) + (f" (level {at})" if at > 1 else ""))
     if then:
         out.append(f"Leads to these feats: {', '.join(then)}.")

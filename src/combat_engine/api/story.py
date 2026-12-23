@@ -52,6 +52,7 @@ from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 
+from .hero import face
 from .session import Turnstile
 from .wire import names_enabled, printed_name
 
@@ -176,7 +177,9 @@ def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
     campaign, sheets = story.campaign, story.campaign.party.sheets
 
     def answer(question: maker.Question) -> int:
-        shown = [{"ref": o.ref, "text": _unnamed(o.why)} for o in question.options]
+        shown = [{"ref": o.ref, "text": _unnamed(o.why),
+                  "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
+                 for o in question.options]
         at = story.gate.ask_free(0, "choose", question.prompt, shown)
         return at if isinstance(at, int) and 0 <= at < len(shown) else question.default
 

@@ -17,6 +17,8 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
+import { paintMini, recipeFor } from "./minis.js";
+
 const POLL_MS = 700;
 
 const state = {
@@ -33,7 +35,7 @@ const $ = (id) => document.getElementById(id);
 
 const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted" };
 
-/** What each choice at the inn is called on its button. A hire says who they are. */
+/** What each choice at the inn is called on its button. A person's says who they are. */
 const INN = {
   friend: "Bring a friend you describe",
   make: "Make another hero",
@@ -104,12 +106,13 @@ function drawChoices(asked) {
   state.choices = now;
   if (!on) return;
   $("choosing-prompt").textContent = asked.prompt;
-  const button = (words, more, act) => {
+  const button = (words, more, act, mini) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "choice-button";
     const head = document.createElement("b");
     head.textContent = words;
+    if (mini) b.append(paintMini(recipeFor({ side: "pc", id: words, label: words, role: "", mini })).face);
     b.append(head);
     if (more) b.append(more);
     b.addEventListener("click", () => {
@@ -123,10 +126,12 @@ function drawChoices(asked) {
       location.href = `./hero.html?story=${state.id}`;
     })]
     : asked.options.map((o, i) => {
-      const [who, ...what] = o.text.split(": ");
-      const hire = o.ref.startsWith("hire ");
-      return button(hire ? `Hire ${who}` : INN[o.ref] || o.ref,
-        hire ? what.join(": ") : o.ref === "set out" ? o.text : "", () => answer({ pick: i }));
+      const person = o.ref.startsWith("ask ") && o.ref.slice(4);
+      // "NAME, a such-and-such: what they do". The name is on the button already.
+      const about = o.text.replace(`${person}, `, "");
+      return button(person ? `Ask ${person} to join you` : INN[o.ref] || o.ref,
+        person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
+        () => answer({ pick: i }), o.mini);
     })));
 }
 

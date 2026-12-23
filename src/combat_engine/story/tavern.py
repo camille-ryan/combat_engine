@@ -328,12 +328,13 @@ def gather(
                        level=level, seed=seed)
     while len(sheets) < places:
         left = places - len(sheets)
-        options = [maker.Option(ref=f"ask {c.who.name}", why=c.line())
+        options = [maker.Option(ref=f"ask {c.who.name}", why=c.line(), sheet=c.sheet)
                    for c in waiting]
         options += [
             maker.Option("friend", why="somebody you already travel with"),
             maker.Option("make", why="make another hero of your own"),
-            maker.Option("set out", why=f"go as {plain.some(len(sheets), 'hero', 'heroes')}"),
+            maker.Option("set out", why="go alone" if len(sheets) == 1
+                         else f"go as {plain.some(len(sheets), 'hero', 'heroes')}"),
         ]
         at = answer(maker.Question(
             key="company",

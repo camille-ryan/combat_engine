@@ -867,7 +867,8 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
 def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
     if body.story:
         made, level = _awaited(body.story)
-        return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party)
+        return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party,
+                               tuple(p.name for p in made.campaign.personas))
     return hero_mode.draft(body.level, body.seed, body.group, body.answers)
 
 
