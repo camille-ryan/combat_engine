@@ -2249,6 +2249,10 @@ def _as_ambush(raw: Any, where: str, problems: list[str]) -> Ambush | None:
     if raw.get("safe") and not raw.get("turns"):
         problems.append(f"{where}: an ambush that is safe to miss and turns "
                         "nothing round does nothing")
+    if raw.get("turns") and not (raw.get("warns") or raw.get("safe")):
+        problems.append(f"{where}: an ambush that turns round needs 'warns': "
+                        "a hero nobody warned would be caught by monsters who "
+                        "are caught themselves")
     for name in _AMBUSH:
         if not isinstance(raw.get(name, False), bool):
             problems.append(f"{where}: ambush {name} is true or false")

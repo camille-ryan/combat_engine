@@ -103156,6 +103156,7 @@ def an_ambush_catches_whoever_does_not_notice(out: Result) -> None:
                       ({"dc": 12, "pasive": True}, "pasive"),
                       ({"dc": 12, "skill": "smell"}, "smell"),
                       ({"dc": 12, "safe": True}, "nothing"),
+                      ({"dc": 12, "turns": True}, "warns"),
                       ({"dc": 12, "unless": "nope"}, "nope"),
                       ({"dc": 12, "warns": "yes"}, "warns")):
         try:
