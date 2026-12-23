@@ -2750,9 +2750,9 @@ assertion the whole issue comes down to.
 
 `Encounter.advance` ends a fight for good when one side is gone. A page that
 sends its leader in third lost the leader to any party quick enough to beat
-the first group, and paid for the whole fight all the same. So the next wave
-that pays comes on as the turn ends. One that earns nothing does not: a page
-with ten rounds of stragglers would have to be sat through.
+the first group, and the leader's XP with it. So the next wave that pays comes
+on as the turn ends. One that earns nothing does not: a page with ten rounds of
+stragglers would have to be sat through.
 
 Six breaks tried. The one that let a wave walk on to a beaten party stayed
 green until the rule had a party that loses, which took a printed budget well
