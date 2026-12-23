@@ -3760,7 +3760,8 @@ class Character:
     carried: tuple[str, ...] = ()
     #: The weapons this character chose to start with, by ref, in place of the
     #: leg's own. Empty is the leg's. An implement is never named here, and
-    #: `EMPTY_HAND` among them is a hand kept free of a shield. #1950.
+    #: `EMPTY_HAND` among them is a hand kept free of a shield, and
+    #: `LIGHT_SHIELD` a light one where a heavy one was open. #1950.
     arms: tuple[str, ...] = ()
     #: What this character is trained in. Empty deals it, which is what
     #: every character got before this and still gets. #793.
@@ -4420,6 +4421,8 @@ def loadout(
     line = CLASSES.get(cls)
     arms = tuple(arms)
     build = armed_build(build, arms)
+    if line is not None:
+        line = _with_shield(line, arms)
     held = starting_arms(line, build, race, arms) if line is not None else []
     shield = _shield_for(line, held, build.free_hand) if line is not None else 0
 
@@ -11218,11 +11221,19 @@ def starting_arms(line: ClassLine, build: Build | None,
 
 #: Among `Character.arms`: the other hand holds nothing, not even a shield.
 EMPTY_HAND = "empty"
+#: Among them too: the lighter shield, though the heavy one is known.
+LIGHT_SHIELD = "light-shield"
 
 
 def armed_build(build: Build, arms: Iterable[str]) -> Build:
     """The build, with a hand kept free when that is what was chosen."""
     return replace(build, free_hand=True) if EMPTY_HAND in arms else build
+
+
+def _with_shield(line: ClassLine, arms: Iterable[str], known: int = 0) -> ClassLine:
+    """The line with the shield it carries: the best one known, or the light one."""
+    best = max(line.shield, known)
+    return replace(line, shield=min(best, 1) if LIGHT_SHIELD in arms else best)
 
 
 @cache
@@ -12404,7 +12415,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     line = narrowed_line(line, took_options)
     opened_armour, opened_shield = armour_opened([*feats, *waived])
     carried_shield = _shield_for(
-        replace(line, shield=max(line.shield, opened_shield)), carried,
+        _with_shield(line, who.arms, opened_shield), carried,
         build.free_hand,
     )
     lead_with(carried, belt, powers, carried_shield, build.counts_as)

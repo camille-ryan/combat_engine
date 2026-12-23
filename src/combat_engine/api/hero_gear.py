@@ -167,6 +167,8 @@ class Fixer:
                 continue
             arms = chargen.starting_arms(self.line, self.build, self.sheet.race, chosen)
             shield = 0 if chargen.EMPTY_HAND in chosen else self._shield(arms)
+            if chargen.LIGHT_SHIELD in chosen:
+                shield = min(shield, 1)
             if not works(ref, arms, shield, self.build.counts_as, under=under):
                 continue
             moved = {k: v for k, v in way.items() if v != self.now[k]}
@@ -213,7 +215,10 @@ class Fixer:
         opens = makers_of(ref)
         for feat in self.feats:
             row = get(feat)
-            if row is not None and opens & set(row.proficiency) and self._with(ref, feat):
+            if row is None or not row.proficiency:
+                continue
+            shield = needs(ref) == "a shield" and chargen.armour_opened([feat])[1] > 0
+            if (shield or opens & set(row.proficiency)) and self._with(ref, feat):
                 return dto.HeroFixDTO(label=f"Take the feat: {self.wire.power(feat)}",
                                       answers={self.feat_slot: feat})
         return None
@@ -272,6 +277,18 @@ def leads(feat: str, powers: Iterable[str], fixer: Fixer) -> list[str]:
     if made:
         out.append(f"Opens these powers: {', '.join(made)}.")
     return out
+
+
+def teaches(feat: str) -> str:
+    """What gear a feat lets its owner use, in our words."""
+    row = get(feat)
+    arms = [words(chargen.PRINTED[r]) for r in (row.proficiency if row else ())
+            if r in chargen.PRINTED]
+    armour, shield = chargen.armour_opened([feat])
+    arms += [f"{kind} armor" for kind in sorted(armour)]
+    if shield:
+        arms.append("heavy shield" if shield > 1 else "light shield")
+    return f"You learn to use: {', '.join(arms)}." if arms else ""
 
 
 def after(feat: str, taken: Iterable[str]) -> str:

@@ -2002,6 +2002,8 @@ body.tabletop:not(.replay-page) .table-stage {
 .pick-tag { flex: none; padding: 0.05rem 0.5rem; font-size: 0.75rem; color: #fff; background: #4d6d33; border-radius: 9px; }
 .pick-facts { font-size: 0.85rem; color: #5d4b3a; }
 .pick-text { font-size: 0.9rem; white-space: pre-line; }
+.leave { padding: 0.5rem 1rem; background: #55463a; color: inherit; border: 0; border-radius: 6px; }
+.leave[hidden] { display: none; }
 .more { grid-column: 1 / -1; justify-self: start; padding: 0.5rem 1rem; background: #55463a; color: inherit; border: 0; border-radius: 6px; }
 
 .score { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
@@ -2043,3 +2045,9 @@ body.tabletop:not(.replay-page) .table-stage {
 .shelves { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
 .warning { margin-top: 0.7rem; padding: 0.5rem 0.7rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
 .page-link { margin-left: auto; color: inherit; }
+.choosing { padding: 0.8rem 1rem; }
+.choosing p { margin: 0 0 0.6rem; font-weight: 700; }
+#choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
+.choice-button { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.6rem 0.8rem; font: inherit; text-align: left; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.choice-button:hover, .choice-button:focus-visible { border-color: var(--pc); }
+.choice-button:disabled { opacity: 0.5; cursor: default; }

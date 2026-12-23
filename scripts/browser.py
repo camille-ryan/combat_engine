@@ -291,6 +291,8 @@ def main() -> int:
 
         _check_hero(server.base, browser, check)
 
+        _check_inn(server.base, browser, check)
+
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
             print(f"\n  screenshot: {args.shot}")
@@ -457,6 +459,7 @@ def _open_story(page, base: str) -> None:  # noqa: ANN001
     page.check("#opt-scripted")
     page.check("#opt-god")
     page.fill("#opt-seed", "4")
+    page.select_option("#opt-heroes", "ready")
     page.click("#start")
     page.wait_for_selector(".line", timeout=30000)
 
@@ -670,6 +673,88 @@ def _drop_party_save() -> None:
     from combat_engine.story import save
 
     save.party_path(PARTY_SAVE).unlink(missing_ok=True)
+
+
+def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """The player makes one hero, finds the rest at an inn, and sets out. #1768."""
+    page = browser.new_page(viewport={"width": 1200, "height": 850})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def buttons() -> list[str]:
+        page.wait_for_selector(".choice-button:not(:disabled)", timeout=30000)
+        return page.locator(".choice-button b").all_inner_texts()
+
+    def press(word: str) -> None:
+        page.locator(".choice-button", has_text=word).first.click()
+
+    def told() -> str:
+        return page.locator("#transcript").inner_text()
+
+    page.goto(f"{base}/story.html")
+    page.check("#opt-scripted")
+    page.check("#opt-god")
+    page.fill("#opt-seed", "4")
+    page.click("#start")
+    check.that(buttons() == ["Make a hero"] and not page.locator("#speech").is_visible(),
+               "a story of your own starts by asking you to make a hero", str(buttons()))
+    press("Make a hero")
+    page.wait_for_selector(".pick", timeout=30000)
+    check.that(page.locator("#level").is_disabled() and page.locator("#level").input_value()
+               == "2", "the hero page takes its level from the adventure",
+               page.locator("#level").input_value())
+    page.click("#leave")
+    page.wait_for_url("**/story.html*")
+    page.wait_for_selector("#advance:visible")
+    check.that(page.locator(".hero").count() == 0, "backing out leaves nobody going")
+    page.click("#advance")
+    buttons()
+    press("Make a hero")
+    page.wait_for_selector(".pick", timeout=30000)
+    page.locator(".pick[data-ref=ranger]").click()
+    page.wait_for_function("!document.body.classList.contains('busy')")
+    page.click("#rest")
+    page.fill("#hero-name", "Wren")
+    page.click("#next")
+    page.wait_for_url("**/story.html*")
+    first = buttons()
+    mine = page.locator(".hero b").all_inner_texts()
+    check.that(mine == ["Wren, ranger (you)"],
+               "the hero you made is in the party, under the name you gave", str(mine))
+    check.that(len([b for b in first if b.startswith("Hire ")]) == 5
+               and first[-3:] == ["Bring a friend you describe", "Make another hero",
+                                  "Set out"],
+               "the inn offers people to hire, a friend, another hero or setting out",
+               str(first))
+    page.reload()
+    check.that(buttons() == first and "inn" in told(),
+               "a reload comes back to the same inn", str(buttons()))
+    press("friend")
+    page.wait_for_selector("#speech:visible")
+    check.that("Who are they" in page.locator("#asking-prompt").inner_text(),
+               "a friend is described in words")
+    page.fill("#speech", "my friend Bezabel, an old wizard")
+    page.click("#send")
+    page.wait_for_function("document.querySelectorAll('.hero').length === 2")
+    buttons()
+    press("Hire ")
+    page.wait_for_function("document.querySelectorAll('.hero').length === 3")
+    who = page.locator(".hero b").all_inner_texts()
+    hired = first[0].removeprefix("Hire ").split(",")[0]
+    check.that(who[1] == "Bezabel, wizard" and who[2].startswith(hired + ","),
+               "the friend described and the one hired both come along", str(who))
+    buttons()
+    press("Set out")
+    page.wait_for_selector("#advance:visible")
+    check.that("You set out" in told() and page.locator(".choice-button:visible").count() == 0,
+               "and setting out ends the evening")
+    before = len(told())
+    page.click("#advance")
+    page.wait_for_selector("#speech:visible", timeout=30000)
+    check.that(len(told()) > before and page.locator("#asking-prompt").inner_text()
+               == "What would you like to do?", "after which the adventure starts")
+    check.that(not wrong, "the inn raised no error", str(wrong[:2]))
+    page.close()
 
 
 def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001

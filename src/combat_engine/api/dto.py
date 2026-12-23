@@ -629,6 +629,7 @@ class HeroSheetDTO(BaseModel):
 
 class HeroDraftDTO(BaseModel):
     steps: list[HeroStepDTO] = Field(default_factory=list)
+    level: int = 1
     hero: HeroSheetDTO
     #: Picks an earlier answer made impossible, as the page should say them.
     undone: list[str] = Field(default_factory=list)

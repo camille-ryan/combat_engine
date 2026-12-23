@@ -19,6 +19,8 @@ const state = {
   level: Math.min(10, Math.max(1, Number(asked.get("level")) || 1)),
   seed: Number(asked.get("seed") || Math.floor(Math.random() * 1e6)),
   group: asked.get("group") || "",
+  //: The story whose inn is waiting for this hero. It says the level.
+  story: asked.get("story") || "",
   answers: {},
   draft: null,
   at: 0,
@@ -37,17 +39,16 @@ const state = {
 const NAME = { key: "name", title: "Name", note: "", groups: [] };
 const steps = () => [...state.draft.steps, NAME];
 
-async function call(path, body) {
-  const res = await fetch(path, body && {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+async function call(path, body, method = body ? "POST" : "GET") {
+  const res = await fetch(path, {
+    method,
+    ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `${path}: ${res.status}`);
   return res.json();
 }
 
-const picks = () => ({ level: state.level, seed: state.seed, group: state.group, answers: state.answers });
+const picks = () => ({ level: state.level, seed: state.seed, group: state.group, story: state.story, answers: state.answers });
 
 let asking = 0;
 async function refresh() {
@@ -58,6 +59,8 @@ async function refresh() {
     if (mine !== asking) return; // a later pick is already on its way
     state.before = state.draft && new Map(state.draft.hero.numbers);
     state.draft = draft;
+    state.level = draft.level;
+    $("level").value = draft.level;
     state.answers = draft.answers;
     // The cards are drawn afresh: stay where the player was, on the button they pressed.
     const top = $("step").scrollTop;
@@ -281,6 +284,7 @@ function naming() {
   name.maxLength = 40;
   name.value = state.name;
   name.addEventListener("input", () => (state.name = name.value));
+  if (state.story) return box;
   const group = field("Which group do they join?", document.createElement("input"));
   group.id = "hero-group";
   group.maxLength = 40;
@@ -347,7 +351,7 @@ function draw() {
   drawHero();
   $("back").disabled = state.at === 0;
   $("rest").hidden = state.at === all.length - 1;
-  $("next").textContent = state.at === all.length - 1 ? "Save this hero" : "Next";
+  $("next").textContent = state.at === all.length - 1 ? (state.story ? "Join the story" : "Save this hero") : "Next";
   $("next").disabled = Boolean(state.saved);
 }
 
@@ -359,7 +363,23 @@ function go(at) {
   $("step").scrollTop = 0;
 }
 
+/** Send the inn its hero, or word that nobody is coming, and go back there. */
+async function join(hero) {
+  try {
+    await call(`/api/story/${state.story}/hero`, hero, "POST");
+    location.href = `./story.html?story=${state.story}`;
+  } catch (err) {
+    $("next").disabled = false;
+    say(`The hero did not join: ${err.message}`);
+  }
+}
+
 async function save() {
+  if (state.story) {
+    $("next").disabled = true;
+    await join({ ...picks(), name: state.name });
+    return;
+  }
   if (!state.group.trim()) {
     say("Say which group they join first.");
     $("hero-group").focus();
@@ -376,6 +396,9 @@ async function save() {
   }
 }
 
+$("leave").hidden = !state.story;
+$("leave").addEventListener("click", () => join(null));
+$("level").disabled = Boolean(state.story);
 $("back").addEventListener("click", () => go(state.at - 1));
 $("rest").addEventListener("click", () => go(steps().length - 1));
 $("next").addEventListener("click", () => (state.at === steps().length - 1 ? save() : go(state.at + 1)));

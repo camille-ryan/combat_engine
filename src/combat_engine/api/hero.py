@@ -8,6 +8,7 @@ different answers, and there is a whole hero to show from the first click.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from functools import cache
 from typing import Any
@@ -125,7 +126,28 @@ def _printed(ref: str) -> str:
     """A row's whole printed text, or `""` with names off or none on this machine."""
     if not names_enabled():
         return ""
-    return str((localisation().get(ref) or {}).get("rules_text") or "").strip()
+    return _corrected(
+        str((localisation().get(ref) or {}).get("rules_text") or "")).strip()
+
+
+#: The compendium's own dated notes, printed into the middle of a card.
+_NOTE = re.compile(
+    r"\s*\b(?:Update|Revision|Deletion|Addition) \(\d{1,2}/\d{1,2}/\d{4}\)\s*")
+_SAYS_NOTHING = re.compile(r"(?:Updated|Changed) (?:in|to)\b[^\n]*\n?")
+
+
+def _corrected(text: str) -> str:
+    """The card without its dates and its *updated in* lines.
+
+    A note that changes a rule stays, as a correction: the card above it still
+    has the old wording, so without it a player would choose on a wrong rule.
+    """
+    card, *notes = _NOTE.split(text)
+    for note in notes:
+        rest = _SAYS_NOTHING.sub("", note, count=1) if _SAYS_NOTHING.match(note) else (
+            "Correction: " + re.sub(r"^Page \d+[.:] ", "", note))
+        card += f"\n{rest}" if rest.strip() else ""
+    return card
 
 
 def _title(word: str) -> str:
@@ -157,7 +179,8 @@ def _race(ref: str) -> tuple[str, str]:
     for at in range(20):
         row = table.get(f"rt:{ref}-t{at}") or {}
         if row.get("rules_text"):
-            traits.append(f"{row.get('name') or ''}: {row['rules_text']}".lstrip(": "))
+            said = _printed(f"rt:{ref}-t{at}")
+            traits.append(f"{row.get('name') or ''}: {said}".lstrip(": "))
     return facts, "\n".join(traits)
 
 
@@ -186,8 +209,12 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     more: dict[str, Any] = {}
     if ref == maker.NONE:
         label = "Nothing"
-        if q.kind == "off" and sheet.character.line.shield:
-            label, facts = "A shield", "Harder to hit. Only if your weapon leaves room for it."
+        known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
+        if q.kind == "off" and known and not chargen.build_of(cls, sheet.build).free_hand:
+            label = "Heavy shield" if known > 1 else "Light shield"
+            facts = f"+{known} to Armor and Reflex."
+    elif ref == chargen.LIGHT_SHIELD:
+        label, facts = "Light shield", "+1 to Armor and Reflex. That hand can still hold a thing."
     elif q.key == "class":
         role = chargen.CLASSES[ref].role
         label, facts, face = _title(ref), f"{role.capitalize()}. {JOBS[role]}", _class_mini(ref)
@@ -220,6 +247,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["why"], more["fixes"] = fixer.why(ref)
     elif q.key == "feat":
         label, text, suits = wire.power(ref), _printed(ref), ref in q.suits
+        facts = hero_gear.teaches(ref)
         more["leads"] = hero_gear.leads(ref, locked, fixer)
         on = hero_gear.after(ref, sheet.feats)
         more["follows"] = wire.power(on) if on else ""
@@ -240,9 +268,10 @@ def _hero(sheet: Sheet, wire: Wire) -> tuple[dto.HeroSheetDTO, Gear]:
     skills = world.get(eid, Skills)
     held = hero_gear.hands(gear)
     belt = [hero_gear.a(hero_gear.words(w)) for w in gear.weapons if w.ref in gear.stowed]
-    race = wire.power(sheet.race) if sheet.race else ""
+    race = f"{wire.power(sheet.race)} " if sheet.race and wire.show_names else ""
+    title = f"{race}{sheet.cls}, level {sheet.level}"
     return dto.HeroSheetDTO(
-        title=f"{race} {sheet.cls}, level {sheet.level}".strip(),
+        title=title[0].upper() + title[1:],
         mini=mini(world, eid),
         numbers=[
             ("Hit points", health.max_hp),
@@ -318,8 +347,10 @@ def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: b
     return ""
 
 
-def draft(level: int, seed: int, group: str, answers: dict[str, str]) -> dto.HeroDraftDTO:
-    party, _ = _group(group)
+def draft(level: int, seed: int, group: str, answers: dict[str, str],
+          party: Party | None = None) -> dto.HeroDraftDTO:
+    """`party` is who the hero would join, where that is not a saved group."""
+    party = party if party is not None else _group(group)[0]
     sheet, asked = _run(level, seed, party, answers)
     wire = Wire(show_names=names_enabled())
     hero, gear = _hero(sheet, wire)
@@ -361,7 +392,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str]) -> dto.Her
         if slot.startswith("power:") and ref != maker.NONE and ref not in sheet.powers
     ]
     return dto.HeroDraftDTO(
-        steps=steps, hero=hero, answers=standing, warnings=warnings,
+        steps=steps, hero=hero, level=level, answers=standing, warnings=warnings,
         undone=[_said(slot, ref, wire) for slot, ref in answers.items()
                 if slot not in standing],
     )
@@ -379,21 +410,28 @@ def _said(slot: str, ref: str, wire: Wire) -> str:
     return ABILITIES.get(ref) or _title(ref)
 
 
+def _who(cls: str, before: list[Sheet], name: str = "") -> saves.Persona:
+    who = saves.Persona.by_class(cls, sum(s.cls == cls for s in before))
+    who.name = name.strip() or who.name
+    return who
+
+
+def made(level: int, seed: int, party: Party, answers: dict[str, str],
+         name: str) -> tuple[Sheet, saves.Persona]:
+    """The finished hero, and who they are."""
+    sheet, _ = _run(level, seed, party, answers)
+    return sheet, _who(sheet.cls, party.sheets, name)
+
+
 def save(level: int, seed: int, group: str, answers: dict[str, str],
          name: str) -> dict[str, object]:
     """Add the hero to a saved group, making the group if there is none."""
     party, personas = _group(group)
-    sheet, _ = _run(level, seed, party, answers)
-
-    def usual(at: int) -> saves.Persona:
-        cls = party.sheets[at].cls
-        return saves.Persona.by_class(cls, sum(s.cls == cls for s in party.sheets[:at]))
-
+    for at in range(len(personas), len(party.sheets)):
+        personas.append(_who(party.sheets[at].cls, party.sheets[:at]))
+    sheet, who = made(level, seed, party, answers, name)
     party.sheets.append(sheet)
-    while len(personas) < len(party.sheets):
-        personas.append(usual(len(personas)))
-    if name.strip():
-        personas[-1].name = name.strip()
+    personas.append(who)
     saves.save_party(party, group, personas)
     return {"group": group, "name": personas[-1].name,
             "heroes": [p.name for p in personas]}

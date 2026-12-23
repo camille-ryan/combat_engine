@@ -157,6 +157,8 @@ def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
         options = [Option(ref=w.ref) for w in arms]
         if kind == "off" and line.shield and not build.free_hand:
             options.insert(0, Option(ref=chargen.EMPTY_HAND))
+            if line.shield > 1:
+                options.insert(0, Option(ref=chargen.LIGHT_SHIELD))
         # Only where the build starts without one: an empty list means its own.
         if kind == "off" or not dealt:
             options.insert(0, Option(ref=NONE))
