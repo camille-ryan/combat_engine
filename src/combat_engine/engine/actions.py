@@ -4137,6 +4137,25 @@ def _manoeuvres(world: World, encounter: Encounter, actor: int) -> list[Action]:
 # --------------------------------------------------------------------------
 
 
+def _charge_arrived(
+    world: World, actor: int, action: Action, ran_from: Square | None,
+) -> bool:
+    """Did the run in get there? It *"must end the move at least 2 squares away
+    from its starting position"*, and within reach of what it charged."""
+    from .query import squares
+
+    pos = world.get(actor, Position)
+    if pos is None or (ran_from is not None and distance(ran_from, pos.square) < 2):
+        return False
+    p = get(action.ref)
+    far = p.reach_of(0).size if p is not None and p.reach else 1
+    mine = squares(world, actor)
+    return all(
+        min(distance(a, b) for a in mine for b in squares(world, foe)) <= max(1, far)
+        for foe in action.targets
+    )
+
+
 def perform(world: World, encounter: Encounter, actor: int, action: Action) -> bool:
     """Spend the action and carry it out. False if it was not available."""
     from .events import Note, Trampled
@@ -4535,6 +4554,8 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         was_charging = mover.charging if mover is not None else False
         if mover is not None:
             mover.charging = True
+        stood = world.get(actor, Position)
+        ran_from = stood.square if stood is not None else None
         try:
             # **Through a body rather than round it, when the card allows
             # it and somebody is actually in the way.** #1057.
@@ -4588,7 +4609,8 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # and exercised in play: over 24 fights, 76 turns contained a charge, 14 of
         # those spent a point afterwards, and all 14 then attacked again.
             encounter.spend(actor, ActionType.MOVE)
-            hit = use(
+            # Stopped on the way in, it has nobody to swing at. #1891.
+            hit = _charge_arrived(world, actor, action, ran_from) and use(
                 world, actor, action.ref,
                 targets=list(action.targets) or None, spend=True, charge=True,
             )

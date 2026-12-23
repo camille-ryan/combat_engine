@@ -181,6 +181,64 @@ def in_play(world: World, eid: int) -> bool:
     return not is_(world, eid, Condition.DEAD) and not off_the_board(world, eid)
 
 
+#: What could cut a move short: may it move, may it move *this* way, is it
+#: prone, is it slowed.
+Gait = tuple[bool, bool, bool, bool]
+
+
+def _gait(world: World, eid: int, kind: str) -> Gait:
+    from .query import can_move, can_shift, can_walk
+
+    may = {"shift": can_shift, "walk": can_walk, "charge": can_walk}.get(kind, can_move)
+    return (can_move(world, eid), may(world, eid),
+            is_(world, eid, Condition.PRONE), is_(world, eid, Condition.SLOWED))
+
+
+def _stopped(world: World, eid: int, kind: str, was: Gait) -> bool:
+    """Has something happened since `was` that ends this move here? #1891.
+
+    An opportunity attack lands before the mover has left, and the ground can
+    do the same on the way in. Being unable to move ends it. So does being
+    knocked prone, since a prone creature only crawls. Slowed is printed:
+    *"it must stop if it has already moved at least 2 squares"*.
+
+    """
+    now = _gait(world, eid, kind)
+    if now == was:
+        return False
+    if (was[0] and not now[0]) or (was[1] and not now[1]):
+        return True
+    if kind == "shift":         # not made with its speed, nor on its feet
+        return False
+    mv = world.get(eid, Movement)
+    return (now[2] and not was[2]) or (
+        now[3] and not was[3] and mv is not None and mv.went >= 2)
+
+
+def _fall_back(world: World, eid: int, last: Square | None) -> None:
+    """A move cut short in somebody's square ends in the last one it could.
+
+    *"It can end its move in an ally's space only if the ally is prone."* No
+    card says where one stopped there goes, and going back is the choice that
+    gives it no ground. A flier over somebody comes down in `settle`.
+    """
+    pos = world.get(eid, Position)
+    mv = world.get(eid, Movement)
+    if (pos is None or last is None or pos.square == last or not in_play(world, eid)
+            or (mv is not None and mv.using in OVERHEAD)):
+        return
+    if not step(world, eid, last, kind="place", room=STOP):
+        settle(world, eid)
+
+
+def _rests(world: World, eid: int) -> Square | None:
+    """The square it is in, if it could end a move there."""
+    pos = world.get(eid, Position)
+    if pos is None or not _clear(world, eid, pos.squares, room=STOP):
+        return None
+    return pos.square
+
+
 def _neighbours(world: World, eid: int) -> set[int]:
     return {o for o in creatures(world) if o != eid and adjacent(world, eid, o)}
 
@@ -231,6 +289,8 @@ def step(
     if target & world.barred(eid, kind):
         return False
 
+    # Only for a creature moving itself. A shove works on anybody. #1891.
+    was = _gait(world, eid, kind) if kind in PRICED_KINDS else None
     before = _neighbours(world, eid)
     # Everyone who *threatens* the mover, which is not the same as everyone
     # adjacent to it. Extending reach only in the second half of the test
@@ -310,6 +370,9 @@ def step(
                     world.bus.emit(window)
                 finally:
                     world.provocation = prior
+
+    if was is not None and _stopped(world, eid, kind, was):
+        return False
 
     world.grid.lift(eid)
     pos.square = to
@@ -1232,6 +1295,8 @@ def walk(
     # them once and prices the step, which is also what lets a tax on the way
     # *out* be charged here: the loop never knew which square it was leaving.
     price = world.crossing(eid, kind)
+    was = _gait(world, eid, kind)
+    rest = _rests(world, eid)
     frm = mv.went_from if mv is not None else None
     if frm is None:
         at = world.get(eid, Position)
@@ -1258,7 +1323,7 @@ def walk(
         `MoveStart`. `frm` and `spent` are the only state that crosses a
         leg boundary, which is why they are `nonlocal` and boxed.
         """
-        nonlocal frm
+        nonlocal frm, rest
         hops = mode == "fly" and len(leg) > 1
         last = len(leg) - 1
         # **The printed exception**, hoisted for the same reason `price`
@@ -1280,8 +1345,9 @@ def walk(
             over = hops and n != last
             if mv is not None:
                 mv.passing = over
-            if not step(world, eid, sq, kind=kind, mode=mode,
-                        room=STOP if n == last else PASS):
+            if _stopped(world, eid, kind, was) or not step(
+                    world, eid, sq, kind=kind, mode=mode,
+                    room=STOP if n == last else PASS):
                 if mv is not None:
                     mv.passing = False
                 return False
@@ -1312,6 +1378,7 @@ def walk(
             # rough ground and the printed penalty counts squares.
             if mv is not None:
                 mv.went += 1
+            rest = _rests(world, eid) or rest
         return True
 
     going = cover(path)
@@ -1339,6 +1406,8 @@ def walk(
         if not leg:
             break
         going = cover(leg)
+    if not going:
+        _fall_back(world, eid, rest)
     spent = spent_box[0]
     # **Cleared before `MoveEnd`**, not after: `Zones.refresh` is
     # subscribed to that event, so a `ZoneEntered` can still be announced
@@ -1531,14 +1600,19 @@ def shift(
     route = list(path) if path else [to]
     walked = mode_of(world, eid, mode)
     moved = False
+    was = _gait(world, eid, "shift")
+    rest = _rests(world, eid)
     for i, square in enumerate(route):
         last = i == len(route) - 1
-        if not step(world, eid, square, kind="shift", mode=walked,
+        if _stopped(world, eid, "shift", was) or not step(
+                    world, eid, square, kind="shift", mode=walked,
                     through=share and last,
                     stretched=stretched if last else 0,
                     room=STOP if last else PASS):
+            _fall_back(world, eid, rest)
             break
         moved = True
+        rest = _rests(world, eid) or rest
     pos = world.get(eid, Position)
     # `credit` for the same reason the shove above carries one: a feat
     # clause whose only verb is `c.shift` had nothing to attribute it to.

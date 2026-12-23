@@ -167068,9 +167068,14 @@ def whose_space_a_creature_may_walk_into(out: Result) -> None:
     w.bus.on(Moved, lambda ev: w.grid.blocking.add((5, 5))
              if ev.actor == me and ev.to == (4, 5) else None)
     movement.walk(w, me, along(w, me, far[0]))
-    out.that(at(w, me) == (4, 5),
-             "premise: the way ahead shut and the walk ended on the ally",
+    out.that(at(w, me) == (3, 5) and w.grid.occupant((4, 5)) == them,
+             "the way ahead shut on it, a walk does not end on the ally",
              f"{at(w, me)}")
+    # Put there by something that is not a move, so only the turn's end can.
+    w, me, them = lane(M, M, ally)
+    w.grid.lift(me)
+    w.need(me, Position).square = (4, 5)
+    w.grid.share(me, {(4, 5)})
     w.turn = me
     Encounter(w).end_turn()
     out.that(at(w, me) == (3, 5) and w.grid.occupant((3, 5)) == me
@@ -167765,6 +167770,260 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
              f"{len(came)} came, {wrong(world)[:4]}")
     out.that(len(now) == len(came) + 2, "and one turned away is not left behind",
              f"{len(now)} new, {len(came)} came")
+
+
+def a_move_can_be_stopped(out: Result) -> None:
+    """A creature stopped part way through its move stays where it was
+    stopped. #1891.
+
+    *Immobilized*: *"The creature can't move, unless it teleports or is
+    pulled, pushed, or slid."* *Prone*: *"The only way the creature can move is
+    by crawling, teleporting, or being pulled, pushed, or slid."* *Slowed*:
+    *"it must stop if it has already moved at least 2 squares."* *Occupied
+    Square*: *"it can end its move in an ally's space only if the ally is
+    prone."*
+    """
+
+    from combat_engine.content import dummy
+    from combat_engine.engine import movement
+    from combat_engine.engine.actions import legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import (
+        AttackRolled,
+        Bus,
+        LeaveSquare,
+        Moved,
+        MoveEnd,
+        OpportunityWindow,
+    )
+    from combat_engine.engine.grid import Grid, distance
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Forced, Relation, Team
+
+    C = Condition
+
+    def board() -> tuple[World, int, int]:
+        """An enemy at (3, 5) and me beside it at (4, 5), free to the east."""
+        w = World(bus=Bus(), grid=Grid(14, 12), rng=Rng(1))
+        them = dummy.spawn(w, square=(3, 5), team=Team.ENEMY)
+        me = dummy.spawn(w, square=(4, 5), team=Team.PC)
+        w.need(me, Health).dies_at_zero = False
+        return w, them, me
+
+    def at(w: World, who: int) -> tuple[int, int]:
+        return w.need(who, Position).square
+
+    def lay(what: Condition) -> Callable:
+        return lambda w, by, on: Cast(
+            world=w, me=by, ref="drivers:stop", target=on).condition(
+                what, on=on, until=When.EONT)
+
+    def drop(w: World, by: int, on: int) -> None:
+        w.damage(by, on, w.need(on, Health).hp + 1)
+
+    def kill(w: World, by: int, on: int) -> None:
+        w.damage(by, on, w.need(on, Health).hp + 200)
+
+    def grab(w: World, by: int, on: int) -> None:
+        Cast(world=w, me=by, ref="drivers:stop", target=on).grab(on=on)
+
+    def root(w: World, by: int, on: int) -> None:
+        Cast(world=w, me=by, ref="drivers:stop", target=on).no_walk(on=on)
+
+    def on_leaving(w: World, by: int, on: int, do: Callable) -> None:
+        w.bus.on(OpportunityWindow, lambda ev: do(w, by, on), once=True)
+
+    def on_reaching(w: World, by: int, on: int, sq: tuple, do: Callable) -> None:
+        w.bus.on(Moved, lambda ev: do(w, by, on)
+                 if ev.actor == on and ev.to == sq else None)
+
+    east = [(x, 5) for x in range(5, 10)]
+    stops = {"knocked out": drop, "killed": kill, "grabbed": grab,
+             "barred from walking": root}
+    for c in (C.STUNNED, C.IMMOBILIZED, C.RESTRAINED, C.PRONE):
+        stops[c.value] = lay(c)
+
+    for what, do in stops.items():
+        for kind in ("walk", "run", "charge"):
+            if what == "barred from walking" and kind == "run":
+                continue
+            w, them, me = board()
+            on_leaving(w, them, me, do)
+            ends: list = []
+            w.bus.on(MoveEnd, ends.append)
+            went = movement.walk(w, me, east, kind=kind)
+            out.that(at(w, me) == (4, 5) and went == 0 and len(ends) == 1,
+                     f"{what} by an opportunity attack, a {kind} never leaves",
+                     f"at {at(w, me)}, went {went}, {len(ends)} ends")
+        w, them, me = board()
+        on_reaching(w, them, me, (6, 5), do)
+        went = movement.walk(w, me, east)
+        out.that(at(w, me) == (6, 5) and went == 2,
+                 f"{what} on the way, a walk ends on that square",
+                 f"at {at(w, me)}, went {went}")
+        if what != "barred from walking":
+            w, them, me = board()
+            on_reaching(w, them, me, (6, 5), do)
+            movement.shift(w, me, (8, 5), path=[(5, 5), (6, 5), (7, 5), (8, 5)])
+            out.that(at(w, me) == (6, 5), f"and so does a shift, {what}",
+                     f"at {at(w, me)}")
+
+    # -- slowed ---------------------------------------------------------------
+    for sq, last in (((5, 5), (6, 5)), ((6, 5), (6, 5)), ((8, 5), (8, 5))):
+        w, them, me = board()
+        on_reaching(w, them, me, sq, lay(C.SLOWED))
+        movement.walk(w, me, east)
+        out.that(at(w, me) == last,
+                 f"slowed after {sq[0] - 4}, it stops after {last[0] - 4}",
+                 f"at {at(w, me)}")
+    w, them, me = board()
+    on_leaving(w, them, me, lay(C.SLOWED))
+    movement.walk(w, me, east)
+    out.that(at(w, me) == (6, 5), "slowed as it leaves, it gets 2 squares",
+             f"at {at(w, me)}")
+    w, them, me = board()
+    movement.walk(w, me, [(5, 6), (5, 5), (4, 5)])      # so it has moved 3 already
+    on_reaching(w, them, me, (6, 5), lay(C.SLOWED))
+    movement.shift(w, me, (8, 5), path=[(5, 5), (6, 5), (7, 5), (8, 5)])
+    out.that(at(w, me) == (8, 5), "a shift does not use its speed, so slowed is"
+             " no reason to stop", f"at {at(w, me)}")
+
+    # -- what does not stop anybody --------------------------------------------
+    for what, do in (("dazed", lay(C.DAZED)), ("weakened", lay(C.WEAKENED)),
+                     ("hurt", lambda w, by, on: w.damage(by, on, 1))):
+        w, them, me = board()
+        on_leaving(w, them, me, do)
+        movement.walk(w, me, east)
+        out.that(at(w, me) == (9, 5), f"CONTROL: {what}, it walks on",
+                 f"at {at(w, me)}")
+    for before in (C.PRONE, C.SLOWED):
+        w, them, me = board()
+        lay(before)(w, them, me)
+        movement.walk(w, me, east[:3])
+        out.that(at(w, me) == (7, 5),
+                 f"CONTROL: {before.value} before it set off, it goes as far as"
+                 " it was given", f"at {at(w, me)}")
+
+    # -- moved by somebody else ------------------------------------------------
+    for what in (C.IMMOBILIZED, C.STUNNED, C.UNCONSCIOUS, C.PRONE):
+        for how in (Forced.PUSH, Forced.PULL, Forced.SLIDE):
+            w, them, me = board()
+            if how is not Forced.PUSH:
+                movement.place(w, me, (8, 5))
+            lay(what)(w, them, me)
+            was = at(w, me)
+            movement.forced(w, them, me, how, 2)
+            out.that(distance(at(w, me), was) == 2,
+                     f"{what.value}, it can still be moved by a {how.value}",
+                     f"{was} to {at(w, me)}")
+        w, them, me = board()
+        lay(what)(w, them, me)
+        movement.teleport(w, me, (9, 9))
+        out.that(at(w, me) == (9, 9), f"{what.value}, it can be teleported")
+        w, them, me = board()
+        steed = dummy.spawn(w, square=(8, 8), team=Team.PC)
+        movement.place(w, me, (8, 8))
+        w.relations.set(Relation.RIDDEN_BY, steed, me)
+        lay(what)(w, them, me)
+        movement.walk(w, steed, [(9, 8), (10, 8)])
+        out.that(at(w, me) == (10, 8), f"{what.value}, its mount carries it",
+                 f"at {at(w, me)}")
+    w, them, me = board()
+    n = [0]
+
+    def twice(ev: Moved) -> None:
+        n[0] += 1
+        lay(C.IMMOBILIZED)(w, them, me)
+
+    w.bus.on(Moved, twice)
+    movement.forced(w, them, me, Forced.PUSH, 3)
+    out.that(distance(at(w, me), (4, 5)) == 3 and n[0] == 3,
+             "held part way through a shove, it still goes the distance",
+             f"at {at(w, me)}")
+
+    w, them, me = board()
+    w.bus.on(LeaveSquare, lambda ev: lay(C.IMMOBILIZED)(w, them, me), once=True)
+    movement.forced(w, them, me, Forced.PUSH, 2)
+    out.that(distance(at(w, me), (4, 5)) == 2,
+             "held as a shove takes it out of its square, it still goes",
+             f"at {at(w, me)}")
+
+    # -- stopped in somebody's square -------------------------------------------
+    for held, last in (((), (4, 5)), ((C.PRONE,), (5, 5))):
+        w, them, me = board()
+        pal = dummy.spawn(w, square=(5, 5), team=Team.PC, conditions=held)
+        on_reaching(w, them, me, (5, 5), lay(C.IMMOBILIZED))
+        movement.walk(w, me, east)
+        out.that(at(w, me) == last and at(w, pal) == (5, 5)
+                 and me in w.grid.bodies(last),
+                 f"stopped in the square of {'a prone' if held else 'an'} ally, it"
+                 f" {'stays there' if held else 'goes back to the last one it could end in'}",
+                 f"at {at(w, me)}")
+    w, them, me = board()
+    dummy.spawn(w, square=(6, 5), team=Team.PC)
+    on_reaching(w, them, me, (6, 5), lay(C.STUNNED))
+    movement.shift(w, me, (8, 5), path=[(5, 5), (6, 5), (7, 5), (8, 5)])
+    out.that(at(w, me) == (5, 5), "and so does one stopped while shifting",
+             f"at {at(w, me)}")
+    w, them, me = board()
+    dummy.spawn(w, square=(7, 5), team=Team.PC)
+    on_reaching(w, them, me, (7, 5), lay(C.STUNNED))
+    movement.walk(w, me, east)
+    out.that(at(w, me) == (6, 5), "two squares on, it goes back one and not to"
+             " where it began", f"at {at(w, me)}")
+    w, them, me = board()
+    dummy.spawn(w, square=(5, 5), team=Team.PC)
+
+    def crowd(w: World, by: int, on: int) -> None:
+        dummy.spawn(w, square=(4, 5), team=Team.PC)
+        lay(C.IMMOBILIZED)(w, by, on)
+
+    on_reaching(w, them, me, (5, 5), crowd)
+    movement.walk(w, me, east)
+    out.that(len(w.grid.bodies(at(w, me))) == 1 and at(w, me) not in ((4, 5), (5, 5)),
+             "with that one taken too, it goes to the nearest free one",
+             f"at {at(w, me)}")
+
+    # -- a charge that is stopped does not hit -----------------------------------
+    for what in (C.STUNNED, C.IMMOBILIZED, "one square", None):
+        w, them, me = board()
+        far = dummy.spawn(w, square=(9, 5), team=Team.ENEMY)
+        enc = Encounter(w)
+        enc.start()
+        enc._begin(me)
+        runs = [a for a in legal(w, enc, me)
+                if a.kind == "charge" and far in a.targets]
+        if what == "one square":
+            # Held after one, with the target stepping up to it: near enough to
+            # hit, and still not a charge.
+            def meet(w: World, by: int, on: int, far: int = far) -> None:
+                movement.place(w, far, (6, 5))
+                lay(C.IMMOBILIZED)(w, by, on)
+
+            on_reaching(w, them, me, (5, 5), meet)
+        elif what is not None:
+            on_leaving(w, them, me, lay(what))
+        swung: list = []
+        w.bus.on(AttackRolled, lambda ev, me=me, far=far, swung=swung: swung.append(ev)
+                 if ev.attacker == me and ev.target == far else None)
+        out.that(bool(runs), "premise: it can charge the far one")
+        perform(w, enc, me, runs[0])
+        if what is None:
+            out.that(bool(swung), "CONTROL: a charge that arrives swings")
+        elif what == "one square":
+            out.that(at(w, me) == (5, 5) and not swung,
+                     "nor does one that covered only 1 square",
+                     f"at {at(w, me)}, {len(swung)} swings")
+        else:
+            out.that(at(w, me) == (4, 5) and not swung,
+                     f"{what.value} as it sets off, a charge never gets there"
+                     " to swing", f"at {at(w, me)}, {len(swung)} swings")
+    out.that(not is_(w, me, C.STUNNED), "CONTROL: that last one was not held")
 
 
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
@@ -174117,6 +174376,8 @@ DRIVERS = {
                "a dead creature blocks no square, shoved or not"),
     "starts": (everybody_starts_somewhere_they_fit,
                "no fight starts with two creatures on one square"),
+    "stopped": (a_move_can_be_stopped,
+                "a creature stopped part way through its move stays there"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,
