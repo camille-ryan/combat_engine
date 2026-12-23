@@ -72,7 +72,7 @@ from combat_engine.dc import dc as dc_for
 from combat_engine.engine.events import SkillChallengeEnded
 
 from . import tension
-from .module import SECONDARY_BONUS, Scene
+from .module import FAILURES, SECONDARY_BONUS, Scene
 from .table import Table
 
 #: What `Attempt.band` reads when the page printed the DC, so the output
@@ -80,9 +80,6 @@ from .table import Table
 #: `dc.BANDS`: `dc_for` raises on an unknown band and `tension.band` passes
 #: one through untouched, which is the behaviour wanted both times. #1792.
 PRINTED = "printed"
-
-#: Three, and it does not scale with complexity.
-FAILURES = 3
 
 
 def standing(run: Running, stake: str = "",
@@ -96,7 +93,7 @@ def standing(run: Running, stake: str = "",
     reading as nothing happening.
 
     **The cost half has a rung per failure and the ground half does not**,
-    because `FAILURES` is 3 and fixed where `needs` is the complexity's and
+    because a page allows 3, or at most 6, where `needs` is the complexity's and
     runs to twelve. Five rungs cover it, each clause true of a span rather
     than of a number, so a long challenge repeats a rung rather than
     inventing a sixth. The first draft had **two** rungs on the ground side
@@ -166,7 +163,7 @@ def standing(run: Running, stake: str = "",
     if not rolled:
         return ""
     left = max(0, run.needs - run.successes)
-    spare = max(0, FAILURES - run.failures)
+    spare = max(0, run.limit - run.failures)
     named = f": {stake.strip()}" if stake.strip() else "."
     said = []
     # **Assists are excluded from the split, and that is not a detail.** An
@@ -308,6 +305,8 @@ class Running:
     record: list[str] = field(default_factory=list)
     successes: int = 0
     failures: int = 0
+    #: How many failures lose it.
+    limit: int = FAILURES
     #: How many primary checks have been rolled, which is the index into
     #: `bands`. Secondary checks do not advance it -- they are not part of
     #: the printed mix.
@@ -337,11 +336,11 @@ class Running:
 
     @property
     def over(self) -> bool:
-        return self.successes >= self.needs or self.failures >= FAILURES
+        return self.successes >= self.needs or self.failures >= self.limit
 
     @property
     def won(self) -> bool:
-        return self.successes >= self.needs and self.failures < FAILURES
+        return self.successes >= self.needs and self.failures < self.limit
 
     @property
     def band_now(self) -> str:
@@ -354,7 +353,7 @@ class Running:
     def tally(self) -> str:
         return (
             f"{self.successes}/{self.needs} successes, "
-            f"{self.failures}/{FAILURES} failures"
+            f"{self.failures}/{self.limit} failures"
         )
 
 
@@ -371,10 +370,11 @@ def open_challenge(scene: Scene, *, party_level: int = 1,
         scene=scene,
         level=scene.level or party_level,
         needs=scene.needs,
+        limit=scene.allowed,
         bands=scene.bands,
         record=list(record or []),
         # Never enough to lose before a roll. #1931.
-        failures=min(behind, FAILURES - 1),
+        failures=min(behind, scene.allowed - 1),
     )
 
 

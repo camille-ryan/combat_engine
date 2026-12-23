@@ -910,7 +910,7 @@ def _fight(
         step.say(
             f"Also here: a complexity-{scene.complexity} skill challenge, "
             f"{fighting.needs} success(es) before "
-            f"{challenge_mod.FAILURES} failures. Primary: "
+            f"{fighting.limit} failures. Primary: "
             f"{', '.join(scene.primary)}.",
             "note",
             "There is more to deal with here than the fight, and the party "
@@ -2175,7 +2175,7 @@ def told_end(run: challenge_mod.Running) -> str:
     if run.won:
         if not run.failures:
             return "The party gets through it without a slip."
-        if run.failures == challenge_mod.FAILURES - 1:
+        if run.failures == run.limit - 1:
             return "The party gets through it, but only just."
         return "The party gets through it."
     if run.needs - run.successes == 1:
@@ -2916,15 +2916,17 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
             total=xp_mod.standard(level) * 5,
             why=f"solved; priced as a solo monster of level {level}",
         ))
-    elif scene.kind == "skill_challenge" and made.outcome == "won":
-        # **A lost challenge pays nothing, which is a reading and not a
-        # quotation.** The page prices a challenge as monsters of its level
-        # and says an encounter with no risk of failure earns nothing; it
-        # does not print what a *failed* challenge is worth. Camille's
-        # ruling that a lost challenge must not stop the plot is honoured
-        # by `charge` -- the party moves on and pays a cost -- and paying
-        # full XP for losing would make the cost the only difference
-        # between winning and not.
+    elif scene.kind == "skill_challenge" and (
+            made.outcome == "won" or scene.xp_if_lost):
+        # **A lost challenge pays nothing unless its page says it does, which
+        # is a reading and not a quotation.** The page prices a challenge as
+        # monsters of its level and says an encounter with no risk of failure
+        # earns nothing; it does not print what a *failed* challenge is
+        # worth. Camille's ruling that a lost challenge must not stop the
+        # plot is honoured by `charge` -- the party moves on and pays a cost
+        # -- and paying full XP for losing would make the cost the only
+        # difference between winning and not. One converted page does print
+        # that it pays anyway, and `Scene.xp_if_lost` is that page's. #1931.
         earned.append(xp_mod.Award(
             "challenge", each=0,
             total=xp_mod.for_challenge(level, scene.complexity),
@@ -2949,7 +2951,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
             f"({award.why}).",
             "note",
             f"Each of the party earns {got.each} XP"
-            f"{_EARNED_BY.get(award.source, '')}.",
+            + (" for trying." if award.source == "challenge"
+               and made.outcome != "won"
+               else f"{_EARNED_BY.get(award.source, '')}."),
         )
 
     # **Applied now, which is `#1013`.** This said *"advancement is not
