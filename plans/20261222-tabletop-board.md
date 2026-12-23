@@ -1,6 +1,6 @@
 # Tabletop board: paper minis on a 3D table
 
-Status: steps 1 to 4 built. Camille liked the feel. Next: step 5.
+Status: steps 1 to 5 built. Camille liked the feel. Next: step 6.
 
 ## Decided with Camille (paraphrase, chat 2026-12-22)
 
@@ -76,7 +76,9 @@ like get one cutout per creature kind.
    `stage.js` copies its lit squares to the table, and a click on the table goes
    to the same code as a click on the flat board. Switch: "3D table" above the
    board, on by default. `browser.py` plays a turn on it.
-5. **Looks.** A picker for hair, skin and colors, saved with the character.
+5. **Looks.** Built. The "Looks" button on the table picks hair, hat, skin, beard and
+   colors. Kept in the browser by class name, since the board deals new characters
+   every fight. Not saved with a saved party yet: that needs a place in its file.
 6. **More art.** Other builds, heads, worn items, monster cutouts, terrain.
 
 Step 1 touches `web/` only. Step 2 also touches `api/`.

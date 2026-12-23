@@ -1748,6 +1748,9 @@ AIMLESS_SEED = 27
 #: maybe one board in six.
 TRAP_SEED = 22
 
+#: A fight with an aura that reaches past the edge of the board.
+AURA_SEED = 9
+
 #: The fight the whole run opens on. Picked because every check has its
 #: precondition met under it -- somebody with a kit is acting, there is a
 #: free square to walk to, and the turn carries a power of each usage band.
@@ -1969,8 +1972,12 @@ def _table(page) -> dict:  # noqa: ANN001
 
 def _where(page) -> dict[str, tuple[float, float]]:  # noqa: ANN001
     """Where each mini stands, read off the mini and not off the snapshot."""
-    pairs = (p.rsplit(":", 1) for p in _table(page).get("where", "").split())
-    return {who: tuple(float(n) for n in at.split(",")) for who, at in pairs}
+    where: dict[str, tuple[float, float]] = {}
+    for pair in _table(page).get("where", "").split():
+        who, at = pair.rsplit(":", 1)
+        x, y = at.split(",")
+        where[who] = (float(x), float(y))
+    return where
 
 
 def _set_freeform(page, on: bool) -> None:  # noqa: ANN001
@@ -2003,6 +2010,52 @@ def _point_until(page, wanted: set[str]):  # noqa: ANN001, ANN202
         if over in wanted:
             return x, y, over
     return None
+
+
+def _check_looks(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
+    """Pick a hero's clothes and see the mini on the table change. #1878."""
+    _restart(page, START_SEED, served)
+    page.mouse.move(2, 2)
+    canvas = page.locator("#table canvas")
+
+    def seen() -> bytes:
+        page.wait_for_timeout(400)
+        # Without the buttons drawn over it: closing the panel puts a focus ring on one.
+        return canvas.screenshot(style=".table-tools { visibility: hidden }")
+
+    def press(part) -> None:  # noqa: ANN001
+        page.locator("#looks").click()
+        part(page.locator(".look-card").first).click()
+        page.locator("#looks-panel").get_by_text("Done", exact=True).click()
+        page.mouse.move(2, 2)
+
+    def other(card):  # noqa: ANN001, ANN202
+        return card.locator('[data-part="cloth"][aria-pressed="false"]').first
+
+    before = seen()
+    check.that(before == seen(), "the table holds still, so a change on it means something")
+    page.locator("#looks").click()
+    heroes = [a["label"] for a in served[-1]["actors"] if a["side"] == "pc"]
+    cards = page.locator(".look-card")
+    check.that(cards.count() == len(heroes), "the looks panel has a card for every hero",
+               f"{cards.count()} cards for {heroes}")
+    value = other(cards.first).get_attribute("data-value")
+    page.locator("#looks-panel").get_by_text("Done", exact=True).click()
+
+    press(other)
+    check.that(seen() != before, "picking other clothes changes the mini on the table")
+    press(lambda card: card.get_by_text("Reset", exact=True))
+    check.that(seen() == before, "and Reset puts back the look the hero was dealt")
+
+    press(other)
+    page.reload(wait_until="networkidle")
+    _restart(page, START_SEED, served)
+    page.locator("#looks").click()
+    worn = cards.first.locator(
+        '[data-part="cloth"][aria-pressed="true"]').get_attribute("data-value")
+    check.that(worn == value, "and a pick is still there after a reload", f"{worn} vs {value}")
+    cards.first.get_by_text("Reset", exact=True).click()
+    page.locator("#looks-panel").get_by_text("Done", exact=True).click()
 
 
 def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
@@ -2171,6 +2224,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             f"{spot} {said!r} {calls[:2]}",
         )
 
+    _check_looks(page, check, served)
+
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
     # is the claim: a mini seen on a square it neither started nor finished on.
     _set_speed(page, "fast")
@@ -2209,6 +2264,23 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         and page.locator(".board-wrap").is_visible(),
         "switching it off brings the flat board back",
     )
+    _restart(page, AURA_SEED, served)
+    drawn, outside = page.evaluate("""() => {
+        const b = document.getElementById("board").getBoundingClientRect();
+        const zones = [...document.querySelectorAll("#board .zone")]
+            .map(n => n.getBoundingClientRect());
+        return [zones.length, zones.filter(r => r.top < b.top - 1 || r.left < b.left - 1
+            || r.right > b.right + 1 || r.bottom > b.bottom + 1).length];
+    }""")
+    board = served[-1]["board"]
+    over = sum(not (0 <= x < board["width"] and 0 <= y < board["height"])
+               for z in board["zones"] for x, y in z["squares"])
+    if over:
+        check.that(drawn > 0 and not outside, "an aura over the edge is drawn only on the board",
+                   f"{outside} of {drawn} squares outside")
+    else:
+        check.skip("an aura over the edge is drawn only on the board",
+                   "no aura reaches past the edge on this seed")
     _set_freeform(page, False)  # as it was found; the day is played with it off
     check.that(not problems, "no script errors on the 3D table", "; ".join(problems[:3]))
     problems.clear()
