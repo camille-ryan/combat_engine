@@ -101467,7 +101467,14 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     from combat_engine import story
     from combat_engine.engine import Encounter
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import CritFaces, Health, Ident, Mods, Powers
+    from combat_engine.engine.components import (
+        CritFaces,
+        Health,
+        Ident,
+        Mods,
+        Position,
+        Powers,
+    )
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import DamageApplied, Hit
     from combat_engine.engine.expect import Ledger, _Mean, expected, worth
@@ -101609,14 +101616,24 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     mods.items = list(bare)
     threat.clear()
     without = believed()
+    # Out of reach when asked, and then walked up to: next round's answer.
+    far = threat.per_round(w, me)
+    stood, near = w.need(me, Position).square, D._square_of(w, foe)
+    if near is not None:
+        w.need(me, Position).square = (near[0] - 1, near[1])
     hold = lay.bonus("damage", 6, on=me, until=When.ENCOUNTER, label="brief")
     during, rate = believed(), threat.per_round(w, me, anywhere=True)
+    walked = threat.per_round(w, me)
+    w.need(me, Position).square = stood
     if hold is not None:
         w.effects.end(hold, "over")
     over = believed()
     out.that(rate > threat.per_round(w, me, anywhere=True) and during > without == over,
              "a bonus gained in the fight is seen at the next decision, and one"
              " that has ended is not", f"{without}, {during}, {over}")
+    out.that(walked == far,
+             "and what it can do from where it stands is still read once a round",
+             f"{far}, {walked}")
     known.used["p12668"] = 9
     lay.bonus("speed", 0, on=me, until=When.ENCOUNTER, label="anything happening")
     out.that(believed() < without,
