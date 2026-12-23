@@ -159,6 +159,7 @@ BEST_CASE = "best_case"
 ROWS = "rows"
 BOARDS = "boards"
 EFFECTS = "effects"
+STANCES = "stances"
 #: Above any id a fight reaches.
 STRANGER = 1_000_000
 PUSH = "push"
@@ -198,7 +199,7 @@ def keep_up(world: Any) -> None:
             )) if known is not None else (),
         )
         if seen.get(eid, now) != now:
-            for which in (ROWS, EFFECTS, PUSH, VERDICT):
+            for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
                 store = memo(world, which)
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
@@ -591,6 +592,56 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
         out = 0.0
     store[key] = out
     return out
+
+
+def stance_gain(world: Any, eid: int, ref: str) -> float:
+    """What standing in this stance adds to the best blow, in hit points a round.
+
+    Measured, because the header says nothing and `row_effects` reads only what
+    lands on the target. The stance is taken on the scratch board and every row
+    swung again from inside it, so a bonus that applies only to some attacks
+    counts on those and no others.
+
+    Offence only: a stance that guards or carries reads 0.0 here.
+    """
+    from combat_engine.engine.expect import expected
+
+    store = memo(world, STANCES)
+    key = (eid, ref)
+    got = store.get(key)
+    if got is not None:
+        return got
+    rows = [r for r in swings(world, eid) if row_damage(world, eid, r) > 0]
+    made = memo(world, BOARDS).get(eid)
+    if not rows or made is None or not _runnable(ref):
+        store[key] = 0.0
+        return 0.0
+    w, me, foe = made
+    # Without the stance it is in now, which taking this one would end.
+    held = w.get(me, Mods)
+    kept = held.items if held is not None else []
+    inside = [e.by or e.label for e in world.effects.stances_of(eid)]
+    if held is not None and inside:
+        held.items = [m for m in kept if m.label.split(":")[0] not in inside]
+
+    def best(taken: bool) -> float:
+        most = 0.0
+        for r in rows:
+            scrub(w, me, foe)
+            try:
+                if taken:
+                    expected(w, me, ref, foe)
+                most = max(most, float(expected(w, me, r, foe)))
+            except Exception:
+                continue
+        return most
+
+    gain = best(True) - best(False)
+    scrub(w, me, foe)
+    if held is not None:
+        held.items = kept
+    store[key] = max(0.0, gain)
+    return store[key]
 
 
 #: What `row_damage`'s 0.0 actually means, as six distinct answers. #326.
@@ -1584,7 +1635,12 @@ def output(world: Any, eid: int) -> float:
     the flat form, against a pre-conversion baseline: opportunity attacks conceded
     went 1.12 to 3.88 a fight and the hit points they cost went 231 to 426.
     """
-    return potential(world, eid) * min(float(ROUNDS), _survives(world, eid))
+    return potential(world, eid) * rounds_left(world, eid)
+
+
+def rounds_left(world: Any, eid: int) -> float:
+    """How many more rounds to count on from this creature. Never past `ROUNDS`."""
+    return min(float(ROUNDS), _survives(world, eid))
 
 
 def _survives(world: Any, eid: int) -> float:

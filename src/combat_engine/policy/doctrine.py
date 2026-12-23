@@ -229,7 +229,7 @@ from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Budget, Health, Position, Side
-from combat_engine.engine.dsl import get
+from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import (
@@ -244,7 +244,7 @@ from combat_engine.engine.query import (
     surge_value,
 )
 from combat_engine.engine.turns import Encounter
-from combat_engine.engine.types import ActionType, Condition, Team, Usage
+from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
 
 from . import (
     WEIGHTS,
@@ -482,6 +482,9 @@ DOCTRINE: dict[str, float] = {
     # A heal on a creature that is about to drop is worth more than the hit
     # points say, which is the surge-saturation point in `AI_DOCTRINE.md`.
     "heals_the_dying": 2.0,
+    # Hit points a stance adds to its owner's blows over the rounds it has left,
+    # less what the one it would end adds. Same currency as `hp_swing`. #1923.
+    "stance_gain": 1.0,
 }
 
 #: The verbs a body calls to put hit points back. `Cast.heal`, `Cast.surge` and
@@ -798,6 +801,36 @@ def _can_aim(world: Any, actor: int, p: Any) -> bool:
     if getattr(aim, "side", "") == "self":
         return True
     return bool(candidates(world, actor, p))
+
+
+#: More than `inert_wastes_action` takes away, and far less than a blow.
+ANY_STANCE = 0.75
+
+
+def is_stance(world: Any, actor: int, ref: str) -> bool:
+    """Does this row's card call it a stance?"""
+    p = get(ref) if ref else None
+    return p is not None and Keyword.STANCE in keywords_of(world, actor, p)
+
+
+def stance_value(world: Any, actor: int, ref: str) -> float:
+    """Hit points of blows gained by taking this stance, over the rounds left.
+
+    Against the one it would end, so two alike are worth nothing to swap. An
+    at-will one with little or no gain to measure is worth `ANY_STANCE` to
+    somebody in none: better than wasting the action and than nothing else. A
+    limited one is not, or it would be spent for standing there. #1923.
+    """
+    if not is_stance(world, actor, ref) or running(world, actor, ref):
+        return 0.0
+    now = world.effects.stance_of(actor)
+    gain = T.stance_gain(world, actor, ref) - (
+        T.stance_gain(world, actor, now.by or now.label) if now is not None else 0.0)
+    worth = gain * T.rounds_left(world, actor)
+    p = get(ref)
+    if now is None and p is not None and p.usage is Usage.AT_WILL:
+        return max(ANY_STANCE, worth)
+    return worth
 
 
 def running(world: Any, actor: int, ref: str) -> bool:
@@ -1650,10 +1683,13 @@ def doctrine_features(
     # **What spending a daily costs on top of what it does.** Scaled by the row's own
     # worth, so a daily that would swing 40 hit points is held back harder than one
     # that would swing 5 -- which a flat -3.0 could not say.
-    if action.ref and removed > 0:
+    stance = stance_value(world, actor, action.ref)
+    if stance:
+        f["stance_gain"] = stance
+    if action.ref and removed + stance > 0:
         spending = get(action.ref)
         if spending is not None and spending.usage is Usage.DAILY:
-            held = reserved(world, actor, removed)
+            held = reserved(world, actor, removed + stance)
             if held:
                 f["reserve_cost"] = held
 
@@ -2342,7 +2378,12 @@ class DoctrinePolicy:
         # collecting the full flat `is_power`. Checked here rather than in `inert`
         # because that caches on `(world, actor, ref)` and this depends on targets.
         nobody = bool(action.ref) and not action.targets and _is_attack(action.ref)
-        if action.ref and (inert(world, actor, action.ref) or on_already or nobody):
+        # `inert` looks at the target, and a stance changes the one who takes it.
+        # One that shows no gain stays idle, so it can never outbid an attack.
+        idle = bool(action.ref) and inert(world, actor, action.ref) and not (
+            not mindless(world, actor) and is_stance(world, actor, action.ref)
+            and T.stance_gain(world, actor, action.ref) > 0)
+        if action.ref and (idle or on_already or nobody):
             # **An inert row is not a power, for scoring purposes.** `is_power` is a
             # flat +6.0, which made any row beat any alternative -- so a row that can
             # accomplish nothing was chosen 231 times in 1,127 decisions. Zeroed
