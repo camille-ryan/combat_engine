@@ -3231,3 +3231,24 @@ last round: 0 of 100 questions gave a later fact away, one reader). It has
 not been scored alone on the whole of any adventure. Three states and not two:
 a blank answer from the model stays unsorted, so the next run asks it again,
 where a `False` would have looked like a decision.
+
+## What the page lets somebody notice before a fight (#1928)
+
+`converted.py --all` said 278 of 399 printed checks were missing, and the
+first plan was to write them all in as obstacles. Reading `_obstacle_try`
+stopped that: it runs on every character's turn without anybody choosing it,
+spends the action, and a success opens nothing. Filling in every lock and wall
+would have made the party weaker for no gain, which is this component's own
+failure mode.
+
+What was worth having was the look-and-listen block: 41 on fight pages, none
+of them in the game in any field. `scripts/checks.py` reads it by code.
+
+Read by eye against the page, one reader: 70 of 70 lines had the right number
+and the right words. 4 of 45 notices came at the wrong moment, all of them
+Insight, Heal or Religion judging somebody the party had not met yet, so only
+Perception is written. That rule was made after seeing the four, so the same
+pages cannot test it.
+
+The extracted text cuts a word at a line end with no space (`dripping` in two)
+and keeps a space at a real line end. That is what lets the halves be joined.
