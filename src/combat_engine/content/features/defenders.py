@@ -27,7 +27,6 @@ from combat_engine.engine import (
     Cast,
     CloseBurst,
     DamageType,
-    Gear,
     Health,
     Keyword,
     Melee,
@@ -38,7 +37,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import AttackDeclared, AttackRolled, Hit, Moved
-from combat_engine.engine.query import alive, enemies
+from combat_engine.engine.query import alive, enemies, swung
 
 from . import CHANNEL_DIVINITY
 
@@ -264,8 +263,7 @@ def fighter_grip(c: Cast) -> None:
         two_handed = c.build("great-weapon")
 
         def grip(ctx: dict[str, Any]) -> bool:
-            gear = world.get(me, Gear)
-            held = gear.main if gear is not None else None
+            held = swung(world, me, ctx)
             return (
                 with_a_weapon(ctx) and held is not None and held.two_handed == two_handed
             )

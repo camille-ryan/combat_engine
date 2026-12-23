@@ -60,6 +60,8 @@ from .query import (
     set_items_on,
     set_of,
     squares,
+    unused,
+    unused_by,
 )
 from .resolve import AttackResult, attack, deal_damage, heal, settle, temp_hp
 from .rng import Roll, average
@@ -473,6 +475,10 @@ def _associate_size(ref: str) -> Size:
         if member.value == word:
             return member
     return _Size.MEDIUM
+
+
+#: What a weapon in hand can add to an attack made with it.
+_SWINGS = ("attack", "damage", "crit_damage", "crit_range")
 
 
 @dataclass
@@ -20809,6 +20815,13 @@ class Cast:
             from .components import _CLIP
 
             key = f"{key} {_CLIP}"
+        if who == self.me and self.ref.startswith("i") and key in _SWINGS:
+            card = when
+
+            def when(ctx: dict[str, Any]) -> bool:
+                return (not unused(self.world, self.me, self.ref,
+                                   ctx.get("power") or "")
+                        and (card is None or card(ctx)))
         if dtype is not None and key not in ("damage", "crit_damage"):
             raise ValueError(
                 f"{self.ref}: c.bonus(dtype=) is the type of the extra "
@@ -21698,7 +21711,7 @@ class Cast:
             # every watcher-shaped verb in the surface.
             if holder and holder[0].suspended:
                 return
-            if running:
+            if running or unused_by(self.world, self.me, self.ref, ev):
                 return
             before = len(self.world.bus.log)
             held = len(self.world.effects.live)

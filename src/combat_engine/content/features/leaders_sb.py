@@ -299,13 +299,12 @@ def skald_charisma(c: Cast) -> None:
     putting a two-hander in hand mid-fight takes the swap away, which is
     better than the arming-time reads most gear gates here settle for.
     """
-    from combat_engine.engine.components import Gear
+    from combat_engine.engine.query import swung
     from combat_engine.engine.types import Ability
 
     def one_handed(world, eid) -> bool:  # noqa: ANN001
-        gear = world.get(eid, Gear)
-        return (gear is not None and gear.main is not None
-                and gear.main.hands == "one-handed")
+        weapon = swung(world, eid, {"power": "mba"})
+        return weapon is not None and weapon.hands == "one-handed"
 
     c.rolls_with("mba", Ability.CHA, on=c.me, until=When.ENCOUNTER,
                  when=one_handed)

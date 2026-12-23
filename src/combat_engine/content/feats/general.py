@@ -58,7 +58,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.components import Defences
-from combat_engine.engine.query import distance_between, holding, team
+from combat_engine.engine.query import distance_between, holding, swung, swung_by, team
 
 DIVINE = [Keyword.DIVINE]
 
@@ -544,7 +544,8 @@ def f233(c: Cast) -> None:
     group = arm.group
     c.bonus(
         "damage", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: bool(holding(c.world, c.me, group))
+        when=lambda ctx: swung(c.world, c.me, ctx) is not None
+        and bool(holding(c.world, c.me, group))
         and (p := get(ctx.get("power", ""))) is not None
         and Keyword.WEAPON in p.keywords,
     )
@@ -589,7 +590,8 @@ def f261(c: Cast) -> None:
         if not c.may("take the attack penalty for extra damage"):
             return
         c.penalty("attack", 2, on=c.me, until=When.EOT, once=True)
-        c.bonus("damage", heavy if c.wielding("two-handed") else light,
+        c.bonus("damage", heavy if c.wielding("two-handed") and swung_by(c.world, ev)
+                else light,
                 on=c.me, until=When.EOT, once=True)
 
     c.watch(AttackDeclared, swing, on=c.me, until=When.ENCOUNTER,
