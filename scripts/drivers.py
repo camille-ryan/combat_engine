@@ -100597,6 +100597,129 @@ def a_deity_carries_its_alignment_and_its_domains(out: Result) -> None:
              f" parsed-not-asked={sorted(parsed - wanted)}")
 
 
+def the_struck_creature_pays_the_surge(out: Result) -> None:
+    """"The target loses a healing surge", asked of every monster row printing it.
+
+    `Cast.spend_surge` bills the **caster** unless told otherwise, and nine rows
+    left it unsaid: the monster paid for its own hit. Two more named an argument
+    `surge_value` does not have and raised. So the rows come off the cards, and
+    each is swung until it lands.
+    """
+    import random
+    import re
+    import sqlite3
+
+    from combat_engine import db, story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Defenses, Health, Ident
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Bloodied, TurnStart, UseRestored
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.query import distance_between, enemies
+    from combat_engine.engine.types import Condition
+
+    con = sqlite3.connect(f"file:{db.GAME}?mode=ro", uri=True)
+    printed = [r for r, spec in con.execute("select ref, spec from monster_power")
+               if re.search(r"target (also )?loses (a|1|one) healing surge", spec)
+               and (p := REGISTRY.get(r)) is not None and p.attack is not None
+               and not p.trigger]
+    con.close()
+
+    def posed(ref: str, seed: int, surges: int = 5):  # noqa: ANN202
+        w, me, _ = _board(ref, seed, pose=True)
+        foe = min(enemies(w, me), key=lambda e: distance_between(w, me, e))
+        mine, theirs = w.get(me, Health), w.get(foe, Health)
+        defences = w.get(foe, Defenses)
+        assert mine and theirs and defences
+        mine.surges, theirs.surges = 3, surges
+        theirs.hp = theirs.max_hp = 400
+        defences.values = dict.fromkeys(defences.values, -60)
+        Cast(world=w, me=me, ref="probe").condition(
+            Condition.IMMOBILIZED, Condition.DAZED, until=When.ENCOUNTER, on=foe)
+        beside(w, me, foe)
+        return w, me, foe, mine, theirs
+
+    def beside(w: Any, who: int, to: int, gap: int = 1) -> None:
+        for x in range(w.grid.width):
+            for y in range(w.grid.height):
+                if w.grid.passable((x, y)) and w.grid.occupant((x, y)) is None:
+                    was = _at(w, who)
+                    w.grid.lift(who)
+                    place(w, who, (x, y))
+                    if distance_between(w, who, to) == gap:
+                        return
+                    w.grid.lift(who)
+                    place(w, who, was)
+
+    paid, wrong, never = [], [], []
+    for ref in printed:
+        # A row that drains only on a critical has to be swung until one comes.
+        for seed in range(1, 90):
+            w, me, foe, mine, theirs = posed(ref, 1)
+            w.rng._r = random.Random(seed)
+            use(w, me, ref, targets=[foe], spend=False)
+            if mine.surges != 3 or theirs.surges not in (4, 5):
+                wrong.append(ref)
+                break
+            if theirs.surges == 4:
+                paid.append(ref)
+                break
+        else:
+            never.append(ref)
+    nine = {"m80a0", "m135a0", "m455a0", "m695a0", "m1144a0", "m1617a0", "m1978a2",
+            "m1982a0", "m1987a2"}
+    out.that(not wrong, "the creature struck pays, and the monster does not", f"{wrong}")
+    out.that(nine | {"m1985a1", "m1986a2"} <= set(paid),
+             "every row this was written for was seen to drain one",
+             f"paid {len(paid)} of {len(printed)}; never seen: {never}")
+
+    # Nothing is printed for a target with none left.
+    w, me, foe, mine, theirs = posed("m1985a1", 1, surges=0)
+    use(w, me, "m1985a1", targets=[foe], spend=False)
+    out.that(theirs.hp == 400 and theirs.surges == 0,
+             "with none left to lose, m1985a1 takes nothing instead", f"{theirs.hp}")
+
+    # "When a creature adjacent to it becomes bloodied", and not two squares off.
+    for ref in ("m1985a1", "m1986a2"):
+        heard: dict[str, int] = {}
+        for name in ("two off", "itself", "adjacent"):
+            w, me, foe, mine, theirs = posed(ref, 1)
+            use(w, me, ref, targets=[foe], spend=True)
+            back: list[str] = []
+            w.bus.on(UseRestored, lambda ev, back=back: back.append(ev.power))
+            if name == "two off":
+                beside(w, foe, me, gap=2)
+            w.bus.emit(Bloodied(actor=me if name == "itself" else foe, source=me))
+            heard[name] = len(back)
+        out.that(heard == {"two off": 0, "itself": 0, "adjacent": 1},
+                 f"{ref} recharges for somebody adjacent and nobody else", f"{heard}")
+
+    # The aura, which does print what a creature with none left loses. In a fight
+    # that has started: the audit board runs the trait more than once.
+    for surges, asleep, lost in ((2, True, (1, 0)), (0, True, (0, 100)),
+                                 (2, False, (0, 0))):
+        w = story.field_encounter(5, 6, enemies=["m6674"]).world
+        enc = Encounter(w)
+        enc.start()
+        me = next(e for e, who in w.each(Ident) if who.ref == "m6674")
+        foe = enemies(w, me)[0]
+        body = w.get(foe, Health)
+        assert body is not None
+        body.surges, body.hp, body.max_hp = surges, 400, 400
+        probe = Cast(world=w, me=me, ref="probe")
+        if asleep:
+            probe.condition(Condition.UNCONSCIOUS, until=When.ENCOUNTER, on=foe)
+        # Resistance is no help: it "loses" them.
+        probe.resist(10, until=When.ENCOUNTER, on=foe)
+        beside(w, foe, me)
+        w.bus.emit(TurnStart(actor=foe, round=w.round))
+        got = (surges - body.surges, 400 - body.hp)
+        out.that(got == lost, f"m6674a0, {surges} left, "
+                 f"{'out cold' if asleep else 'awake'}: loses {lost}", f"{got}")
+
+
 def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     """An Intelligence of 1 and the AI may not look past what it does now. #1882.
 
@@ -103421,6 +103544,354 @@ def a_stated_xp_figure_says_it_is_not_scaled(out: Result) -> None:
     )
 
 
+def a_graph_keeps_the_paragraph_that_joins_two_people(out: Result) -> None:
+    """#1901. A page says who works for whom; the graph kept one sentence.
+
+    Through `ingest.main --refresh` and `ingest.harvest`, which are what run.
+    Every name here is invented.
+    """
+    import contextlib
+    import importlib
+    import io
+    import sys as _sys
+    import tempfile
+    from pathlib import Path as _Path
+
+    from combat_engine.story import graph as gr
+
+    ingest = importlib.import_module("ingest")
+    pad = " The rain kept on all that week and nobody went out in it."
+    pages = [
+        "Orla Venwick sells lamp oil from a cart." + pad * 3 + "\n\n"
+        "## Debts\nMost of the oil is stolen. Venwick owes money to Bramhold, and pays "
+        "it back in kind." + pad + "\n\n"
+        "Tarn Hollin keeps the ferry at Low Dunmere. Hollin is deaf." + pad
+        + "\n\n"
+        "The Warden of Low Dunmere has never met either." + pad,
+        # The word is somebody else's here, so it can mean two people.
+        "Ives Corbray and his cousin Pell Corbray share a house." + pad * 3
+        + "\n\nCorbray is out." + pad,
+        # No blank line anywhere, which is a digital PDF.
+        "Bramhold lies north." + pad * 14 + " Orla Venwick was born south.",
+        # Each of these halves is used alone, and each could mislead.
+        "Marrow is late. Hollows is empty. Farhaven is cold. Sunne waits "
+        "there. Reed left early to cut a reed." + pad * 3 + "\n\n"
+        "The part about Tarn Hollin and Bramhold starts on page 12." + pad,
+    ]
+    said = "Orla Venwick sells lamp oil from a cart."
+
+    def person(name: str, quote: str, kind: str = "person") -> gr.Entity:
+        return gr.Entity(id=gr._slug(name), name=name, kind=kind, facts=[
+            gr.Fact(text=quote, source="page", where="p0", quote=quote)])
+
+    was = ingest.MODULES, _sys.argv
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _Path(tmp) / "m"
+        (folder / "pages").mkdir(parents=True)
+        for n, text in enumerate(pages):
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        graph = gr.Graph()
+        for made in (
+                person("Orla Venwick", said),
+                person("Bramhold", "Bramhold lies north.", "place"),
+                person("Low Dunmere", "", "place"),
+                person("Dunmere", "", "place"),
+                person("Tarn Hollin", ""),
+                person("Warden of Low Dunmere", ""),
+                person("Ives Corbray", ""), person("Edda Marrow", ""),
+                person("Marrow Hill", "", "place"),
+                person("Keld Hollows", "", "place"),
+                person("Lady Sunne of Farhaven", ""),
+                person("Bram Reed", "")):
+            graph.add(made)
+        gr.save(graph, folder / "graph.json")
+        before = gr.load(folder / "graph.json")
+        try:
+            ingest.MODULES = _Path(tmp)
+            _sys.argv = ["ingest.py", "m", "--refresh"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                ingest.main()
+                once = (folder / "graph.json").read_text()
+                ingest.main()
+            twice = (folder / "graph.json").read_text()
+        finally:
+            ingest.MODULES, _sys.argv = was
+        after = gr.load(folder / "graph.json")
+
+        page = ("Mirelda Voss runs the tannery and hires only her cousins."
+                + pad * 3 + "\n2nd-lantern glow, tide step")
+
+        def ask(*_a: object, **_k: object) -> dict:
+            return {"entities": [
+                {"name": "Mirela Voss", "kind": "person",
+                 "quote": "Mirelda Voss runs the tannery and hires only her "
+                          "cousins."},
+                {"name": "lantern glow", "kind": "idea",
+                 "quote": "2nd-lantern glow, tide step"},
+                {"name": "tannery", "kind": "place",
+                 "quote": "Mirelda Voss runs the tannery and hires only her "
+                          "cousins."}]}
+
+        (folder / "pages" / "0000.txt").write_text(page)
+        read, tally, _ = ingest.harvest(
+            folder, [0], ingest.llm.Role(), say=False, sort=False, ask=ask)
+
+    def near(g: gr.Graph, name: str) -> list[str]:
+        found = g.find(name)
+        return [e.name for e in g.around(found)] if found else ["(nobody)"]
+
+    out.that("Bramhold" not in near(before, "Orla Venwick")
+             and "Bramhold" in near(after, "Orla Venwick"),
+             "two names in one paragraph are joined, and were not before",
+             f"{near(before, 'Orla Venwick')} -> {near(after, 'Orla Venwick')}")
+    orla, bram = after.find("Orla Venwick"), after.find("Bramhold")
+    told = after.between(orla, bram) if orla and bram else []
+    out.that(bool(told) and "owes money" in told[0].text
+             and told[0].source == "page" and told[0].where == "p0"
+             and told[0].text in pages[0] and "#" not in told[0].text,
+             "and asking about the two gives the book's own paragraph, with "
+             "its page", f"{[(f.where, f.text[:50]) for f in told]}")
+    out.that(orla is not None and [f.text for f in orla.facts] == [said],
+             "while asking about one of them gives what it gave before",
+             f"{[f.text[:50] for f in orla.facts] if orla else None}")
+    out.that(after.find("Venwick") is orla and after.find("Hollin") is not None,
+             "a person is found by half their name", f"{after.index}")
+    out.that(after.find("Corbray") is None,
+             "but not by a half two people share",
+             f"{after.find('Corbray')}")
+    halves = {w: (e.name if (e := after.find(w)) else None)
+              for w in ("Marrow", "Hollows", "Farhaven", "Reed", "Sunne")}
+    out.that(halves == {"Marrow": None, "Hollows": None, "Farhaven": None,
+                        "Reed": None, "Sunne": "Lady Sunne of Farhaven"},
+             "nor by a word in another name, half a place, the place "
+             "somebody is from, or an ordinary word", f"{halves}")
+    out.that("Bramhold" not in near(after, "Tarn Hollin"),
+             "and a line saying where to find it in the book joins nobody",
+             f"{near(after, 'Tarn Hollin')}")
+    out.that([e.name for e in after.mentions("Who runs Low Dunmere?")]
+             == ["Low Dunmere", "Dunmere"],
+             "though a player naming the longer place may still mean either",
+             f"{[e.name for e in after.mentions('Who runs Low Dunmere?')]}")
+    out.that(after.find("Low") is None and after.find("Warden") is None,
+             "nor a place by half, nor a word the book uses for a person "
+             "only with more after it", f"{sorted(after.index)}")
+    out.that("Dunmere" not in near(after, "Tarn Hollin")
+             and "Low Dunmere" in near(after, "Tarn Hollin"),
+             "a paragraph naming a place does not name another inside it",
+             f"{near(after, 'Tarn Hollin')}")
+    out.that(not any("Bramhold" in p.text and "Venwick" in p.text
+                     for p in after.passages if p.where == "p2"),
+             "a page with no blank line is cut up, so its first and last "
+             "sentence are not one paragraph",
+             f"{[len(p.text.split()) for p in after.passages]}")
+    out.that(once == twice, "refreshing twice changes nothing",
+             f"{len(once)} and {len(twice)} characters")
+    out.that([e.name for e in read.entities.values()]
+             == ["Mirelda Voss", "tannery"],
+             "a misread name is put back to the page's, and a list entry "
+             "with nothing said about it is dropped",
+             f"{[e.name for e in read.entities.values()]} {tally}")
+
+    curly = gr.Graph()
+    curly.add(person("Orla\u2019s Rest", "", "place"))
+    out.that(curly.find("Orla's Rest") is not None,
+             "a name printed with a curly apostrophe is found by typing a "
+             "straight one", f"{curly.index}")
+
+    # Strongest first, because a reader takes the first few.
+    g = gr.Graph()
+    for name in ("Ansa", "Bodo", "Cyra"):
+        g.add(person(name, "Ansa trusts Cyra." if name == "Ansa" else name))
+    g.passages = [gr.Passage("Ansa and Bodo.", "p1")] * 3
+    gr.derive(g)
+    out.that(near(g, "Ansa") == ["Cyra", "Bodo"],
+             "one sentence naming two of them comes before three paragraphs",
+             f"{near(g, 'Ansa')}")
+
+
+def a_setting_page_is_read_in_pieces_and_an_adventure_page_is_not(
+        out: Result) -> None:
+    """#1911. Asked about a packed page, the model stops before the end.
+
+    One invented book with both kinds of page in it, through `harvest`, with
+    a stub that offers the same three names every time.
+    """
+    import importlib
+    import tempfile
+    from pathlib import Path as _Path
+
+    ingest = importlib.import_module("ingest")
+    names = ("A brass key hangs by the door. The gate sergeant keeps a ledger "
+             "there. The Tallow Bell rings at dusk.")
+    town = ("The town of Low Dunmere stands on a hill above the river, and "
+            "its people trade in wool and salt with the farms around it. ")
+    party = ("The PCs can search the room. If the characters open the chest, "
+             "the party must make a check, and the heroes may flee. ")
+    # As many words above the heading as below it, so a cut by count alone
+    # falls just under it.
+    setting = (names + "\n\n" + town * 9 + "\n\n## The Salt Gate\n\n"
+               + town * 9 + "\n\n" + names)
+    played = names + "\n\n" + "\n\n".join([party * 10] * 3)
+    pages = [setting] * 6 + [played] * 6
+    sent: list[str] = []
+
+    def ask(_role: object, messages: list[dict], _schema: dict) -> dict:
+        sent.append(messages[-1]["content"].partition("\n\n")[2])
+        return {"entities": [
+            {"name": "brass key", "kind": "thing",
+             "quote": "A brass key hangs by the door."},
+            {"name": "gate sergeant", "kind": "person",
+             "quote": "The gate sergeant keeps a ledger there."},
+            {"name": "Tallow Bell", "kind": "thing",
+             "quote": "The Tallow Bell rings at dusk."}]}
+
+    def read(n: int) -> tuple[list[str], set[str], dict]:
+        sent.clear()
+        graph, tally, _ = ingest.harvest(
+            folder, [n], ingest.llm.Role(), say=False, sort=False, ask=ask)
+        return (list(sent), {e.name for e in graph.entities.values()}, tally)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _Path(tmp)
+        (folder / "pages").mkdir()
+        for n, text in enumerate(pages):
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        parts, kept, tally = read(2)
+        whole, found, _ = read(9)
+    sizes = [len(p.split()) for p in parts]
+    out.that(len(parts) >= 2 and max(sizes) < 1.6 * ingest.PIECE,
+             "a long setting page is read in pieces", f"{sizes} words")
+    out.that(" ".join(" ".join(parts).split()) == " ".join(setting.split()),
+             "and every word of it is read once, in order",
+             f"{sum(sizes)} of {len(setting.split())} words")
+    out.that(not any(p.rstrip().endswith("The Salt Gate") for p in parts)
+             and any("The Salt Gate\n" in p for p in parts),
+             "a heading stays with the text under it",
+             f"{[p[-30:] for p in parts]}")
+    out.that(whole == [played], "an adventure page is read whole",
+             f"{[len(p.split()) for p in whole]} words")
+    out.that(kept == {"gate sergeant", "Tallow Bell"},
+             "on a setting page an ordinary thing is not a name, while a "
+             "person without one is still kept", f"{sorted(kept)}")
+    out.that(tally["common"] == len(parts), "and what was dropped is counted",
+             f"{tally['common']} for {len(parts)} pieces")
+    out.that("brass key" in found,
+             "but in an adventure a key is worth keeping", f"{sorted(found)}")
+
+
+def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
+    """#1908. A book tells how the world changed once its adventure is over.
+
+    Camille: *"shouldn't factor into play unless the party completes the
+    adventure"*. An invented book through `ingest.py --refresh`, then read
+    back by the loader the game uses.
+    """
+    import contextlib
+    import importlib
+    import io
+    import sys
+    import tempfile
+    from pathlib import Path as _Path
+    from types import SimpleNamespace
+
+    from combat_engine import db
+    from combat_engine.story import graph as gr
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import shelf
+
+    ingest = importlib.import_module("ingest")
+    leaks = importlib.import_module("leaks")
+    town = ("The town of Low Dunmere stands on a hill above the river, and "
+            "its people trade in wool and salt with the farms around it. ")
+    party = ("The PCs can search the room. If the characters open the chest, "
+             "the party must make a check, and the heroes may flee. ")
+    mayor = "Orsa Quillimar keeps the Tallow Bell. "
+    fall = ("Orsa Quillimar lies dead under the Tallow Bell. People say Quillimar earned "
+            "it. ")
+    heir = "Jorrick Pell rules Low Dunmere now, and Orsa Quillimar is forgotten. "
+    told, played = town * 12, party * 12
+    book = [told] * 4 + [mayor + played] + [played] * 5
+    book += ["## Aftermath\n\n" + played, played]
+    book += ["# Epilogue\n\n" + fall + told, "## The Salt Gate\n\n" + heir + told,
+             told, "# Appendix: Gear\n\n" + told, told]
+    late = {12, 13, 14}
+    pages = dict(enumerate(book))
+    out.that(shelf.afterwards(pages) == late,
+             "the pages after the ending are locked up to the appendix, "
+             "whatever they are headed",
+             f"{sorted(shelf.afterwards(pages))}")
+    out.that(shelf.adventures(pages) == [(4, 11)]
+             and 10 not in shelf.afterwards(pages),
+             "while the same word inside the adventure heads a scene, which "
+             "is played", f"{shelf.adventures(pages)}")
+    # Six pages, because the sorter reads a shorter gap as one adventure.
+    twice = dict(enumerate(book[:15] + [told] * 3 + [played] * 8
+                           + [told] * 4))
+    out.that(shelf.afterwards(twice) == set(range(12, 18)),
+             "a second adventure in the book is not locked by the first",
+             f"{sorted(shelf.afterwards(twice))}")
+    far = dict(enumerate(book[:12] + [told] * 4 + ["# Epilogue\n\n" + told]))
+    out.that(not shelf.afterwards(far),
+             "nor is a page long after the ending", f"{shelf.afterwards(far)}")
+
+    def fact(text: str, n: int) -> gr.Fact:
+        return gr.Fact(text=text, source="page", where=f"p{n}", quote=text)
+
+    first = gr.Graph()
+    for name, kind, facts in (
+            ("Orsa Quillimar", "person", [fact(mayor.strip(), 4),
+                                     fact(fall.strip(), 12)]),
+            ("Tallow Bell", "thing", [fact(mayor.strip(), 4)]),
+            ("Jorrick Pell", "person", [fact(heir.strip(), 13)])):
+        first.add(gr.Entity(id=gr._slug(name), name=name, kind=kind,
+                            facts=facts))
+    root, modules, leak_root = db.ROOT, ingest.MODULES, leaks.ROOT
+    argv = sys.argv
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _Path(tmp) / "modules" / "driver-after"
+        (folder / "pages").mkdir(parents=True)
+        for n, text in pages.items():
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        gr.save(first, folder / "graph.json")
+        try:
+            db.ROOT = leaks.ROOT = _Path(tmp)
+            ingest.MODULES = _Path(tmp) / "modules"
+            sys.argv = ["ingest.py", "driver-after", "--refresh"]
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                ingest.main()
+                ingest.main()
+            run_mod.forget_canon("driver-after")
+            seen = run_mod._canon(SimpleNamespace(id="driver-after"))
+            guarded = leaks._entity_candidates()
+        finally:
+            db.ROOT, ingest.MODULES, leaks.ROOT = root, modules, leak_root
+            sys.argv = argv
+            run_mod.forget_canon("driver-after")
+        whole = gr.load(folder / "graph.json", ended=True)
+    known = [f.text for f in seen.find("Orsa Quillimar").facts]
+    out.that(known == [mayor.strip()],
+             "play knows what was true before the ending and not after",
+             f"{known}")
+    out.that(seen.find("Jorrick Pell") is None,
+             "and somebody met only after it is a stranger")
+    out.that(seen.find("Quillimar") is None,
+             "nor is anybody known by a name first used after it",
+             f"{seen.find('Orsa Quillimar').aliases}")
+    text = " ".join(p.text for p in seen.passages)
+    out.that("Orsa Quillimar keeps" in text and "lies dead" not in text
+             and "rules Low Dunmere" not in text,
+             "nor does a paragraph give it away", f"{len(seen.passages)} kept")
+    out.that([f.after for f in whole.find("Orsa Quillimar").facts] == [False, True]
+             and whole.find("Jorrick Pell") is not None
+             and any(p.after and "lies dead" in p.text for p in whole.passages),
+             "all of it is still in the file after two refreshes")
+    out.that("2 facts locked" in said.getvalue(),
+             "and the lock is said out loud", said.getvalue()[:120])
+    out.that(any("jorrick" in str(k).lower() for k in guarded),
+             "the name check still knows the names in the locked part",
+             f"{len(guarded)} names")
+
+
 def a_graph_fact_is_a_claim_and_not_page_furniture(out: Result) -> None:
     """#916. 18 of chapter 1's 188 facts claimed nothing.
 
@@ -103756,7 +104227,7 @@ def a_rule_for_running_the_session_is_not_a_fact_about_the_world(
 
     canned: dict = {"entities": [
         {"name": "The Long Climb", "kind": "place", "quote": toc},
-        {"name": "renown", "kind": "idea", "quote": admin},
+        {"name": "Renown", "kind": "idea", "quote": admin},
         {"name": "gate sergeant", "kind": "person", "quote": world},
     ]}
 
@@ -172874,6 +173345,11 @@ DRIVERS = {
         " the parsed domain set is EXACTLY the one 196 feats' prerequisites"
         " ask about (#454)",
     ),
+    "surge_drain": (
+        the_struck_creature_pays_the_surge,
+        "a monster's hit drains a healing surge from whoever it struck and not"
+        " from itself (#1914)",
+    ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,
         "a creature with an Intelligence of 1 is never shown anything about a"
@@ -173068,6 +173544,18 @@ DRIVERS = {
     "challenge_says": (
         a_challenge_says_what_each_check_meant,
         "a challenge says what each check meant (#932)",
+    ),
+    "graph_paragraphs": (
+        a_graph_keeps_the_paragraph_that_joins_two_people,
+        "the graph keeps the paragraph that joins two people (#1901)",
+    ),
+    "graph_setting_pages": (
+        a_setting_page_is_read_in_pieces_and_an_adventure_page_is_not,
+        "a setting page is read in pieces, an adventure page whole (#1911)",
+    ),
+    "graph_afterwards": (
+        what_an_ending_changed_stays_out_of_play,
+        "what an ending changed stays out of play (#1908)",
     ),
     "graph_edges": (
         the_graph_has_edges_and_can_answer_about_a_pair,

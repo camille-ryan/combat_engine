@@ -40,6 +40,17 @@ _LOUD, _QUIET = 3.0, 1.5
 #: What it costs to change from one kind to the other between two pages.
 _TURN = 4.0
 
+#: A line that is only this, just after an adventure, starts the part that
+#: tells what its ending changed. **Only after the last page:** inside an
+#: adventure the same word heads the last scene, which is played.
+_AFTER = re.compile(r"^\W*(?:epilogue|aftermath)\W*$", re.I | re.M)
+
+#: The back of the book, which gives nothing away.
+_BACK = re.compile(r"^\W*(?:an )?appendix\b[^.\n]*$", re.I | re.M)
+
+#: How many pages with words on them after the last one may pass before it.
+_SOON = 2
+
 
 def _lean(text: str) -> float:
     words = len(text.split())
@@ -88,6 +99,34 @@ def adventures(pages: dict[int, str]) -> list[tuple[int, int]]:
         was = now
     return [(a, b) for a, b in found
             if not _advice([pages[n] for n in order if a <= n <= b])]
+
+
+def afterwards(pages: dict[int, str]) -> frozenset[int]:
+    """The pages that say what happened once an adventure was over.
+
+    They run from the epilogue to the next adventure, the appendix or the end
+    of the book. The whole run and not each page: most of it is headed like
+    any page about the world. Camille, #1908:
+
+    > *"This is definitely post-adventure and shouldn't factor into play
+    > unless the party completes the adventure and the DM continues the
+    > story."*
+    """
+    played = adventures(pages)
+    found: set[int] = set()
+    for i, (_, last) in enumerate(played):
+        stop = played[i + 1][0] if i + 1 < len(played) else max(pages) + 1
+        rest = [n for n in sorted(pages) if last < n < stop
+                and len(pages[n].split()) >= _THIN]
+        start = next((k for k, n in enumerate(rest[:_SOON])
+                      if _AFTER.search(pages[n])), None)
+        if start is None:
+            continue
+        for n in rest[start:]:
+            if _BACK.search(pages[n]):
+                break
+            found.add(n)
+    return frozenset(found)
 
 
 def pages_in(folder: Path) -> dict[int, str]:

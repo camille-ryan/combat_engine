@@ -1204,7 +1204,7 @@ def m1978a2(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.spend_surge()
+    c.spend_surge(on=c.target)
     c.heal(5, on=c.me)
 
 

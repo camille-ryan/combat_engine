@@ -96,6 +96,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+import heavy
 from combat_engine.story import intake, llm, propose, shelf
 from combat_engine.story import module as module_mod
 
@@ -142,11 +143,16 @@ def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
     checkpoint = None if dry else into / "rulings.jsonl"
     if checkpoint is not None:
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    fold = propose.same_heading(llm.Role(
+        model=model, base_url=url, temperature=0.0, max_tokens=600,
+        num_ctx=8192, timeout=200, think=False))
+
+    def same(places: list[propose.Candidate]) -> str:
+        heavy.card(url, f"convert.py {module_id}")
+        return fold(places)
+
     ruled = propose.adjudicate(
-        module_id, pages, classify=intake.classifier(),
-        same=propose.same_heading(llm.Role(
-            model=model, base_url=url, temperature=0.0, max_tokens=600,
-            num_ctx=8192, timeout=200, think=False)),
+        module_id, pages, classify=intake.classifier(), same=same,
         use_outline=use_outline, checkpoint=checkpoint, budget=budget)
     print(f"\n  ruled {len(ruled.rulings)}  resumed {ruled.resumed}  "
           f"unruled {ruled.unruled}  {ruled.seconds:.0f}s")

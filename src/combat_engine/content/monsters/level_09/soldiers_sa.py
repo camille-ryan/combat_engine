@@ -275,7 +275,7 @@ def m1111a4(c: Cast) -> None:
 def m1144a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.spend_surge()
+        c.spend_surge(on=c.target)
         c.immobilized(until=When.SAVE_ENDS)
 
 
@@ -797,7 +797,7 @@ def m1982a0(c: Cast) -> None:
         c.hit()
         c.grab()
         if c.crit:
-            c.spend_surge()
+            c.spend_surge(on=c.target)
 
 
 @power(

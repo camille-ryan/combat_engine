@@ -1104,7 +1104,7 @@ def m455a0(c: Cast) -> None:
     what `c.spend_surge` is."""
     if c.strike():
         c.hit()
-        c.spend_surge()
+        c.spend_surge(on=c.target)
     c.shift(3)
 
 

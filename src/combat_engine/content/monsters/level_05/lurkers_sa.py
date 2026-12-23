@@ -838,7 +838,7 @@ def m1986a2(c: Cast) -> None:
     if not any(eff.label == label for eff in c.world.effects.of(me)):
 
         def bled(ev: Bloodied) -> None:
-            if c.distance(ev.actor) <= 2:
+            if ev.actor != me and c.distance(ev.actor) <= 1:
                 c.restore_use(c.ref, on=me)
 
         c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, label=label)

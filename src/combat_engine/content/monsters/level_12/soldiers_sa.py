@@ -1767,7 +1767,7 @@ def m1617a0(c: Cast) -> None:
     if not c.strike():
         return
     c.hit()
-    c.spend_surge()
+    c.spend_surge(on=c.target)
     c.immobilized(until=When.SAVE_ENDS)
 
 
