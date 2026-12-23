@@ -2834,6 +2834,9 @@ def _die(world: World, eid: int) -> None:
     turns keeps running until its slot comes around -- see `Effects.bereave`
     and `Encounter.advance`. Only what nothing could ever end is cleared now.
     """
+    from .movement import back_on_the_board
+
+    riders = list(world.relations.targets(Relation.RIDDEN_BY, eid))
     world.bus.emit(Died(actor=eid))
     world.effects.bereave(eid, "died")
     # **Applied through the ordinary door, after `bereave`.** Through
@@ -2851,3 +2854,5 @@ def _die(world: World, eid: int) -> None:
         if eid in (source, target) and not world.effects.carries(kind, source, target):
             world.relations.clear(kind, source, target, "died")
     world.grid.lift(eid)
+    for rider in riders:
+        back_on_the_board(world, rider)

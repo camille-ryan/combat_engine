@@ -168026,6 +168026,105 @@ def a_move_can_be_stopped(out: Result) -> None:
     out.that(not is_(w, me, C.STUNNED), "CONTROL: that last one was not held")
 
 
+def nobody_goes_missing(out: Result) -> None:
+    """A living creature in play fills a square. #1893.
+
+    Coming back: *"you return to play in the space you vacated or the nearest
+    unoccupied space"*. And a rider is still there when its mount dies.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine import movement
+    from combat_engine.engine.components import Health, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid, distance, footprint
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Condition, Relation, Size, Team
+
+    def board() -> tuple[World, int, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        return (w, dummy.spawn(w, square=(3, 5), team=Team.PC),
+                dummy.spawn(w, square=(6, 5), team=Team.PC))
+
+    def at(w: World, who: int) -> tuple[int, int]:
+        return w.need(who, Position).square
+
+    def away(w: World, who: int) -> Effect:
+        return w.effects.apply(who, who, When.ENCOUNTER, label="drivers:away",
+                               conditions=(Condition.REMOVED,))
+
+    def kill(w: World, who: int) -> None:
+        w.damage(who, who, w.need(who, Health).hp + 200)
+
+    # -- coming back -----------------------------------------------------------
+    w, me, other = board()
+    gone = away(w, me)
+    w.effects.end(gone, "back")
+    out.that(at(w, me) == (3, 5) and w.grid.bodies((3, 5)) == [me],
+             "nobody in its square, it comes back to the one it left")
+    w, me, other = board()
+    gone = away(w, me)
+    movement.walk(w, other, [(5, 5), (4, 5), (3, 5)])
+    w.effects.end(gone, "back")
+    out.that(at(w, other) == (3, 5) and distance(at(w, me), (3, 5)) == 1
+             and w.grid.bodies(at(w, me)) == [me],
+             "somebody in it, it comes back beside them", f"at {at(w, me)}")
+    w, me, other = board()
+    gone = away(w, me)
+    w.grid.blocking.add((3, 5))
+    w.effects.end(gone, "back")
+    out.that(distance(at(w, me), (3, 5)) == 1 and w.grid.bodies(at(w, me)) == [me],
+             "nor does it come back inside a wall", f"at {at(w, me)}")
+    w, me, other = board()
+    w.need(me, Position).size = Size.LARGE
+    movement.place(w, me, (3, 5))
+    gone = away(w, me)
+    movement.walk(w, other, [(5, 5), (4, 5)])
+    w.effects.end(gone, "back")
+    mine = footprint(at(w, me), Size.LARGE)
+    out.that((4, 5) not in mine and all(w.grid.bodies(sq) == [me] for sq in mine),
+             "a Large one needs room for all of it", f"at {at(w, me)}")
+    w, me, other = board()
+    first, second = away(w, me), away(w, me)
+    w.effects.end(first, "back")
+    out.that(not w.grid.squares_of(me), "away twice, it is not back after one")
+    w.effects.end(second, "back")
+    out.that(w.grid.bodies((3, 5)) == [me], "it is after both")
+
+    # -- a mount dies ------------------------------------------------------------
+    def ride() -> tuple[World, int, int]:
+        w, me, steed = board()
+        w.need(steed, Position).size = Size.LARGE
+        movement.place(w, steed, (6, 5))
+        w.relations.set(Relation.RIDDEN_BY, steed, me)
+        movement.walk(w, steed, [(7, 5), (8, 5)])
+        return w, me, steed
+
+    w, me, steed = ride()
+    out.that(at(w, me) == (8, 5) and not w.grid.squares_of(me),
+             "premise: in the saddle, it fills no square of its own")
+    kill(w, steed)
+    out.that(w.grid.bodies((8, 5)) == [me] and at(w, me) == (8, 5),
+             "its mount dead, it is there on its own",
+             f"at {at(w, me)}, {w.grid.squares_of(me)}")
+    w, me, steed = ride()
+    kill(w, me)
+    out.that(not w.grid.squares_of(me) and steed in w.grid.bodies((8, 5)),
+             "CONTROL: a dead rider fills none, and its mount still does")
+    w, me, steed = ride()
+    gone = away(w, me)
+    w.effects.end(gone, "back")
+    out.that(not w.grid.squares_of(me) and w.grid.occupant((8, 5)) == steed,
+             "CONTROL: one that comes back in the saddle is not put beside it",
+             f"{w.grid.squares_of(me)}")
+    w, me, steed = ride()
+    away(w, me)
+    kill(w, steed)
+    out.that(not w.grid.squares_of(me),
+             "CONTROL: one out of play stays out when its mount dies")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -174378,6 +174477,8 @@ DRIVERS = {
                "no fight starts with two creatures on one square"),
     "stopped": (a_move_can_be_stopped,
                 "a creature stopped part way through its move stays there"),
+    "missing": (nobody_goes_missing,
+                "a living creature in play fills a square"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

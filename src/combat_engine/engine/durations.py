@@ -1020,26 +1020,14 @@ class Effects:
     def _back_on_the_board(self, who: int) -> None:
         """Put a returning creature's footprint back. `#1329`.
 
-        Only when nothing is standing in the way: the square may have
-        been walked into while the creature was away, which is the whole
-        point of freeing it. A caller that cares -- `c.reappear(at=)` --
-        chooses the nearest unoccupied space itself, and this is the
-        quiet restore for a hold that simply expired.
+        The square may have been walked into while the creature was away,
+        which is the whole point of freeing it, and then it is the nearest
+        free one. `c.reappear(at=)` chooses for itself; this is the quiet
+        restore for a hold that simply expired.
         """
-        from .components import Position as _Pos
-        from .grid import footprint as _footprint
-        from .movement import in_play
+        from .movement import back_on_the_board
 
-        if not in_play(self.world, who):
-            return                     # another hold has it away, or it died
-        spot = self.world.get(who, _Pos)
-        if spot is None or self.world.grid.squares_of(who):
-            return
-        want = _footprint(spot.square, spot.size)
-        if any(self.world.grid.occupant(sq) not in (None, who)
-               for sq in want):
-            return
-        self.world.grid.place(who, frozenset(want))
+        back_on_the_board(self.world, who)
 
     def _lift(self, eff: Effect, why: str) -> None:
         """Take off everything the effect installed. It stays standing.
