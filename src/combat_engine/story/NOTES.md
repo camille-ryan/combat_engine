@@ -3252,3 +3252,13 @@ pages cannot test it.
 
 The extracted text cuts a word at a line end with no space (`dripping` in two)
 and keeps a space at a real line end. That is what lets the halves be joined.
+
+## A challenge shows words and records numbers (#1767)
+
+`Line` is one string with two readings: the string itself has the d20, the
+DC and the count, and `Line.shown` is what a player reads. The numbers stay
+the string, because the campaign log and many drivers read them off it.
+Anything that prints to a person asks for `shown`; `play.py --dice` does not.
+
+A roleplay roll and a puzzle roll still print their numbers. Only challenges
+and what is noticed before a fight have plain words so far.

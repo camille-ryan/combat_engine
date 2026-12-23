@@ -108,7 +108,7 @@ class Story:
         self.lines.append({
             "n": len(self.lines),
             "kind": getattr(line, "kind", "scene"),
-            "text": str(line),
+            "text": line.shown,
             "scene": scene,
         })
 

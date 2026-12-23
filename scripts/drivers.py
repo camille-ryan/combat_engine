@@ -48,6 +48,7 @@ exercised. Seconds to run, so `check.py` runs them every time.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import time
 from collections.abc import Callable, Collection, Sequence
@@ -98374,6 +98375,14 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
         "and a fight the party wins anyway looks identical either way",
         f"{len(rolled)} roll(s), spent {made.challenge_spent}",
     )
+    sums = [ln.shown for ln in made.lines if SCAFFOLD.search(ln.shown)]
+    out.that(
+        bool(rolled) and not sums
+        and any(SCAFFOLD.search(str(ln)) for ln in rolled),
+        "and a player is shown none of its numbers, inside a fight as "
+        "outside one, while the record keeps them (#1767)",
+        f"{len(rolled)} roll(s); numbers shown: {sums[:2]}",
+    )
     rounds_used = made.challenge_standards
     out.that(
         set(made.challenge_spent) <= set(mod.IN_COMBAT_ACTIONS)
@@ -98518,7 +98527,8 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     budget = world.need(actor, Budget)
     had = (budget.standard, budget.move, budget.minor)
     before = len(run.attempts)
-    run_mod._in_combat_try(encounter, run, floor, actor, step_a, {}, set())
+    run_mod._in_combat_try(encounter, run, floor, actor, step_a, {}, set(),
+                           camp)
     now = (budget.standard, budget.move, budget.minor)
     out.that(
         len(run.attempts) > before and step_a.challenge_spent,
@@ -98546,7 +98556,8 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
             encounter.spend(actor, what)
     step_b = run_mod.Step(scene=module.scene('f'))
     held = len(run.attempts)
-    run_mod._in_combat_try(encounter, run, floor, actor, step_b, {}, set())
+    run_mod._in_combat_try(encounter, run, floor, actor, step_b, {}, set(),
+                           camp)
     out.that(
         len(run.attempts) == held and not step_b.challenge_spent,
         "and a character with NOTHING LEFT TO SPEND does not roll at all -- "
@@ -98583,7 +98594,7 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
         raised = ""
         try:
             run_mod._in_combat_try(encounter, run, floor, outsider, step_c,
-                                   {}, set())
+                                   {}, set(), camp)
         except Exception as exc:
             raised = f"{type(exc).__name__}: {exc}"
         out.that(
@@ -130001,6 +130012,149 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
     )
 
 
+#: A challenge's own arithmetic, in any of the forms it is printed. #1767.
+SCAFFOLD = re.compile(
+    r"d20=|total=| vs |\bDC\b|\d/\d|success\(es\)|complexity-")
+
+
+def a_challenge_shows_a_player_words_and_keeps_the_numbers(
+        out: Result) -> None:
+    """The player reads who tried what and how close it was. #1767.
+
+    **Every outcome is forced, not hoped for**: `attempt` is what makes the
+    line, and a check's own total and DC say which words are true of it.
+    """
+    import contextlib
+    import io
+    from dataclasses import replace
+
+    import play as play_mod
+    from combat_engine.api import story as page
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.challenge import Attempt, Running
+
+    where = ROOT / "scripts/fixtures/modules/sunken-mill.json"
+    module = mod.load(where)
+    campaign = run_mod.begin(module, seed=7)
+    campaign.scene = "wheelhouse"
+    # Dealt names here ARE the class names, which cannot tell the two apart.
+    names = ["Ansel", "Brida", "Corm", "Della"]
+    campaign.personas = [replace(campaign.persona(i), name=n)
+                         for i, n in enumerate(names)]
+    seen = page.Story(id="probe", module=module, campaign=campaign)
+    made = run_mod.step(campaign, module, record=False,
+                        narrate=lambda ln: seen.seen(ln, "wheelhouse"))
+    rolls = [ln for ln in made.lines if ln.kind == "roll"]
+    out.that(len(rolls) > 3 and all("d20=" in str(ln) for ln in rolls)
+             and any("successes" in str(ln) for ln in made.lines),
+             "the record keeps every d20 and the count",
+             f"{len(rolls)} rolls")
+    sent = [row["text"] for row in seen.lines]
+    out.that(len(sent) == len(made.lines)
+             and not [t for t in sent if SCAFFOLD.search(t)],
+             "and the page is sent none of them",
+             f"{[t for t in sent if SCAFFOLD.search(t)][:2]}")
+    told = [ln.shown.strip() for ln in rolls]
+    out.that(all(t.split()[0] in names for t in told),
+             "each check is told by the character's NAME, not the class",
+             f"{told[:2]}")
+
+    def printed(*flags: str) -> str:
+        into = io.StringIO()
+        with contextlib.redirect_stdout(into):
+            play_mod.play(str(where), seed=7, save_as="", quiet=False,
+                          solo=True, no_llm=True, god=True,
+                          dice="dice" in flags)
+        return into.getvalue()
+
+    plain, dice = printed(), printed("dice")
+    out.that("d20=" not in plain and "successes," not in plain
+             and "gets through it" in plain,
+             "and so is the terminal, which ends on how it came out")
+    out.that("d20=" in dice and "successes," in dice,
+             "THE CONTROL: `--dice` prints the numbers back")
+
+    hit = Attempt(slot=0, cls="fighter", skill="athletics", band="moderate",
+                  dc=13, natural=9, total=13, success=True, counted="success")
+    cases = {
+        "only just manages": hit,
+        "manages it easily": replace(hit, total=20),
+        "only just fails": replace(hit, total=12, success=False,
+                                   counted="failure"),
+        "gets nowhere": replace(hit, total=4, success=False,
+                                counted="failure"),
+        "it helps": replace(hit, counted="assist"),
+        "second try": replace(hit, rerolled=True),
+        "no help here": replace(hit, counted="not a listed skill"),
+        "enough of them": replace(hit, slot=-1, rolled_by=4),
+        "too few of them": replace(hit, slot=-1, rolled_by=4, success=False,
+                                   counted="failure"),
+    }
+    wrong = {want: run_mod.told_try(one, "Ann")
+             for want, one in cases.items()
+             if want not in run_mod.told_try(one, "Ann")}
+    out.that(not wrong, "each way a check can go has its own words", f"{wrong}")
+
+    scene = module.scene("wheelhouse")
+    ends = [run_mod.told_end(Running(scene=scene, level=2, needs=4,
+                                     successes=s, failures=f))
+            for s, f in ((4, 0), (4, 1), (4, 2), (3, 3), (1, 3))]
+    out.that(len(set(ends)) == 5
+             and all("against" not in e for e in ends[:3])
+             and all("against" in e for e in ends[3:]),
+             "and so does each way the whole thing can end", f"{ends}")
+
+
+def a_dead_party_is_not_a_finished_adventure(out: Result) -> None:
+    """`Campaign.ended` tells the two apart, and it survives a save. #1230.
+
+    What an adventure's ending changed may only open for a party that got
+    there (#1916), so this is the field that will be asked.
+    """
+    import contextlib
+    import io
+    import json as js
+    import tempfile
+
+    import play as play_mod
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def book(xp: int, rank: str, count: int) -> dict:
+        return {"id": "probe", "party_level": 1, "start": "a", "scenes": [
+            {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+             "xp": xp, "foes": [{"count": count, "name": "x", "rank": rank}]},
+            {"id": "b", "kind": "roleplay", "name": "B", "brief": "Talk.",
+             "exits": []}]}
+
+    for raw, want, line in (
+            (book(100, "standard", 2), "module", "=== finished ==="),
+            (book(6000, "elite", 8), "wiped", "the party is dead")):
+        module = mod.parse(raw, Path("<driver>"))
+        campaign = run_mod.begin(module, seed=1)
+        while not campaign.finished:
+            run_mod.step(campaign, module, record=False)
+        back = save_mod.from_dict(js.loads(js.dumps(
+            save_mod.to_dict(campaign))))
+        out.that(campaign.ended == want
+                 and bool(campaign.party.sheets) == (want == "module"),
+                 f"this campaign ended `{want}`",
+                 f"{campaign.ended!r}, {len(campaign.party.sheets)} alive")
+        out.that(back.ended == want, "and a save still says so",
+                 f"{back.ended!r}")
+        with tempfile.TemporaryDirectory() as tmp:
+            at = Path(tmp) / "module.json"
+            at.write_text(js.dumps(raw))
+            into = io.StringIO()
+            with contextlib.redirect_stdout(into):
+                play_mod.play(str(at), seed=1, save_as="", quiet=False,
+                              solo=True, no_llm=True)
+        out.that(line in into.getvalue(), "and the terminal says which",
+                 into.getvalue().strip().splitlines()[-4:][0])
+
+
 def a_challenge_says_what_each_check_meant(out: Result) -> None:
     """A challenge emitted five mechanical lines and nothing else. #932.
 
@@ -143108,6 +143262,12 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
     roll_at = [i for i, ln in enumerate(narrated) if ln.kind == "roll"]
     last_dm = max((i for i, ln in enumerate(narrated) if ln.kind == "dm"),
                   default=-1)
+    bare = [ln.shown for ln in narrated if SCAFFOLD.search(ln.shown)]
+    out.that(bool(roll_at) and not bare
+             and any(SCAFFOLD.search(str(narrated[i])) for i in roll_at),
+             "a narrated challenge shows the player no number either, and"
+             " its record still has them (#1767)",
+             f"{len(roll_at)} roll line(s); numbers shown: {bare[:2]}")
     out.that(any(i < last_dm for i in roll_at),
              "a narrated challenge prints a roll **before** its last DM"
              " reply, so the number sits with the moment rather than in a"
@@ -172786,6 +172946,11 @@ def what_may_be_noticed_before_a_fight_is_rolled_and_costs_nothing(out: Result) 
              "**a sentence is told exactly when somebody beat its number** -- "
              "both ways round over eight seeds, handed-over fights included",
              f"wrong {wrong}, low only {heard}, both {both}")
+    tells = [ln for ln in step.lines if "Perception DC" in str(ln)]
+    out.that(bool(tells) and not [ln for ln in tells
+                                  if SCAFFOLD.search(ln.shown)],
+             "and a player is shown who noticed, never the number (#1767)",
+             f"{[ln.shown for ln in tells]}")
     top = max((t for _s, _k, _d, t in step.noticing), default=0)
     level, above = (played([{"skill": "perception", "dc": n, "says": low}], 7,
                            god=True)[2] for n in (top, top + 1))
@@ -174332,6 +174497,14 @@ DRIVERS = {
         a_challenge_tells_the_dm_which_way_the_last_check_moved,
         "a success reads as nearer winning, a failure as nearer a cost "
         "(#1767)",
+    ),
+    "challenge_plain": (
+        a_challenge_shows_a_player_words_and_keeps_the_numbers,
+        "a challenge shows a player words and keeps the numbers (#1767)",
+    ),
+    "campaign_ending": (
+        a_dead_party_is_not_a_finished_adventure,
+        "a dead party is not a finished adventure (#1230)",
     ),
     "challenge_says": (
         a_challenge_says_what_each_check_meant,
