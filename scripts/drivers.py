@@ -101767,6 +101767,18 @@ def an_effect_is_judged_by_its_own_penalty(out: Result) -> None:
     threat.clear()
 
 
+def _stood_off(w, me: int, foe: int, off: int) -> None:  # noqa: ANN001
+    """Put `me` this many squares from `foe`, in a straight line."""
+    from combat_engine.engine.components import Position
+
+    x, y = w.need(foe, Position).square
+    spot = next(s for s in ((x + off, y), (x - off, y), (x, y + off), (x, y - off))
+                if w.grid.passable(s) and w.grid.occupant(s) is None)
+    w.grid.lift(me)
+    w.need(me, Position).square = spot
+    w.grid.place(me, frozenset({spot}))
+
+
 def anybody_may_punch(out: Result) -> None:
     """A bow in the hands does not stop a punch, and adds nothing to it. #1952.
 
@@ -101776,26 +101788,22 @@ def anybody_may_punch(out: Result) -> None:
     from dataclasses import replace
 
     from combat_engine import story
-    from combat_engine.chargen import CROSSBOW, LONGBOW, LONGSWORD, SLING, magic_for
+    from combat_engine.chargen import LONGBOW
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import (
-        Build,
         Gear,
         Health,
         Ident,
         Magic,
-        Position,
         Powers,
     )
     from combat_engine.engine.dsl import REGISTRY, usable, use
-    from combat_engine.engine.durations import When
     from combat_engine.engine.equipment import equip
     from combat_engine.engine.events import (
         AttackRolled,
         DamageApplied,
-        EffectApplied,
         PowerResolved,
     )
     from combat_engine.engine.query import enemies
@@ -101830,17 +101838,9 @@ def anybody_may_punch(out: Result) -> None:
         w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
         return w, enc, me, foe
 
-    def stand(w, me: int, foe: int, off: int) -> None:  # noqa: ANN001
-        x, y = w.need(foe, Position).square
-        spot = next(s for s in ((x + off, y), (x - off, y), (x, y + off), (x, y - off))
-                    if w.grid.passable(s) and w.grid.occupant(s) is None)
-        w.grid.lift(me)
-        w.need(me, Position).square = spot
-        w.grid.place(me, frozenset({spot}))
-
     def blow(hand: str, face: int, opportunity: bool) -> tuple:
         w, _, me, foe = posed(hand)
-        stand(w, me, foe, 1)
+        _stood_off(w, me, foe, 1)
         rolls: list = []
         came: list = []
         dealt: list = []
@@ -101874,7 +101874,7 @@ def anybody_may_punch(out: Result) -> None:
 
     for hand in ("nothing", "bow", "blade"):
         w, enc, me, foe = posed(hand)
-        stand(w, me, foe, 4)
+        _stood_off(w, me, foe, 4)
         runs = [a for a in legal(w, enc, me) if a.kind == "charge" and a.ref == "mba"]
         out.that(bool(runs), f"{hand}: the hero may charge", f"{len(runs)} charges")
 
@@ -101882,14 +101882,32 @@ def anybody_may_punch(out: Result) -> None:
     may = {}
     for hand in ("bow", "blade"):
         w, _, me, foe = posed(hand)
-        stand(w, me, foe, 1)
+        _stood_off(w, me, foe, 1)
         may[hand] = {ref: usable(w, me, REGISTRY[ref]) for ref in cuts}
     out.that(all(may["blade"][r][0] and not may["bow"][r][0] for r in cuts),
              "a melee weapon power is refused with only a bow, and not with a blade",
              f"{may}")
 
-    # Rows that pay on a weapon attack, and must not count the weapon in hand as
-    # the one that punched. #1953.
+
+def a_punch_is_paid_nothing_for_the_bow(out: Result) -> None:
+    """What pays on a weapon attack does not count the weapon in hand as the one
+    that punched. #1953."""
+    from dataclasses import replace
+
+    from combat_engine import story
+    from combat_engine.chargen import CROSSBOW, LONGBOW, LONGSWORD, SLING, magic_for
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Build, Gear, Health, Ident, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.equipment import equip
+    from combat_engine.engine.events import AttackRolled, DamageApplied, EffectApplied
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.rng import Rng
+
+    bow = replace(LONGBOW, damage="1d12", proficiency=2)
+
     def paid(row: str, arm: Any, power: str, leg: str = "", shield: bool = False,
              magic: Any = None) -> list:
         w = story.field_encounter(1, 5, party=story.Party.of(["fighter"], 5, seed=1)).world
@@ -101906,7 +101924,7 @@ def anybody_may_punch(out: Result) -> None:
         foe = min(enemies(w, me))
         w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
         Cast(world=w, me=me, ref="mba").grants_advantage(on=foe, until=When.ENCOUNTER)
-        stand(w, me, foe, 1)
+        _stood_off(w, me, foe, 1)
         w.turn = me
         said: list = []
         w.bus.on(AttackRolled, lambda ev: said.append(ev.total)
@@ -176502,6 +176520,11 @@ DRIVERS = {
         anybody_may_punch,
         "anybody may punch, whatever is in their hands, and a bow in the hands adds"
         " nothing to it (#1952)",
+    ),
+    "punch_unpaid": (
+        a_punch_is_paid_nothing_for_the_bow,
+        "a feat, a class feature or a magic weapon that pays on a weapon attack pays "
+        "nothing for a punch, whatever is in the hands (#1953)",
     ),
     "mindless": (
         a_mindless_creature_never_plans_ahead,
