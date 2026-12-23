@@ -889,8 +889,13 @@ def _fight(
     while not encounter.finished and world.round <= MAX_ROUNDS:
         if dressed.waves and arrived_in != world.round:
             arrived_in = world.round
-            for ref, worth in reinforce(
-                    world, encounter, dressed.waves, world.round):
+            owed = sum(len(wave.refs) for wave in dressed.waves
+                       if wave.due(world.round))
+            came = reinforce(world, encounter, dressed.waves, world.round)
+            if len(came) < owed:
+                step.say(f"Only {len(came)} of {owed} reinforcements found room"
+                         " to walk on.", "note")
+            for ref, worth in came:
                 step.arrived.append(ref)
                 if worth:
                     step.arrived_worth.append(ref)
