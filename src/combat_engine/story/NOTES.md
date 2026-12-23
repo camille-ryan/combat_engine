@@ -3374,3 +3374,30 @@ the way the party came.
 **Not carried.** Two would make it harder: the town page's surprises,
 which are group checks the DM may spring; a lie that stops working once it has
 failed. One would make it easier: a bribe that lowers a DC.
+
+## The party can be the one caught out (#1947)
+
+Every one of the six converted adventures prints an ambush on the party and
+none of them could happen: `encounter.start(surprised=)` was only ever handed
+the opposition. Eleven fights say it with a number, in five shapes, and
+`Scene.ambush` carries all five: a passive score or a roll; each character for
+themself, or one who notices is enough; and on two pages noticing hands the
+party the free round. Where the page also prints what is noticed, it is the
+same roll as `notices`, never a second one.
+
+**What is not carried**, because the page gives no number to beat: a monster's
+own Stealth roll against the party (two pages), "might gain surprise" with
+nothing after it, and an ambush that depends on who got away from an earlier
+room.
+
+One page calls its ambush off for a party that spotted the watcher the scene
+before. That needed a flag, and **nothing in play had ever been able to put a
+flag up**: `Timed.unless` could name one that stayed at its starting value for
+ever. An affordance does it now, on a success or when it needs no roll.
+
+A surprise round gives a whole turn where the rules give one action (#1954).
+Until that is fixed an ambush is harder than its page means.
+
+**One more success** is a cost like `failure`, landing on a later challenge.
+It is refused at load where the skill caps would then make the challenge
+impossible.

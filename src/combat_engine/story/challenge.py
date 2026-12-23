@@ -368,7 +368,7 @@ class Running:
 
 def open_challenge(scene: Scene, *, party_level: int = 1,
                    record: list[str] | None = None,
-                   behind: int = 0) -> Running:
+                   behind: int = 0, extra: int = 0) -> Running:
     """Start counting. `scene.level` wins over the party's when it is set.
 
     `record` is the campaign's recent decided outcomes, which pitch the
@@ -378,7 +378,9 @@ def open_challenge(scene: Scene, *, party_level: int = 1,
     return Running(
         scene=scene,
         level=scene.level or party_level,
-        needs=scene.needs,
+        # Never past what its skills allow, or it could not be won. #1947.
+        needs=scene.needs + (extra if scene.most is None else max(
+            0, min(extra, scene.most - scene.needs))),
         limit=scene.allowed,
         bands=scene.bands,
         record=list(record or []),
@@ -866,7 +868,7 @@ def in_combat_pick(
 def play(
     scene: Scene, table: Table, *, party_level: int = 1,
     choose: Chooser | None = None, limit: int = 40,
-    record: list[str] | None = None, behind: int = 0,
+    record: list[str] | None = None, behind: int = 0, extra: int = 0,
 ) -> Running:
     """Run a whole challenge and return the finished tally.
 
@@ -876,7 +878,7 @@ def play(
     than swallow.
     """
     run = open_challenge(scene, party_level=party_level,
-                         record=record, behind=behind)
+                         record=record, behind=behind, extra=extra)
     picker = choose or leading
     for _ in range(limit):
         if run.over:
