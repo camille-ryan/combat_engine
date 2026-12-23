@@ -147999,14 +147999,14 @@ def a_wearer_knocked_prone_lands_one_square_over(out: Result) -> None:
              "the premise, stated so the arm below cannot pass vacuously:"
              " before the condition this creature could act and could"
              " shift")
+    # Measured from before the sleep, which is what knocks it down. #1885.
+    down = world.need(me, Position).square
     Cast(world=world, me=me, ref="probe").condition(
         Condition.UNCONSCIOUS, on=me)
     out.that(not can_act(world, me) and not can_shift(world, me),
              "and unconscious it can do neither -- so a shift is barred"
              " here and forced movement is not",
              f"can_act={can_act(world, me)} can_shift={can_shift(world, me)}")
-    down = world.need(me, Position).square
-    Cast(world=world, me=me, ref="probe").prone(on=me)
     out.that(world.need(me, Position).square != down,
              "PLANT: and it STILL lands a square over, which is the card's"
              " 'including when you fall unconscious'. This is the only"
