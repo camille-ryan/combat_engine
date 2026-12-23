@@ -13,9 +13,9 @@
 
 /** Figures are drawn round x = 128 with their feet on `FOOT`. */
 const FOOT = 296;
-/** Room round that for a raised axe, a tall hat and the white border. */
-const PAD = 26;
-const TOP = 16;
+/** Room round that for the longest reach: a big hammer to the side, a pole held high. */
+const PAD = 88;
+const TOP = 58;
 const W = 256 + PAD * 2;
 const H = 320 + TOP;
 /** Drawn at this many canvas pixels per unit. */
@@ -25,6 +25,8 @@ const EDGE = 7;
 const INK = "#241c1a";
 
 export const MINI_ASPECT = W / H;
+/** The paper's height for a figure one unit tall. The rest is room over its head. */
+export const MINI_HEIGHT = H / 336;
 
 /** A steady number from a word, so the same creature always looks the same. */
 export function seedOf(text) {
@@ -117,7 +119,7 @@ export function recipeFor(actor) {
   return {
     ...mini,
     pose: poseOf(actor),
-    heavy: mini.head === "corpse" && actor.role === "brute",
+    role: actor.role,
     hair: pick(HAIR),
     cloth: pick(CLOTH),
     trim: pick(CLOTH),
@@ -407,6 +409,13 @@ const POSES = {
   lurker: { lean: 0.3, hand: [158, 206], elbow: [178, 176], turn: 1.1, off: [96, 200], offElbow: [74, 172], head: [8, 12, -0.22, 1], legs: [[88, 238], [84, 280], [162, 232], [150, 280]], low: 0.9 },
   shamble: { lean: 0.15, hand: [208, 146], elbow: [182, 140], turn: 0.5, off: [196, 172], offElbow: [150, 170], head: [6, 4, 0.24, 1], legs: [[104, 240], [74, 280], [150, 236], [160, 280]] },
 };
+/** The walking dead all reach and lurch, each in its own way. Laid over `shamble`, for empty hands. */
+const DEAD = {
+  brute: { lean: 0.1, hand: [218, 70], elbow: [214, 116], off: [52, 74], offElbow: [48, 122], head: [8, 14, 0.2, 0.92], legs: [[86, 240], [80, 280], [172, 240], [170, 280]] },
+  skirmisher: { lean: 0.3, legs: [[88, 226], [44, 276], [180, 224], [172, 280]], low: 0.96 },
+  controller: { lean: 0.04, hand: [212, 120], elbow: [186, 142], off: [92, 206], offElbow: [82, 166], head: [4, 4, 0.34, 1], legs: [[108, 240], [98, 280], [146, 240], [156, 280]] },
+  lurker: { lean: 0.78, hand: [252, 198], elbow: [206, 150], turn: 0.3, off: [234, 220], offElbow: [160, 190], head: [6, 6, -0.6, 1], legs: [[86, 256], [40, 278], [128, 268], [84, 282]], low: 0.74 },
+};
 /** Long things stay near upright, or they leave the card. */
 const LONGEST_TIP = 0.42;
 
@@ -423,10 +432,10 @@ function person(p, m, lower) {
   const bones = m.head === "skull";
   const big = m.head === "ogre" || m.head === "bull";
   const cover = metal || (armour === "leather" ? "#8b5e3a" : armour === "hide" ? "#9c8052" : m.cloth);
-  const pose = { ...PLAIN, ...POSES[m.pose] };
+  const pose = { ...PLAIN, ...POSES[m.pose], ...(m.pose === "shamble" && !m.shield && !m.held?.length ? DEAD[m.role] : null) };
+  if (m.pose === "shamble" && m.role === "brute") pose.broad = POSES.brute.broad;
   // A shield arm cannot reach out in front as well.
   if (m.pose === "shamble" && m.shield) Object.assign(pose, { hand: [178, 172], turn: 0.35, off: PLAIN.off, offElbow: PLAIN.offElbow });
-  if (m.heavy) pose.broad += POSES.brute.broad;
   const wide = (blocky ? 16 : big ? 12 : armour === "plate" ? 6 : m.head === "orc" || m.head === "dwarf" ? 7 : 0) + pose.broad;
   const L = 98 - wide;
   const R = 156 + wide;
@@ -467,7 +476,7 @@ function person(p, m, lower) {
 
   // On the back: the first thing put away.
   const slung = (m.stowed || []).map(weaponArt).find(Boolean);
-  const reaching = m.pose === "shamble" && !m.shield && !twoHands;
+  const reaching = m.pose === "shamble" && !m.shield && !twoHands && pose.off[0] > 128;
   const offArm = () => p.limb(sleeve, [[L + 6, 132], [pose.offElbow[0] - (reaching ? 0 : wide - pose.broad), pose.offElbow[1]], off], thin);
   tip(() => {
     if (slung) {

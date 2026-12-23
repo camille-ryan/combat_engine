@@ -34,7 +34,7 @@ import {
 import { countersFor, paintCounter } from "./counters.js";
 import { hasDie, makeDie, paintDie } from "./dice.js";
 import { dressed } from "./looks.js";
-import { dice, MINI_ASPECT, paintMini, seedOf } from "./minis.js";
+import { dice, MINI_ASPECT, MINI_HEIGHT, paintMini, seedOf } from "./minis.js";
 
 const TILT = 0.66;
 const LENS = 20;
@@ -540,7 +540,8 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     glow.visible = false;
     root.add(glow);
 
-    const plane = new THREE.PlaneGeometry(tall * MINI_ASPECT, tall);
+    const paper = tall * MINI_HEIGHT;
+    const plane = new THREE.PlaneGeometry(paper * MINI_ASPECT, paper);
     const card = new THREE.Group();
     for (const at of [-1, -0.5, 0, 0.5, 1]) {
       const sheet = new THREE.Mesh(
@@ -552,7 +553,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       sheet.userData.printed = Math.abs(at) === 1;
       card.add(sheet);
     }
-    card.position.y = BASE_THICK + tall / 2 - tall * SUNK;
+    card.position.y = BASE_THICK + paper / 2 - tall * SUNK;
     upright.add(base, health, card);
     // Turned to the viewer apart from the figure, which faces where it is going.
     const tray = new THREE.Group();
