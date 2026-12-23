@@ -1972,8 +1972,12 @@ def _table(page) -> dict:  # noqa: ANN001
 
 def _where(page) -> dict[str, tuple[float, float]]:  # noqa: ANN001
     """Where each mini stands, read off the mini and not off the snapshot."""
-    pairs = (p.rsplit(":", 1) for p in _table(page).get("where", "").split())
-    return {who: tuple(float(n) for n in at.split(",")) for who, at in pairs}
+    where: dict[str, tuple[float, float]] = {}
+    for pair in _table(page).get("where", "").split():
+        who, at = pair.rsplit(":", 1)
+        x, y = at.split(",")
+        where[who] = (float(x), float(y))
+    return where
 
 
 def _set_freeform(page, on: bool) -> None:  # noqa: ANN001
