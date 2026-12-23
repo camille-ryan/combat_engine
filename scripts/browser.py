@@ -1980,14 +1980,19 @@ def _where(page) -> dict[str, tuple[float, float]]:  # noqa: ANN001
     return where
 
 
-def _rolls(page) -> dict[int, int]:  # noqa: ANN001
-    """Every d20 in the raw log, by its event: attacks and saving throws."""
+def _rolls(page) -> dict[int, tuple[int, list[int]]]:  # noqa: ANN001
+    """Every die in the raw log, by its event: how many sides, and what came up."""
     lines = page.evaluate("""() => [...document.querySelectorAll(
-        "#log .kind-attack_rolled, #log .kind-saving_throw")].map(n => [
+        "#log .kind-attack_rolled, #log .kind-saving_throw, #log .kind-damage_rolled")].map(n => [
             Number(n.querySelector(".log-seq").textContent),
             n.querySelector(".log-text").textContent])""")
-    found = ((seq, re.search(r"(?: rolls | saves: )(\d+)[+-]", text)) for seq, text in lines)
-    return {seq: int(m[1]) for seq, m in found if m}
+    out = {}
+    for seq, text in lines:
+        if m := re.search(r"(?: rolls | saves: )(\d+)[+-]", text):
+            out[seq] = (20, [int(m[1])])
+        elif m := re.search(r"d(\d+) rolled \[([\d, ]+)\]", text):
+            out[seq] = (int(m[1]), [int(n) for n in m[2].split(",")])
+    return out
 
 
 def _set_freeform(page, on: bool) -> None:  # noqa: ANN001
@@ -2324,7 +2329,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             any(w.get(who) not in (at, final.get(who), None) for w in seen)
             for who, at in began.items()
         )
-        if between and max([0, *_rolls(page)]) > quiet:
+        new = [sides for seq, (sides, _) in _rolls(page).items() if seq > quiet]
+        if between and 20 in new and min(new) < 20:
             break
     if moved:
         check.that(between > 0, "a creature's turn is walked out on the table, not jumped",
@@ -2334,14 +2340,19 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                    "nobody moved in four turns")
     _became(page, lambda: not _table(page).get("playing"), timeout=20000)
     rolled = {seq: n for seq, n in _rolls(page).items() if seq > quiet}
-    dice = {int(seq): int(n) for seq, n in
-            (d.split(":") for d in _table(page).get("dice", "").split()) if int(seq) > quiet}
-    if rolled:
-        check.that(dice == rolled, "every d20 in the log is rolled on the table, same number up",
-                   f"the log has {rolled}, the table {dice}")
-    else:
-        check.skip("every d20 in the log is rolled on the table, same number up",
-                   "nobody rolled one in those turns")
+    dice = {}
+    for entry in _table(page).get("dice", "").split():
+        seq, sides, came_up = entry.split(":")
+        if int(seq) > quiet:
+            dice[int(seq)] = (int(sides), [int(n) for n in came_up.split(",")])
+    for what, mine in (("attack and save", True), ("damage roll", False)):
+        name = f"every {what} in the log is rolled on the table, same numbers up"
+        want = {seq: roll for seq, roll in rolled.items() if (roll[0] == 20) == mine}
+        got = {seq: roll for seq, roll in dice.items() if (roll[0] == 20) == mine}
+        if want:
+            check.that(got == want, name, f"the log has {want}, the table {got}")
+        else:
+            check.skip(name, "none in those turns")
     _set_speed(page, "instant")
     _became(page, lambda: not _table(page).get("playing"), timeout=20000)
 

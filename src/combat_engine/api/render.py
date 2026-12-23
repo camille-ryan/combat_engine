@@ -1129,6 +1129,8 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
     # in Python and is not one in JavaScript.
     if "from_" in payload:
         payload["from"] = payload.pop("from_")
+    if thrown := _thrown(event):
+        payload["dice"] = thrown
     return dto.EventDTO(
         # One-based on the wire. The page treats `from` as exclusive and only
         # animates events newer than its cursor, which starts at zero -- so a
@@ -1140,6 +1142,19 @@ def event_dto(session: Session, event: Event) -> dto.EventDTO:
         text=narrate(session, event),
         data=payload,
     )
+
+
+def _thrown(event: Event) -> dict[str, int | list[int]] | None:
+    """The damage dice behind a blow, as they came up. None when none were rolled.
+
+    `resolve.deal_damage` hangs the roll on the event beside its fields, so `wire()` does
+    not carry it. A critical hit has none: it takes the highest instead of rolling.
+    """
+    roll = getattr(event, "roll", None) if event.kind == "DamageRolled" else None
+    found = re.match(r"\d*d(\d+)", roll.expr) if roll is not None else None
+    if roll is None or found is None or not roll.dice:
+        return None
+    return {"sides": int(found[1]), "rolled": list(roll.dice)}
 
 
 def _wire_value(wire: Wire, key: str, value):  # noqa: ANN001, ANN202
@@ -1310,6 +1325,11 @@ def narrate(session: Session, event: Event) -> str:
         return f"hit{' -- critical!' if d.get('critical') else ''}"
     if kind == "Miss":
         return "miss"
+    if kind == "DamageRolled":
+        thrown = _thrown(event)
+        if thrown is None:
+            return f"{d['amount']} damage, no dice rolled"
+        return f"{d['amount']} damage, d{thrown['sides']} rolled {thrown['rolled']}"
     if kind == "DamageApplied":
         # Two different reductions and the reader cannot tell them apart
         # from the number alone: `absorbed` is temporary hit points spent,
