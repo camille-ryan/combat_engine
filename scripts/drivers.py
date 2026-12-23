@@ -101516,8 +101516,9 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
                 clash: "cannot both be true", again: "says the same"}
     put: list[str] = []
 
-    def canned(_role: Any, messages: list[dict], _schema: dict,
-               **_k: Any) -> dict:
+    def canned(role: llm.Role, messages: list[dict], schema: dict, *,
+               tag: str = "") -> dict:
+        del role, schema, tag
         said = messages[-1]["content"]
         put.append(said)
         line = said.rsplit(": ", 1)[-1]
