@@ -8,6 +8,7 @@ nothing stores it; it is recomputed from the board whenever an attack asks.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
@@ -564,6 +565,62 @@ def ready_to_throw(world: World, eid: int) -> bool:
     if arm is None or arm.ref not in gear.thrown_left:
         return True
     return gear.thrown_left[arm.ref] > 0
+
+
+def swung(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None:
+    """Which weapon made this attack, or None for a punch.
+
+    **Ask this, and not `Gear.main`, for anything an attack is paid.** `main` is
+    what is in the hand, and a bow is in the hand of an archer who punches. #1953.
+
+    `ctx` is an attack's or a blow's context. A caller with only a row in mind
+    passes `{"power": ref}`.
+    """
+    from .components import Gear
+
+    gear = world.get(eid, Gear)
+    if gear is None or gear.barehanded(ctx.get("power") or ""):
+        return None
+    if ctx.get("ranged") and gear.ranged is not None:
+        return gear.ranged
+    if ctx.get("weapon") == "" and not gear.melee:
+        return None  # a row riding on a punch
+    return gear.main
+
+
+def swung_by(world: World, ev: Any) -> Weapon | None:
+    """`swung`, asked of an attack event."""
+    return swung(world, ev.attacker, ev.ctx or {"power": ev.power})
+
+
+#: The slots of a thing that is held and attacked with, not worn.
+IN_HAND = ("weapon", "implement")
+
+
+def unused(world: World, eid: int, ref: str, power: str) -> bool:
+    """Is `ref` a row of the weapon in this creature's hand, while it punches?
+
+    Every such card says *"with this weapon"*, and a punch is not. `power` is the
+    row the creature attacked with. #1953.
+    """
+    if not ref.startswith("i"):
+        return False
+    from .components import Gear
+
+    gear = world.get(eid, Gear)
+    if gear is None or not gear.barehanded(power):
+        return False
+    base = re.match(r"i\d+", ref)
+    return base is not None and any(
+        m.ref == base[0] for m in gear.worn.values() if m.slot in IN_HAND)
+
+
+def unused_by(world: World, eid: int, ref: str, ev: Any) -> bool:
+    """`unused`, asked of something this creature just did."""
+    who = next((w for name in ("attacker", "actor", "source")
+                if (w := getattr(ev, name, None)) is not None), None)
+    return who == eid and unused(
+        world, eid, ref, getattr(ev, "power", "") or getattr(ev, "detail", "") or "")
 
 
 def holding(world: World, eid: int, what: str = "") -> list[Any]:

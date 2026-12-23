@@ -2902,7 +2902,7 @@ class Power:
 
             return ready_to_fire(world, actor, gear.ranged)
         if kind == "melee":
-            return bool(gear.melee)
+            return bool(gear.melee) or gear.barehanded(self.ref)
         return True
 
     def provokes_on(self, branch: int = 0, augment: int = 0) -> bool:
@@ -5714,7 +5714,8 @@ def usable(
         if p.attack is not None and Keyword.WEAPON in (p.keywords or ()):
             gear = world.get(actor, Gear)
             if (gear is not None and gear.barred and gear.weapons
-                    and gear.main is None and gear.ranged is None):
+                    and gear.main is None and gear.ranged is None
+                    and not gear.barehanded(p.ref)):
                 return False, "cannot attack with the weapon in hand"
         # Checked for every usage, because **every printed "1/round" rider
         # is on an at-will** -- and this lived inside the not-at-will branch,

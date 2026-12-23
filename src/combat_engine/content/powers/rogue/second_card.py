@@ -21,7 +21,7 @@ from combat_engine.engine.query import adjacent
 
 def _light_blade(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
-    return bool(gear and gear.main and gear.main.is_light_blade)
+    return bool(gear and gear.main_is("light blade"))
 
 
 def _up_with_a_blade(ref: str):  # noqa: ANN202

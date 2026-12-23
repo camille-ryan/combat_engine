@@ -71,18 +71,10 @@ def holding(blade: str) -> Callable[[World, int], bool]:
     leg names, so there is a weapon ref to match on: all six are ordinary
     rows of the `weapon` table (`w3740`..`w3752`).
 
-    **Load-bearing rather than decorative, and the measurement is why.** A
-    dealt hexblade is handed **all six** pacts' power sets rather than the
-    one its own pact grants -- measured over four legs, 14 of the 15 rows
-    in every hand -- so without this an infernal hexblade could swing the
-    star pact's rows with whatever was in its hand, and `c.w()` would
-    quietly read that weapon's dice. This is what makes the five sets a
-    character should not have refuse themselves, which is the printed
-    behaviour.
-
-    Narrowing the *hand* is the other half and is a chargen gap rather
-    than this one: a printed Requirement is a per-use gate and reads the
-    same either way.
+    `chargen.settle` leaves a character only its own blade's
+    pair. This still matters for one that comes by a row another way, or
+    is no longer holding the blade: without it `c.w()` would quietly read
+    whatever weapon was in hand.
     """
 
     def gate(world: World, eid: int) -> bool:

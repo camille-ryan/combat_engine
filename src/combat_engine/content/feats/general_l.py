@@ -117,6 +117,7 @@ from combat_engine.engine.query import (
     allies,
     distance_between,
     holding,
+    swung,
     team,
 )
 
@@ -2545,6 +2546,7 @@ def f2785(c: Cast) -> None:
             (
                 Keyword.WEAPON in p.keywords
                 and bool(group)
+                and swung(c.world, me, ctx) is not None
                 and bool(holding(c.world, me, group))
             )
             or Keyword.IMPLEMENT in p.keywords

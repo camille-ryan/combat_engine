@@ -49,6 +49,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.events import Hit, PowerResolved, PowerUsed
+from combat_engine.engine.query import swung
 
 #: The row `-f4` grants, whose bare hold two rows below read.
 SONG = "p14285"
@@ -104,8 +105,7 @@ def _one_handed_swing(world: Any, eid: int) -> bool:
     the gate: a two-hander taken up mid-fight takes the swap away, and the
     same shape is what `cf:bard-skald-f0` uses for its Charisma swap.
     """
-    gear = world.get(eid, Gear)
-    weapon = gear.main if gear is not None else None
+    weapon = swung(world, eid, {"power": "mba"})
     return weapon is not None and not weapon.two_handed
 
 

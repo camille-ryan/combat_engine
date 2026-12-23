@@ -72,6 +72,7 @@ from combat_engine.engine.query import (
     distance_between,
     enemies,
     squares,
+    swung_by,
     team,
 )
 
@@ -703,7 +704,7 @@ def f2336(c: Cast) -> None:
                 on=c.me,
                 until=When.ENCOUNTER,
             )
-    if _holding(c, "bow", "crossbow"):
+    if _holding(c, "bow", "crossbow") and swung_by(c.world, c.trigger):
         c.no_provoke(from_=c.trigger.target, on=c.me, until=When.EOT)
 
 

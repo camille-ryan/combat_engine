@@ -40,15 +40,23 @@ def free_port() -> int:
 
 
 class Server:
-    def __init__(self, names: bool = True) -> None:
+    def __init__(self, names: bool = True, localised: bool = True) -> None:
         self.names = names
+        #: False serves as a machine with no `localization/` would.
+        self.localised = localised
         self.port = free_port()
         self.proc: subprocess.Popen | None = None
 
     def __enter__(self) -> Server:
         self.proc = subprocess.Popen(
             ["uv", "run", "uvicorn", "combat_engine.api.app:app",
-             "--port", str(self.port), "--log-level", "warning"],
+             "--port", str(self.port), "--log-level", "warning"]
+            if self.localised else
+            ["uv", "run", "python", "-c",
+             "import pathlib, uvicorn, combat_engine.db as db; "
+             "db.NAMES = pathlib.Path('no-such-file'); "
+             f"uvicorn.run('combat_engine.api.app:app', port={self.port}, "
+             "log_level='warning')"],
             cwd=ROOT, env=dict(os.environ) if self.names else {**os.environ, "CE_NAMES": "off"},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **Its own process group, so teardown can reach the server.**
@@ -422,6 +430,120 @@ def _became(page, true_yet, timeout: int = 5000) -> bool:  # noqa: ANN001
     return False
 
 
+def _play_story(page) -> None:  # noqa: ANN001
+    """Answer when asked and continue when not, until the adventure is over."""
+    for _ in range(200):
+        if page.locator("#over").is_visible():
+            break
+        if page.locator("#asking").is_visible():
+            page.fill("#speech", "I look around.")
+            page.click("#send")
+        elif page.locator("#advance").is_visible():
+            page.click("#advance")
+        page.wait_for_timeout(250)
+
+
+def _open_story(page, base: str) -> None:  # noqa: ANN001
+    """Start the story page's first adventure, with no model and no fights.
+
+    God mode and no-model are set through the settings panel rather than by
+    poking localStorage -- the toggle being wired is half of what Camille
+    asked for.
+    """
+    page.goto(base + "/story.html")
+    page.wait_for_selector("#settings", timeout=20000)
+    page.check("#opt-scripted")
+    page.check("#opt-god")
+    page.fill("#opt-seed", "4")
+    page.click("#start")
+    page.wait_for_selector(".line", timeout=30000)
+
+
+def _check_line_names(page, check: Checks) -> None:  # noqa: ANN001
+    """A line says a thing's printed name where there is one to say. #1945.
+
+    The same adventure on the same seed, served with no names to give: the
+    lines that differ are the ones a name went into, and nothing else moved.
+    """
+    import json
+
+    from combat_engine.db import NAMES
+
+    if not NAMES.exists():
+        check.skip("a line says a thing's printed name", "this machine has none")
+        return
+    known = {e["name"] for e in json.loads(NAMES.read_text()).values() if e.get("name")}
+    ref = re.compile(r"\b(?:[imp]\d{2,}\w*|(?:cf|rt|c):[\w-]+)")
+    named = page.locator(".line").all_inner_texts()
+    for why, server in (("no names on the machine", Server(localised=False)),
+                        ("names switched off", Server(names=False))):
+        with server as bare:
+            other = page.context.browser.new_page()
+            _open_story(other, bare.base)
+            _play_story(other)
+            plain = other.locator(".line").all_inner_texts()
+            other.close()
+        moved = [(a, b) for a, b in zip(named, plain, strict=False) if a != b]
+        check.that(len(named) == len(plain) and len(moved) > 0,
+                   f"some lines of the story say more than they do with {why}",
+                   f"{len(named)} lines and {len(plain)}, {len(moved)} differ")
+        off = [a for a, b in moved if not any(
+            n in a and n not in b for n in known if len(n) > 3)]
+        check.that(moved and not off, "and what they add is a printed name",
+                   f"{len(off)} do not")
+        bad = [x for x in plain + named if ref.search(x)]
+        check.that(not bad, f"and no line shows a ref, with {why} or without",
+                   str(bad[:2]))
+
+
+def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
+    """The same heroes into another adventure, from the page's own button. #1933."""
+    if not _became(page, lambda: page.locator("#next-module option").count() > 0):
+        check.that(False, "a finished adventure offers others to go on to", "none listed")
+        return
+    offered = page.locator("#next-module option").all_inner_texts()
+    check.that(any(o.startswith("toll-road") for o in offered)
+               and not any(o.startswith("sunken-mill") for o in offered),
+               "a finished adventure offers others to go on to, and not itself", str(offered))
+
+    # A party that died is told so, and offered nothing. Only the answer's one word is
+    # changed on its way in, so this is the page's own reading of it.
+    def died(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "ended": "wiped"})
+
+    page.route(re.compile(r"/api/story/[0-9a-f]+$"), died)
+    check.that(_became(page, lambda: page.locator("#next").is_hidden())
+               and "lived" in page.locator("#over").inner_text(),
+               "a party that died is offered no next adventure",
+               page.locator("#over").inner_text())
+    page.unroute(re.compile(r"/api/story/[0-9a-f]+$"))
+    _became(page, lambda: page.locator("#next").is_visible()
+            and page.locator("#next-module option").count() == len(offered))
+
+    party = page.locator("#party-line .hero b").all_inner_texts()
+    lines = page.locator(".line").count()
+    page.select_option("#next-module", "scripts/fixtures/modules/toll-road.json")
+    page.click("#play-on")
+    check.that(_became(page, lambda: page.locator("#module-name").text_content() == "toll-road"
+                       and page.locator("#over").is_hidden()),
+               "Play on opens the adventure that was picked",
+               page.locator("#module-name").inner_text() + " / "
+               + page.locator("#next-why").inner_text())
+    _play_story(page)
+    check.that(page.locator("#over").is_visible() and page.locator(".line").count() > lines + 3,
+               "and it plays to its end under what was already on the page",
+               f"{lines} lines before, {page.locator('.line').count()} after")
+    after = page.locator("#party-line .hero b").all_inner_texts()
+    check.that(len(party) > 1 and after == party,
+               f"with the same {len(party)} heroes", f"{party} / {after}")
+    _became(page, lambda: page.locator("#next").is_visible())
+    page.wait_for_timeout(500)
+    left = page.locator("#next-module option").all_inner_texts()
+    check.that(not any(o.startswith(("toll-road", "sunken-mill")) for o in left),
+               "and neither finished adventure is offered again", str(left))
+
+
 def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
     """The story page: a campaign played over HTTP, and the line kinds.
 
@@ -441,17 +563,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     # the browser is already on `chargen.html` and that split returns the
     # whole URL -- the first version asked for `chargen.html/story.html`
     # and waited twenty seconds for a page that does not exist.
-    page.goto(page.url.rsplit("/", 1)[0] + "/story.html")
-    page.wait_for_selector("#settings", timeout=20000)
-
-    # God mode and no-model, set through the settings panel rather than by
-    # poking localStorage -- the toggle being wired is half of what Camille
-    # asked for.
-    page.check("#opt-scripted")
-    page.check("#opt-god")
-    page.fill("#opt-seed", "4")
-    page.click("#start")
-    page.wait_for_selector(".line", timeout=30000)
+    _open_story(page, page.url.rsplit("/", 1)[0])
 
     # Play it through: answer when asked, continue when not.
     #
@@ -461,15 +573,9 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     # "nothing to do" and runs out before the module does. The first
     # version allowed 40 turns of 250ms and never reached the fight, so
     # `roll` and `note` lines were simply missing rather than wrong.
-    for _ in range(200):
-        if page.locator("#over").is_visible():
-            break
-        if page.locator("#asking").is_visible():
-            page.fill("#speech", "I look around.")
-            page.click("#send")
-        elif page.locator("#advance").is_visible():
-            page.click("#advance")
-        page.wait_for_timeout(250)
+    check.that(page.locator("#next").is_hidden(),
+               "nothing offers the next adventure while this one is going")
+    _play_story(page)
 
     check.that(page.locator("#over").is_visible(),
                "the story page plays a module to its end")
@@ -491,6 +597,29 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     mine = page.locator(".line-mine")
     check.that(mine.count() > 0 and "I look around" in mine.first.inner_text(),
                "the line the person typed is marked as theirs")
+
+    # The heroes line used to read `fighter 34hp/10s/1i`. #1945. Nobody is hurt in god
+    # mode, so the answer is changed on its way in: one hero hurt, one dead.
+    def hurt(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        body = answer.json()
+        body["heroes"][0] |= {"hp": 5, "hp_max": 30, "surges": 1, "items": 2}
+        body["heroes"][1] |= {"hp": -20, "hp_max": 30, "dead": True}
+        body["heroes"][2] |= {"hp": None, "surges": None, "items": 0}
+        route.fulfill(response=answer, json=body)
+
+    where = re.compile(r"/api/story/[0-9a-f]+$")
+    page.route(where, hurt)
+    want = ["5 of 30 hit points, 1 healing surge, 2 items", "dead",
+            "unhurt, all healing surges"]
+    says = page.locator("#party-line .hero > span:last-child")
+    check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),
+               "each hero's line says how they are in words", str(says.all_inner_texts()))
+    page.unroute(where)
+    _became(page, lambda: says.all_inner_texts()[:3] != want)
+
+    _check_line_names(page, check)
+    _check_play_on(page, check)
 
     if len(problems) == before:
         print("  story page ok")
@@ -1745,7 +1874,7 @@ BLAST_SEED = 5
 #: burst with nothing to point at. Pinned for the same
 #: reason every other seed here is: whether such a row is in the kit is
 #: otherwise a coin toss, and a check that skips itself is not a check.
-AIMLESS_SEED = 27
+AIMLESS_SEED = 7
 
 #: A fight whose board carries a trap the party's passive Perception is good
 #: enough to spot, and which has not gone off. Pinned because whether a trap
@@ -1753,6 +1882,9 @@ AIMLESS_SEED = 27
 #: party's Wisdom -- two draws deep, so an unpinned run would check this on
 #: maybe one board in six.
 TRAP_SEED = 22
+
+#: A fight that opens with a wall hiding somebody and with somebody under a condition.
+HIDDEN_SEED = 41
 
 #: A fight with an aura that reaches past the edge of the board.
 AURA_SEED = 9
@@ -1939,6 +2071,14 @@ def _check_day(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN00
                " personal, because the character who needs one is often not"
                " the one holding it",
                f"{pips.count()} pips")
+
+    who = page.locator("#day-curve .surge-pips")
+    points = page.locator("#day-curve .pip-points").all_inner_texts()
+    check.that(len(points) == who.count() > 0
+               and all(re.fullmatch(r"[01] AP", p) for p in points),
+               "and each hero's action points, none or the one they start with"
+               " until a second fight pays another",
+               f"{points}")
 
     done = page.locator("#day-legs .leg").nth(0)
     check.that(any(word in (done.get_attribute("class") or "")
@@ -2316,7 +2456,7 @@ def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN00
 
 def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """Whoever is suffering something has a counter for it, and nobody else has one."""
-    _restart(page, AURA_SEED, served)
+    _restart(page, HIDDEN_SEED, served)
     unseen = {"prone", "dead", "dying", "removed"}  # shown by the mini lying down
     want = {}
     for a in served[-1]["actors"]:
@@ -2368,7 +2508,11 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         f"{_where(page)} vs {want}",
     )
 
-    _check_glass(page, check, state)
+    _restart(page, HIDDEN_SEED, served)
+    _check_glass(page, check, served[-1])
+    _restart(page, START_SEED, served)
+    state = served[-1]
+    calls.clear()
 
     # Every creature square: a mini stands taller than its square, so this is a pointer
     # on the picture as often as on the floor.

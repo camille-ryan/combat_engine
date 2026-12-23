@@ -1687,6 +1687,9 @@ class Mod:
     #: the way `when` closes over its own question, and it is called once per
     #: time the modifier is read, which is once per roll.
     roll: Callable[[], int] | None = None
+    #: What `roll` rolls, where it is plain dice, so an estimate can take the
+    #: mean without calling it.
+    dice: tuple[str, ...] = ()
     #: The damage type this modifier's points come out as, for a *damage*
     #: modifier and nothing else. Empty is the ordinary case: the rider
     #: joins the blow and is whatever the blow already was.
@@ -3987,6 +3990,15 @@ class Gear:
         firing = [w for w in self.swingable if w.group != "implement"]
         return firing[0] if firing else None
 
+    def barehanded(self, ref: str) -> bool:
+        """Is this melee basic attack a punch? Nothing in hand can be swung.
+
+        Anybody may punch or kick, whatever they are holding, so a bow in the
+        hands is not swung and does not stop it. Only the basic attack: a power
+        that prints a weapon still needs one. #1952.
+        """
+        return ref == "mba" and not self.swinging and not self.melee
+
     @property
     def ranged(self) -> Weapon | None:
         """The first weapon that can be fired, if the creature carries one.
@@ -4006,6 +4018,17 @@ class Gear:
         which a row printing `Ranged weapon` needs and nothing could ask.
         """
         return next((w for w in self.held if w.thrown), None)
+
+    def main_is(self, word: str) -> bool:
+        """Is what is being swung of this group, or treated as it?
+
+        `main` by itself misses `counts_as`: *"you can use those weapons with
+        any power that normally requires"* the group. #1943.
+        """
+        arm = self.main
+        return arm is not None and (arm.of_group(word) or any(
+            as_ == word and arm.of_group(held)
+            for held, as_ in self.counts_as))
 
     @property
     def melee(self) -> list[Weapon]:

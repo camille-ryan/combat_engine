@@ -2,11 +2,11 @@
  "parties": [
   {
    "ally": {
-    "_known_after_arming": 26,
+    "_known_after_arming": 18,
     "background": "x6_320",
     "cls": "cleric",
     "feats": [
-     "f1333"
+     "f1364"
     ],
     "gear": [],
     "leg": "",
@@ -16,21 +16,13 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12636",
-     "p12649",
-     "p12651",
      "p13707",
+     "p13709",
      "p13939",
-     "p14260",
      "p14292",
-     "p14293",
-     "p14293b",
      "p1455",
-     "p146",
-     "p1589",
-     "p5981",
-     "p7885",
-     "p916"
+     "p7077",
+     "p7885"
     ],
     "race": "r10",
     "race2": "",
@@ -43,7 +35,7 @@
     "worships": "x1_21"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 20,
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
@@ -61,23 +53,11 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10475",
-     "p10481",
      "p12660",
      "p12661",
-     "p12662",
      "p12663",
      "p12664",
-     "p12665",
-     "p12666",
-     "p12667",
-     "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p2099",
-     "p997"
+     "p12668"
     ],
     "race": "r36",
     "race2": "",
@@ -91,11 +71,11 @@
   },
   {
    "ally": {
-    "_known_after_arming": 26,
+    "_known_after_arming": 19,
     "background": "x6_461",
     "cls": "cleric",
     "feats": [
-     "f1398"
+     "f145"
     ],
     "gear": [],
     "leg": "",
@@ -105,21 +85,14 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12636",
      "p12647",
-     "p12649",
-     "p14235",
+     "p13922",
      "p14246",
-     "p14274",
      "p14292",
      "p14293",
      "p14293b",
      "p1455",
-     "p146",
-     "p1589",
-     "p5981",
-     "p7885",
-     "p916"
+     "p16421"
     ],
     "race": "r26",
     "race2": "",
@@ -132,7 +105,7 @@
     "worships": "x1_18"
    },
    "second": {
-    "_known_after_arming": 31,
+    "_known_after_arming": 19,
     "background": "x6_362",
     "cls": "fighter",
     "feats": [
@@ -153,20 +126,8 @@
      "p12660",
      "p12661",
      "p12662",
-     "p12663",
      "p12664",
-     "p12665",
-     "p12666",
-     "p12667",
-     "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p1758",
-     "p2620",
-     "p4312",
-     "p9364"
+     "p12668"
     ],
     "race": "r26",
     "race2": "",
@@ -180,11 +141,11 @@
   },
   {
    "ally": {
-    "_known_after_arming": 26,
+    "_known_after_arming": 18,
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
-     "f3516"
+     "f3520"
     ],
     "gear": [],
     "leg": "",
@@ -194,20 +155,12 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12636",
-     "p12649",
      "p13939",
-     "p14245",
      "p14292",
-     "p14293",
-     "p14293b",
      "p1455",
      "p146",
-     "p1589",
-     "p5981",
-     "p7885",
-     "p841",
-     "p913",
+     "p7073",
+     "p889",
      "p916"
     ],
     "race": "r8",
@@ -221,7 +174,7 @@
     "worships": "x1_86"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 20,
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
@@ -239,23 +192,11 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10470",
-     "p12190",
      "p12660",
      "p12661",
      "p12662",
-     "p12663",
-     "p12664",
-     "p12665",
-     "p12666",
      "p12667",
-     "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p2104",
-     "p4315"
+     "p12668"
     ],
     "race": "r36",
     "race2": "",
@@ -269,12 +210,12 @@
   },
   {
    "ally": {
-    "_known_after_arming": 27,
+    "_known_after_arming": 20,
     "background": "x6_311",
     "cls": "cleric",
     "feats": [
-     "f1392",
-     "f3175"
+     "f1393",
+     "f3177"
     ],
     "gear": [],
     "leg": "",
@@ -287,18 +228,11 @@
      "p12205",
      "p12604",
      "p12635",
-     "p12636",
-     "p12649",
      "p12650",
-     "p14292",
      "p14293",
      "p14293b",
      "p1455",
-     "p146",
-     "p1589",
-     "p5981",
-     "p7885",
-     "p916"
+     "p1589"
     ],
     "race": "r7",
     "race2": "",
@@ -312,7 +246,7 @@
     "worships": "x1_48"
    },
    "second": {
-    "_known_after_arming": 30,
+    "_known_after_arming": 18,
     "background": "x6_89",
     "cls": "fighter",
     "feats": [
@@ -330,23 +264,11 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10332",
      "p12660",
      "p12661",
-     "p12662",
-     "p12663",
      "p12664",
-     "p12665",
-     "p12666",
-     "p12667",
      "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p2620",
-     "p4312",
-     "p4315"
+     "p13774"
     ],
     "race": "r25",
     "race2": "",
@@ -360,11 +282,11 @@
   },
   {
    "ally": {
-    "_known_after_arming": 26,
+    "_known_after_arming": 18,
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
-     "f517"
+     "f6"
     ],
     "gear": [],
     "leg": "",
@@ -374,21 +296,13 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12636",
-     "p12649",
+     "p12604",
+     "p13709",
      "p14233",
-     "p14262",
      "p14292",
-     "p14293",
-     "p14293b",
      "p1455",
      "p146",
-     "p1589",
-     "p5981",
-     "p7078",
-     "p7885",
-     "p841",
-     "p916"
+     "p889"
     ],
     "race": "r33",
     "race2": "",
@@ -401,7 +315,7 @@
     "worships": "x1_99"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 20,
     "background": "x6_87",
     "cls": "fighter",
     "feats": [
@@ -419,23 +333,11 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p1000",
-     "p10332",
      "p12660",
      "p12661",
-     "p12662",
-     "p12663",
      "p12664",
      "p12665",
-     "p12666",
-     "p12667",
-     "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p1429",
-     "p2102"
+     "p12668"
     ],
     "race": "r46",
     "race2": "",
@@ -449,12 +351,12 @@
   },
   {
    "ally": {
-    "_known_after_arming": 28,
+    "_known_after_arming": 20,
     "background": "x6_143",
     "cls": "cleric",
     "feats": [
-     "f3106",
-     "f915"
+     "f3107",
+     "f943"
     ],
     "gear": [],
     "leg": "",
@@ -465,20 +367,12 @@
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
      "p12205",
-     "p12636",
      "p12648",
-     "p12649",
-     "p14245",
-     "p14292",
-     "p14293",
-     "p14293b",
      "p1455",
-     "p146",
      "p1589",
-     "p5981",
+     "p7073",
      "p7885",
-     "p914",
-     "p916"
+     "p913"
     ],
     "race": "r7",
     "race2": "",
@@ -486,14 +380,13 @@
      "arcana",
      "diplomacy",
      "heal",
-     "history",
      "insight",
      "religion"
     ],
     "worships": "x1_139"
    },
    "second": {
-    "_known_after_arming": 32,
+    "_known_after_arming": 20,
     "background": "x6_93",
     "cls": "fighter",
     "feats": [
@@ -515,19 +408,7 @@
      "p12661",
      "p12662",
      "p12663",
-     "p12664",
-     "p12665",
-     "p12666",
-     "p12667",
-     "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p12845",
-     "p1758",
-     "p997",
-     "p9992"
+     "p12668"
     ],
     "race": "r33",
     "race2": "",
@@ -541,11 +422,11 @@
   },
   {
    "ally": {
-    "_known_after_arming": 25,
+    "_known_after_arming": 18,
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3628"
+     "f3645"
     ],
     "gear": [],
     "leg": "",
@@ -555,21 +436,14 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12636",
-     "p12649",
-     "p13710",
      "p14233",
-     "p14235",
      "p14246",
-     "p14292",
+     "p14249",
      "p14293",
      "p14293b",
      "p1455",
-     "p146",
      "p1589",
-     "p5981",
-     "p7885",
-     "p916"
+     "p7076"
     ],
     "race": "r43",
     "race2": "",
@@ -583,7 +457,7 @@
     "worships": "x1_56"
    },
    "second": {
-    "_known_after_arming": 31,
+    "_known_after_arming": 19,
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
@@ -601,23 +475,11 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p1015",
-     "p10471",
-     "p12191",
      "p12660",
      "p12661",
-     "p12662",
-     "p12663",
-     "p12664",
-     "p12665",
-     "p12666",
      "p12667",
      "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p2104"
+     "p13774"
     ],
     "race": "r43",
     "race2": "",
@@ -631,11 +493,11 @@
   },
   {
    "ally": {
-    "_known_after_arming": 26,
+    "_known_after_arming": 19,
     "background": "x6_420",
     "cls": "cleric",
     "feats": [
-     "f2627"
+     "f2629"
     ],
     "gear": [],
     "leg": "",
@@ -645,21 +507,14 @@
      "cf:cleric-templar-f1",
      "cf:cleric-templar-f2",
      "cf:cleric-templar-f3",
-     "p12636",
-     "p12649",
-     "p14231",
+     "p13922",
      "p14258",
-     "p14292",
      "p14293",
      "p14293b",
      "p1455",
-     "p146",
      "p1589",
-     "p16420",
-     "p5981",
-     "p7885",
-     "p914",
-     "p916"
+     "p3432",
+     "p7408"
     ],
     "race": "r26",
     "race2": "",
@@ -672,7 +527,7 @@
     "worships": "x1_13"
    },
    "second": {
-    "_known_after_arming": 33,
+    "_known_after_arming": 21,
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
@@ -690,23 +545,11 @@
      "cf:fighter-knight-f4",
      "cf:fighter-knight-f5",
      "cf:fighter-knight-f7",
-     "p10478",
      "p12660",
      "p12661",
      "p12662",
-     "p12663",
      "p12664",
-     "p12665",
-     "p12666",
-     "p12667",
-     "p12668",
-     "p12688",
-     "p12689",
-     "p12690",
-     "p12692",
-     "p1427",
-     "p2620",
-     "p9993"
+     "p12668"
     ],
     "race": "r44",
     "race2": "",

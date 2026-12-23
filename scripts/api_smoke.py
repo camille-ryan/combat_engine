@@ -432,13 +432,15 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     That batch is what turned seed 3. It is not what took 8 of 12 down to 5: that
     came earlier, and nobody has looked for the cause.
 
-    So it is **seed 4**, the lowest that clears.
+    So it was **seed 4**, the lowest that cleared. Heroes then came to hold only what
+    their own pages give (#1923), and it is 4 of 12 again: seeds 9, 10, 11, 12. So it
+    is **seed 9**.
 
     **The skip stays armed.** If a future change makes even this seed lose a
     leg, the run says so and names what went unexercised instead of quietly
     testing less -- which is the whole of #889.
     """
-    state = server.post("/api/day", {"level": 3, "seed": 4, "scales": [0.75, 1, 1.25]})
+    state = server.post("/api/day", {"level": 3, "seed": 9, "scales": [0.75, 1, 1.25]})
     did = state["id"]
     check.that(len(state["legs"]) == 3, "the day laid out the legs it was asked for",
                f"{len(state['legs'])}")
@@ -660,6 +662,14 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
         check.that(hurt <= back <= full,
                    f"leg {leg_no}'s rest healed and did not overheal",
                    f"ended {hurt}, rested {back}, full {full}")
+        # Matched by id, since the dead are in `ended` and not in `rested`.
+        had = {c["id"]: c["points"] for c in done["ended"]}
+        paid = [c["points"] - had[c["id"]] for c in done["rested"]]
+        owed = 1 if leg_no % 2 else 0
+        check.that(all(p == owed for p in paid),
+                   f"leg {leg_no} pays each living hero {owed} action point(s)"
+                   " -- a milestone is every second fight, and pays one each",
+                   f"{paid}")
         worst[leg_no] = (back, full, sum(s["surges"] for s in done["rested"]))
 
         if state["finished"]:
@@ -730,13 +740,13 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
         # fight, `entering` off the next fight's board -- so matching them
         # exactly is what proves the hand-over is lossless. A `<=` passed
         # while the carry was dropping surges.
-        check.that([(c["hp"], c["surges"]) for c in walked_in]
-                   == [(c["hp"], c["surges"]) for c in rested],
+        check.that([(c["hp"], c["surges"], c["points"]) for c in walked_in]
+                   == [(c["hp"], c["surges"], c["points"]) for c in rested],
                    f"leg {leg_no + 1} walks in exactly as leg {leg_no} rested"
-                   " -- the carry is the whole point of a day, and the two"
+                   " -- the carry is the whole point of a day, and the"
                    " numbers come from the sheets and from the board",
-                   f"in {[(c['hp'], c['surges']) for c in walked_in]}"
-                   f" vs rested {[(c['hp'], c['surges']) for c in rested]}")
+                   f"in {[(c['hp'], c['surges'], c['points']) for c in walked_in]}"
+                   f" vs rested {[(c['hp'], c['surges'], c['points']) for c in rested]}")
         check.that(any(c["surges"] < c["surges_max"] for c in walked_in)
                    or all(c["surges"] == c["surges_max"] for c in rested),
                    "and a party that spent surges walks in short of them"
@@ -1195,7 +1205,7 @@ def check_story(server: Server, check: Checks, *, show: bool) -> None:
     # that it returns 200.
     state = server.post(f"/api/story/{sid}/advance")
     asking = state.get("asking")
-    check.that(bool(state.get("lines")) or bool(asking) or state.get("over"),
+    check.that(bool(state.get("lines")) or bool(asking) or bool(state.get("over")),
                "advancing either writes lines, parks for a line, or ends "
                f"the campaign (lines={len(state.get('lines') or [])}, "
                f"asking={bool(asking)}, over={state.get('over')})")
@@ -1213,6 +1223,15 @@ def check_story(server: Server, check: Checks, *, show: bool) -> None:
                    "the first beat did not park for one -- a scripted "
                    "director can resolve a scene without asking, so there "
                    "was nothing to answer")
+
+    # -- playing on, #1933 -------------------------------------------------
+    code = server.post_status(f"/api/story/{sid}/play-on",
+                              {"module": "scripts/fixtures/modules/toll-road.json"})
+    check.that(code == 409,
+               f"an adventure still going refuses to play on, with 409 (got {code})")
+    code = server.post_status(f"/api/story/{sid}/play-on", {"module": "no-such-module"})
+    check.that(code == 400,
+               f"and a next adventure that is not there answers 400 (got {code})")
 
     # -- the roles file, read on the advance path ------------------------
     # **Written and removed here**, because the fault needs a file that

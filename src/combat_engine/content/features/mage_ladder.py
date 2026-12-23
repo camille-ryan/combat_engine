@@ -345,8 +345,16 @@ def _printed_list(ref: str, how_many: str, into_book: bool) -> object:
         keywords=[Keyword.ARCANE],
     )
     def row(c: Cast) -> None:
-        for took in c.chosen_options(ref):
-            c.grant_row(took, on=c.me, until=When.ENCOUNTER)
+        took = c.chosen_options(ref)
+        # Two go in the book and one of a level is prepared. Both were ready
+        # to cast, which was twice the mage's day. #1923.
+        ready = took[:1] if into_book else took
+        for spell in ready:
+            c.grant_row(spell, on=c.me, until=When.ENCOUNTER)
+        known = c.world.get(c.me, Powers)
+        if known is not None:
+            known.owned = [p for p in known.owned if p not in ready] + [
+                p for p in took if p not in ready and p not in known.owned]
 
     row.__name__ = "mage_list_" + ref.rsplit("-f", 1)[-1]
     verb = "add" if into_book else "gain"

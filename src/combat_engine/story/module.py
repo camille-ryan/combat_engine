@@ -271,6 +271,10 @@ IN_COMBAT_ACTIONS = ("standard", "move", "minor")
 #: the feature smaller than it looks: 4 or 6 successes, never 12.
 IN_COMBAT_MAX = 2
 
+#: How many failures lose a challenge, whatever its complexity. A page may
+#: print its own number: see `Scene.failures`.
+FAILURES = 3
+
 
 class ModuleError(Exception):
     """A module file that cannot be played, with every reason at once."""
@@ -403,7 +407,13 @@ QUEST_STATES = ("", "open", "done", "failed")
 #: cost, failed -- names *"fewer healing surges or daily powers"* for a
 #: costly **combat** win and this body proposes the same list for a lost
 #: challenge. Keying it on `Scene.kind` would build it twice.
-COSTS = ("surge", "action point", "rest")
+#: `failure` is the one that lands later: another challenge, named by
+#: `Cost.scene`, starts that many failures down. #1931.
+#: `success` lands the same way and asks that many more to win. #1947.
+COSTS = ("surge", "action point", "rest", "failure", "success")
+
+#: The costs that wait for a later challenge, named by `Cost.scene`.
+LATER = ("failure", "success")
 
 #: Environmental dangers and the Endurance DC each one imposes, printed.
 #:
@@ -555,6 +565,36 @@ class Cost:
     #: How many, per character.
     each: int = 1
     says: str = ""
+    #: The challenge a `failure` or `success` cost lands on.
+    scene: str = ""
+    #: Charged only when the successes scored are in this range, both ends
+    #: included. Pages price a lost challenge by how well it went. `None` is
+    #: no bound, which is a flat cost. #1931.
+    least: int | None = None
+    most: int | None = None
+
+    @property
+    def tiered(self) -> bool:
+        return self.least is not None or self.most is not None
+
+    def due(self, successes: int) -> bool:
+        return ((self.least is None or successes >= self.least)
+                and (self.most is None or successes <= self.most))
+
+
+@dataclass(frozen=True)
+class Learned:
+    """Something a challenge tells the party once they score this many. #1931.
+
+    Won or lost: the page that needs it prints a losing party's share of what
+    a winning one hears, by successes.
+    """
+
+    at: int
+    says: str
+    #: Who or what it is about, by name. **The DM finds it again by this**, so
+    #: it is the word a player would use when they ask.
+    about: str
 
 
 @dataclass(frozen=True)
@@ -605,6 +645,33 @@ class Grant:
     #: The module's word for the thing, or its item ref.
     what: str = ""
     count: int = 1
+
+
+@dataclass(frozen=True)
+class Find:
+    """One thing in a scene's printed treasure. #1930.
+
+    **An item or a price, never both.** `gp` is what the page says a gem or
+    a jewel is worth, and those become coins the way the page converts them.
+    Without it this is a magic item: the page's own word for it, or a level
+    and no word where the page leaves the choice to the table.
+    """
+
+    what: str = ""
+    gp: float = 0
+    #: The item's level. With `what`, the rung that was found, and what to
+    #: give instead when no item by that name is written.
+    level: int = 0
+    count: int = 1
+
+
+@dataclass(frozen=True)
+class Haul:
+    """What a page says is there to be taken, for the whole party. #1930."""
+
+    #: In gold pieces, so 40 silver is 4.
+    coins: float = 0
+    finds: tuple[Find, ...] = ()
 
 
 #: The choices `gist.weave` writes on a scene whose fight waits on the party.
@@ -751,6 +818,48 @@ class Vignette:
     #: which is the phrase the whole conclusion is written in.
     sides: tuple[Side, ...] = ()
     kind: str = "interaction"
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What a sharp-eyed character sees or hears just before a fight. #1928.
+
+    Everybody rolls once per skill and whoever beats `dc` is told `says`. It
+    costs no action. Not `Lore`, which a character already knew and which a
+    fight never reads.
+    """
+
+    skill: str
+    #: The page's number, and required: a line nobody priced is read-aloud
+    #: text and belongs in `sets`.
+    dc: int
+    #: The page's own words, shown to the player as they are.
+    says: str
+    #: What it is about, by the word a player would ask with, as
+    #: `Learned.about` is. Empty is shown once and not kept. #1935.
+    about: str = ""
+
+
+@dataclass(frozen=True)
+class Ambush:
+    """The other side is hiding, and who fails to notice loses a round. #1947.
+
+    Pages print it four ways: a roll or a passive score, and either each
+    character answers for themself or one who notices is enough for everybody.
+    """
+
+    dc: int
+    skill: str = "perception"
+    #: Compare the passive score instead of rolling.
+    passive: bool = False
+    #: One who notices is enough: nobody is caught.
+    warns: bool = False
+    #: One who notices gives the party the free round instead.
+    turns: bool = False
+    #: Missing it costs nothing. Only with `turns`.
+    safe: bool = False
+    #: A flag that is up, or a scene already played, and nobody is ambushed.
+    unless: str = ""
 
 
 @dataclass(frozen=True)
@@ -955,6 +1064,12 @@ class Try:
     #: fight nothing spends an action, so a module writing one has written a
     #: field that is never read. #922.
     action: str = ""
+    #: How much the printed DC goes up each time the skill is used. One that
+    #: rises may be used again even as a secondary. #1931.
+    rises: int = 0
+    #: How many successes one success is worth. A page where picking the lock
+    #: opens the door outright gives it all of them. #1931.
+    counts: int = 1
     #: **The DC the page prints for this skill**, preferred over the band.
     #:
     #: Root `CLAUDE.md`: *"The printed row wins over a printed table"*. The
@@ -1051,6 +1166,9 @@ class Affordance:
     #: Taking this ends the scene and goes there. Empty leaves the scene
     #: running until `max_beats`.
     leads_to: str = ""
+    #: A flag that goes up when this comes off, for a later scene to ask
+    #: about. Declared in the module's `flags`. #1947.
+    flag: str = ""
 
     @property
     def rolls(self) -> bool:
@@ -1275,6 +1393,9 @@ class Scene:
     #: Which chapter and session of the published adventure this came from.
     #: Carried for reporting only -- the graph is what plays.
     chapter: str = ""
+    #: The pages of the book this came from, `"12-15"`, as `_pages` states
+    #: them. Usually empty: `reached.place` works it out. #1915.
+    pages: str = ""
     #: **The location this scene happens at**, when that is not the scene
     #: itself. Scenes sharing a `place` share their per-location memory --
     #: what was killed here, and which `once` lore has been rolled.
@@ -1298,6 +1419,9 @@ class Scene:
     #: What this scene hands the party, applied when it plays. Any kind may
     #: carry one -- see `Grant` and `loot.hand_over`.
     grants: tuple[Grant, ...] = ()
+    #: The page's own treasure, found when the scene is not lost. A module
+    #: with any of these gets no made-up parcels but to catch up. #1930.
+    treasure: Haul | None = None
     #: Environmental dangers the party is exposed to while this scene
     #: happens, from `DANGERS`. Any kind may carry them: a conversation on
     #: a mountainside is as cold as a fight on one.
@@ -1331,6 +1455,8 @@ class Scene:
     pressed: bool = False
     #: What losing this scene costs. Any kind may carry one -- see `Cost`.
     cost: tuple[Cost, ...] = ()
+    #: What is learned here, by successes scored. Challenges only.
+    learns: tuple[Learned, ...] = ()
 
     # -- roleplay ------------------------------------------------------------
     #: Who is here to be talked to.
@@ -1401,6 +1527,10 @@ class Scene:
     #: cost, so a module writing one elsewhere has written a field
     #: that is never read. `#1837`.
     obstacles: tuple[Obstacle, ...] = ()
+    #: What may be noticed just before the first turn. Combat only. #1928.
+    notices: tuple[Notice, ...] = ()
+    #: The party is the one caught out. Combat only. #1947.
+    ambush: Ambush | None = None
 
     #: How big the room is, and what shape: `(width, height, kind)`, with
     #: `kind` one of `ROOM_KINDS`. Empty leaves the board the floor every
@@ -1439,6 +1569,14 @@ class Scene:
 
     # -- skill challenge ----------------------------------------------------
     complexity: int = 0
+    #: How many failures lose it, where the page prints its own number. 0 is
+    #: the rule's three. Early books print six. #1931.
+    failures: int = 0
+    #: Successes the party starts with, where the page gives one for the way
+    #: they came.
+    ahead: int = 0
+    #: The page pays this challenge's XP even to a party that loses it. #1931.
+    xp_if_lost: bool = False
     #: Per-skill prose: what is now true because a check went that way.
     #: **The gap that blocked the beat loop on a challenge** (#932): an
     #: `Affordance` carries `win`/`lose` and `Director.react` is handed
@@ -1621,8 +1759,13 @@ class Scene:
 
     @property
     def needs(self) -> int:
-        """Successes this challenge wants before three failures."""
+        """Successes this challenge wants before `allowed` failures."""
         return complexity_table().get(self.complexity, (0, 0, 0))[0]
+
+    @property
+    def allowed(self) -> int:
+        """How many failures lose this challenge."""
+        return self.failures or FAILURES
 
     @property
     def capped(self) -> bool:
@@ -1656,6 +1799,19 @@ class Scene:
             if named == skill.lower():
                 return most
         return self.complexity if self.capped else 0
+
+    @property
+    def most(self) -> int | None:
+        """The most successes this challenge's skills allow. None is no end."""
+        caps = [(self.cap_for(s), self.trying(s).counts) for s in self.primary]
+        if not all(cap for cap, _n in caps):
+            return None
+        return self.ahead + sum(cap * n for cap, n in caps)
+
+    def trying(self, skill: str) -> Try:
+        """What the module wrote for a skill, or an empty entry."""
+        return next((t for t in self.tries if t.skill == skill.lower()),
+                    Try(skill=skill.lower()))
 
     def printed_dc(self, skill: str) -> int:
         """The DC the page prints for this skill. 0 means it printed none.
@@ -2011,8 +2167,40 @@ def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
             "character and must be a positive integer"
         )
         each = 1
-    return Cost(what=what, each=each,
-                says=str(raw.get("says", "")).strip())
+    scene = str(raw.get("scene", "")).strip()
+    if (what in LATER) != bool(scene):
+        problems.append(
+            f"{where}: a {' or '.join(LATER)} cost names the 'scene' it lands "
+            "on, and no other cost does"
+        )
+    bounds: dict[str, int | None] = {}
+    for key in ("least", "most"):
+        n = raw.get(key)
+        if n is not None and (
+                not isinstance(n, int) or isinstance(n, bool) or n < 0):
+            problems.append(f"{where}: {key} is {n!r}; it is a number of "
+                            "successes")
+            n = None
+        bounds[key] = n
+    least, most = bounds["least"], bounds["most"]
+    if least is not None and most is not None and least > most:
+        problems.append(f"{where}: least {least} is above most {most}, so it "
+                        "could never be charged")
+    return Cost(what=what, each=each, says=str(raw.get("says", "")).strip(),
+                scene=scene, least=least, most=most)
+
+
+def _as_learned(raw: Any, where: str, problems: list[str]) -> Learned | None:
+    at = raw.get("at") if isinstance(raw, dict) else None
+    says = str(raw.get("says", "")).strip() if isinstance(raw, dict) else ""
+    about = str(raw.get("about", "")).strip() if isinstance(raw, dict) else ""
+    if (not isinstance(at, int) or isinstance(at, bool) or at < 0
+            or not says or not about):
+        problems.append(f"{where}: must be an object with 'at', a number of "
+                        "successes, 'says', and 'about', who or what it "
+                        "concerns")
+        return None
+    return Learned(at=at, says=says, about=about)
 
 
 def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
@@ -2043,6 +2231,113 @@ def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
         unless=str(raw.get("unless", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
+
+
+def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object with 'skill', 'dc' and "
+                        "'says'")
+        return None
+    skill = str(raw.get("skill", "")).strip().lower()
+    says = str(raw.get("says", "")).strip()
+    before = len(problems)
+    dc = _stated_dc(raw, where, "it", problems)
+    if skill not in SKILLS:
+        problems.append(f"{where}: {skill!r} is not a skill. Known: "
+                        f"{', '.join(sorted(SKILLS))}")
+    if not says:
+        problems.append(f"{where}: says nothing, so passing it is worth "
+                        "nothing")
+    if not dc and len(problems) == before:
+        problems.append(f"{where}: needs the page's 'dc'. Without a number "
+                        "everybody sees it, and it belongs in 'sets'")
+    if len(problems) > before:
+        return None
+    return Notice(skill=skill, dc=dc, says=says,
+                  about=str(raw.get("about", "")).strip())
+
+
+_AMBUSH = ("passive", "warns", "turns", "safe")
+
+
+def _as_ambush(raw: Any, where: str, problems: list[str]) -> Ambush | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: ambush must be an object with the 'dc' "
+                        "that notices it")
+        return None
+    before = len(problems)
+    if extra := sorted(set(raw) - {"dc", "skill", "unless", *_AMBUSH}):
+        problems.append(f"{where}: ambush does not know {', '.join(extra)}")
+    skill = str(raw.get("skill", "perception")).strip().lower()
+    if skill not in SKILLS:
+        problems.append(f"{where}: ambush skill {skill!r} is not a skill")
+    dc = _stated_dc(raw, where, "the ambush", problems)
+    if not dc and len(problems) == before:
+        problems.append(f"{where}: ambush needs the page's 'dc'")
+    if raw.get("safe") and not raw.get("turns"):
+        problems.append(f"{where}: an ambush that is safe to miss and turns "
+                        "nothing round does nothing")
+    if raw.get("turns") and not (raw.get("warns") or raw.get("safe")):
+        problems.append(f"{where}: an ambush that turns round needs 'warns': "
+                        "a hero nobody warned would be caught by monsters who "
+                        "are caught themselves")
+    for name in _AMBUSH:
+        if not isinstance(raw.get(name, False), bool):
+            problems.append(f"{where}: ambush {name} is true or false")
+    if len(problems) > before:
+        return None
+    return Ambush(dc=dc, skill=skill,
+                  unless=str(raw.get("unless", "")).strip(),
+                  **{name: raw.get(name, False) for name in _AMBUSH})
+
+
+def _as_haul(raw: Any, where: str, problems: list[str]) -> Haul | None:
+    """A scene's `treasure`. Item words are not looked up here: see `_as_grant`."""
+    if raw is None:
+        return None
+    before = len(problems)
+
+    def number(got: Any, what: str) -> float:
+        if isinstance(got, bool) or not isinstance(got, int | float) or got < 0:
+            problems.append(f"{where}: treasure {what} is {got!r}, and it is "
+                            "an amount of gold")
+            return 0
+        return got
+
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: treasure must be an object")
+        return None
+    if extra := sorted(set(raw) - {"coins", "finds"}):
+        problems.append(f"{where}: treasure does not know {', '.join(extra)}")
+    coins = number(raw.get("coins", 0), "coins")
+    finds: list[Find] = []
+    for item in raw.get("finds", ()) or ():
+        if not isinstance(item, dict) or set(item) - {
+                "what", "gp", "level", "count"}:
+            problems.append(f"{where}: a find has a 'what', a 'gp', a 'level' "
+                            f"and a 'count', not {item!r}")
+            continue
+        what = str(item.get("what", "")).strip()
+        gp = number(item.get("gp", 0), f"{what!r} gp")
+        level, count = item.get("level", 0), item.get("count", 1)
+        if any(isinstance(n, bool) or not isinstance(n, int) or n < low
+               for n, low in ((level, 0), (count, 1))):
+            problems.append(f"{where}: find {what!r} has a level or a count "
+                            "that is not a whole number")
+            continue
+        if gp and (level or not what):
+            problems.append(f"{where}: a find worth gold needs a 'what' and "
+                            "no 'level', which is a magic item's")
+        if not what and not level:
+            problems.append(f"{where}: a find needs a 'what' or a 'level'")
+        finds.append(Find(what=what, gp=gp, level=level, count=count))
+    if not coins and not finds:
+        problems.append(f"{where}: treasure holds nothing")
+    if len(problems) > before:
+        return None
+    return Haul(coins=coins, finds=tuple(finds))
 
 
 def _as_grant(raw: Any, where: str, problems: list[str]) -> Grant | None:
@@ -2176,6 +2471,17 @@ def _stated_dc(raw: Any, where: str, what: str,
     return got
 
 
+def _whole(raw: Any, key: str, least: int, where: str, skill: str,
+           problems: list[str]) -> int:
+    """A whole number no lower than `least`, which is also the default."""
+    got = raw.get(key, least)
+    if not isinstance(got, int) or isinstance(got, bool) or got < least:
+        problems.append(f"{where}: '{skill}' has {key} {got!r}; it must be a "
+                        f"whole number, {least} or more")
+        return least
+    return got
+
+
 def _as_lore(raw: Any, where: str, problems: list[str]) -> Lore | None:
     if not isinstance(raw, dict):
         problems.append(f"{where}: a lore entry must be an object")
@@ -2256,6 +2562,7 @@ def _as_affordance(raw: Any, where: str, problems: list[str]) -> Affordance | No
         lose=str(raw.get("lose", "")).strip(),
         once=bool(raw.get("once", True)),
         leads_to=str(raw.get("leads_to", "")).strip(),
+        flag=str(raw.get("flag", "")).strip(),
     )
 
 
@@ -2390,8 +2697,21 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 # third spelling of it: all three mean "the DC the page
                 # printed, or 0 and use the band". #1792.
                 printed = _stated_dc(item, where, f"{key} {skill!r}", problems)
+                rises = _whole(item, "rises", 0, where, skill, problems)
+                counts = _whole(item, "counts", 1, where, skill, problems)
+                if rises and not printed:
+                    problems.append(
+                        f"{where}: {key} '{skill}' rises with use, which "
+                        "needs a dc to rise from")
+                if counts != 1 and key == "secondary":
+                    problems.append(
+                        f"{where}: secondary '{skill}' cannot count as "
+                        "successes -- it only helps")
+                    counts = 1
                 said.append(Try(
                     skill=skill,
+                    rises=rises,
+                    counts=counts,
                     dc=printed,
                     win=str(item.get("win", "")).strip(),
                     lose=str(item.get("lose", "")).strip(),
@@ -2582,6 +2902,33 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             "challenge silently hides the rest from the matcher"
         )
 
+    failures = raw.get("failures", 0)
+    if not isinstance(failures, int) or isinstance(failures, bool) or (
+            "failures" in raw and failures < 1):
+        problems.append(f"{where}: failures must be a positive integer, got "
+                        f"{failures!r}")
+        failures = 0
+    ahead = raw.get("ahead", 0)
+    if not isinstance(ahead, int) or isinstance(ahead, bool) or ahead < 0:
+        problems.append(f"{where}: ahead must be a positive integer, got "
+                        f"{ahead!r}")
+        ahead = 0
+    if ahead and not rolls:
+        problems.append(f"{where}: ahead is only read where a challenge is "
+                        "rolled")
+    if_lost = raw.get("xp_if_lost", False)
+    if not isinstance(if_lost, bool):
+        problems.append(f"{where}: xp_if_lost must be true or false, got "
+                        f"{if_lost!r}")
+        if_lost = False
+    if (failures or if_lost) and not rolls:
+        problems.append(f"{where}: a {kind} scene says how a challenge is "
+                        "lost, but only a scene that rolls one loses one")
+    if in_combat and if_lost:
+        # Its fight pays, and the challenge inside it pays nothing yet.
+        problems.append(f"{where}: xp_if_lost is only read on a standalone "
+                        "challenge")
+
     caps: list[tuple[str, int]] = []
     for skill, most in dict(raw.get("caps") or {}).items():
         name = str(skill).strip().lower()
@@ -2608,7 +2955,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if caps and rolls and primary:
         stated = dict(caps)
         if all(s in stated for s in primary):
-            most = sum(stated[s] for s in primary)
+            worth = {t.skill: t.counts for t in tries}
+            most = ahead + sum(stated[s] * worth.get(s, 1) for s in primary)
             needs = complexity_table().get(complexity, (0, 0, 0))[0]
             if most < needs:
                 problems.append(
@@ -2835,6 +3183,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             for i, r in enumerate(raw.get("cost", ()) or ())
         ) if c is not None
     )
+    learns = tuple(
+        c for c in (
+            _as_learned(r, f"{where} learns {i + 1}", problems)
+            for i, r in enumerate(raw.get("learns", ()) or ())
+        ) if c is not None
+    )
+    if not raw.get("complexity") and (learns or any(c.tiered for c in cost)):
+        problems.append(f"{where}: counts successes and is not a challenge, so "
+                        "there are none to count")
     # **Terrain powers this room holds.** `#1107`. Validated here rather
     # than at fielding time for the reason every other scene list is: a
     # module that names a row nobody can use should hear about it from
@@ -2954,6 +3311,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: obstacles are a fight's, and this is a {kind!r} "
             f"scene -- nothing outside a fight spends the action they cost")
 
+    notices = tuple(
+        n for n in (
+            _as_notice(r, f"{where} notice {i + 1}", problems)
+            for i, r in enumerate(raw.get("notices", ()) or ())
+        ) if n is not None
+    )
+
     place = str(raw.get("place", "")).strip()
 
     readiness = str(raw.get("readiness", "ready")).strip().lower() or "ready"
@@ -2963,6 +3327,10 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{', '.join(READINESS)}"
         )
         readiness = "ready"
+    ambush = _as_ambush(raw.get("ambush"), where, problems)
+    if ambush and readiness in CAUGHT:
+        problems.append(f"{where}: the opposition is {readiness} and in "
+                        "ambush. Only one side can be caught out")
     objective = _as_objective(raw.get("objective"), where, problems)
     grants = tuple(
         g for g in (
@@ -2970,6 +3338,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             for i, r in enumerate(raw.get("grants", ()) or ())
         ) if g is not None
     )
+    haul = _as_haul(raw.get("treasure"), where, problems)
     if kind == "combat" and not foes:
         problems.append(f"{where}: a combat scene needs at least one foe line")
 
@@ -2979,7 +3348,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     # Both read exactly like a scene that works, which is why they are refused.
     unused = {
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
-                     "objective", "readiness", "features", "obstacles"),
+                     "objective", "readiness", "features", "obstacles", "notices",
+                     "ambush"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -2987,7 +3357,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # nothing walks its lore rows: only `_roleplay` does, and a
         # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
-                            "readiness", "details", "features", "obstacles", "lore"),
+                            "readiness", "details", "features", "obstacles", "lore",
+                            "notices", "ambush"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -3018,7 +3389,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # with a foe list still plays as a rest and silently drops the
         # fight, which is what this whole check is about.
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
-                 "objective", "readiness", "features", "obstacles"),
+                 "objective", "readiness", "features", "obstacles", "notices",
+                 "ambush"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -3027,7 +3399,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # are a skill challenge's tally and a puzzle has no tally. #960.
         "puzzle": ("foes", "terrain", "complexity", "primary", "secondary",
                    "objective", "readiness", "affordances", "npcs", "lore",
-                   "details", "features", "obstacles"),
+                   "details", "features", "obstacles", "notices", "ambush"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -3039,7 +3411,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # the same scene.
         "vignette": ("foes", "terrain", "complexity", "primary",
                      "secondary", "objective", "readiness", "features",
-                     "obstacles"),
+                     "obstacles", "notices", "ambush"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -3063,16 +3435,24 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         brief=str(raw.get("brief", "")),
         sets=str(raw.get("sets", "")),
         chapter=str(raw.get("chapter", "")).strip(),
+        pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),
         grants=grants,
+        treasure=haul,
         exposure=exposure,
         without=without,
         hours=hours,
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
+        failures=failures,
+        ahead=ahead,
+        xp_if_lost=if_lost,
+        learns=learns,
         features=tuple(features),
         place=place,
         obstacles=tuple(obstacles),
+        notices=notices,
+        ambush=ambush,
         npcs=npcs,
         affordances=affordances,
         details=details,
@@ -3172,12 +3552,50 @@ def parse(raw: dict, path: Path) -> Module:
         if isinstance(v, int)
     }
 
+    # The same typo as a timeline's `unless`, from both ends: a flag nobody
+    # declared is one nothing can wait for. #1947.
+    for scene in scenes.values():
+        for a in scene.affordances:
+            if a.flag and a.flag not in flags:
+                problems.append(
+                    f"scene {scene.id!r}: {a.id!r} puts up flag {a.flag!r}, "
+                    "which 'flags' does not declare")
+        off = scene.ambush.unless if scene.ambush else ""
+        if off and off not in flags and off not in scenes:
+            problems.append(
+                f"scene {scene.id!r}: its ambush is off for {off!r}, which is "
+                "neither a scene nor a declared flag")
+
     timeline = tuple(
         t for t in (
             _as_timed(r, f"timeline entry {i + 1}", problems)
             for i, r in enumerate(raw.get("timeline", ()) or ())
         ) if t is not None
     )
+    for one in scenes.values():
+        for item in one.learns:
+            if item.at > one.needs:
+                problems.append(
+                    f"scene {one.id!r}: something is learned at {item.at} "
+                    f"successes and the challenge ends at {one.needs}")
+        for item in one.cost:
+            if item.least is not None and item.least >= one.needs:
+                problems.append(
+                    f"scene {one.id!r}: a cost starts at {item.least} "
+                    f"successes and {one.needs} wins, so it is never charged")
+            if not item.scene:
+                continue
+            hit = scenes.get(item.scene)
+            if hit is None or not hit.complexity or hit.id == one.id:
+                problems.append(
+                    f"scene {one.id!r}: a {item.what} cost lands on "
+                    f"{item.scene!r}, which is not another challenge here")
+            elif (item.what == "success" and hit.most is not None
+                    and hit.most < hit.needs + item.each):
+                problems.append(
+                    f"scene {one.id!r}: a success cost makes {item.scene!r} "
+                    f"want {hit.needs + item.each} and its skills allow "
+                    f"{hit.most}, so it could never be won")
     for i, entry in enumerate(timeline):
         where = f"timeline entry {i + 1}"
         if entry.scene not in scenes:

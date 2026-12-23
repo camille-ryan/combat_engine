@@ -377,10 +377,15 @@ not request it.**
   other two licence it and set the register. Measured on twelve obvious
   cases, six each way: **12 of 12, balanced 6/6**.
 * **What gets invented is written down**, tagged `invented`, so the next
-  beat is bound by it too. Only for subjects that had nothing on record --
-  a subject with page facts is not re-recorded, because the DM was told
-  not to contradict those and storing its paraphrase beside them blurs the
-  two.
+  beat is bound by it too. For a subject with nothing on record the whole
+  reply is kept. For one with facts, only the spoken lines that add to them
+  (#1919): of 100 questions, all 100 were about somebody with a fact, so
+  under the first rule none of those replies would have been kept. Asked straight, a 7B let 3 of 10
+  clashes through; asked yes or no, 10 of 10; made to copy the nearest line
+  of the record first, 0 of 10, then 2 of 17 on lines it was not tuned on.
+* **It belongs to the campaign and is in its save** (#1920). In a file named
+  after the adventure, some 25 runs of one adventure had pooled 61 facts,
+  and nothing says whose any of them is.
 
 **Only the player's line is mined.** A companion's intent came out of the
 same model that is about to answer it, so resolving it feeds the model its
@@ -3199,3 +3204,235 @@ it is the figure a DM wanting no items would use.
 found: the heading is in small caps and extracts as nonsense, so three
 searches came back empty. The root `CLAUDE.md` carries the general lesson
 -- grep a phrase from a table's **body**, never its heading.
+
+## Which pages a campaign has been to (#1915, 2026-12-23)
+
+The graph is the whole book, so the DM could be handed what is printed fifty
+pages on. No converted scene says what page it came from: `_pages` was in the
+draft and the converters dropped it, as the brief told them they could.
+
+The outline still has it. Over the six adventures, 184 scenes: 176 placed, 7
+rests with nothing on a page, and 1 conclusion that has no heading.
+
+* **A heading is not where a scene is.** Two opening scenes sat under a
+  heading 5 and 10 pages before their read-aloud text, one of them on the
+  publisher's own front matter. The wording settled both.
+* **Text can be printed twice.** One of those two shares 40 runs with a second
+  page. Counting every run made it a tie, and the wrong heading won. Only runs
+  one page has to itself are counted.
+* **A set of pages, not "up to here".** One adventure steps backwards 14 times
+  in 50 scenes.
+* **Being placed does not open the book.** With every scene visited, 1,993 of
+  3,158 facts are on a visited page. The rest are on background, maps and
+  reference pages no scene covers, and need the "anybody may know" sort.
+
+**The sort is `hearsay`, and its prompt is the one the tests ran on** (#1917,
+last round: 0 of 100 questions gave a later fact away, one reader). It has
+not been scored alone on the whole of any adventure. Three states and not two:
+a blank answer from the model stays unsorted, so the next run asks it again,
+where a `False` would have looked like a decision.
+
+## What the page lets somebody notice before a fight (#1928)
+
+`converted.py --all` said 278 of 399 printed checks were missing, and the
+first plan was to write them all in as obstacles. Reading `_obstacle_try`
+stopped that: it runs on every character's turn without anybody choosing it,
+spends the action, and a success opens nothing. Filling in every lock and wall
+would have made the party weaker for no gain, which is this component's own
+failure mode.
+
+What was worth having was the look-and-listen block: 41 on fight pages, none
+of them in the game in any field. `scripts/checks.py` reads it by code.
+
+Read by eye against the page, one reader: 70 of 70 lines had the right number
+and the right words. 4 of 45 notices came at the wrong moment, all of them
+Insight, Heal or Religion judging somebody the party had not met yet, so only
+Perception is written. That rule was made after seeing the four, so the same
+pages cannot test it.
+
+The extracted text cuts a word at a line end with no space (`dripping` in two)
+and keeps a space at a real line end. That is what lets the halves be joined.
+
+## A challenge shows words and records numbers (#1767)
+
+`Line` is one string with two readings: the string itself has the d20, the
+DC and the count, and `Line.shown` is what a player reads. The numbers stay
+the string, because the campaign log and many drivers read them off it.
+Anything that prints to a person asks for `shown`; `play.py --dice` does not.
+
+Conversations, puzzles and obstacles do the same (#1932). A fight's own
+blow-by-blow is the transcript's job and is not touched.
+
+## What losing a challenge costs (#1931)
+
+Pages price a loss three ways the engine can charge: by how many successes
+were scored (`Cost.least`, `Cost.most`), by starting a later challenge with a
+failure on it (`failure`, held in `Campaign.behind`), and by telling the party
+less (`Scene.learns`, read out win or lose). Pages that count six failures
+print bands up to twelve successes; ours stop at three failures, so a
+converter has to fit the bands to the challenge's own length.
+
+What is learned is read out and kept in `Campaign.told` as `earned`, under the
+name the module gives it. The DM finds it only when a player says that name.
+
+## Playing on after an ending (#1916)
+
+`run.play_on` takes a party that finished one adventure into the next. Open
+play in the same place was the other choice, and there is nothing under it:
+once a module ends there is no scene to be in, and the runner is a walk over
+scenes.
+
+`Campaign.past` is what opens an ending, not `ended`. Finishing sets `ended`,
+and Camille's line has two halves: the party finishes *and* the story goes on.
+
+The first version joined the two books' graphs by name. Over the real books
+that joined every pair of double doors, every library and every goblin, and
+would have told the DM the last book's doors were already true of this one's.
+One name in all of them was a person. So only a person is the same in both.
+
+What the table said (`Campaign.told`) is not split that way, because
+everything the DM makes up is filed as a person whatever it is.
+
+## What was noticed before a fight (#1935)
+
+A live read asked about a line the party had noticed one scene earlier. It was
+in none of the DM's prompts, because `look_round` said it and kept nothing.
+
+It is stored with the names of whoever beat the number, and the DM reads "Only
+X noticed this". The bare sentence would have been handed over as plain truth,
+and the stranger being asked was not in the room.
+
+## A line carries a ref beside its words, never a name in them (#1945)
+
+`Line.shown` was only ever written for dice, so every other note reached the
+player as the log's own text: item refs, parcel counts, issue numbers, scene
+and quest ids, and the scale a fight was multiplied by. Each now has both
+halves, and `drivers.plain_lines` plays the scene that prints each one.
+
+**The name is added by whoever shows the line.** The page has a switch that
+hides printed names and `story/` cannot see it, so a line with the name already
+in it would get past the switch. `Line.things` holds the ref and our own word
+for it, and `Line.named(look)` puts the name in for a caller that may.
+
+**A reward's fading is not told to the player.** Nothing takes one away again,
+so saying it goes would be a promise the game does not keep. The log still
+names the level.
+
+Two of twelve deliberate breaks stayed green at first. The board only ever
+drew the level's first parcel, which is a gift, so the item line had never been
+printed; and nothing asked that a line whose log names a ref also carries it.
+
+## A challenge is lost the way its page says (#1931)
+
+Camille, 2026-12-23: *"for 4e adventures, I would just do what's written for
+the skill challenges."*
+
+`Scene.failures` is the page's own count where it prints one, and the rule's
+three where it does not. Three pages of one early book need it: two print six
+failures and one prints two. `Scene.xp_if_lost` is for the one page that pays
+its XP either way.
+
+Written into the four adventures that print challenges, by hand from the pages.
+Do not tune the printed numbers when a party loses: look first at how the
+party is playing.
+
+## The best hero leads and the rest help (#1931)
+
+The first measurement of those challenges had two of them lost 60 times in 60,
+and it was the party's play, not the pages. The default chooser gave everybody
+a turn, so a hero rolled what they were worst at; nobody could help; and the
+chooser compared a hero with the band's number even where the page printed its
+own, which sent them to a skill printed at 26.
+
+`challenge.leading` follows the aid another entry in the compendium: the
+highest modifier leads, up to four help, +2 for each that manages it, -1 for
+each that does not. A hero helps only at even odds or better. **Nobody has to
+take a turn**: by a published account of how the rule changed, the first book
+made everybody act in order, its 2008 correction dropped that, and the 2010
+rules leave an order to the DM. The books' own text was not to hand.
+
+60 plays each on the game's own code, twelve dealt parties, at the level each
+is met:
+
+| challenge | in turns, no help | led and helped |
+|---|---|---|
+| gate into a town | 57 | 60 |
+| crossing the town | 23 | 60 |
+| shrine doors | 21 | 59 |
+| three ghosts | 0 | 39 |
+| price of a tower | 0 | 49 |
+
+The first column is a small simulation of the same pages, not this code; for
+the shrine it has the talking only, without the lock. The second DM book says
+to rein helping in if it is overused, so `HELPERS` is the number to lower if
+challenges feel too easy.
+
+`Try.rises`, `Try.counts` and `Scene.ahead` are three rules those pages print:
+a DC that goes up with each use, one success that ends it, and a head start for
+the way the party came.
+
+**Not carried.** Two would make it harder: the town page's surprises,
+which are group checks the DM may spring; a lie that stops working once it has
+failed. One would make it easier: a bribe that lowers a DC.
+
+## The party can be the one caught out (#1947)
+
+Every one of the six converted adventures prints an ambush on the party and
+none of them could happen: `encounter.start(surprised=)` was only ever handed
+the opposition. Eleven fights say it with a number, in five shapes, and
+`Scene.ambush` carries all five: a passive score or a roll; each character for
+themself, or one who notices is enough; and on two pages noticing hands the
+party the free round. Where the page also prints what is noticed, it is the
+same roll as `notices`, never a second one.
+
+**What is not carried**, because the page gives no number to beat: a monster's
+own Stealth roll against the party (two pages), "might gain surprise" with
+nothing after it, and an ambush that depends on who got away from an earlier
+room.
+
+One page calls its ambush off for a party that spotted the watcher the scene
+before. That needed a flag, and **nothing in play had ever been able to put a
+flag up**: `Timed.unless` could name one that stayed at its starting value for
+ever. An affordance does it now, on a success or when it needs no roll.
+
+A surprise round gives a whole turn where the rules give one action (#1954).
+Until that is fixed an ambush is harder than its page means.
+
+**One more success** is a cost like `failure`, landing on a later challenge.
+It is refused at load where the skill caps would then make the challenge
+impossible.
+
+## Treasure is what the book prints (#1930)
+
+Camille, 2026-12-23:
+
+> *"The book. For modules converted from 2e I don't thik it can convert
+> treasure directly. I think 4e also has an expected wealth by level, and we
+> should adjust treasure parcels if the party starts to fall behind."*
+
+`Scene.treasure` is the page's own. **One scene with it turns the made-up
+parcels off for the whole adventure**: a fight whose page prints nothing pays
+nothing, where before it paid a parcel. An adventure with none anywhere, which
+is every older edition, is dealt parcels as it was.
+
+What a party should have is ten parcels a level, coins and priced items
+together, counted from the level and XP it began at. What it has found is
+`Campaign.found`, and an item counts at its price whether or not it is sold.
+More than one parcel behind, and the next won fight adds gold, two parcels'
+worth at most. **One and two are this engine's figures**; the page says to
+adjust and gives none. A party that is ahead has nothing taken away.
+
+Reward money for a quest is not in here, except where a book's own list of
+parcels counts it. It is paid by somebody for something, and `Scene.treasure`
+is what lies on the floor.
+
+A lost scene finds nothing, and a place is searched once. An amount too small
+to split is kept for next time (`Campaign.change`): one book pays 34 silver
+for its first fight.
+
+**An item drawn by level is one to keep.** The first run gave a potion and
+an arrow where the page said *a level 3 magic item*. `USED_UP` is left out of
+the made-up parcels too, for the same reason.
+
+Of 35 breaks tried on purpose, one was not caught at first: a named item
+swapped for another of its level. The rule's named item had no level then.

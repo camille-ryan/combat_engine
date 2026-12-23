@@ -427,6 +427,8 @@ class DaySheetDTO(BaseModel):
     hp_max: int
     surges: int
     surges_max: int
+    #: Action points left. Personal too, and one more for every second fight.
+    points: int = 0
 
 
 class DayLegDTO(BaseModel):

@@ -66,7 +66,13 @@ from combat_engine.engine import (
 from combat_engine.engine.dsl import get
 from combat_engine.engine.events import AttackDeclared
 from combat_engine.engine.grid import spread
-from combat_engine.engine.query import allies, distance_between, enemies, flanked_by
+from combat_engine.engine.query import (
+    allies,
+    distance_between,
+    enemies,
+    flanked_by,
+    swung_by,
+)
 
 from .styles import (
     among,
@@ -612,7 +618,8 @@ def f2337(c: Cast) -> None:
         c.rolls_with(ref, Ability.DEX, when=_wields("bow", "crossbow"))
 
     def exempt(ev: Any) -> None:
-        if ev.attacker != c.me or not _holding(c, "bow", "crossbow"):
+        if (ev.attacker != c.me or not _holding(c, "bow", "crossbow")
+                or swung_by(c.world, ev) is None):
             return
         c.no_provoke(from_=ev.target, on=c.me, until=When.EOT)
 

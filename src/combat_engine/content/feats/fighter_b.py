@@ -69,7 +69,7 @@ from combat_engine.engine.events import (
     RelationSet,
 )
 from combat_engine.engine.grid import distance, neighbours
-from combat_engine.engine.query import allies, can_act, enemies, squares
+from combat_engine.engine.query import allies, can_act, enemies, squares, swung
 from combat_engine.engine.types import Forced, Relation
 
 from .styles import among, hit_with_one_of, used_one_of
@@ -1402,7 +1402,7 @@ def f1970(c: Cast) -> None:
         if declared is None or Keyword.WEAPON not in declared.keywords:
             return False
         gear = world.get(me, Gear)
-        held = gear.main if gear is not None else None
+        held = swung(world, me, ctx)
         if gear is None or held is None:
             return False
         if c.build("great-weapon") or c.build("guardian"):

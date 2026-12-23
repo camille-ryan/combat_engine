@@ -319,6 +319,7 @@ sizes where a win rate is still noise.
 | `parity.py` | is every row the compendium prints accounted for in `game.db` — a reasoning error rather than a bug, so it is asked rather than assumed |
 | `gist.py` | runs `story/gist.py` over a converted module with a local model. `--score` checks it against a key and needs none. Not in `check.py`: needs `modules/` |
 | `shelf.py` | which pages of an imported book are adventure and which are setting; `--all`. Not in `check.py`: needs `modules/` |
+| `checks.py` | a book's look-and-listen lines and challenge numbers into its converted scenes, or listed for a person. `--write`; `--root` for a copy. Not in `check.py`: needs `modules/` |
 | `intake.py` | arm two's skeleton for a module, and what it dropped; `--all`, `--check-table` |
 | `ingest.py` | a module's pages into a story graph, locally; `--refresh` needs no model. Not in `check.py` — `--ingest` there is `leaks.py`'s flag, which is a different question |
 | `parse.py` | does every parser agree with the column the compendium states for itself — the **parse-level harness** `build.py` names, so an `etl/` change is checkable without a rebuild. Reads `compendium.sqlite`, never `game.db`; `--show <id>`, `--limit` |
@@ -349,6 +350,8 @@ sizes where a win rate is still noise.
 | `moved.py` | which refs a rebuild actually moved, by digesting two `game.db` copies per ref. **Not a gate -- a selector**, and it fails open to WIDE on any doubt. An empty diff means an `etl/` change moved no number a row reads, so **no audit is owed**; otherwise it prints the `audit.py` line. Measured: a one-field parser change goes from the wide sweep to **2.5s over one row**. Needs the previous database, so it is not in `check.py` |
 | `heavy.py` | one heavy job at a time on this Mac, on the desktop and on its card. Bare: who has what. `run cpu\|gpu -- <command>` holds a lock for a job that does not take its own. Not a gate |
 | `scorecard.py` | how well the AI is playing, per side against a committed baseline. **AI policy only** |
+| `selfplay.py` | what a fight or a day costs the party in surges, one AI against another. **AI policy only** |
+| `train.py` | learns the AI's weights by playing, one side at a time; `--resume`, `--show`. Book it with the controller. **AI policy only** |
 | `winrate.py` | how often the party wins. **AI policy only** — see above |
 | `beats.py` | what the DM and the companions actually wrote: facts echoed, covered, secrets out, a party member narrated who declared nothing. `--covered` judges and needs a model; `--compare` reads two arms. **Not a gate** — every legitimate change on that path moves every figure |
 | `bonuses.py`, `legs.py`, `mm3.py`, `issues.py`, `progress.py`, `waves.py`, `transcript.py` | narrower checks and ledgers |

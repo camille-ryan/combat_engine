@@ -1139,6 +1139,15 @@ validation, so a stated grant is always better than a dropped one -- the
 fault this exists to fix is a thing the prose handed over and nothing
 recorded. Nothing can spend an item yet; this makes it visible and durable.
 
+**`treasure`, whenever the page prints what is found.** It is
+`{{"coins": 72, "finds": [...]}}`, the whole party's and not each one's, with
+`coins` in gold: 10 silver is 1 and a platinum is 100. A thing to sell is
+`{{"what": "a ruby", "gp": 100, "count": 3}}` with `gp` for one of them. A
+magic item is `{{"what": "the page's name for it", "level": 7}}`, and when the
+page lets the players pick, the level alone. Once any scene has one, the game
+stops making up treasure for the others, so write every one the book prints.
+An adventure from another edition gets none.
+
 **A skill challenge** -- `complexity` {complexity_lo}-{complexity_hi}, and
 `primary`/`secondary` from the skills the page lists. Only these are skills:
 
@@ -1227,12 +1236,63 @@ more". `skill` only where there is real uncertainty; a thing a character can
 simply do gets no skill and still belongs in the list, because it tells the
 model that doing it is a thing this scene supports.
 
+**What losing a challenge costs goes in `cost`, and it is charged.** A page
+that prices a loss by how well it went gets one entry per band, bounded by
+the successes scored. A page that starts a later challenge with a failure
+already against the party names that challenge:
+
+    {{"what": "surge", "each": 2, "most": 1,
+      "says": "It wants something of you, and it will take it."}}
+    {{"what": "surge", "each": 1, "least": 2, "most": 3}}
+    {{"what": "failure", "scene": "keep-hidden"}}
+    {{"what": "success", "scene": "stone-guardian"}}
+
+The last one asks for one more success there than usual.
+
+The sentence is read out before they start, so write it for the players. What
+they are told by how many successes they scored, win or lose, goes in
+`learns`:
+
+    {{"at": 2, "about": "the key", "says": "The key is iron."}}
+
+`about` is the word a player would use to ask about it later, because that is
+how the DM finds it again.
+
+**A penalty that fits none of these is not charged**, so leave it in `brief`
+and announce nothing.
+
 `lore` is what a character may **already know**, rolled for when the scene
 opens. Nobody declares it; everyone rolls their own check and whoever passes
 learns it -- the player hears it directly, a companion tells them.
 
     {{"fact": "the bridge here collapsed two winters ago",
       "skill": "history", "dc": 15}}
+
+A **combat** scene takes no `lore`. What its page lets a sharp-eyed character
+see or hear before the fight goes in `notices`, in the page's own words:
+
+    {{"skill": "perception", "dc": 15,
+      "says": "Something scrapes along the far side of the door.",
+      "about": "the door"}}
+
+`about` is the word a player would ask with later. Leave it out when the line
+matters only to this fight.
+
+A page that says who is caught off guard when the other side springs out gets
+an `ambush`, with the page's number:
+
+    {{"dc": 12, "passive": true}}
+    {{"dc": 20, "warns": true}}
+
+`passive` when the page compares a passive score and nobody rolls. `warns`
+when one character who notices is enough for all of them. `turns` when
+noticing gives the party the free round instead, and `safe` beside it when
+missing it costs nothing. `unless` names a flag that calls the ambush off, and
+an affordance puts one up with `"flag": "forewarned"`; declare it in the
+module's `flags`. A page that says
+the opposition **might** surprise them, with no number, gets nothing.
+
+`scripts/checks.py` fills in the ones the page prints plainly.
 
 **This is the single easiest thing to harvest and the page has it in bulk.**
 An adventure writes a skill heading and hangs numbered facts off it:
@@ -1287,8 +1347,9 @@ resources it counts: `{{"renown": 0}}`.
 
 ## What to leave out
 
-`_pages` is a note to you and is ignored by the loader. Delete the key or
-leave it; either is fine.
+But not `_pages`: **keep that on every scene**. It is how the game knows
+which pages the party has been to, and what not to give away yet. For a scene
+you add yourself, write the pages it came from, like `"12-15"`.
 
 Do not invent mechanics the page does not state. A creature you cannot find a
 word for gets `words: []` and is fielded on role and rank alone -- that is

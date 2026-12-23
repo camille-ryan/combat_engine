@@ -725,6 +725,12 @@ class NewStory(BaseModel):
     scripted: bool = False
 
 
+class PlayOn(BaseModel):
+    """The next adventure's file, as `/next` gave it."""
+
+    module: str
+
+
 class Said(BaseModel):
     """What the person's character says and does this beat."""
 
@@ -777,6 +783,23 @@ def read_story(story_id: str) -> dict:
 def advance_story(story_id: str) -> dict:
     made = _story(story_id)
     story_mode.advance(made, director=_director(made))
+    return story_mode.state(made)
+
+
+@app.get("/api/story/{story_id}/next")
+def next_stories(story_id: str) -> list[dict]:
+    return story_mode.next_up(_story(story_id))
+
+
+@app.post("/api/story/{story_id}/play-on")
+def play_on_story(story_id: str, body: PlayOn) -> dict:
+    made = _story(story_id)
+    try:
+        story_mode.play_on(made, body.module)
+    except (OSError, ModuleError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)
 
 

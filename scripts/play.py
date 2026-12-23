@@ -46,7 +46,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import Party, importer, intake
+from combat_engine.db import localisation
+from combat_engine.story import Party, importer, intake, reached
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import maker as maker_mod
 from combat_engine.story import module as module_mod
@@ -86,6 +87,8 @@ def validate(path: str) -> int:
     print("  scenes      " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
     if module.flags:
         print("  flags       " + ", ".join(f"{k}={v}" for k, v in module.flags.items()))
+    if lost := reached.report(module):
+        print(f"  pages       {lost}")
     return 0
 
 
@@ -381,8 +384,13 @@ def _print_head(scene: module_mod.Scene) -> None:
     print(head, flush=True)
 
 
+def printed(ref: str) -> str:
+    """The printed name of a ref on this machine, or `""` if it has none."""
+    return str((localisation().get(ref) or {}).get("name", ""))
+
+
 def _print_step(made: run_mod.Step, *, quiet: bool, narrated: bool = False,
-                already: bool = False) -> None:
+                already: bool = False, dice: bool = False) -> None:
     """What the scene did. `already` means the lines went out as they
     happened and only the tail -- notes, outcome, the log path -- is left.
     """
@@ -403,7 +411,7 @@ def _print_step(made: run_mod.Step, *, quiet: bool, narrated: bool = False,
         pass
     elif not quiet:
         for line in made.lines:
-            print(f"   {line}")
+            print(f"   {line if dice else line.named(printed)}")
     elif made.outcome != "done":
         print(f"   {made.outcome}" + (f" in {made.rounds} rounds" if made.rounds else ""))
     for note in made.notes:
@@ -478,7 +486,8 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
     return 0
 
 
-def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
+def play(path: str, *, seed: int, save_as: str, quiet: bool,
+         dice: bool = False, resume: str = "", play_on: bool = False,
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
          god: bool = False, all_ai: bool = False,
@@ -494,12 +503,31 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
     if resume:
         campaign = save_mod.load(resume)
         module = module_mod.load(path)
-        if campaign.module != module.id:
+        if play_on:
+            was = campaign.module
+            try:
+                campaign = run_mod.play_on(campaign, module)
+            except ValueError as no:
+                raise SystemExit(f"cannot play on: {no}") from None
+            print(f"=== {was} is finished, and the same party goes on to "
+                  f"{module.id} ===")
+            levels = sorted({s.level for s in campaign.party.sheets})
+            if levels != [module.party_level]:
+                print(f"   note: the party is level "
+                      f"{'/'.join(str(n) for n in levels)} and this adventure "
+                      f"is written for {module.party_level}")
+        elif campaign.module != module.id:
             raise SystemExit(
                 f"save {resume!r} is a campaign of {campaign.module!r}, not "
-                f"{module.id!r}."
+                f"{module.id!r}. If that adventure is finished, --play-on "
+                "takes the same party into this one."
             )
         print(f"=== resuming {campaign.module} at {campaign.scene} ===")
+        if not campaign.told.entities and (
+                old := save_mod.unclaimed(campaign)):
+            print(f"  {old} made-up fact(s) from before are not loaded: every "
+                  "campaign of this adventure shared them, so whose they "
+                  "are is not known. #1920.")
     else:
         module = module_mod.load(path)
         campaign = run_mod.begin(module, seed=seed)
@@ -524,6 +552,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
                     f"adventure is written for {module.party_level}"
                 )
         print(f"=== {module.id}, seed {seed}, party level {module.party_level} ===")
+        if lost := reached.report(module):
+            print(f"   pages: {lost}")
 
     director = None
     if solo or everyone or all_ai:
@@ -684,7 +714,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             # keeps the parameter out of the call entirely for the batched
             # form the drivers assert on. #1765.
             may_end=scene_over if live else None,
-            narrate=(lambda line: print(f"   {line}", flush=True))
+            narrate=(lambda line: print(
+                f"   {line if dice else line.named(printed)}", flush=True))
             if live else None,
             god=god,
             held=held,
@@ -716,7 +747,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
         waits = 0
         played += 1
         _print_step(made, quiet=quiet, narrated=bool(narrator),
-                    already=live)
+                    already=live, dice=dice)
         if narrator:
             narrator.narrate(scene, made)
         if made.scene.kind == "combat" and made.outcome in ("won", "lost"):
@@ -740,7 +771,9 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             print("The party is beaten. The campaign stops here.")
             break
 
-    print("=== " + ("finished" if campaign.finished else "stopped") + " ===")
+    print("=== " + ("the party is dead, and the campaign is over"
+                    if campaign.ended == "wiped" else
+                    "finished" if campaign.finished else "stopped") + " ===")
     print(f"  scenes played   {played}")
     if fights and god:
         # "2 fights, 0.0 rounds on average" reads as a suspiciously quick
@@ -771,6 +804,9 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
     if save_as:
         where = save_mod.save(campaign, save_as)
         print(f"  saved           {where}")
+        if campaign.ended == "module":
+            print(f"  to play on      --resume {save_as} --play "
+                  "<the next adventure> --play-on")
     # A campaign that stopped because the party lost is not a failing
     # instrument -- it is a result. Only a run that played nothing is.
     return 0 if played else 1
@@ -800,6 +836,11 @@ def main() -> int:
         "because a save holds where the party got to and not the adventure "
         "itself -- the module is the user's own file and is not copied into "
         "the save",
+    )
+    ap.add_argument(
+        "--play-on", action="store_true",
+        help="with --resume and --play: take a party that finished its "
+        "adventure into the one --play names",
     )
     ap.add_argument(
         "--import", dest="import_", metavar="FILE",
@@ -901,6 +942,8 @@ def main() -> int:
         "move the party to a scene the current one does not lead to (#794)",
     )
     ap.add_argument("--quiet", action="store_true", help="outcomes only, no prose")
+    ap.add_argument("--dice", action="store_true",
+                    help="show a challenge's d20s, DCs and count, not plain words")
     args = ap.parse_args()
 
     if args.list:
@@ -933,6 +976,8 @@ def main() -> int:
         return validate(args.validate)
     if args.cast:
         return cast(args.cast)
+    if args.play_on and not args.resume:
+        raise SystemExit("--play-on needs --resume to say whose story goes on.")
     if args.resume and not args.play:
         raise SystemExit("--resume needs --play to say which module to resume into.")
     if args.play:
@@ -951,7 +996,8 @@ def main() -> int:
                   f"from {args.lines}")
         code = play(
             args.play, seed=args.seed, save_as=args.save,
-            quiet=args.quiet, resume=args.resume or "", with_dm=args.dm,
+            quiet=args.quiet, dice=args.dice, resume=args.resume or "",
+            play_on=args.play_on, with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
             streaming=args.streaming,

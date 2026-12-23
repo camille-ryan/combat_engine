@@ -41,6 +41,7 @@ from .components import Ammo, Gear, Magic, Mod, Mods, Powers, Weapon
 if TYPE_CHECKING:
     from collections.abc import Callable
 from .dsl import get as _get
+from .query import IN_HAND
 from .types import Defense
 
 #: Slots whose enhancement is an AC bonus, and the three defences the neck
@@ -574,13 +575,26 @@ def _crit_rider(world, eid: int, magic: Magic) -> None:  # noqa: ANN001
     # was actually made. It also cannot express `i2409`, whose second die
     # is **smaller** than its first.
     gate = _conditional_gate(world, eid, magic)
-    _lay_crit(world, eid, mods, magic, magic.crit,
-              when=(lambda ctx, g=gate: not g(ctx)) if gate else None)
+    gear = world.get(eid, Gear)
+
+    def swung(ctx: dict[str, Any]) -> bool:
+        # A punch is not made with the thing in hand, so it adds nothing. #1952.
+        return gear is None or not gear.barehanded(ctx.get("power") or "")
+
+    in_hand = magic.slot in IN_HAND
+    base = (lambda ctx, g=gate: not g(ctx)) if gate else None
+    if in_hand:
+        _lay_crit(world, eid, mods, magic, magic.crit,
+                  when=lambda ctx: swung(ctx) and (base is None or base(ctx)))
+    else:
+        _lay_crit(world, eid, mods, magic, magic.crit, when=base)
     if gate is not None:
         dice, dtype, _ = magic.crit_more
         from .types import DamageType
 
-        _lay_crit(world, eid, mods, magic, dice, when=gate, suffix=":more",
+        _lay_crit(world, eid, mods, magic, dice, suffix=":more",
+                  when=(lambda ctx, g=gate: swung(ctx) and g(ctx))
+                  if in_hand else gate,
                   dtype=(DamageType(dtype),) if dtype else ())
 
 
@@ -646,7 +660,7 @@ def _lay_crit(world, eid: int, mods: Mods, magic: Magic,  # noqa: ANN001
 
     mods.items.append(
         Mod(what="crit_damage", value=0, kind="untyped", roll=roll, when=when,
-            dtype=dtype, label=f"{_LABEL}{magic.ref}{suffix}")
+            dice=(str(dice),) * plus, dtype=dtype, label=f"{_LABEL}{magic.ref}{suffix}")
     )
 
 
@@ -868,7 +882,7 @@ def _rider_for(world, ref: str, label: str):  # noqa: ANN001,ANN202
                 return world.rng.roll("1d10").total
 
             return Mod(what="crit_damage", value=0, kind="untyped",
-                       when=gate, label=label, roll=ten)
+                       when=gate, label=label, roll=ten, dice=("1d10",))
         # "Distant: the range of your area and ranged attack powers
         # increases by 2." Read through `dsl._stretched`.
         if prop == "distant":

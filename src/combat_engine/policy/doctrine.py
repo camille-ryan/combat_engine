@@ -229,12 +229,13 @@ from typing import Any
 
 from combat_engine.engine.actions import Action
 from combat_engine.engine.components import Budget, Health, Position, Side
-from combat_engine.engine.dsl import get
+from combat_engine.engine.dsl import get, keywords_of
 from combat_engine.engine.events import Event, OpportunityWindow
 from combat_engine.engine.grid import distance
 from combat_engine.engine.query import (
     alive,
     creatures,
+    distance_between,
     enemies,
     flanked_by,
     flankers,
@@ -243,7 +244,7 @@ from combat_engine.engine.query import (
     surge_value,
 )
 from combat_engine.engine.turns import Encounter
-from combat_engine.engine.types import ActionType, Condition, Team, Usage
+from combat_engine.engine.types import ActionType, Condition, Keyword, Team, Usage
 
 from . import (
     WEIGHTS,
@@ -481,6 +482,9 @@ DOCTRINE: dict[str, float] = {
     # A heal on a creature that is about to drop is worth more than the hit
     # points say, which is the surge-saturation point in `AI_DOCTRINE.md`.
     "heals_the_dying": 2.0,
+    # Hit points a stance adds to its owner's blows over the rounds it has left,
+    # less what the one it would end adds. Same currency as `hp_swing`. #1923.
+    "stance_gain": 1.0,
 }
 
 #: The verbs a body calls to put hit points back. `Cast.heal`, `Cast.surge` and
@@ -797,6 +801,36 @@ def _can_aim(world: Any, actor: int, p: Any) -> bool:
     if getattr(aim, "side", "") == "self":
         return True
     return bool(candidates(world, actor, p))
+
+
+#: More than `inert_wastes_action` takes away, and far less than a blow.
+ANY_STANCE = 0.75
+
+
+def is_stance(world: Any, actor: int, ref: str) -> bool:
+    """Does this row's card call it a stance?"""
+    p = get(ref) if ref else None
+    return p is not None and Keyword.STANCE in keywords_of(world, actor, p)
+
+
+def stance_value(world: Any, actor: int, ref: str) -> float:
+    """Hit points of blows gained by taking this stance, over the rounds left.
+
+    Against the one it would end, so two alike are worth nothing to swap. An
+    at-will one with little or no gain to measure is worth `ANY_STANCE` to
+    somebody in none: better than wasting the action and than nothing else. A
+    limited one is not, or it would be spent for standing there. #1923.
+    """
+    if not is_stance(world, actor, ref) or running(world, actor, ref):
+        return 0.0
+    now = world.effects.stance_of(actor)
+    gain = T.stance_gain(world, actor, ref) - (
+        T.stance_gain(world, actor, now.by or now.label) if now is not None else 0.0)
+    worth = gain * T.rounds_left(world, actor)
+    p = get(ref)
+    if now is None and p is not None and p.usage is Usage.AT_WILL:
+        return max(ANY_STANCE, worth)
+    return worth
 
 
 def running(world: Any, actor: int, ref: str) -> bool:
@@ -1227,7 +1261,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
     if known is None or theirs is None:
         return 0.0
     best = 0.0
-    for ref in known.known:
+    for ref in T.swings(world, actor):
         # **Only what it could actually use.** Counting a spent daily inflated
         # every destination equally by the best thing the creature owns, which is
         # both wrong and invisible -- the move looks worth an opportunity attack
@@ -1294,7 +1328,12 @@ def fights_in_melee(world: Any, actor: int) -> bool:
             continue
         if p.reach.kind == "melee":
             return True
-    return False
+    # A hero who knows no melee power may still live by the sword in hand. Asked
+    # of the damage and not of the rows, because a wizard's basic attack is a
+    # melee one too and a row that rolls nothing can still look like an attack.
+    hit = T.row_damage(world, actor, known.basic) if known.basic else 0.0
+    return hit > 0 and all(
+        hit >= T.row_damage(world, actor, r) for r in T.swings(world, actor))
 
 
 def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
@@ -1564,6 +1603,7 @@ def doctrine_features(
     # -- threat removal, in rounds: hit points and control in one currency ----
     removed = 0.0
     worse_off = 0.0
+    blind = mindless(world, actor)
     if action.ref:
         laid = T.row_effects(world, actor, action.ref)
         for t in action.targets:
@@ -1589,7 +1629,9 @@ def doctrine_features(
             ours = theirs.team is mine.team
             budget = T.output(world, t)
             got = T.taken_from(world, actor, action.ref, t) if health.hp > 0 else 0.0
-            if budget <= 0:
+            # A mindless creature sees the wound and not the rounds after it, so
+            # it is given the same plain figure: hit points knocked off now.
+            if budget <= 0 or blind:
                 # **A creature that deals no damage is not free to destroy.** This used
                 # to `continue`, so a target whose `output` is zero contributed neither
                 # cost nor benefit -- and a familiar's output *is* zero, it owns no
@@ -1615,7 +1657,7 @@ def doctrine_features(
             #
             # Read off a declared `Undying`, not guessed: the row implementing the
             # clause now says so, and a policy cannot read a body.
-            if _undying(world, t):
+            if _undying(world, t) and not blind:
                 dealt = T.expected_vs(world, actor, action.ref, t)
                 if dealt >= float(T.effective_hp(world, t)):
                     got = budget if _finishes(world, t, action.ref) else 0.0
@@ -1625,7 +1667,8 @@ def doctrine_features(
             # `enabled` sums the output of everyone *not* on the target's team. Same
             # call, correct sign on both sides, which is why handing an ally combat
             # advantage against itself now costs something.
-            got += T.enabled(world, t, laid)
+            if not blind:
+                got += T.enabled(world, t, laid)
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
@@ -1640,10 +1683,13 @@ def doctrine_features(
     # **What spending a daily costs on top of what it does.** Scaled by the row's own
     # worth, so a daily that would swing 40 hit points is held back harder than one
     # that would swing 5 -- which a flat -3.0 could not say.
-    if action.ref and removed > 0:
+    stance = stance_value(world, actor, action.ref)
+    if stance:
+        f["stance_gain"] = stance
+    if action.ref and removed + stance > 0:
         spending = get(action.ref)
         if spending is not None and spending.usage is Usage.DAILY:
-            held = reserved(world, actor, removed)
+            held = reserved(world, actor, removed + stance)
             if held:
                 f["reserve_cost"] = held
 
@@ -1834,6 +1880,90 @@ def doctrine_features(
     return f
 
 
+#: An Intelligence this low, and the creature may not plan ahead. A 2 is an
+#: ordinary beast, and those hunt in packs. #1882.
+MINDLESS = 1
+
+#: Everything a mindless creature may weigh: what an action does as it is taken,
+#: and which enemy is nearest. **Any other weighted feature is dropped before the
+#: sum**, so no training can teach it to plan ahead, and a feature added later is
+#: off for it until somebody adds the name here. Left out on purpose: what a
+#: square is good for, what the enemy or an ally does next, bracing, hiding,
+#: waiting, and saving a power for a later fight.
+NOW = frozenset({
+    "is_power", "augment_cost", "is_end", "is_move", "is_stand", "is_escape",
+    "is_second_wind", "is_open_lock", "is_move_zone", "is_move_conjuration",
+    "is_close_conjuration", "is_conjuration_attack", "is_crawl",
+    "is_coup_de_grace", "targets", "closes_distance", "nearest_enemy", "is_wield",
+    "wield_reaches", "is_load", "load_buys_a_shot", "run_penalty",
+    "is_action_point", "ap_grant", "is_shift", "is_charge", "is_sustain",
+    "is_drop", "is_release_grab", "is_item", "is_pick_up", "pick_up_disarmed",
+    "is_search", "inert_wastes_action", "is_instinctive", "is_command",
+    "swaps_stance", "hp_swing", "self_harm", "party_enabled", "threat_conceded",
+    "ca_conceded", "already_on", "inert_costs_turn", "into_enemy_zone",
+    "into_difficult", "into_hazard", "charge_without_melee", "healing_given",
+    "healing_wasted", "heals_the_dying",
+})
+
+#: What those are worth to a mindless creature. **A copy, on purpose**: training
+#: rewrites the table everybody else reads, and must not reach these. #1924.
+FIXED: dict[str, float] = {
+    "is_power": 6.0, "augment_cost": -3.0, "is_end": 0.001, "is_move": -1.0,
+    "is_stand": 3.0, "is_escape": 2.5, "is_second_wind": 0.0, "is_open_lock": 0.0,
+    "is_move_zone": 0.0, "is_move_conjuration": 0.0, "is_close_conjuration": 0.0,
+    "is_conjuration_attack": 6.0, "is_crawl": 0.0, "is_coup_de_grace": 6.0,
+    "targets": 0.0, "closes_distance": 2.0, "nearest_enemy": -0.1, "is_wield": -4.0,
+    "wield_reaches": 9.0, "is_load": -4.0, "load_buys_a_shot": 9.0, "run_penalty": -1.0,
+    "is_action_point": 4.0, "ap_grant": 1.0, "is_shift": -0.5, "is_charge": 6.0,
+    "is_sustain": 3.0, "is_drop": -2.0, "is_release_grab": -2.0, "is_item": 1.0,
+    "is_pick_up": -5.0, "pick_up_disarmed": 12.0, "is_search": 1.0,
+    "inert_wastes_action": -0.5, "is_instinctive": 5.0, "is_command": 6.0,
+    "swaps_stance": -8.0, "hp_swing": 1.0, "self_harm": 0.0, "party_enabled": 0.0,
+    "threat_conceded": -1.0, "ca_conceded": -1.0, "already_on": -4.0,
+    "inert_costs_turn": -6.0, "takes_flank": 0.6, "into_enemy_zone": -0.6,
+    "into_difficult": -0.2, "into_hazard": -1.0, "charge_without_melee": -6.0,
+    "healing_given": 1.0, "healing_wasted": -1.0, "heals_the_dying": 2.0,
+}
+
+
+def mindless(world: Any, actor: int) -> bool:
+    """Is this creature barred from planning ahead? Read off its stat block.
+
+    Camille, 2026-12-22: *"At minimum, I'm thinking if we have some lookahead
+    functionality that mindless monsters are prohibited from planning ahead."*
+
+    A creature with no scores printed is not mindless: unknown is not 1.
+    """
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.types import Ability
+
+    stats = world.get(actor, Stats)
+    return stats is not None and stats.score(Ability.INT) <= MINDLESS
+
+
+def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
+    """Drop every attack that misses out the nearest enemy it could attack. #1926.
+
+    Camille, 2026-12-22: *"mindless zombies attacking the nearest thing"*.
+
+    Nearest **of those it can attack now**: somebody closer that no attack
+    reaches does not stop it, and nor does somebody already down while another
+    is standing. Which attack it uses is still scored, and so is
+    which of two equally near, where `act`'s own tie-break keeps a seed the same.
+    """
+    prey = set(foes(world, actor))
+    aimed = {id(a): got for a in options
+             if (a.kind == "charge" or _is_attack(a.ref))
+             and (got := prey.intersection(a.targets))}
+    if not aimed:
+        return options
+    can = set().union(*aimed.values())
+    up = {e for e in can if (h := world.get(e, Health)) is not None and h.hp > 0}
+    far = {e: distance_between(world, actor, e) for e in up or can}
+    near = {e for e, d in far.items() if d == min(far.values())}
+    return [a for a in options if id(a) not in aimed or aimed[id(a)] & near]
+
+
 #: Action kinds that put the creature in a new square.
 #: The kinds `act` prunes before scoring. **`charge` is deliberately not one.**
 #:
@@ -1866,7 +1996,7 @@ def best_reach(world: Any, actor: int) -> int:
     if known is None:
         return 1
     far = 1
-    for ref in known.known:
+    for ref in T.swings(world, actor):
         p = get(ref)
         if p is None or p.attack is None or p.reach is None:
             continue
@@ -1889,7 +2019,7 @@ def melee_reach(world: Any, eid: int) -> int:
     if known is None:
         return 0
     far = 0
-    for ref in known.known:
+    for ref in T.swings(world, eid):
         p = get(ref)
         if p is None or p.attack is None or p.reach is None:
             continue
@@ -2035,6 +2165,14 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     near = foes(world, actor)
     if not near or len(moves) <= KEEP:
         return moves
+    if mindless(world, actor):
+        # Towards whoever is nearest. No square is better for what comes next,
+        # none is safer, and being hurt is no reason to leave.
+        def straight(a: Action) -> tuple[int, str]:
+            to: Any = a.dest
+            return min(distance(to, _square_of(world, f) or to) for f in near), str(a)
+
+        return sorted(moves, key=straight)[:KEEP]
     melee = fights_in_melee(world, actor)
     reach = best_reach(world, actor)
 
@@ -2153,7 +2291,12 @@ class DoctrinePolicy:
     def score(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> float:
-        return self.weigh(self.weighed(world, encounter, actor, action), action)
+        return self.weigh(self.weighed(world, encounter, actor, action), action,
+                          self.table(world, actor))
+
+    def table(self, world: Any, actor: int) -> dict[str, float]:
+        """The weights this creature is scored with. **Ask here, not `weights`.**"""
+        return FIXED if mindless(world, actor) else self.weights
 
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
@@ -2171,6 +2314,7 @@ class DoctrinePolicy:
         a weight nothing consults: the two cases were indistinguishable in the
         report built to tell them apart. #292.
         """
+        T.keep_up(world)
         f = features(world, encounter, actor, action)
         if action.ref and benefits(action.ref):
             # **Help is not friendly fire.** A heal or a buff names allies on
@@ -2234,7 +2378,12 @@ class DoctrinePolicy:
         # collecting the full flat `is_power`. Checked here rather than in `inert`
         # because that caches on `(world, actor, ref)` and this depends on targets.
         nobody = bool(action.ref) and not action.targets and _is_attack(action.ref)
-        if action.ref and (inert(world, actor, action.ref) or on_already or nobody):
+        # `inert` looks at the target, and a stance changes the one who takes it.
+        # One that shows no gain stays idle, so it can never outbid an attack.
+        idle = bool(action.ref) and inert(world, actor, action.ref) and not (
+            not mindless(world, actor) and is_stance(world, actor, action.ref)
+            and T.stance_gain(world, actor, action.ref) > 0)
+        if action.ref and (idle or on_already or nobody):
             # **An inert row is not a power, for scoring purposes.** `is_power` is a
             # flat +6.0, which made any row beat any alternative -- so a row that can
             # accomplish nothing was chosen 231 times in 1,127 decisions. Zeroed
@@ -2296,7 +2445,7 @@ class DoctrinePolicy:
             # is readable off the budget rather than guessed.
             budget = world.get(actor, Budget)
             second = budget is not None and budget.move <= 0
-            if second and not best_from(world, actor, action.dest) \
+            if second and not mindless(world, actor) and not best_from(world, actor, action.dest) \
                     and not _can_charge_from(world, actor, action.dest):
                 f["closes_distance"] = 0.0
         if action.kind == "total_defence" and best_from(world, actor, _square_of(world, actor)):
@@ -2310,6 +2459,12 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if mindless(world, actor):
+            # Last, so that nothing added above can slip past it. Flanking counts
+            # for a blow struck now and never for a step.
+            struck = action.dest is None
+            f = {k: v for k, v in f.items() if k in NOW or k not in self.weights
+                 or (k == "takes_flank" and struck)}
         return f
 
     def act(
@@ -2321,6 +2476,7 @@ class DoctrinePolicy:
         so `worth_standing` filters before anything is scored. Sorting by `str` as well
         keeps two runs of a seed identical when several actions score the same.
         """
+        T.keep_up(world)
         moves = [a for a in options if a.kind in _STEPS and a.dest is not None]
         if len(moves) > KEEP:
             keep = set(map(id, worth_standing(world, actor, moves)))
@@ -2349,6 +2505,8 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
+        if mindless(world, actor):
+            usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
         # The tie-break used to be `str(a)` alone, and `"power..."` sorts
         # above `"end..."`, so a row worth exactly as much as ending the
@@ -2367,7 +2525,8 @@ class DoctrinePolicy:
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
 
-    def weigh(self, f: dict[str, float], action: Action) -> float:
+    def weigh(self, f: dict[str, float], action: Action,
+              table: dict[str, float] | None = None) -> float:
         """The weighted sum, given features already computed.
 
         Split out from `score` so a subclass can adjust a feature *before* it is
@@ -2376,7 +2535,8 @@ class DoctrinePolicy:
         is the caller: a healing row has to have `allies_caught` cleared before
         the -7.0 lands on it.
         """
-        total = sum(self.weights.get(k, 0.0) * v for k, v in f.items())
+        table = self.weights if table is None else table
+        total = sum(table.get(k, 0.0) * v for k, v in f.items())
         if self.memory is not None and action.ref:
             total += self.memory.worth(action.ref, 5.0) * f.get("expected_hits", 0.0) * 0.4
         hurt = f.get("my_hp_fraction", 1.0)
@@ -2499,7 +2659,7 @@ class DoctrinePolicy:
                 for a in _allies_of(world, actor)
                 if alive(world, a)
             ]
-            if not mates:
+            if not mates or mindless(world, actor):
                 return options[0]
 
             def isolation(sq: Any) -> tuple[int, Any]:
@@ -2509,7 +2669,8 @@ class DoctrinePolicy:
 
         if kind in ("shift", "move", "teleport") and options and _is_square(options[0]):
             health = world.get(actor, Health)
-            retreat = health is not None and health.hp < health.max_hp * 0.35
+            retreat = (health is not None and health.hp < health.max_hp * 0.35
+                       and not mindless(world, actor))
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]
@@ -2559,7 +2720,8 @@ class DoctrinePolicy:
         promises -- `policy.features`' own keys have their own report. #292.
         """
         d = self.weighed(world, encounter, actor, action)
-        return {k: self.weights.get(k, 0.0) * v for k, v in d.items()
+        table = self.table(world, actor)
+        return {k: table.get(k, 0.0) * v for k, v in d.items()
                 if k in DOCTRINE}
 
 

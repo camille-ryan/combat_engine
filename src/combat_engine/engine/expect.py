@@ -87,6 +87,10 @@ sample and the rest are rows whose own docstrings say they deal no damage.
 And `c.absorb` is not recorded, because it moves damage onto the caster off a
 trigger, which is neither damage dealt nor evaluable without the trigger.
 
+**Standing damage modifiers are read as `deal_damage` reads them**, through the
+same `resolve.damage_ctx` and by `Mods.split`'s stacking: a feat's, an item's, a
+stance's. Weakness, resistance and vulnerability are still not here. #1923.
+
 Ongoing damage is also absent: it is applied by a duration on a later turn and
 not through a `Cast` at all, so a row whose damage is mostly ongoing scores low
 here. That is a real gap in the number, not a bug in the enumeration.
@@ -95,12 +99,14 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from fractions import Fraction
 from typing import Any
 
 from .cast import Cast
 from .query import defence
-from .resolve import AttackResult, _mods, situational_attack
+from .resolve import AttackResult, _mods, damage_ctx, situational_attack
+from .types import DamageType
 
 #: Damage expressions repeat hard across the tree -- `1d8`, `2d6`, `2d10` -- and
 #: convolving one costs more than looking it up.
@@ -201,6 +207,33 @@ class _Rolled(Exception):
         self.need, self.crit_range = need, crit_range
 
 
+def _standing(world: Any, me: int, what: str, ctx: dict[str, Any]) -> Fraction:
+    """`resolve._split_mods` summed, at its mean and without rolling anything.
+
+    A rolled modifier closes over the rng of the world it was laid in, and on a
+    copied board that is the fight being played: reading `Mod.amount` here would
+    move its dice. One whose gate cannot be asked on this board is left out.
+    """
+    from .components import Mods
+
+    held = world.get(me, Mods)
+    if held is None:
+        return Fraction(0)
+    flat = []
+    for m in held.items:
+        if m.what != what:
+            continue
+        try:
+            if not m.applies(ctx):
+                continue
+            more = (sum(map(mean, m.dice)) if m.dice
+                    else m.roll() if m.roll is not None else 0)
+        except Exception:
+            continue
+        flat.append(replace(m, value=m.value + more, when=None, roll=None))
+    return Fraction(sum(Mods(items=flat).split(what, {}).values()))
+
+
 class Ledger(Cast):
     """A `Cast` that dictates attack results and records damage unrolled.
 
@@ -215,7 +248,7 @@ class Ledger(Cast):
         self._prefix = prefix
         self._at = 0
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
-        self.lines: list[tuple[str, str | int, int, int, bool, str | int]] = []
+        self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
 
     # -- the attack roll, dictated -------------------------------------------
 
@@ -342,10 +375,32 @@ class Ledger(Cast):
 
     # -- damage, recorded rather than rolled ---------------------------------
 
+    def _riders(self, who: int, detail: str = "", *, crit: bool = False,
+                from_attack: bool = True, dtype: Any = DamageType.UNTYPED,
+                dtypes: Any = (), swung: bool = False, **_kw: Any) -> Fraction:
+        """What standing modifiers add to this blow, as `deal_damage` adds them."""
+        types = tuple(dict.fromkeys(dtypes)) or tuple(self._typed(dtype))
+        ctx = damage_ctx(
+            self.world, self.me, who, types, detail or self.ref,
+            from_attack=from_attack, opportunity=self.opportunity,
+            charge=self.charge, granted_by=self.granted_by,
+            granted_via=self.granted_via, crit=crit, branch=self.branch,
+            weapon=self._swung_weapon() if swung else "",
+            hand=getattr(self, "_swung_hand", "") if swung else "",
+        )
+        return sum(
+            (_standing(self.world, self.me, what, ctx)
+             for what, asked in (("damage", from_attack), ("crit_damage", crit))
+             if asked), Fraction(0))
+
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
-        if self._who(on) is None:
+        who = self._who(on)
+        if who is None:
             return 0
+        extra = self._riders(who, crit=self.crit, swung=True, **kw)
+        if extra:
+            self.lines.append(("flat", 0, extra, 0, False, 0))
         # **Asked at record time and not in `worth`.** The dice depend on the
         # weapon in hand and the row's keywords, which `worth` is handed none
         # of -- and asking the `Cast` is what keeps one reading of "which
@@ -359,17 +414,23 @@ class Ledger(Cast):
 
     def half_damage(self, dice: str | int = 0, bonus: int = 0, *,
                     on: int | None = None, **kw: Any) -> int:
-        if self._who(on) is None:
+        who = self._who(on)
+        if who is None:
             return 0
+        # Added after the halving, as `deal_damage` does.
+        extra = self._riders(who, f"{self.ref} (half)", **kw)
+        if extra:
+            self.lines.append(("flat", 0, extra, 0, False, 0))
         # No high crit: `Cast.half_damage` does not add it, and a halved
         # critical is not a thing the kernel produces anyway.
         self.lines.append(("half", dice, bonus, 0, False, 0))
         return int(mean(dice)) + bonus
 
     def flat(self, amount: int, *, on: int | None = None, **kw: Any) -> int:
-        if self._who(on) is None:
+        who = self._who(on)
+        if who is None:
             return 0
-        self.lines.append(("flat", 0, amount, 0, False, 0))
+        self.lines.append(("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
         return amount
 
     def ongoing(self, amount: int, *_a: Any, on: int | None = None,
@@ -442,12 +503,12 @@ class Ledger(Cast):
 ONGOING_TICKS = Fraction(20, 11)
 
 
-def worth(lines: list[tuple[str, str | int, int, int, bool, str | int]]) -> Fraction:
+def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]]) -> Fraction:
     """Expected damage of one recorded path, exactly."""
     total = Fraction(0)
     for kind, dice, bonus, enh, crit, hc in lines:
         if kind == "half":
-            total += halved(dice, bonus)
+            total += halved(dice, int(bonus))
         elif kind == "ongoing":
             total += ONGOING_TICKS * bonus
         elif kind == "flat":
@@ -528,7 +589,9 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         foreign: list[int] = []
         sub = world.bus.on(
             DamageApplied,
-            lambda ev: foreign.append(ev.amount) if ev.source == me else None,
+            # Not what it does to itself: a price paid for hitting is not dealt.
+            lambda ev: (foreign.append(ev.amount)
+                        if ev.source == me and ev.target != me else None),
         )
         was, world.rng = world.rng, _Mean(world.rng)
         before = hurt.hp if hurt is not None else None

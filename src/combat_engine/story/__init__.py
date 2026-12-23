@@ -40,6 +40,8 @@ from combat_engine.engine import Bus, Grid, Ident, Rng, Team, World
 from combat_engine.engine.monster_math import PRESETS as MATHS
 from combat_engine.engine.scaling import PRESETS
 
+from .line import Line
+
 if TYPE_CHECKING:
     from combat_engine.engine.components import Magic
 
@@ -1100,9 +1102,12 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
                         conditions=(Condition.STABLE,),
                     )
                     what = "dying but stable"
-                said = (
+                said = Line(
                     f"{sheet.cls.title()} was recorded at {sheet.hp} and is "
-                    f"fielded {what} -- no rest stood them up (#1023)."
+                    f"fielded {what} -- no rest stood them up (#1023).",
+                    "note",
+                    f"The {sheet.cls} has had no rest, and starts this fight "
+                    f"{what}.",
                 )
             else:
                 health.hp = max(0, min(sheet.hp, health.max_hp))
@@ -2075,8 +2080,10 @@ def field_encounter(
     # A pillar can stand where the line-up put somebody. #1887.
     for who, eid in stood:
         if not make_room(world, eid):
-            clamped.append(f"{who} has no room on this board, so it starts on"
-                           " a square it cannot stand in")
+            clamped.append(Line(
+                f"{who} has no room on this board, so it starts on"
+                " a square it cannot stand in", "note",
+                f"There is no good place for the {who} to stand."))
 
     found_at = level
     shape = "named"
@@ -2119,8 +2126,10 @@ def field_encounter(
         # `line_up` hands out single squares, and a big creature fills more
         # than one. #1887.
         if not make_room(world, foe):
-            clamped.append(f"{ref} has no room on this board, so it starts on"
-                           " a square it cannot stand in")
+            clamped.append(Line(
+                f"{ref} has no room on this board, so it starts on"
+                " a square it cannot stand in", "note",
+                "There is no good place for one of the other side to stand."))
 
     number_repeats(world)
     return Fielded(world=world, enemies=list(pool), found_at=found_at,

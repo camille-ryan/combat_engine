@@ -52,7 +52,7 @@ from functools import cache
 from typing import Any
 from weakref import WeakKeyDictionary
 
-from combat_engine.engine.components import Health, Ident, Position, Powers, Side
+from combat_engine.engine.components import Gear, Health, Ident, Mods, Position, Powers, Side
 from combat_engine.engine.durations import When
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
@@ -159,11 +159,71 @@ BEST_CASE = "best_case"
 ROWS = "rows"
 BOARDS = "boards"
 EFFECTS = "effects"
+STANCES = "stances"
+#: Above any id a fight reaches.
+STRANGER = 1_000_000
 PUSH = "push"
+SEEN = "seen"
 VS = "vs"
 ROUND_OF = "round_of"
 DENIED = "denied"
 VERDICT = "verdict"
+
+
+#: The modifiers a row's estimate reads.
+_PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range"})
+
+
+def _passing(world: Any, eid: int) -> set[int]:
+    """Modifiers that will be gone before this creature next acts, by `id`.
+
+    A creature that ran takes -5 until its own turn comes round, so by the time it
+    attacks that is over. Counted, it looked harmless to everybody in between.
+    """
+    if world.turn == eid:
+        return set()
+    return {
+        id(m) for eff in world.effects.of(eid)
+        if eff.when is When.EOT
+        or (eff.when in (When.SONT, When.SOTNT) and eff.clock == eid)
+        for who, m in eff.mods if who == eid}
+
+
+def keep_up(world: Any) -> None:
+    """Forget what a creature's rows were worth once its own bonuses have changed.
+
+    A row is measured once a fight, which was right while the estimate read no
+    bonus: a stance taken later never showed, and a bonus for one turn stayed.
+    So did a rider whose only use had gone. Asked before every decision, and
+    does nothing until something has happened. #1923.
+    """
+    from combat_engine.engine.dsl import get
+
+    seen = memo(world, SEEN)
+    at = len(world.bus.log)
+    if seen.get("log") == at:
+        return
+    seen["log"] = at
+    for eid, held in world.each(Mods):
+        known = world.get(eid, Powers)
+        passing = _passing(world, eid)
+        now = (
+            tuple(m for m in held.items if m.what in _PRICED and id(m) not in passing),
+            tuple(sorted(
+                (r, n) for r, n in known.used.items()
+                if (p := get(r)) is not None and getattr(p, "on", None) is not None
+            )) if known is not None else (),
+        )
+        if seen.get(eid, now) != now:
+            for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
+                store = memo(world, which)
+                for key in [k for k in store if k[0] == eid]:
+                    del store[key]
+            memo(world, BOARDS).pop(eid, None)
+            # Only what a row does on the measuring board. What depends on the
+            # moment -- who is in reach, who has advantage -- is read once a round,
+            # and reading it again here would do so at odd times. #1942.
+        seen[eid] = now
 
 
 def clear() -> None:
@@ -221,6 +281,29 @@ def _level_of(world: Any, eid: int) -> int:
     return int(getattr(stats, "level", 1) or 1)
 
 
+@dataclass
+class _Unspent:
+    """What a creature on a measuring board had left before anything was measured."""
+
+    powers: Powers
+
+
+def _roll_here(w: Any, me: int) -> None:
+    """Point the copied modifiers' dice at this board.
+
+    `deepcopy` copies a closure by reference, so a "+1d6" laid in the fight
+    still rolled the fight's dice when a rider read it here. #1923.
+    """
+    held = w.get(me, Mods)
+    for m in held.items if held is not None else ():
+        if m.dice:
+            m.roll = lambda dice=m.dice: sum(w.rng.roll(d).total for d in dice)
+        else:
+            # Its own function and no dice listed: it may roll the fight's, so it
+            # is left out of the estimate rather than called.
+            m.roll = None
+
+
 def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     """A fresh board holding a copy of `eid` and the baseline opponent.
 
@@ -268,10 +351,21 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     try:
         parts = world.components_of(eid)
         w = World(Grid(16, 12), Rng(0), Bus())
+        # **Its own id, and the opponent one nobody in the fight has.** A copied
+        # modifier's gate still asks about ids in the fight it was laid in, so
+        # numbering from 1 made "against that creature" true of a stranger.
+        w._next = eid - 1
         me = w.spawn(*[copy.deepcopy(c) for c in parts])
+        w._next = STRANGER
         mine = w.get(me, Side)
         if mine is not None:
             mine.team = Team.PC
+        _roll_here(w, me)
+        ours, theirs = w.get(me, Mods), world.get(eid, Mods)
+        if ours is not None and theirs is not None:
+            passing = _passing(world, eid)
+            ours.items = [m for m, was in zip(ours.items, theirs.items, strict=True)
+                          if id(was) not in passing]
         foe = dummy.spawn(w, level, HOME[1], team=Team.ENEMY)
         # An encounter has to be running or nothing a class feature arms is
         # armed -- which is exactly where a rogue's extra damage lives, and the
@@ -279,6 +373,9 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         Encounter(w).start()
         place(w, me, HOME[0])
         place(w, foe, HOME[1])
+        had = w.get(me, Powers)
+        if had is not None:
+            w.add(me, _Unspent(copy.deepcopy(had)))
     except Exception:
         # A creature that cannot be rebuilt gets no threat rather than crashing
         # a turn. `raw` then reports zero, which reads as "harmless" when it
@@ -295,8 +392,25 @@ def unarmed(world: Any, eid: int) -> bool:
     threat is zero because it has no rows -- not because measuring it failed.
     Worth keeping apart: both come back as 0.0 and only one of them is a bug.
     """
+    return not swings(world, eid)
+
+
+def swings(world: Any, eid: int) -> list[str]:
+    """Every row this creature could use: what it knows, and its basic attacks.
+
+    **Judge a creature by this and never by `Powers.known`.** Some heroes know no
+    attack power at all and fight with basic attacks; read off `known` alone they
+    deal nothing, threaten nobody and have no reason to stand anywhere. #1923.
+
+    The ranged one counts only with something in hand to fire.
+    """
     known = world.get(eid, Powers)
-    return known is None or not known.known
+    if known is None:
+        return []
+    gear = world.get(eid, Gear)
+    shoots = gear is not None and gear.ranged is not None
+    return [r for r in known.all
+            if r in known.known or r != known.ranged or shoots]
 
 
 def raw(world: Any, eid: int) -> float:
@@ -317,7 +431,7 @@ def raw(world: Any, eid: int) -> float:
     if known is None:
         return 0.0
     scored: list[float] = []
-    for ref in known.known:
+    for ref in swings(w, me):
         scrub(w, me, foe)      # see `scrub`: without it each row inherits the last
         try:
             got = float(expected(w, me, ref, foe))
@@ -369,6 +483,13 @@ def scrub(w: Any, me: int, foe: int) -> None:
         health = w.get(who, Health)
         if health is not None:
             health.hp = health.max_hp
+            # Left standing, they soak up what the next row deals.
+            health.temp = 0
+    # A rider with a limited number of uses is spent by the first row that sets
+    # it off, and every row after it would be measured without. #1923.
+    kept = w.get(me, _Unspent)
+    if kept is not None:
+        w.add(me, copy.deepcopy(kept.powers))
     # A push or a slide moves them, and the next row would then be measured at a
     # different range -- which silently changes whether it can reach at all.
     place(w, me, HOME[0])
@@ -497,6 +618,56 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
         out = 0.0
     store[key] = out
     return out
+
+
+def stance_gain(world: Any, eid: int, ref: str) -> float:
+    """What standing in this stance adds to the best blow, in hit points a round.
+
+    Measured, because the header says nothing and `row_effects` reads only what
+    lands on the target. The stance is taken on the scratch board and every row
+    swung again from inside it, so a bonus that applies only to some attacks
+    counts on those and no others.
+
+    Offence only: a stance that guards or carries reads 0.0 here.
+    """
+    from combat_engine.engine.expect import expected
+
+    store = memo(world, STANCES)
+    key = (eid, ref)
+    got = store.get(key)
+    if got is not None:
+        return got
+    rows = [r for r in swings(world, eid) if row_damage(world, eid, r) > 0]
+    made = memo(world, BOARDS).get(eid)
+    if not rows or made is None or not _runnable(ref):
+        store[key] = 0.0
+        return 0.0
+    w, me, foe = made
+    # Without the stance it is in now, which taking this one would end.
+    held = w.get(me, Mods)
+    kept = held.items if held is not None else []
+    inside = [e.by or e.label for e in world.effects.stances_of(eid)]
+    if held is not None and inside:
+        held.items = [m for m in kept if m.label.split(":")[0] not in inside]
+
+    def best(taken: bool) -> float:
+        most = 0.0
+        for r in rows:
+            scrub(w, me, foe)
+            try:
+                if taken:
+                    expected(w, me, ref, foe)
+                most = max(most, float(expected(w, me, r, foe)))
+            except Exception:
+                continue
+        return most
+
+    gain = best(True) - best(False)
+    scrub(w, me, foe)
+    if held is not None:
+        held.items = kept
+    store[key] = max(0.0, gain)
+    return store[key]
 
 
 #: What `row_damage`'s 0.0 actually means, as six distinct answers. #326.
@@ -1226,7 +1397,7 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
         return 0.0
     speed = _speed_under(world, eid, pin)
     best = 0.0
-    for ref in known.known:
+    for ref in swings(world, eid):
         p = get(ref)
         if p is None or p.reach is None or p.reach.kind == "personal":
             continue
@@ -1340,9 +1511,11 @@ def denial(world: Any, target: int, laid: Sequence[Laid],
     # every shoved call read it back. The term fired, the numbers were identical to
     # three decimals, and nothing raised -- which is this component's "silently
     # false" failure arriving through a memo rather than through a predicate.
+    # **What it stops, not only its conditions**: a printed -2 to attack has no
+    # condition, and shared an answer with an effect that does nothing. #1944.
     store = memo(world, DENIED)
     key = (getattr(world, "round", 0), target,
-           tuple((o.when, o.conditions) for o in laid), pushed)
+           tuple((o.when, from_rules(o.conditions, o.mods)) for o in laid), pushed)
     hit = store.get(key)
     if hit is not None:
         return hit
@@ -1433,7 +1606,7 @@ def _best_hit(world: Any, eid: int, target: int) -> float | None:
     if known is None:
         return None
     best: float | None = None
-    for ref in known.known:
+    for ref in swings(world, eid):
         p = get(ref)
         if p is None or not known.available(ref):
             continue
@@ -1490,7 +1663,12 @@ def output(world: Any, eid: int) -> float:
     the flat form, against a pre-conversion baseline: opportunity attacks conceded
     went 1.12 to 3.88 a fight and the hit points they cost went 231 to 426.
     """
-    return potential(world, eid) * min(float(ROUNDS), _survives(world, eid))
+    return potential(world, eid) * rounds_left(world, eid)
+
+
+def rounds_left(world: Any, eid: int) -> float:
+    """How many more rounds to count on from this creature. Never past `ROUNDS`."""
+    return min(float(ROUNDS), _survives(world, eid))
 
 
 def _survives(world: Any, eid: int) -> float:
@@ -1523,6 +1701,20 @@ def _survives(world: Any, eid: int) -> float:
     return max(1.0, min(float(ROUNDS), left / incoming))
 
 
+def _for_friends(ref: str) -> bool:
+    """A row aimed only at its owner or allies takes nothing from them.
+
+    It is measured against an enemy, so what it does to whoever is beside its
+    owner was charged to the owner: an aura that hinders enemies read as the
+    fighter hindering himself. #1946.
+    """
+    from combat_engine.engine.dsl import get
+
+    p = get(ref)
+    return p is not None and p.target is not None and p.target.side in (
+        "self", "ally", "team")
+
+
 def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     """Hit points of `target`'s own future output that `ref` takes away.
 
@@ -1542,7 +1734,7 @@ def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     which a flat penalty could not express at all.
     """
     budget = output(world, target)
-    if budget <= 0:
+    if budget <= 0 or _for_friends(ref):
         return 0.0
     hurt = risked(world, target, expected_vs(world, eid, ref, target))
     rounds = denial(world, target, row_effects(world, eid, ref),

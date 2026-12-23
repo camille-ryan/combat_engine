@@ -35,9 +35,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cache, lru_cache
 from random import Random
 from typing import TYPE_CHECKING
 
@@ -312,6 +312,14 @@ def _rating_term(ref: str, cls: str) -> dict[str, float]:
     return {"guide_rating": score(ref, cls) - BLACK}
 
 
+@cache
+def source_of(body: Callable[..., object]) -> str:
+    """A row's own code, read off disk once. It was most of a hero's cost."""
+    import inspect
+
+    return inspect.getsource(body)
+
+
 def _pays_off_through(declared) -> set[str]:  # noqa: ANN001
     """Which abilities a row's own body reads a modifier from.
 
@@ -320,12 +328,10 @@ def _pays_off_through(declared) -> set[str]:  # noqa: ANN001
     returning the set rather than a count, because the question here is whether
     an option pays off through an ability this build has dumped.
     """
-    import inspect
-
     from combat_engine.engine.types import Ability
 
     try:
-        body = inspect.getsource(declared.body)
+        body = source_of(declared.body)
     except (OSError, TypeError):
         return set()
     return {a.value for a in Ability if f"c.{a.value}_mod" in body}
@@ -351,10 +357,8 @@ def _leans_on_companion(declared) -> bool:  # noqa: ANN001
     term was wired in, so the population the weight acts on is known rather
     than assumed -- `WEIGHTS` records what happens when it is not.
     """
-    import inspect
-
     try:
-        body = inspect.getsource(declared.body) if declared.body else ""
+        body = source_of(declared.body) if declared.body else ""
     except (OSError, TypeError):
         body = ""
     return bool(
@@ -1009,11 +1013,10 @@ def _does_more_than_damage(declared) -> bool:  # noqa: ANN001
     on anything but code.
     """
     import ast
-    import inspect
     import textwrap
 
     try:
-        src = textwrap.dedent(inspect.getsource(declared.body))
+        src = textwrap.dedent(source_of(declared.body))
     except (OSError, TypeError):
         return False
     try:
@@ -1108,10 +1111,8 @@ def _hands_over_a_row(declared) -> bool:  # noqa: ANN001
     (`f959` grants `f960b`). What is always true is that the body calls
     `c.grant_row`.
     """
-    import inspect
-
     try:
-        return "c.grant_row(" in inspect.getsource(declared.body)
+        return "c.grant_row(" in source_of(declared.body)
     except (OSError, TypeError):
         return False
 

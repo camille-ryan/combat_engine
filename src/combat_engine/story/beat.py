@@ -56,6 +56,7 @@ from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
 from . import llm
+from .graph import Fact
 from .module import MAX_BEATS, SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
 
@@ -438,9 +439,18 @@ class Playing:
     #: What this table has established, including what the DM made up.
     #: Written to during play and saved with the campaign.
     told: Any = None
+    #: What the last reply made up, being sorted while the player types, and
+    #: how many such lines were kept so far. See `keep_made_up`. #1919.
+    keeping: llm.Later | None = None
+    kept: int = 0
+    #: Subjects whose new details were lost because the sorting call failed.
+    unsorted: list[str] = field(default_factory=list)
     #: Lore facts already rolled for, so a `once` row is not re-rolled on
     #: a second visit. Carried in from the campaign, not reset per scene.
     asked: set[str] = field(default_factory=set)
+    #: Slots with something of their own to try this beat, so nobody counts
+    #: them as free to help. Set before the first roll. #1931.
+    trying: set[int] = field(default_factory=set)
     #: Affordance ids actually **won**. `spent` is not the same thing -- it
     #: includes failures, and a failed Perception does not reveal anybody.
     found: set[str] = field(default_factory=set)
@@ -728,6 +738,23 @@ business, another profession's craft, or a scholar's speciality not at all.
 Both mistakes are real. Do not make somebody an expert in everything, and
 do not make them ignorant of their own life.\
 """
+
+
+_RECORD = """\
+You keep the record of a story, and somebody has said a new line.
+
+First copy the line of the record that is about the same thing as the new
+line: the same person's job, the same place's direction, the same family, the
+same death. If no line of the record is about the same thing, write "none".
+
+Then compare them.
+- "says the same": the new line repeats that line in other words
+- "cannot both be true": if the record is right, the new line is wrong
+- "nothing in the record about it": the new line is about something the record leaves out"""
+
+#: In the order `_RECORD` gives them. Only the last is kept.
+_COMPARED = ("says the same", "cannot both be true",
+             "nothing in the record about it")
 
 
 _TURN_TO = """\
@@ -1117,6 +1144,14 @@ def unresolved(text: str, known: Iterable[str]) -> list[str]:
     return out
 
 
+def _on_record(fact: Fact) -> str:
+    """One fact as the DM reads it. Seen by some of the party, it says who:
+    the person they are asking was not there. #1935."""
+    if fact.source != "earned" or not fact.told_by:
+        return fact.text
+    return f"Only {' and '.join(fact.told_by)} noticed this: {fact.text}"
+
+
 def standing(playing: Playing, mention: str, *, speaker: str,
              director: Director, looks: str = "",
              wants: str = "") -> Standing:
@@ -1135,7 +1170,7 @@ def standing(playing: Playing, mention: str, *, speaker: str,
             continue
         found = layer.find(mention)
         if found is not None:
-            facts += [f.text for f in found.facts]
+            facts += [_on_record(f) for f in found.facts]
             # **One hop out, which is what the edges are for.** `around`
             # returned nothing at all until #934, so this is the first
             # thing in the tree that reads an edge.
@@ -1451,6 +1486,35 @@ class Director:
         self.spend.note("know", ok=bool(got))
         answer = str(got.get("how_well", ""))
         return answer if answer in KNOWING else "not at all"
+
+    def adds(self, about: str, facts: tuple[str, ...],
+             reply: str) -> list[str]:
+        """The spoken lines of a reply that tell something new. #1919.
+
+        **Copying the nearest line first is what makes it work.** Asked
+        straight, a 7B let 3 of 10 clashes through, and asked yes or no all
+        10. This way: 2 of 17 on lines it was not tuned on, with every
+        repeat dropped and all 14 new facts kept.
+        """
+        if self.scripted:
+            return []
+        shown = "\n".join(f"- {f[:300]}" for f in facts)
+        out: list[str] = []
+        for line in lines_about(about, reply):
+            got = llm.structured(self.roles["match"], [
+                {"role": "system", "content": _RECORD},
+                {"role": "user", "content":
+                 f"THE SUBJECT: {about}\n\nTHE RECORD:\n{shown}\n\n"
+                 f"THE NEW LINE, about {about}: {line}"},
+            ], {"type": "object", "properties": {
+                "record_line": {"type": "string"},
+                "verdict": {"type": "string", "enum": list(_COMPARED)}},
+                "required": ["record_line", "verdict"]}, tag="keep")
+            if got.get("verdict") not in _COMPARED:
+                raise llm.NoModel(f"no verdict on a line about {about}")
+            if got["verdict"] == _COMPARED[-1]:
+                out.append(line)
+        return out
 
     def declare(self, actor: Actor, playing: Playing, situation: str) -> Intent:
         if self.scripted:
@@ -2110,6 +2174,84 @@ def roll_affordance(
         exit=leaving)
 
 
+_THEM = frozenset(("he", "she", "it", "they", "his", "her", "its", "their",
+                   "him", "them"))
+#: How a line that carries on about somebody opens.
+_STILL = re.compile(
+    r"(?:(?:and|but|well|aye|yes|no|oh),?\s+)?"
+    r"(?:he|she|it|they|his|her|its|their)\b", re.I)
+
+
+def lines_about(about: str, reply: str) -> list[str]:
+    """The spoken sentences of a reply that are about `about`.
+
+    By rule, because a 7B asked whether a line is about somebody says yes to
+    all of them. A line **names** the subject, or opens with "he", "it" and
+    the like straight after one that did. The first line answers the
+    question, so it may open that way too. A pronoun anywhere was tried and
+    kept "The rain won't stop, and we can't go on without it." #1919.
+    """
+    names = {w.lower() for w in re.findall(r"\w+", about)}
+    names -= {"the", "of", "a", "an", "and", "old"}
+    out: list[str] = []
+    still = True
+    for said in re.findall(r'["\u201c]([^"\u201d]+)["\u201d]?', reply):
+        for part in re.findall(r"[^.!?]+[.!?]*", said):
+            line = " ".join(part.split())
+            words = {w.lower() for w in re.findall(r"\w+", line)}
+            if len(words) < 3:
+                continue
+            named = bool(words & names)
+            carries = still and bool(_STILL.match(line))
+            # "You will find him there" is not kept, but does not end it.
+            still = named or (still and bool(words & _THEM))
+            if (named or carries) and not line.endswith(("?", "...", "\u2026")):
+                out.append(line)
+    return out
+
+
+def keep_made_up(playing: Playing, director: Director, beat: Beat) -> None:
+    """Start working out what this reply made up. `collect_kept` stores it.
+
+    **Behind the player's typing**, which is time nobody is waiting through.
+    With nothing on record the whole reply is kept, as it always was. With
+    something on record only the lines that add to it are: a repeat is noise
+    and a line that clashes would be a mistake made permanent. #1919.
+    """
+    if playing.told is None or not beat.reaction:
+        return
+    asked = [st for st in beat.standing
+             if not st.pair and st.knows != "not at all"]
+    if not asked:
+        return
+
+    def sort() -> list[tuple[str, str]]:
+        made: list[tuple[str, str]] = []
+        for st in asked:
+            try:
+                lines = (director.adds(st.about, st.facts, beat.reaction)
+                         if st.facts else [beat.reaction.strip()])
+            except Exception:  # a dead model must not end the session
+                playing.unsorted.append(st.about)
+                continue
+            made += [(st.about, x) for x in lines]
+        return made
+
+    playing.keeping = llm.start(sort)
+
+
+def collect_kept(playing: Playing) -> None:
+    """Store what `keep_made_up` found. Before anything reads the record."""
+    if playing.keeping is None:
+        return
+    for about, line in playing.keeping.get() or ():
+        held = playing.told.find(about)
+        if held is None or line not in [f.text for f in held.facts]:
+            playing.told.remember(about, line, where=playing.scene.id)
+            playing.kept += 1
+    playing.keeping = None
+
+
 def one_beat(
     playing: Playing, table: Table, actors: list[Actor], director: Director,
     *, ask_human: AskHuman, party_level: int,
@@ -2201,6 +2343,7 @@ def one_beat(
 
     # -- match, then roll
     picks = director.match(playing, beat.intents)
+    playing.trying = {slot for slot, wanted in picks.items() if wanted != "none"}
     for intent in beat.intents:
         wanted = picks.get(intent.slot, "none")
         chosen = playing.affordance(wanted) if wanted != "none" else None
@@ -2260,6 +2403,7 @@ def one_beat(
             getattr(layer, "entities", None)
             for layer in (playing.canon, playing.told) if layer is not None
         )
+        collect_kept(playing)
         speaker = scene.npcs[0] if scene.npcs else None
         seen: set[str] = set()
         for intent in beat.intents:
@@ -2335,6 +2479,7 @@ def one_beat(
     beat.reaction = director.react(playing, beat.intents, beat.rulings,
                                    beat.recalled, beat.standing)
     playing.beats.append(beat)
+    keep_made_up(playing, director, beat)
     if beat.leads_to:
         playing.leads_to = beat.leads_to
     return beat

@@ -43,6 +43,7 @@ from random import Random
 from combat_engine.db import ROOT
 
 from . import Party, Sheet
+from . import graph as graph_mod
 
 #: Bumped whenever a field is removed or changes meaning. Adding one does not
 #: need it -- `_sheet` ignores keys it does not know and defaults the rest.
@@ -260,6 +261,14 @@ def draw_personas(party: Party, rng: Random,
 
 
 @dataclass
+class Finished:
+    """An adventure the party played to its end. #1916."""
+
+    module: str
+    visited: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Campaign:
     """Where a party has got to, and what it cost them."""
 
@@ -292,6 +301,10 @@ class Campaign:
     #: are the two states that exist. An enum would invite a third before
     #: anybody has decided what it means.
     ended: str = ""
+    #: Adventures this party finished and then played on from, oldest first,
+    #: each with the scenes it saw there. **Being in here is what opens an
+    #: adventure's ending facts**, so only `run.play_on` writes it. #1916.
+    past: list[Finished] = field(default_factory=list)
     visited: list[str] = field(default_factory=list)
     party: Party = field(default_factory=Party)
     #: Campaign resources a module names -- a reputation score, a door left
@@ -376,6 +389,11 @@ class Campaign:
     #: The next short rest is denied, because a scene was lost and said
     #: that was the cost. Cleared by the rest it denies. #975.
     denied: bool = False
+    #: Challenge scene id -> failures it will start with, because an earlier
+    #: scene was lost. Spent when that challenge opens. #1931.
+    behind: dict[str, int] = field(default_factory=dict)
+    #: The same, for successes it will need on top of its own. #1947.
+    harder: dict[str, int] = field(default_factory=dict)
     #: Quest id -> one of `module.QUEST_STATES`. **A state per quest, not
     #: a boolean**, because quests can conflict: completing one must be
     #: able to fail another, which a set of flags cannot express. #940.
@@ -389,6 +407,18 @@ class Campaign:
     #: How many of the level's six monetary parcels the party has found.
     #: #969.
     parcels: int = 0
+    #: The party level those parcels belong to. A new level has its own lot.
+    parcel_level: int = 0
+    #: What the party has found so far in this campaign, in gold: coins, and
+    #: items at market price. #1930.
+    found: float = 0
+    #: (level, XP) the party began at, which is where being behind is counted
+    #: from. Empty in an older save, and set to now when that is played.
+    began: tuple[int, ...] = ()
+    #: Gold too little to share out, kept for the next find.
+    change: float = 0
+    #: Places whose printed treasure is already taken.
+    looted: list[str] = field(default_factory=list)
     advanced: list[int] = field(default_factory=list)
     #: Pay DMG2's drama reward. **Off by default and per campaign**, which
     #: is the book's own framing: *"you should grant drama rewards for
@@ -397,6 +427,11 @@ class Campaign:
     #: How the last fight went, one phrase from `beat.FIGHTS`, waiting for
     #: the next conversation's DM to narrate from. Spent on read. #943.
     aftermath: str = ""
+    #: What the DM made up at this table, which binds from then on. **In the
+    #: save and not in a file beside it**: that file was named after the
+    #: adventure, so every campaign of it began with the last one's
+    #: inventions already true. #1920.
+    told: graph_mod.Graph = field(default_factory=graph_mod.Graph)
 
     @property
     def clock(self) -> dict[str, int]:
@@ -508,6 +543,7 @@ def to_dict(campaign: Campaign) -> dict:
         # Why it ended, beside the fact that it did. Written here *and* read
         # back below, per the warning this function already carries.
         "ended": campaign.ended,
+        "past": [asdict(p) for p in campaign.past],
         "visited": list(campaign.visited),
         "flags": dict(campaign.flags),
         "log": list(campaign.log),
@@ -534,14 +570,22 @@ def to_dict(campaign: Campaign) -> dict:
         "fired": list(campaign.fired),
         "cleared": {k: dict(v) for k, v in campaign.cleared.items()},
         "denied": campaign.denied,
+        "behind": campaign.behind,
+        "harder": campaign.harder,
         "quests": dict(campaign.quests),
         "advanced": list(campaign.advanced),
         "parcels": int(campaign.parcels),
+        "parcel_level": int(campaign.parcel_level),
+        "found": campaign.found,
+        "began": list(campaign.began),
+        "change": campaign.change,
+        "looted": list(campaign.looted),
         "drama": bool(campaign.drama),
         "aftermath": str(campaign.aftermath),
         "record": list(campaign.record),
         "formation": list(campaign.formation),
         "spread": campaign.spread,
+        "told": graph_mod.to_dict(campaign.told),
     }
 
 
@@ -579,11 +623,18 @@ def from_dict(raw: dict) -> Campaign:
         # save written before this field existed loads as "still running",
         # which is the only honest answer for one that never recorded why.
         ended=str(raw.get("ended", "")),
+        # Absent on an older save, which is a party that has not played on,
+        # so everything stays locked. #1916.
+        past=[Finished(module=str(p.get("module", "")),
+                       visited=[str(s) for s in p.get("visited", ())])
+              for p in raw.get("past", ())],
         visited=[str(s) for s in raw.get("visited", ())],
         flags={str(k): int(v) for k, v in (raw.get("flags") or {}).items()},
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
         party=Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
+        told=(graph_mod.from_dict(raw["told"]) if raw.get("told")
+              else graph_mod.Graph()),
         personas=[
             Persona(**{k: str(v) for k, v in p.items()
                        if k in Persona.__dataclass_fields__})
@@ -608,10 +659,17 @@ def from_dict(raw: dict) -> Campaign:
             for k, v in (raw.get("cleared") or {}).items()
         },
         denied=bool(raw.get("denied", False)),
+        behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
+        harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
         quests={str(k): str(v)
                 for k, v in (raw.get("quests") or {}).items()},
         advanced=[int(i) for i in (raw.get("advanced") or [])],
         parcels=int(raw.get("parcels", 0) or 0),
+        parcel_level=int(raw.get("parcel_level", 0) or 0),
+        found=float(raw.get("found", 0) or 0),
+        began=tuple(int(n) for n in raw.get("began", ()) or ()),
+        change=float(raw.get("change", 0) or 0),
+        looted=[str(p) for p in raw.get("looted", ()) or ()],
         drama=bool(raw.get("drama", False)),
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],
@@ -636,6 +694,17 @@ def save(campaign: Campaign, name: str) -> Path:
     where = path_for(name)
     where.write_text(json.dumps(to_dict(campaign), indent=2) + "\n")
     return where
+
+
+def unclaimed(campaign: Campaign) -> int:
+    """How many made-up facts sit in the old file for this adventure. #1920.
+
+    Every campaign of the adventure wrote to it and nothing says which, so
+    they are counted and said, never loaded and never deleted.
+    """
+    where = SAVES / f"{campaign.module}.told.json"
+    return sum(len(e.facts)
+               for e in graph_mod.load(where).entities.values())
 
 
 def load(name: str) -> Campaign:

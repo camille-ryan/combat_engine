@@ -60,6 +60,8 @@ from combat_engine.engine.query import (
     allies,
     distance_between,
     has_combat_advantage,
+    swung,
+    swung_by,
     team,
 )
 
@@ -215,6 +217,7 @@ def extra_damage(
     applies: Callable[[int], bool],
     label: str,
     per_turn: bool = False,
+    armed: bool = False,
 ) -> None:
     """Arm "once per round, when you hit X, add dice".
 
@@ -232,13 +235,16 @@ def extra_damage(
     solo with a second turn owns two slots.
 
     The payout adds whatever `"<label> damage"` modifier the striker is
-    carrying. Closing over the dice alone left no number for a build feature
+    carrying. `armed` is a card that names weapons, so a punch pays nothing.
+    Closing over the dice alone left no number for a build feature
     to raise, and the rogue's fork is exactly that sentence.
     """
     me = c.me
 
     def on_hit(ev: Hit) -> None:
         if ev.attacker != me or not applies(ev.target):
+            return
+        if armed and swung_by(c.world, ev) is None:
             return
         # **The latch lives on the creature now, not in this closure.**
         # It was `paid: dict[int, object]` here, and being unreachable is
@@ -389,12 +395,7 @@ def _weapon_attack(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None
     declared = get(ctx.get("power") or "")
     if declared is None or Keyword.WEAPON not in declared.keywords:
         return None
-    gear = world.get(eid, Gear)
-    if gear is None:
-        return None
-    if ctx.get("ranged") and gear.ranged is not None:
-        return gear.ranged
-    return gear.main
+    return swung(world, eid, ctx)
 
 
 @power(
@@ -430,6 +431,7 @@ def rogue_bonus(c: Cast) -> None:
         applies=lambda target: has_combat_advantage(c.world, c.me, target),
         label="cf:rogue-scoundrel-f4",
         per_turn=True,
+        armed=True,
     )
 
 
