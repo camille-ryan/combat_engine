@@ -1681,9 +1681,12 @@ body.tabletop:not(.replay-page) main {
 .look-name {
   font-weight: 700;
 }
+/* The paper has room at the sides for a long weapon, which a small picture can lose. */
 .look-mini {
   display: block;
-  height: 11rem;
+  height: 12.4rem;
+  max-width: 100%;
+  object-fit: cover;
   margin: 0 auto;
 }
 .look-row {
@@ -1710,7 +1713,8 @@ body.tabletop:not(.replay-page) main {
   padding: 0.15rem;
 }
 .look-style .look-mini {
-  height: 3.6rem;
+  width: 3.3rem;
+  height: 4.05rem;
 }
 .looks-panel .look-swatch {
   width: 1.5rem;
