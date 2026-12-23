@@ -647,6 +647,33 @@ class Grant:
     count: int = 1
 
 
+@dataclass(frozen=True)
+class Find:
+    """One thing in a scene's printed treasure. #1930.
+
+    **An item or a price, never both.** `gp` is what the page says a gem or
+    a jewel is worth, and those become coins the way the page converts them.
+    Without it this is a magic item: the page's own word for it, or a level
+    and no word where the page leaves the choice to the table.
+    """
+
+    what: str = ""
+    gp: float = 0
+    #: The item's level. With `what`, the rung that was found, and what to
+    #: give instead when no item by that name is written.
+    level: int = 0
+    count: int = 1
+
+
+@dataclass(frozen=True)
+class Haul:
+    """What a page says is there to be taken, for the whole party. #1930."""
+
+    #: In gold pieces, so 40 silver is 4.
+    coins: float = 0
+    finds: tuple[Find, ...] = ()
+
+
 #: The choices `gist.weave` writes on a scene whose fight waits on the party.
 START_FIGHT = "start-a-fight"
 SETS_OFF = "sets-off-"
@@ -1392,6 +1419,9 @@ class Scene:
     #: What this scene hands the party, applied when it plays. Any kind may
     #: carry one -- see `Grant` and `loot.hand_over`.
     grants: tuple[Grant, ...] = ()
+    #: The page's own treasure, found when the scene is not lost. A module
+    #: with any of these gets no made-up parcels but to catch up. #1930.
+    treasure: Haul | None = None
     #: Environmental dangers the party is exposed to while this scene
     #: happens, from `DANGERS`. Any kind may carry them: a conversation on
     #: a mountainside is as cold as a fight on one.
@@ -2261,6 +2291,53 @@ def _as_ambush(raw: Any, where: str, problems: list[str]) -> Ambush | None:
     return Ambush(dc=dc, skill=skill,
                   unless=str(raw.get("unless", "")).strip(),
                   **{name: raw.get(name, False) for name in _AMBUSH})
+
+
+def _as_haul(raw: Any, where: str, problems: list[str]) -> Haul | None:
+    """A scene's `treasure`. Item words are not looked up here: see `_as_grant`."""
+    if raw is None:
+        return None
+    before = len(problems)
+
+    def number(got: Any, what: str) -> float:
+        if isinstance(got, bool) or not isinstance(got, int | float) or got < 0:
+            problems.append(f"{where}: treasure {what} is {got!r}, and it is "
+                            "an amount of gold")
+            return 0
+        return got
+
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: treasure must be an object")
+        return None
+    if extra := sorted(set(raw) - {"coins", "finds"}):
+        problems.append(f"{where}: treasure does not know {', '.join(extra)}")
+    coins = number(raw.get("coins", 0), "coins")
+    finds: list[Find] = []
+    for item in raw.get("finds", ()) or ():
+        if not isinstance(item, dict) or set(item) - {
+                "what", "gp", "level", "count"}:
+            problems.append(f"{where}: a find has a 'what', a 'gp', a 'level' "
+                            f"and a 'count', not {item!r}")
+            continue
+        what = str(item.get("what", "")).strip()
+        gp = number(item.get("gp", 0), f"{what!r} gp")
+        level, count = item.get("level", 0), item.get("count", 1)
+        if any(isinstance(n, bool) or not isinstance(n, int) or n < low
+               for n, low in ((level, 0), (count, 1))):
+            problems.append(f"{where}: find {what!r} has a level or a count "
+                            "that is not a whole number")
+            continue
+        if gp and (level or not what):
+            problems.append(f"{where}: a find worth gold needs a 'what' and "
+                            "no 'level', which is a magic item's")
+        if not what and not level:
+            problems.append(f"{where}: a find needs a 'what' or a 'level'")
+        finds.append(Find(what=what, gp=gp, level=level, count=count))
+    if not coins and not finds:
+        problems.append(f"{where}: treasure holds nothing")
+    if len(problems) > before:
+        return None
+    return Haul(coins=coins, finds=tuple(finds))
 
 
 def _as_grant(raw: Any, where: str, problems: list[str]) -> Grant | None:
@@ -3261,6 +3338,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             for i, r in enumerate(raw.get("grants", ()) or ())
         ) if g is not None
     )
+    haul = _as_haul(raw.get("treasure"), where, problems)
     if kind == "combat" and not foes:
         problems.append(f"{where}: a combat scene needs at least one foe line")
 
@@ -3360,6 +3438,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),
         grants=grants,
+        treasure=haul,
         exposure=exposure,
         without=without,
         hours=hours,

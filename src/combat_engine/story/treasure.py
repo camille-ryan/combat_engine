@@ -167,11 +167,16 @@ def item_for(level: int, draw: Random) -> str:
             "SELECT DISTINCT i.ref FROM item i "
             "JOIN item_step s ON s.ref = i.ref "
             "WHERE s.level = ? AND s.cost > 0 "
-            "AND i.category <> ? ORDER BY i.ref",
-            (max(level, 1), REWARD),
+            "AND i.category NOT IN (?, ?, ?, ?) ORDER BY i.ref",
+            (max(level, 1), REWARD, *USED_UP),
         )
     ]
     return draw.choice(rows) if rows else ""
+
+
+#: What is gone once used. A page that says *a level 3 magic item* means
+#: one to keep, and says *potion* when it means a potion.
+USED_UP = ("Consumable", "Alchemical Item", "Ammunition")
 
 
 #: The printed category an alternative reward carries in `item.category`.
@@ -396,3 +401,54 @@ def per_head(parcel: int, heads: int) -> int:
     somebody.
     """
     return parcel // max(heads, 1)
+
+
+def level_worth(level: int, heads: int = PRINTED_FOR) -> int:
+    """All ten parcels of a level, in gold: the coins, and the items priced."""
+    add, drop = group_size(heads)
+    steps = [s for i, s in enumerate(ITEM_STEPS) if i + 1 not in drop]
+    return sum(shares(level, heads)) + sum(
+        market_price(level + s) for s in (*steps, *add))
+
+
+def expected(began: tuple[int, ...], level: int, xp: int, heads: int) -> float:
+    """What a party should have found since it began. #1930.
+
+    The game prints ten parcels a level, so a party half way through a level
+    should have half of them. **Counted from where this party began**, since
+    what it was dealt is not something it found.
+    """
+    from . import xp as xp_mod
+
+    def reach(at: int, have: int) -> float:
+        low = xp_mod.to_advance(at - 1) if at > 1 else 0
+        part = (have - low) / max(1, xp_mod.to_advance(at) - low)
+        return min(1.0, max(0.0, part))
+
+    first, had = began
+    whole = sum(level_worth(n, heads) for n in range(first, level))
+    return (whole + reach(level, xp) * level_worth(level, heads)
+            - reach(first, had) * level_worth(first, heads))
+
+
+#: How far behind before anything is added, and the most one find adds, as
+#: shares of a level's worth. One parcel, and two. **This engine's figures**:
+#: the page says to adjust and not by how much.
+SLACK, MOST = 0.1, 0.2
+
+
+def catch_up(gap: float, level: int, heads: int) -> int:
+    """Extra gold for a party this far behind, or 0."""
+    lot = level_worth(level, heads)
+    return int(min(gap, MOST * lot)) if gap > SLACK * lot else 0
+
+
+def price(ref: str, level: int = 0) -> tuple[int, int]:
+    """`(level, cost)` of an item: at this level, or at its lowest."""
+    from combat_engine.db import game
+
+    rows = game().execute(
+        "SELECT level, cost FROM item_step WHERE ref = ? ORDER BY level",
+        (ref,)).fetchall()
+    return next((tuple(r) for r in rows if r[0] == level),
+                tuple(rows[0]) if rows else (0, 0))

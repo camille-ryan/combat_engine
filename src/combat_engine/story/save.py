@@ -407,6 +407,18 @@ class Campaign:
     #: How many of the level's six monetary parcels the party has found.
     #: #969.
     parcels: int = 0
+    #: The party level those parcels belong to. A new level has its own lot.
+    parcel_level: int = 0
+    #: What the party has found so far in this campaign, in gold: coins, and
+    #: items at market price. #1930.
+    found: float = 0
+    #: (level, XP) the party began at, which is where being behind is counted
+    #: from. Empty in an older save, and set to now when that is played.
+    began: tuple[int, ...] = ()
+    #: Gold too little to share out, kept for the next find.
+    change: float = 0
+    #: Places whose printed treasure is already taken.
+    looted: list[str] = field(default_factory=list)
     advanced: list[int] = field(default_factory=list)
     #: Pay DMG2's drama reward. **Off by default and per campaign**, which
     #: is the book's own framing: *"you should grant drama rewards for
@@ -563,6 +575,11 @@ def to_dict(campaign: Campaign) -> dict:
         "quests": dict(campaign.quests),
         "advanced": list(campaign.advanced),
         "parcels": int(campaign.parcels),
+        "parcel_level": int(campaign.parcel_level),
+        "found": campaign.found,
+        "began": list(campaign.began),
+        "change": campaign.change,
+        "looted": list(campaign.looted),
         "drama": bool(campaign.drama),
         "aftermath": str(campaign.aftermath),
         "record": list(campaign.record),
@@ -648,6 +665,11 @@ def from_dict(raw: dict) -> Campaign:
                 for k, v in (raw.get("quests") or {}).items()},
         advanced=[int(i) for i in (raw.get("advanced") or [])],
         parcels=int(raw.get("parcels", 0) or 0),
+        parcel_level=int(raw.get("parcel_level", 0) or 0),
+        found=float(raw.get("found", 0) or 0),
+        began=tuple(int(n) for n in raw.get("began", ()) or ()),
+        change=float(raw.get("change", 0) or 0),
+        looted=[str(p) for p in raw.get("looted", ()) or ()],
         drama=bool(raw.get("drama", False)),
         aftermath=str(raw.get("aftermath", "")),
         record=[str(o) for o in raw.get("record", ())],
