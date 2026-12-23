@@ -168462,6 +168462,83 @@ def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:
         f"{spans} {made['_folded']}")
 
 
+def nobody_attacks_before_the_party_has_chosen_to_fight(out: Result) -> None:
+    """The DM is told no fight has started, until one has. #1881.
+
+    A scene whose fight waits behind a choice told the DM somebody was
+    "attacking", so it had them attack. The model is a wiretap; the import,
+    the loader and the prompt are real.
+    """
+    from pathlib import Path
+
+    from combat_engine.story import beat, gist, llm
+    from combat_engine.story import module as module_mod
+
+    guard = {"count": 2, "name": "wardens", "role": "soldier",
+             "rank": "standard", "words": ["humanoid"]}
+    doing = {1: ["fighting back with spells", "leaning on a spear",
+                 "lying in wait by the stair"], 2: ["leaning on a spear"]}
+
+    def read(_title: str, body: str) -> gist.Gist:
+        page = int(body.split()[1])
+        got = gist.Gist(stance="talk", quote="", difficulty="standard")
+        if page == 1:
+            got.wary = [guard]
+            got.people = [{"name": f"Warden {i}", "wants": "to be left alone",
+                           "doing": what, "trigger": "take the lamp"}
+                          for i, what in enumerate(doing[1])]
+        return got
+
+    raw = {"id": "calm-probe", "party_level": 4, "start": "s1", "scenes": [
+        {"id": f"s{n}", "name": f"Place {n}", "kind": "roleplay",
+         "brief": "A place.", "sets": "A stair and a lamp.",
+         "_pages": f"{n}-{n}", "exits": []} for n in (1, 2)]}
+    built = module_mod.parse(gist.weave(
+        raw, lambda n: f"Page {n} of the book.", read,
+        say=lambda _line: None), Path("probe.json"))
+    looks = [n.looks for n in built.scene("s1").npcs]
+    out.that(looks == ["", "leaning on a spear", ""],
+             "somebody who has not been provoked is not written down as "
+             "fighting or lying in wait, and what else they do is kept",
+             f"{looks}")
+
+    heard: list[str] = []
+
+    def tap(_role: object, messages: list[dict], *_a: object,
+            **_k: object) -> str:
+        heard.append(messages[-1]["content"])
+        return "They look at you."
+
+    def told(at: str, affordance: str = "none", later: bool = False) -> str:
+        playing = beat.Playing(scene=built.scene(at))
+        if later:
+            playing.beats.append(beat.Beat(
+                n=1, situation="", reaction="They look at you."))
+        heard.clear()
+        beat.Director().react(
+            playing, [beat.Intent(slot=0, name="Hero", played=False,
+                                  speech="Hello there.", doing="")],
+            [beat.Ruling(slot=0, name="Hero", affordance=affordance)])
+        return heard[-1] if heard else ""
+
+    real = llm.chat
+    llm.chat = tap  # ty: ignore[invalid-assignment]
+    try:
+        first, second = told("s1"), told("s1", later=True)
+        struck, sparked = told("s1", "start-a-fight"), told("s1", "sets-off-1")
+        left, plain = told("s1", "move-on"), told("s2")
+    finally:
+        llm.chat = real
+    out.that(all(beat.CALM in p for p in (first, second, left)),
+             "the DM is told no fight has started, on every beat and not "
+             "only the first")
+    out.that(bool(struck and sparked) and beat.CALM not in struck
+             and beat.CALM not in sparked,
+             "and is not told so once the party attacks or sets them off")
+    out.that(bool(plain) and beat.CALM not in plain,
+             "THE CONTROL: a scene with nobody to fight is not told")
+
+
 def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
     """A named line fields one creature, and a short budget cuts the horde.
 
@@ -171100,6 +171177,10 @@ DRIVERS = {
         a_label_every_chapter_has_is_not_a_place,
         "a heading every chapter has is folded and not a place, and no page "
         "is lost with it",
+    ),
+    "calm_until_chosen": (
+        nobody_attacks_before_the_party_has_chosen_to_fight,
+        "the DM is told nobody has attacked until the party starts it",
     ),
     "roster_line": (
         a_roster_line_is_one_creature_and_nobody_goes_unpaid,

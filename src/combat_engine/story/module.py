@@ -607,6 +607,10 @@ class Grant:
     count: int = 1
 
 
+#: The choices `gist.weave` writes on a scene whose fight waits on the party.
+START_FIGHT = "start-a-fight"
+SETS_OFF = "sets-off-"
+
 #: How many beats a roleplay scene runs before it gives up and takes its first
 #: exit. A backstop, not a target -- a scene that has not resolved in six
 #: exchanges is a scene the module did not finish writing, and a loop with no

@@ -56,7 +56,7 @@ from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
 from . import llm
-from .module import MAX_BEATS, Affordance, Scene
+from .module import MAX_BEATS, SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
 
 #: How many beats of history a prompt carries. Enough that a character can
@@ -1300,6 +1300,13 @@ def _with_the_stake(played: list[Actor], playing: Playing,
                 if w == best)
 
 
+#: **A verbatim literal.** Measured on 35 scenes, one line each, 14B.
+CALM = (
+    "NO FIGHT HAS STARTED. Nobody here has attacked, and nobody attacks, casts"
+    " at or grabs anybody in what you write now. They can warn, threaten, bar"
+    " the way or watch. Whether it comes to blows is for the party to choose.")
+
+
 @dataclass
 class Director:
     """Everything that needs a model, and the version that needs none."""
@@ -1698,6 +1705,13 @@ class Director:
                     f"offered again:\n{spare}")
         if who:
             told.append("WHO IS HERE:\n" + "\n".join(who))
+        # **A fight the party has not chosen has not started**, said every
+        # beat until it does. Without it the DM had somebody attack in 6 of
+        # 35 such scenes, before any dice. #1881.
+        if any(a.id == START_FIGHT for a in scene.affordances) and not any(
+                r.affordance == START_FIGHT or r.affordance.startswith(SETS_OFF)
+                for r in rulings):
+            told.append(CALM)
         # **A vignette's framing, every beat and not only the opening one.**
         # The opposite call from `THE SCENE` one block up, and for the
         # opposite reason: that text contains one-time offers, which is why
