@@ -102179,6 +102179,13 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
     out.that(do(b, "wield") and b[3].implement is None,
              "a wand in the shield's hand is not an implement to attack through")
 
+    # Fists are on some lists as a weapon, and fill no hand there either.
+    fist = replace(LONGSWORD, ref="w3678", slug="fist", natural=True)
+    b = posed([fist, LONGSWORD], [dagger])
+    out.that(do(b, "wield") and hands(b) == {"fist", "longsword", dagger.slug},
+             "drawing beside a sword leaves the sword, fists or no fists",
+             f"{hands(b)}")
+
     # A weapon used as two has one body: both ends go where it goes.
     for make in ("as_double_weapon", "split_weapon"):
         b = posed([LONGSWORD], [dagger, LONGBOW])

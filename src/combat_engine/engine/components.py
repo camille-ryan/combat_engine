@@ -3979,7 +3979,9 @@ class Gear:
         keep = [weapon]
         hands = 1 if self.shield != 1 and self._shield_hand(
             [weapon, *self.held]) else 2
-        for other in self.in_hand:
+        for other in self.held:
+            if other.handless:       # no hand of its own, so it crowds nothing out
+                continue
             if other.ref == weapon.ref or other.two_handed or len(keep) >= hands:
                 continue
             keep.append(other)
