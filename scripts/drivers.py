@@ -131322,6 +131322,79 @@ def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
              "an item is called by the sort of thing it is", f"{len(kinds)}")
 
 
+def a_challenge_is_lost_the_way_its_page_says(out: Result) -> None:
+    """How many failures lose it, and whether losing still pays. #1931.
+
+    Two pages of one book print six failures where the rule is three, and one
+    page pays the XP either way. Each is asked against the same challenge
+    without the field, which is the rule's own three and nothing for losing.
+    """
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import xp as xp_mod
+
+    def played(wins: int, behind: int = 0, **more: Any) -> tuple[Any, Any]:
+        """Land this many, then fail until it is over."""
+        built = mod.parse({
+            "id": "probe", "party_level": 2, "party_size": 4, "start": "a",
+            "scenes": [{"id": "a", "kind": "skill_challenge", "sets": "A door.",
+                        "complexity": 1, "exits": [], "primary": [
+                            {"skill": "arcana", "dc": 1},
+                            {"skill": "bluff", "dc": 90}], **more}]},
+            Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        if behind:
+            campaign.behind["a"] = behind
+        return campaign, run_mod.step(
+            campaign, built, record=False,
+            choose=lambda run, _t: (0, "arcana" if run.successes < wins
+                                    else "bluff"))
+
+    def refused(**more: Any) -> str:
+        try:
+            played(0, **more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    tally = {n: played(1, **({"failures": n} if n else {}))[1].challenge
+             for n in (0, 1, 6)}
+    out.that(tally == {0: (1, 3, False), 1: (1, 1, False), 6: (1, 6, False)},
+             "a challenge is lost on the failure its page names, and on the "
+             "third when it names none", f"{tally}")
+    late = played(1, behind=9, failures=6)[1].challenge
+    out.that(late == (1, 6, False),
+             "an earlier loss still leaves one roll before a long one is lost",
+             f"{late}")
+    said = [str(ln) for ln in played(4, failures=6)[1].lines]
+    out.that(any("4/4 successes, 0/6 failures" in x for x in said),
+             "the record counts against the page's number", f"{said[-3:]}")
+    close = played(4, behind=2, failures=6)[1].lines
+    tight = played(4, behind=5, failures=6)[1].lines
+    out.that(not any("only just" in ln.shown for ln in close)
+             and any("only just" in ln.shown for ln in tight),
+             "and 'only just' means one failure from losing THIS one")
+
+    worth = xp_mod.for_challenge(2, 1)
+    paid = {(won, anyway): sum(s.xp for s in played(
+        4 if won else 0, xp_if_lost=anyway)[0].party.sheets)
+        for won in (True, False) for anyway in (True, False)}
+    out.that(paid[True, False] == paid[True, True] == paid[False, True]
+             and 0 < paid[True, True] <= worth and paid[False, False] == 0,
+             "a lost challenge pays only where the page says it does, and "
+             "then in full", f"{paid} of {worth}")
+    told = [ln.shown for ln in played(0, xp_if_lost=True)[1].lines
+            if "XP" in ln.shown]
+    out.that(len(told) == 1 and told[0].endswith("for trying."),
+             "and the party is not told it got through", f"{told}")
+    wrong = [w for w, text in {
+        "zero": refused(failures=0), "a word": refused(failures="six"),
+        "yes": refused(xp_if_lost="yes"),
+        "a talk": refused(kind="roleplay", failures=6, complexity=0,
+                          primary=[])}.items() if not text]
+    out.that(not wrong, "what it cannot read it refuses", f"let through: {wrong}")
+
+
 def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     """What losing costs, and what is learned, by successes. #1931.
 
@@ -176212,6 +176285,11 @@ DRIVERS = {
         every_line_a_player_reads_is_in_plain_words,
         "every line a player reads is in plain words, and names are added "
         "by whoever may show them (#1945)",
+    ),
+    "challenge_loss": (
+        a_challenge_is_lost_the_way_its_page_says,
+        "a challenge is lost the way its page says: its own count of "
+        "failures, and its XP either way (#1931)",
     ),
     "challenge_price": (
         a_lost_challenge_is_priced_by_how_it_went,

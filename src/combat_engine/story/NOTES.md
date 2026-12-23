@@ -3321,3 +3321,17 @@ names the level.
 Two of twelve deliberate breaks stayed green at first. The board only ever
 drew the level's first parcel, which is a gift, so the item line had never been
 printed; and nothing asked that a line whose log names a ref also carries it.
+
+## A challenge is lost the way its page says (#1931)
+
+Camille, 2026-12-23: *"for 4e adventures, I would just do what's written for
+the skill challenges."*
+
+`Scene.failures` is the page's own count where it prints one, and the rule's
+three where it does not. Three pages of one early book need it: two print six
+failures and one prints two. `Scene.xp_if_lost` is for the one page that pays
+its XP either way.
+
+Written into the four adventures that print challenges, by hand from the pages.
+Do not tune the printed numbers when a party loses: look first at how the
+party is playing.

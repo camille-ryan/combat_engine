@@ -271,6 +271,10 @@ IN_COMBAT_ACTIONS = ("standard", "move", "minor")
 #: the feature smaller than it looks: 4 or 6 successes, never 12.
 IN_COMBAT_MAX = 2
 
+#: How many failures lose a challenge, whatever its complexity. A page may
+#: print its own number: see `Scene.failures`.
+FAILURES = 3
+
 
 class ModuleError(Exception):
     """A module file that cannot be played, with every reason at once."""
@@ -1498,6 +1502,11 @@ class Scene:
 
     # -- skill challenge ----------------------------------------------------
     complexity: int = 0
+    #: How many failures lose it, where the page prints its own number. 0 is
+    #: the rule's three. Early books print six. #1931.
+    failures: int = 0
+    #: The page pays this challenge's XP even to a party that loses it. #1931.
+    xp_if_lost: bool = False
     #: Per-skill prose: what is now true because a check went that way.
     #: **The gap that blocked the beat loop on a challenge** (#932): an
     #: `Affordance` carries `win`/`lose` and `Director.react` is handed
@@ -1680,8 +1689,13 @@ class Scene:
 
     @property
     def needs(self) -> int:
-        """Successes this challenge wants before three failures."""
+        """Successes this challenge wants before `allowed` failures."""
         return complexity_table().get(self.complexity, (0, 0, 0))[0]
+
+    @property
+    def allowed(self) -> int:
+        """How many failures lose this challenge."""
+        return self.failures or FAILURES
 
     @property
     def capped(self) -> bool:
@@ -2697,6 +2711,25 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             "challenge silently hides the rest from the matcher"
         )
 
+    failures = raw.get("failures", 0)
+    if not isinstance(failures, int) or isinstance(failures, bool) or (
+            "failures" in raw and failures < 1):
+        problems.append(f"{where}: failures must be a positive integer, got "
+                        f"{failures!r}")
+        failures = 0
+    if_lost = raw.get("xp_if_lost", False)
+    if not isinstance(if_lost, bool):
+        problems.append(f"{where}: xp_if_lost must be true or false, got "
+                        f"{if_lost!r}")
+        if_lost = False
+    if (failures or if_lost) and not rolls:
+        problems.append(f"{where}: a {kind} scene says how a challenge is "
+                        "lost, but only a scene that rolls one loses one")
+    if in_combat and if_lost:
+        # Its fight pays, and the challenge inside it pays nothing yet.
+        problems.append(f"{where}: xp_if_lost is only read on a standalone "
+                        "challenge")
+
     caps: list[tuple[str, int]] = []
     for skill, most in dict(raw.get("caps") or {}).items():
         name = str(skill).strip().lower()
@@ -3203,6 +3236,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         hours=hours,
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
+        failures=failures,
+        xp_if_lost=if_lost,
         learns=learns,
         features=tuple(features),
         place=place,
