@@ -10,7 +10,8 @@
  *
  * `host.dataset` mirrors what is on the canvas, because nothing outside can read a canvas
  * back: `stands`, `down`, `playing`, `where` (each stand's middle, off the stand itself),
- * `lit` (how many squares of each tone) and `over` (the square under the pointer).
+ * `lit` (how many squares of each tone), `over` (the square under the pointer) and `dice`
+ * (the last few dice, `event:number`, the number read off the face turned to the viewer).
  *
  * It knows no rules. `light(marks)` colours squares it is told to, and `onPick(square)`
  * says where somebody clicked.
@@ -182,17 +183,82 @@ function litTile({ colour, fill }) {
   });
 }
 
-function words(text, colour) {
-  return paint(320, 128, (c) => {
+function words(text, colour, wide) {
+  return paint(wide, 128, (c) => {
     c.font = "900 84px Georgia, serif";
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.lineJoin = "round";
     c.lineWidth = 18;
     c.strokeStyle = "#1c1412";
-    c.strokeText(text, 160, 66);
+    c.strokeText(text, wide / 2, 66);
     c.fillStyle = colour;
-    c.fillText(text, 160, 66);
+    c.fillText(text, wide / 2, 66);
+  });
+}
+
+const DIE = 0.46;
+/** From the middle of a d20 to the middle of a face, for a radius of one. */
+const DIE_FLAT = 0.7947;
+const DIE_COLOUR = { pc: "#2c66b8", npc: "#a93226" };
+/** How much bigger a die is once lifted to be read. */
+const DIE_LIFTED = 1.5;
+const DICE_KEPT = 40;
+
+/**
+ * A d20: its shape, and for each face the number on it, which way it points, and which
+ * way is up for somebody reading it. Opposite faces add up to 21, as on a real one.
+ */
+function d20() {
+  const shape = new THREE.IcosahedronGeometry(DIE, 0);
+  const at = shape.attributes.position;
+  const uv = shape.attributes.uv;
+  const faces = [];
+  for (let i = 0; i < 20; i++) {
+    const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(at, i * 3 + k));
+    const middle = a.clone().add(b).add(c).divideScalar(3);
+    faces.push({ number: 0, out: middle.clone().normalize(), up: a.clone().sub(middle).normalize() });
+    for (const [k, turn] of [90, 210, 330].entries()) {
+      const x = (i % 5) + 0.5 + 0.48 * Math.cos((turn * Math.PI) / 180);
+      const y = Math.floor(i / 5) + 0.5 + 0.48 * Math.sin((turn * Math.PI) / 180);
+      uv.setXY(i * 3 + k, x / 5, y / 4);
+    }
+  }
+  let next = 1;
+  for (const face of faces) {
+    if (face.number) continue;
+    // High and low take turns, so neither side of the die is the lucky one.
+    face.number = next % 2 ? next : 21 - next;
+    faces.find((f) => f.out.dot(face.out) < -0.99).number = 21 - face.number;
+    next += 1;
+  }
+  return { shape, faces };
+}
+
+function dieSkin(faces, colour) {
+  const px = 256;
+  return paint(px * 5, px * 4, (c, w, h) => {
+    c.fillStyle = colour;
+    c.fillRect(0, 0, w, h);
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = "900 112px Georgia, serif";
+    faces.forEach(({ number }, i) => {
+      const x = ((i % 5) + 0.5) * px;
+      const y = h - (Math.floor(i / 5) + 0.5) * px;
+      c.beginPath();
+      for (const turn of [90, 210, 330]) {
+        const a = (turn * Math.PI) / 180;
+        c.lineTo(x + 0.47 * px * Math.cos(a), y - 0.47 * px * Math.sin(a));
+      }
+      c.closePath();
+      c.strokeStyle = "rgba(255,244,220,.45)";
+      c.lineWidth = 7;
+      c.stroke();
+      c.fillStyle = number === 20 ? "#ffd75e" : "#fff6e2";
+      c.fillText(number, x, y + 4);
+      if (number === 6 || number === 9) c.fillRect(x - 28, y + 48, 56, 9);
+    });
   });
 }
 
@@ -247,6 +313,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   };
   const brick = keep(bricks());
   const trapFace = keep(trapTile());
+  const die = d20();
+  const dieSkins = {};
+  for (const [side, colour] of Object.entries(DIE_COLOUR)) {
+    const map = keep(dieSkin(die.faces, colour));
+    dieSkins[side] = new THREE.MeshStandardMaterial({
+      map, emissive: "#ffffff", emissiveMap: map, emissiveIntensity: 0.3, roughness: 0.35,
+    });
+  }
 
   const ground = new THREE.Group();
   const overlay = new THREE.Group();
@@ -271,6 +345,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   const prints = new Map();
   const view = { yaw: Math.PI / 4, zoom: 1, panX: 0, panZ: 0 };
   let size = { width: 0, height: 0 };
+  let walls = [];
   let groundKey = "";
   let turn = 0;
 
@@ -593,6 +668,7 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     for (const o of [...ground.children]) throwAway(o);
     const { width, height } = board;
     size = { width, height };
+    walls = board.blocking || [];
 
     const edge = new THREE.MeshStandardMaterial({ color: "#3a2c22", roughness: 0.9 });
     const face = new THREE.MeshStandardMaterial({
@@ -756,14 +832,104 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   const above = (s) => (s.down ? 0.7 : s.tall + 0.25);
 
   function say(s, text, colour, ms) {
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(text, colour), depthTest: false, transparent: true }));
-    label.scale.set(1.5, 0.6, 1);
-    const from = above(s);
+    write(text, colour, s.root.position, above(s), 0.7, ms * 5);
+  }
+
+  /** Words in the air over a spot, rising by `rise` and then fading. */
+  function write(text, colour, at, from, rise, ms) {
+    const wide = Math.max(320, 90 + text.length * 52);
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: words(text, colour, wide), depthTest: false, transparent: true }));
+    label.scale.set((0.6 * wide) / 128, 0.6, 1);
     effects.add(label);
-    tween(ms * 5, (t) => {
-      label.position.set(s.root.position.x, from + t * 0.7, s.root.position.z);
-      label.material.opacity = t < 0.6 ? 1 : (1 - t) / 0.4;
+    tween(ms, (t) => {
+      label.position.set(at.x, from + t * rise, at.z);
+      label.material.opacity = Math.min(1, (1 - t) / 0.3);
     }, true).then(() => throwAway(label));
+  }
+
+  // -------------------------------------------------------------------- dice
+
+  /** Somewhere open for a die to stop, close to this mini and on the viewer's side of it. */
+  function clearing(s) {
+    const taken = [...stands.values()].map((o) => ({ at: o.root.position, wide: o.radius }));
+    const blocks = walls.map((sq) => ({ at: squaresToWorld([sq]), wide: 0.6 }));
+    const far = s.radius + DIE + 0.15;
+    const spots = [];
+    for (const out of [far, far + 0.7, far + 1.4]) {
+      for (const turn of [0.5, -0.5, 1, -1, 0, 1.6, -1.6]) {
+        const a = view.yaw + turn;
+        spots.push(new THREE.Vector3(
+          s.root.position.x + Math.sin(a) * out, 0, s.root.position.z + Math.cos(a) * out,
+        ));
+      }
+    }
+    return spots.find((p) => [...taken, ...blocks].every(
+      (o) => Math.hypot(p.x - o.at.x, p.z - o.at.z) > o.wide + DIE * 0.9,
+    )) || spots[0];
+  }
+
+  /** The number on whichever face really looks at the viewer, not the one asked for. */
+  function reads(mesh) {
+    const eye = camera.position.clone().sub(mesh.position);
+    const faces = (f) => f.out.clone().applyQuaternion(mesh.quaternion).dot(eye);
+    return die.faces.reduce((best, f) => (faces(f) > faces(best) ? f : best)).number;
+  }
+
+  /** The turn that points a die's face along `out`, with its number upright along `up`. */
+  function turned(face, out, up) {
+    const local = new THREE.Matrix4().makeBasis(face.up.clone().cross(face.out), face.up, face.out);
+    const world = new THREE.Matrix4().makeBasis(up.clone().cross(out), up, out);
+    return new THREE.Quaternion().setFromRotationMatrix(world.multiply(local.transpose()));
+  }
+
+  /**
+   * Roll a d20 from one mini to land beside another, then lift it and turn its number to
+   * the viewer: seen from up here, a die lying flat shows its side better than its top.
+   * Resolves once it can be read. It stays a little longer, then goes.
+   */
+  async function rollDie(from, beside, ev, text, colour, ms) {
+    const number = ev.data.natural;
+    const face = die.faces.find((f) => f.number === number);
+    if (!face) return;
+    const side = actors.get(from.id)?.side === "pc" ? "pc" : "npc";
+    const mesh = new THREE.Mesh(die.shape, dieSkins[side]);
+    mesh.castShadow = true;
+    const end = clearing(beside);
+    const start = from.root.position.clone();
+    if (start.distanceTo(end) < 1.6) {
+      start.set(end.x + Math.cos(view.yaw) * 2, 0, end.z - Math.sin(view.yaw) * 2);
+    }
+    const away = new THREE.Vector3(-Math.sin(view.yaw), 0, -Math.cos(view.yaw));
+    const rest = turned(face, new THREE.Vector3(0, 1, 0), away);
+    const axle = new THREE.Vector3(end.z - start.z, 0, start.x - end.x).normalize();
+    const spin = new THREE.Quaternion();
+    effects.add(mesh);
+    await tween(ms * 3.2, (t) => {
+      const left = (1 - t) ** 2;
+      mesh.position.lerpVectors(start, end, 1 - left);
+      mesh.position.y = DIE * DIE_FLAT + Math.abs(Math.cos(t * Math.PI * 2.5)) * 1.3 * left;
+      spin.setFromAxisAngle(axle, -left * Math.PI * 5);
+      mesh.quaternion.multiplyQuaternions(spin, rest);
+    });
+    const low = mesh.position.clone();
+    const high = end.clone().setY(1.15);
+    const out = camera.position.clone().sub(high).normalize();
+    const up = new THREE.Vector3(0, 1, 0).addScaledVector(out, -out.y).normalize();
+    const shown = turned(face, out, up);
+    await tween(ms * 1.1, (t) => {
+      mesh.position.lerpVectors(low, high, ease(t));
+      mesh.quaternion.slerpQuaternions(rest, shown, ease(t));
+      mesh.scale.setScalar(1 + ease(t) * (DIE_LIFTED - 1));
+    });
+    const kept = (host.dataset.dice || "").split(" ").filter(Boolean).slice(1 - DICE_KEPT);
+    host.dataset.dice = [...kept, `${ev.seq}:${reads(mesh)}`].join(" ");
+    write(text, colour, high, high.y + DIE * DIE_LIFTED + 0.35, 0, ms * 7);
+    tween(ms * 7, (t) => mesh.scale.setScalar(DIE_LIFTED * (t < 0.85 ? 1 : (1 - t) / 0.15 + 0.001)), true)
+      .then(() => {
+        mesh.removeFromParent();
+        draw();
+      });
+    await tween(ms * 0.8, () => {});
   }
 
   function step(s, ev, walking, ms) {
@@ -843,7 +1009,15 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             }
             break;
           case "attack_rolled":
-            if (s && foe && s !== foe) await strike(s, foe, ms);
+            if (s && foe) {
+              const sum = `${data.total} vs ${String(data.vs).toUpperCase()} ${data.defence}`;
+              await rollDie(s, foe, ev, sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
+              if (mine !== turn) return false;
+              if (s !== foe) await strike(s, foe, ms);
+            }
+            break;
+          case "saving_throw":
+            if (s) await rollDie(s, s, ev, data.saved ? "saved" : "not saved", data.saved ? "#8be58f" : "#ff9a8a", ms);
             break;
           case "attack_hit":
             if (foe) rock(foe, ms);
