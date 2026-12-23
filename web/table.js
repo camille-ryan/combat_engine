@@ -1113,11 +1113,12 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
             }
             break;
           case "attack_rolled":
-            if (s && foe) {
+            if (foe) {
+              // A trap has no mini, so its die rolls up beside whoever it caught.
               const sum = `${data.total} vs ${String(data.vs).toUpperCase()} ${data.defence}`;
-              await rollDice(s, foe, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
+              await rollDice(s || foe, foe, ev.seq, 20, [data.natural], sum, data.natural === 20 ? "#ffd75e" : "#fff6e2", ms);
               if (mine !== turn) return false;
-              if (s !== foe) await strike(s, foe, ms);
+              if (s && s !== foe) await strike(s, foe, ms);
             }
             break;
           case "saving_throw":

@@ -1132,7 +1132,9 @@ def _check_animation(page, check: Checks) -> None:  # noqa: ANN001
 ANIM_SEED = 4
 #: Its opening turn throws two damage dice for one blow, which a fight of single dice
 #: cannot show going wrong.
-DICE_SEED = 1
+DICE_SEED = 14
+#: A trap goes off in its first turns: an attack with no mini behind it.
+SPRUNG_SEED = 1
 
 
 def _set_speed(page, name: str) -> None:  # noqa: ANN001
@@ -2501,41 +2503,50 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
     # is the claim: a mini seen on a square it neither started nor finished on.
     _set_speed(page, "fast")
-    _restart(page, DICE_SEED, served)
     end = page.locator("#actions button").filter(has_text=re.compile(r"^\s*end turn", re.I))
     between = moved = 0
-    quiet = max([0, *_rolls(page)])
-    for _ in range(4):
-        began, seen = _where(page), []
-        end.first.click()
-        page.wait_for_timeout(300)
-        for _ in range(200):
-            seen.append(_where(page))
-            page.wait_for_timeout(50)
-            if not _table(page).get("playing") and end.count() and end.first.is_enabled():
+    rolled, dice, sprung = {}, {}, False
+    for seed in (DICE_SEED, SPRUNG_SEED):
+        _restart(page, seed, served)
+        quiet = max([0, *_rolls(page)])
+        # The table keeps its list of dice from the last fight, whose numbers overlap.
+        page.evaluate("delete document.getElementById('table').dataset.dice")
+        for _ in range(4):
+            began, seen = _where(page), []
+            end.first.click()
+            page.wait_for_timeout(300)
+            for _ in range(200):
+                seen.append(_where(page))
+                page.wait_for_timeout(50)
+                if not _table(page).get("playing") and end.count() and end.first.is_enabled():
+                    break
+            final = _where(page)
+            moved += sum(final.get(who) != at for who, at in began.items())
+            between += sum(
+                any(w.get(who) not in (at, final.get(who), None) for w in seen)
+                for who, at in began.items()
+            )
+            new = [roll for seq, roll in _rolls(page).items() if seq > quiet]
+            by_trap = page.locator("#log .kind-attack_rolled .log-text",
+                                   has_text=re.compile(r"^\? rolls")).count() > 0
+            sprung = sprung or by_trap
+            if by_trap if seed == SPRUNG_SEED else between and (
+                    any(n == 20 for n, _ in new) and any(len(up) > 1 for _, up in new)):
                 break
-        final = _where(page)
-        moved += sum(final.get(who) != at for who, at in began.items())
-        between += sum(
-            any(w.get(who) not in (at, final.get(who), None) for w in seen)
-            for who, at in began.items()
-        )
-        new = [roll for seq, roll in _rolls(page).items() if seq > quiet]
-        if between and any(n == 20 for n, _ in new) and any(len(up) > 1 for _, up in new):
-            break
+        _became(page, lambda: not _table(page).get("playing"), timeout=20000)
+        rolled |= {(seed, seq): n for seq, n in _rolls(page).items() if seq > quiet}
+        for entry in _table(page).get("dice", "").split():
+            seq, sides, came_up = entry.split(":")
+            if int(seq) > quiet:
+                dice[seed, int(seq)] = (int(sides), [int(n) for n in came_up.split(",")])
     if moved:
         check.that(between > 0, "a creature's turn is walked out on the table, not jumped",
                    f"{moved} moved, none seen on the way")
     else:
         check.skip("a creature's turn is walked out on the table, not jumped",
                    "nobody moved in four turns")
-    _became(page, lambda: not _table(page).get("playing"), timeout=20000)
-    rolled = {seq: n for seq, n in _rolls(page).items() if seq > quiet}
-    dice = {}
-    for entry in _table(page).get("dice", "").split():
-        seq, sides, came_up = entry.split(":")
-        if int(seq) > quiet:
-            dice[int(seq)] = (int(sides), [int(n) for n in came_up.split(",")])
+    if not sprung:
+        check.skip("a trap's attack is rolled on the table too", "no trap went off")
     for what, mine in (("attack and save", True), ("damage roll", False)):
         name = f"every {what} in the log is rolled on the table, same numbers up"
         want = {seq: roll for seq, roll in rolled.items() if (roll[0] == 20) == mine}
