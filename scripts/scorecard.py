@@ -868,6 +868,9 @@ def day(
       `encounter.start()` so a trait reading it at arming gets the right
       number. `api/day.py` does the same and for the same reason.
 
+    Every second fight pays an action point, and the dead leave the party,
+    as `api/day.py` and `story/run.py` have it.
+
     `story.harvest` carries the sheets out of each `World` and
     `Party.rest()` takes the short rest between, which is why this is
     plumbing rather than new mechanics.
@@ -913,7 +916,13 @@ def day(
         rounds.append(went)
         stalls += 0 if done else 1
         story.harvest(world, party)
+        party.bury()
+        if not party.sheets:
+            break
         if n < fights:
+            # A milestone is every two fights, and it pays the living a point.
+            for sheet in party.sheets:
+                sheet.action_points += n % 2 == 0
             party.rest()
     return rounds, stalls
 

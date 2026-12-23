@@ -277,6 +277,18 @@ def _a_day(args: argparse.Namespace) -> int:
                 f"   {sheet.cls:<8} hp {hp:>5}   surges {surges:>4}   "
                 f"action points {sheet.action_points}   spent {len(sheet.spent)}"
             )
+        # As `api/day.py` has it: the dead leave the party, and every second
+        # fight pays the living an action point. Before the rest, because an
+        # extended one erases who died and starts the points again at 1.
+        for slot in party.bury():
+            print(f"   the hero in place {slot + 1} is dead and leaves the party")
+        if not party.sheets:
+            print("   nobody is left")
+            break
+        if n < args.fights and n % 2 == 0:
+            for sheet in party.sheets:
+                sheet.action_points += 1
+            print("   -- a milestone: one more action point each")
         if n < args.fights and args.between != "none":
             party.rest(extended=args.between == "extended")
             print(f"   -- {args.between} rest")
