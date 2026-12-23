@@ -3994,7 +3994,7 @@ ATTACK_GAINS: dict[Usage, tuple[int, ...]] = {
 #: 2, 1 and 1 on top of its stances. Read off each kind's *Heroic Tier*
 #: table, or its class page. #1923.
 #:
-#: The four empty ones pick too, but their features print each pick, so
+#: The empty ones pick too, but their features print each pick, so
 #: `EXTRA_GAINS` deals them. Both at once was every pick twice.
 PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
     ("fighter", "knight"): ((), (), (), (2, 6, 10)),
@@ -4013,6 +4013,8 @@ PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
     ("assassin", "executioner"): ((), (), (), ()),
     ("paladin", "blackguard"): ((), (), (), ()),
     ("vampire", ""): ((), (), (), ()),
+    # Its own rows hold the lists it picks from: `mage_ladder._printed_list`.
+    ("wizard", "mage"): ((), (), (), ()),
 }
 
 #: **Gains a class feature takes away**, keyed by the feature's ref.

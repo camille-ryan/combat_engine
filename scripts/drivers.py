@@ -23402,37 +23402,30 @@ def a_class_granted_card_reaches_a_dealt_character(out: Result) -> None:
              " shadow power shares",
              f"{damage_on(5, 'p1')}")
 
-    # **`cf:vampire-f8`: pinned seeds, because a rate cannot be planted.**
-    # The first draft asserted "some seed at each level holds a level-2
-    # card" and **passed with the EXTRA_GAINS entry removed** -- the
-    # ordinary draw deals level-2 utilities to this class anyway, so the
-    # assertion could not see the entry at all. A passing plant is a
-    # finding either way, and here it was the assertion.
-    #
-    # Measured by diffing the whole 3-level x 8-seed grid with the entry
-    # and without it: 6 of 24 cells move, and these two move from 0 to 1 --
-    # so each is a case the entry alone supplies. Totals move 10 -> 16.
-    #
-    # A `(level, seed)` pair rather than a threshold, for
-    # `drivers.draw_cache_key`'s reason: a rate reds on any legitimate
-    # change to how utilities are picked, where a pinned pair reds only
-    # when this entry stops working or the draw moves under it -- and the
-    # second is a thing somebody should be told about.
-    POOL = {"p13855", "p13856"}
-
+    # **`cf:vampire-f8`: with the entry and without it**, over the same seeds.
+    # A first draft asked only that some seed held a level-2 card, and passed
+    # with the entry removed.
+    # The pick is counted, not named: a skill power may stand in for a utility,
+    # and everything else a vampire has comes from its features.
     def pool_at(level: int, seed: int) -> int:
-        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(seed))
-        eid = chargen.spawn(
-            world, chargen.Character(cls="vampire", level=level), (3, 3))
-        return len(POOL & set(must(
-            world.get(eid, Powers), "the vampire's powers").all or ()))
+        hand = chargen.dealt_hand(seed, "vampire", level,
+                                  chargen.build_of("vampire", ""))
+        return sum(must(get(r), r).level > 0 for r in hand
+                   if r.startswith("p"))
 
-    for level, seed in ((2, 0), (5, 1)):
-        out.that(pool_at(level, seed) > 0,
-                 f"cf:vampire-f8's EXTRA_GAINS entry supplies a 2nd-level"
-                 f" utility at level {level} on seed {seed} -- a pinned"
-                 f" case measured to be 0 without the entry",
-                 f"{pool_at(level, seed)}")
+    entry = chargen.EXTRA_GAINS["cf:vampire-f8"]
+    for level in (2, 5):
+        held = [pool_at(level, seed) for seed in range(8)]
+        chargen.EXTRA_GAINS.pop("cf:vampire-f8")
+        try:
+            without = [pool_at(level, seed) for seed in range(8)]
+        finally:
+            chargen.EXTRA_GAINS["cf:vampire-f8"] = entry
+        out.that(set(held) == {1} and not any(without),
+                 f"cf:vampire-f8's EXTRA_GAINS entry supplies the one"
+                 f" 2nd-level utility a level {level} vampire picks, and"
+                 f" nothing else does (#1923)",
+                 f"{held} with, {without} without")
     out.that(pool_at(1, 0) == 0,
              "and nothing at 1st level, where the feature is not dealt --"
              " the negative control the level map supplies",
@@ -57499,7 +57492,9 @@ def a_sheet_can_be_asked_which_swaps_it_carries(out: Result) -> None:
     from combat_engine import chargen
 
     FEAT = "f2441"
-    hand = chargen.dealt_hand(7, "fighter", 10, chargen.build_of("fighter", ""))
+    # A weaponmaster: a knight picks no attack power to swap. #1923.
+    hand = chargen.dealt_hand(7, "fighter", 10, chargen.build_of("fighter", ""),
+                              who_chassis="weaponmaster")
     record: set[str] = set()
     left = chargen.power_swap(list(hand), [FEAT], cls="fighter", level=10,
                               record=record)
@@ -85770,7 +85765,8 @@ def granted_by_narrows(out: Result) -> None:
     out.that(not (hands["weaponmaster"] & {"p12660", "p12668"}),
              "and a WEAPONMASTER holds neither",
              f"{sorted(hands['weaponmaster'] & {'p12660', 'p12668'})}")
-    # Dealt again with the narrowing off: only the two rows may differ. It
+    # Dealt again with the narrowing off: only rows the page gives another
+    # chassis may differ. It
     # asked for more than 20 rows a hand, which powers nobody picked padded
     # out. #1923.
     reader, wide = chargen.granted_to, {}
@@ -85782,9 +85778,9 @@ def granted_by_narrows(out: Result) -> None:
                                                 who_chassis=chassis)}
     finally:
         chargen.granted_to = reader
-    out.that(all(h and wide[c] - h <= {"p12660", "p12668"}
-                 for c, h in hands.items())
-             and wide["weaponmaster"] - hands["weaponmaster"],
+    out.that(all(h and h <= wide[c] and wide[c] - h
+                 and not any(reader(r, "fighter", c) for r in wide[c] - h)
+                 for c, h in hands.items()),
              "every chassis still gets a hand -- a narrowing that refused "
              "everything would pass the three arms above",
              f"{ {k: len(v) for k, v in hands.items()} }")
@@ -88005,21 +88001,15 @@ def the_blackguards_four_vice_parents_never_disagree(out: Result) -> None:
              "the three level-0 paladin rows are dealt on EVERY seed, "
              "which is what makes those three grants no-ops",
              f"{always}")
-    out.that(never == ["p13818"],
-             "and ONE is dealt on none -- `p13818` is level 2, above a "
-             "level-1 character, so it is out of reach of the draw "
-             "entirely and that grant is load-bearing every time",
+    out.that(never == ["p13817", "p13818", "p13837", "p13843"],
+             "and the other FOUR are dealt on none -- a blackguard picks no "
+             "power at 1st level, so those grants are load-bearing every "
+             "time. Three of them came up on some seeds while it was dealt "
+             "an ordinary paladin's picks (#1923)",
              f"{never}")
     sometimes = sorted(r for r, n in counted.items() if 0 < n < TRIES)
-    out.that(sometimes == ["p13817", "p13837", "p13843"],
-             "and THREE are dealt on some seeds and not others -- level-1 "
-             "paladin powers at a level-1 character are inside the draw, "
-             "so whether the grant matters depends on the hand. That is "
-             "the third category, and a single-seed reading cannot see it: "
-             "the first draft of this put `p13843` in the never list on "
-             "the strength of one hand",
+    out.that(not sometimes, "and none depends on the seed",
              f"{sometimes}, counts {counted}")
-
 
     # -- f3s1: +2 normally, +4 escalated, and not +6 ---------------------
     world, me, _ = _posed("cf:paladin-blackguard-f3s1", 1)
@@ -89206,6 +89196,8 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
 
     from combat_engine import chargen
     from combat_engine.db import game
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build, Powers
     from combat_engine.engine.dsl import get
     from combat_engine.engine.types import Usage
 
@@ -89240,6 +89232,8 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
         ("wizard", "bladesinger"): (1, 4, 6),
         # Two 1st-level dailies.
         ("bard", "skald"): (5, 10, 12),
+        # Its own rows ready the ordinary number when a fight starts: below.
+        ("wizard", "mage"): (0, 0, 0),
         # No encounter attacks; a third at-will at 3rd.
         ("ardent", "original"): (3, 7, 9),
         ("battlemind", "original"): (3, 7, 9),
@@ -89292,6 +89286,21 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
                              f"a level 1 `{chassis or 'plain'}` {cls} has two"
                              " at-will, one encounter and one daily",
                              f"{split}")
+
+    for level, count in zip((1, 7, 10), BOOK, strict=True):
+        ready = []
+        for seed in range(4):
+            world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+            eid = chargen.spawn(world, chargen.Character(
+                "wizard", level, [], chassis="mage"), (4, 4))
+            Encounter(world).start()
+            taken = {c.rsplit(":", 1)[-1] for c in world.need(eid, Build).choices
+                     if c.startswith("option:cf:wizard-mage-f")}
+            known = [get(r) for r in world.need(eid, Powers).known if r in taken]
+            ready.append(sum(p is not None and p.level > 0 for p in known))
+        out.that(set(ready) == {count},
+                 f"a level {level} `mage` wizard starts a fight with {count}"
+                 " numbered powers ready", f"{ready}")
 
 
 def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
@@ -90923,15 +90932,19 @@ def three_more_facilities_the_class_work_asked_for(out: Result) -> None:
     # and a fork quietly moving from two to three is a character dealt a
     # power its card does not give it.
     THREES = ("cf:druid-protector-f2", "cf:wizard-bladesinger-f1",
-              "cf:wizard-bladesinger-f5", "cf:wizard-mage-f12")
+              "cf:wizard-bladesinger-f5", "cf:wizard-mage-f12",
+              "cf:wizard-witch-f2")
+    # *"You gain four cantrips of your choice."* #1923.
+    FOURS = ("cf:wizard-arcanist-f3", "cf:wizard-sha-ir-f2")
     out.that(picks
              and all(chargen.OPTION_PICKS[r] == 2 for r in picks
-                     if r not in THREES)
-             and all(chargen.OPTION_PICKS.get(r) == 3 for r in THREES),
-             "every fork in `OPTION_PICKS` deals two except the FOUR "
-             "that print three -- the two cantrip rungs, the "
-             "attunements and the bladesinger's own fork. Named so a "
-             "number arriving cannot pass unremarked",
+                     if r not in THREES + FOURS)
+             and all(chargen.OPTION_PICKS.get(r) == 3 for r in THREES)
+             and all(chargen.OPTION_PICKS.get(r) == 4 for r in FOURS),
+             "every fork in `OPTION_PICKS` deals two except the FIVE "
+             "that print three and the TWO that print four -- the "
+             "cantrip rungs, the attunements and the bladesinger's own "
+             "fork. Named so a number arriving cannot pass unremarked",
              f"{ {r.rsplit('-', 1)[-1]: chargen.OPTION_PICKS[r] for r in picks} }")
     # **The pool can be SMALLER than the pick count, and two tome rows
     # are.** `deal_build_options` clamps with
@@ -91004,7 +91017,12 @@ def three_more_facilities_the_class_work_asked_for(out: Result) -> None:
     # It is not left unchecked: `drivers.recipes_and_spellbook` asserts
     # that fork end to end -- two recipes at 1st, three at 5th, four at
     # 9th, and every prepared vial a recipe the character knows.
-    ITEM_FORKS = {"cf:assassin-executioner-f3"}
+    #
+    # The three cantrip forks are dealt by `chargen.settle` before a fight,
+    # so their bodies grant nothing; `drivers.chosen_powers` holds those.
+    ITEM_FORKS = {"cf:assassin-executioner-f3", "cf:wizard-arcanist-f3",
+                  "cf:wizard-sha-ir-f2", "cf:wizard-witch-f2"}
+    booked = {}
     granted = {}
     for ref in picks:
         if ref in ITEM_FORKS:
@@ -91020,6 +91038,16 @@ def three_more_facilities_the_class_work_asked_for(out: Result) -> None:
         held.choices |= {f"option:{ref}:{ref}s2", f"option:{ref}:{ref}s4"}
         REGISTRY[ref].body(Cast(world=world, me=me, ref=ref))
         granted[ref] = sorted(k for k in kn.known if k.startswith(ref + "s"))
+        shelf = sorted(k for k in kn.owned if k.startswith(ref + "s"))
+        if shelf:
+            booked[ref] = (len(granted[ref]), len(shelf))
+            granted[ref] = sorted(granted[ref] + shelf)
+    out.that(set(booked) == {f"cf:wizard-mage-f{n}" for n in
+                             (9, 10, *range(13, 20))}
+             and set(booked.values()) == {(1, 1)},
+             "a mage's *add two to your spellbook* rows ready one spell and "
+             "leave the other in the book, and no other row does (#1923)",
+             f"{booked}")
     out.that(all(v == [f"{r}s2", f"{r}s4"] for r, v in granted.items()),
              "and each row grants BOTH of the options its build recorded, "
              "not the first -- reading one would hand over half a feature "
@@ -91243,15 +91271,18 @@ def a_defect_marker_the_compendium_disproves(out: Result) -> None:
     # the eight had drifted out while the bladesinger drifted in, and
     # the thing this guards is that the level-0 allowance above does not
     # quietly widen to a fork whose options came from the wrong section.
-    out.that(granted == ["cf:druid-protector-f2", "cf:fighter-knight-f22",
+    out.that(granted == ["cf:cleric-templar-f0",
+                         "cf:druid-protector-f2", "cf:fighter-knight-f22",
                          "cf:fighter-slayer-f18", "cf:ranger-hunter-f19",
                          "cf:ranger-scout-f16", "cf:rogue-thief-f22",
+                         "cf:wizard-arcanist-f3",
                          "cf:wizard-bladesinger-f1",
-                         "cf:wizard-bladesinger-f5", "cf:wizard-mage-f12"],
-             "and exactly NINE recovered forks draw entirely from level "
+                         "cf:wizard-bladesinger-f5", "cf:wizard-mage-f12",
+                         "cf:wizard-witch-f2"],
+             "and exactly TWELVE recovered forks draw entirely from level "
              "0 -- the two aspect lists, the two stance lists, the "
-             "tricks, the attunements, the two cantrip lists and the "
-             "bladesinger's own fork. Every one is a family a character "
+             "tricks, the attunements, the four cantrip lists, the templar's "
+             "prayers and the bladesinger's own fork. Every one is a family a character "
              "is GIVEN rather than drawing, which is why level 0 is the "
              "right answer and not a loosening",
              f"{granted}")
@@ -91713,12 +91744,15 @@ def three_facilities_the_chassis_wave_asked_for(out: Result) -> None:
              "which is why it was right to name two symbols",
              f"{sorted(REGISTRY['cf:rogue-thief-f18'].unfinished)}")
 
+    from combat_engine.engine.types import Usage
+
     # -- EXTRA_GAINS: three entries, and why not thirty-four -------------
     mine = {k: v for k, v in chargen.EXTRA_GAINS.items()
             if k in ("cf:warlock-binder-f0", "cf:warlock-binder-f6",
                      "cf:assassin-executioner-f6")}
-    out.that(len(mine) == 3 and all(u is None for v in mine.values()
-                                    for (u, _, _) in v),
+    out.that(len(mine) == 3 and all(
+                 u is (Usage.DAILY if k.endswith("binder-f0") else None)
+                 for k, v in mine.items() for (u, _, _) in v),
              "every `chargen.EXTRA_GAINS` entry for a UTILITY gain has "
              "`usage=None` -- the cards say *utility* rather than naming "
              "a slot, and at a level in `UTILITY_GAINS` the pool answers "
@@ -92074,20 +92108,20 @@ def a_class_feature_may_grant_an_extra_power_gain(out: Result) -> None:
                    and REGISTRY[r].usage is Usage.AT_WILL
                    and REGISTRY[r].level == 1 and REGISTRY[r].is_attack)
 
-    out.that(at_wills(8, entry=True) == 2,
-             "a level-8 elementalist has the two at-will attacks every "
-             "character gets -- the floor, and the level the clause has not "
-             "reached yet",
+    out.that(at_wills(8, entry=True) == 0,
+             "a level-8 elementalist has picked no at-will attack -- its "
+             "page hands it named ones, printed with no level, and the "
+             "clause has not been reached yet (#1923)",
              f"{at_wills(8, entry=True)}")
-    out.that(at_wills(9, entry=True) == 3,
-             "and a level-9 one has THREE, which is the printed clause: the "
+    out.that(at_wills(9, entry=True) == 1,
+             "and a level-9 one has ONE, which is the printed clause: the "
              "extra comes from the **1st-level** list, because no at-will "
              "attack is printed at 9th and asking for one there deals "
              "nothing at all",
              f"{at_wills(9, entry=True)}")
-    out.that(at_wills(9, entry=False) == 2,
-             "while removing the entry puts it back to two -- the A/B, "
-             "without which a count of three proves nothing about this "
+    out.that(at_wills(9, entry=False) == 0,
+             "while removing the entry puts it back to none -- the A/B, "
+             "without which a count of one proves nothing about this "
              "table",
              f"{at_wills(9, entry=False)}")
 
@@ -124210,7 +124244,8 @@ def a_chosen_damage_type_is_decided_from_the_hand(out: Result) -> None:
     try:
         world = World(Grid(24, 16), Rng(1), Bus())
         me = chargen.spawn(world, chargen.Character(
-            cls="sorcerer", level=1, build="", feats=[], powers=[]), (5, 5))
+            cls="sorcerer", level=1, build="", feats=[], powers=[],
+            chassis=chargen.ORIGINAL), (5, 5))
         chargen.spawn(world, chargen.Character(
             cls="fighter", level=1, build="", feats=[], powers=[]), (6, 5))
     finally:
@@ -125719,7 +125754,8 @@ def an_element_sworn_leg_draws_its_own_element(out: Result) -> None:
                 drawn = {}
                 for b in legs:
                     rows = chargen.loadout("sorcerer", 1, build=b,
-                                           rng=Random(seed))
+                                           rng=Random(seed),
+                                           who_chassis=chargen.ORIGINAL)
                     # **Leg-gated rows set aside for the identity test.**
                     # `#1051` made the draw honour a `requires=on_leg(...)`,
                     # so the four legs no longer draw byte-identical
@@ -132918,7 +132954,8 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
              "start": start, "scenes": scenes}, Path("<driver>"))
-        campaign = run_mod.begin(built, seed=5)
+        # A seed whose party wins the first fight, or there is no second.
+        campaign = run_mod.begin(built, seed=1)
         rows: list[tuple] = []
         while not campaign.finished:
             here = campaign.scene
