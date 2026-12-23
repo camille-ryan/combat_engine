@@ -92700,8 +92700,10 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
     #: day the feat pool changed -- the rogue came to carry a bow as well
     #: as a dagger, the barbarian stopped carrying a bow at all. The
     #: SHAPE is what the rule is about, so it is searched for.
+    #: The seeker is here for its bow: the others' ranged weapons are second
+    #: ones, on the belt or in a light shield's hand. #1961.
     _CLASSES = ("rogue", "ranger", "fighter", "warlord", "barbarian",
-                "cleric", "wizard", "sorcerer")
+                "cleric", "wizard", "sorcerer", "seeker")
 
     def find(want: str) -> tuple[World, int, Gear | None, str]:
         """A dealt character of the wanted gear shape, searched for.
@@ -140919,6 +140921,131 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
+    """`f963`: you "hit with a weapon attack using a net". `f959`: "with your bola".
+    `f967`: "with a whip". Each in one hand, with a longsword in the other.
+
+    Every pair is asked both ways, because a prize nobody ever gets would pass
+    the first half.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.types import Condition, Keyword, Team
+
+    SWORD, NET, BOLA, WHIP, DAGGER = "w3610", "w3660", "w3661", "w3622", "w3594"
+
+    def board(feat: str, *arms: str, away: int = 1):  # noqa: ANN202
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, [feat] if feat else [], build="great-weapon", race="r5"),
+            (4, 6))
+        foe = dummy.spawn(w, 1, (4 + away, 6), team=Team.ENEMY)
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in arms]
+        gear.stowed.clear()
+        gear.shield = 0
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        w.rng.loaded = 15
+        return w, enc, me, foe
+
+    def after(feat: str, row: str, *arms: str, away: int = 1,
+              variant: int = 0) -> tuple[bool, set[Condition], int]:
+        w, _enc, me, foe = board(feat, *arms, away=away)
+        mark = len(w.bus.log)
+        use(w, me, row, targets=[foe], spend=False, variant=variant)
+        now = w.bus.log[mark:]
+        c = Cast(world=w, me=me, ref="drv")
+        return (any(type(e).__name__ == "Hit" and e.power == row for e in now),
+                {x for x in (Condition.SLOWED, Condition.IMMOBILIZED)
+                 if c.is_(x, on=foe)},
+                sum(e.amount for e in now if type(e).__name__ == "DamageApplied"
+                    and e.target == foe))
+
+    # -- the net ---------------------------------------------------------
+    hit, got, _ = after("f963", "mba", SWORD, NET)
+    out.that(hit and not got, "a sword hit does not slow, with a net in the other hand",
+             f"hit {hit}, {got}")
+    hit, got, _ = after("f963", "rba", SWORD, NET, away=2)
+    out.that(hit and got == {Condition.SLOWED},
+             "the net thrown from that hand does", f"hit {hit}, {got}")
+    hit, got, _ = after("f963", "mba", NET)
+    out.that(hit and got == {Condition.SLOWED}, "and so does a swing of the net",
+             f"hit {hit}, {got}")
+
+    # -- the bola, whose prize is chosen from the menu --------------------
+    def offered(row: str, *arms: str) -> set[int]:
+        w, enc, me, _foe = board("f959", *arms, away=2 if row == "rba" else 1)
+        return {a.variant for a in actions.legal(w, enc, me) if a.ref == row}
+
+    out.that(offered("mba", SWORD, BOLA) == {0},
+             "a sword swing is not offered the bola's trick",
+             f"{offered('mba', SWORD, BOLA)}")
+    out.that(offered("rba", SWORD, BOLA) == {0, 1}, "a throw of the bola is",
+             f"{offered('rba', SWORD, BOLA)}")
+    hit, got, hurt = after("f959", "rba", SWORD, BOLA, away=2, variant=1)
+    out.that(hit and got == {Condition.IMMOBILIZED} and not hurt,
+             "and it holds the target in place of the damage",
+             f"hit {hit}, {got}, {hurt}")
+
+    # -- a row that is melee or ranged is settled when it is aimed --------
+    both = next((ref for ref, p in sorted(REGISTRY.items())
+                 if ref[0] == "p" and p.reach.alt is not None and not p.unfinished
+                 and p.requires is None and p.attack is not None
+                 and {p.reach.kind, p.reach.alt.kind} == {"melee", "ranged"}
+                 and Keyword.WEAPON in (p.keywords or ())), "")
+    out.that(bool(both), "there is a power that is melee or ranged", both)
+    w, _enc, me, _foe = board("f959", SWORD, BOLA)
+    for ranged, may in ((False, False), (True, True)):
+        c = Cast(world=w, me=me, ref=both)
+        c.branch = int(ranged)
+        out.that(c._speaks("weapon:" + BOLA) is may
+                 and "weapon:" + BOLA in c._clause_keys(),
+                 f"{both} {'shot' if ranged else 'swung'}: the bola"
+                 f" {'has' if may else 'has no'} say", f"{c._clause_keys()}")
+
+    # -- the whip --------------------------------------------------------
+    for arms, may in (((SWORD, WHIP), False), ((WHIP,), True)):
+        w, _enc, me, foe = board("f967", *arms)
+        mark = len(w.bus.log)
+        use(w, me, "mba", targets=[foe], spend=False)
+        paid = any(type(e).__name__ == "PowerUsed" and e.power == "f967"
+                   for e in w.bus.log[mark:])
+        out.that(paid is may, f"the whip's feat {'answers' if may else 'does not answer'}"
+                 f" a hit with {arms[0]}")
+
+    # -- and a light shield's hand makes no attack, a throw included ------
+    rba = REGISTRY["rba"]
+    for shield, may in ((0, True), (1, False)):
+        w, _enc, me, _foe = board("", SWORD, NET)
+        w.need(me, Gear).shield = shield
+        out.that(rba.can_branch(w, me) is may,
+                 f"with {'a light' if shield else 'no'} shield on that arm the net"
+                 f" {'can' if may else 'cannot'} be thrown")
+
+    # -- what is thrown is what rolls ------------------------------------
+    for arms, want in (((SWORD, NET), NET), ((SWORD, DAGGER), DAGGER),
+                       ((DAGGER, NET), DAGGER), ((SWORD, BOLA), BOLA)):
+        w, _enc, me, _foe = board("", *arms)
+        c = Cast(world=w, me=me, ref="rba")
+        used, dice = c._wielded(), c._swinging()
+        out.that(used is not None and used.ref == want
+                 and dice is not None and dice.ref == want,
+                 f"with {' and '.join(arms)}, a throw is {want}",
+                 f"{used and used.ref}, {dice and dice.ref}")
+        c = Cast(world=w, me=me, ref="mba")
+        used = c._wielded()
+        out.that(used is not None and used.ref == arms[0],
+                 f"and a swing is {arms[0]}", f"{used and used.ref}")
+
+
 def a_hero_is_the_same_whoever_was_dealt_first(out: Result) -> None:
     """Classes share build names, so nothing remembered about a build may go by
     the name alone. #1982.
@@ -178092,6 +178219,10 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "hit_with_it": (
+        a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
+        "\"when you hit with your X\" is not \"while you hold an X\" (#1984, #1985)",
     ),
     "dealt_in_any_order": (
         a_hero_is_the_same_whoever_was_dealt_first,

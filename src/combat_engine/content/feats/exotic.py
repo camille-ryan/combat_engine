@@ -50,16 +50,26 @@ from combat_engine.engine import (
     When,
     power,
 )
-from combat_engine.engine.query import holding
+from combat_engine.engine.components import Gear
+from combat_engine.engine.query import holding, swung_by
 
 WEAPON = [Keyword.WEAPON]
 
 
 def _hit_with(what: str):  # noqa: ANN202
-    """A hit landed with one named weapon, for a feat's own rider."""
+    """A hit landed with one named weapon, for a feat's own rider.
+
+    With it, not while holding it: a net in the other hand is no part of a
+    sword's hit.
+    """
 
     def when(world, me: int, ev) -> bool:  # noqa: ANN001
-        return ev.attacker == me and bool(holding(world, me, what))
+        if ev.attacker != me:
+            return False
+        gear = world.get(me, Gear)
+        used = (gear.off if gear is not None and ev.hand == "off"
+                else swung_by(world, ev))
+        return used is not None and used in holding(world, me, what)
 
     return when
 

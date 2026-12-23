@@ -4073,12 +4073,26 @@ class Gear:
     def thrown(self) -> Weapon | None:
         """The first thing in hand that can be thrown, if anything can.
 
+        `swingable`, because a throw is an attack and a light shield's hand makes
+        none.
+
         The sibling of `ranged` above and deliberately not the same property:
         that one answers "can this be fired", which decides whether there is a
         ranged basic attack, and this answers "how far does it go when thrown",
         which a row printing `Ranged weapon` needs and nothing could ask.
         """
-        return next((w for w in self.held if w.thrown), None)
+        return next((w for w in self.swingable if w.thrown), None)
+
+    @property
+    def aimed(self) -> Weapon | None:
+        """What a ranged attack is made with: what fires, or else what is thrown.
+
+        `ranged` alone is silent about a net or a dagger, and a caller falling
+        back to `main` had the net in one hand rolling the sword in the other.
+        """
+        main = self.main
+        return self.ranged or (main if main is not None and main.thrown
+                               else self.thrown)
 
     def main_is(self, word: str) -> bool:
         """Is what is being swung of this group, or treated as it?
