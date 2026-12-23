@@ -40,15 +40,23 @@ def free_port() -> int:
 
 
 class Server:
-    def __init__(self, names: bool = True) -> None:
+    def __init__(self, names: bool = True, localised: bool = True) -> None:
         self.names = names
+        #: False serves as a machine with no `localization/` would.
+        self.localised = localised
         self.port = free_port()
         self.proc: subprocess.Popen | None = None
 
     def __enter__(self) -> Server:
         self.proc = subprocess.Popen(
             ["uv", "run", "uvicorn", "combat_engine.api.app:app",
-             "--port", str(self.port), "--log-level", "warning"],
+             "--port", str(self.port), "--log-level", "warning"]
+            if self.localised else
+            ["uv", "run", "python", "-c",
+             "import pathlib, uvicorn, combat_engine.db as db; "
+             "db.NAMES = pathlib.Path('no-such-file'); "
+             f"uvicorn.run('combat_engine.api.app:app', port={self.port}, "
+             "log_level='warning')"],
             cwd=ROOT, env=dict(os.environ) if self.names else {**os.environ, "CE_NAMES": "off"},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **Its own process group, so teardown can reach the server.**
@@ -435,6 +443,59 @@ def _play_story(page) -> None:  # noqa: ANN001
         page.wait_for_timeout(250)
 
 
+def _open_story(page, base: str) -> None:  # noqa: ANN001
+    """Start the story page's first adventure, with no model and no fights.
+
+    God mode and no-model are set through the settings panel rather than by
+    poking localStorage -- the toggle being wired is half of what Camille
+    asked for.
+    """
+    page.goto(base + "/story.html")
+    page.wait_for_selector("#settings", timeout=20000)
+    page.check("#opt-scripted")
+    page.check("#opt-god")
+    page.fill("#opt-seed", "4")
+    page.click("#start")
+    page.wait_for_selector(".line", timeout=30000)
+
+
+def _check_line_names(page, check: Checks) -> None:  # noqa: ANN001
+    """A line says a thing's printed name where there is one to say. #1945.
+
+    The same adventure on the same seed, served with no names to give: the
+    lines that differ are the ones a name went into, and nothing else moved.
+    """
+    import json
+
+    from combat_engine.db import NAMES
+
+    if not NAMES.exists():
+        check.skip("a line says a thing's printed name", "this machine has none")
+        return
+    known = {e["name"] for e in json.loads(NAMES.read_text()).values() if e.get("name")}
+    ref = re.compile(r"\b(?:[imp]\d{2,}\w*|(?:cf|rt|c):[\w-]+)")
+    named = page.locator(".line").all_inner_texts()
+    for why, server in (("no names on the machine", Server(localised=False)),
+                        ("names switched off", Server(names=False))):
+        with server as bare:
+            other = page.context.browser.new_page()
+            _open_story(other, bare.base)
+            _play_story(other)
+            plain = other.locator(".line").all_inner_texts()
+            other.close()
+        moved = [(a, b) for a, b in zip(named, plain, strict=False) if a != b]
+        check.that(len(named) == len(plain) and len(moved) > 0,
+                   f"some lines of the story say more than they do with {why}",
+                   f"{len(named)} lines and {len(plain)}, {len(moved)} differ")
+        off = [a for a, b in moved if not any(
+            n in a and n not in b for n in known if len(n) > 3)]
+        check.that(moved and not off, "and what they add is a printed name",
+                   f"{len(off)} do not")
+        bad = [x for x in plain + named if ref.search(x)]
+        check.that(not bad, f"and no line shows a ref, with {why} or without",
+                   str(bad[:2]))
+
+
 def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     """The same heroes into another adventure, from the page's own button. #1933."""
     if not _became(page, lambda: page.locator("#next-module option").count() > 0):
@@ -502,17 +563,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     # the browser is already on `chargen.html` and that split returns the
     # whole URL -- the first version asked for `chargen.html/story.html`
     # and waited twenty seconds for a page that does not exist.
-    page.goto(page.url.rsplit("/", 1)[0] + "/story.html")
-    page.wait_for_selector("#settings", timeout=20000)
-
-    # God mode and no-model, set through the settings panel rather than by
-    # poking localStorage -- the toggle being wired is half of what Camille
-    # asked for.
-    page.check("#opt-scripted")
-    page.check("#opt-god")
-    page.fill("#opt-seed", "4")
-    page.click("#start")
-    page.wait_for_selector(".line", timeout=30000)
+    _open_story(page, page.url.rsplit("/", 1)[0])
 
     # Play it through: answer when asked, continue when not.
     #
@@ -567,6 +618,7 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     page.unroute(where)
     _became(page, lambda: says.all_inner_texts()[:3] != want)
 
+    _check_line_names(page, check)
     _check_play_on(page, check)
 
     if len(problems) == before:

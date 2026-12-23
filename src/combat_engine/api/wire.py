@@ -33,6 +33,17 @@ def names_enabled() -> bool:
     return os.environ.get("CE_NAMES", "on").lower() not in ("off", "0", "false", "no")
 
 
+def printed_name(ref: str) -> str:
+    """The printed name of `ref`, or `""` when there is none to show.
+
+    `""` with names off, with no localisation on this machine, and for a ref it
+    does not hold -- so a caller with words of its own keeps them. #1945.
+    """
+    if not names_enabled():
+        return ""
+    return (localisation().get(ref) or {}).get("name") or ""
+
+
 #: An item block's ref: the item, then `p` for a Power or `x` for a Property,
 #: then which one. `i3152p1`, `i678x2`. The item's own ref is the first group
 #: and is where the printed name lives -- see `Wire.item`.

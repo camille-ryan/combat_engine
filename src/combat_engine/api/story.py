@@ -29,9 +29,10 @@ also what makes a "thinking..." indicator possible later (#931).
 
 **It never reads `localization/names.json`.** A scene's prose and its
 word for a creature come out of the user's own module file, which is
-git-ignored; `wire.py` is the only place refs become names and nothing
-here needs it. A monster the module gave no word for stays a ref, which
-is what `play.py` already does.
+git-ignored. For the rest -- an item found, a monster the module gave no
+word for -- a line carries refs beside its plain words, and
+`wire.printed_name` is asked for each. With no name to show, the plain
+words stay. #1945.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 
 from .session import Turnstile
+from .wire import printed_name
 
 
 @dataclass
@@ -109,7 +111,7 @@ class Story:
         self.lines.append({
             "n": len(self.lines),
             "kind": getattr(line, "kind", "scene"),
-            "text": line.shown,
+            "text": line.named(printed_name),
             "scene": scene,
         })
 
