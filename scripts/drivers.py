@@ -129908,8 +129908,8 @@ def a_fight_says_how_it_went_and_the_next_scene_carries_it(out: Result) -> None:
              steps: int = 1) -> tuple:
         # Every other fight is a standard one. Heroes holding only what their
         # pages give lose most hard ones, so those alone end two ways. #1923.
-        first = HARD if seed % 2 else {**HARD, "difficulty": "standard"}
-        scenes = scenes or [first, TALK, AFTER]
+        scenes = [{**x, "difficulty": "standard"} if x is HARD and seed % 2 == 0
+                  else x for x in scenes or [HARD, TALK, AFTER]]
         built = mod.parse(
             {"id": "probe", "party_level": 4, "party_size": 4,
              "start": scenes[0]["id"], "scenes": scenes}, Path("<driver>"))
