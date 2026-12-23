@@ -1,0 +1,112 @@
+{
+  "id": "toll-road",
+  "edition": "none",
+  "party_level": 3,
+  "party_size": 4,
+  "start": "tollhouse",
+  "flags": {},
+  "_note": [
+    "Our own invention, every word. The short adventure a party can play on into after",
+    "the mill, so that button has somewhere to go in a fresh clone. #1933.",
+    "",
+    "It names no creature, for the reason the mill's own note gives."
+  ],
+  "scenes": [
+    {
+      "id": "tollhouse",
+      "kind": "roleplay",
+      "name": "The Tollhouse",
+      "chapter": "one",
+      "brief": "A week of dry road brings you to a tollhouse with its gate chained shut and a queue of carts in front of it. The toll keeper leans out of the upstairs window with a lamp in her hand, though it is noon.",
+      "exits": [
+        "cutting"
+      ],
+      "npcs": [
+        {
+          "name": "the toll keeper",
+          "wants": "the road past the cutting made safe before dark",
+          "voice": "brisk, hoarse from shouting at carters",
+          "knows": [
+            "two carts went up the road yesterday and only the horses came back",
+            "the cutting is an hour's walk and has one way through"
+          ],
+          "hides": [
+            "she took their toll and did not warn them"
+          ]
+        }
+      ],
+      "affordances": [
+        {
+          "id": "ask-the-carters",
+          "what": "ask the waiting carters what they have seen",
+          "skill": "streetwise",
+          "band": "easy",
+          "win": "a carter saw smoke above the cutting at dawn",
+          "lose": "they only want to know when the gate will open"
+        },
+        {
+          "id": "take-the-road",
+          "what": "have the gate unchained and walk up to the cutting",
+          "win": "the chain comes off and the gate shuts again behind you",
+          "leads_to": "cutting"
+        }
+      ],
+      "max_beats": 3
+    },
+    {
+      "id": "cutting",
+      "kind": "combat",
+      "name": "The Cutting",
+      "chapter": "one",
+      "brief": "The road narrows between two banks of red clay. A cart lies on its side across it, and somebody has been using it as a wall.",
+      "exits": [
+        "homeward"
+      ],
+      "difficulty": "easy",
+      "foes": [
+        {
+          "count": 2,
+          "role": "soldier",
+          "rank": "standard",
+          "words": [
+            "human"
+          ]
+        },
+        {
+          "count": 1,
+          "role": "artillery",
+          "rank": "standard",
+          "words": [
+            "human"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "homeward",
+      "kind": "roleplay",
+      "name": "The Open Gate",
+      "chapter": "one",
+      "brief": "The chain is off the gate and the first carts are already rolling. The toll keeper is waiting at the bottom of her stairs this time, with your share of the week's tolls in a cloth bag.",
+      "exits": [],
+      "npcs": [
+        {
+          "name": "the toll keeper",
+          "wants": "to be forgiven without having to ask",
+          "voice": "brisk, quieter than before",
+          "knows": [
+            "the road is open"
+          ]
+        }
+      ],
+      "affordances": [
+        {
+          "id": "take-the-bag",
+          "what": "take the bag and say nothing more about it",
+          "win": "she nods, and goes to see to the carts"
+        }
+      ],
+      "max_beats": 2
+    }
+  ]
+}

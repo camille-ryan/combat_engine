@@ -1,13 +1,15 @@
 // The story page. Vanilla ES module, no build step, like the rest of web/.
 //
 // The server holds the campaign and plays one scene at a time on a worker
-// thread; this polls it. Four endpoints, all hardcoded here the way
+// thread; this polls it. Six endpoints, all hardcoded here the way
 // `app.js` hardcodes its nine:
 //
 //   POST /api/story                start a campaign
 //   GET  /api/story/{id}           where it is, and every line so far
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/say       the line the person typed
+//   GET  /api/story/{id}/next      the adventures this party could go on to
+//   POST /api/story/{id}/play-on   go on to one of them
 //
 // **Every line carries a `kind`** -- scene, recall, roll, mine, dm, note,
 // exit -- and the kind becomes a CSS class. That is the whole reason #930
@@ -20,6 +22,7 @@ const state = {
   id: null,
   shown: 0,      // how many lines are already on the page
   timer: null,
+  offered: false, // whether this ending's next adventures are already listed
 };
 
 const $ = (id) => document.getElementById(id);
@@ -67,6 +70,12 @@ function draw(st) {
   const asking = Boolean(st.asking);
   $("asking").hidden = !asking;
   $("over").hidden = !st.over;
+  $("over").textContent = st.ended === "wiped"
+    ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
+  const onward = st.over && st.ended === "module";
+  $("next").hidden = !onward;
+  if (onward && !state.offered) offerNext(st);
+  state.offered = onward;
   // "Continue" only when the server is idle and there is more to play.
   $("advance").hidden = asking || st.over;
   // Thinking: the model's own phase, not an inference. #931. The server
@@ -92,7 +101,10 @@ async function call(path, body) {
     ? { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body) }
     : { method: "POST" });
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) {
+    const said = await res.json().catch(() => ({}));
+    throw new Error(typeof said.detail === "string" ? said.detail : `${path}: ${res.status}`);
+  }
   return res.json();
 }
 
@@ -119,11 +131,36 @@ async function start() {
   const st = await call("/api/story", body);
   state.id = st.id;
   state.shown = 0;
+  state.offered = false;
   $("transcript").textContent = "";
   $("settings").hidden = true;
   draw(st);
   await call(`/api/story/${state.id}/advance`);
   watch();
+}
+
+/** List what this party could play next. The server leaves out what it has finished. */
+async function offerNext(st) {
+  const res = await fetch(`/api/story/${st.id}/next`);
+  const found = res.ok ? await res.json() : [];
+  $("next-module").replaceChildren(...found.map(
+    (f) => new Option(`${f.id} (level ${f.level})`, f.module)));
+  $("next-module").disabled = $("play-on").disabled = !found.length;
+  $("next-why").textContent = found.length
+    ? `Your heroes are level ${st.level}. They start out rested.`
+    : "There is no other adventure here to go on to.";
+}
+
+async function playOn() {
+  $("play-on").disabled = true;
+  try {
+    draw(await call(`/api/story/${state.id}/play-on`, { module: $("next-module").value }));
+    await advance();
+  } catch (no) {
+    $("next-why").textContent = `Could not go on: ${no.message}.`;
+  } finally {
+    $("play-on").disabled = false;
+  }
 }
 
 async function send() {
@@ -147,6 +184,7 @@ $("settings-close").addEventListener("click", () => { $("settings").hidden = tru
 $("start").addEventListener("click", () => { start(); });
 $("send").addEventListener("click", () => { send(); });
 $("advance").addEventListener("click", () => { advance(); });
+$("play-on").addEventListener("click", () => { playOn(); });
 $("speech").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") send();
 });

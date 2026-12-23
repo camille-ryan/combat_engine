@@ -1607,6 +1607,9 @@ body.tabletop:not(.replay-page) main {
 .asking input { flex: 1; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }
+.next-adventure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.next-adventure[hidden] { display: none; }
+.next-adventure .settings-note { flex-basis: 100%; margin-left: 0; }
 .settings-panel { border: 1px solid #444; padding: 1rem; margin: 1rem 0; }
 .settings-panel label { display: block; margin: .4rem 0; }
 .settings-note { opacity: .7; font-size: .8rem; margin: .2rem 0 .8rem 1.4rem; }

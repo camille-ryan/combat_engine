@@ -41,9 +41,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from combat_engine.db import ROOT
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import run as run_mod
-from combat_engine.story.module import Module, load
+from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 
 from .session import Turnstile
@@ -202,6 +203,44 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     story.gate.run(body)
 
 
+def _level(story: Story) -> int:
+    return max((s.level for s in story.campaign.party.sheets), default=0)
+
+
+def next_up(story: Story) -> list[dict[str, Any]]:
+    """The adventures this party could play on into, nearest its level first. #1933.
+
+    The user's own converted books and the ones that ship here. A file that does not
+    load is left out: it is somebody's import half done, not a choice.
+    """
+    seen = {story.campaign.module, *(p.module for p in story.campaign.past)}
+    found = []
+    for path in (*sorted((ROOT / "modules").glob("*/module.json")),
+                 *sorted((ROOT / "scripts/fixtures/modules").glob("*.json"))):
+        try:
+            module = load(path)
+        except (OSError, ModuleError):
+            continue
+        if module.id not in seen:
+            seen.add(module.id)
+            found.append({"module": str(path.relative_to(ROOT)), "id": module.id,
+                          "level": module.party_level})
+    return sorted(found, key=lambda f: abs(f["level"] - _level(story)))
+
+
+def play_on(story: Story, module_path: str) -> None:
+    """The same party into another adventure. `ValueError` says why not."""
+    path = Path(module_path)
+    module = load(path if path.is_absolute() else ROOT / path)
+    if story.gate.busy:
+        raise ValueError("this adventure is not finished")
+    story.campaign = run_mod.play_on(story.campaign, module)
+    story.module, story.streaming = module, ""
+    story.over, story.outcome, story.notes = False, "", []
+    story.seen(run_mod.Line(f"The same party goes on to {module.id}.", "note"),
+               story.campaign.scene)
+
+
 def say(story: Story, speech: str, doing: str) -> None:
     """Hand the worker the line the person typed."""
     story.gate.answer_free({"speech": speech, "doing": doing})
@@ -225,6 +264,10 @@ def state(story: Story) -> dict[str, Any]:
         "notes": story.notes,
         "outcome": story.outcome,
         "over": story.over,
+        # `module` when it was played to its end, `wiped` when the party died. Only the
+        # first can play on.
+        "ended": story.campaign.ended,
+        "level": _level(story),
         "god": story.god,
         # **The DM's own phase**, where `thinking` used to be inferred from
         # the worker being busy. #931. Empty whenever no model is being

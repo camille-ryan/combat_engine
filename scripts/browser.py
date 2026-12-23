@@ -422,6 +422,68 @@ def _became(page, true_yet, timeout: int = 5000) -> bool:  # noqa: ANN001
     return False
 
 
+def _play_story(page) -> None:  # noqa: ANN001
+    """Answer when asked and continue when not, until the adventure is over."""
+    for _ in range(200):
+        if page.locator("#over").is_visible():
+            break
+        if page.locator("#asking").is_visible():
+            page.fill("#speech", "I look around.")
+            page.click("#send")
+        elif page.locator("#advance").is_visible():
+            page.click("#advance")
+        page.wait_for_timeout(250)
+
+
+def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
+    """The same heroes into another adventure, from the page's own button. #1933."""
+    if not _became(page, lambda: page.locator("#next-module option").count() > 0):
+        check.that(False, "a finished adventure offers others to go on to", "none listed")
+        return
+    offered = page.locator("#next-module option").all_inner_texts()
+    check.that(any(o.startswith("toll-road") for o in offered)
+               and not any(o.startswith("sunken-mill") for o in offered),
+               "a finished adventure offers others to go on to, and not itself", str(offered))
+
+    # A party that died is told so, and offered nothing. Only the answer's one word is
+    # changed on its way in, so this is the page's own reading of it.
+    def died(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "ended": "wiped"})
+
+    page.route(re.compile(r"/api/story/[0-9a-f]+$"), died)
+    check.that(_became(page, lambda: page.locator("#next").is_hidden())
+               and "lived" in page.locator("#over").inner_text(),
+               "a party that died is offered no next adventure",
+               page.locator("#over").inner_text())
+    page.unroute(re.compile(r"/api/story/[0-9a-f]+$"))
+    _became(page, lambda: page.locator("#next").is_visible()
+            and page.locator("#next-module option").count() == len(offered))
+
+    party = page.locator("#party-line").inner_text()
+    lines = page.locator(".line").count()
+    page.select_option("#next-module", "scripts/fixtures/modules/toll-road.json")
+    page.click("#play-on")
+    check.that(_became(page, lambda: page.locator("#module-name").text_content() == "toll-road"
+                       and page.locator("#over").is_hidden()),
+               "Play on opens the adventure that was picked",
+               page.locator("#module-name").inner_text() + " / "
+               + page.locator("#next-why").inner_text())
+    _play_story(page)
+    check.that(page.locator("#over").is_visible() and page.locator(".line").count() > lines + 3,
+               "and it plays to its end under what was already on the page",
+               f"{lines} lines before, {page.locator('.line').count()} after")
+    after = page.locator("#party-line").inner_text()
+    who = re.findall(r"(\w+) \S+hp/", party)
+    check.that(len(who) > 1 and re.findall(r"(\w+) \S+hp/", after) == who,
+               f"with the same {len(who)} heroes", f"{party} / {after}")
+    _became(page, lambda: page.locator("#next").is_visible())
+    page.wait_for_timeout(500)
+    left = page.locator("#next-module option").all_inner_texts()
+    check.that(not any(o.startswith(("toll-road", "sunken-mill")) for o in left),
+               "and neither finished adventure is offered again", str(left))
+
+
 def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001
     """The story page: a campaign played over HTTP, and the line kinds.
 
@@ -461,15 +523,9 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     # "nothing to do" and runs out before the module does. The first
     # version allowed 40 turns of 250ms and never reached the fight, so
     # `roll` and `note` lines were simply missing rather than wrong.
-    for _ in range(200):
-        if page.locator("#over").is_visible():
-            break
-        if page.locator("#asking").is_visible():
-            page.fill("#speech", "I look around.")
-            page.click("#send")
-        elif page.locator("#advance").is_visible():
-            page.click("#advance")
-        page.wait_for_timeout(250)
+    check.that(page.locator("#next").is_hidden(),
+               "nothing offers the next adventure while this one is going")
+    _play_story(page)
 
     check.that(page.locator("#over").is_visible(),
                "the story page plays a module to its end")
@@ -491,6 +547,8 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     mine = page.locator(".line-mine")
     check.that(mine.count() > 0 and "I look around" in mine.first.inner_text(),
                "the line the person typed is marked as theirs")
+
+    _check_play_on(page, check)
 
     if len(problems) == before:
         print("  story page ok")
