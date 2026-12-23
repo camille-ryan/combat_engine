@@ -102179,6 +102179,32 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
     out.that(do(b, "wield") and b[3].implement is None,
              "a wand in the shield's hand is not an implement to attack through")
 
+    # A weapon used as two has one body: both ends go where it goes.
+    for make in ("as_double_weapon", "split_weapon"):
+        b = posed([LONGSWORD], [dagger, LONGBOW])
+        w, _enc, me, gear = b
+        getattr(Cast(world=w, me=me, ref="mba"), make)(sword)
+        w.need(me, Budget).minor = 4
+        ends = [x for x in gear.held if x.end_of == sword]
+        full = (len(ends), gear.hands_free, [a.ref for a in kinds(b, "wield")])
+        offered = [a.ref for a in legal(w, b[1], me)
+                   if a.kind in ("sheathe", "let_go") and a.ref != sword]
+        out.that(full == (1, 0, []) and not offered,
+                 f"{make}: both hands are on it, and one end is not put away alone",
+                 f"{full} {offered}")
+        out.that(do(b, "sheathe", sword) and not gear.in_hand and gear.hands_free == 2,
+                 f"{make}: put away, both ends are away", f"{hands(b)}")
+        do(b, "wield", dagger.ref)
+        out.that(not kinds(b, "wield", sword),
+                 f"{make}: with a dagger out there is no room for it")
+        do(b, "sheathe", dagger.ref)
+        out.that(do(b, "wield", sword) and len(gear.in_hand) == 2
+                 and gear.hands_free == 0, f"{make}: drawn again, both ends are back",
+                 f"{[x.ref for x in gear.in_hand]}")
+        do(b, "let_go", sword)
+        out.that(not gear.in_hand and gear.hands_free == 2,
+                 f"{make}: dropped, neither end is left", f"{hands(b)}")
+
     # A holy symbol works worn, so it takes no hand. Dealt, not posed: it was the
     # dealing that lost it.
     from combat_engine import chargen

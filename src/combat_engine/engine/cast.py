@@ -30477,7 +30477,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if gear is None:
             return False
         wanted = [w for w in gear.weapons
-                  if w.ref in gear.stowed and (not ref or w.ref == ref)
+                  if w.ref in gear.stowed and not w.end_of and ref in ("", w.ref)
                   and gear.room_for(w)]
         if not wanted:
             return False
@@ -30506,7 +30506,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear = self.world.get(who, Gear)
         if gear is None:
             return False
-        wanted = [w for w in gear.in_hand if not ref or w.ref == ref]
+        wanted = [w for w in gear.in_hand if not w.end_of and ref in ("", w.ref)]
         if not wanted:
             return False
         gear.stowed.add(wanted[0].ref)

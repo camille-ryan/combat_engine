@@ -3502,7 +3502,7 @@ def _wielding(world: World, encounter: Encounter, actor: int) -> list[Action]:
     held = {w.ref for w in gear.held}
     out = []
     for i, w in enumerate(gear.weapons):
-        if w.ref in held:
+        if w.ref in held or w.end_of:
             continue
         cost = price(w)
         if not gear.room_for(w):
@@ -3527,7 +3527,7 @@ def _letting_go(world: World, encounter: Encounter, actor: int) -> list[Action]:
         return []
     return [Action(kind="let_go", cost=ActionType.FREE, subject=i, ref=w.ref)
             for i, w in enumerate(gear.weapons)
-            if not w.handless and w.ref not in gear.stowed]
+            if not w.handless and not w.end_of and w.ref not in gear.stowed]
 
 
 def _strapping(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -3594,7 +3594,7 @@ def _sheathing(world: World, encounter: Encounter, actor: int) -> list[Action]:
     return [
         Action(kind="sheathe", cost=price(w), subject=i, ref=w.ref)
         for i, w in enumerate(gear.weapons)
-        if not w.handless and w.ref not in gear.stowed
+        if not w.handless and not w.end_of and w.ref not in gear.stowed
         and encounter.can_spend(actor, price(w))
     ]
 
@@ -5653,7 +5653,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         if not 0 <= action.subject < len(gear.weapons):
             return False
         weapon = gear.weapons[action.subject]
-        if weapon.handless or weapon.ref in gear.stowed:
+        if weapon.handless or weapon.end_of or weapon.ref in gear.stowed:
             return False
         # The same refusals the offer applies, asserted here too because an
         # action can arrive without having been offered -- every driver
@@ -5676,7 +5676,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
                 or not 0 <= action.subject < len(gear.weapons):
             return False
         weapon = gear.weapons[action.subject]
-        if weapon.handless or weapon.ref in gear.stowed:
+        if weapon.handless or weapon.end_of or weapon.ref in gear.stowed:
             return False
         if not Cast(world=world, me=actor, ref="let_go").disarm(on=actor, weapon=weapon):
             return False

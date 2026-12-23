@@ -3889,7 +3889,15 @@ class Gear:
     @property
     def held(self) -> list[Weapon]:
         """What is in hand or worn right now, ready to use."""
-        return [w for w in self.weapons if w.worn or w.ref not in self.stowed]
+        here = {w.ref for w in self.weapons} - self.stowed
+        # The other end of a weapon is wherever the weapon is. #1961.
+        return [w for w in self.weapons if w.worn or (
+            w.ref in here and (not w.end_of or w.end_of in here))]
+
+    def _ends(self, weapon: Weapon | None) -> list[Weapon]:
+        """The other end of this weapon, when it is being used as two."""
+        return [w for w in self.weapons if weapon is not None
+                and w.end_of == weapon.ref]
 
     @property
     def in_hand(self) -> list[Weapon]:
@@ -3941,7 +3949,7 @@ class Gear:
         Otherwise a second one-hander may stay -- which is what a ranger
         fighting with two blades is doing.
         """
-        if weapon.worn:
+        if weapon.worn or weapon.end_of:
             return
         # Drawn beside another weapon, it goes in the hand that is free: with a
         # light shield, the shield's. Set up as a grip, it is the one to swing.
@@ -3951,7 +3959,9 @@ class Gear:
             others = [w for w in self.held if not w.handless and w is not weapon]
             self.shield_hand = weapon.ref if beside and others else (
                 others[0].ref if others else "")
-        if weapon.two_handed:
+        ends = self._ends(weapon)
+        self.stowed -= {w.ref for w in ends}
+        if weapon.two_handed or ends:
             # **A natural weapon is left held even here**, and this is the
             # branch where it matters: stowing it would be permanent -- the
             # set persists, so a monk that took up a greataxe would lose
@@ -3961,7 +3971,7 @@ class Gear:
             # free and correct. `#1276`.
             going = {
                 w.ref for w in self.weapons
-                if w.ref != weapon.ref and not w.handless
+                if w.ref != weapon.ref and not w.handless and w not in ends
             }
             self._note_sheathed(going)
             self.stowed |= going
@@ -4155,18 +4165,19 @@ class Gear:
             return True
         # A light shield's hand can hold a thing, and is no help with two hands.
         shield = self._shield_hand([weapon, *self.held]) and (
-            self.shield != 1 or weapon.two_handed)
+            self.shield != 1 or weapon.two_handed or bool(self._ends(weapon)))
+        gone = [without, *self._ends(without)]
         free = 2 - (1 if shield else 0) - sum(
             2 if w.two_handed else 1 for w in self.held
-            if not w.handless and w is not without)
-        return free >= (2 if weapon.two_handed else 1)
+            if not w.handless and all(w is not g for g in gone))
+        return free >= (2 if weapon.two_handed or self._ends(weapon) else 1)
 
     def swapped_for(self, weapon: Weapon) -> Weapon | None:
         """The one held weapon to put away so this can be drawn, if one is enough.
 
         What is being swung first: that is the one a creature means to change.
         """
-        held = [w for w in self.held if not w.handless]
+        held = [w for w in self.held if not w.handless and not w.end_of]
         held.sort(key=lambda w: w is not self.main)
         return next((w for w in held if self.room_for(weapon, without=w)), None)
 
@@ -4479,6 +4490,16 @@ class Weapon:
     def two_handed(self) -> bool:
         """Needs both hands, so nothing else can be held with it."""
         return "two-handed" in self.properties
+
+    @property
+    def end_of(self) -> str:
+        """The weapon this is the other end, or the other half, of. By ref.
+
+        `Cast.as_double_weapon` and `Cast.split_weapon` make them; nobody draws,
+        drops or puts away one end by itself.
+        """
+        ref, _, which = self.ref.rpartition(":")
+        return ref if which in ("second", "split") else ""
 
     @property
     def handless(self) -> bool:
