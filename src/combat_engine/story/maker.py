@@ -395,6 +395,43 @@ def interview(
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
                               race=race, choose=_pick_the_power, arms=arms)
 
+    # **And the ability array, which is `#793`'s item (3) and the SEVENTH
+    # thing this function has had to be taught rather than inherit.**
+    # `chargen.base_scores` prefers a chosen array over the class page's
+    # own arrangement, and `Sheet.scores` carries it -- so the only thing
+    # missing was a person being asked.
+    #
+    # One question per array VALUE, offering the abilities not yet
+    # assigned, and **defaulting to what the dealer chose for that
+    # value** -- so taking every default reproduces `Party.of` field for
+    # field, which is the property this whole function is built around
+    # and the one `drivers.chargen_defaults` asserts.
+    #
+    # The BASE array, before the race's +2s. `scores_for` returns the
+    # base and all three of its readers add the race on top, so asking
+    # about the final numbers would count the race twice.
+    dealt_scores = chargen.scores_for(
+        chargen.Character(cls=cls, level=level, build=build.name).line,
+        build)
+    order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
+    left = list(order)
+    chose: dict[str, int] = {}
+    for slot, ability in enumerate(order):
+        value = dealt_scores[ability]
+        offer = [Option(ref=a.value) for a in left]
+        question = Question(
+            key="ability",
+            prompt=f"Which ability takes the {value}? "
+                   f"({slot + 1} of {len(order)})",
+            options=offer,
+            default=_index_of(offer, ability.value),
+        )
+        took = offer[answer(question)].ref
+        chose[took] = value
+        left = [a for a in left if a.value != took]
+    like = chargen.Character(cls, level, build=build.name, race=race,
+                             scores=chose, race_up=race_up)
+
     # -- feats -------------------------------------------------------------
     dealt_feats = chargen.feats_for(
         cls, level, build,
@@ -402,7 +439,7 @@ def interview(
     )
     taken: list[str] = []
     for slot in range(chargen.feat_slots(level, race)):
-        legal = ranking.legal_feats(cls, level, build, race, taken)
+        legal = ranking.legal_feats(cls, level, build, race, taken, like=like)
         found = ranking.feat_options(legal, cls, build)
         ranked = [o for o in _ranked(found, limit=show) if o.ref not in taken]
         fitting = frozenset(o.ref for o in ranked)
@@ -412,7 +449,7 @@ def interview(
             ranked += [Option(ref=r) for r in legal
                        if r not in fitting and r not in taken]
         want = dealt_feats[slot] if slot < len(dealt_feats) else ""
-        if want and want not in [o.ref for o in ranked]:
+        if want in legal and want not in [o.ref for o in ranked]:
             ranked.insert(0, Option(ref=want, why="what you would be dealt"))
         if not ranked:
             break
@@ -601,40 +638,6 @@ def interview(
         if question.meant:
             records.add(f"option:{ref}:{took}")
     picked = sorted(forks(tuple(records)) | records)
-    # **And the ability array, which is `#793`'s item (3) and the SEVENTH
-    # thing this function has had to be taught rather than inherit.**
-    # `chargen.base_scores` prefers a chosen array over the class page's
-    # own arrangement, and `Sheet.scores` carries it -- so the only thing
-    # missing was a person being asked.
-    #
-    # One question per array VALUE, offering the abilities not yet
-    # assigned, and **defaulting to what the dealer chose for that
-    # value** -- so taking every default reproduces `Party.of` field for
-    # field, which is the property this whole function is built around
-    # and the one `drivers.chargen_defaults` asserts.
-    #
-    # The BASE array, before the race's +2s. `scores_for` returns the
-    # base and all three of its readers add the race on top, so asking
-    # about the final numbers would count the race twice.
-    dealt_scores = chargen.scores_for(
-        chargen.Character(cls=cls, level=level, build=build.name).line,
-        build)
-    order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
-    left = list(order)
-    chose: dict[str, int] = {}
-    for slot, ability in enumerate(order):
-        value = dealt_scores[ability]
-        offer = [Option(ref=a.value) for a in left]
-        question = Question(
-            key="ability",
-            prompt=f"Which ability takes the {value}? "
-                   f"({slot + 1} of {len(order)})",
-            options=offer,
-            default=_index_of(offer, ability.value),
-        )
-        took = offer[answer(question)].ref
-        chose[took] = value
-        left = [a for a in left if a.value != took]
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,

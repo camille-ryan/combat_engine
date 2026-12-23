@@ -2199,15 +2199,9 @@ def base_scores(who: Character, line: ClassLine,
     dealt character and the wrong one for a person who wants the 16
     somewhere else.
 
-    **One door for all three readers**, because there are exactly three
-    and they must not drift: `meets`' ability atom, `spawn`, and the
-    sheet. A fourth would be the fault this file's own notes keep
-    recording -- two places deciding the same thing.
-
-    **The base array, before the race.** Every one of the three adds the
-    racial +2s to whatever this returns, so a field holding the final
-    numbers would count the race twice. What a person assigns is the
-    base, and the race still applies on top.
+    **The base array, before the race.** `scores_at` is the one reader and adds
+    the racial +2s, so a field holding the final numbers would count the race
+    twice. What a person assigns is the base.
 
     `who.scores` is keyed on `Ability.value` for the `Sheet` round-trip
     -- see the field -- so the enum is rebuilt here rather than at each
@@ -2218,6 +2212,47 @@ def base_scores(who: Character, line: ClassLine,
     if who.scores:
         return {Ability(k): v for k, v in who.scores.items()}
     return scores_for(line, build)
+
+
+def scores_at(who: Character, line: ClassLine, build: Build) -> dict[Ability, int]:
+    """The scores this character has at its level: the array, the race, the increases.
+
+    What the board, the sheet and a feat's prerequisite all read. PHB p.28 raises
+    the scores before it hands out the feat: *"If you increased an ability score,
+    you might meet the prerequisites for some feats that you didn't qualify for
+    before."* #1989.
+    """
+    scores = base_scores(who, line, build)
+    race = RACES.get(who.race) if who.race else None
+    if race is not None:
+        for ability in race.taken(build, who.race_up):
+            scores[ability] = scores.get(ability, 10) + 2
+    # Level 4, 8 and so on raise two scores by one. Applied here rather than
+    # recorded, so a level 8 character is derivable from its class and level.
+    #
+    # **Primary and secondary, which is Camille's ruling on `#1013`:**
+    #
+    #   > *"Almost always, the character should be improving their primary
+    #   > and secondary abilities. The primary would be what their attack
+    #   > rolls key off and the secondary is what their riders key off.
+    #   > Adjust that for autogen."*
+    #
+    # This was `primary` and **CON**, which is a defensible house pick -- it
+    # buys hit points and surges -- and not what the autogen should want: a
+    # character's riders key off the secondary, so raising CON instead left
+    # every rider a point behind for the whole paragon tier.
+    #
+    # No fallback needed and that was checked rather than assumed:
+    # `Build.secondary` is not optional, and across all **99** declared
+    # builds it is never unset and never equal to the primary.
+    #
+    # The printed rule lets a *player* pick any two; that half is the level-up
+    # screen Camille also asked for, and it is `#1013`'s own remaining body.
+    for step in (4, 8):
+        if who.level >= step:
+            scores[build.primary] += 1
+            scores[build.secondary] += 1
+    return scores
 
 
 def _shores_up(line: ClassLine, placed: dict[Ability, int]) -> Ability | None:
@@ -5107,9 +5142,7 @@ def meets(node: dict | None, who: Character, powers: list[str]) -> bool:
     if "level" in node:
         return who.level >= node["level"]
     if "ability" in node:
-        # `base_scores`, so a character that chose its array is read by
-        # the prerequisite rather than by the dealer's arrangement. #793.
-        scores = base_scores(who, who.line, who.chosen)
+        scores = scores_at(who, who.line, who.chosen)
         return scores.get(Ability(node["ability"]), 10) >= node["min"]
     if "race" in node:
         # **Either race answers, and only here.** #1029. `rt:r47-t1` is
@@ -9992,7 +10025,7 @@ def advance(who: Character, *, seed: int | str = 0,
     feats = list(who.feats)
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
         legal = legal_feats(who.cls, at, build, who.race,
-                            taken=[*who.powers, *feats])
+                            taken=[*who.powers, *feats], like=who)
         usual = dealt.pop(0) if dealt else next(iter(legal), "")
         said = feat(legal, usual) if feat is not None else usual
         took = said if said in legal else usual
@@ -10335,7 +10368,7 @@ def retrain(who: Character, drop: str, take: str) -> Character:
         kept = [f for f in who.feats if f != drop]
         if take not in legal_feats(
                 who.cls, who.level, build_of(who.cls, who.build),
-                who.race, taken=[*who.powers, *kept]):
+                who.race, taken=[*who.powers, *kept], like=who):
             raise ValueError(
                 f"{take} is not a feat this character may take")
         return replace(who, feats=[*kept, take])
@@ -12061,35 +12094,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # It is appended further down, once the options have been dealt --
     # see `_pact_weapons`, which reads the option actually recorded
     # rather than drawing a second answer that could disagree with it.
-    scores = base_scores(who, line, build)
-    if race is not None:
-        for ability in race.taken(build, who.race_up):
-            scores[ability] = scores.get(ability, 10) + 2
-    # Level 4, 8 and so on raise two scores by one. Applied here rather than
-    # recorded, so a level 8 character is derivable from its class and level.
-    #
-    # **Primary and secondary, which is Camille's ruling on `#1013`:**
-    #
-    #   > *"Almost always, the character should be improving their primary
-    #   > and secondary abilities. The primary would be what their attack
-    #   > rolls key off and the secondary is what their riders key off.
-    #   > Adjust that for autogen."*
-    #
-    # This was `primary` and **CON**, which is a defensible house pick -- it
-    # buys hit points and surges -- and not what the autogen should want: a
-    # character's riders key off the secondary, so raising CON instead left
-    # every rider a point behind for the whole paragon tier.
-    #
-    # No fallback needed and that was checked rather than assumed:
-    # `Build.secondary` is not optional, and across all **99** declared
-    # builds it is never unset and never equal to the primary.
-    #
-    # The printed rule lets a *player* pick any two; that half is the level-up
-    # screen Camille also asked for, and it is `#1013`'s own remaining body.
-    for step in (4, 8):
-        if who.level >= step:
-            scores[build.primary] += 1
-            scores[build.secondary] += 1
+    scores = scores_at(who, line, build)
 
     # Its own stream, like the loadout's and for the same reason: dealing
     # a character's feats must not move the dice the fight is about to
@@ -12921,14 +12926,9 @@ def sheet(who: Character) -> str:
     modifier, the hit points off CON, the surges off CON and all four
     defences.
 
-    `#793`'s item 6, and the only plain bug in that issue. The three steps
-    are copied from `spawn` rather than factored out of it deliberately:
-    extracting them would put a second caller on a path the fixtures pin,
-    and this function fields nothing. If they drift, `drivers.chargen_sheet`
-    is what says so -- it asserts this against a really-spawned creature
-    rather than against a second copy of the arithmetic, because a
-    comparison against a re-derivation would pass while both halves were
-    wrong together.
+    `#793`'s item 6, and the only plain bug in that issue. `scores_at` is
+    the one place they are added, and `drivers.chargen_sheet` asserts this
+    against a really-spawned creature.
 
     **The skills line prints `-` for a character whose skills are not
     pinned, and that is correct rather than missing.** `Character.skills` is
@@ -12943,18 +12943,7 @@ def sheet(who: Character) -> str:
 
     line = who.line
     build = build_of(who.cls, who.build)
-    race = RACES.get(who.race) if who.race else None
-    scores = base_scores(who, line, build)
-    if race is not None:
-        for ability in race.taken(build, who.race_up):
-            scores[ability] = scores.get(ability, 10) + 2
-    # Primary and secondary, the same as `spawn` -- Camille's `#1013` ruling,
-    # quoted in full there. The two have to agree or the sheet a human reads
-    # describes a different character from the one on the board.
-    for step in (4, 8):
-        if who.level >= step:
-            scores[build.primary] += 1
-            scores[build.secondary] += 1
+    scores = scores_at(who, line, build)
     con = modifier(scores[CON])
     d = defences(line, scores, who.level)
     step = who.level // 2  # what scaling adds at full strength
