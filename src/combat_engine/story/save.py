@@ -136,6 +136,8 @@ class Persona:
     #: That is worth saying because `Campaign` is otherwise hand-serialised
     #: and a field written and not read resets silently on every load.
     personality: str = ""
+    #: How they come to be in the party, said to them: `tavern.join`. #1768.
+    tie: str = ""
 
     @classmethod
     def drawn(cls, who: str, name: str) -> Persona:

@@ -3402,6 +3402,43 @@ Until that is fixed an ambush is harder than its page means.
 It is refused at load where the skill caps would then make the challenge
 impossible.
 
+## A clue counts only if the players can be shown it (#1949)
+
+A person writes what has to be worked out, and code proves the clues. Counting
+words that match was not tried: what must be understood is a judgement, and a
+line that mentions a person need not point to them.
+
+First run over the six converted adventures: 41 things to work out, 35 thin and
+7 with no clue at all. **That is the conversion and not the books.** One page
+prints a letter that names the villain and says he has a spy; the converted
+fight has no place for a letter, so it was dropped, and nothing else in our copy
+says either thing.
+
+Thin does not fail the run, because the plot goes on whatever is missed.
+
+## Who comes with you is asked before the adventure (#1768)
+
+`tavern.gather` runs before the first scene: one hero is made for certain, then
+the player hires, describes a friend, makes another, or sets out short-handed.
+It is a run of questions with callables for the answers, the shape
+`maker.interview` has, so a terminal, a page and an instrument all drive it.
+
+**A friend is described in the player's words and a model reads them.** What it
+may add was settled by what it got wrong:
+
+* a name, a race and a tie must be words the player wrote, checked by code;
+* a class need not be, because that is the case the feature exists for. Asked in
+  one call with the other three, from bare class names, it was right for 6 lines
+  in 20. Asked alone with a line on what each class does, the common ones first,
+  it was right for 38 in 40, on lines that include the ones it was tuned on;
+* the order matters more than it should: alphabetical, every mage came back a
+  sorcerer;
+* a way out ("not said") was taken for lines that did give a job, so there is
+  none, and code blanks the class when a line holds only a name and a tie.
+
+**The inn is text and not a scene the DM plays**, and hires cost nothing. Both
+are left out rather than decided.
+
 ## Treasure is what the book prints (#1930)
 
 Camille, 2026-12-23:
