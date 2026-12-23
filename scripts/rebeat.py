@@ -77,11 +77,6 @@ ROOT = Path(__file__).resolve().parent.parent
 #: Exit code for "ran and could see nothing", as `audit.py` defines it.
 NOTHING_IN_SCOPE = 3
 
-#: `beat.MARGINS`, named here so `--validate` can assert a rolled fact
-#: carries one. Imported lazily everywhere else in this file.
-MARGIN_WORDS = ("barely", "clearly", "nowhere near")
-
-
 def _rulings(raw: list[dict]) -> list:
     """`Ruling`s from a logged beat.
 
@@ -290,7 +285,7 @@ def validate(staged_beats: list[dict]) -> int:
     asked: list[str] = []
     was_chat, was_stream = llm.chat, llm.stream
 
-    def tap(role, messages, schema=None):  # noqa: ANN001, ANN202
+    def tap(role, messages, schema=None, **_):  # noqa: ANN001, ANN003, ANN202
         del role, schema
         asked.append("\n\n".join(m["content"] for m in messages))
         return ""
@@ -320,7 +315,10 @@ def validate(staged_beats: list[dict]) -> int:
                           f"fact is not in the prompt: {fact[:60]}")
                     bad += 1
             for intent in item["intents"]:
-                said = intent.speech or intent.doing
+                # The player's sentence is kept out of the DM's prompt on
+                # purpose, so what must be there is that they acted.
+                said = ((intent.speech or intent.doing) if intent.played
+                        else f"{intent.name}: ")
                 if said and said not in prompt:
                     print(f"  {item['scene']} beat {item['beat']}: an intent "
                           f"is not in the prompt: {said[:60]}")
@@ -334,7 +332,8 @@ def validate(staged_beats: list[dict]) -> int:
             for ruling in item["rulings"]:
                 if not (ruling.fact and ruling.rolled and ruling.dc):
                     continue
-                if not any(f"({word})" in prompt for word in MARGIN_WORDS):
+                if not any(said and said in prompt
+                           for said in beat_mod.MARGIN_SAID.values()):
                     print(f"  {item['scene']} beat {item['beat']}: a rolled "
                           f"fact carries no margin word, so `roll` is not "
                           f"being rebuilt: {ruling.fact[:50]}")

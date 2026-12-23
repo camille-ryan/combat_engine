@@ -3374,3 +3374,34 @@ the way the party came.
 **Not carried.** Two would make it harder: the town page's surprises,
 which are group checks the DM may spring; a lie that stops working once it has
 failed. One would make it easier: a bribe that lowers a DC.
+
+## The DM is told the question, and which note answers it (#1917, #1915)
+
+Camille, 2026-12-23, on the version that lost its last test by one: *"New is
+much better. Let's try improving more here but the desktop is an eventual
+option."*
+
+The DM used to be told that a scene "has no answer" while the answer sat in a
+list below, and it did not use it. `beat.reported` turns the player's line into
+a plain question by rule, `Director.settle` has the small model pick the note
+that answers, and the DM is handed the two together. When the only note that
+answers is one the party has not reached, the person puts it off, and the DM
+hears what it was about but not what was asked. When nothing answers, the DM
+reacts as it always did: asked to make an answer up, 10 in 35 went against the
+book.
+
+**Asked twice, it answered twice.** All four failures in the last test were a
+note that did not hold the answer. So earlier answers are in the list the note
+is picked from, a second question that lands on the same note is handed what
+was said the first time, and what the DM added past the note is kept.
+
+**What is kept back is settled in one place**, `run._may_say`: a fact any local
+would tell, one from a page this campaign has been to, or one from a book it
+has finished. A tie to somebody not met yet goes too, because a name on its own
+can be the secret. A book nobody has sorted holds nothing back and says so when
+it is opened: held to pages alone, a third of it could never be told.
+
+**The book's own voice is taken out by rule** (`tabletalk`). Of 3,158 facts in
+six adventures, 297 are only for the person running the game and are held, and
+"the PCs" becomes "the party". The reply is cleaned too, but only of words that
+point out of the story: somebody's ledger may have a page 31.

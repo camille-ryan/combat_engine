@@ -89,6 +89,8 @@ def validate(path: str) -> int:
         print("  flags       " + ", ".join(f"{k}={v}" for k, v in module.flags.items()))
     if lost := reached.report(module):
         print(f"  pages       {lost}")
+    if loose := run_mod.unsorted(module):
+        print(f"  graph       {loose}")
     return 0
 
 
@@ -554,6 +556,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
         print(f"=== {module.id}, seed {seed}, party level {module.party_level} ===")
         if lost := reached.report(module):
             print(f"   pages: {lost}")
+        if loose := run_mod.unsorted(module):
+            print(f"   graph: {loose}")
 
     director = None
     if solo or everyone or all_ai:

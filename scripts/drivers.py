@@ -102704,6 +102704,223 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
              "with no model nothing is judged, so nothing is kept", "")
 
 
+def a_question_gets_the_note_that_answers_it(out: Result) -> None:
+    """Asked something, the DM is handed the answer, or told to put it off.
+
+    What a player asks used to be left out of the prompt, so facts were given
+    and not used. Now a small model picks the note that answers, before the DM
+    writes. **What the party has not reached goes to that pick and never to
+    the DM.** #1917, #1915.
+
+    The picks are canned here. How often a model picks right is measured on
+    #1917; this is what the engine does with each.
+    """
+    from dataclasses import replace
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import hearsay, llm, tabletalk
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as tbl
+
+    lodges = "Odrick lodges by the north gate."
+    secret = "Odrick poisoned the well."
+    hint = "The well was dug by Odrick (see page 12)."
+    rules = "Spotting Odrick takes a DC 15 Perception check."
+    tie = "Odrick owes money to Vessna."
+    facts = [gr.Fact(t, "page", where=w, quote=t, common=c) for t, w, c in (
+        (lodges, "p1", False), (secret, "p9", False), (hint, "p30", True),
+        (rules, "p1", True), (tie, "p9", False))]
+    module = mod.parse({
+        "id": "probeQ", "party_level": 1, "party_size": 2, "start": "t",
+        "scenes": [{
+            "id": "t", "kind": "roleplay", "name": "T", "sets": "Dinner.",
+            "exits": ["u"], "max_beats": 3, "_pages": "1-2",
+            "npcs": [{"name": "Halvard", "wants": "an answer",
+                      "looks": "a cook"}]},
+            {"id": "u", "kind": "roleplay", "sets": "A well.", "exits": [],
+             "_pages": "9"}]}, Path("<driver>"))
+    scene = module.scene("t")
+
+    def canon(sort: bool = True) -> gr.Graph:
+        made = gr.Graph()
+        made.add(gr.Entity(id="odrick", name="Odrick", kind="person", facts=[
+            replace(f, common=f.common if sort else None) for f in facts],
+            links=(("owes", "vessna"),)))
+        made.add(gr.Entity(id="vessna", name="Vessna", kind="person"))
+        return made
+
+    party = run_mod.Party.of(["fighter", "cleric"], level=1, seed=3)
+    board = tbl.lay(party, seed=23)
+
+    class Game:
+        """One scene with a canned model, keeping what each call was sent."""
+
+        def __init__(self, visited: tuple[str, ...] = (), *,
+                     sort: bool = True) -> None:
+            self.camp = run_mod.Campaign(module="probeQ", scene="t",
+                                         party=party)
+            self.camp.visited = list(visited)
+            run_mod._CANON["probeQ"] = self.canon = canon(sort)
+            self.playing = bt.Playing(
+                scene=scene, canon=self.canon, told=gr.Graph(),
+                may_say=run_mod._may_say(self.camp, module))
+            self.picks: list[str] = []
+            self.dm: list[str] = []
+
+        def ask(self, said: str, *, pick: str = "", reply: str = "",
+                verdict: str = "nothing in the record about it") -> bt.Beat:
+            """Say it, have the note holding `pick` chosen, get `reply`."""
+            def canned(role: Any, messages: list[dict], schema: dict, *,
+                       tag: str = "") -> dict:
+                del role, tag
+                sent = messages[-1]["content"]
+                if "note" in schema["properties"]:
+                    self.picks.append(sent)
+                    if pick:
+                        for line in sent.splitlines():
+                            if pick in line:
+                                return {"note": line.split(".")[0]}
+                    return {"note": "none"}
+                if "verdict" in schema["properties"]:
+                    return {"record_line": "", "verdict": verdict}
+                return {}
+
+            def speaks(role: Any, messages: list[dict], *_a: Any,
+                       **_k: Any) -> str:
+                del role
+                self.dm.append("\n".join(m["content"] for m in messages))
+                return reply or '"I could not say."'
+
+            class Quiet(bt.Director):
+                def match(self, *_a: Any, **_k: Any) -> dict:
+                    return {}
+
+            with patch.object(llm, "structured", canned), \
+                    patch.object(llm, "chat", speaks):
+                made = bt.one_beat(
+                    self.playing, board,
+                    [bt.Actor(0, "Sten", "fighter", "human")],
+                    Quiet(roles=llm.ROLES), party_level=1,
+                    ask_human=lambda _a, _s: (said, ""))
+                bt.collect_kept(self.playing)
+            return made
+
+        def kept(self) -> list[str]:
+            return [f.text for e in self.playing.told.entities.values()
+                    for f in e.facts]
+
+    was = run_mod._CANON.get("probeQ")
+    try:
+        known = Game()
+        known.ask("Where does Odrick lodge?", pick=lodges)
+        out.that(lodges in known.dm[0] and "where does Odrick lodge" in
+                 known.dm[0] and "invent nothing" not in known.dm[0],
+                 "the DM is told what was asked and the note that answers it",
+                 known.dm[0][-500:])
+        out.that(secret not in known.dm[0] and tie not in known.dm[0]
+                 and "Vessna" not in known.dm[0],
+                 "and nothing from a page the party has not reached, nor who "
+                 "else he is tied to")
+        out.that(secret in known.picks[0],
+                 "which only the call that picks a note is shown")
+        out.that("page 12" not in known.dm[0] and "DC 15" not in known.dm[0]
+                 and "The well was dug by Odrick" in known.dm[0],
+                 "a page number and a rule never reach the DM, and the rest "
+                 "of the sentence does")
+
+        later = Game()
+        made = later.ask("Did Odrick poison the well?", pick=secret,
+                         reply='"Odrick has a wooden leg."')
+        out.that(secret not in later.dm[0] and "poison" not in later.dm[0]
+                 and "will not\n  answer it yet" in later.dm[0],
+                 "a question the book answers later is put off, and the DM is "
+                 "not told what it was", later.dm[0][-400:])
+        out.that(later.kept() == [] and made.intents[0].unsaid == "later",
+                 "and nothing is kept from a put-off", f"{later.kept()}")
+
+        there = Game(("t", "u"))
+        there.ask("Did Odrick poison the well?", pick=secret)
+        out.that(secret in there.dm[0],
+                 "once the party has been to that page the answer is given")
+
+        plain = Game()
+        plain.ask("Odrick sent us.")
+        out.that(not plain.picks and secret not in plain.dm[0],
+                 "a line that asks nothing makes no extra call and still "
+                 "gives nothing away")
+
+        loose = Game(sort=False)
+        loose.ask("Odrick sent us.")
+        out.that(loose.playing.may_say is None and secret in loose.dm[0]
+                 and "connected to: Vessna" in loose.dm[0]
+                 and "not sorted" in hearsay.warn(loose.canon)
+                 and not hearsay.warn(known.canon),
+                 "a book nobody has sorted holds nothing back, and says so")
+        old = gr.Fact("It was Tuesday.", "page", where="before:p60")
+        out.that(known.playing.may_say is not None
+                 and known.playing.may_say(old),
+                 "a book the party finished is open, whatever its page")
+
+        # -- asked twice
+        cot = "I sleep on a cot in the cellar."
+        twice = Game()
+        twice.ask("Where do you sleep?", pick="Halvard is here",
+                  reply=f'"{cot}"')
+        out.that(cot in twice.kept(),
+                 "what the DM made up because the note did not say is kept",
+                 f"{twice.kept()}")
+        twice.ask("Where do you sleep?", pick="Halvard is here")
+        out.that(cot in twice.dm[1] and "keep to what they said" in
+                 twice.dm[1],
+                 "and asked again they are held to it", twice.dm[1][-500:])
+        other = Game()
+        other.ask("Is there a cat?", reply='"She is called Pim."')
+        other.ask("Is there a cat here?", pick="She is called Pim")
+        out.that("She is called Pim" in other.dm[1],
+                 "even when no note answered it the first time",
+                 other.dm[1][-400:])
+        same = Game()
+        same.ask("Where does Odrick lodge?", pick=lodges,
+                 reply=f'"{lodges}"', verdict="says the same")
+        out.that(same.kept() == [], "an answer that only repeats the note is "
+                 "not kept", f"{same.kept()}")
+
+        # -- what the player reads
+        said = Game().ask(
+            "Where does Odrick lodge?", pick=lodges,
+            reply='"By the north gate," Halvard says. See page 31 of '
+                  'Adventure Book One. Sten nods slowly. Halvard shrugs.'
+        ).reaction
+        out.that("page 31" not in said and "Book" not in said
+                 and "north gate" in said and "Halvard shrugs." in said,
+                 "a reply that talks about the book loses that sentence and "
+                 "no other", said)
+        out.that("Sten nods" not in said,
+                 "and so does one that acts for the player", said)
+        out.that(tabletalk.told("The PCs may trust him. He hits for +5 bonus "
+                                "damage. A PC could follow.")
+                 == "The party may trust him. One of the party could follow.",
+                 "the book's word for the party is changed, not cut",
+                 tabletalk.told("The PCs may trust him. A PC could follow."))
+        diary = 'He taps page 31. "It is all in the ledger, on page 31."'
+        out.that(tabletalk.said(diary) == diary,
+                 "a page of somebody's ledger is left alone",
+                 tabletalk.said(diary))
+        logged = bt.as_json(known.playing)[0]["intents"][0]
+        out.that(logged.get("note") == lodges and logged.get("asks"),
+                 "and the log says what was asked and which note was given",
+                 f"{logged}")
+    finally:
+        board.strike()
+        run_mod._CANON.pop("probeQ", None)
+        if was is not None:
+            run_mod._CANON["probeQ"] = was
+
+
 def what_one_campaign_makes_up_stays_in_it(out: Result) -> None:
     """Two campaigns of one adventure do not share inventions. #1920.
 
@@ -176434,6 +176651,11 @@ DRIVERS = {
         every_line_a_player_reads_is_in_plain_words,
         "every line a player reads is in plain words, and names are added "
         "by whoever may show them (#1945)",
+    ),
+    "question_answered": (
+        a_question_gets_the_note_that_answers_it,
+        "asked something, the DM is handed the note that answers it, or told "
+        "to put it off (#1917)",
     ),
     "challenge_teamwork": (
         the_party_works_a_challenge_together,
