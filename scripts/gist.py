@@ -8,7 +8,8 @@
 Starts from what `convert.py` built (`v3/`), asks about every page, and
 writes `v4/` beside it, so the two can be played against each other. Answers
 are kept in `v4/gists.jsonl` as they arrive: stop it and run it again to
-carry on. Delete that file to ask afresh.
+carry on. Delete that file to ask afresh. `v4/sights.jsonl` is the same for
+what the players are told on arriving (`story/sight.py`).
 
 `--score` needs no model. It reads `modules/<id>/gist-key.json`, which says
 per page who attacks whatever the party does (`{"attacks": {"21": ["part of
@@ -28,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import gist, importer, intake, llm, propose
+from combat_engine.story import gist, importer, intake, llm, propose, sight
 from combat_engine.story import module as module_mod
 
 ARM = "v4"
@@ -92,10 +93,23 @@ def main() -> int:
     at = 0
 
     old = json.loads(source.read_text())
-    ask = gist.reader(llm.Role(
+    role = llm.Role(
         model=args.model, base_url=args.url, temperature=0.0,
-        max_tokens=900, num_ctx=8192, timeout=600, think=False),
-        party=int(old.get("party_size", 4)))
+        max_tokens=900, num_ctx=8192, timeout=600, think=False)
+    ask = gist.reader(role, party=int(old.get("party_size", 4)))
+    look = sight.reader(role)
+    shown = into / "sights.jsonl"
+    looked: dict[int, str] = {}
+    if shown.exists():
+        looked = {row["page"]: row["sees"] for row in map(
+            json.loads, shown.read_text().splitlines())}
+
+    def see(page: int, body: str) -> str | None:
+        if page not in looked and (sees := look(body)) is not None:
+            looked[page] = sees
+            with shown.open("a") as fh:
+                fh.write(json.dumps({"page": page, "sees": sees}) + "\n")
+        return looked.get(page)
 
     def text(page: int) -> str:
         nonlocal at
@@ -127,14 +141,16 @@ def main() -> int:
                      say=lambda line: print("  " + line, flush=True),
                      chapters=gist.chapters(json.loads(
                          (importer.MODULES / args.module / "outline.json")
-                         .read_text())))
+                         .read_text())), sight=see)
     raw["_arm"] = ARM
     view = into / "module.view.json"
     module_mod.parse(raw, view)
     view.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
     rests = [s["extended"] for s in raw["scenes"] if s["kind"] == "rest"]
     fights = [s for s in raw["scenes"] if s["kind"] == "combat"]
-    print(f"\n{len(raw['scenes'])} scenes, {len(fights)} fights, "
+    dumb = sum(s.get("sets") == sight.title_only(s) for s in raw["scenes"])
+    print(f"\n{dumb} scenes with only a name to give on arriving")
+    print(f"{len(raw['scenes'])} scenes, {len(fights)} fights, "
           f"{sum(rests)} nights, {len(rests) - sum(rests)} short rests, "
           f"{time.monotonic() - started:.0f}s\n  wrote {view}\n  next: uv run "
           f"scripts/play.py --play {view} --solo --no-llm")

@@ -1486,3 +1486,50 @@ it. The goal, late arrivals and terrain are saved again.
   on a trigger that is not something a hero does, such as looking weak.
 * Some triggers are wrong readings of the page. Nobody has counted them.
 * 10 deliberate breaks, all caught.
+
+### What the players are told on arriving
+
+#1872. An imported scene had only the raw page, so the DM's notes were shown
+to the player and used in every prompt. Tried on 11 pages, secrets listed
+first by Claude and not checked by anybody.
+
+| | pages with a secret in the text |
+|---|---|
+| the raw page, as it was | 10 of 11 |
+| the 14B writes three lines | 3 of 11, and it made up places |
+| the 14B points at sentences | 4 of 11 |
+| the same, then sorted by rules | 0 of 11 |
+
+* The rules were written on those 11 pages. On 23 fresh ones the text was
+  read by eye: no secret seen, but some lines are dull or of little use.
+* **The model cannot check itself.** Given 4 planted secrets it caught 1.
+* So no model writes any of it: the book's own read-aloud text on 17 pages,
+  else sentences from the page, else the scene's title.
+* The whole book, 2 minutes: 25 scenes get only the title.
+* The DM's first reply on 10 pages, 14B, one each: secrets given away on 3
+  before and 0 now, read by Claude.
+* **Not fixed: on one page the DM still starts the page's battle by itself.**
+  The person in that scene is described as fighting, which is likely why.
+* 15 deliberate breaks, all caught. Two were missed at first and the check's
+  sample page was made harder.
+
+### Headings every chapter has
+
+#1830, #1889, #1890. A chapter's recap or wrap-up became a place the party
+walks into. Judged one heading at a time the 2nd-edition book gave 20 of
+those. Now each heading on 3 or more pages is asked about once, with four of
+its places shown together. The 14B decides; there is no list of words.
+
+| | |
+|---|---|
+| standing labels found, six books | 41 of 43 |
+| hand-labelled 4e headings folded | 20 of 31 sub-sections, 0 of 10 scenes |
+| real names on 3 or more pages wrongly called a label | 1 of 19 |
+
+* **Three pages, not two**, was chosen after seeing the answers: at two, 8 of
+  31 real names were called a label. Most were a contents list and its chapter.
+* Two bugs turned up on the way. A dropped repeat took its pages with it, and
+  a heading under 12 letters could never be a scene.
+* The 2nd-edition book rebuilt with all three, saved page readings reused: no
+  fight or person lost, three recaps gone, three real places gained.
+* **The copy on disk has not been rebuilt.** That needs the 7B as well.

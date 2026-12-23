@@ -864,6 +864,8 @@ class Ruled:
     #: it, carrying that fight's tactics and terrain, where reference is
     #: discarded. `#1810` is 215 headings lost in exactly that gap.
     rulings: list = field(default_factory=list)
+    #: Headings the model called a label every chapter has. `#1830`.
+    parts: set[str] = field(default_factory=set)
     #: How many rulings came off a checkpoint rather than the model.
     resumed: int = 0
     #: Why the run ended early, or `""`.
@@ -908,6 +910,87 @@ def ruler(role: llm.Role | None = None,
     return rule
 
 
+#: **A verbatim literal.** Measured on the 14B, 74 repeated headings in six
+#: books: 41 of 43 standing labels found. `#1830`.
+SAME = """\
+You are sorting the headings of a tabletop adventure. One heading is printed several times in the book. You are shown each place it appears and the text after it.
+
+Which is it?
+
+name  it names one particular place, person, group or event in this story, and the book comes back to that same one
+part  it is a standing label the book uses again and again for a part of a chapter or of an encounter, and the text after it is about something different each time
+
+Reply with only JSON: {"about": what each place is about, in a few words, "answer": "name" or "part"}"""  # noqa: E501
+
+SAME_SCHEMA: dict[str, Any] = {
+    "type": "object", "required": ["about", "answer"],
+    "properties": {"about": {"type": "string", "maxLength": 300},
+                   "answer": {"enum": ["name", "part"]}}}
+
+#: Pages a heading must be on before it is asked about. **Not lower**: at two
+#: it is mostly a contents list and the chapter it points at, and the model
+#: called 8 of 31 of those a standing label.
+REPEATS = 3
+
+#: How many of its places are shown.
+_SHOWN = 4
+
+
+def same_heading(role: llm.Role) -> Callable[[list[Candidate]], str]:
+    """Asks once about a heading printed all over the book. `#1830`.
+
+    `"part"` for a label every chapter has, `"name"` for one place or person
+    the book comes back to, `""` when no model answers.
+    """
+    from . import llm
+
+    def ask(places: list[Candidate]) -> str:
+        some = places
+        if len(places) > _SHOWN:
+            some = [places[round(i * (len(places) - 1) / (_SHOWN - 1))]
+                    for i in range(_SHOWN)]
+        try:
+            got = llm.structured(role, [
+                {"role": "system", "content": SAME},
+                {"role": "user", "content": f"HEADING: {places[0].text}\n\n"
+                 + "\n\n".join(f"PAGE {c.page}:\n{c.after[:300] or '(nothing)'}"
+                               for c in some)},
+            ], SAME_SCHEMA, tag="propose-same")
+        except llm.NoModel:
+            return ""
+        return str(got.get("answer", ""))
+
+    return ask
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split()).lower().strip(" .:")
+
+
+def repeated(cands: list[Candidate]) -> dict[str, list[Candidate]]:
+    """Outline headings on `REPEATS` pages or more, one candidate a page."""
+    by: dict[str, dict[int, Candidate]] = {}
+    outlined = set()
+    for c in cands:
+        by.setdefault(_plain(c.text), {}).setdefault(c.page, c)
+        if c.finder == "outline":
+            outlined.add(_plain(c.text))
+    return {text: [at[n] for n in sorted(at)] for text, at in by.items()
+            if text in outlined and len(at) >= REPEATS}
+
+
+def _headed(text: str, page: str) -> bool:
+    """Is this heading on the page? A line of its own is enough.
+
+    `ground` refuses anything under its floor, which is right for a fact and
+    refused every one-word heading. `#1890`.
+    """
+    want = _plain(re.sub(r"^[#>*\s]+", "", text).strip("*_ "))
+    return (bool(want) and any(
+        want == _plain(re.sub(r"^[#>*\s]+", "", line).strip("*_ "))
+        for line in page.splitlines())) or ground(text, page) is not None
+
+
 def _ckey(c: Candidate) -> str:
     """A candidate's identity for the checkpoint.
 
@@ -940,9 +1023,25 @@ def _resume(path: Any) -> tuple[dict, dict]:
     return done, kinds
 
 
+def _groups(path: Any) -> dict[str, str]:
+    """What was already answered about repeated headings."""
+    out: dict[str, str] = {}
+    if path is None or not path.exists():
+        return out
+    for line in path.read_text().splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("what") == "group":
+            out[str(row["text"])] = str(row["answer"])
+    return out
+
+
 def adjudicate(module_id: str, pages: list[int], *,
                rule: Callable[[list[Candidate]], list[dict]] | None = None,
                classify: Callable[[str], str] | None = None,
+               same: Callable[[list[Candidate]], str] | None = None,
                use_outline: bool = True,
                checkpoint: Any = None, budget: float = 0.0,
                per: int = 10, say: bool = True) -> Ruled:
@@ -964,6 +1063,11 @@ def adjudicate(module_id: str, pages: list[int], *,
     One scene per page is kept -- the first the model calls a scene -- which
     is a real limitation and not a claim: a page holding two scenes loses
     one. Recorded here rather than discovered later.
+
+    **`same` is asked once about each heading printed all over the book**, and
+    a label every chapter has is folded into the scene above it wherever it
+    stands. Judged one at a time, 20 of one book's came back as places. The
+    model still decides; there is no list of words. `#1830`.
 
     `checkpoint` is a JSONL appended to **as each batch lands**, and read
     on start to skip what is already ruled. A 129-page module is about two
@@ -988,6 +1092,24 @@ def adjudicate(module_id: str, pages: list[int], *,
         if say:
             print(f"    resuming: {len(done)} candidate(s) and "
                   f"{len(out.kinds)} kind(s) already on disk", flush=True)
+    opened = None
+    if checkpoint is not None:
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        opened = checkpoint.open("a")
+    asked = _groups(checkpoint)
+    for text, places in (repeated(cands) if same else {}).items():
+        if text not in asked and same is not None and (said := same(places)):
+            asked[text] = said
+            if opened is not None:
+                opened.write(json.dumps(
+                    {"what": "group", "text": text, "answer": said}) + "\n")
+                opened.flush()
+    out.parts = {text for text, said in asked.items() if said == "part"}
+
+    def settled(c: Candidate, action: str) -> str:
+        return ("subblock" if action == "scene"
+                and _plain(c.text) in out.parts else action)
+
     # **Replay what is on disk before asking for anything.** A resumed run
     # has to reach the same `scenes` the first run had, or the module it
     # builds depends on where the kill happened.
@@ -995,19 +1117,15 @@ def adjudicate(module_id: str, pages: list[int], *,
         row = done.get(_ckey(c))
         if row is None:
             continue
-        action = str(row.get("action", ""))
+        action = settled(c, str(row.get("action", "")))
         out.actions[action] = out.actions.get(action, 0) + 1
         out.rulings.append((c.page, c.text, action, str(row.get("kind") or "")))
         if action == "scene":
-            if ground(c.text, page_text(module_id, c.page)) is None:
+            if not _headed(c.text, page_text(module_id, c.page)):
                 out.refused.append((c.page, c.text, "heading-not-on-the-page"))
             else:
                 out.scenes.setdefault(c.page, str(row.get("kind")
                                                   or "roleplay"))
-    opened = None
-    if checkpoint is not None:
-        checkpoint.parent.mkdir(parents=True, exist_ok=True)
-        opened = checkpoint.open("a")
 
     wall = time.monotonic()
     for at in range(0, len(cands), per):
@@ -1035,11 +1153,12 @@ def adjudicate(module_id: str, pages: list[int], *,
                 continue
             answered.add(i)
             c = batch[i]
-            action = str(r.get("action", ""))
+            said = str(r.get("action", ""))
+            action = settled(c, said)
             out.actions[action] = out.actions.get(action, 0) + 1
             out.rulings.append((c.page, c.text, action,
                                 str(r.get("kind") or "")))
-            done[_ckey(c)] = {"key": _ckey(c), "action": action,
+            done[_ckey(c)] = {"key": _ckey(c), "action": said,
                               "kind": str(r.get("kind") or "")}
             if opened is not None:
                 opened.write(json.dumps(done[_ckey(c)]) + "\n")
@@ -1048,7 +1167,7 @@ def adjudicate(module_id: str, pages: list[int], *,
                 continue
             # **Grounded before it is kept.** A heading the page does not
             # carry is a boundary nobody printed.
-            if ground(c.text, page_text(module_id, c.page)) is None:
+            if not _headed(c.text, page_text(module_id, c.page)):
                 out.refused.append((c.page, c.text, "heading-not-on-page"))
                 continue
             out.scenes.setdefault(c.page, str(r.get("kind") or "roleplay"))
@@ -1272,6 +1391,10 @@ def as_module(module_id: str, ruled: Ruled, pages: list[int]) -> dict:
 
     for a, b in itertools.pairwise(scenes):
         a["exits"] = [b["id"]]
+        # A dropped copy's pages go to the scene before it, or nothing on
+        # them is ever read. `#1889`.
+        lo, at = (int(s["_pages"].split("-")[0]) for s in (a, b))
+        a["_pages"] = f"{lo}-{max(lo, at - 1)}"
     return {
         "id": module_id, "party_level": 1, "party_size": 5,
         "start": scenes[0]["id"], "scenes": scenes, "_arm": ARM,
