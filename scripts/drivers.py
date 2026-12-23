@@ -102182,7 +102182,7 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
     def carded(row: str, held: list, belt: list) -> tuple:
         b = posed(held, belt, row=row)
         if not (b[3].swaps_minor or b[3].draw_cost):
-            get(row).body(Cast(world=b[0], me=b[2], ref=row))
+            REGISTRY[row].body(Cast(world=b[0], me=b[2], ref=row))
         return b
 
     b = carded("f3145", [GREATAXE], [LONGBOW])
