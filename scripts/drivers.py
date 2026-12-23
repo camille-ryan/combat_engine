@@ -100735,6 +100735,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     from unittest.mock import patch
 
     from combat_engine import story
+    from combat_engine.api.replay import Recorder
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import Action, legal
     from combat_engine.engine.components import Budget, Health, Side, Stats
@@ -100743,7 +100744,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     from combat_engine.engine.types import Ability, ActionType, Team
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install, take_turn, threat
-    from combat_engine.policy.doctrine import NOW, DoctrinePolicy, mindless
+    from combat_engine.policy.doctrine import FIXED, NOW, DoctrinePolicy, mindless
 
     pol = DoctrinePolicy()
     # Written out here and not read from the policy, or a name lost from its list
@@ -100758,6 +100759,12 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     showed: dict[int, set[str]] = {1: set(), 2: set()}
     moved = {1: 0, 2: 0}
     new = DoctrinePolicy(weights={**pol.weights, "enemies_left": 5.0})
+    # What training does: the whole shared table changes. #1924.
+    trained = Recorder()
+    trained.weights = {k: -3.0 * v - 1.0 for k, v in pol.weights.items()}
+    taught = {1: 0, 2: 0}
+    repriced = {1: 0, 2: 0}
+    misprinted: list[tuple[int, str, float, float]] = []
     unknown = {1: 0, 2: 0}
     walked = {1: 0, 2: 0}
     asked = strayed = retreats = steps = 0
@@ -100800,6 +100807,17 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     pick = str(pol.act(w, enc, me, options))
                     moved[mind] += any(
                         str(x.act(w, enc, me, options)) != pick for x in wild)
+                    taught[mind] += str(
+                        DoctrinePolicy.act(trained, w, enc, me, options)) != pick
+                    for a in options[:40]:
+                        price = trained.score(w, enc, me, a)
+                        repriced[mind] += price != pol.score(w, enc, me, a)
+                        if a.kind == "second_wind":
+                            continue  # part of that price is in no table
+                        shown = trained._entry(w, enc, me, a)["terms"]
+                        if abs(sum(shown.values()) - price) > 0.02:
+                            misprinted.append(
+                                (mind, a.kind, round(sum(shown.values()), 2), price))
                 for a in options:
                     if a.kind != "power" or len(a.targets) != 1:
                         continue
@@ -100852,6 +100870,17 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
              " a thousand, either way, and it chooses the same",
              f"{moved[1]} of {asked} changed")
     out.that(moved[2] > 0, "those same weights do move it at 2", f"{moved[2]}")
+    out.that(taught[1] == 0 and repriced[1] == 0,
+             "**training the shared table does not reach it**: every weight in it"
+             " changed, and it chooses and prices exactly as before",
+             f"{taught[1]} choices and {repriced[1]} prices changed")
+    out.that(taught[2] > 0 and repriced[2] > 0, "at 2 that table does change it",
+             f"{taught[2]} choices, {repriced[2]} prices")
+    out.that(set(FIXED) == NOW | {"takes_flank"},
+             "its own copy holds a price for everything it may weigh, and no more",
+             f"{sorted(set(FIXED) ^ (NOW | {'takes_flank'}))}")
+    out.that(not misprinted, "the terms the page shows add up to the price it used",
+             f"{misprinted[:4]} of {len(misprinted)}")
     out.that(strayed == 0,
              "nearly dead, it still only considers the squares nearest an enemy",
              f"{strayed} of {steps}")

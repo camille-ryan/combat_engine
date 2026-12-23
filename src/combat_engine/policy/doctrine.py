@@ -1863,6 +1863,26 @@ NOW = frozenset({
     "healing_wasted", "heals_the_dying",
 })
 
+#: What those are worth to a mindless creature. **A copy, on purpose**: training
+#: rewrites the table everybody else reads, and must not reach these. #1924.
+FIXED: dict[str, float] = {
+    "is_power": 6.0, "augment_cost": -3.0, "is_end": 0.001, "is_move": -1.0,
+    "is_stand": 3.0, "is_escape": 2.5, "is_second_wind": 0.0, "is_open_lock": 0.0,
+    "is_move_zone": 0.0, "is_move_conjuration": 0.0, "is_close_conjuration": 0.0,
+    "is_conjuration_attack": 6.0, "is_crawl": 0.0, "is_coup_de_grace": 6.0,
+    "targets": 0.0, "closes_distance": 2.0, "nearest_enemy": -0.1, "is_wield": -4.0,
+    "wield_reaches": 9.0, "is_load": -4.0, "load_buys_a_shot": 9.0, "run_penalty": -1.0,
+    "is_action_point": 4.0, "ap_grant": 1.0, "is_shift": -0.5, "is_charge": 6.0,
+    "is_sustain": 3.0, "is_drop": -2.0, "is_release_grab": -2.0, "is_item": 1.0,
+    "is_pick_up": -5.0, "pick_up_disarmed": 12.0, "is_search": 1.0,
+    "inert_wastes_action": -0.5, "is_instinctive": 5.0, "is_command": 6.0,
+    "swaps_stance": -8.0, "hp_swing": 1.0, "self_harm": 0.0, "party_enabled": 0.0,
+    "threat_conceded": -1.0, "ca_conceded": -1.0, "already_on": -4.0,
+    "inert_costs_turn": -6.0, "takes_flank": 0.6, "into_enemy_zone": -0.6,
+    "into_difficult": -0.2, "into_hazard": -1.0, "charge_without_melee": -6.0,
+    "healing_given": 1.0, "healing_wasted": -1.0, "heals_the_dying": 2.0,
+}
+
 
 def mindless(world: Any, actor: int) -> bool:
     """Is this creature barred from planning ahead? Read off its stat block.
@@ -2206,7 +2226,12 @@ class DoctrinePolicy:
     def score(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> float:
-        return self.weigh(self.weighed(world, encounter, actor, action), action)
+        return self.weigh(self.weighed(world, encounter, actor, action), action,
+                          self.table(world, actor))
+
+    def table(self, world: Any, actor: int) -> dict[str, float]:
+        """The weights this creature is scored with. **Ask here, not `weights`.**"""
+        return FIXED if mindless(world, actor) else self.weights
 
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
@@ -2426,7 +2451,8 @@ class DoctrinePolicy:
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
 
-    def weigh(self, f: dict[str, float], action: Action) -> float:
+    def weigh(self, f: dict[str, float], action: Action,
+              table: dict[str, float] | None = None) -> float:
         """The weighted sum, given features already computed.
 
         Split out from `score` so a subclass can adjust a feature *before* it is
@@ -2435,7 +2461,8 @@ class DoctrinePolicy:
         is the caller: a healing row has to have `allies_caught` cleared before
         the -7.0 lands on it.
         """
-        total = sum(self.weights.get(k, 0.0) * v for k, v in f.items())
+        table = self.weights if table is None else table
+        total = sum(table.get(k, 0.0) * v for k, v in f.items())
         if self.memory is not None and action.ref:
             total += self.memory.worth(action.ref, 5.0) * f.get("expected_hits", 0.0) * 0.4
         hurt = f.get("my_hp_fraction", 1.0)
@@ -2619,7 +2646,8 @@ class DoctrinePolicy:
         promises -- `policy.features`' own keys have their own report. #292.
         """
         d = self.weighed(world, encounter, actor, action)
-        return {k: self.weights.get(k, 0.0) * v for k, v in d.items()
+        table = self.table(world, actor)
+        return {k: table.get(k, 0.0) * v for k, v in d.items()
                 if k in DOCTRINE}
 
 
