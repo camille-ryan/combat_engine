@@ -168125,6 +168125,79 @@ def nobody_goes_missing(out: Result) -> None:
              "CONTROL: one out of play stays out when its mount dies")
 
 
+def rows_that_stand_somebody_up(out: Result) -> None:
+    """p10500, p11232, p12698 and p10072 print *"stand up"* and no way of
+    their own, so the shared-square rule is theirs too. #1892.
+
+    Each row is played: with nobody in the way, with somebody on top, and
+    with somebody on top and nowhere to step.
+    """
+    from combat_engine.content import dummy
+    from combat_engine.engine.components import Health, Position, Powers
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid, distance
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Condition, Team
+
+    ring = {(x, y) for x in (4, 5, 6) for y in (4, 5, 6)} - {(5, 5)}
+
+    def play(ref: str, crowded: bool, shut: bool) -> tuple[World, int]:
+        w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        # The nearest square to it, so what is conjured lands beside it.
+        w.decide = lambda who, kind, options, why="", **k: min(
+            options, key=lambda o: distance(o, (5, 5))
+            if isinstance(o, tuple) and len(o) == 2 else 0)
+        me = dummy.spawn(w, square=(5, 5), team=Team.PC)
+        aide = dummy.spawn(w, square=(4, 5), team=Team.PC)
+        body = w.need(me, Health)
+        body.dies_at_zero, body.surges = False, 5
+        user = aide if ref in ("p10072", "p12698") else me
+        w.need(user, Powers).known.append(ref)
+        enc = Encounter(w)
+        enc.start()
+        if ref == "p10072":
+            use(w, aide, ref)
+        if ref == "p12698":
+            w.damage(me, me, body.hp + 1)
+        else:
+            w.effects.apply(me, me, When.ENCOUNTER, label="drivers:down",
+                            conditions=(Condition.PRONE,))
+        if crowded:
+            top = dummy.spawn(w, square=(1, 1), team=Team.PC)
+            w.grid.lift(top)
+            w.need(top, Position).square = (5, 5)
+            w.grid.share(top, {(5, 5)})
+        if shut:
+            w.grid.blocking |= ring
+        if ref == "p12698":
+            use(w, aide, ref, targets=[me])
+        elif ref in ("p10072", "p11232"):
+            enc._begin(me)          # both answer the start of its turn
+        else:
+            use(w, me, ref)
+        return w, me
+
+    for ref in ("p10500", "p11232", "p12698", "p10072"):
+        extra = 1 if ref == "p10500" else 0         # it prints a shift as well
+        w, me = play(ref, crowded=False, shut=False)
+        far = distance(w.need(me, Position).square, (5, 5))
+        out.that(not is_(w, me, Condition.PRONE) and far == extra,
+                 f"{ref}: with nobody in the way it stands", f"went {far}")
+        w, me = play(ref, crowded=True, shut=False)
+        far = distance(w.need(me, Position).square, (5, 5))
+        out.that(not is_(w, me, Condition.PRONE) and 1 <= far <= 1 + extra,
+                 f"{ref}: somebody on top, it stands beside them", f"went {far}")
+        w, me = play(ref, crowded=True, shut=True)
+        far = distance(w.need(me, Position).square, (5, 5))
+        out.that(is_(w, me, Condition.PRONE) and far == 0,
+                 f"{ref}: and nowhere to step, it stays down", f"went {far}")
+
+
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
     """Four rows print *"X spends an action"* about a creature that is not
     the one acting, and only granting an action was sayable. `#1227`.
@@ -174479,6 +174552,8 @@ DRIVERS = {
                 "a creature stopped part way through its move stays there"),
     "missing": (nobody_goes_missing,
                 "a living creature in play fills a square"),
+    "rows_stand": (rows_that_stand_somebody_up,
+                   "a card that stands somebody up follows the stand-up rule"),
     "sealed_space": (sealed_space,
                      "an enemy cannot enter this creature's space by any means"),
     "racial_power_riders": (racial_power_riders,

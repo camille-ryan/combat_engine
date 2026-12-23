@@ -92,6 +92,7 @@ from combat_engine.engine import (
 )
 from combat_engine.engine.components import Conjuration
 from combat_engine.engine.dsl import ANY_CREATURE
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.zones import Zone
 
 ARCANE = [Keyword.ARCANE]
@@ -303,9 +304,8 @@ def _free_near(c: Cast, origin: tuple[int, int], radius: int) -> list[tuple[int,
     keywords=[Keyword.ARCANE, Keyword.CONJURATION],
 )
 def p10072(c: Cast) -> None:
-    """Standing up is ending the prone hold, which is exactly what the stand
-    action does; the choice between standing and shifting is the ally's, so it
-    is offered rather than taken.
+    """Standing up follows the rule the stand action does. The choice between
+    standing and shifting is the ally's, so it is offered rather than taken.
 
     The printed line prices the same walk two ways -- two squares for a minor,
     six for a move -- and a conjuration has one speed, so it is given the move
@@ -322,11 +322,9 @@ def p10072(c: Cast) -> None:
         # not what it was when the companion was called up.
         if ev.ghost or ev.actor not in c.allies() or not c.adjacent_to(friend, ev.actor):
             return
-        prone = [e for e in c.world.effects.of(ev.actor) if Condition.PRONE in e.conditions]
-        if prone:
+        if c.is_(Condition.PRONE, on=ev.actor):
             if c.may("stand up", who=ev.actor):
-                for eff in prone:
-                    c.world.effects.end(eff, "stood up")
+                get_up(c.world, ev.actor)
         elif c.may("shift 1 square", who=ev.actor):
             c.shift(1, who=ev.actor)
 

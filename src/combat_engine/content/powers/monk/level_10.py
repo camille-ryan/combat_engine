@@ -28,6 +28,7 @@ from combat_engine.engine import (
     targets_me,
 )
 from combat_engine.engine.events import DamageRolled, Dropped, Hit, TurnStart
+from combat_engine.engine.movement import stand as get_up
 
 STANCE_KW = [Keyword.STANCE]
 
@@ -77,12 +78,11 @@ def p11231(c: Cast) -> None:
     on=Trigger(TurnStart, about_me, "your turn starts"),
 )
 def p11232(c: Cast) -> None:
-    """Standing up is ending whatever is holding the monk down; the prone
+    """Standing up is the rule the stand action follows; the prone
     half of the printed trigger is asked here, since no predicate reads a
     condition off the creature being offered the row."""
-    for eff in list(c.world.effects.of(c.me)):
-        if Condition.PRONE in eff.conditions:
-            c.world.effects.end(eff, "stood up")
+    if c.is_(Condition.PRONE, on=c.me):
+        get_up(c.world, c.me)
 
 
 @power(

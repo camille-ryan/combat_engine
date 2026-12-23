@@ -22,6 +22,7 @@ from combat_engine.engine import (
     spread,
 )
 from combat_engine.engine.events import ZoneExited
+from combat_engine.engine.movement import stand as get_up
 from combat_engine.engine.movement import walk
 from combat_engine.engine.query import adjacent, team
 from combat_engine.engine.query import squares as squares_of
@@ -103,14 +104,9 @@ def ends_when_apart(c: Cast, held: Effect | None, victim: int) -> None:
 
 
 def stand(c: Cast, who: int) -> bool:
-    """Get up. `actions.perform` ends the prone effects and so does this --
-    there is no standing flag, only the hold that put the creature down."""
-    got_up = False
-    for effect in list(c.world.effects.of(who)):
-        if Condition.PRONE in effect.conditions:
-            c.world.effects.end(effect, "stood up")
-            got_up = True
-    return got_up
+    """Get up, by the rule the stand action follows. False if it was not down,
+    or if somebody is in its space and there is nowhere to step. #1892."""
+    return c.is_(Condition.PRONE, on=who) and get_up(c.world, who)
 
 
 def aura_ring(c: Cast, stance: Effect, *, side: str, give: Any) -> None:
