@@ -9945,8 +9945,8 @@ def _cards_gained(who: Character, at: int, seed: int | str, feats: list[str],
     new: list[str] = []
     after = deal(at, feats, new)
     # A feat that bought a power once does not buy a better one at every level.
-    bought = {class_word(REGISTRY[f].power_choice.cls) for f in who.feats
-              if f in REGISTRY and REGISTRY[f].power_choice}
+    bought = {class_word(buys.cls) for f in who.feats
+              if f in REGISTRY and (buys := REGISTRY[f].power_choice)}
     comes = sorted(r for r in after - before - held - set(new)
                    if not (REGISTRY[r].cls in bought and REGISTRY[r].level))
     return [*new, *comes]

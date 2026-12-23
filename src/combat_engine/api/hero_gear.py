@@ -282,7 +282,7 @@ def leads(feat: str, powers: Iterable[str], fixer: Fixer) -> list[str]:
     gates = feat_gates()
     then = []
     for ref in follows().get(feat, ()):
-        at = max((int(v) for k, v in _atoms(gates[ref]) if k == "level"), default=1)
+        at = max((int(str(v)) for k, v in _atoms(gates[ref]) if k == "level"), default=1)
         then.append(wire.power(ref) + (f" (level {at})" if at > 1 else ""))
     if then:
         out.append(f"Leads to these feats: {', '.join(then)}.")
