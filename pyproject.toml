@@ -17,6 +17,8 @@ modules = ["pypdf>=5.1", "regex>=2024.5"]
 # first-class mode and is the one `check.py` runs: an instrument that needs a
 # network and an API key goes red for the wrong reason.
 dm = ["anthropic>=0.69"]
+# Learning the AI's weights by playing (#314). Only `scripts/train.py` uses it.
+train = ["cma>=4.4"]
 
 [build-system]
 requires = ["hatchling"]

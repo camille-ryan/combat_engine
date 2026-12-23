@@ -350,6 +350,7 @@ sizes where a win rate is still noise.
 | `heavy.py` | one heavy job at a time on this Mac, on the desktop and on its card. Bare: who has what. `run cpu\|gpu -- <command>` holds a lock for a job that does not take its own. Not a gate |
 | `scorecard.py` | how well the AI is playing, per side against a committed baseline. **AI policy only** |
 | `selfplay.py` | what a fight or a day costs the party in surges, one AI against another. **AI policy only** |
+| `train.py` | learns the AI's weights by playing, one side at a time; `--resume`, `--show`. Book it with the controller. **AI policy only** |
 | `winrate.py` | how often the party wins. **AI policy only** — see above |
 | `beats.py` | what the DM and the companions actually wrote: facts echoed, covered, secrets out, a party member narrated who declared nothing. `--covered` judges and needs a model; `--compare` reads two arms. **Not a gate** — every legitimate change on that path moves every figure |
 | `bonuses.py`, `legs.py`, `mm3.py`, `issues.py`, `progress.py`, `waves.py`, `transcript.py` | narrower checks and ledgers |
