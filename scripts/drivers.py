@@ -100597,6 +100597,193 @@ def a_deity_carries_its_alignment_and_its_domains(out: Result) -> None:
              f" parsed-not-asked={sorted(parsed - wanted)}")
 
 
+def a_mindless_creature_never_plans_ahead(out: Result) -> None:
+    """An Intelligence of 1 and the AI may not look past what it does now. #1882.
+
+    Camille, 2026-12-22: *"At minimum, I'm thinking if we have some lookahead
+    functionality that mindless monsters are prohibited from planning ahead."*
+
+    **The half that matters is that training cannot undo it.** A weight of zero
+    would be a setting and the next run would move it. So every weight on the
+    list is made enormous, both ways, and a mindless creature has to choose
+    exactly what it chose before -- while the same creature at Intelligence 2
+    has to be moved by them, or the question was never posed.
+    """
+    from unittest.mock import patch
+
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import Action, legal
+    from combat_engine.engine.components import Budget, Health, Side, Stats
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import Ability, ActionType, Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import install, take_turn, threat
+    from combat_engine.policy.doctrine import NOW, DoctrinePolicy, mindless
+
+    pol = DoctrinePolicy()
+    # Written out here and not read from the policy, or a name lost from its list
+    # would be lost from this check too. Flanking still counts for a blow being
+    # struck now, so that weight may move it; `showed` holds that no step sees it.
+    planning = {"reach_gained", "takes_flank", "sets_up_flank", "becomes_flanked",
+                "cover_change", "leaves_melee", "reserve_cost", "shoved_from_prey",
+                "is_total_defence", "is_hide", "is_delay"}
+    later = planning - {"takes_flank"}
+    wild = [DoctrinePolicy(weights={**pol.weights, **dict.fromkeys(later, x)})
+            for x in (-1000.0, 1000.0)]
+    showed: dict[int, set[str]] = {1: set(), 2: set()}
+    moved = {1: 0, 2: 0}
+    new = DoctrinePolicy(weights={**pol.weights, "enemies_left": 5.0})
+    unknown = {1: 0, 2: 0}
+    walked = {1: 0, 2: 0}
+    asked = strayed = retreats = steps = 0
+    blows: list[tuple[float, float, float]] = []
+    for seed in (13, 14):
+        threat.clear()
+        D.forget()
+        w = story.field_encounter(
+            seed, 5, party=story.Party.of(story.PARTY, 5, seed=seed)).world
+        enc = Encounter(w)
+        install(w, enc, {}, default=pol)
+        enc.start()
+        while not enc.finished and w.round <= 3:
+            me = w.turn
+            if me is None:
+                break
+            side, stats, body = w.get(me, Side), w.get(me, Stats), w.get(me, Health)
+            if side is not None and side.team is Team.ENEMY and stats and body:
+                was, hp, options = stats.scores, body.hp, legal(w, enc, me)
+                asked += 1
+                for mind in (1, 2):
+                    stats.scores = {**was, Ability.INT: mind}
+                    for a in options:
+                        shown = pol.weighed(w, enc, me, a)
+                        if a.dest is None:
+                            shown.pop("takes_flank", None)
+                        showed[mind] |= {k for k in planning if shown.get(k)}
+                    unknown[mind] += any(
+                        new.weighed(w, enc, me, a).get("enemies_left") for a in options)
+                    # A second move, paid for with the attack, that arrives nowhere.
+                    purse = w.get(me, Budget)
+                    if purse is not None:
+                        kept_move, purse.move = purse.move, 0
+                        with (patch.object(D, "best_from", return_value=0.0),
+                              patch.object(D, "_can_charge_from", return_value=False)):
+                            walked[mind] += sum(
+                                pol.weighed(w, enc, me, a).get("closes_distance", 0) > 0
+                                for a in options if a.kind == "move")
+                        purse.move = kept_move
+                    pick = str(pol.act(w, enc, me, options))
+                    moved[mind] += any(
+                        str(x.act(w, enc, me, options)) != pick for x in wild)
+                for a in options:
+                    if a.kind != "power" or len(a.targets) != 1:
+                        continue
+                    at = a.targets[0]
+                    now = min(threat.expected_vs(w, me, a.ref, at),
+                              float(threat.effective_hp(w, at)))
+                    if at not in enemies(w, me) or now <= 0:
+                        continue
+                    got = []
+                    for mind in (1, 2):
+                        stats.scores = {**was, Ability.INT: mind}
+                        got.append(pol.weighed(w, enc, me, a).get("hp_swing", 0.0))
+                    blows.append((got[0], got[1], now))
+                stats.scores = {**was, Ability.INT: 1}
+                # Nearly dead, and offered every square: does it still come on?
+                body.hp = max(1, body.max_hp // 10)
+                walks = [a for a in options if a.kind == "move" and a.dest]
+                foes = [at for e in D.foes(w, me) if (at := D._square_of(w, e))]
+                if len(walks) > D.KEEP and foes:
+                    def gap(a: Action, foes: list = foes) -> int:
+                        return min(distance(a.dest, f) for f in foes)
+
+                    kept = D.worth_standing(w, me, walks)
+                    steps += 1
+                    left = [a for a in walks if a not in kept]
+                    strayed += max(map(gap, kept)) > min(map(gap, left))
+                    stats.scores = {**was, Ability.INT: 2}
+                    smart = D.worth_standing(w, me, walks)
+                    retreats += max(map(gap, smart)) > min(
+                        gap(a) for a in walks if a not in smart)
+                body.hp, stats.scores = hp, was
+            take_turn(w, enc, me, pol)
+            enc.advance()
+
+    unsorted = set(pol.weights) - NOW - planning
+    out.that(not unsorted and not NOW & planning,
+             "every weight is sorted into now or later, and none into both",
+             f"unsorted {sorted(unsorted)}, both {sorted(NOW & planning)}")
+    out.that(unknown[1] == 0 and unknown[2] > 0,
+             "a weight nobody has sorted yet is kept from it as well", f"{unknown}")
+    out.that(asked >= 10 and steps >= 5,
+             "monsters were asked, and were offered more squares than are kept",
+             f"{asked} decisions, {steps} with a choice of squares")
+    out.that(not showed[1], "at 1 it is shown nothing about a later turn",
+             f"{sorted(showed[1])}")
+    out.that(len(showed[2]) >= 5, "at 2 the same creature is shown plenty",
+             f"{sorted(showed[2])}")
+    out.that(moved[1] == 0,
+             "**no weight can teach it to look**: every one of those weights at"
+             " a thousand, either way, and it chooses the same",
+             f"{moved[1]} of {asked} changed")
+    out.that(moved[2] > 0, "those same weights do move it at 2", f"{moved[2]}")
+    out.that(strayed == 0,
+             "nearly dead, it still only considers the squares nearest an enemy",
+             f"{strayed} of {steps}")
+    out.that(retreats > 0, "at 2 it considers others", f"{retreats} of {steps}")
+
+    out.that(len(blows) >= 10 and all(b[0] == b[2] for b in blows),
+             "it prices a blow at the hit points it takes off now",
+             f"{[b for b in blows if b[0] != b[2]][:4]} of {len(blows)}")
+    out.that(any(b[1] != b[2] for b in blows),
+             "and at 2 the rounds after it are counted")
+
+    out.that(walked[1] > 0 and walked[2] == 0,
+             "it walks at them again when that gets it no attack; at 2 it does not",
+             f"{walked}")
+
+    # Choices made inside a power, and what an opening is worth.
+    w, me, _ = _board()
+    stats, body, foe = w.get(me, Stats), w.get(me, Health), enemies(w, me)[0]
+    here = D._square_of(w, foe)
+    if stats is None or body is None or here is None:
+        out.that(False, "the board has a creature with scores and an enemy")
+        return
+    body.hp = 1
+    spots = sorted((x, y) for x in range(w.grid.width) for y in range(w.grid.height)
+                   if (x, y) != here)
+    them = [at for e in enemies(w, me) if (at := D._square_of(w, e))]
+    spots = [q for q in spots if q not in them]
+
+    def off(q: tuple[int, int]) -> int:
+        return min(distance(q, at) for at in them)
+
+    near, first = min(map(off, spots)), spots[0]
+    chose, shoved, opened = {}, {}, {}
+    blow = Action(kind="power", cost=ActionType.STANDARD, ref="p1169", targets=(foe,))
+    mate = next((a for a in D.creatures(w) if a != me and D._square_of(w, a)
+                 and a not in enemies(w, me)), None)
+    for mind in (1, 2):
+        stats.scores = {Ability.INT: mind}
+        chose[mind] = off(pol.decide(w, me, "shift", spots, ""))
+        shoved[mind] = pol.decide(w, me, "push", spots, "")
+        plain = pol.weighed(w, Encounter(w), me, blow).get("hp_swing", 0.0)
+        with patch.object(threat, "enabled", return_value=50.0):
+            opened[mind] = (pol.weighed(w, Encounter(w), me, blow).get("hp_swing", 0.0)
+                            - plain)
+    out.that(chose[1] == near and chose[2] > near,
+             "at 1 hit point it shifts at them, and at 2 it shifts away", f"{chose}")
+    out.that(mate is not None and shoved[1] == first and shoved[2] != first,
+             "it does not pick where to push somebody", f"{shoved} ally={mate}")
+    out.that(opened == {1: 0.0, 2: 50.0},
+             "an opening for its friends is worth nothing to it", f"{opened}")
+    stats.scores = {}
+    out.that(stats is not None and not mindless(w, me),
+             "a creature with no scores printed is not mindless")
+
+
 def prose_does_not_quote_a_weight_the_tables_lack(out: Result) -> None:
     """No comment under `policy/` puts a number beside a dead weight. `#1110`.
 
@@ -172686,6 +172873,11 @@ DRIVERS = {
         "a deity carries its alignment and the domains its page prints, and"
         " the parsed domain set is EXACTLY the one 196 feats' prerequisites"
         " ask about (#454)",
+    ),
+    "mindless": (
+        a_mindless_creature_never_plans_ahead,
+        "a creature with an Intelligence of 1 is never shown anything about a"
+        " later turn, so no weight can teach it to plan ahead (#1882)",
     ),
     "weights_named": (
         prose_does_not_quote_a_weight_the_tables_lack,
