@@ -1356,8 +1356,8 @@ BUILDS: dict[str, tuple[Build, ...]] = {
         Build("rageblood", STR, CON, (GREATAXE,)),
         Build("thaneborn", STR, CHA, (GREATAXE,)),
         Build("thunderborn", STR, CON, (GREATAXE,)),
-        Build("whirling", STR, CHA, (AXE, AXE)),
-        Build("berserker", STR, CON, (POLEARM,)),
+        Build("whirling", STR, CHA, tuple(a for a in (AXE, AXE) if a)),
+        Build("berserker", STR, CON, tuple(a for a in (POLEARM,) if a)),
     ),
     # Eight more classes whose page prints more options than the class had
     # legs, so every option armed for every character of the class and the
@@ -11233,7 +11233,8 @@ def _probe_gear(row, held: Sequence[Weapon], belt: Sequence[Weapon],  # noqa: AN
     gear.stowed |= {w.ref for w in belt}
     gear.counts_as += waived
     eid = world.spawn(Ident(ref="gear"), Position(square=(1, 1)),
-                      Side(team="party"), Stats(level=1), gear)
+                      Side(team=Team.PC), Stats(level=1), gear)
+
     def works() -> bool:
         # A punch is open to anybody and is not worth keeping a weapon for.
         return (not unmet_requirement(world, eid, row)

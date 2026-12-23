@@ -30,7 +30,12 @@ heroic levels agree to the gold piece and the tenth is off by 5.
 from __future__ import annotations
 
 import collections
+import re
 from random import Random
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .module import Module, Scene
 
 #: What each of the six monetary parcels is worth, as a share of the
 #: level's total. The printed 5-10 split, which is regular across every
@@ -421,7 +426,7 @@ def expected(began: tuple[int, ...], level: int, xp: int, heads: int) -> float:
     from . import xp as xp_mod
 
     def reach(at: int, have: int) -> float:
-        low = xp_mod.to_advance(at - 1) if at > 1 else 0
+        low = xp_mod.at(at)
         part = (have - low) / max(1, xp_mod.to_advance(at) - low)
         return min(1.0, max(0.0, part))
 
@@ -452,3 +457,43 @@ def price(ref: str, level: int = 0) -> tuple[int, int]:
         (ref,)).fetchall()
     return next((tuple(r) for r in rows if r[0] == level),
                 tuple(rows[0]) if rows else (0, 0))
+
+
+def item_named(word: str) -> str:
+    """The ref for the page's name of an item, or `""`. The bonus is no help."""
+    from . import loot
+
+    return loot.find(re.sub(r"^\+\d+\s+", "", word)) if word else ""
+
+
+def printed(scene: Scene) -> float:
+    """What the page hands over here, in gold: treasure, and anything given."""
+    total = 0.0
+    if scene.treasure is not None:
+        total += scene.treasure.coins
+        for find in scene.treasure.finds:
+            ref = item_named(find.what)
+            each = (find.gp or (price(ref, find.level)[1] if ref else
+                                market_price(find.level) if find.level else 0))
+            total += each * find.count
+    return total + given(scene)
+
+
+def given(scene: Scene) -> float:
+    """What a scene's `grants` cost to buy."""
+    return sum(price(item_named(g.what))[1] * g.count for g in scene.grants)
+
+
+def ahead(module: Module, scene: Scene, visited: list[str]) -> float:
+    """What the book still has waiting on any way on from here."""
+    seen, stack, total = {scene.id}, [scene], 0.0
+    while stack:
+        here = stack.pop()
+        if here.id != scene.id and here.id not in visited:
+            total += printed(here)
+        for way in (*here.exits, here.on_success, here.on_failure,
+                    *(a.leads_to for a in here.affordances)):
+            if way in module.scenes and way not in seen:
+                seen.add(way)
+                stack.append(module.scenes[way])
+    return total

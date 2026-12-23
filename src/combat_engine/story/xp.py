@@ -199,6 +199,15 @@ def to_advance(level: int) -> int:
                for each in range(1, max(level, 1) + 1))
 
 
+def at(level: int) -> int:
+    """The XP a character has on reaching this level. 0 at the first.
+
+    A dealt hero starts here. Starting at 0, one dealt at level 5 needed
+    7,500 for level 6 where the table says 2,000.
+    """
+    return to_advance(level - 1) if level > 1 else 0
+
+
 def drama(beats: object, level: int) -> Award | None:
     """DMG2's third XP source, and the one a text engine measures best.
 

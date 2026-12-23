@@ -59,7 +59,7 @@ from random import Random
 from combat_engine import chargen
 from combat_engine.chargen import choices as ranking
 
-from . import Sheet
+from . import Sheet, xp
 
 #: How many ranked options to offer per question. Enough to choose from, few
 #: enough to read. `choices.FEAT_TOP` is 24 and that is a list nobody reads.
@@ -453,7 +453,7 @@ def interview(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
         background=history, consumables=potions, choices=picked,
-        scores=chose,
+        scores=chose, xp=xp.at(level),
     )
 
 

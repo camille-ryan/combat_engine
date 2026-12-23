@@ -3422,6 +3422,17 @@ More than one parcel behind, and the next won fight adds gold, two parcels'
 worth at most. **One and two are this engine's figures**; the page says to
 adjust and gives none. A party that is ahead has nothing taken away.
 
+**What the book still has ahead counts before a party is called behind.** Books
+keep the big hoard for the end. Without this one adventure paid gold in the
+middle, then the hoard, and nothing is ever taken back. The cost is that a
+party can run a long way short in the middle of a book that pays late. A
+scene already passed does not count as ahead, whether or not it was searched.
+`logs/wealth.py` prints the sums for every adventure on the machine.
+
+This is also where `Sheet.xp` was found to start at 0 whatever the level
+(#1959), so a party that began at level 5 was owed nothing. `xp.at` is what a
+hero dealt at a level starts with.
+
 Reward money for a quest is not in here, except where a book's own list of
 parcels counts it. It is paid by somebody for something, and `Scene.treasure`
 is what lies on the floor.
