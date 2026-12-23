@@ -423,11 +423,14 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     "same party as leg 0" check was asserting against Camille's `#923`
     ruling. See the subsequence check below.
 
-    **And moved again, the other way.** With the movement rules of 2026-12-22 the
-    party is wiped in the last leg on seed 3. Same twelve seeds, same way:
+    **And moved again, the other way.** Seeds 1 to 12, played the same way just
+    before and just after the batch that brought the 2026-12-22 movement rules:
 
-        cleared all three legs    4 of 12   seeds 4,8,9,10
-        lost a leg                8 of 12   seeds 1,2,3,5,6,7,11,12
+        before    5 of 12 clear   seeds 3,8,9,10,12
+        after     4 of 12 clear   seeds 4,8,9,10
+
+    That batch is what turned seed 3. It is not what took 8 of 12 down to 5: that
+    came earlier, and nobody has looked for the cause.
 
     So it is **seed 4**, the lowest that clears.
 
