@@ -130177,6 +130177,102 @@ def a_challenge_shows_a_player_words_and_keeps_the_numbers(
              "and so does each way the whole thing can end", f"{ends}")
 
 
+def every_other_roll_shows_a_player_words_too(out: Result) -> None:
+    """A conversation, a puzzle and an obstacle in a fight. #1932."""
+    from combat_engine.engine.skills import CheckResult
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    class Tries(beat_mod.Director):
+        """Everybody declares, and every line is the one thing on offer."""
+
+        def declare(self, actor, playing, situation):  # noqa: ANN001, ANN202
+            return beat_mod.Intent(slot=actor.slot, name=actor.name,
+                                   played=True, speech="I try.",
+                                   doing="try")
+
+        def joins(self, playing, actors):  # noqa: ANN001, ANN202
+            return [a.slot for a in actors]
+
+        def match(self, playing, intents):  # noqa: ANN001, ANN202
+            return {i.slot: "calm" for i in intents}
+
+        def react(self, *a, **kw):  # noqa: ANN002, ANN003, ANN202
+            return "The dog looks at you."
+
+    def rolled(scene: dict, seeds: range) -> list:
+        module = mod.parse({"id": "probe", "party_level": 2, "party_size": 4,
+                            "start": "s", "scenes": [
+                                {"id": "s", "name": "S", "brief": "x",
+                                 "exits": [], **scene}]}, Path("<driver>"))
+        got = []
+        for seed in seeds:
+            campaign = run_mod.begin(module, seed=seed)
+            campaign.control = ["ai"] * 4
+            made = run_mod.step(
+                campaign, module, record=False,
+                director=Tries(scripted=False)
+                if scene["kind"] == "roleplay" else None)
+            got += [ln for ln in made.lines if ln.kind == "roll"]
+        return got
+
+    boards = {
+        "a conversation": rolled({
+            "kind": "roleplay", "affordances": [
+                {"id": "calm", "what": "calm the dog", "skill": "nature",
+                 "band": "moderate", "once": False, "win": "It sits.",
+                 "lose": "It barks."}]}, range(1, 4)),
+        "a puzzle": rolled({
+            "kind": "puzzle", "puzzle": {
+                "prompt": "Which lever?", "answers": ["the third"],
+                "clues": ["It is bright."], "skills": ["nature"]}},
+            range(1, 9)),
+        "an obstacle": rolled({
+            "kind": "combat", "foes": [
+                {"count": 2, "name": "x", "rank": "standard"}],
+            "obstacles": [{"what": "the gate", "skill": "thievery",
+                           "dc": 18, "needs": 2, "action": "minor"}]},
+            range(1, 4)),
+    }
+    for what, lines in boards.items():
+        shown = [ln.shown for ln in lines]
+        out.that(bool(lines) and any(re.search(r"\d", str(ln)) for ln in lines),
+                 f"the setup landed: {what} rolled, and the record has numbers",
+                 f"{len(lines)} rolls, {[str(x) for x in lines[:1]]}")
+        out.that(bool(shown) and not [s for s in shown if re.search(r"\d", s)],
+                 f"and {what} shows the player none of them",
+                 f"{sorted(set(shown))[:3]}")
+
+    words = {}
+    for total, won in ((20, True), (13, True), (12, False), (3, False)):
+        words[total] = run_mod.told_ruling(beat_mod.Ruling(
+            slot=0, name="Ansel", affordance="calm", skill="nature", dc=13,
+            won=won, roll=CheckResult(skill="nature", natural=1, bonus=0,
+                                      total=total, dc=13, success=won)))
+    out.that([w.split(" and ")[1] for w in words.values()] == [
+        "manages it easily.", "only just manages it.", "only just fails.",
+        "gets nowhere."] and all("Ansel tries nature" in w
+                                 for w in words.values()),
+             "a conversation's roll says who, with what, and how close",
+             f"{words}")
+    for line in boards["a puzzle"]:
+        total = int(str(line).rsplit(" ", 1)[1])
+        hard = int(re.findall(r"DC (\d+)", str(line))[0])
+        if ("sees something" in line.shown) != (total >= hard):
+            out.that(False, "a puzzle's line agrees with its roll", str(line))
+            break
+    else:
+        out.that(len({"sees something" in ln.shown
+                      for ln in boards["a puzzle"]}) == 2,
+                 "a puzzle's line agrees with its roll, both ways round")
+    gates = {(("gives" in str(ln)), ("success" in str(ln))): ln.shown
+             for ln in boards["an obstacle"]}
+    out.that(len(gates) == 3 and len(set(gates.values())) == 3,
+             "an obstacle that gives, one that is halfway, and one that holds "
+             "each say so", f"{gates}")
+
+
 def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     """What losing costs, and what is learned, by successes. #1931.
 
@@ -130186,6 +130282,7 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     """
     import json as js
 
+    from combat_engine.story import beat as beat_mod
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -130193,9 +130290,10 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     EASY = ("arcana", "athletics", "nature", "stealth")
     PRICE = [{"what": "surge", "each": 2, "most": 1},
              {"what": "surge", "each": 1, "least": 2, "most": 3}]
-    TELLS = [{"at": 0, "says": "The door is old."},
-             {"at": 2, "says": "The key is iron."},
-             {"at": 4, "says": "The key is under the stair."}]
+    TELLS = [{"at": 0, "about": "the door", "says": "The door is old."},
+             {"at": 2, "about": "the key", "says": "The key is iron."},
+             {"at": 4, "about": "the key",
+              "says": "The key is under the stair."}]
 
     def scene(sid: str, nxt: str, **more: Any) -> dict:
         return {"id": sid, "kind": "skill_challenge", "name": sid.upper(),
@@ -130249,6 +130347,31 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     out.that(len(said) == 1 and said[0] < first,
              "the stake is said once, before the first roll", f"{said}")
 
+    # -- and the DM is handed it when a player asks, after a save ----------
+    asks = {"id": "t", "kind": "roleplay", "name": "T", "brief": "x",
+            "exits": ["a"], "npcs": [{"name": "Odo", "wants": "quiet"}]}
+    quest = built(scene("a", "t", learns=TELLS), asks)
+    taught, _made = play(quest, 2)
+    taught = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(taught))))
+    taught.control = ["human"] * 4
+    talk_made = run_mod.step(
+        taught, quest, record=False, director=beat_mod.Director(scripted=True),
+        ask_human=lambda _who, _what: ("What about the key?", ""))
+    handed = {f for beat in getattr(talk_made.played, "beats", ())
+              for st in beat.standing if st.about == "the key"
+              for f in st.facts}
+    out.that(handed == {"The key is iron."},
+             "a later scene's DM is handed what was learned, as already "
+             "true, and not what the party fell short of", f"{handed}")
+    out.that({f.source for e in taught.told.entities.values()
+              for f in e.facts} == {"earned"},
+             "on record as earned, not as something the DM made up")
+    _c, again = play(quest, 2, taught)
+    key = taught.told.find("the key")
+    kept = [f.text for f in key.facts] if key else []
+    out.that(again.scene.id == "a" and kept == ["The key is iron."],
+             "and hearing it twice records it once", f"{kept}")
+
     later = [scene("b", "")]
     chain = built(scene("a", "b", cost=[{"what": "failure", "scene": "b"}]),
                   *later)
@@ -130299,8 +130422,10 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
             {"what": "surge", "least": 3, "most": 1}]),),
         "only on a win": (scene("a", "", cost=[
             {"what": "surge", "least": 4}]),),
-        "out of reach": (scene("a", "", learns=[{"at": 5, "says": "x"}]),),
-        "no words": (scene("a", "", learns=[{"at": 1}]),),
+        "out of reach": (scene("a", "", learns=[
+            {"at": 5, "about": "x", "says": "x"}]),),
+        "no words": (scene("a", "", learns=[{"at": 1, "about": "x"}]),),
+        "about nothing": (scene("a", "", learns=[{"at": 1, "says": "x"}]),),
         # Each at a bound no other refusal reaches, so the kind is what is
         # refused.
         "bands on a talk": ({**talk, "cost": [
@@ -174719,6 +174844,10 @@ DRIVERS = {
     "challenge_plain": (
         a_challenge_shows_a_player_words_and_keeps_the_numbers,
         "a challenge shows a player words and keeps the numbers (#1767)",
+    ),
+    "plain_rolls": (
+        every_other_roll_shows_a_player_words_too,
+        "conversations, puzzles and obstacles show words, not numbers (#1932)",
     ),
     "challenge_price": (
         a_lost_challenge_is_priced_by_how_it_went,

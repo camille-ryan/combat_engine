@@ -584,6 +584,9 @@ class Learned:
 
     at: int
     says: str
+    #: Who or what it is about, by name. **The DM finds it again by this**, so
+    #: it is the word a player would use when they ask.
+    about: str
 
 
 @dataclass(frozen=True)
@@ -2090,11 +2093,14 @@ def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
 def _as_learned(raw: Any, where: str, problems: list[str]) -> Learned | None:
     at = raw.get("at") if isinstance(raw, dict) else None
     says = str(raw.get("says", "")).strip() if isinstance(raw, dict) else ""
-    if not isinstance(at, int) or isinstance(at, bool) or at < 0 or not says:
+    about = str(raw.get("about", "")).strip() if isinstance(raw, dict) else ""
+    if (not isinstance(at, int) or isinstance(at, bool) or at < 0
+            or not says or not about):
         problems.append(f"{where}: must be an object with 'at', a number of "
-                        "successes, and 'says'")
+                        "successes, 'says', and 'about', who or what it "
+                        "concerns")
         return None
-    return Learned(at=at, says=says)
+    return Learned(at=at, says=says, about=about)
 
 
 def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
