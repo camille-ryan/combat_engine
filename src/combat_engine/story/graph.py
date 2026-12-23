@@ -128,6 +128,8 @@ class Fact:
     #: No skill means it is not: you need the person, or an affordance.
     skill: str = ""
     dc: int = 0
+    #: True once the adventure is over, and not before. `load` leaves it out.
+    after: bool = False
 
     @property
     def canon(self) -> bool:
@@ -167,6 +169,7 @@ class Passage:
 
     text: str
     where: str = ""
+    after: bool = False
 
 
 @dataclass
@@ -545,17 +548,25 @@ def to_dict(graph: Graph) -> dict:
                 "facts": [
                     {"text": f.text, "source": f.source, "where": f.where,
                      "quote": f.quote, "told_by": list(f.told_by),
-                     "skill": f.skill, "dc": f.dc}
+                     "skill": f.skill, "dc": f.dc,
+                     **({"after": True} if f.after else {})}
                     for f in e.facts
                 ],
             }
             for e in graph.entities.values()
         ],
-        "passages": [[p.where, p.text] for p in graph.passages],
+        "passages": [[p.where, p.text, *([True] if p.after else [])]
+                     for p in graph.passages],
     }
 
 
-def from_dict(raw: dict) -> Graph:
+def from_dict(raw: dict, *, ended: bool = False) -> Graph:
+    """The graph as play may see it, or all of it with `ended`.
+
+    What an adventure's ending changed is **left out here**, not marked for
+    a reader to skip: a fact that is not in the graph cannot reach a prompt.
+    Somebody known only from there is a stranger.
+    """
     got = raw.get("version", 0)
     if got != 1:
         raise GraphError(f"graph version {got}, this build reads 1")
@@ -567,7 +578,11 @@ def from_dict(raw: dict) -> Graph:
                 f"{item.get('id')!r} is a {kind!r}; one of: "
                 f"{', '.join(KINDS)}")
         facts = []
-        for f in item.get("facts", ()):
+        told = item.get("facts", ())
+        shown = [f for f in told if ended or not f.get("after")]
+        if told and not shown:
+            continue
+        for f in shown:
             source = str(f.get("source", ""))
             if source not in SOURCES:
                 # **Refused, not defaulted.** An unreadable provenance is
@@ -581,25 +596,30 @@ def from_dict(raw: dict) -> Graph:
                 text=str(f.get("text", "")), source=source,
                 where=str(f.get("where", "")), quote=str(f.get("quote", "")),
                 told_by=tuple(str(x) for x in f.get("told_by", ())),
-                skill=str(f.get("skill", "")), dc=int(f.get("dc", 0) or 0)))
+                skill=str(f.get("skill", "")), dc=int(f.get("dc", 0) or 0),
+                after=bool(f.get("after"))))
         graph.add(Entity(
             id=str(item.get("id", "")), name=str(item.get("name", "")),
             kind=kind,
             aliases=tuple(str(a) for a in item.get("aliases", ())),
             links=tuple((str(r), str(t)) for r, t in item.get("links", ())),
             facts=facts))
-    graph.passages = [Passage(text=str(t), where=str(w))
-                      for w, t in raw.get("passages", ())]
+    graph.passages = [Passage(text=str(t), where=str(w), after=bool(late))
+                      for w, t, *late in raw.get("passages", ())
+                      if ended or not late]
     derive(graph)
     return graph
 
 
-def load(path: Path) -> Graph:
-    """Read one, or an empty graph if it is not there yet."""
+def load(path: Path, *, ended: bool = False) -> Graph:
+    """Read one, or an empty graph if it is not there yet.
+
+    **Pass `ended` to anything that saves it again**, or that part is lost.
+    """
     if not path.exists():
         return Graph()
     try:
-        return from_dict(json.loads(path.read_text()))
+        return from_dict(json.loads(path.read_text()), ended=ended)
     except json.JSONDecodeError as exc:
         raise GraphError(f"{path}: {exc}") from exc
 

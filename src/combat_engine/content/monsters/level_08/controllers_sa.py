@@ -1087,7 +1087,7 @@ def m1987a2(c: Cast) -> None:
     if c.target is None or not c.strike():
         return
     c.hit()
-    c.spend_surge()
+    c.spend_surge(on=c.target)
     c.weakened(until=When.SAVE_ENDS)
     c.heal(29, on=c.me)
 
