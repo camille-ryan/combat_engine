@@ -225,7 +225,7 @@ def next_up(story: Story) -> list[dict[str, Any]]:
             seen.add(module.id)
             found.append({"module": str(path.relative_to(ROOT)), "id": module.id,
                           "level": module.party_level})
-    return sorted(found, key=lambda f: abs(f["level"] - _level(story)))
+    return sorted(found, key=lambda f: (abs(f["level"] - _level(story)), -f["level"]))
 
 
 def play_on(story: Story, module_path: str) -> None:
