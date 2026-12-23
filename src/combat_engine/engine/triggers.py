@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from .components import Powers
 from .events import ConditionApplied, Event, RelationSet
-from .query import alive, can_act
+from .query import alive, can_act, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
 
@@ -482,7 +482,7 @@ class Triggers:
                 and (t.when(self.world, eid, ev)
                      or any(extra(self.world, eid, ev) for extra in wider))
             ]
-            if not answered:
+            if not answered or unused_by(self.world, eid, ref, ev):
                 continue
             # Any of them. A row naming several printed triggers answers
             # whichever one actually happened -- and the first that matches

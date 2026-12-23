@@ -27,7 +27,6 @@ from combat_engine.engine import (
     ActionType,
     Cast,
     DamageType,
-    Gear,
     Keyword,
     Trigger,
     Usage,
@@ -49,7 +48,7 @@ from combat_engine.engine.events import (
     Summoned,
     TurnEnd,
 )
-from combat_engine.engine.query import concealment_of, distance_between
+from combat_engine.engine.query import concealment_of, distance_between, swung
 from combat_engine.engine.types import Cover
 from combat_engine.engine.zones import Zone
 
@@ -205,12 +204,7 @@ def _weapon_swung(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None:
     declared = get(ctx.get("power") or "")
     if declared is None or Keyword.WEAPON not in declared.keywords:
         return None
-    gear = world.get(eid, Gear)
-    if gear is None:
-        return None
-    if ctx.get("ranged") and gear.ranged is not None:
-        return gear.ranged
-    return gear.main
+    return swung(world, eid, ctx)
 
 
 @power(

@@ -65,7 +65,7 @@ from combat_engine.engine.events import (
     ShortRested,
     TurnEnd,
 )
-from combat_engine.engine.query import feats_of, on_build, team
+from combat_engine.engine.query import feats_of, on_build, swung, team
 
 #: The armours "while you are not wearing heavy armor" rules out. Named
 #: rather than inverted from `chargen.LIGHT`, because that is the printed
@@ -704,7 +704,8 @@ def berserker_heartland_shielded(c: Cast) -> None:
     if "one-handed" not in main.properties:
         return
     c.bonus("damage", 2, on=c.me, until=When.ENCOUNTER, kind="untyped",
-            when=_a_weapon_attack)
+            when=lambda ctx: _a_weapon_attack(ctx)
+            and swung(c.world, c.me, ctx) is not None)
     if c.level >= 4:
         c.bonus("speed", 1, on=c.me, until=When.ENCOUNTER, kind="untyped",
                 when=lambda ctx: bool(ctx.get("charge")))

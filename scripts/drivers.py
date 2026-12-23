@@ -101776,14 +101776,28 @@ def anybody_may_punch(out: Result) -> None:
     from dataclasses import replace
 
     from combat_engine import story
-    from combat_engine.chargen import LONGBOW
+    from combat_engine.chargen import CROSSBOW, LONGBOW, LONGSWORD, SLING, magic_for
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Gear, Health, Ident, Magic, Position, Powers
+    from combat_engine.engine.components import (
+        Build,
+        Gear,
+        Health,
+        Ident,
+        Magic,
+        Position,
+        Powers,
+    )
     from combat_engine.engine.dsl import REGISTRY, usable, use
+    from combat_engine.engine.durations import When
     from combat_engine.engine.equipment import equip
-    from combat_engine.engine.events import AttackRolled, DamageApplied, PowerResolved
+    from combat_engine.engine.events import (
+        AttackRolled,
+        DamageApplied,
+        EffectApplied,
+        PowerResolved,
+    )
     from combat_engine.engine.query import enemies
     from combat_engine.engine.rng import Rng
 
@@ -101873,6 +101887,77 @@ def anybody_may_punch(out: Result) -> None:
     out.that(all(may["blade"][r][0] and not may["bow"][r][0] for r in cuts),
              "a melee weapon power is refused with only a bow, and not with a blade",
              f"{may}")
+
+    # Rows that pay on a weapon attack, and must not count the weapon in hand as
+    # the one that punched. #1953.
+    def paid(row: str, arm: Any, power: str, leg: str = "", shield: bool = False,
+             magic: Any = None) -> list:
+        w = story.field_encounter(1, 5, party=story.Party.of(["fighter"], 5, seed=1)).world
+        me = next(e for e, i in w.each(Ident) if i.ref == "c:fighter")
+        gear = w.need(me, Gear)
+        gear.weapons, gear.stowed = [replace(arm)] if arm else [], set()
+        gear.shield = shield
+        w.need(me, Powers).known = ["mba", "rba", *([row] if row else [])]
+        build = w.need(me, Build)
+        build.choices = {*build.choices, leg}
+        if magic:
+            equip(w, me, magic, onto=arm.ref)
+        Encounter(w).start()
+        foe = min(enemies(w, me))
+        w.need(foe, Health).hp = w.need(foe, Health).max_hp = 500
+        Cast(world=w, me=me, ref="mba").grants_advantage(on=foe, until=When.ENCOUNTER)
+        stand(w, me, foe, 1)
+        w.turn = me
+        said: list = []
+        w.bus.on(AttackRolled, lambda ev: said.append(ev.total)
+                 if ev.attacker == me else None)
+        w.bus.on(DamageApplied, lambda ev: said.append((ev.detail, ev.amount))
+                 if ev.source == me else None)
+        # `f2336` also lets two other powers be aimed from range while a bow is
+        # held. Those carry the bare ref, and are not about this attack.
+        w.bus.on(EffectApplied, lambda ev: said.append(ev.label)
+                 if ev.label != row else None)
+        w.rng = Rng(5)
+        w.rng.loaded = 15
+        use(w, me, power, targets=[foe], opportunity=True)
+        return said
+
+    blade = LONGSWORD
+    rows: list[tuple] = [
+        # row, what is in the hands, an attack it does pay on, build, shield
+        ("cf:rogue-scoundrel-f4", CROSSBOW, CROSSBOW, "scoundrel", False),
+        ("cf:fighter-weaponmaster-f3", bow, bow, "great-weapon", False),
+        ("f2475", bow, bow, "guardian", False),
+        ("f1970", bow, bow, "great-weapon", False),
+        *((ref, bow, bow, "", False) for ref in (
+            "f1032", "f2785", "f233", "f3124", "f2336", "f2337", "f2338")),
+        ("cf:barbarian-berserker-f4s2", SLING, SLING, "berserker", True),
+        ("f3615", SLING, SLING, "", False),
+        ("cf:bard-skald-f0", SLING, blade, "skald", False),
+        ("cf:wizard-bladesinger-f7", SLING, blade, "bladesinger", False),
+        ("f261", bow, blade, "", False),
+    ]
+    plain: dict[tuple, list] = {}
+    for row, held, real, leg, shield in rows:
+        bare = paid(row, None, "mba", leg, shield)
+        got = paid(row, held, "mba", leg, shield)
+        out.that(bool(bare) and got == bare, f"{row} counts a punch as a punch,"
+                 f" whatever is in the hands", f"{got}, empty hands {bare}")
+        how = "mba" if real is blade else "rba"
+        key = (real.ref, how, leg, shield)
+        if key not in plain:
+            plain[key] = paid("", real, how, leg, shield)
+        does, not_ = paid(row, real, how, leg, shield), plain[key]
+        out.that(does != not_, f"and {row} does count a real weapon", f"{does}")
+    # A magic weapon's own rows: one that is offered, one that watches, one that adds.
+    bare = paid("", None, "mba")
+    for row in ("i1231p1", "i1275x1", "i2711x1"):
+        item = magic_for(row[:-2])
+        got = paid(row, bow, "mba", magic=item)
+        out.that(got == bare, f"{row}, a magic bow's, does nothing for a punch",
+                 f"{got}, empty hands {bare}")
+        does, not_ = (paid(x, bow, "rba", magic=item) for x in (row, ""))
+        out.that(does != not_, f"and {row} does work on a shot", f"{does}")
 
 
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:
