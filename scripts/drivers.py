@@ -127694,6 +127694,105 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
              "and one the party loses by missing one scene", one)
 
 
+def three_or_fewer_heroes_meet_a_fight_priced_by_the_head(out: Result) -> None:
+    """The encounter rule is so much XP per character. #1963.
+
+    The adventures shrink a fight for four and say nothing of fewer, so one
+    hero met four of the five creatures meant for five.
+    """
+    from combat_engine.db import game
+    from combat_engine.story import cast_list as cl
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.reflavour import Dressed, Reflavour, Wave
+
+    def one(rank: str, level: int, skip: int = 0) -> str:
+        return game().execute(
+            "SELECT ref FROM monster WHERE rank = ? AND level = ? AND xp > 0 "
+            "ORDER BY ref LIMIT 1 OFFSET ?", (rank, level, skip)).fetchone()[0]
+
+    def worth(refs: list[str]) -> int:
+        return sum(cl._facts(r)[0] for r in refs)
+
+    grunt, other = one("standard", 3), one("standard", 3, 1)
+    boss, small = one("elite", 3), one("minion", 3)
+    alone = one("solo", 3)
+
+    def scene(refs: list[str], printed: int | None = None) -> mod.Scene:
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 5, "start": "pit",
+            "scenes": [{"id": "pit", "kind": "combat", "name": "Pit",
+                        "exits": [], "sets": "A pit.",
+                        "xp": worth(refs) if printed is None else printed,
+                        "foes": [{"count": 5, "words": ["humanoid"],
+                                  "role": "brute", "rank": "standard"}]}]},
+            Path("<driver>")).scene("pit")
+
+    def cut(refs: list[str], heads: int, waves: tuple = ()) -> Dressed:
+        made = Dressed(refs=list(refs), waves=list(waves), flavours=[
+            Reflavour(name=f"{r} {n}") for n, r in enumerate(refs)])
+        cl._for_party_size(made, scene(refs), 3, heads, 5)
+        return made
+
+    five = [grunt] * 5
+    got = {n: len(cut(five, n).refs) for n in (1, 2, 3, 4, 5)}
+    out.that(got == {1: 1, 2: 2, 3: 3, 4: 4, 5: 5},
+             "five equal creatures meant for five leave one per hero", f"{got}")
+
+    crowd = [boss, grunt, grunt, other, small, small, small, small]
+    for heads in (1, 2, 3):
+        made = cut(crowd, heads)
+        due = worth(crowd) * heads / 5
+        out.that(worth(made.refs) >= due
+                 and boss in made.refs and len(made.refs) < len(crowd),
+                 f"for {heads}, the leader stays and the total is not under "
+                 "the price", f"{made.refs} {worth(made.refs)} of {due:.0f}")
+        out.that(all(f.name.startswith(r) for r, f
+                     in zip(made.refs, made.flavours, strict=True)),
+                 "and each one left still wears its own name", "")
+    first = cut(crowd, 3).refs
+    out.that(first.count(grunt) == 0 and first.count(small) == 3,
+             "full-strength creatures go before any minion, as printed",
+             f"{first}")
+    pairs = cut([boss, other, grunt, grunt], 3).refs
+    out.that(pairs == [boss, other],
+             "one of a pair goes before the only one of its kind", f"{pairs}")
+    tough = one("standard", 5)
+    second = cut([grunt, tough], 3).refs
+    out.that(second == [tough] or len(second) == 2,
+             "and the leader never goes", f"{second}")
+    odd = cut([boss, grunt, tough], 3).refs
+    out.that(odd == [boss, tough], "the lowest of them goes first", f"{odd}")
+    horde = cut([boss] + [small] * 8, 2).refs
+    out.that(boss in horde and horde.count(small) < 8,
+             "minions go when there is nobody else to take", f"{horde}")
+
+    lone = cut([alone], 1)
+    out.that(lone.refs == [alone] and "much harder" in lone.notes[-1],
+             "a fight that is one great beast stays, and is said to be too hard",
+             f"{lone.notes}")
+    out.that("much harder" not in cut(five, 2).notes[-1],
+             "and a fight that came down fairly is not", "")
+    wave = Wave(at=2, every=0, until=0, refs=(small,) * 5, flavour=Reflavour())
+    late = {n: len(cut(five, n, (wave,)).waves[0].refs) for n in (1, 3, 4)}
+    out.that(late == {1: 1, 3: 3, 4: 5},
+             "those who come later come down too", f"{late}")
+
+    module = mod.parse({
+        "id": "probe", "party_level": 3, "party_size": 5, "start": "pit",
+        "scenes": [{"id": "pit", "kind": "combat", "name": "Pit",
+                    "exits": [], "sets": "A pit.", "xp": 750,
+                    "foes": [{"count": 5, "words": ["humanoid"],
+                              "role": "brute", "rank": "standard"}]}]},
+        Path("<driver>"))
+    pair = run_mod.begin(module, seed=4, pcs=run_mod.party_for(2))
+    step = run_mod.step(pair, module, record=False)
+    out.that(any("well short" in n for n in step.notes)
+             and len(step.enemies) in (2, 3),
+             "and a party of two that sets out meets the smaller fight",
+             f"{len(step.enemies)} {step.notes}")
+
+
 def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     """One hero for certain, then whoever they choose. #1768.
 
@@ -177420,6 +177519,10 @@ DRIVERS = {
         a_clue_is_something_the_players_can_be_shown,
         "a clue is something the players can be shown in time, and three are "
         "enough (#1949)",
+    ),
+    "short_party": (
+        three_or_fewer_heroes_meet_a_fight_priced_by_the_head,
+        "three or fewer heroes meet a fight priced by the head (#1963)",
     ),
     "gather_party": (
         the_player_gathers_a_party_at_an_inn,

@@ -3402,6 +3402,30 @@ Until that is fixed an ambush is harder than its page means.
 It is refused at load where the skill caps would then make the challenge
 impossible.
 
+## Three heroes or fewer: the fight is priced by the head (#1963)
+
+The adventures shrink a fight for four and say nothing of fewer. The compendium
+does, under "Encounter XP budget": the number of characters times the XP of one
+standard threat. So the printed XP comes down in step.
+
+Twelve fights from five adventures, five seeds each, every party at its
+adventure's first level, one AI playing both sides. Fights won of 60:
+
+| heroes | one foe fewer | by the head, minions first | by the head, minions last |
+|---|---|---|---|
+| 1 | 1 | 15 | 17 |
+| 2 | 10 | 17 | 23 |
+| 3 | 26 | 24 | 29 |
+| 4 | 33 | | |
+| 5 | 41, nothing taken | | |
+
+**Taking minions first was the obvious reading of "least important" and did
+nothing for three heroes.** A minion falls to one hit, so four of them are worth
+less than their price. The page moves only non-minions, and it is right.
+
+A hero alone still loses most fights: nobody is there to stand them up. So the
+inn says so before they set out.
+
 ## A clue counts only if the players can be shown it (#1949)
 
 A person writes what has to be worked out, and code proves the clues. Counting

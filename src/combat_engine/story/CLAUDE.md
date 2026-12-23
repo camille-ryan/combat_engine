@@ -352,9 +352,9 @@ design.
   `easier` together is refused rather than cancelled out. **A scene stating
   its own `xp` is not re-priced** — a module that prints a number for its
   own encounter is more trustworthy than our curve.
-* **Party size is one adjustment, not one per missing character**, and it
-  fires only for a scene stating its own XP, since a scene without one is
-  already scaled through `per_head`.
+* **A party of four loses one creature, as printed; three or fewer take the
+  printed XP down by the head.** Only for a scene stating its own XP: without
+  one it is already scaled through `per_head`.
 * **A fight reached without a rest is scaled back.** Short or extended both
   count — an extended rest is strictly more, so distinguishing them would
   make a night's sleep worth less than five minutes. A conversation is not a
