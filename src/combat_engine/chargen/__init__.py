@@ -1924,6 +1924,15 @@ ARMS_IN_THE_HAND = frozenset({
     "cf:wizard-arcanist-f0",
 })
 
+#: Features with one arm per domain, vice or virtue, whose own body reads the
+#: choice off another feature and grants the one arm. Dealing the arms as well
+#: switched on all of them: a warpriest had nine domains' features. #1923.
+ANSWERS_ELSEWHERE = frozenset({
+    *(f"cf:cleric-warpriest-f{n}" for n in (0, 3, 5, 6, 8, 9, 10, 11, 12)),
+    "cf:paladin-blackguard-f5", "cf:paladin-blackguard-f11",
+    "cf:paladin-cavalier-f6", "cf:paladin-cavalier-f10",
+})
+
 
 def feature_level(ref: str) -> int:
     """The printed level a class feature is gained at.
@@ -2023,7 +2032,8 @@ def ladder_row(p, level: int = 1) -> bool:  # noqa: ANN001
     if _FEATURE_SUB_OPTION.search(p.ref) and not leg_named_by(p):
         parent = _FEATURE_SUB_OPTION.sub(
             lambda m: m.group(0).split("s")[0], p.ref)
-        if parent in BUILD_OPTIONS and parent not in ARMS_IN_THE_HAND:
+        if ((parent in BUILD_OPTIONS and parent not in ARMS_IN_THE_HAND)
+                or parent in ANSWERS_ELSEWHERE):
             return False
     # **The PRINTED level, which `Power.level` does not carry.**
     # `class_feature` has no level column (`#1261`), so every class feature
@@ -2039,7 +2049,10 @@ def ladder_row(p, level: int = 1) -> bool:  # noqa: ANN001
     # dealt and can never withhold a row the map does not know about.
     if p.level == 0:
         return feature_level(p.ref) <= level
-    if p.level > level or p.is_attack:
+    # **A numbered power is a pick, never a feature.** `is_attack` alone let
+    # every utility and every attack with no attack line through, free: a
+    # level-10 wizard held 52 numbered powers where the page gives 11. #1923.
+    if p.level > level or p.is_attack or not p.ref.startswith("cf:"):
         return False
     # **A PARENT feature above level 0 is dealt without naming a leg**, and
     # the leg clause was about sub-options all along. The risk it guards is
@@ -3973,6 +3986,37 @@ ATTACK_GAINS: dict[Usage, tuple[int, ...]] = {
     Usage.DAILY: (1, 5, 9),
 }
 
+#: **What a kind of hero picks when its own page prints a different table**:
+#: at-will, encounter and daily attacks, then utilities, by level.
+#:
+#: The later books give most kinds fixed features where a first-book class
+#: picks. A knight picks no attack power at all; it was dealt the ordinary
+#: 2, 1 and 1 on top of its stances. Read off each kind's *Heroic Tier*
+#: table, or its class page. #1923.
+#:
+#: The empty ones pick too, but their features print each pick, so
+#: `EXTRA_GAINS` deals them. Both at once was every pick twice.
+PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
+    ("fighter", "knight"): ((), (), (), (2, 6, 10)),
+    ("fighter", "slayer"): ((), (), (), (2, 6, 10)),
+    ("rogue", "thief"): ((), (), (), (2, 6, 10)),
+    ("ranger", "hunter"): ((), (), (), (2, 6, 10)),
+    ("ranger", "scout"): ((), (), (), (2, 6, 10)),
+    ("sorcerer", "elementalist"): ((), (), (), (2, 6, 10)),
+    ("cleric", "warpriest"): ((), (), (1, 5, 9), (2, 6, 10)),
+    ("druid", "sentinel"): ((1,), (), (1, 5, 9), (2, 6, 10)),
+    ("paladin", "cavalier"): ((), (), (5, 9), (6, 10)),
+    ("warlock", "hexblade"): ((), (), (1, 5), (2, 6, 10)),
+    # Its encounter attacks work as its dailies. `EXTRA_GAINS` has the later two.
+    ("wizard", "bladesinger"): ((), (1,), (), (2, 6, 10)),
+    ("warlock", "binder"): ((), (), (), ()),
+    ("assassin", "executioner"): ((), (), (), ()),
+    ("paladin", "blackguard"): ((), (), (), ()),
+    ("vampire", ""): ((), (), (), ()),
+    # Its own rows hold the lists it picks from: `mage_ladder._printed_list`.
+    ("wizard", "mage"): ((), (), (), ()),
+}
+
 #: **Gains a class feature takes away**, keyed by the feature's ref.
 #:
 #: `cf:druid-protector-f3` prints *"because of this feature, you do not
@@ -4042,7 +4086,16 @@ EXTRA_GAINS: dict[str, tuple[tuple[Usage | None, int, int], ...]] = {
     #
     # Keyed by the feature's ref and read against the hand, so the gain
     # lands on a character that has the row and nobody else. #642, #1112.
-    "cf:warlock-binder-f0": ((None, 1, 1),),
+    "cf:warlock-binder-f0": ((Usage.DAILY, 1, 1),),
+    # *"At 3rd level, you choose a new at-will attack power from this
+    # class."* #1923.
+    "cf:ardent-f2": ((Usage.AT_WILL, 3, 3),),
+    "cf:battlemind-f0": ((Usage.AT_WILL, 3, 3),),
+    "cf:psion-f1": ((Usage.AT_WILL, 3, 3),),
+    # *"Two 1st-level daily attack powers"*, and its body caps the use.
+    "cf:bard-skald-f1": ((Usage.DAILY, 1, 1),),
+    "cf:wizard-bladesinger-f3": (
+        (Usage.ENCOUNTER, 5, 3), (Usage.ENCOUNTER, 9, 7)),
     "cf:warlock-binder-f6": ((None, 2, 2),),
     "cf:assassin-executioner-f6": ((None, 2, 2),),
     # **The same printed sentence a third time**, word for word with the
@@ -4190,7 +4243,8 @@ def loadout(
 
     pick = rng or Random(0)
     build = build or build_of(cls)
-    mine = [p for p in REGISTRY.values() if p.cls == cls]
+    mine = [p for p in REGISTRY.values()
+            if p.cls == cls and p.ref not in NEVER_DRAWN]
     # **Skill powers, whose `cls` is a skill rather than a class.** `#999`'s
     # import decision and the only thing that makes one identifiable, so it
     # is also what selects them here. A character holds none unless it is
@@ -4286,6 +4340,9 @@ def loadout(
     # identical is the filter's behaviour on the resolved value.
     if chassis == ORIGINAL:
         chassis = ""
+    if chassis == "witch":
+        # Her coven hands one of these over beside her pick, never as it. #1923.
+        mine = [p for p in mine if p.ref not in {"p14542", "p14543"}]
     belongs = _chassis_map()
     # **And a named chassis REPLACES the class-wide ladder rather than
     # adding to it**, which `in ("", chassis)` above does not say.
@@ -4386,7 +4443,9 @@ def loadout(
         for usage, levels in LADDER_SKIPS.get(ref, ())
         for at in levels
     }
-    for usage, gains in ATTACK_GAINS.items():
+    *attacks, utilities = PAGE_GAINS.get(
+        (cls, chassis), (*ATTACK_GAINS.values(), UTILITY_GAINS))
+    for usage, gains in zip(ATTACK_GAINS, attacks, strict=True):
         for at in sorted(set(gains)):
             if at > level or (usage, at) in skipped:
                 continue
@@ -4436,7 +4495,7 @@ def loadout(
         )
         if theirs:
             out += _best_of(theirs, grant.extra, word, build, pick)
-    for at in UTILITY_GAINS:
+    for at in utilities:
         if at <= level:
             out += deal(at, None, 1)
     # **The theme's rows, when the character has one.** `#1282`: 509
@@ -4470,7 +4529,8 @@ def loadout(
 def dealt_hand(seed: int | str, cls: str, level: int,
                build: Build, who_chassis: str = "", race: str = "",
                trained: Iterable[str] | None = None,
-               feats: Iterable[str] = (), theme: str = "") -> list[str]:
+               feats: Iterable[str] = (), theme: str = "",
+               pinned: tuple[str, ...] = ()) -> list[str]:
     """The hand a seed deals this class, **before** `power_swap` takes its
     card back. One derivation, for everybody who needs to predict it.
 
@@ -4520,9 +4580,14 @@ def dealt_hand(seed: int | str, cls: str, level: int,
     # for a character that took one and change nothing for the rest. The
     # key stays `f"{seed}:{cls}:{build.name}"`, which is what keeps this
     # addition behaviour-neutral for every existing draw. #1282.
-    return loadout(cls, level, build, Random(f"{seed}:{cls}:{build.name}"),
+    hand = loadout(cls, level, build, Random(f"{seed}:{cls}:{build.name}"),
                    who_chassis=who_chassis, trained=trained, feats=feats,
                    race=race, theme=theme)
+    # The same key `spawn` and `Party.of` record the options on, so the powers
+    # kept are the ones the sheet says were chosen. #1923.
+    return settle(hand, _build_options(
+        hand, None, build.name, key=f"{seed}:{cls}:build-option",
+        pinned=pinned))
 
 
 #: The prerequisite atoms a **power** draw can answer, and the shortest
@@ -6422,6 +6487,14 @@ def _bound_vestige_pool(held: frozenset[str]) -> tuple[str, ...]:
     return tuple(sorted(set(held) & set(_GRANTED_VESTIGES)))
 
 
+#: One feature that asks two questions, so the second has a word of its own.
+#: `_build_options` asks it of whoever holds the feature. #1923.
+SECOND_PRAYER = "cf:cleric-templar-f0+"
+
+#: Every cantrip a wizard may pick.
+CANTRIPS = ("p1217", "p1225", "p1227", "p1930", "p12731",
+            "p13970", "p13971", "p15851", "p16272", "p16273")
+
 BUILD_OPTIONS: dict[
     str,
     tuple[str, ...]
@@ -7288,6 +7361,25 @@ BUILD_OPTIONS: dict[
     # take `p10187` **in place of** `p7635`"*, so `p7635` is the one a
     # character has unless it swaps.
     "cf:artificer-f2": ("p7635", "p10187"),
+    # *"You gain four cantrips of your choice"*, on two pages, and three on
+    # the third. The pages print no list, so it is every cantrip the class
+    # has: a later book's say *"these powers are among your options"*. #1923.
+    # A templar knows one of three prayers and one of two. The class page
+    # does not say so and the books that do are not in `resources/`: this is a
+    # fan wiki's summary, recorded on the issue. #1923.
+    "cf:cleric-templar-f0": ("p146", "p7885", "p14293"),
+    SECOND_PRAYER: ("p1589", "p14292"),
+    "cf:wizard-arcanist-f3": CANTRIPS,
+    "cf:wizard-sha-ir-f2": CANTRIPS,
+    "cf:wizard-witch-f2": CANTRIPS,
+    # *"You gain either the p16231 or the p16235 power."* #1923.
+    "cf:sorcerer-elementalist-f2s0": ("p16231", "p16235"),
+    "cf:sorcerer-elementalist-f2s1": ("p16230", "p16234"),
+    "cf:sorcerer-elementalist-f2s2": ("p16228", "p16233"),
+    "cf:sorcerer-elementalist-f2s3": ("p16229", "p16232"),
+    # *"Your p1566 class feature can be replaced by the p8097 or the p7240
+    # class feature."* #1923.
+    "cf:paladin-f2": ("p1566", "p7240", "p8097"),
     # **The mage's SECOND school**, which is the one choice a leg cannot
     # carry: *"Choose a school of magic **different** from the one you
     # chose at 1st level"*, where the first is the leg. A character takes
@@ -7480,6 +7572,9 @@ OPTION_PICKS: dict[str, int] = {
     "cf:fighter-slayer-f18": 2,
     "cf:rogue-thief-f22": 2,
     "cf:wizard-bladesinger-f1": 3,
+    "cf:wizard-arcanist-f3": 4,
+    "cf:wizard-sha-ir-f2": 4,
+    "cf:wizard-witch-f2": 3,
     # *"You gain three wizard at-will attack powers"* -- three of the six.
     "cf:wizard-bladesinger-f5": 3,
     # The mage's ladder -- see `BUILD_OPTIONS`.
@@ -8006,6 +8101,8 @@ def _build_options(taken: list[str], rng: Random | None = None,
     sheet: the advisor, a hand-built character, and `spawn` before
     `Party.of` wrote any. That keeps the old answer exactly.
     """
+    if "cf:cleric-templar-f0" in taken:
+        taken = [*taken, SECOND_PRAYER]
     held = set(taken)
     #: The pinned answer per fork, off `option:<fork>:<value>`. Cut at the
     #: **first** colon after `option:` and not with `rsplit`, because both
@@ -8059,7 +8156,8 @@ def _build_options(taken: list[str], rng: Random | None = None,
         # is a call and not a filter over the result: not drawing is the
         # point, since the draw is what the fight's seed was deciding.
         # `#1727`.
-        for took in (was.get(ref) or deal_build_options(
+        for took in (_topped_up(ref, was[ref], taken) if ref in was
+                     else deal_build_options(
             # **A stream per ref, not one stream for the class.** `#1334`.
             # One shared `rng` makes every fork's draw depend on how many
             # forks were asked *before* it, so adding a `BUILD_OPTIONS`
@@ -8084,6 +8182,20 @@ def _build_options(taken: list[str], rng: Random | None = None,
             extra=sum(1 for adder, fork in EXTRA_PICKS.items()
                       if fork == ref and adder in held)))
     }
+
+
+def _topped_up(ref: str, pinned: list[str], hand: list[str]) -> list[str]:
+    """A sheet's own answers, plus the pick a later level added.
+
+    `advance` puts a knight's third stance in the hand and the sheet's record
+    still names two, so the third is read back off the hand. #1923.
+    """
+    owed = (OPTION_PICKS.get(ref, 1) - len(pinned)
+            + sum(1 for adder, fork in EXTRA_PICKS.items()
+                  if fork == ref and adder in hand))
+    more = [o for o in options_for(ref, hand)
+            if o in hand and o not in pinned] if owed > 0 else []
+    return [*pinned, *more[:owed]]
 
 
 def options_for(ref: str, held: Iterable[str] = ()) -> tuple[str, ...]:
@@ -8296,6 +8408,133 @@ PACT_BLADE: dict[str, str] = {
     "cf:warlock-hexblade-f3s4": "w3741",
     "cf:warlock-hexblade-f3s5": "w3742",
 }
+
+#: What each printed choice hands over: *"You gain the p4809 power."* Read by
+#: `settle`, so a hero holds its own choice's powers and nobody else's.
+#: A key is an option in `BUILD_OPTIONS`, or a row dealt to one leg or
+#: chassis only. A fork whose options are powers needs no entry. #1923.
+CHOICE_POWERS: dict[str, tuple[str, ...]] = {
+    "cf:ardent-f0s0": ("p10272",),
+    "cf:ardent-f0s1": ("p11060",),
+    "cf:ardent-f0s2": ("p12931",),
+    # One guild of the first assassin, and the whole executioner.
+    "cf:assassin-f1s1": ("p13799",),
+    "cf:assassin-executioner-f0": ("p13799",),
+    "cf:assassin-executioner-f2s0": ("p13796", "p13797", "p13798"),
+    "cf:assassin-executioner-f2s1": ("p13793", "p13794", "p13795"),
+    "cf:assassin-executioner-f2s2": ("p15911", "p15912", "p15913"),
+    "cf:barbarian-f1s0": ("p4809",),
+    "cf:barbarian-f1s1": ("p4932",),
+    "cf:barbarian-f1s2": ("p9556",),
+    "cf:barbarian-f1s3": ("p5249",),
+    "cf:battlemind-f2s0": ("p11155",),
+    "cf:battlemind-f2s1": ("p13024",),
+    "cf:battlemind-f2s2": ("p10441",),
+    "cf:battlemind-f2s3": ("p12418",),
+    # The channel power of each domain. `cf:cleric-warpriest-f0` hands over
+    # the seven that carry a level.
+    "cf:cleric-warpriest-f1s2": ("p16415",),
+    "cf:cleric-warpriest-f1s6": ("p12638",),
+    # The season's companion power.
+    "cf:druid-sentinel-f0s0": ("p13540",),
+    "cf:druid-sentinel-f0s1": ("p13541",),
+    "cf:druid-sentinel-f0s2": ("p16117",),
+    "cf:invoker-f1s0": ("p7150",),
+    "cf:monk-f0s0": ("p7448",),
+    "cf:monk-f0s1": ("p16131",),
+    "cf:monk-f0s2": ("p16132",),
+    "cf:monk-f0s3": ("p13123",),
+    "cf:monk-f0s4": ("p11207",),
+    "p7240": ("p7240",),
+    "cf:psion-f0s0": ("p13300", "p13301"),
+    "cf:psion-f0s1": ("p11267", "p11268"),
+    "cf:psion-f0s2": ("p8224", "p8225"),
+    "cf:seeker-f1s0": ("p9500",),
+    "cf:seeker-f1s1": ("p11462",),
+    "cf:shaman-f0s0": ("p12865",),
+    "cf:shaman-f0s1": ("p5389",),
+    "cf:shaman-f0s2": ("p5388",),
+    "cf:shaman-f0s3": ("p9732",),
+    "cf:shaman-f0s4": ("p9733",),
+    "cf:sorcerer-elementalist-f2s0": ("p16224",),
+    "cf:sorcerer-elementalist-f2s1": ("p16225",),
+    "cf:sorcerer-elementalist-f2s2": ("p16226",),
+    "cf:sorcerer-elementalist-f2s3": ("p16227",),
+    "cf:warlock-binder-f2s0": ("p16348", "p16349"),
+    "cf:warlock-binder-f2s1": ("p13903",),
+    "cf:warlock-binder-f2s2": ("p13912", "p13913"),
+    "cf:warlock-hexblade-f1s0": ("p16257",),
+    "cf:warlock-hexblade-f1s1": ("p13669",),
+    "cf:warlock-hexblade-f1s2": ("p13962",),
+    "cf:warlock-hexblade-f1s3": ("p13679",),
+    "cf:warlock-hexblade-f1s4": ("p13721",),
+    # Each blade's two, read off each card's own Requirement. #1921.
+    "cf:warlock-hexblade-f3s0": ("p16258", "p16259"),
+    "cf:warlock-hexblade-f3s1": ("p13670", "p13671"),
+    "cf:warlock-hexblade-f3s2": ("p13746", "p13747"),
+    "cf:warlock-hexblade-f3s3": ("p13963", "p13964"),
+    "cf:warlock-hexblade-f3s4": ("p13680", "p13681"),
+    "cf:warlock-hexblade-f3s5": ("p13722", "p13723"),
+}
+
+#: What `loadout` never deals or draws. The third power of each blade is
+#: printed at 7th, and the six options that hand one over would all be dealt:
+#: `cf:warlock-hexblade-f6` gives the right one. #1921. `p7240` is a choice
+#: declared at level 1, so it could be drawn as a daily, and `p14372` is
+#: printed for a hybrid character, which nobody here is. `p5981` is one
+#: paragon path's 11th-level feature. The last group is printed for one
+#: domain or one feature, and an attack slot could draw it: a utility at a
+#: level that gives no utility, and `p12649`, which only lights a room. #1923.
+NEVER_DRAWN = frozenset(
+    {"p13672", "p13682", "p13724", "p13752", "p13965", "p16260",
+     "p7240", "p14372", "p5981",
+     "p12636", "p12649", "p12651", "p13600", "p13708", "p13710", "p13941",
+     "p13943", "p14231", "p14235", "p14245", "p14248", "p14260", "p14262",
+     "p14273", "p14275", "p16418"}) | {
+    f"cf:warlock-hexblade-f6s{n}" for n in range(6)}
+
+
+def settle(powers: Iterable[str], options: Iterable[str], *,
+           add: bool = True) -> list[str]:
+    """The hand with every choice's powers cut to the choice that was made.
+
+    `loadout` deals every level-0 power of a class, the options nobody took
+    included. `options` is what `_build_options` recorded for this hand.
+    `add=False` only takes away, for a hand a sheet already holds: a feat may
+    have traded one of these. #1923.
+    """
+    from combat_engine.engine.dsl import get
+
+    hand = list(powers)
+    # A second stat block goes where its card goes.
+    beside = {p: second_card(p) for p in hand if second_card(p)}
+    took = {v for v in map(option_value, options) if v}
+    forked = {o for ref, offer in BUILD_OPTIONS.items()
+              if ref.startswith("cf:") and not callable(offer) for o in offer}
+    brings = dict(CHOICE_POWERS)
+    # *"Choose one of the following forms"*: the arms are rows themselves.
+    for o in options_for("cf:wizard-arcanist-f0"):
+        brings[o] = (o,)
+    for o in forked:
+        row = get(o)
+        if not o.startswith("cf:") and row is not None and row.level == 0:
+            brings[o] = (o,)
+    # A row dealt to everybody was taken only if the record says so. A row
+    # no fork offers, or one dealt to a single leg, was taken if it is held.
+    def chosen(ref: str) -> bool:
+        if ref in took:
+            return True
+        row = get(ref)
+        one_leg = row is not None and bool(leg_named_by(row))
+        return ref in hand and (one_leg or ref not in forked)
+
+    mine = {p for ref, brought in brings.items() if chosen(ref)
+            for p in brought}
+    others = {p for brought in brings.values() for p in brought} - mine
+    out = [p for p in hand if beside.get(p, p) not in others]
+    if add:
+        out += sorted(p for p in mine if p not in out and get(p) is not None)
+    return out
 
 
 def feats_for(
@@ -11485,7 +11724,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     powers = who.powers or dealt_hand(
         world.rng.seed, who.cls, who.level, build, who_chassis=who.chassis,
         race=who.race, trained=before_feats, feats=who.feats,
-        theme=who.theme,
+        theme=who.theme, pinned=who.choices_pinned,
     )
     # **The options the HAND implies, drawn before the feats and handed to
     # them.** 166 written, unmarked heroic feats print a prerequisite naming
@@ -11529,6 +11768,10 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # the split that comment prevents.
         pinned=who.choices_pinned,
     )
+    # A sheet saved before `settle` holds every option's powers. A hand somebody
+    # wrote out by hand has no pinned choices, and is left alone. #1923.
+    if who.powers and who.choices_pinned:
+        powers = settle(powers, from_hand, add=False)
     # The ref each option settled on, which is the shape a prerequisite
     # names. `_trained_skills` already recovers them this way -- cut at the
     # LAST `:cf:`, because `option:{parent}:{value}` carries colons in both

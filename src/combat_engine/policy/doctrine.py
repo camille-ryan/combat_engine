@@ -1228,7 +1228,7 @@ def best_from(world: Any, actor: int, origin: Any) -> float:
     if known is None or theirs is None:
         return 0.0
     best = 0.0
-    for ref in known.known:
+    for ref in T.swings(world, actor):
         # **Only what it could actually use.** Counting a spent daily inflated
         # every destination equally by the best thing the creature owns, which is
         # both wrong and invisible -- the move looks worth an opportunity attack
@@ -1295,7 +1295,12 @@ def fights_in_melee(world: Any, actor: int) -> bool:
             continue
         if p.reach.kind == "melee":
             return True
-    return False
+    # A hero who knows no melee power may still live by the sword in hand. Asked
+    # of the damage and not of the rows, because a wizard's basic attack is a
+    # melee one too and a row that rolls nothing can still look like an attack.
+    hit = T.row_damage(world, actor, known.basic) if known.basic else 0.0
+    return hit > 0 and all(
+        hit >= T.row_damage(world, actor, r) for r in T.swings(world, actor))
 
 
 def _would_flank(world: Any, actor: int, dest: Any, target: int) -> bool:
@@ -1955,7 +1960,7 @@ def best_reach(world: Any, actor: int) -> int:
     if known is None:
         return 1
     far = 1
-    for ref in known.known:
+    for ref in T.swings(world, actor):
         p = get(ref)
         if p is None or p.attack is None or p.reach is None:
             continue
@@ -1978,7 +1983,7 @@ def melee_reach(world: Any, eid: int) -> int:
     if known is None:
         return 0
     far = 0
-    for ref in known.known:
+    for ref in T.swings(world, eid):
         p = get(ref)
         if p is None or p.attack is None or p.reach is None:
             continue
