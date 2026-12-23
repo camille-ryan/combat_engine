@@ -460,7 +460,7 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     _became(page, lambda: page.locator("#next").is_visible()
             and page.locator("#next-module option").count() == len(offered))
 
-    party = page.locator("#party-line").inner_text()
+    party = page.locator("#party-line .hero b").all_inner_texts()
     lines = page.locator(".line").count()
     page.select_option("#next-module", "scripts/fixtures/modules/toll-road.json")
     page.click("#play-on")
@@ -473,10 +473,9 @@ def _check_play_on(page, check: Checks) -> None:  # noqa: ANN001
     check.that(page.locator("#over").is_visible() and page.locator(".line").count() > lines + 3,
                "and it plays to its end under what was already on the page",
                f"{lines} lines before, {page.locator('.line').count()} after")
-    after = page.locator("#party-line").inner_text()
-    who = re.findall(r"(\w+) \S+hp/", party)
-    check.that(len(who) > 1 and re.findall(r"(\w+) \S+hp/", after) == who,
-               f"with the same {len(who)} heroes", f"{party} / {after}")
+    after = page.locator("#party-line .hero b").all_inner_texts()
+    check.that(len(party) > 1 and after == party,
+               f"with the same {len(party)} heroes", f"{party} / {after}")
     _became(page, lambda: page.locator("#next").is_visible())
     page.wait_for_timeout(500)
     left = page.locator("#next-module option").all_inner_texts()
@@ -547,6 +546,26 @@ def _check_story(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN
     mine = page.locator(".line-mine")
     check.that(mine.count() > 0 and "I look around" in mine.first.inner_text(),
                "the line the person typed is marked as theirs")
+
+    # The heroes line used to read `fighter 34hp/10s/1i`. #1945. Nobody is hurt in god
+    # mode, so the answer is changed on its way in: one hero hurt, one dead.
+    def hurt(route) -> None:  # noqa: ANN001
+        answer = route.fetch()
+        body = answer.json()
+        body["heroes"][0] |= {"hp": 5, "hp_max": 30, "surges": 1, "items": 2}
+        body["heroes"][1] |= {"hp": -20, "hp_max": 30, "dead": True}
+        body["heroes"][2] |= {"hp": None, "surges": None, "items": 0}
+        route.fulfill(response=answer, json=body)
+
+    where = re.compile(r"/api/story/[0-9a-f]+$")
+    page.route(where, hurt)
+    want = ["5 of 30 hit points, 1 healing surge, 2 items", "dead",
+            "unhurt, all healing surges"]
+    says = page.locator("#party-line .hero > span:last-child")
+    check.that(_became(page, lambda: says.all_inner_texts()[:3] == want),
+               "each hero's line says how they are in words", str(says.all_inner_texts()))
+    page.unroute(where)
+    _became(page, lambda: says.all_inner_texts()[:3] != want)
 
     _check_play_on(page, check)
 
