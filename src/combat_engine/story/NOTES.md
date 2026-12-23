@@ -3292,3 +3292,12 @@ One name in all of them was a person. So only a person is the same in both.
 
 What the table said (`Campaign.told`) is not split that way, because
 everything the DM makes up is filed as a person whatever it is.
+
+## What was noticed before a fight (#1935)
+
+A live read asked about a line the party had noticed one scene earlier. It was
+in none of the DM's prompts, because `look_round` said it and kept nothing.
+
+It is stored with the names of whoever beat the number, and the DM reads "Only
+X noticed this". The bare sentence would have been handed over as plain truth,
+and the stranger being asked was not in the room.

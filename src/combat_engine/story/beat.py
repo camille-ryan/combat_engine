@@ -56,6 +56,7 @@ from combat_engine.dc import dc as dc_for
 from combat_engine.engine.skills import CheckResult
 
 from . import llm
+from .graph import Fact
 from .module import MAX_BEATS, SETS_OFF, START_FIGHT, Affordance, Scene
 from .table import Table
 
@@ -1140,6 +1141,14 @@ def unresolved(text: str, known: Iterable[str]) -> list[str]:
     return out
 
 
+def _on_record(fact: Fact) -> str:
+    """One fact as the DM reads it. Seen by some of the party, it says who:
+    the person they are asking was not there. #1935."""
+    if fact.source != "earned" or not fact.told_by:
+        return fact.text
+    return f"Only {' and '.join(fact.told_by)} noticed this: {fact.text}"
+
+
 def standing(playing: Playing, mention: str, *, speaker: str,
              director: Director, looks: str = "",
              wants: str = "") -> Standing:
@@ -1158,7 +1167,7 @@ def standing(playing: Playing, mention: str, *, speaker: str,
             continue
         found = layer.find(mention)
         if found is not None:
-            facts += [f.text for f in found.facts]
+            facts += [_on_record(f) for f in found.facts]
             # **One hop out, which is what the edges are for.** `around`
             # returned nothing at all until #934, so this is the first
             # thing in the tree that reads an edge.

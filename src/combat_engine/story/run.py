@@ -2374,6 +2374,9 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
                      f"{', '.join(saw)}", "roll",
                      f"  Noticed by {', '.join(saw)}:")
             step.say(notice.says, "scene")
+            if notice.about:
+                _put_on_record(campaign, scene, notice.about, notice.says,
+                               told_by=tuple(saw))
 
 
 def _within(world: World, actor: int, position: str, reach: int) -> bool:
@@ -3167,10 +3170,16 @@ def learn(campaign: Campaign, scene: Scene, made: Step) -> None:
         if made.challenge[0] < item.at:
             continue
         made.say(item.says, "scene")
-        held = campaign.told.find(item.about)
-        if held is None or item.says not in [f.text for f in held.facts]:
-            campaign.told.remember(item.about, item.says, where=scene.id,
-                                   kind="thing", source="earned")
+        _put_on_record(campaign, scene, item.about, item.says)
+
+
+def _put_on_record(campaign: Campaign, scene: Scene, about: str, says: str,
+                   *, told_by: tuple[str, ...] = ()) -> None:
+    """Put something the party found out on record, once."""
+    held = campaign.told.find(about)
+    if held is None or says not in [f.text for f in held.facts]:
+        campaign.told.remember(about, says, where=scene.id, kind="thing",
+                               source="earned", told_by=told_by)
 
 
 def stake(scene: Scene, made: Step) -> None:
