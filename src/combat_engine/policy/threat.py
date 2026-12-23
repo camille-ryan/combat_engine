@@ -204,8 +204,12 @@ def keep_up(world: Any) -> None:
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
             memo(world, BOARDS).pop(eid, None)
+            # Its own and nobody else's: these are kept a round because where
+            # everybody stands is read once a round, and that has not changed.
             for which in (VS, ROUND_OF, BEST_CASE, DENIED, "best"):
-                memo(world, which).clear()
+                store = memo(world, which)
+                for key in [k for k in store if k[1] == eid]:
+                    del store[key]
         seen[eid] = now
 
 
