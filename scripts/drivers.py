@@ -101781,7 +101781,7 @@ def anybody_may_punch(out: Result) -> None:
     from combat_engine.engine.actions import legal
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Gear, Health, Ident, Magic, Position, Powers
-    from combat_engine.engine.dsl import get, usable, use
+    from combat_engine.engine.dsl import REGISTRY, usable, use
     from combat_engine.engine.equipment import equip
     from combat_engine.engine.events import AttackRolled, DamageApplied, PowerResolved
     from combat_engine.engine.query import enemies
@@ -101836,7 +101836,7 @@ def anybody_may_punch(out: Result) -> None:
                  if ev.source == me else None)
         w.bus.on(PowerResolved, lambda ev: came.extend(r.weapon for r in ev.rolls)
                  if ev.power == "mba" else None)
-        may = usable(w, me, get("mba"))[0]
+        may = usable(w, me, REGISTRY["mba"])[0]
         w.rng = Rng(5)
         w.rng.loaded = face
         use(w, me, "mba", targets=[foe], opportunity=opportunity)
@@ -101869,7 +101869,7 @@ def anybody_may_punch(out: Result) -> None:
     for hand in ("bow", "blade"):
         w, _, me, foe = posed(hand)
         stand(w, me, foe, 1)
-        may[hand] = {ref: usable(w, me, get(ref)) for ref in cuts}
+        may[hand] = {ref: usable(w, me, REGISTRY[ref]) for ref in cuts}
     out.that(all(may["blade"][r][0] and not may["bow"][r][0] for r in cuts),
              "a melee weapon power is refused with only a bow, and not with a blade",
              f"{may}")
