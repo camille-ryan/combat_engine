@@ -1,13 +1,14 @@
 // The story page. Vanilla ES module, no build step, like the rest of web/.
 //
 // The server holds the campaign and plays one scene at a time on a worker
-// thread; this polls it. Six endpoints, all hardcoded here the way
+// thread; this polls it. Seven endpoints, all hardcoded here the way
 // `app.js` hardcodes its nine:
 //
 //   POST /api/story                start a campaign
 //   GET  /api/story/{id}           where it is, and every line so far
 //   POST /api/story/{id}/advance   play the next scene
 //   POST /api/story/{id}/say       the line the person typed
+//   POST /api/story/{id}/hero      a hero the inn waits for (hero.js sends it)
 //   GET  /api/story/{id}/next      the adventures this party could go on to
 //   POST /api/story/{id}/play-on   go on to one of them
 //
@@ -16,12 +17,15 @@
 // existed: who wrote a line governs how much a reader should trust it, and
 // the page is where that has to be visible.
 
+import { paintMini, recipeFor } from "./minis.js";
+
 const POLL_MS = 700;
 
 const state = {
   id: null,
   shown: 0,      // how many lines are already on the page
   timer: null,
+  choices: "",    // the question whose buttons are on the page
   offered: false, // whether this ending's next adventures are already listed
 };
 
@@ -30,6 +34,13 @@ const $ = (id) => document.getElementById(id);
 // -- settings, beside the fight page's own localStorage keys ---------------
 
 const KEYS = { god: "dnd4e.godmode", scripted: "dnd4e.scripted" };
+
+/** What each choice at the inn is called on its button. A person's says who they are. */
+const INN = {
+  friend: "Bring a friend you describe",
+  make: "Make another hero",
+  "set out": "Set out",
+};
 
 function readSetting(key) {
   return localStorage.getItem(key) === "1";
@@ -84,6 +95,46 @@ function heroChip(hero) {
   return chip;
 }
 
+/** A question answered with a button: who comes along, or a hero to make. */
+function drawChoices(asked) {
+  const hero = asked && asked.kind === "hero";
+  const on = Boolean(asked) && (hero || asked.kind === "choose");
+  $("choosing").hidden = !on;
+  // Drawn once per question: a poll must not swap a button under a click.
+  const now = on ? JSON.stringify(asked) : "";
+  if (now === state.choices) return;
+  state.choices = now;
+  if (!on) return;
+  $("choosing-prompt").textContent = asked.prompt;
+  const button = (words, more, act, mini) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "choice-button";
+    const head = document.createElement("b");
+    head.textContent = words;
+    if (mini) b.append(paintMini(recipeFor({ side: "pc", id: words, label: words, role: "", mini })).face);
+    b.append(head);
+    if (more) b.append(more);
+    b.addEventListener("click", () => {
+      for (const each of $("choices").children) each.disabled = true;
+      act();
+    });
+    return b;
+  };
+  $("choices").replaceChildren(...(hero
+    ? [button("Make a hero", `Level ${asked.options[0].level}.`, () => {
+      location.href = `./hero.html?story=${state.id}`;
+    })]
+    : asked.options.map((o, i) => {
+      const person = o.ref.startsWith("ask ") && o.ref.slice(4);
+      // "NAME, a such-and-such: what they do". The name is on the button already.
+      const about = o.text.replace(`${person}, `, "");
+      return button(person ? `Ask ${person} to join you` : INN[o.ref] || o.ref,
+        person ? about[0].toUpperCase() + about.slice(1) : o.ref === "set out" ? o.text[0].toUpperCase() + o.text.slice(1) : "",
+        () => answer({ pick: i }), o.mini);
+    })));
+}
+
 function draw(st) {
   $("module-name").textContent = st.module || "Story";
   $("scene-line").textContent = st.scene_name
@@ -91,8 +142,12 @@ function draw(st) {
   $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
   addLines(st.lines || []);
 
+  drawChoices(st.asking);
   const asking = Boolean(st.asking);
-  $("asking").hidden = !asking;
+  const typing = asking && ["say", "tell"].includes(st.asking.kind);
+  $("asking").hidden = !typing;
+  $("asking-prompt").textContent = asking && st.asking.kind === "tell"
+    ? st.asking.prompt : "What would you like to do?";
   $("over").hidden = !st.over;
   $("over").textContent = st.ended === "wiped"
     ? "The adventure is over. None of the heroes lived." : "The adventure is over.";
@@ -102,6 +157,8 @@ function draw(st) {
   state.offered = onward;
   // "Continue" only when the server is idle and there is more to play.
   $("advance").hidden = asking || st.over;
+  // An inn nobody came out of can be walked into again.
+  $("advance").textContent = st.gathering ? "Find somebody to go" : "Continue";
   // Thinking: the model's own phase, not an inference. #931. The server
   // reports "thinking" while a reasoning model is still reasoning and
   // "content" from the first answer token, so this lasts exactly as long
@@ -115,7 +172,7 @@ function draw(st) {
   const busy = !asking && !st.over;
   $("waiting").hidden = !(st.phase ? thinking : busy);
   $("waiting").textContent = thinking ? "thinking\u2026" : "working\u2026";
-  if (asking) $("speech").focus();
+  if (typing) $("speech").focus();
 }
 
 // -- talking to the server -------------------------------------------------
@@ -149,18 +206,45 @@ async function start() {
     seed: Number($("opt-seed").value) || 0,
     god: $("opt-god").checked,
     scripted: $("opt-scripted").checked,
+    heroes: $("opt-heroes").value === "ready" ? "ready" : "own",
+    group: $("opt-heroes").value.startsWith("group:") ? $("opt-heroes").value.slice(6) : "",
   };
   writeSetting(KEYS.god, body.god);
   writeSetting(KEYS.scripted, body.scripted);
-  const st = await call("/api/story", body);
+  $("start-why").textContent = "";
+  let st;
+  try {
+    st = await call("/api/story", body);
+  } catch (no) {
+    $("start-why").textContent = `Could not start: ${no.message}`;
+    return;
+  }
+  open(st);
+  await call(`/api/story/${state.id}/advance`);
+}
+
+/** Show this campaign from its first line. Its id goes in the address, to come back to. */
+function open(st) {
   state.id = st.id;
   state.shown = 0;
   state.offered = false;
+  state.choices = "";
+  history.replaceState(null, "", `?story=${st.id}`);
   $("transcript").textContent = "";
   $("settings").hidden = true;
   draw(st);
-  await call(`/api/story/${state.id}/advance`);
   watch();
+}
+
+/** Back from making a hero, or from a reload. */
+async function resume(id) {
+  const res = await fetch(`/api/story/${encodeURIComponent(id)}`);
+  if (res.ok) open(await res.json());
+  else $("settings").hidden = false;
+}
+
+async function answer(body) {
+  draw(await call(`/api/story/${state.id}/say`, body));
 }
 
 /** List what this party could play next. The server leaves out what it has finished. */
@@ -192,7 +276,7 @@ async function send() {
   if (!said || !state.id) return;
   $("speech").value = "";
   $("asking").hidden = true;
-  draw(await call(`/api/story/${state.id}/say`, { speech: said, doing: "" }));
+  await answer({ speech: said, doing: "" });
 }
 
 async function advance() {
@@ -216,4 +300,9 @@ $("speech").addEventListener("keydown", (ev) => {
 loadSettings();
 // Nothing is playing until somebody starts one: a module is the user's own
 // file and the server should not open one on a page load.
-$("settings").hidden = false;
+const known = new URLSearchParams(location.search).get("story");
+if (known) resume(known);
+else $("settings").hidden = false;
+fetch("/api/party").then((res) => (res.ok ? res.json() : { names: [] })).then(({ names }) => {
+  $("opt-heroes").append(...names.map((n) => new Option(`My group: ${n}`, `group:${n}`)));
+});

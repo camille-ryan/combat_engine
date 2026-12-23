@@ -1260,10 +1260,216 @@ def check_story(server: Server, check: Checks, *, show: bool) -> None:
             roles.write_text(had)
 
 
+HERO_GROUP = "smoke-hero-group"
+
+
+def check_hero(server: Server, check: Checks, *, names: bool) -> None:
+    """Making a hero over HTTP: every step at once, and nothing hidden. #1950."""
+    from combat_engine import chargen
+    from combat_engine.engine import Encounter, World
+    from combat_engine.engine.components import Gear, Powers, Stats
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Ability
+    from combat_engine.story import save
+
+    save.party_path(HERO_GROUP).unlink(missing_ok=True)
+
+    def ask(**said: str) -> dict:
+        return server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": {
+            k.replace("__", ":"): v for k, v in said.items()}})
+
+    base = {"class__0": "fighter", "chassis__0": "weaponmaster"}
+    got = ask(**base)
+    steps = {s["key"]: s for s in got["steps"]}
+    check.that(
+        list(steps) == ["class", "build", "race", "ability", "skill", "arms",
+                        "power", "feat", "item"],
+        "a hero is made in nine steps, weapons before powers", str(list(steps)))
+
+    def options(key: str) -> list[dict]:
+        return [o for g in steps[key]["groups"] for s in g["slots"] for o in s["options"]]
+
+    grey = [o for o in options("power") if o["why"]]
+    check.that(
+        bool(grey) and all(o["why"].startswith("Needs ") for o in grey)
+        and any(o["fixes"] for o in grey),
+        "a power the hero cannot use is there, and says what it needs",
+        str([o["why"] for o in grey][:3]))
+    # Every fix is taken, and the power it promised has to work.
+    broken = []
+    for o in grey:
+        slot = next(s["id"] for g in steps["power"]["groups"] for s in g["slots"]
+                    if o in s["options"])
+        for fix in o["fixes"]:
+            said = {k.replace("__", ":"): v for k, v in base.items()} | {slot: o["ref"]}
+            said |= {k: v for k, v in fix["answers"].items() if v}
+            then = server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": said})
+            still = [p for st in then["steps"] if st["key"] == "power"
+                     for g in st["groups"] for s in g["slots"] for p in s["options"]
+                     if p["ref"] == o["ref"] and p["why"]]
+            if still or then["undone"]:
+                broken.append((o["ref"], fix["label"], then["undone"]))
+    check.that(bool(grey) and not broken,
+               "and every way it offers to fix that does fix it", str(broken[:3]))
+    check.that(len(options("feat")) > 300,
+               "every feat the hero could take is listed", str(len(options("feat"))))
+    chain = [o for o in options("feat") if o["leads"]]
+    check.that(bool(chain), "and one that starts a chain says what it leads to")
+    # A long list and a printed word: refs only, with names off.
+    printed = [o for k in ("power", "feat") for o in options(k)
+               if o["text"] or o["label"] != o["ref"]]
+    check.that(bool(printed) == names,
+               "with their printed words" if names else "with no printed word in any of it",
+               str(printed[:1]))
+
+    # The shield a hero carries is their pick, and the numbers follow it.
+    worn = {}
+    for off in ("none", "light-shield", "empty"):
+        then = ask(**base, arms__main__0="w3610", arms__off__0=off)["hero"]
+        worn[off] = dict(then["numbers"])["Armor"]
+    check.that(worn["none"] == worn["light-shield"] + 1 == worn["empty"] + 2,
+               "a heavy shield, a light one or none is worth 2, 1 and 0", str(worn))
+    taught = [o["facts"] for o in options("feat") if o["facts"].startswith("You learn")]
+    check.that(len(taught) > 10, "a feat that opens gear says which, in our words",
+               str(taught[:2]))
+
+    # What a people leaves open is asked, once somebody is picked.
+    human = {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7",
+             "boost:0": "cha", "trait:0": "rt:r7-t4", "feat:0": "f178",
+             "opens:f178:0": "w3622"}
+    before = {g["slots"][0]["id"] for s in got["steps"] for g in s["groups"]}
+    then = server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": human})
+    slots = {g["slots"][0]["id"]: g for s in then["steps"] for g in s["groups"]}
+    borrowed = [o["ref"] for o in slots["borrow:0"]["slots"][0]["options"]
+                if not o["why"]][-1]
+    check.that(not {"boost:0", "trait:0"} & before and not then["undone"]
+               and got["hero"]["title"] == "Fighter, level 1"
+               and ("Human" in then["hero"]["title"]) == names,
+               "people are asked about once picked, and not named before",
+               f"{got['hero']['title']} {then['hero']['title']}")
+    check.that(len(slots["skill:0"]["slots"]) == len(slots["skill:0"]["suggested"]) == 4
+               and then["hero"]["unpicked"] == 4,
+               "a human picks one more skill, and none is taken as picked", str(
+                   slots["skill:0"]["suggested"]))
+    learn = {o["ref"]: o for o in slots["learn"]["slots"][0]["options"]}
+    check.that(len(learn) > 30 and slots["learn"]["fold"]
+               and slots["learn"]["slots"][0]["picked"] == "w3622",
+               "every weapon a feat could teach is listed", str(len(learn)))
+    server.post("/api/hero", {"level": 1, "seed": 3, "group": HERO_GROUP, "name": "Elm",
+                              "answers": human | {"borrow:0": borrowed}})
+    sheet = save.load_party(HERO_GROUP).sheets[0]
+    save.party_path(HERO_GROUP).unlink()
+    stood = []
+    for seed in (1, 2, 3):
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        Encounter(world).start()
+        stood.append((world.need(eid, Stats).scores[Ability.CHA],
+                      borrowed in world.need(eid, Powers).all,
+                      "p13213" in world.need(eid, Powers).known,
+                      "w3622" in [w.ref for w in world.need(eid, Gear).weapons]))
+    check.that(len(set(stood)) == 1 and stood[0][1:] == (True, False, True)
+               and stood[0][0] == sheet.scores["cha"] + 2,
+               "a saved human keeps the +2, the power and the weapon in every fight",
+               f"{stood} {sheet.scores}")
+
+    # The books' own correction notes: no date, and the rule they change kept.
+    steps = {s["key"]: s for s in ask(class__0="rogue")["steps"]}
+    cards = {o["ref"]: o["text"] for o in options("power")}
+    dated = [r for r, text in cards.items() if re.search(r"\(\d+/\d+/\d{4}\)", text)]
+    check.that(not dated and ("Correction: " in cards["p10165"]) == names,
+               "a card shows a changed rule and not the date it changed", str(dated[:3]))
+    steps = {s["key"]: s for s in got["steps"]}
+
+    pick = grey[0]["ref"]
+    slot = next(s["id"] for g in steps["power"]["groups"] for s in g["slots"]
+                if any(o["ref"] == pick for o in s["options"]))
+    kept = server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": {
+        "class:0": "fighter", "chassis:0": "weaponmaster", slot: pick}})
+    check.that(kept["answers"].get(slot) == pick and len(kept["warnings"]) == 1,
+               "a power that will not work can be kept, and the page is told so",
+               str(kept["warnings"]))
+    moved = server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": {
+        "class:0": "wizard", "chassis:0": "weaponmaster", slot: pick}})
+    check.that(len(moved["undone"]) == 2,
+               "a new class says which picks it undid", str(moved["undone"]))
+
+    check.that(server.post_status("/api/hero", {"level": 1}) == 400,
+               "a hero is not saved without a group")
+    for name in ("Ash", "Birch"):
+        saved = server.post("/api/hero", {
+            "level": 1, "seed": 3, "group": HERO_GROUP, "name": name,
+            "answers": {"class:0": "fighter", "chassis:0": "weaponmaster",
+                        "arms:main:0": "w3603"}})
+    party = save.load_party(HERO_GROUP)
+    check.that(
+        saved["heroes"] == ["Ash", "Birch"]
+        and [s.arms for s in party.sheets] == [["w3603"]] * 2
+        and [p.name for p in save.load_personas(HERO_GROUP)] == ["Ash", "Birch"],
+        "two heroes saved to one group are both in it, by name, with their weapon",
+        str(saved))
+    save.party_path(HERO_GROUP).unlink(missing_ok=True)
+
+
+def check_inn(server: Server, check: Checks, *, names: bool) -> None:
+    """The inn over HTTP: what each answer may be, and what names off hides. #1768."""
+    from combat_engine import chargen
+    from combat_engine.story import save, tavern
+
+    opened = {"seed": 4, "scripted": True, "god": True, "heroes": "own"}
+    check.that(server.post_status("/api/story", {**opened, "group": "no-such-group"}) == 400,
+               "a story with a group nobody saved is refused")
+    story = server.post("/api/story", opened)
+    where = f"/api/story/{story['id']}"
+    st = server.post(f"{where}/advance")
+    check.that(st["asking"]["kind"] == "hero" and not st["heroes"],
+               "it opens with nobody in it and asks for a hero", str(st["asking"]))
+    check.that(server.post_status(f"{where}/say", {"speech": "hello"}) == 409
+               and server.post_status(f"{where}/say", {"pick": 0}) == 409,
+               "a line or a pick is not a hero")
+    draft = server.post("/api/hero/draft", {"level": 9, "seed": 3, "story": story["id"]})
+    check.that(draft["level"] == st["asking"]["options"][0]["level"],
+               "the hero made for it has the adventure's level, whatever was asked",
+               str(draft["level"]))
+    st = server.post(f"{where}/hero", {"level": 9, "seed": 3, "name": "Wren",
+                                       "answers": {"class:0": "fighter"}})
+    check.that(st["asking"]["kind"] == "choose" and st["heroes"][0]["name"] == "Wren, fighter",
+               "and joins by name", str(st["heroes"]))
+    check.that(server.post_status(f"{where}/say", {"speech": "hello"}) == 400,
+               "a line does not answer a choice")
+    check.that(server.post_status(f"{where}/hero", {"level": 1}) == 409,
+               "nor does a hero nobody asked for")
+    said = " ".join(o["text"] for o in st["asking"]["options"])
+    st = server.post(f"{where}/say", {"pick": 0})
+    said += " ".join(line["text"] for line in st["lines"])
+    folk = {tavern.race_word(r) for r in chargen.RACES} - {""}
+    heard = {w for w in folk if f" {w} " in said}
+    check.that(bool(heard) == names,
+               "people at the inn are described with their people's name" if names
+               else "with names off nobody at the inn has a printed one", str(heard))
+
+    # A saved group goes too, and the inn fills the places left.
+    save.party_path(HERO_GROUP).unlink(missing_ok=True)
+    for name in ("Ash", "Birch"):
+        server.post("/api/hero", {"level": 2, "seed": 3, "group": HERO_GROUP, "name": name})
+    story = server.post("/api/story", {**opened, "group": HERO_GROUP})
+    st = server.post(f"/api/story/{story['id']}/advance")
+    save.party_path(HERO_GROUP).unlink(missing_ok=True)
+    check.that([h["name"].split(",")[0] for h in st["heroes"]] == ["Ash", "Birch"]
+               and all(h["yours"] for h in st["heroes"])
+               and "2 places" in st["asking"]["prompt"].replace("two", "2"),
+               "a saved group sets out together, with an inn for the places left",
+               f"{st['heroes']} {st['asking']['prompt']}")
+
+
 def check_hosted(check: Checks) -> None:
     """The same game with names off. Nothing printed may come through."""
     with Server(names=False) as server:
         check_party_swaps(server, check, names=False)
+        check_hero(server, check, names=False)
+        check_inn(server, check, names=False)
         # **The party is PINNED, because this instrument must not measure a
         # random line-up.** `#1249` made `/api/encounter` draw its classes when
         # none are named -- the arcade half of Camille's ruling -- so an unpinned
@@ -1405,6 +1611,10 @@ def main() -> int:
         play_day(server, check, show=args.show)
         print("\nthe rest-time power swap a human can read")
         check_party_swaps(server, check, names=True)
+        print("\nmaking a hero")
+        check_hero(server, check, names=True)
+        print("\nfinding a party at an inn")
+        check_inn(server, check, names=True)
         print("\nplaying a campaign over HTTP")
         check_story(server, check, show=args.show)
     print("\nthe same game with CE_NAMES=off")

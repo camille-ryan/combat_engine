@@ -3378,6 +3378,19 @@ class Gear:
     #: across all 55 sites, none compares against True or False.
     shield: int = 0
     armour: str = "cloth"
+    #: A shield taken off, as the weight `shield` had. Nothing while it is on. #1961.
+    shield_off: int = 0
+    #: Which held weapon a light shield's hand has. `in_shield_hand` reads it.
+    shield_hand: str = ""
+    #: May a draw at `draw_cost` put a weapon away first? "Draw or stow a weapon
+    #: and then draw another." #1961.
+    draw_swaps: bool = False
+    #: One of the two draws such a card prints has been made. Forgotten each turn.
+    draw_half: bool = False
+    #: Is putting a weapon away at `draw_cost` too? "Draw or sheathe a weapon."
+    draw_stows: bool = False
+    #: May one minor action put a weapon away and draw another? `f3145`.
+    swaps_minor: bool = False
     #: What is on the belt rather than in the hands, by weapon ref.
     stowed: set[str] = field(default_factory=set)
     #: Weapons that fill the **off hand** without being melee weapons.
@@ -3875,8 +3888,36 @@ class Gear:
 
     @property
     def held(self) -> list[Weapon]:
-        """What is actually in hand right now."""
-        return [w for w in self.weapons if w.ref not in self.stowed]
+        """What is in hand or worn right now, ready to use."""
+        here = {w.ref for w in self.weapons} - self.stowed
+        # The other end of a weapon is wherever the weapon is. #1961.
+        return [w for w in self.weapons if w.worn or (
+            w.ref in here and (not w.end_of or w.end_of in here))]
+
+    def _ends(self, weapon: Weapon | None) -> list[Weapon]:
+        """The other end of this weapon, when it is being used as two."""
+        return [w for w in self.weapons if weapon is not None
+                and w.end_of == weapon.ref]
+
+    @property
+    def in_hand(self) -> list[Weapon]:
+        """`held` without what is only worn. For "and nothing in the other hand"."""
+        return [w for w in self.held if not w.worn]
+
+    @property
+    def in_shield_hand(self) -> Weapon | None:
+        """What a light shield's hand is holding. No attack can be made with it.
+
+        "You can use your shield hand to hold another item ... but you can't make
+        attacks with that hand or with anything in it." A heavy shield leaves no
+        room for one. #1961.
+        """
+        if self.shield != 1 or not self._shield_hand(self.held):
+            return None
+        arms = [w for w in self.held if not w.handless]
+        if len(arms) < 2:
+            return None
+        return next((w for w in arms if w.ref == self.shield_hand), arms[-1])
 
     @property
     def swingable(self) -> list[Weapon]:
@@ -3892,19 +3933,35 @@ class Gear:
         `held` for every creature nothing has barred, which is all but one
         feat.
         """
-        if not self.barred:
+        idle = self.in_shield_hand
+        if not self.barred and idle is None:
             return self.held
-        return [w for w in self.held if w.ref not in self.barred]
+        return [w for w in self.held if w.ref not in self.barred and w is not idle]
 
     def wield(self, weapon: Weapon) -> None:
         """Take that weapon in hand, putting away whatever cannot share it.
+
+        **What it puts away is free here, so nothing a creature does in a fight may
+        lean on that.** `room_for` is the question to ask first. This is for a
+        grip being set up, and for a card that hands somebody a weapon. #1961.
 
         A two-handed weapon needs both hands, so everything else goes away.
         Otherwise a second one-hander may stay -- which is what a ranger
         fighting with two blades is doing.
         """
+        if weapon.worn or weapon.end_of:
+            return
+        # Drawn beside another weapon, it goes in the hand that is free: with a
+        # light shield, the shield's. Set up as a grip, it is the one to swing.
+        beside = weapon.ref in self.stowed and self.room_for(weapon)
         self.stowed.discard(weapon.ref)
-        if weapon.two_handed:
+        if self.shield == 1:
+            others = [w for w in self.held if not w.handless and w is not weapon]
+            self.shield_hand = weapon.ref if beside and others else (
+                others[0].ref if others else "")
+        ends = self._ends(weapon)
+        self.stowed -= {w.ref for w in ends}
+        if weapon.two_handed or ends:
             # **A natural weapon is left held even here**, and this is the
             # branch where it matters: stowing it would be permanent -- the
             # set persists, so a monk that took up a greataxe would lose
@@ -3914,14 +3971,18 @@ class Gear:
             # free and correct. `#1276`.
             going = {
                 w.ref for w in self.weapons
-                if w.ref != weapon.ref and not w.natural
+                if w.ref != weapon.ref and not w.handless and w not in ends
             }
             self._note_sheathed(going)
             self.stowed |= going
             return
         keep = [weapon]
+        hands = 1 if self.shield != 1 and self._shield_hand(
+            [weapon, *self.held]) else 2
         for other in self.held:
-            if other.ref == weapon.ref or other.two_handed or len(keep) >= 2:
+            if other.handless:       # no hand of its own, so it crowds nothing out
+                continue
+            if other.ref == weapon.ref or other.two_handed or len(keep) >= hands:
                 continue
             keep.append(other)
         # **A natural weapon is never stowed**, because it is not a thing
@@ -3930,7 +3991,7 @@ class Gear:
         # `melee` is what withholds it when both hands are full.
         going = {
             w.ref for w in self.weapons
-            if w not in keep and not w.natural
+            if w not in keep and not w.handless
         }
         self._note_sheathed(going)
         self.stowed = going
@@ -4012,12 +4073,37 @@ class Gear:
     def thrown(self) -> Weapon | None:
         """The first thing in hand that can be thrown, if anything can.
 
+        `swingable`, because a throw is an attack and a light shield's hand makes
+        none.
+
         The sibling of `ranged` above and deliberately not the same property:
         that one answers "can this be fired", which decides whether there is a
         ranged basic attack, and this answers "how far does it go when thrown",
         which a row printing `Ranged weapon` needs and nothing could ask.
         """
-        return next((w for w in self.held if w.thrown), None)
+        return next((w for w in self.swingable if w.thrown), None)
+
+    @property
+    def aimed(self) -> Weapon | None:
+        """What a ranged attack is made with: what fires, or else what is thrown.
+
+        `ranged` alone is silent about a net or a dagger, and a caller falling
+        back to `main` had the net in one hand rolling the sword in the other.
+        """
+        main = self.main
+        return self.ranged or (main if main is not None and main.thrown
+                               else self.thrown)
+
+    def main_is(self, word: str) -> bool:
+        """Is what is being swung of this group, or treated as it?
+
+        `main` by itself misses `counts_as`: *"you can use those weapons with
+        any power that normally requires"* the group. #1943.
+        """
+        arm = self.main
+        return arm is not None and (arm.of_group(word) or any(
+            as_ == word and arm.of_group(held)
+            for held, as_ in self.counts_as))
 
     @property
     def melee(self) -> list[Weapon]:
@@ -4066,16 +4152,50 @@ class Gear:
         because a creature carrying three one-handed weapons is a thing the
         board can produce and "minus one hands free" answers no question.
 
-        Implements are counted: a wizard holding an orb has one hand full,
+        **A light shield's hand is not free here, though it can hold something.**
+        Everything that asks means to attack or grab with the hand, and "you can't
+        make attacks with that hand". `room_for` asks about holding. #1961.
+
+        Implements are counted, unless worn: a wizard holding an orb has one hand full,
         which is what `powers/wizard/level_0._sword_hand` has always
         asked by hand and what `cf:wizard-bladesinger-f0` requires.
         """
-        taken = 1 if self.shield else 0
+        taken = 1 if self._shield_hand(self.held) else 0
         for arm in self.held:
-            if arm.natural:
+            if arm.handless:
                 continue
             taken += 2 if arm.two_handed else 1
         return max(0, 2 - taken)
+
+    def _shield_hand(self, held: list[Weapon]) -> bool:
+        """Does a shield fill a hand of its own? Not when it is the weapon."""
+        return bool(self.shield) and all(w.slug != "spiked-shield" for w in held)
+
+    def room_for(self, weapon: Weapon, *, without: Weapon | None = None) -> bool:
+        """Are there hands free to take this up? `without` one it would put away.
+
+        Drawing puts nothing away: that is a minor action of its own, or a free
+        one to let go of it. #1961.
+        """
+        if weapon.handless:
+            return True
+        # A light shield's hand can hold a thing, and is no help with two hands.
+        shield = self._shield_hand([weapon, *self.held]) and (
+            self.shield != 1 or weapon.two_handed or bool(self._ends(weapon)))
+        gone = [without, *self._ends(without)]
+        free = 2 - (1 if shield else 0) - sum(
+            2 if w.two_handed else 1 for w in self.held
+            if not w.handless and all(w is not g for g in gone))
+        return free >= (2 if weapon.two_handed or self._ends(weapon) else 1)
+
+    def swapped_for(self, weapon: Weapon) -> Weapon | None:
+        """The one held weapon to put away so this can be drawn, if one is enough.
+
+        What is being swung first: that is the one a creature means to change.
+        """
+        held = [w for w in self.held if not w.handless and not w.end_of]
+        held.sort(key=lambda w: w is not self.main)
+        return next((w for w in held if self.room_for(weapon, without=w)), None)
 
     @property
     def implement(self) -> Weapon | None:
@@ -4087,7 +4207,9 @@ class Gear:
         every implement was a plain one -- and the moment a magic implement
         has an enhancement bonus, that bonus is read off the mace instead.
         """
-        born = next((w for w in self.held if w.group == "implement"), None)
+        idle = self.in_shield_hand
+        born = next((w for w in self.held
+                     if w.group == "implement" and w is not idle), None)
         if born is not None:
             return born
         # **A born implement wins, then a weapon serving as one.** The order
@@ -4095,7 +4217,8 @@ class Gear:
         # holy symbol should still channel through the symbol. `as_implement`
         # only answers when there is no proper implement in hand, which is
         # the case the printed grant is for. #1009.
-        return next((w for w in self.held if w.as_implement), None)
+        return next((w for w in self.held
+                     if w.as_implement and w is not idle), None)
 
     @property
     def off(self) -> Weapon | None:
@@ -4225,6 +4348,10 @@ class Weapon:
     #: known -- `chargen.KI_FOCUS` -- and read here, which is the same
     #: arrangement `natural` above has. `#1276`.
     lends_natural: bool = False
+    #: **Works worn as well as held, so it never needs a hand.** "Unlike other
+    #: implements, a holy symbol can be used whether it is held or worn." Declared in
+    #: `chargen`, like the two above. #1961.
+    worn: bool = False
     properties: frozenset[str] = frozenset()
     #: Who granted each property that a row laid, by word -> the refs that
     #: granted it. Empty for a weapon's **printed** properties, which
@@ -4379,6 +4506,21 @@ class Weapon:
     def two_handed(self) -> bool:
         """Needs both hands, so nothing else can be held with it."""
         return "two-handed" in self.properties
+
+    @property
+    def end_of(self) -> str:
+        """The weapon this is the other end, or the other half, of. By ref.
+
+        `Cast.as_double_weapon` and `Cast.split_weapon` make them; nobody draws,
+        drops or puts away one end by itself.
+        """
+        ref, _, which = self.ref.rpartition(":")
+        return ref if which in ("second", "split") else ""
+
+    @property
+    def handless(self) -> bool:
+        """Does it take up no hand? Part of the body, or worn."""
+        return self.natural or self.worn
 
     def __post_init__(self) -> None:
         """Keep `hands` and `properties` saying the same thing.

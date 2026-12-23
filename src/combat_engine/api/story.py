@@ -29,25 +29,32 @@ also what makes a "thinking..." indicator possible later (#931).
 
 **It never reads `localization/names.json`.** A scene's prose and its
 word for a creature come out of the user's own module file, which is
-git-ignored; `wire.py` is the only place refs become names and nothing
-here needs it. A monster the module gave no word for stays a ref, which
-is what `play.py` already does.
+git-ignored. For the rest -- an item found, a monster the module gave no
+word for -- a line carries refs beside its plain words, and
+`wire.printed_name` is asked for each. With no name to show, the plain
+words stay. #1945.
 """
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from combat_engine import chargen
 from combat_engine.db import ROOT
+from combat_engine.story import Party, llm, maker, tavern
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import run as run_mod
+from combat_engine.story import save as saves
 from combat_engine.story.module import Module, ModuleError, load
 from combat_engine.story.save import Campaign
 
+from .hero import face
 from .session import Turnstile
+from .wire import names_enabled, printed_name
 
 
 @dataclass
@@ -103,13 +110,18 @@ class Story:
     over: bool = False
     #: What the last scene did, for the page's header.
     outcome: str = ""
+    #: The player is still finding out who comes along. #1768.
+    gathering: bool = False
+    #: The party was put together by hand, so an inn comes before every
+    #: adventure it plays.
+    by_hand: bool = False
 
     def seen(self, line: run_mod.Line, scene: str) -> None:
         """A line, the moment it happens. Wired to `Step.echo`."""
         self.lines.append({
             "n": len(self.lines),
             "kind": getattr(line, "kind", "scene"),
-            "text": line.shown,
+            "text": line.named(printed_name),
             "scene": scene,
         })
 
@@ -119,19 +131,86 @@ STORIES: dict[str, Story] = {}
 
 
 def start(module_path: str, *, seed: int = 0, god: bool = False,
-          streaming: str = "") -> Story:
-    """Open a module and stand a party up at its first scene."""
-    module = load(Path(module_path))
+          streaming: str = "", heroes: str = "ready", group: str = "") -> Story:
+    """Open a module and stand a party up at its first scene.
+
+    `heroes` is `ready` for a dealt party or `own` for the player's, which
+    starts with nobody or with a saved `group`, and fills up at the inn.
+    """
+    path = Path(module_path)
+    module = load(path)
     campaign = run_mod.begin(module, seed=seed)
+    own = heroes == "own"
     # Solo: the person plays one character and the model plays the rest.
     # `story/CLAUDE.md` is explicit that without this every character
     # defaults to human, nobody declares, and the loop spins empty beats.
     campaign.control = (
         ["human"] + ["ai"] * (len(campaign.party.sheets) - 1))
     made = Story(id=uuid.uuid4().hex[:12], module=module,
-                 campaign=campaign, god=god, streaming=streaming)
+                 campaign=campaign, god=god, streaming=streaming,
+                 gathering=own, by_hand=own)
+    if own:
+        campaign.party, campaign.control = Party(), []
+        if group:
+            campaign.party = saves.load_party(group)
+            campaign.personas = saves.load_personas(group)
+            campaign.control = ["human"] * len(campaign.party.sheets)
+        first = campaign.party.sheets[:1]
+        campaign.began = (first[0].level, first[0].xp) if first else ()
     STORIES[made.id] = made
     return made
+
+
+def _unnamed(text: str) -> str:
+    """The tavern says a hero's people. With names off nobody is told. #1768."""
+    if names_enabled():
+        return text
+    folk = {tavern.race_word(r) for r in chargen.RACES} - {""}
+    for word in sorted(folk, key=len, reverse=True):
+        text = re.sub(rf"\ban? {re.escape(word)} (\w)",
+                      lambda m: f"{'an' if m[1] in 'aeiou' else 'a'} {m[1]}", text)
+    return text
+
+
+def _gather(story: Story, roles: dict[str, llm.Role] | None) -> None:
+    """The inn before an adventure, one question at a time. #1768."""
+    campaign, sheets = story.campaign, story.campaign.party.sheets
+
+    def answer(question: maker.Question) -> int:
+        shown = [{"ref": o.ref, "text": _unnamed(o.why),
+                  "mini": face(o.sheet).model_dump() if o.sheet is not None else None}
+                 for o in question.options]
+        at = story.gate.ask_free(0, "choose", question.prompt, shown)
+        return at if isinstance(at, int) and 0 <= at < len(shown) else question.default
+
+    def tell(prompt: str) -> str:
+        said = story.gate.ask_free(0, "tell", prompt)
+        return str(said.get("speech", "")) if isinstance(said, dict) else ""
+
+    def make() -> tavern.Comer | None:
+        level = max((s.level for s in sheets), default=story.module.party_level)
+        prompt = ("Make another hero of your own." if sheets
+                  else "First, make the hero you will play.")
+        came = story.gate.ask_free(0, "hero", prompt, [{"level": level}])
+        return came if isinstance(came, tavern.Comer) else None
+
+    def personality(prompt: str) -> str:
+        return llm.chat(roles["companion"], [{"role": "user", "content": prompt}],
+                        tag="personality") if roles else ""
+
+    tavern.gather(
+        campaign, story.module.party_size, answer=answer, tell=tell, make=make,
+        say=lambda line: story.seen(run_mod.Line(_unnamed(line), "scene"), "tavern"),
+        ask=personality if roles else None,
+        role=roles["match"] if roles else None)
+    # Nobody at all is a player who backed out of making the first hero.
+    story.gathering = not sheets
+
+
+def hero_wanted(story: Story) -> int:
+    """The level of the hero the inn is waiting for, or 0."""
+    question = story.gate.question
+    return question.options[0]["level"] if question and question.kind == "hero" else 0
 
 
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
@@ -147,6 +226,10 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     outlive the request that made it.
     """
     if story.over or story.gate.busy:
+        return
+    if story.gathering:
+        roles = director.roles if director is not None and not story.scripted else None
+        story.gate.run(lambda: _gather(story, roles))
         return
     scene = story.campaign.scene
     if director is not None:
@@ -211,7 +294,8 @@ def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
     """How each hero is holding up. `None` is as many as a fresh one has. #1945."""
     control = campaign.control
     return [{
-        "name": sheet.cls,
+        "name": (f"{campaign.personas[i].name}, {sheet.cls}"
+                 if i < len(campaign.personas) else sheet.cls),
         "yours": i < len(control) and control[i] == "human",
         "hp": sheet.hp,
         "hp_max": sheet.max_hp,
@@ -251,12 +335,16 @@ def play_on(story: Story, module_path: str) -> None:
     story.campaign = run_mod.play_on(story.campaign, module)
     story.module, story.streaming = module, ""
     story.over, story.outcome, story.notes = False, "", []
+    story.gathering = story.by_hand
     story.seen(run_mod.Line(f"The same party goes on to {module.id}.", "note"),
                story.campaign.scene)
 
 
-def say(story: Story, speech: str, doing: str) -> None:
-    """Hand the worker the line the person typed."""
+def say(story: Story, speech: str, doing: str, pick: int | None = None) -> None:
+    """Hand the worker the line the person typed, or which choice they made."""
+    if pick is not None:
+        story.gate.answer_free(pick)
+        return
     story.gate.answer_free({"speech": speech, "doing": doing})
 
 
@@ -271,6 +359,7 @@ def state(story: Story) -> dict[str, Any]:
     return {
         "id": story.id,
         "module": story.module.id,
+        "gathering": story.gathering,
         "scene": scene.id if scene else "",
         "scene_name": scene.name if scene else "",
         "scene_kind": scene.kind if scene else "",
@@ -290,7 +379,10 @@ def state(story: Story) -> dict[str, Any]:
         "heroes": _heroes(story.campaign),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
-            {"slot": question.chooser, "prompt": question.prompt}
+            {"slot": question.chooser, "prompt": question.prompt,
+             # `say` for a hero's line, `tell` for a plain one, `choose` for
+             # one of `options`, `hero` to make somebody.
+             "kind": question.kind, "options": question.options}
             if question else None
         ),
     }

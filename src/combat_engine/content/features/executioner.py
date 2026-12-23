@@ -388,7 +388,7 @@ def executioner_handy(c: Cast) -> None:
     `cf:rogue-thief-f1`'s reason: an executioner is dealt no fighter row,
     so if this did not pay the clause nobody would.
     """
-    c.draws_free(cost=ActionType.FREE, per_turn=1, on=c.me,
+    c.draws_free(cost=ActionType.FREE, per_turn=1, swaps=True, on=c.me,
                  until=When.ENCOUNTER)
 
 

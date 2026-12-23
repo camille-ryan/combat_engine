@@ -169,7 +169,7 @@ MARTIAL_WEAPON = [Keyword.MARTIAL, Keyword.WEAPON]
 
 def _light_blade(world: World, eid: int) -> bool:
     gear = world.get(eid, Gear)
-    return bool(gear and gear.main and gear.main.is_light_blade)
+    return bool(gear and gear.main_is("light blade"))
 
 
 def _would_hit_my_body(world: World, me: int, ev: Event) -> bool:

@@ -2153,13 +2153,11 @@ def f3145(c: Cast) -> None:
 
     Every weapon group, so no group gate at all -- just the keyword.
 
-    **The second clause was already the engine's behaviour and the marker
-    was wrong.** "You can use a minor action to sheathe a weapon and then
-    draw a weapon" is one minor for a swap, and `Gear.wield` has always
-    stowed whatever cannot share a hand with what it takes up -- so
-    `actions._wielding`'s single minor action already sheathes one weapon
-    and draws another. Nothing to add; the marker came off.
+    Everybody else pays two minors for the swap, or lets go of what they hold.
     """
+    gear = c.world.get(c.me, Gear)
+    if gear is not None:
+        gear.swaps_minor = True
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
         when=lambda ctx: _keyworded(ctx, Keyword.WEAPON),

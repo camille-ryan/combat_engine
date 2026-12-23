@@ -27,6 +27,9 @@ from . import dto
 
 SHAPES = Path(__file__).with_name("mini_shapes.tsv")
 
+#: The reaches that leave the hand.
+FAR = ("ranged", "area_burst", "close_blast")
+
 #: Which head a playable race wears, by race ref. One missing here is drawn as `human`.
 HEADS = {
     "dwarf": ("r2", "r42", "r54", "r55"),
@@ -88,6 +91,28 @@ def _worn(ref: str) -> tuple[str, int, tuple[str, ...]]:
     return armour, shield, tuple(focus)
 
 
+@cache
+def throws(ref: str) -> str:
+    """The damage type of a monster's attack from afar, its at-will before any other."""
+    from combat_engine.content.loader import load
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import DamageType, Usage
+
+    try:
+        rows = [get(p["ref"]) for p in load(ref).abilities]
+    except KeyError:
+        return ""
+    far = []
+    for p in rows:
+        if p is None or p.reach is None or p.reach.kind not in FAR:
+            continue
+        words = {str(k) for k in p.keywords or ()}
+        kind = next((d.value for d in DamageType if d.value in words), "")
+        if kind or p.attack:
+            far.append((p.usage is not Usage.AT_WILL, kind or "plain"))
+    return min(far, key=lambda f: f[0])[1] if far else ""
+
+
 def _weapon(weapon: Weapon) -> dto.MiniWeaponDTO:
     return dto.MiniWeaponDTO(
         slug=weapon.slug, group=weapon.group, hands=weapon.hands or _hands().get(weapon.slug, "")
@@ -117,4 +142,5 @@ def mini(world: World, eid: int) -> dto.MiniDTO:
         helm="head" in gear.worn,
         held=held,
         stowed=stowed,
+        throws=throws(ref) if ref.startswith("m") else "",
     )

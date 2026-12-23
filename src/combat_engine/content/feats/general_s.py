@@ -1496,7 +1496,7 @@ def f3739(c: Cast) -> None:
     reload at the printed minor, which is what `c.loads_free` lowers.
     #675, #725."""
     c.loads_free(only="crossbow", on=c.me, until=When.ENCOUNTER)
-    c.draws_free(per_turn=1, only="w:wand", on=c.me, until=When.ENCOUNTER)
+    c.draws_free(per_turn=1, only="w:wand", stows=True, on=c.me, until=When.ENCOUNTER)
     # "with a crossbow **or a wand**". The wand half had no way to be said:
     # crossbow is a group and a wand is one implement among eight, so this
     # asks the group for one and the ref for the other.

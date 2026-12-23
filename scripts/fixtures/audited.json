@@ -3,7 +3,7 @@
   "refs": 22339,
   "fired": 21227,
   "silent": 446,
-  "never": 452,
+  "never": 450,
   "never_refs": [
     "cf:barbarian-f2c0",
     "cf:wizard-mage-f0s3",
@@ -451,8 +451,6 @@
     "p465b",
     "p4951",
     "p5094",
-    "p5211",
-    "p5213",
     "p5907",
     "p9339",
     "p9580",

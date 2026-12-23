@@ -1,10 +1,10 @@
 # UI
 
 The page. Vanilla JS as ES modules, no build step, no framework, one
-dependency. `app.js` (state and rendering), `card.js` (hover cards). The 3D
-table: `table.js`, `minis.js` (paper minis), `dice.js`, `counters.js`
-(conditions by a base), `looks.js` (a hero's picked looks), `bar.js` (action
-bar and trays), `icons.js`, and `stage.js` (swaps it in for the flat board).
+dependency. `app.js` (state and rendering), `card.js` (hover cards), `hero.js`
+(making a hero). The 3D table: `table.js`, `minis.js` (paper minis), `dice.js`,
+`counters.js` (conditions by a base), `looks.js` (a hero's picked looks), `bar.js`
+(action bar and trays), `icons.js`, `stage.js` (swaps it in for the flat board).
 
 Global rules are in the root `CLAUDE.md`.
 
@@ -61,6 +61,7 @@ Global rules are in the root `CLAUDE.md`.
 * **`minis.js` draws what `actor.mini` says and guesses nothing about gear.**
   A shape word in `api/mini_shapes.tsv` needs a drawing in `DRAW`; one
   without is a lettered counter.
+* **Nothing a hero may take is left off `hero.js`'s page**, only greyed.
 * **A grey bar icon is `aria-disabled`, never `disabled`**, or its hover dies.
   Its reason is the server's, and only `in_fight: false` takes one off the bar.
 

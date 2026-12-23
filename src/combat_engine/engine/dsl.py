@@ -1504,7 +1504,7 @@ class Attack:
             gear = world.get(who, Gear)
             heavy = bool(gear) and any(
                 "heavy thrown" in prop
-                for w in gear.held
+                for w in gear.swingable
                 for prop in w.properties
             )
             return Ability.STR if heavy else Ability.DEX
@@ -3681,7 +3681,8 @@ def _reach_of(
         # knowing which weapon the swing is being measured for. `Gear` is
         # read on the line above for the reach itself, so this costs a key
         # rather than a lookup.
-        held = getattr(gear, "main", None) if gear is not None else None
+        held = (gear.main if gear is not None and not gear.barehanded(ref)
+                else None)
         # Function-local: `resolve` imports this module, so a top-level
         # import here would close the cycle. The same dodge the four
         # engine->content call sites use.

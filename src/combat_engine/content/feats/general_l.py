@@ -418,7 +418,7 @@ def _one_hand_free(world, eid: int) -> bool:  # noqa: ANN001
     gear = world.get(eid, Gear)
     if gear is None:
         return False
-    held = gear.held
+    held = gear.in_hand
     return len(held) == 1 and not held[0].two_handed and not gear.shield
 
 
