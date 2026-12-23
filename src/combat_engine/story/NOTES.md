@@ -3262,3 +3262,15 @@ Anything that prints to a person asks for `shown`; `play.py --dice` does not.
 
 A roleplay roll and a puzzle roll still print their numbers. Only challenges
 and what is noticed before a fight have plain words so far.
+
+## What losing a challenge costs (#1931)
+
+Pages price a loss three ways the engine can charge: by how many successes
+were scored (`Cost.least`, `Cost.most`), by starting a later challenge with a
+failure on it (`failure`, held in `Campaign.behind`), and by telling the party
+less (`Scene.learns`, read out win or lose). Pages that count six failures
+print bands up to twelve successes; ours stop at three failures, so a
+converter has to fit the bands to the challenge's own length.
+
+What is learned is read out and not yet stored, so the DM does not know the
+party knows it.

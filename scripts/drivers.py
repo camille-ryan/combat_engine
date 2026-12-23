@@ -98350,13 +98350,23 @@ def a_challenge_can_run_inside_a_fight(out: Result) -> None:
     )
 
     # -- the fight ---------------------------------------------------------
-    def play(seed: int = 7, **over: Any) -> run_mod.Step:
+    def play(seed: int = 7, behind: int = 0, **over: Any) -> run_mod.Step:
         module = mod.parse(raw(**over), Path("<driver>"))
         camp = Campaign(
             module=module.id, seed=seed,
-            party=Party.of(PARTY, module.party_level, seed=seed), scene="f")
+            party=Party.of(PARTY, module.party_level, seed=seed), scene="f",
+            behind={"f": behind} if behind else {})
         return run_mod.step(camp, module)
 
+    down = play(behind=2)
+    missed = sum(str(ln).strip().startswith("- ") for ln in down.lines
+                 if ln.kind == "roll")
+    out.that(
+        down.challenge is not None and down.challenge[1] == 2 + missed,
+        "a challenge inside a fight starts with the failures an earlier loss "
+        "left on it (#1931)",
+        f"{down.challenge}, {missed} missed here",
+    )
     made = play()
     out.that(
         made.challenge is not None and sum(made.challenge[:2]) > 0,
@@ -130106,6 +130116,141 @@ def a_challenge_shows_a_player_words_and_keeps_the_numbers(
              "and so does each way the whole thing can end", f"{ends}")
 
 
+def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
+    """What losing costs, and what is learned, by successes. #1931.
+
+    The three shapes pages print: a price that falls as the party does
+    better, a later challenge that starts with a failure on it, and an answer
+    that is longer the more they scored.
+    """
+    import json as js
+
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    EASY = ("arcana", "athletics", "nature", "stealth")
+    PRICE = [{"what": "surge", "each": 2, "most": 1},
+             {"what": "surge", "each": 1, "least": 2, "most": 3}]
+    TELLS = [{"at": 0, "says": "The door is old."},
+             {"at": 2, "says": "The key is iron."},
+             {"at": 4, "says": "The key is under the stair."}]
+
+    def scene(sid: str, nxt: str, **more: Any) -> dict:
+        return {"id": sid, "kind": "skill_challenge", "name": sid.upper(),
+                "brief": "x", "complexity": 1, "exits": [nxt] if nxt else [],
+                "primary": [{"skill": s, "dc": 1} for s in EASY]
+                + [{"skill": "bluff", "dc": 90}], **more}
+
+    def built(*scenes: dict) -> Any:
+        return mod.parse({"id": "probe", "party_level": 2, "party_size": 4,
+                          "start": scenes[0]["id"], "scenes": list(scenes)},
+                         Path("<driver>"))
+
+    def scoring(wins: int) -> Any:
+        """Land exactly this many, then fail until it is over."""
+        def pick(run: Any, _table: Any) -> tuple[int, str]:
+            return 0, (EASY[run.successes] if run.successes < wins
+                       else "bluff")
+        return pick
+
+    def play(module: Any, wins: int, campaign: Any = None) -> tuple[Any, Any]:
+        campaign = campaign or run_mod.begin(module, seed=3)
+        return campaign, run_mod.step(campaign, module, record=False,
+                                      choose=scoring(wins))
+
+    def surges(campaign: Any) -> list[int]:
+        return [s.surges or 0 for s in campaign.party.sheets]
+
+    free = built(scene("a", ""))
+    priced = built(scene("a", "", cost=PRICE, learns=TELLS))
+    full = surges(play(free, 0)[0])
+    paid, heard, scored = {}, {}, {}
+    for wins in range(5):
+        campaign, made = play(priced, wins)
+        paid[wins] = {a - b for a, b in zip(full, surges(campaign),
+                                            strict=True)}
+        text = [str(x) for x in made.lines]
+        heard[wins] = [row["at"] for row in TELLS if row["says"] in text]
+        scored[wins] = made.challenge[0] if made.challenge else None
+    out.that(scored == {n: n for n in range(5)},
+             "the setup landed: each run scored what it was told to",
+             f"{scored}")
+    out.that(paid == {0: {2}, 1: {2}, 2: {1}, 3: {1}, 4: {0}},
+             "a loss is charged for the band it landed in and no other, and "
+             "a win is charged nothing", f"{paid}")
+    out.that(heard == {0: [0], 1: [0], 2: [0, 2], 3: [0, 2], 4: [0, 2, 4]},
+             "and the party learns what its successes bought, lost or won",
+             f"{heard}")
+    lines = [str(x) for x in play(priced, 0)[1].lines]
+    said = [i for i, x in enumerate(lines) if "the worse it goes" in x]
+    first = next(i for i, x in enumerate(lines) if "d20=" in x)
+    out.that(len(said) == 1 and said[0] < first,
+             "the stake is said once, before the first roll", f"{said}")
+
+    later = [scene("b", "")]
+    chain = built(scene("a", "b", cost=[{"what": "failure", "scene": "b"}]),
+                  *later)
+    lost, _made = play(chain, 0)
+    back = save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(lost))))
+    out.that(lost.behind == {"b": 1} == back.behind,
+             "a loss can leave a failure on a later challenge, and a save "
+             "keeps it", f"{lost.behind}, loaded {back.behind}")
+    _c, after = play(chain, 0, back)
+    rolls = sum("d20=" in str(x) for x in after.lines)
+    out.that(after.scene.id == "b" and rolls == 2
+             and after.challenge == (0, 3, False),
+             "so that one is over after two more, not three",
+             f"{rolls} rolls, {after.challenge}")
+    out.that(not back.behind
+             and any("harder from the start" in x.shown for x in after.lines),
+             "it is spent there, and the player is told", f"{back.behind}")
+    won, _made = play(chain, 4)
+    _c, clean = play(chain, 0, won)
+    out.that(sum("d20=" in str(x) for x in clean.lines) == 3,
+             "THE CONTROL: winning the first leaves the second alone")
+    heavy = built(scene("a", "b", cost=[{"what": "failure", "each": 9,
+                                         "scene": "b"}]), *later)
+    sunk, _made = play(heavy, 0)
+    _c, still = play(heavy, 4, sunk)
+    out.that(still.outcome == "won",
+             "and no pile of losses loses it before a roll",
+             f"{still.challenge}")
+
+    def refused(*scenes: dict) -> str:
+        try:
+            built(*scenes)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    talk = {"id": "a", "kind": "roleplay", "name": "A", "brief": "x",
+            "exits": []}
+    bad = {
+        "lands on nothing": (scene("a", "", cost=[
+            {"what": "failure", "scene": "zz"}]),),
+        "lands on a talk": (scene("b", "a", cost=[
+            {"what": "failure", "scene": "a"}]), talk),
+        "names no scene": (scene("a", "", cost=[{"what": "failure"}]),),
+        "a surge with a scene": (scene("a", "b", cost=[
+            {"what": "surge", "scene": "b"}]), *later),
+        "upside down": (scene("a", "", cost=[
+            {"what": "surge", "least": 3, "most": 1}]),),
+        "only on a win": (scene("a", "", cost=[
+            {"what": "surge", "least": 4}]),),
+        "out of reach": (scene("a", "", learns=[{"at": 5, "says": "x"}]),),
+        "no words": (scene("a", "", learns=[{"at": 1}]),),
+        # Each at a bound no other refusal reaches, so the kind is what is
+        # refused.
+        "bands on a talk": ({**talk, "cost": [
+            {"what": "surge", "most": 1}]},),
+        "learns on a talk": ({**talk, "learns": TELLS[:1]},),
+    }
+    let_in = [name for name, scenes in bad.items() if not refused(*scenes)]
+    out.that(not let_in, "and a price nobody could pay is refused at load",
+             f"let in: {let_in}")
+
+
 def a_dead_party_is_not_a_finished_adventure(out: Result) -> None:
     """`Campaign.ended` tells the two apart, and it survives a save. #1230.
 
@@ -143056,7 +143201,8 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
     #: actually sets.
     AFTER_A_FIGHT = beat_mod.FIGHTS[1]
 
-    def through_challenge_scene(director, aftermath: str = "") -> Any:  # noqa: ANN001
+    def through_challenge_scene(  # noqa: ANN202
+            director, aftermath: str = "", behind: int = 0):  # noqa: ANN001
         """The `Step` a narrated challenge leaves behind.
 
         **Returns the whole `Step`, not just its lines.** It returned
@@ -143086,6 +143232,8 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
             control=["ai"] * len(party.sheets),
             formation=[f"band-{i}" for i in range(len(party.sheets))])
         camp.aftermath = aftermath
+        if behind:
+            camp.behind = {scene.id: behind}
         camps.append(camp)
         made = run_mod.Step(scene=scene)
         run_mod._challenge(camp, loaded, scene, made, None,
@@ -143126,6 +143274,15 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         run_mod.forget_canon(loaded.id)
     automatic_step = through_challenge_scene(beat_mod.Director(scripted=True))
     narrated, automatic = narrated_step.lines, automatic_step.lines
+    down = through_challenge_scene(Narrator(scripted=False), behind=2)
+    missed = sum(str(ln).strip().startswith("- ") for ln in down.lines
+                 if ln.kind == "roll")
+    out.that(down.challenge is not None and down.challenge[1] == 2 + missed
+             and any("harder from the start" in ln.shown
+                     for ln in down.lines),
+             "a narrated challenge starts with the failures an earlier loss"
+             " left on it, and says so (#1931)",
+             f"{down.challenge}, {missed} missed here")
     out.that(any(ln.kind == "dm" for ln in narrated),
              "the setup landed: the narrated path ran beats at all. Without"
              " this the next assertion cannot tell an unwired hook from a"
@@ -174501,6 +174658,10 @@ DRIVERS = {
     "challenge_plain": (
         a_challenge_shows_a_player_words_and_keeps_the_numbers,
         "a challenge shows a player words and keeps the numbers (#1767)",
+    ),
+    "challenge_price": (
+        a_lost_challenge_is_priced_by_how_it_went,
+        "a lost challenge is priced by how it went (#1931)",
     ),
     "campaign_ending": (
         a_dead_party_is_not_a_finished_adventure,

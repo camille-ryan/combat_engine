@@ -1227,6 +1227,25 @@ more". `skill` only where there is real uncertainty; a thing a character can
 simply do gets no skill and still belongs in the list, because it tells the
 model that doing it is a thing this scene supports.
 
+**What losing a challenge costs goes in `cost`, and it is charged.** A page
+that prices a loss by how well it went gets one entry per band, bounded by
+the successes scored. A page that starts a later challenge with a failure
+already against the party names that challenge:
+
+    {{"what": "surge", "each": 2, "most": 1,
+      "says": "It wants something of you, and it will take it."}}
+    {{"what": "surge", "each": 1, "least": 2, "most": 3}}
+    {{"what": "failure", "scene": "keep-hidden"}}
+
+The sentence is read out before they start, so write it for the players. What
+they are told by how many successes they scored, win or lose, goes in
+`learns`:
+
+    {{"at": 2, "says": "The key is iron."}}
+
+**A penalty that fits none of these is not charged**, so leave it in `brief`
+and announce nothing.
+
 `lore` is what a character may **already know**, rolled for when the scene
 opens. Nobody declares it; everyone rolls their own check and whoever passes
 learns it -- the player hears it directly, a companion tells them.

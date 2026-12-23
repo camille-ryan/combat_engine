@@ -359,7 +359,8 @@ class Running:
 
 
 def open_challenge(scene: Scene, *, party_level: int = 1,
-                   record: list[str] | None = None) -> Running:
+                   record: list[str] | None = None,
+                   behind: int = 0) -> Running:
     """Start counting. `scene.level` wins over the party's when it is set.
 
     `record` is the campaign's recent decided outcomes, which pitch the
@@ -372,6 +373,8 @@ def open_challenge(scene: Scene, *, party_level: int = 1,
         needs=scene.needs,
         bands=scene.bands,
         record=list(record or []),
+        # Never enough to lose before a roll. #1931.
+        failures=min(behind, FAILURES - 1),
     )
 
 
@@ -786,7 +789,7 @@ def in_combat_pick(
 def play(
     scene: Scene, table: Table, *, party_level: int = 1,
     choose: Chooser | None = None, limit: int = 40,
-    record: list[str] | None = None,
+    record: list[str] | None = None, behind: int = 0,
 ) -> Running:
     """Run a whole challenge and return the finished tally.
 
@@ -796,7 +799,7 @@ def play(
     than swallow.
     """
     run = open_challenge(scene, party_level=party_level,
-                         record=record)
+                         record=record, behind=behind)
     picker = choose or taking_turns
     for _ in range(limit):
         if run.over:

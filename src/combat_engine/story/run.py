@@ -884,7 +884,8 @@ def _fight(
         # twice would be two tables disagreeing about one board.
         floor = table_mod.borrow(world, encounter, campaign.party)
     if scene.in_combat_challenge:
-        fighting = open_challenge(scene, party_level=module.party_level)
+        fighting = open_challenge(scene, party_level=module.party_level,
+                                  behind=_behind(campaign, scene, step))
         # **Said before the first turn**, because DMG2 is explicit that a
         # challenge the players do not know about cannot shape how they
         # fight: the whole point of the category is choosing between
@@ -1812,7 +1813,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     from . import challenge as ch
 
     run = ch.open_challenge(scene, party_level=module.party_level,
-                            record=campaign.record)
+                            record=campaign.record,
+                            behind=_behind(campaign, scene, step))
     meant: set[str] = set()
     #: How many of `run.attempts` `tell` has already printed. #1146.
     shown = 0
@@ -2047,6 +2049,16 @@ def told_try(made: challenge_mod.Attempt, who: str) -> str:
             else f"{lead} and gets nowhere{again}.")
 
 
+def _behind(campaign: Campaign, scene: Scene, step: Step) -> int:
+    """Failures an earlier loss left waiting here, spent and said. #1931."""
+    owed = campaign.behind.pop(scene.id, 0)
+    if owed:
+        step.say(f"Starts {owed} failure(s) down, from an earlier loss.",
+                 "note",
+                 "What went wrong earlier makes this harder from the start.")
+    return owed
+
+
 def told_end(run: challenge_mod.Running) -> str:
     """How a challenge came out, with no count in it. #1767."""
     if run.won:
@@ -2099,7 +2111,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     else:
         run = play_challenge(
             scene, table, party_level=module.party_level, choose=choose,
-            record=campaign.record)
+            record=campaign.record, behind=_behind(campaign, scene, step))
     table.strike()
     if tension.footing(campaign.record):
         step.say(tension.says(campaign.record), "note")
@@ -2130,6 +2142,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
                 meant_already.add(meant)
                 step.say(f"    {meant}", "scene")
     step.say(run.tally, "note", told_end(run))
+    step.challenge = (run.successes, run.failures, run.won)
     step.outcome = "won" if run.won else "lost"
 
 
@@ -3028,7 +3041,15 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
     # removed it changed nothing, which is how I found out.
     if made.outcome != "lost":
         return
+    scored = made.challenge[0] if made.challenge else 0
     for item in scene.cost:
+        if not item.due(scored):
+            continue
+        if item.what == "failure":
+            campaign.behind[item.scene] = (
+                campaign.behind.get(item.scene, 0) + item.each)
+            made.say("Lost: this will make a later challenge harder.", "note")
+            continue
         if item.what == "rest":
             campaign.denied = True
             made.say(
@@ -3054,6 +3075,15 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
         )
 
 
+def learn(scene: Scene, made: Step) -> None:
+    """Tell the party what their successes bought, won or lost. #1931."""
+    if made.challenge is None:
+        return
+    for item in scene.learns:
+        if made.challenge[0] >= item.at:
+            made.say(item.says, "scene")
+
+
 def stake(scene: Scene, made: Step) -> None:
     """Say what losing will cost, **before** it is played. #975.
 
@@ -3062,9 +3092,16 @@ def stake(scene: Scene, made: Step) -> None:
     punishment; one stated beforehand is a stake, and that is the whole
     difference between the two.
     """
+    if any(c.tiered and not c.says for c in scene.cost):
+        made.say("Losing this will cost the party, and the worse it goes the "
+                 "more it will cost.", "note")
     for item in scene.cost:
         if item.says:
             made.say(item.says, "note")
+        elif item.tiered:
+            continue
+        elif item.what == "failure":
+            made.say("Losing this will make a later challenge harder.", "note")
         elif item.what == "rest":
             # Not per character, so not "1 rest(s) each" -- a denied rest
             # is one thing the party loses together.
@@ -4033,6 +4070,7 @@ def step(
     quests(campaign, module, scene, made)
     reward(campaign, module, scene, made)
     hoard(campaign, module, scene, made)
+    learn(scene, made)
     charge(campaign, scene, made)
 
     # **The hours the scene took, before the grant and after the body.**
