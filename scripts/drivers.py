@@ -85770,7 +85770,21 @@ def granted_by_narrows(out: Result) -> None:
     out.that(not (hands["weaponmaster"] & {"p12660", "p12668"}),
              "and a WEAPONMASTER holds neither",
              f"{sorted(hands['weaponmaster'] & {'p12660', 'p12668'})}")
-    out.that(all(len(h) > 20 for h in hands.values()),
+    # Dealt again with the narrowing off: only the two rows may differ. It
+    # asked for more than 20 rows a hand, which powers nobody picked padded
+    # out. #1923.
+    reader, wide = chargen.granted_to, {}
+    chargen.granted_to = lambda *_: True
+    try:
+        for chassis in hands:
+            wide[chassis] = {r for seed in (1, 2, 3) for r in
+                             chargen.dealt_hand(seed, "fighter", 1, build,
+                                                who_chassis=chassis)}
+    finally:
+        chargen.granted_to = reader
+    out.that(all(h and wide[c] - h <= {"p12660", "p12668"}
+                 for c, h in hands.items())
+             and wide["weaponmaster"] - hands["weaponmaster"],
              "every chassis still gets a hand -- a narrowing that refused "
              "everything would pass the three arms above",
              f"{ {k: len(v) for k, v in hands.items()} }")
@@ -89187,53 +89201,89 @@ def a_hero_is_dealt_as_many_powers_as_its_page_gives(out: Result) -> None:
     printed with no attack line: a level-10 wizard held 52. Nothing else
     counts a hand, so nothing said so.
     """
+    import re
     from random import Random
 
     from combat_engine import chargen
+    from combat_engine.db import game
     from combat_engine.engine.dsl import get
     from combat_engine.engine.types import Usage
 
     BOOK = (4, 9, 11)
-    # The kinds whose own page prints more, or fewer.
+    # Every kind whose own page prints another number, and why. Counted off
+    # its table, never off what is dealt.
+    UTILITIES_ONLY = (0, 2, 3)
     PAGE: dict[tuple[str, str], tuple[int, int, int]] = {
-        # A power points class has no encounter attacks to gain.
-        ("ardent", "original"): (3, 6, 8),
-        ("battlemind", "original"): (3, 6, 8),
-        ("psion", "original"): (3, 6, 8),
-        ("vampire", "original"): (3, 8, 10),
-        # Utilities a feature adds.
-        ("warlock", "binder"): (5, 13, 16),
-        ("assassin", "executioner"): (4, 11, 14),
-        ("paladin", "blackguard"): (4, 11, 15),
-        # An extra at-will at 9th, and dailies the summoning stands in for.
-        ("sorcerer", "elementalist"): (4, 9, 12),
+        # Table: utilities at 2, 6 and 10, and no attack pick at all.
+        ("fighter", "knight"): UTILITIES_ONLY,
+        ("fighter", "slayer"): UTILITIES_ONLY,
+        ("rogue", "thief"): UTILITIES_ONLY,
+        ("ranger", "hunter"): UTILITIES_ONLY,
+        ("ranger", "scout"): UTILITIES_ONLY,
+        ("assassin", "executioner"): UTILITIES_ONLY,
+        # Table: a daily at 1, 5 and 9; the domain hands over the rest.
+        ("cleric", "warpriest"): (1, 4, 6),
+        # The same, with one at-will of its choice.
+        ("druid", "sentinel"): (2, 5, 7),
+        # Table: a daily at 5 and 9, a utility at 6 and 10.
+        ("paladin", "cavalier"): (0, 2, 4),
+        ("paladin", "blackguard"): (0, 2, 4),
+        # Table: a daily at 1 and 5; the 9th-level one is a named power.
+        ("warlock", "hexblade"): (1, 4, 5),
+        ("warlock", "binder"): (1, 4, 5),
+        # Table: one utility, at 2. Everything else is a named power.
+        ("vampire", "original"): (0, 1, 1),
+        # *"No encounter or daily attack powers"*. Its element's at-will is
+        # printed with no level, so it is not counted; one more at 9th.
+        ("sorcerer", "elementalist"): (0, 2, 4),
+        # An encounter attack at 1, 5 and 9 in place of a daily.
+        ("wizard", "bladesinger"): (1, 4, 6),
+        # Two 1st-level dailies.
+        ("bard", "skald"): (5, 10, 12),
+        # No encounter attacks; a third at-will at 3rd.
+        ("ardent", "original"): (3, 7, 9),
+        ("battlemind", "original"): (3, 7, 9),
+        ("psion", "original"): (3, 7, 9),
+        # *"You do not gain a daily attack power at level 5, 9"*.
         ("druid", "protector"): (4, 8, 9),
     }
+    # Named powers, which a kind's own page hands it and nobody picks. A
+    # first-book class counts the ones its option names among its picks.
+    # `p1455` is a heal and `p7240` stands in for a feature. #1923.
+    said = [(ref, set(re.findall(r"\bp\d+\b", " ".join(
+                re.findall(r"(?i)you gain the [^.]*", spec or "")))))
+            for ref, spec in game().execute(
+                "SELECT ref, spec FROM class_feature")]
+    said += [(ref, set(ps)) for ref, ps in chargen.CHOICE_POWERS.items()]
 
-    def numbered(ref: str) -> bool:
+    def given_to(cls: str, chassis: str) -> set[str]:
+        page = "cf:vampire-" if cls == "vampire" else f"cf:{cls}-{chassis}-"
+        return {"p1455", "p7240"}.union(
+            *(ps for ref, ps in said if ref.startswith(page)))
+
+    def numbered(ref: str, given: set[str]) -> bool:
         row = get(ref)
-        # A cleric's heal is a feature with a level printed on it. `p7240` is
-        # what some paladins take in place of a feature.
         return (row is not None and row.level > 0
                 and not chargen.second_card(ref)
                 and (ref.startswith("p") or row.is_attack)
-                and ref not in {"p1455", "p7240"})
+                and ref not in given)
 
     for cls in chargen.BUILDS:
         for chassis in chargen.declared_chassis(cls) or ("",):
             want = PAGE.get((cls, chassis), BOOK)
+            given = given_to(cls, chassis)
             for level, count in zip((1, 7, 10), want, strict=True):
                 hands = [
                     [r for r in chargen.dealt_hand(
                         seed, cls, level,
                         chargen.deal_build(
                             Random(f"{seed}:{cls}:build"), cls, chassis),
-                        who_chassis=chassis) if numbered(r)]
+                        who_chassis=chassis) if numbered(r, given)]
                     for seed in range(4)]
                 out.that({len(h) for h in hands} == {count},
-                         f"a level {level} `{chassis or 'plain'}` {cls} is"
-                         f" dealt {count} numbered powers",
-                         f"{[len(h) for h in hands]}")
+                         f"a level {level} `{chassis or 'plain'}` {cls} picks"
+                         f" {count} numbered powers",
+                         f"{hands}")
                 if level == 1 and want == BOOK:
                     split = {tuple(sum(get(r).usage is u for r in h)
                                    for u in (Usage.AT_WILL, Usage.ENCOUNTER,

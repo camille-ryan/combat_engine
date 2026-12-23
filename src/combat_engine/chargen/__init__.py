@@ -3986,6 +3986,35 @@ ATTACK_GAINS: dict[Usage, tuple[int, ...]] = {
     Usage.DAILY: (1, 5, 9),
 }
 
+#: **What a kind of hero picks when its own page prints a different table**:
+#: at-will, encounter and daily attacks, then utilities, by level.
+#:
+#: The later books give most kinds fixed features where a first-book class
+#: picks. A knight picks no attack power at all; it was dealt the ordinary
+#: 2, 1 and 1 on top of its stances. Read off each kind's *Heroic Tier*
+#: table, or its class page. #1923.
+#:
+#: The four empty ones pick too, but their features print each pick, so
+#: `EXTRA_GAINS` deals them. Both at once was every pick twice.
+PAGE_GAINS: dict[tuple[str, str], tuple[tuple[int, ...], ...]] = {
+    ("fighter", "knight"): ((), (), (), (2, 6, 10)),
+    ("fighter", "slayer"): ((), (), (), (2, 6, 10)),
+    ("rogue", "thief"): ((), (), (), (2, 6, 10)),
+    ("ranger", "hunter"): ((), (), (), (2, 6, 10)),
+    ("ranger", "scout"): ((), (), (), (2, 6, 10)),
+    ("sorcerer", "elementalist"): ((), (), (), (2, 6, 10)),
+    ("cleric", "warpriest"): ((), (), (1, 5, 9), (2, 6, 10)),
+    ("druid", "sentinel"): ((1,), (), (1, 5, 9), (2, 6, 10)),
+    ("paladin", "cavalier"): ((), (), (5, 9), (6, 10)),
+    ("warlock", "hexblade"): ((), (), (1, 5), (2, 6, 10)),
+    # Its encounter attacks work as its dailies. `EXTRA_GAINS` has the later two.
+    ("wizard", "bladesinger"): ((), (1,), (), (2, 6, 10)),
+    ("warlock", "binder"): ((), (), (), ()),
+    ("assassin", "executioner"): ((), (), (), ()),
+    ("paladin", "blackguard"): ((), (), (), ()),
+    ("vampire", ""): ((), (), (), ()),
+}
+
 #: **Gains a class feature takes away**, keyed by the feature's ref.
 #:
 #: `cf:druid-protector-f3` prints *"because of this feature, you do not
@@ -4055,7 +4084,16 @@ EXTRA_GAINS: dict[str, tuple[tuple[Usage | None, int, int], ...]] = {
     #
     # Keyed by the feature's ref and read against the hand, so the gain
     # lands on a character that has the row and nobody else. #642, #1112.
-    "cf:warlock-binder-f0": ((None, 1, 1),),
+    "cf:warlock-binder-f0": ((Usage.DAILY, 1, 1),),
+    # *"At 3rd level, you choose a new at-will attack power from this
+    # class."* #1923.
+    "cf:ardent-f2": ((Usage.AT_WILL, 3, 3),),
+    "cf:battlemind-f0": ((Usage.AT_WILL, 3, 3),),
+    "cf:psion-f1": ((Usage.AT_WILL, 3, 3),),
+    # *"Two 1st-level daily attack powers"*, and its body caps the use.
+    "cf:bard-skald-f1": ((Usage.DAILY, 1, 1),),
+    "cf:wizard-bladesinger-f3": (
+        (Usage.ENCOUNTER, 5, 3), (Usage.ENCOUNTER, 9, 7)),
     "cf:warlock-binder-f6": ((None, 2, 2),),
     "cf:assassin-executioner-f6": ((None, 2, 2),),
     # **The same printed sentence a third time**, word for word with the
@@ -4300,6 +4338,9 @@ def loadout(
     # identical is the filter's behaviour on the resolved value.
     if chassis == ORIGINAL:
         chassis = ""
+    if chassis == "witch":
+        # Her coven hands one of these over beside her pick, never as it. #1923.
+        mine = [p for p in mine if p.ref not in {"p14542", "p14543"}]
     belongs = _chassis_map()
     # **And a named chassis REPLACES the class-wide ladder rather than
     # adding to it**, which `in ("", chassis)` above does not say.
@@ -4400,7 +4441,9 @@ def loadout(
         for usage, levels in LADDER_SKIPS.get(ref, ())
         for at in levels
     }
-    for usage, gains in ATTACK_GAINS.items():
+    *attacks, utilities = PAGE_GAINS.get(
+        (cls, chassis), (*ATTACK_GAINS.values(), UTILITY_GAINS))
+    for usage, gains in zip(ATTACK_GAINS, attacks, strict=True):
         for at in sorted(set(gains)):
             if at > level or (usage, at) in skipped:
                 continue
@@ -4450,7 +4493,7 @@ def loadout(
         )
         if theirs:
             out += _best_of(theirs, grant.extra, word, build, pick)
-    for at in UTILITY_GAINS:
+    for at in utilities:
         if at <= level:
             out += deal(at, None, 1)
     # **The theme's rows, when the character has one.** `#1282`: 509
