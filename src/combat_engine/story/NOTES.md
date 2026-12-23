@@ -3402,6 +3402,67 @@ Until that is fixed an ambush is harder than its page means.
 It is refused at load where the skill caps would then make the challenge
 impossible.
 
+## Three heroes or fewer: the fight is priced by the head (#1963)
+
+The adventures shrink a fight for four and say nothing of fewer. The compendium
+does, under "Encounter XP budget": the number of characters times the XP of one
+standard threat. So the printed XP comes down in step.
+
+Twelve fights from five adventures, five seeds each, every party at its
+adventure's first level, one AI playing both sides. Fights won of 60:
+
+| heroes | one foe fewer | by the head, minions first | by the head, minions last |
+|---|---|---|---|
+| 1 | 1 | 15 | 17 |
+| 2 | 10 | 17 | 23 |
+| 3 | 26 | 24 | 29 |
+| 4 | 33 | | |
+| 5 | 41, nothing taken | | |
+
+**Taking minions first was the obvious reading of "least important" and did
+nothing for three heroes.** A minion falls to one hit, so four of them are worth
+less than their price. The page moves only non-minions, and it is right.
+
+A hero alone still loses most fights: nobody is there to stand them up. So the
+inn says so before they set out.
+
+## A clue counts only if the players can be shown it (#1949)
+
+A person writes what has to be worked out, and code proves the clues. Counting
+words that match was not tried: what must be understood is a judgement, and a
+line that mentions a person need not point to them.
+
+First run over the six converted adventures: 41 things to work out, 35 thin and
+7 with no clue at all. **That is the conversion and not the books.** One page
+prints a letter that names the villain and says he has a spy; the converted
+fight has no place for a letter, so it was dropped, and nothing else in our copy
+says either thing.
+
+Thin does not fail the run, because the plot goes on whatever is missed.
+
+## Who comes with you is asked before the adventure (#1768)
+
+`tavern.gather` runs before the first scene: one hero is made for certain, then
+the player hires, describes a friend, makes another, or sets out short-handed.
+It is a run of questions with callables for the answers, the shape
+`maker.interview` has, so a terminal, a page and an instrument all drive it.
+
+**A friend is described in the player's words and a model reads them.** What it
+may add was settled by what it got wrong:
+
+* a name, a race and a tie must be words the player wrote, checked by code;
+* a class need not be, because that is the case the feature exists for. Asked in
+  one call with the other three, from bare class names, it was right for 6 lines
+  in 20. Asked alone with a line on what each class does, the common ones first,
+  it was right for 38 in 40, on lines that include the ones it was tuned on;
+* the order matters more than it should: alphabetical, every mage came back a
+  sorcerer;
+* a way out ("not said") was taken for lines that did give a job, so there is
+  none, and code blanks the class when a line holds only a name and a tie.
+
+**The inn is text and not a scene the DM plays**, and hires cost nothing. Both
+are left out rather than decided.
+
 ## Treasure is what the book prints (#1930)
 
 Camille, 2026-12-23:
@@ -3447,3 +3508,82 @@ the made-up parcels too, for the same reason.
 
 Of 35 breaks tried on purpose, one was not caught at first: a named item
 swapped for another of its level. The rule's named item had no level then.
+
+## The party that never rested (#1981)
+
+A rest happened only where a book had a page about resting. Three converted
+adventures have none, so a party went through as many as 34 fights on one
+day's strength, and a player had no way to ask. Found by accident, playing
+whole adventures to see what level the party reached (#1970): in one, a wizard
+walked into the second fight at 9 below zero.
+
+The printed rule is that a short rest needs five minutes and nothing else, so
+that is now what happens after a fight. **The page has to say no, not yes.**
+It says so rarely and plainly: a dungeon where the prisoner has hours left, a
+temple where nobody sleeps well.
+
+* **Refused is said in the players' words**, because the reason is usually the
+  story: `no_night` is read out as it is written.
+* **`NIGHT_AFTER = 2` is ours, not the book's.** The book says twelve hours and
+  `Campaign.clock` counts scenes. How often a party should sleep sets how hard
+  the game is, and is Camille's to say.
+* **The rest runs after the scene is over and again before the next.** The
+  second is for a game saved before any of this, whose party would otherwise
+  walk into one more fight unrested.
+* **A forfeited rest is now the next one**, not whichever rest scene came
+  next, which could be chapters away.
+* **A player's line is read by rule, not by the model**, so it works with none
+  running. "The rest of the gold" and "we should kill the rest" both read as
+  asking at first.
+* `drivers.unrested` had walked from fight to fight to get an unrested party.
+  Its scenes now say there is no time, which is the only way left to be one.
+* **The DM is told what was answered**, in the same words the players get.
+  Before, it could describe a night that was then refused.
+
+## Quests nobody was paid for (#1975, #1976)
+
+Three converted adventures wrote their quests on a scene. The loader reads
+them at the top of the file and said nothing, so five never paid. With them
+back, and the other printed ones written in, one adventure pays 1,036 XP a
+hero by its third chapter. The book's own totals for the first two are 511
+and 525. Before, it was 976, and level 2 takes 1,000.
+
+A printed figure is the whole party's. A "2nd-level major quest (625 XP)" is
+five monsters at 125. The code paid every hero all of it, which nobody saw
+because no such quest loaded. One adventure prints its awards per hero, so
+its figures are written in times five.
+
+A quest that rested on a fight was also done when the fight was lost.
+
+## What is found when the fight is over (#1964)
+
+The clue report (#1949) counted 41 things for players to work out in six
+converted adventures. 35 were thin and 7 had no clue. The books were not at
+fault. A letter on a body, a map in a desk and what a prisoner says all come
+*after* a fight, and a fight had nowhere to keep one, so converting dropped
+them.
+
+`Scene.finds` is that place. The pages were read again and 47 finds put back
+in the books' own words, with a few lines a conversation had lost.
+
+| | before | after |
+|---|---|---|
+| thin | 35 | 23 |
+| no clue at all | 7 | 0 |
+
+* **A find is kept on the record**, so a later scene can be asked about it.
+* **A miss is not printed.** Saying "nobody finds anything" tells the players
+  there was something. It is on `Step.noticing` for whoever checks.
+* **A search rolls on a board of its own that is never struck**, so it spends
+  nothing: the same trap `table.py` fell into with encounter powers.
+* **A lost fight finds nothing**, and a second visit does not find it twice.
+* **A prisoner is taken for granted.** Several books say "a captured one will
+  tell them", and no fight here ends in a capture, so a win tells it.
+
+Of the 23 left, 12 have three clues but every one needs a roll or sits in one
+scene. The other 11 are the books' own gaps. Nothing was made up to fill one.
+
+**What a book says somebody must say goes in `sets`, not `details`.** Several
+pages list what a person "wants to say". A detail is only offered to the DM,
+who may leave it out, and with no model nobody hears it. The report counted
+one as sure to be heard and no longer does.

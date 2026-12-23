@@ -260,6 +260,57 @@ def _rank(
     return sorted(ordered, key=key)
 
 
+#: The size the adventures call a weak party. They say nothing of a smaller one.
+WEAK = 4
+
+
+def _by_the_head(out: Dressed, scene: Scene, heads: int, stated: int) -> None:
+    """A fight for three or fewer: the printed XP, taken down with the heads.
+
+    The compendium's own encounter rule prices a fight as so much XP **per
+    character**, and is met when the total "equals" the budget "or slightly
+    exceeds it". So creatures leave until one more would go under. #1963.
+
+    **In the adventures' own order**, which moves nothing but full-strength
+    creatures, the lowest first. Minions go after those and the leader never.
+    Taking minions first was tried: it left the same hard hitters, and three
+    heroes won no more often than against the whole fight.
+    """
+    most = float(scene.xp) * heads / stated
+    first = tuple(out.refs)
+
+    def left() -> float:
+        return float(sum(_facts(r)[0] for r in out.refs))
+
+    def big(n: int) -> tuple[float, int, int]:
+        xp, level, _words, _role, rank = _facts(out.refs[n])
+        return WORTH.get(rank, 1.0), level, xp
+
+    def matters(n: int) -> tuple[bool, bool, tuple[float, int, int]]:
+        ref = out.refs[n]
+        return (_facts(ref)[4] == "minion", first.count(ref) == 1, big(n))
+
+    while True:
+        lead = max(range(len(out.refs)), key=big)
+        may = [n for n in range(len(out.refs)) if n != lead
+               and left() - _facts(out.refs[n])[0] >= most]
+        if not may:
+            break
+        gone = min(may, key=lambda n: (*matters(n), -n))
+        del out.refs[gone]
+        if gone < len(out.flavours):
+            del out.flavours[gone]
+    out.waves = [
+        replace(w, refs=w.refs[:max(1, -(-len(w.refs) * heads // stated))])
+        if w.refs else w for w in out.waves]
+    out.notes.append(
+        f"{scene.id}: a party ({heads}) well short of the module's {stated}, so "
+        f"the printed {scene.xp} XP comes down to {most:.0f} -- {len(out.refs)} "
+        f"of {len(first)} creature(s) stay, worth {left():.0f}"
+        + (", which is still a much harder fight than the page meant"
+           if left() > most * 1.5 else ""))
+
+
 def _for_party_size(
     out: Dressed, scene: Scene, party_level: int,
     party_size: int, stated_size: int,
@@ -301,6 +352,10 @@ def _for_party_size(
     if not out.refs or not scene.xp:
         return
     if int(party_size) == int(stated_size) or not stated_size:
+        return
+
+    if int(party_size) < min(WEAK, int(stated_size)):
+        _by_the_head(out, scene, int(party_size), int(stated_size))
         return
 
     # `_facts` already carries the rank, cached -- a second loader call

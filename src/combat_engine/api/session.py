@@ -125,15 +125,19 @@ class Turnstile:
 
     # -- the same machinery, for an answer that is not an index -------------
 
-    def ask_free(self, actor: int, kind: str, prompt: str) -> Any:
+    def ask_free(self, actor: int, kind: str, prompt: str,
+                 options: list[Any] | None = None) -> Any:
         """Park for a typed answer rather than a choice from a list.
 
         The story loop asks a person what their character *says*, which no
         list of options can express. Everything else about the parking is
         identical, which is why this shares `Turnstile` rather than
         copying forty lines of threading beside it.
+
+        `options` is what the page shows beside the question. The answer is
+        still whatever the caller reads it as.
         """
-        self._events.put(("ask", Question(kind, actor, prompt, [])))
+        self._events.put(("ask", Question(kind, actor, prompt, options or [])))
         return self._answers.get()
 
     def answer_free(self, said: Any) -> None:

@@ -319,6 +319,7 @@ sizes where a win rate is still noise.
 | `parity.py` | is every row the compendium prints accounted for in `game.db` — a reasoning error rather than a bug, so it is asked rather than assumed |
 | `gist.py` | runs `story/gist.py` over a converted module with a local model. `--score` checks it against a key and needs none. Not in `check.py`: needs `modules/` |
 | `shelf.py` | which pages of an imported book are adventure and which are setting; `--all`. Not in `check.py`: needs `modules/` |
+| `clues.py` | how many clues point to each thing an adventure's players must work out; `--lines` lists all they can be shown. Not in `check.py`: needs `modules/` |
 | `checks.py` | a book's look-and-listen lines and challenge numbers into its converted scenes, or listed for a person. `--write`; `--root` for a copy. Not in `check.py`: needs `modules/` |
 | `intake.py` | arm two's skeleton for a module, and what it dropped; `--all`, `--check-table` |
 | `ingest.py` | a module's pages into a story graph, locally; `--refresh` needs no model. Not in `check.py` — `--ingest` there is `leaks.py`'s flag, which is a different question |

@@ -136,6 +136,8 @@ class Persona:
     #: That is worth saying because `Campaign` is otherwise hand-serialised
     #: and a field written and not read resets silently on every load.
     personality: str = ""
+    #: How they come to be in the party, said to them: `tavern.join`. #1768.
+    tie: str = ""
 
     @classmethod
     def drawn(cls, who: str, name: str) -> Persona:
@@ -355,6 +357,11 @@ class Campaign:
     #: Extended rests taken. The second of the two units a timeline entry
     #: can be due in; scenes played is `len(visited)` and needs no field.
     rests: int = 0
+    #: Rests taken between scenes: `[scenes played by then, a night's sleep?]`.
+    #: A rest scene is in `visited` and is not repeated here. #1981.
+    camps: list[list[int]] = field(default_factory=list)
+    #: `"short"` or `"night"`, asked for during a scene and taken after it.
+    wants_rest: str = ""
     #: Timeline entries already fired or cancelled, by `<when><unit>:<scene>`.
     #: **Without this an entry fires every transition once its tick passes**,
     #: because "due" is a comparison against a counter that only goes up.
@@ -558,6 +565,8 @@ def to_dict(campaign: Campaign) -> dict:
         # this for free through `asdict` and `_sheet`'s tolerant filter.
         "encounters": campaign.encounters,
         "rests": campaign.rests,
+        "camps": [list(c) for c in campaign.camps],
+        "wants_rest": campaign.wants_rest,
         # **The one field that was missing, and it was the whole class above
         # rather than a near miss**: `without` was declared, read and written
         # by `deprive`, and in neither direction here, so a party three days
@@ -659,6 +668,8 @@ def from_dict(raw: dict) -> Campaign:
             for k, v in (raw.get("cleared") or {}).items()
         },
         denied=bool(raw.get("denied", False)),
+        camps=[[int(n) for n in c] for c in raw.get("camps") or []],
+        wants_rest=str(raw.get("wants_rest", "")),
         behind={str(k): int(v) for k, v in (raw.get("behind") or {}).items()},
         harder={str(k): int(v) for k, v in (raw.get("harder") or {}).items()},
         quests={str(k): str(v)

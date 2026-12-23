@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. **A letter, map or confession found once it is over goes in `finds`.** |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -35,6 +35,8 @@ between all of them. The combat engine is a thing this drives.
 | `llm.py` | the model. A `Role` per job, two backends, a URL that can be a Tailscale host. |
 | `dm.py` | the Anthropic DM. Predates `llm.py` and is **unexercised live** (#794). |
 | `maker.py` | a character built by answering questions instead of being dealt. |
+| `clues.py` | what the players must work out, and the lines that point to it, each proved. A person writes the list. **Play does not read it yet** (#1949). |
+| `tavern.py` | who comes along, asked before the first scene. **A name, race or tie must be the player's own word**; only a class may be the model's. |
 | `save.py`, `run.py` | the campaign, written down and played one scene at a time. |
 | `scripts/play.py` | the way in. `check.py` runs it. |
 
@@ -259,10 +261,10 @@ design.
   so a prevented event is retired rather than pending for ever, a
   cancellation is **announced**, and `says` is told to the players — a
   deadline is useless as pacing if it is a secret.
-* **An extended rest is once per day.** A short rest does not launder one; a
-  refused extended rest is still a short rest; the answer is derived from
-  `visited` rather than counted into a field. The refusal must not print the
-  benefit it declined to give.
+* **The party rests by itself after a fight, and sleeps when a player asks**
+  (`run.rest`). A page that forbids either says why in `no_rest` or
+  `no_night`, **in words to the players**. A night is once per day, one
+  refused in a rest scene is a short rest, and a refusal prints no benefit.
 * **Beats run BEFORE the rest, and the ordering is load-bearing.**
   `Table.strike` harvests the board's counts back over every sheet, so beats
   after the restoration write a board's resource state on top of it.
@@ -350,9 +352,9 @@ design.
   `easier` together is refused rather than cancelled out. **A scene stating
   its own `xp` is not re-priced** — a module that prints a number for its
   own encounter is more trustworthy than our curve.
-* **Party size is one adjustment, not one per missing character**, and it
-  fires only for a scene stating its own XP, since a scene without one is
-  already scaled through `per_head`.
+* **A party of four loses one creature, as printed; three or fewer take the
+  printed XP down by the head.** Only for a scene stating its own XP: without
+  one it is already scaled through `per_head`.
 * **A fight reached without a rest is scaled back.** Short or extended both
   count — an extended rest is strictly more, so distinguishing them would
   make a night's sleep worth less than five minutes. A conversation is not a
@@ -437,9 +439,9 @@ design.
 * **A quest carries a state, not a flag** — `"" | "open" | "done" |
   "failed"` — because two active quests may be mutually exclusive, so
   completing one must be able to **fail** the other and a failed quest must
-  stay failed. **Any kind of scene may grant one.** Its XP is carried and
-  **not** awarded, and the line says `unspent` so nobody reads it as
-  working.
+  stay failed. **Any kind of scene may grant one.** Its `xp` is the whole
+  party's figure, it goes at the top of the module and never on a scene, and
+  one resting on a fight needs the fight won.
 * **A found item is carried, not worn**, and that is the whole reason no
   `winrate` run is owed: nothing in a fight reads `Sheet.carried`.
   **Equipping from inventory is the part that would owe the measurement**,
@@ -499,9 +501,7 @@ design.
   `policy` — the only one that touches all four, which makes it the
   integration point, the same position `api/` is in. **Prefer pushing a rule
   down to where it belongs over adding a fifth thing this layer knows.**
-* `story/` is imported by `api/session.py`, `scripts/fight.py`,
-  `scripts/replay.py` and `scripts/drivers.py`. Count it rather than quoting
-  this: `grep -rl "combat_engine.story" --include=*.py .`
+* Who imports `story/`: `grep -rl "combat_engine.story" --include=*.py .`
 
 ## Checking
 
