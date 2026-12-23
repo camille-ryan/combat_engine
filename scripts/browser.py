@@ -707,8 +707,12 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that("longsword" in page.locator("#step-note").inner_text(),
                "the weapon step says what the hero holds",
                page.locator("#step-note").inner_text())
+    pick("w3610")
+    settled = page.locator("#hero-holds").inner_text()
+    check.that("longsword" in settled, "pressing the suggested weapon puts it in hand",
+               settled)
     before = page.locator("#hero-holds").inner_text()
-    pick("w3619")
+    pick("w3612")
     held = page.locator("#hero-holds").inner_text()
     check.that(held != before and "greataxe" in held and page.locator("#hero .down").count() > 0,
                "a new weapon is in hand at once, and the number it cost is marked",
@@ -721,8 +725,8 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                       "getComputedStyle(e).webkitLineClamp === 'none'", e.element_handle())
         for e in page.locator(".pick-text").all()),
         "every power shows its whole text")
-    for more in page.locator(".more").all():
-        more.click()
+    check.that(page.locator(".more").count() == 0,
+               "every power is on the page, with none behind a button")
     boxes = page.locator(".pick-box")
     check.that(boxes.count() > 0 and page.locator(".pick.grey .pick-why").count()
                == page.locator(".pick.grey").count() > 0,
@@ -755,7 +759,8 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     step("Feats")
     page.fill(".hero-group input[type=search]", "leads to these")
     page.wait_for_timeout(100)
-    check.that(page.locator(".pick").count() == page.locator(".pick-leads").count() > 0,
+    check.that(page.locator(".pick").count()
+               == page.locator(".pick:has(.pick-leads)").count() > 0,
                "a feat that starts a chain can be found, and says what follows it")
     page.locator(".shelves .chip", has_text="For your people").click()
     page.fill(".hero-group input[type=search]", "zzzz")

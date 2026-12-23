@@ -83,7 +83,14 @@ function say(text) {
  */
 function choose(group, ref) {
   const slots = group.slots;
-  if (slots.some((s) => s.picked === ref)) return;
+  const already = slots.find((s) => s.picked === ref);
+  if (already) {
+    // Pressing what is suggested settles it: a later change will not move it.
+    if (state.answers[already.id] === ref) return;
+    state.answers[already.id] = ref;
+    refresh();
+    return;
+  }
   const at = slots.findIndex((s) => !(s.id in state.answers));
   const left = slots.map((s) => s.picked);
   left.splice(at < 0 ? 0 : at, 1);
@@ -182,8 +189,9 @@ function choices(group) {
   if (group.note) box.append(div("group-note", group.note));
   const all = listed(group);
   const list = div("picks");
-  // Classes are few and short, and each has its picture: all of them, always.
-  const whole = id.startsWith("class:") || all.length <= FIRST;
+  // Every class and every power is on the page, never behind a button.
+  const short = id.startsWith("class:") || all.length <= FIRST;
+  const whole = short || id.startsWith("power:");
   const fill = () => {
     clear(list);
     const word = (state.find[id] || "").toLowerCase();
@@ -211,7 +219,7 @@ function choices(group) {
     }
     if (!found.length) list.append(div("picks-rest", "Nothing here has that word in it."));
   };
-  if (!whole) {
+  if (!short) {
     const find = document.createElement("input");
     find.type = "search";
     find.placeholder = `Find a word in these ${all.length}`;

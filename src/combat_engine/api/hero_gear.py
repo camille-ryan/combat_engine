@@ -121,6 +121,7 @@ class Fixer:
     def __init__(self, sheet: Sheet, gear: Gear, slots: dict[str, maker.Question],
                  picked: dict[str, str], answers: dict[str, str], wire: Wire) -> None:
         self.sheet, self.gear, self.wire = sheet, gear, wire
+        self._gear: dict[str, Gear] = {}
         # The build before any hand was kept free, or no fix could bring a shield.
         who = sheet.character
         self.line, self.build = who.line, chargen.build_of(sheet.cls, sheet.build)
@@ -188,13 +189,25 @@ class Fixer:
 
     def _with(self, ref: str, feat: str) -> bool:
         """Does taking the feat really do it? Only a hero built with it can say."""
+        return in_play(ref, self._gear_with(feat, ref))
+
+    def opened_by(self, feat: str, powers: Iterable[str]) -> list[str]:
+        """The powers the feat's own weapon makes usable, of those that are not."""
+        row = get(feat)
+        arms = set(row.proficiency) if row is not None else set()
+        mine = [p for p in powers if arms & makers_of(p)]
+        if mine and feat not in self._gear:
+            self._gear[feat] = self._gear_with(feat)
+        return [p for p in mine if in_play(p, self._gear[feat])]
+
+    def _gear_with(self, feat: str, *more: str) -> Gear:
         who = self.sheet.character
         at = int(self.feat_slot.split(":")[1])
         feats = [*who.feats[:at], feat, *who.feats[at + 1:]]
         world = blank_world(0)
         eid = chargen.spawn(
-            world, replace(who, feats=feats, powers=[*who.powers, ref]), (3, 3))
-        return in_play(ref, world.need(eid, Gear))
+            world, replace(who, feats=feats, powers=[*who.powers, *more]), (3, 3))
+        return world.need(eid, Gear)
 
     def feat(self, ref: str) -> dto.HeroFixDTO | None:
         opens = makers_of(ref)
@@ -244,9 +257,10 @@ def follows() -> dict[str, tuple[str, ...]]:
     return {k: tuple(v) for k, v in out.items()}
 
 
-def leads(feat: str, powers: Iterable[str], wire: Wire) -> list[str]:
+def leads(feat: str, powers: Iterable[str], fixer: Fixer) -> list[str]:
     """What taking this feat opens up: later feats, and powers its weapon can make."""
     out = []
+    wire = fixer.wire
     gates = feat_gates()
     then = []
     for ref in follows().get(feat, ()):
@@ -254,9 +268,7 @@ def leads(feat: str, powers: Iterable[str], wire: Wire) -> list[str]:
         then.append(wire.power(ref) + (f" (level {at})" if at > 1 else ""))
     if then:
         out.append(f"Leads to these feats: {', '.join(then)}.")
-    row = get(feat)
-    arms = set(row.proficiency) if row is not None else set()
-    made = [wire.power(p) for p in powers if arms & makers_of(p)]
+    made = [wire.power(p) for p in fixer.opened_by(feat, powers)]
     if made:
         out.append(f"Opens these powers: {', '.join(made)}.")
     return out

@@ -220,7 +220,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         more["why"], more["fixes"] = fixer.why(ref)
     elif q.key == "feat":
         label, text, suits = wire.power(ref), _printed(ref), ref in q.suits
-        more["leads"] = hero_gear.leads(ref, locked, wire)
+        more["leads"] = hero_gear.leads(ref, locked, fixer)
         on = hero_gear.after(ref, sheet.feats)
         more["follows"] = wire.power(on) if on else ""
         more["shelf"] = hero_gear.sort_of(ref)
