@@ -219,12 +219,10 @@ def slayer_handy(c: Cast) -> None:
     once-a-turn limit, refilled by `Gear.draws_left` at the start of each
     of this creature's turns.
 
-    *"And then draw another weapon"* is the same allowance spent twice and
-    needs nothing: a stow and a draw are both draws to `actions._wielding`,
-    so one free action covering the pair is what `per_turn=1` on a free
-    cost already means.
+    *"And then draw another weapon"* is `swaps=True`: one use puts a weapon away
+    and draws, or draws twice.
     """
-    c.draws_free(cost=ActionType.FREE, per_turn=1, on=c.me,
+    c.draws_free(cost=ActionType.FREE, per_turn=1, swaps=True, on=c.me,
                  until=When.ENCOUNTER)
 
 

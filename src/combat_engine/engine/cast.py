@@ -30443,7 +30443,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             # taking a weapon off the floor is the one way an arbitrary
             # one reaches a hand. `actions._picking_up` applies the same
             # rule at the menu. #1241.
-            if _can_wield(self.world, who, item.weapon):
+            if _can_wield(self.world, who, item.weapon) \
+                    or not gear.room_for(item.weapon):
                 continue
             gear.weapons.append(item.weapon)
             gear.wield(item.weapon)
@@ -30467,14 +30468,17 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         first stowed one is taken, which is what a card saying only "a
         weapon" means.
 
-        False when there is nothing stowed to take, so a row can tell.
+        False when there is nothing stowed to take, so a row can tell, and when
+        no hand is free for it: the card pays for the draw and not for putting
+        anything away. #1961.
         """
         who = on if on is not None else self.me
         gear = self.world.get(who, Gear)
         if gear is None:
             return False
         wanted = [w for w in gear.weapons
-                  if w.ref in gear.stowed and (not ref or w.ref == ref)]
+                  if w.ref in gear.stowed and (not ref or w.ref == ref)
+                  and gear.room_for(w)]
         if not wanted:
             return False
         gear.wield(wanted[0])
@@ -30495,9 +30499,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
 
         One verb each way rather than one with a flag, because a row says
         one or the other and `c.stow()` reads as the card does. `Gear.wield`
-        already stows whatever cannot share a hand with what is taken up,
-        so this is only for a card that puts something away and takes up
-        nothing.
+        stows whatever cannot share a hand with what is taken up, and a card
+        that pays for a draw does not pay for that: `draw` refuses instead.
         """
         who = on if on is not None else self.me
         gear = self.world.get(who, Gear)
@@ -30521,10 +30524,16 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         cost: ActionType = ActionType.FREE,
         per_turn: int = -1,
         only: str = "",
+        stows: bool = False,
+        swaps: bool = False,
         on: int | None = None,
         until: When = When.ENCOUNTER,
     ) -> Effect | None:
         """Make taking a weapon up cost less than the printed minor action.
+
+        `stows` is "draw **or sheathe**": putting one away has the same price and
+        uses the same allowance. `swaps` is "stow a weapon **and then** draw
+        another": one use does both. #1961.
 
         "Once per turn, you can draw or sheathe a weapon as a free action
         instead of a minor action." The draw itself is already offered --
@@ -30546,11 +30555,11 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if gear is None:
             return None
         was = (gear.draw_cost, gear.draws_left, gear.draw_allowance,
-               gear.draw_only)
+               gear.draw_only, gear.draw_stows, gear.draw_swaps)
 
         def restore() -> None:
             (gear.draw_cost, gear.draws_left, gear.draw_allowance,
-             gear.draw_only) = was
+             gear.draw_only, gear.draw_stows, gear.draw_swaps) = was
 
         # The effect first, as `forbid` and `rolls_with` do.
         effect = self.world.effects.apply(
@@ -30562,6 +30571,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear.draw_cost = cost
         gear.draws_left = gear.draw_allowance = per_turn
         gear.draw_only = only
+        gear.draw_stows, gear.draw_swaps = stows, swaps
         # `on_suspend` only -- `Effects._lift` runs it on expiry too.
         effect.on_suspend.append(restore)
 
@@ -30569,6 +30579,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             gear.draw_cost = cost
             gear.draws_left = gear.draw_allowance = per_turn
             gear.draw_only = only
+            gear.draw_stows, gear.draw_swaps = stows, swaps
 
         effect.on_resume.append(rearm)
         return effect
@@ -30986,8 +30997,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear = self.world.get(self.me, Gear)
         if gear is None:
             return False
-        held = list(gear.held)
-        if len(held) >= 2 or any(w.two_handed for w in held):
+        if not gear.room_for(arm):
             return False
         gear.weapons.append(arm)
         gear.wield(arm)
@@ -31047,7 +31057,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             return False
         found: list[tuple[int, int]] = []
         for eid, item in sorted(self.world.each(Item)):
-            if item.owner or item.weapon is None or item.was != who:
+            if item.owner or item.weapon is None or item.was != who \
+                    or not gear.room_for(item.weapon):
                 continue
             where = self.world.get(eid, Position)
             if where is None:

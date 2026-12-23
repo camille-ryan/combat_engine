@@ -3378,6 +3378,17 @@ class Gear:
     #: across all 55 sites, none compares against True or False.
     shield: int = 0
     armour: str = "cloth"
+    #: A shield taken off, as the weight `shield` had. Nothing while it is on. #1961.
+    shield_off: int = 0
+    #: May a draw at `draw_cost` put a weapon away first? "Draw or stow a weapon
+    #: and then draw another." #1961.
+    draw_swaps: bool = False
+    #: One of the two draws such a card prints has been made. Forgotten each turn.
+    draw_half: bool = False
+    #: Is putting a weapon away at `draw_cost` too? "Draw or sheathe a weapon."
+    draw_stows: bool = False
+    #: May one minor action put a weapon away and draw another? `f3145`.
+    swaps_minor: bool = False
     #: What is on the belt rather than in the hands, by weapon ref.
     stowed: set[str] = field(default_factory=set)
     #: Weapons that fill the **off hand** without being melee weapons.
@@ -3899,6 +3910,10 @@ class Gear:
     def wield(self, weapon: Weapon) -> None:
         """Take that weapon in hand, putting away whatever cannot share it.
 
+        **What it puts away is free here, so nothing a creature does in a fight may
+        lean on that.** `room_for` is the question to ask first. This is for a
+        grip being set up, and for a card that hands somebody a weapon. #1961.
+
         A two-handed weapon needs both hands, so everything else goes away.
         Otherwise a second one-hander may stay -- which is what a ranger
         fighting with two blades is doing.
@@ -3920,8 +3935,9 @@ class Gear:
             self.stowed |= going
             return
         keep = [weapon]
+        hands = 1 if self._shield_hand([weapon, *self.held]) else 2
         for other in self.held:
-            if other.ref == weapon.ref or other.two_handed or len(keep) >= 2:
+            if other.ref == weapon.ref or other.two_handed or len(keep) >= hands:
                 continue
             keep.append(other)
         # **A natural weapon is never stowed**, because it is not a thing
@@ -4081,12 +4097,38 @@ class Gear:
         which is what `powers/wizard/level_0._sword_hand` has always
         asked by hand and what `cf:wizard-bladesinger-f0` requires.
         """
-        taken = 1 if self.shield else 0
+        taken = 1 if self._shield_hand(self.held) else 0
         for arm in self.held:
             if arm.natural:
                 continue
             taken += 2 if arm.two_handed else 1
         return max(0, 2 - taken)
+
+    def _shield_hand(self, held: list[Weapon]) -> bool:
+        """Does a shield fill a hand of its own? Not when it is the weapon."""
+        return bool(self.shield) and all(w.slug != "spiked-shield" for w in held)
+
+    def room_for(self, weapon: Weapon, *, without: Weapon | None = None) -> bool:
+        """Are there hands free to take this up? `without` one it would put away.
+
+        Drawing puts nothing away: that is a minor action of its own, or a free
+        one to let go of it. #1961.
+        """
+        if weapon.natural:
+            return True
+        free = 2 - (1 if self._shield_hand([weapon, *self.held]) else 0) - sum(
+            2 if w.two_handed else 1 for w in self.held
+            if not w.natural and w is not without)
+        return free >= (2 if weapon.two_handed else 1)
+
+    def swapped_for(self, weapon: Weapon) -> Weapon | None:
+        """The one held weapon to put away so this can be drawn, if one is enough.
+
+        What is being swung first: that is the one a creature means to change.
+        """
+        held = [w for w in self.held if not w.natural]
+        held.sort(key=lambda w: w is not self.main)
+        return next((w for w in held if self.room_for(weapon, without=w)), None)
 
     @property
     def implement(self) -> Weapon | None:
