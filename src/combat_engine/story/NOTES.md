@@ -3401,3 +3401,38 @@ Until that is fixed an ambush is harder than its page means.
 **One more success** is a cost like `failure`, landing on a later challenge.
 It is refused at load where the skill caps would then make the challenge
 impossible.
+
+## Treasure is what the book prints (#1930)
+
+Camille, 2026-12-23:
+
+> *"The book. For modules converted from 2e I don't thik it can convert
+> treasure directly. I think 4e also has an expected wealth by level, and we
+> should adjust treasure parcels if the party starts to fall behind."*
+
+`Scene.treasure` is the page's own. **One scene with it turns the made-up
+parcels off for the whole adventure**: a fight whose page prints nothing pays
+nothing, where before it paid a parcel. An adventure with none anywhere, which
+is every older edition, is dealt parcels as it was.
+
+What a party should have is ten parcels a level, coins and priced items
+together, counted from the level and XP it began at. What it has found is
+`Campaign.found`, and an item counts at its price whether or not it is sold.
+More than one parcel behind, and the next won fight adds gold, two parcels'
+worth at most. **One and two are this engine's figures**; the page says to
+adjust and gives none. A party that is ahead has nothing taken away.
+
+Reward money for a quest is not in here, except where a book's own list of
+parcels counts it. It is paid by somebody for something, and `Scene.treasure`
+is what lies on the floor.
+
+A lost scene finds nothing, and a place is searched once. An amount too small
+to split is kept for next time (`Campaign.change`): one book pays 34 silver
+for its first fight.
+
+**An item drawn by level is one to keep.** The first run gave a potion and
+an arrow where the page said *a level 3 magic item*. `USED_UP` is left out of
+the made-up parcels too, for the same reason.
+
+Of 35 breaks tried on purpose, one was not caught at first: a named item
+swapped for another of its level. The rule's named item had no level then.

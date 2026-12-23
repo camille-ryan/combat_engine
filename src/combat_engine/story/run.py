@@ -35,6 +35,7 @@ like it worked.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -92,6 +93,7 @@ from .module import (
     LATER,
     SHELTERED,
     Cost,
+    Haul,
     Module,
     Scene,
     Vignette,
@@ -404,6 +406,8 @@ def begin(module: Module, *, seed: int = 0, pcs: list[str] | None = None) -> Cam
     return Campaign(
         module=module.id, seed=seed, scene=module.start,
         party=party, flags=dict(module.flags),
+        began=(party.sheets[0].level, party.sheets[0].xp) if party.sheets
+        else (),
     )
 
 
@@ -443,7 +447,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
               Finished(module=campaign.module, visited=campaign.visited)],
         flags=dict(module.flags),
         visited=[], recalled=[], fired=[], cleared={}, behind={}, quests={},
-        without={}, encounters=0, rests=0, parcels=0, denied=False,
+        without={}, encounters=0, rests=0, parcels=0, looted=[], denied=False,
         aftermath="",
     )
 
@@ -3138,6 +3142,112 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
 
 def hoard(campaign: Campaign, module: Module, scene: Scene,
           made: Step) -> None:
+    """What the party finds here, and more of it when it is behind. #1930.
+
+    > *"The book. For modules converted from 2e I don't thik it can convert
+    > treasure directly. I think 4e also has an expected wealth by level,
+    > and we should adjust treasure parcels if the party starts to fall
+    > behind."*
+
+    So a book that prints treasure is followed, scene by scene, and one that
+    prints none gets made-up parcels. Either way a won fight adds gold when
+    what the party has found is short of what the game expects.
+    """
+    sheets = campaign.party.sheets
+    if made.outcome == "lost" or not sheets:
+        return
+    ahead = max(sheets, key=lambda s: (s.level, s.xp))
+    if not campaign.began:
+        # A save from before this was counted. It starts even.
+        campaign.began = (ahead.level, ahead.xp)
+    if scene.treasure is not None and scene.where not in campaign.looted:
+        campaign.looted.append(scene.where)
+        _haul(campaign, scene, scene.treasure, made)
+    if scene.kind != "combat" or made.outcome != "won":
+        return
+    if not any(s.treasure for s in module.scenes.values()):
+        if ahead.level > campaign.parcel_level:
+            if campaign.parcel_level:
+                campaign.parcels = 0
+            campaign.parcel_level = ahead.level
+        _parcel(campaign, module, scene, made)
+    want = treasure.expected(campaign.began, ahead.level, ahead.xp, len(sheets))
+    extra = treasure.catch_up(want - campaign.found, ahead.level, len(sheets))
+    if extra:
+        each = _share(campaign, extra)
+        made.say(
+            f"Treasure: {extra} gp more, {each} each. The party has found "
+            f"{campaign.found - extra:.0f} gp worth where {want:.0f} is "
+            f"expected at level {ahead.level}.", "note",
+            f"The party finds {extra} more gold pieces: {each} each.")
+
+
+def _share(campaign: Campaign, gold: float) -> int:
+    """Split gold evenly and keep what will not split. What each one gets."""
+    sheets = campaign.party.sheets
+    campaign.found += gold
+    pot = round(gold + campaign.change, 2)
+    each = int(pot // len(sheets))
+    campaign.change = round(pot - each * len(sheets), 2)
+    for sheet in sheets:
+        sheet.coins += each
+    return each
+
+
+def _gold(amount: float) -> str:
+    return f"{amount:g}"
+
+
+def _haul(campaign: Campaign, scene: Scene, haul: Haul, made: Step) -> None:
+    """Hand over what the page prints, once per place."""
+    sheets = campaign.party.sheets
+    draw = _stream(campaign, scene, "treasure")
+    sold = [f for f in haul.finds if f.gp]
+    gold = haul.coins + sum(f.gp * f.count for f in sold)
+    if gold:
+        each = _share(campaign, gold)
+        got = [f"{f.what} (worth {_gold(f.gp)} gold"
+               + (f", and there are {f.count} of them)" if f.count > 1
+                  else ")") for f in sold]
+        if haul.coins:
+            got.append(f"{_gold(haul.coins)} gold pieces")
+        made.say(
+            f"Treasure, as printed: {_gold(gold)} gp, {each} each, "
+            f"{_gold(campaign.change)} left over.", "note",
+            f"The party finds {plain.listed(got)}. "
+            + (f"That is {each} gold each." if each else
+               "It is too little to share out yet, so they keep it together."))
+    for f in haul.finds:
+        if f.gp:
+            continue
+        for _ in range(f.count):
+            ref = loot.find(re.sub(r"^\+\d+\s+", "", f.what)) if f.what else ""
+            swapped = f.what and not ref
+            if not ref and f.level:
+                ref = treasure.item_for(f.level, draw)
+            if not ref:
+                made.say(
+                    f"Treasure: the page has {f.what!r} and no item matches "
+                    "it, so nothing was carried away.", "note",
+                    "The party is offered this, but the game has no such "
+                    f"item, so nobody carries it: {f.what}.")
+                continue
+            level, cost = treasure.price(ref, f.level)
+            campaign.found += cost
+            slot = min(range(len(sheets)),
+                       key=lambda n: (sum(sheets[n].carried.values()), n))
+            sheets[slot].carried[ref] = sheets[slot].carried.get(ref, 0) + 1
+            kind = plain.item(ref) + (f" (level {level})" if level else "")
+            made.say(
+                f"Treasure, as printed: {ref}, level {level}"
+                + (f", in place of {f.what!r}, which is not written"
+                   if swapped else "") + ".", "note",
+                f"{_who(campaign, slot)} finds {kind}, and packs it away. "
+                "It is not in use.", (Thing(ref, kind, both=True),))
+
+
+def _parcel(campaign: Campaign, module: Module, scene: Scene,
+            made: Step) -> None:
     """Hand the party the next monetary parcel. #969.
 
     No treasure was awarded anywhere -- a party finished a module with
@@ -3173,12 +3283,8 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
     putting one *in play* is the part that would owe the measurement.
     Nothing equips from inventory today.
 
-    Nothing resets `parcels`, because nothing levels up (#1013). So the
-    level's parcels are the module's lot, and that is stated rather than
-    hidden.
+    `hoard` starts the count again when the party reaches a new level.
     """
-    if scene.kind != "combat" or made.outcome != "won":
-        return
     level = scene.level or module.party_level
     # **The item parcels first**, which is the order the page lists them
     # in and the order DMG2's alternative rewards assume -- they replace
@@ -3199,6 +3305,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
         # wrong step for a party of four and raised for a party of eight.
         ref, is_reward, step = found[campaign.parcels]
         campaign.parcels += 1
+        campaign.found += treasure.price(ref, level + step)[1]
         # **To one character, not split.** An item is one object; the coin
         # half divides because coin does. Round-robin by parcel so a
         # four-item level does not load one sheet.
@@ -3253,6 +3360,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
         return
     parcel = purse[spent]
     campaign.parcels += 1
+    campaign.found += parcel
     each = treasure.per_head(parcel, len(campaign.party.sheets))
     for sheet in campaign.party.sheets:
         sheet.coins += each
