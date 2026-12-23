@@ -129906,10 +129906,13 @@ def a_fight_says_how_it_went_and_the_next_scene_carries_it(out: Result) -> None:
 
     def play(seed: int, scenes: list[dict] | None = None,
              steps: int = 1) -> tuple:
+        # Every other fight is a standard one. Heroes holding only what their
+        # pages give lose most hard ones, so those alone end two ways. #1923.
+        first = HARD if seed % 2 else {**HARD, "difficulty": "standard"}
+        scenes = scenes or [first, TALK, AFTER]
         built = mod.parse(
             {"id": "probe", "party_level": 4, "party_size": 4,
-             "start": (scenes or [HARD, TALK, AFTER])[0]["id"],
-             "scenes": scenes or [HARD, TALK, AFTER]}, Path("<driver>"))
+             "start": scenes[0]["id"], "scenes": scenes}, Path("<driver>"))
         campaign = run_mod.begin(built, seed=seed)
         campaign.control = ["ai"] * len(campaign.party.sheets)
         made = []
@@ -129957,7 +129960,8 @@ def a_fight_says_how_it_went_and_the_next_scene_carries_it(out: Result) -> None:
         campaign, made = play(seed)
         fight = made[0]
         sheets = campaign.party.sheets
-        if sheets:
+        # A lost fight ends the story, whoever is still on the sheet. #1923.
+        if sheets and fight.outcome == "won":
             survived.append(seed)
         bloodied = sum(
             1 for s in sheets
