@@ -11161,7 +11161,7 @@ HANDS_OVER: dict[str, str] = {
     "cf:assassin-executioner-f11": "p13806",
 }
 
-#: Everybody's own swing, which no gear may take away either.
+#: A swing with a weapon, which no gear may take away either.
 BASIC = "mba"
 
 _GEAR_COST: dict[tuple[object, ...], int] = {}
@@ -11234,7 +11234,12 @@ def _probe_gear(row, held: Sequence[Weapon], belt: Sequence[Weapon],  # noqa: AN
     gear.counts_as += waived
     eid = world.spawn(Ident(ref="gear"), Position(square=(1, 1)),
                       Side(team="party"), Stats(level=1), gear)
-    if not unmet_requirement(world, eid, row):
+    def works() -> bool:
+        # A punch is open to anybody and is not worth keeping a weapon for.
+        return (not unmet_requirement(world, eid, row)
+                and not gear.barehanded(row.ref))
+
+    if works():
         return 0
     if not draws:
         return NEVER
@@ -11245,7 +11250,7 @@ def _probe_gear(row, held: Sequence[Weapon], belt: Sequence[Weapon],  # noqa: AN
             gear.wield(arm)
         elif not arm.natural:
             gear.stowed.add(arm.ref)
-        if not unmet_requirement(world, eid, row):
+        if works():
             return 1
     return NEVER
 

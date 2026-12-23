@@ -165536,7 +165536,9 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
                 bad = dead(world, eid)
                 if bad:
                     wrong[(cls, chassis, leg.name, str(level))] = bad
-                if cls == "fighter" and unmet_requirement(world, eid, swing):
+                if cls == "fighter" and (
+                        unmet_requirement(world, eid, swing)
+                        or world.need(eid, Gear).barehanded("mba")):
                     swingless.append((chassis, leg.name, str(level)))
     out.that(len(asked) > 100,
              "the heroes really hold powers that ask for gear",
@@ -165546,7 +165548,7 @@ def a_dealt_hero_can_make_its_powers(out: Result) -> None:
              " over every kind and every leg it can take",
              f"{list(wrong.items())[:6]}")
     out.that(not swingless,
-             "and every fighter starts able to make a basic melee attack",
+             "and every fighter starts able to swing a weapon, not a fist",
              f"{swingless[:6]}")
 
     # -- each leg's gear is what its powers ask for -----------------------
