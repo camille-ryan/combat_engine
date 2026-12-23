@@ -213,6 +213,12 @@ def hero_wanted(story: Story) -> int:
     return question.options[0]["level"] if question and question.kind == "hero" else 0
 
 
+def rising(story: Story) -> int | None:
+    """Which hero the story waits on to gain a level, or `None`. #1951."""
+    question = story.gate.question
+    return question.chooser if question and question.kind == "level" else None
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -244,6 +250,13 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             return str(said.get("speech", "")), str(said.get("doing", ""))
         return str(said), ""
 
+    def level_up(campaign: Campaign, slot: int) -> chargen.Character | None:
+        level = campaign.party.sheets[slot].level + 1
+        name = campaign.persona(slot).name
+        came = story.gate.ask_free(slot, "level", f"{name} has reached level {level}.",
+                                   [{"level": level}])
+        return came if isinstance(came, chargen.Character) else None
+
     def body() -> None:
         held = None
         if story.streaming:
@@ -268,6 +281,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             ask_human=ask,
             narrate=lambda line: story.seen(line, scene),
             held=held,
+            level_up=level_up,
         )
         # **Cleared when the beat ends**, so the page stops showing a
         # phase for a model nobody is asking. A flag nothing clears is
@@ -381,7 +395,8 @@ def state(story: Story) -> dict[str, Any]:
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt,
              # `say` for a hero's line, `tell` for a plain one, `choose` for
-             # one of `options`, `hero` to make somebody.
+             # one of `options`, `hero` to make somebody, `level` to pick what
+             # hero `slot` gains.
              "kind": question.kind, "options": question.options}
             if question else None
         ),

@@ -2950,8 +2950,26 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
                 )
 
 
+#: Asks the player who plays hero `slot` how they level. `None` is no answer, and
+#: the hero levels the way a companion does. #1951.
+LevelUp = Callable[[Campaign, int], chargen.Character | None]
+
+
+def _grow(campaign: Campaign, slot: int, level_up: LevelUp | None) -> chargen.Character:
+    """One level for one hero, written onto its sheet. Raises at the top level.
+
+    Only a hero a person plays is asked about.
+    """
+    sheet = campaign.party.sheets[slot]
+    up = chargen.advance(sheet.character, seed=campaign.seed)
+    if level_up is not None and campaign.controls(slot) == "human":
+        up = level_up(campaign, slot) or up
+    sheet.grow(up)
+    return up
+
+
 def reward(campaign: Campaign, module: Module, scene: Scene,
-           made: Step) -> None:
+           made: Step, level_up: LevelUp | None = None) -> None:
     """Pay what the scene was worth, and say when somebody is ready. #967.
 
     > *Experience points (XP) are the fundamental reward of the game, just
@@ -3108,8 +3126,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         if i not in campaign.advanced:
             campaign.advanced.append(i)
         want = sheet.level + 1
+        feats, powers = set(sheet.feats), set(sheet.powers)
         try:
-            up = chargen.advance(sheet.character, seed=campaign.seed)
+            up = _grow(campaign, i, level_up)
         except ValueError as refused:
             # **The ceiling is a real answer and is said out loud.** A
             # heroic corpus has nothing above 10, so a character that
@@ -3124,11 +3143,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
                 f"{sheet.level} is as high as this game goes.",
             )
             continue
-        gained_feats = [f for f in up.feats if f not in set(sheet.feats)]
-        gained_rows = [p for p in up.powers if p not in set(sheet.powers)]
-        sheet.level = up.level
-        sheet.feats = list(up.feats)
-        sheet.powers = list(up.powers)
+        gained_feats = [f for f in up.feats if f not in feats]
+        gained_rows = [p for p in up.powers if p not in powers]
         made.say(
             f"{sheet.cls} reaches level {up.level}"
             + (f", taking {len(gained_feats)} feat(s)" if gained_feats else "")
@@ -4267,7 +4283,7 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
 
 
 def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
-                  made: Step) -> None:
+                  made: Step, level_up: LevelUp | None = None) -> None:
     """One level each when the party crosses into a higher-written chapter.
 
     Camille's ruling, 2026-12-13: *"level up in between chapters."*
@@ -4301,11 +4317,11 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
         return
     if all(s.level >= nxt.level for s in campaign.party.sheets):
         return
-    for sheet in campaign.party.sheets:
+    for i, sheet in enumerate(campaign.party.sheets):
         if sheet.level >= nxt.level:
             continue
         try:
-            up = chargen.advance(sheet.character, seed=campaign.seed)
+            _grow(campaign, i, level_up)
         except ValueError as refused:
             # The heroic ceiling, said once rather than per character.
             made.say(f"the chapter ahead is written for level {nxt.level} "
@@ -4313,12 +4329,6 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
                      "A new chapter begins. The party is already as high a "
                      "level as this game goes.")
             return
-        # The same three writes `reward` makes. `Sheet.character` is a
-        # read-only property, so the sheet's own fields are what carry
-        # the new level into the next fight -- not a re-assignment.
-        sheet.level = up.level
-        sheet.feats = list(up.feats)
-        sheet.powers = list(up.powers)
     made.say(
         f"the next chapter is written for level {nxt.level}, so the party "
         f"takes a level -- now "
@@ -4339,8 +4349,11 @@ def step(
     god: bool = False,
     held: Callable[[str], bool] | None = None,
     may_end: Callable[[beat_mod.Playing], bool] | None = None,
+    level_up: LevelUp | None = None,
 ) -> Step:
     """Play the scene the campaign is on and advance it.
+
+    `level_up` is asked when a hero a person plays earns a level. #1951.
 
     `choice` names which exit to take and is honoured **only if the scene
     lists it** -- the same refusal `dm.py`'s tool makes. A campaign that can
@@ -4539,7 +4552,7 @@ def step(
         )
 
     quests(campaign, module, scene, made)
-    reward(campaign, module, scene, made)
+    reward(campaign, module, scene, made, level_up)
     hoard(campaign, module, scene, made)
     learn(campaign, scene, made)
     search(campaign, scene, made)
@@ -4639,7 +4652,7 @@ def step(
         made.next_id = None
     # **Before the scene moves**, so the party that walks into the
     # chapter is the party the chapter was written for. `#1836`.
-    cross_chapter(campaign, module, scene, made)
+    cross_chapter(campaign, module, scene, made, level_up)
     campaign.scene = made.next_id
     # **Say why it ended, not just that it did.** `finished` is `not scene`,
     # so a module played out and a party wiped out were the same answer --

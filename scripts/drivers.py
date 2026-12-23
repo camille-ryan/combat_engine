@@ -99417,6 +99417,75 @@ def a_terrain_power_comes_out_of_the_feature_not_its_user(out: Result) -> None:
              f"nearest square to the feature: {near_feature}")
 
 
+def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
+    """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
+    them. So a prerequisite asks for the number on the board. #1989."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen.choices import feat_gates, legal_feats
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    wrong, asked = [], 0
+    for cls in sorted(chargen.CLASSES):
+        for race, level in (("r7", 1), ("r2", 3), ("r2", 4), ("r3", 8)):
+            who = chargen.Character(cls, level, race=race)
+            world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+            eid = chargen.spawn(world, who, (3, 3))
+            for ability, stands in world.need(eid, Stats).scores.items():
+                asked += 1
+                gate = {"ability": ability.value, "min": stands}
+                over = {"ability": ability.value, "min": stands + 1}
+                if not chargen.meets(gate, who, []) or chargen.meets(over, who, []):
+                    wrong.append((cls, race, level, ability.value, stands))
+    out.that(asked > 500 and not wrong,
+             "a feat that needs a score takes the number on the board, and no more",
+             f"{asked} asked, {wrong[:4]}")
+
+    build = chargen.build_of("fighter")
+    human = chargen.Character("fighter", 1, build=build.name, race="r7")
+    top = chargen.base_scores(human, human.line, build)[build.primary]
+    gate = {"ability": build.primary.value, "min": top + 1}
+    other = next(a for a in chargen.Ability if a is not build.primary)
+    out.that(chargen.meets(gate, human, [])
+             and not chargen.meets(gate, replace(human, race=""), [])
+             and not chargen.meets(gate, replace(human, race_up=other.value), []),
+             "the race's +2 counts, where the player put it and nowhere else")
+
+    # Counted, since the board and the check read one function.
+    up = {level: chargen.scores_at(replace(human, level=level), human.line, build)
+          for level in (1, 3, 4, 7, 8)}
+    rose = [{a for a in up[1] if up[now][a] == up[was][a] + 1}
+            for was, now in ((1, 3), (3, 4), (4, 7), (7, 8))]
+    pair = {build.primary, build.secondary}
+    out.that(rose == [set(), pair, set(), pair] and up[1][build.primary] == top + 2,
+             "two abilities go up by one at level 4 and again at 8, and at no other",
+             f"{rose}")
+
+    # The list a player picks from, for somebody who arranged the array.
+    plain = chargen.base_scores(human, human.line, build)
+    low = min(plain, key=lambda a: plain[a])
+    moved = {**plain, low: plain[build.primary], build.primary: plain[low]}
+    swapped = replace(human, scores={a.value: n for a, n in moved.items()})
+    gates = feat_gates()
+
+    def needs(ref: str) -> bool:
+        node = gates[ref] or {}
+        atoms = [node, *(node.get("all") or ())]
+        return any(n.get("ability") == low.value and n.get("min", 0) > plain[low] + 2
+                   for n in atoms)
+
+    usual = legal_feats("fighter", 1, build, "r7")
+    theirs = legal_feats("fighter", 1, build, "r7", like=swapped)
+    out.that(not [f for f in usual if needs(f)] and [f for f in theirs if needs(f)],
+             "a player who puts the big number elsewhere is offered that ability's feats",
+             f"{len(usual)} usual, {len(theirs)} theirs")
+
+
 def the_printed_sheet_agrees_with_the_creature_it_describes(out: Result) -> None:
     """`chargen.sheet` against a really-spawned creature. `#793` item 6.
 
@@ -177944,6 +178013,11 @@ DRIVERS = {
         "a printed terrain area is centred on the feature rather than on"
         " whoever reached for it, and a close blast 3 can be aimed at all"
         " (#1127)",
+    ),
+    "feat_scores": (
+        a_feat_reads_the_scores_the_hero_has,
+        "a feat that needs an ability score reads the one on the board, the"
+        " race's +2 and the levels' increases in it (#1989)",
     ),
     "chargen_sheet": (
         the_printed_sheet_agrees_with_the_creature_it_describes,

@@ -2060,3 +2060,10 @@ body.tabletop:not(.replay-page) .table-stage {
 .group-count { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.3rem; }
 .hero-fold { margin-top: 1.6rem; padding: 0.8rem 1rem; border: 1px dashed #7d6a55; border-radius: 8px; }
 .hero-fold summary { font-weight: 700; cursor: pointer; }
+.gain { display: flex; align-items: baseline; gap: 0.8rem; padding: 0.5rem 0; border-bottom: 1px solid #4a3d31; }
+.gain-what { width: 12rem; color: #d3c4a8; }
+.gain-name { font-weight: 700; }
+#before-after { margin-top: 0.5rem; border-collapse: collapse; }
+#before-after td { padding: 0.25rem 1.5rem 0.25rem 0; }
+#before-after tr:first-child { color: #d3c4a8; }
+#before-after .moved td:last-child { font-weight: 700; color: #a8d08a; }

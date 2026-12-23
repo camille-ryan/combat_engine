@@ -854,6 +854,15 @@ def _awaited(story_id: str) -> tuple[story_mode.Story, int]:
 @app.post("/api/story/{story_id}/hero")
 def join_story(story_id: str, body: NewHero | None = None) -> dict:
     """The hero the inn was waiting for. No body is a player who thought again."""
+    made = _story(story_id)
+    slot = story_mode.rising(made)
+    if slot is not None:
+        sheet = made.campaign.party.sheets[slot]
+        # No body is a player who leaves it to the suggestions.
+        after = None if body is None else hero_mode.grown(
+            sheet, made.campaign.seed, body.answers)[0].character
+        made.gate.answer_free(after)
+        return story_mode.state(made)
     made, level = _awaited(story_id)
     came = None
     if body is not None:
@@ -866,6 +875,11 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
 @app.post("/api/hero/draft")
 def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
     if body.story:
+        slot = story_mode.rising(_story(body.story))
+        if slot is not None:
+            campaign = _story(body.story).campaign
+            return hero_mode.level_draft(campaign.party.sheets[slot], campaign.persona(slot).name,
+                                         campaign.seed, body.answers)
         made, level = _awaited(body.story)
         return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party,
                                tuple(p.name for p in made.campaign.personas))

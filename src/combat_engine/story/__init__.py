@@ -566,6 +566,13 @@ class Sheet:
             return
         self.hp = 1
 
+    def grow(self, up: chargen.Character) -> None:
+        """Write down a new level: everything one can change. #1951."""
+        self.level = up.level
+        self.feats, self.powers = list(up.feats), list(up.powers)
+        self.skills, self.rises = list(up.skills), list(up.rises)
+        self.choices = list(up.choices_pinned)
+
     @property
     def character(self) -> chargen.Character:
         """The build request this sheet is a record of."""

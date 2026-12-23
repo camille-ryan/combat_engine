@@ -633,10 +633,23 @@ class HeroSheetDTO(BaseModel):
     belt: str = ""
 
 
+class GainDTO(BaseModel):
+    """One thing a new level gives. #1951."""
+
+    what: str
+    name: str
+    #: The player picked it. False is a suggestion they have not looked at.
+    yours: bool = False
+
+
 class HeroDraftDTO(BaseModel):
     steps: list[HeroStepDTO] = Field(default_factory=list)
     level: int = 1
     hero: HeroSheetDTO
+    #: True for a hero gaining a level, not a new one. The next two are its own.
+    rising: bool = False
+    before: list[tuple[str, int]] = Field(default_factory=list)
+    gains: list[GainDTO] = Field(default_factory=list)
     #: Picks an earlier answer made impossible, as the page should say them.
     undone: list[str] = Field(default_factory=list)
     #: What the player should know before saving: a picked power that will not work.

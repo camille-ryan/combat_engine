@@ -1,5 +1,6 @@
 /**
  * Making a hero, one step at a time, with a pick already made in every one. #1950.
+ * A hero who gains a level comes here too, for what the level gives: `draft.rising`. #1951.
  *
  * The page keeps only what the player picked. Every change sends all of it, and the server
  * answers with every step filled in: the player's picks, and its own for the rest. So
@@ -39,7 +40,8 @@ const state = {
 
 /** The last step is the page's own: the server has no question for it. */
 const NAME = { key: "name", title: "Name", note: "", groups: [] };
-const steps = () => [...state.draft.steps, NAME];
+const LEVEL = { key: "level", title: "Level up", note: "This is what the new level brings.", groups: [] };
+const steps = () => [...state.draft.steps, state.draft.rising ? LEVEL : NAME];
 
 async function call(path, body, method = body ? "POST" : "GET") {
   const res = await fetch(path, {
@@ -95,6 +97,10 @@ function settle(group, refs) {
   refresh();
 }
 
+/** Lists that close round the pick, so what it asks next is in sight. */
+const CLOSES = { "race:": "Show the other people", "out:": "Show the others" };
+const closes = (id) => Object.entries(CLOSES).find(([key]) => id.startsWith(key))?.[1];
+
 /**
  * Pick `ref`, or put it back if it is picked. One pick alone is changed by picking another.
  * Of several, none is ever taken back for the player.
@@ -103,7 +109,7 @@ function choose(group, ref) {
   const picked = mine(group);
   if (picked.includes(ref)) settle(group, picked.filter((r) => r !== ref));
   else if (full(group)) say("Unpick one first.");
-  else if (group.slots[0].id.startsWith("race:")) {
+  else if (closes(group.slots[0].id)) {
     state.open.delete(`${group.slots[0].id}/${group.title}`);
     settle(group, [ref]);
   }
@@ -141,19 +147,21 @@ function face(mini, label) {
 }
 
 function card(group, option) {
-  const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
+  // A weapon to learn is not a pick of its own: the feat that teaches it is.
+  const costs = group.slots[0].id === "learn";
+  const on = mine(group).includes(option.ref) || (costs && group.slots[0].picked === option.ref);
   const take = (fix) => {
     if (!on && full(group)) return say("Unpick one first.");
     for (const [slot, ref] of Object.entries(fix.answers)) {
       if (ref) state.answers[slot] = ref;
       else delete state.answers[slot];
     }
-    if (on || group.fold) return refresh();
+    if (on || costs) return refresh();
     return choose(group, option.ref);
   };
   // On a group that costs something, the card does what its first button says.
   const b = button("", "pick", () => {
-    if (!group.fold) choose(group, option.ref);
+    if (!costs) choose(group, option.ref);
     else if (option.fixes.length) take(option.fixes[0]);
   });
   b.dataset.ref = option.ref;
@@ -220,14 +228,13 @@ function choicesOf(group) {
   // Every class, people and power is on the page, never behind a button.
   const short = id.startsWith("class:") || all.length <= FIRST;
   const whole = short || id.startsWith("power:") || id.startsWith("race:");
-  // Once a people is picked, what it asks next should be in sight, not under the rest.
   const [picked] = mine(group);
-  const shut = id.startsWith("race:") && picked && !state.open.has(id);
+  const shut = closes(id) && picked && !state.open.has(id);
   const fill = () => {
     clear(list);
     if (shut) {
       list.append(card(group, all.find((o) => o.ref === picked)));
-      list.append(button("Show the other people", "more", () => {
+      list.append(button(closes(id), "more", () => {
         state.open.add(id);
         draw();
       }));
@@ -355,6 +362,30 @@ function naming() {
   return box;
 }
 
+/** The last step of a new level: all it brings, and which of it nobody has looked at. */
+function levelling() {
+  const box = div("hero-group");
+  const list = div("gains");
+  for (const gain of state.draft.gains) {
+    const row = div("gain");
+    row.append(div("gain-what", gain.what), div("gain-name", gain.name));
+    if (!gain.yours) row.append(div("pick-tag", "Suggested"));
+    list.append(row);
+  }
+  const table = document.createElement("table");
+  table.id = "before-after";
+  const head = table.insertRow();
+  for (const word of ["", `Level ${state.draft.level - 1}`, `Level ${state.draft.level}`]) head.insertCell().textContent = word;
+  const now = new Map(state.draft.hero.numbers);
+  for (const [label, value] of state.draft.before) {
+    const row = table.insertRow();
+    for (const word of [label, value, now.get(label)]) row.insertCell().textContent = word;
+    if (now.get(label) !== value) row.className = "moved";
+  }
+  box.append(list, div("group-title", "Before and after"), table);
+  return box;
+}
+
 function again() {
   Object.assign(state, {
     answers: {}, at: 0, name: "", saved: null, draft: null, before: null,
@@ -364,7 +395,9 @@ function again() {
 }
 
 function drawHero() {
-  const { hero } = state.draft;
+  const { hero, rising } = state.draft;
+  // A level is measured from the one before it, a new hero from the last pick.
+  if (rising) state.before = new Map(state.draft.before);
   emptied($("hero-mini")).append(face(hero.mini, hero.title));
   $("hero-title").textContent = hero.title;
   const table = emptied($("hero-numbers"));
@@ -399,13 +432,19 @@ function draw() {
   const undone = state.draft.undone;
   say(undone.length ? `That change undid these picks: ${undone.join(", ")}. A new one is suggested for each.` : "");
   const box = emptied($("groups"));
-  if (now === all.at(-1)) box.append(naming());
+  if (now === LEVEL) box.append(levelling());
+  else if (now === NAME) box.append(naming());
   else if (now.key === "ability") box.append(abilities(now.groups));
   else for (const g of now.groups) box.append(choices(g));
   drawHero();
   $("back").disabled = state.at === 0;
   $("rest").hidden = state.at === all.length - 1;
-  $("next").textContent = state.at === all.length - 1 ? (state.story ? "Join the story" : "Save this hero") : "Next";
+  const { rising, level } = state.draft;
+  const done = rising ? `Go up to level ${level}` : state.story ? "Join the story" : "Save this hero";
+  $("next").textContent = state.at === all.length - 1 ? done : "Next";
+  if (rising) document.querySelector("header h1").textContent = document.title = "Level up";
+  $("leave").textContent = rising ? "Back to the story" : "Never mind";
+  $("level").parentElement.hidden = rising;
   $("next").disabled = Boolean(state.saved);
 }
 
@@ -424,7 +463,7 @@ async function join(hero) {
     location.href = `./story.html?story=${state.story}`;
   } catch (err) {
     $("next").disabled = false;
-    say(`The hero did not join: ${err.message}`);
+    say(`That did not work: ${err.message}`);
   }
 }
 
@@ -451,7 +490,11 @@ async function save() {
 }
 
 $("leave").hidden = !state.story;
-$("leave").addEventListener("click", () => join(null));
+$("leave").addEventListener("click", () => {
+  // A level waits until it is picked. An inn is told that nobody is coming.
+  if (state.draft?.rising) location.href = `./story.html?story=${state.story}`;
+  else join(null);
+});
 $("level").disabled = Boolean(state.story);
 $("back").addEventListener("click", () => go(state.at - 1));
 $("rest").addEventListener("click", () => go(steps().length - 1));
