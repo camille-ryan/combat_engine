@@ -1473,7 +1473,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         # becomes a harmless restatement instead of a lost payoff.
         for ruling in made.rulings:
             if ruling.affordance != "none":
-                step.say(str(ruling), "roll")
+                step.say(str(ruling), "roll", f"  {told_ruling(ruling)}")
                 if ruling.fact and not ruling.exit:
                     step.say(f"    {ruling.fact}", "dm")
         # After the reaction, because it is the scene closing rather than
@@ -1634,7 +1634,11 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             rolled = board.check(0, skills[attempt % len(skills)], hard)
             step.say(
                 f"  {skills[attempt % len(skills)]} vs the hard DC {hard}:"
-                f" {rolled.total}", "roll")
+                f" {rolled.total}", "roll",
+                f"  {_who(campaign, 0)} thinks it over with "
+                f"{skills[attempt % len(skills)]}, and "
+                + ("sees something." if rolled.total >= hard
+                   else "nothing comes."))
             if rolled.total >= hard and spent < len(got.clues):
                 step.say(f"  A hint: {got.clues[spent]}", "note")
                 spent += 1
@@ -2025,6 +2029,22 @@ def _who(campaign: Campaign, slot: int) -> str:
     return campaign.persona(slot).name or campaign.party.sheets[slot].cls.title()
 
 
+def _went(total: int, dc: int, won: bool) -> str:
+    """How one roll went, as the end of a sentence."""
+    close = beat_mod.margin(total, dc) == "barely"
+    if won:
+        return "only just manages it" if close else "manages it easily"
+    return "only just fails" if close else "gets nowhere"
+
+
+def told_ruling(ruling: beat_mod.Ruling) -> str:
+    """One thing somebody tried in a conversation, in plain words. #1932."""
+    if ruling.roll is None:
+        return f"{ruling.name}: {ruling.affordance.replace('-', ' ')}"
+    return (f"{ruling.name} tries {ruling.skill} and "
+            f"{_went(ruling.roll.total, ruling.dc, ruling.won)}.")
+
+
 def told_try(made: challenge_mod.Attempt, who: str) -> str:
     """One challenge check in plain words: who, what, and how close. #1767.
 
@@ -2040,13 +2060,8 @@ def told_try(made: challenge_mod.Attempt, who: str) -> str:
                    if made.success else "too few of them manage it."))
     if made.counted == "assist":
         return f"{lead}, and it helps."
-    close = beat_mod.margin(made.total, made.dc) == "barely"
     again = " at the second try" if made.rerolled else ""
-    if made.success:
-        return (f"{lead} and only just manages it{again}." if close
-                else f"{lead} and manages it easily{again}.")
-    return (f"{lead} and only just fails{again}." if close
-            else f"{lead} and gets nowhere{again}.")
+    return f"{lead} and {_went(made.total, made.dc, made.success)}{again}."
 
 
 def _behind(campaign: Campaign, scene: Scene, step: Step) -> int:
@@ -2447,6 +2462,9 @@ def _obstacle_try(
                if obstacle.needs > 1 and not done else "")
             + (" -- it gives" if done else ""),
             "roll",
+            f"  {obstacle.skill.title()} on {obstacle.what}: "
+            + ("it gives." if done else "that helps, but it holds."
+               if got.success else "it holds."),
         )
         # **One obstacle per turn.** A character who has paid a minor for a
         # lock has not thereby earned a free go at the wall beside it.

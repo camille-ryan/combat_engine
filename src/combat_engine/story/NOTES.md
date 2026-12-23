@@ -3260,8 +3260,8 @@ DC and the count, and `Line.shown` is what a player reads. The numbers stay
 the string, because the campaign log and many drivers read them off it.
 Anything that prints to a person asks for `shown`; `play.py --dice` does not.
 
-A roleplay roll and a puzzle roll still print their numbers. Only challenges
-and what is noticed before a fight have plain words so far.
+Conversations, puzzles and obstacles do the same (#1932). A fight's own
+blow-by-blow is the transcript's job and is not touched.
 
 ## What losing a challenge costs (#1931)
 
