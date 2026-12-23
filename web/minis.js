@@ -1225,9 +1225,10 @@ export function paintMini(recipe, { bloodied = false } = {}) {
     const turn = (i / 28) * Math.PI * 2;
     c.drawImage(white, Math.cos(turn) * EDGE, Math.sin(turn) * EDGE, W, H);
   }
-  // The tab that goes down into the base.
+  // The tab that goes down into the base. It starts below the feet, or it shows
+  // as a strip between the legs of anything on four.
   c.fillStyle = "#fbf7ec";
-  c.fillRect(PAD + 76, TOP + FOOT - 8, 104, H);
+  c.fillRect(PAD + 76, TOP + FOOT + 8, 104, H);
   const blank = silhouette(card, "#e9e2d0");
   c.drawImage(figure, 0, 0, W, H);
   return { face: card, blank };

@@ -1,9 +1,9 @@
-// dom.js — the two element helpers every panel builds out of.
+// dom.js — the two element helpers every panel builds out of, and `refusal`,
+// which turns a failed request into a sentence.
 //
 // Here rather than in app.js because the hover card (card.js) builds elements
 // too, and two copies of `div` is the sort of duplication that drifts one
-// `textContent` into an `innerHTML`. There is deliberately nothing else in
-// this module: it is a shorthand, not a framework.
+// `textContent` into an `innerHTML`. It is a shorthand, not a framework.
 
 /** A div with an optional class and optional text. Text, never markup. */
 export function div(cls, text) {
@@ -16,4 +16,10 @@ export function div(cls, text) {
 /** Empty a node. */
 export function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+/** Why the server said no: its own sentence when it wrote one, else the code. */
+export async function refusal(res, url) {
+  const { detail } = await res.json().catch(() => ({}));
+  return typeof detail === "string" ? detail : `${res.status} ${res.statusText} — ${url}`;
 }

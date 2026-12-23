@@ -23,7 +23,7 @@ import {
   thingCard,
   zoneCard,
 } from "./card.js";
-import { boardPixelSize, place, squareRect, squaresRect } from "./coords.js";
+import { onBoard, boardPixelSize, place, squareRect, squaresRect } from "./coords.js";
 import { clear, div } from "./dom.js";
 
 /**
@@ -187,7 +187,8 @@ export function renderBoard(s) {
   }
 
   (board.zones || []).forEach((zone, i) => {
-    const squares = zone.squares || [];
+    // An aura near the edge reaches past it, and drew over the page beside the board.
+    const squares = onBoard(zone.squares || [], board);
     for (const sq of squares) {
       const z = div(`zone zone-${i % 4}`);
       place(z, squareRect(sq[0], sq[1]));

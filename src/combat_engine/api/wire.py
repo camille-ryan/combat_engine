@@ -38,6 +38,9 @@ def names_enabled() -> bool:
 #: and is where the printed name lives -- see `Wire.item`.
 _ITEM_BLOCK = re.compile(r"^(i\d+)[px]\d+$")
 
+#: The row a race's own rules hang on, which has no name of its own.
+_RACE_ROW = re.compile(r"^rt:(r\d+)-origin$")
+
 #: A ref sitting inside a line of printed text. Anchored on word
 #: boundaries so a ref is not found inside an ordinary word, and it takes
 #: the `x_` prefix the ETL puts on a cross-reference it could not resolve --
@@ -233,6 +236,10 @@ class Wire:
         name = entry.get("name")
         if name:
             return name
+        # What being of a race gives, which prints under the race's own name.
+        if race := _RACE_ROW.match(ref):
+            named = (localisation().get(race[1]) or {}).get("name")
+            return f"{named} traits" if named else ref
         return self.item(ref) if _ITEM_BLOCK.match(ref) else _plain(ref)
 
     def in_text(self, text: str) -> str:

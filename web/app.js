@@ -40,7 +40,7 @@ import {
   tint,
   withNames,
 } from "./board.js";
-import { clear, div } from "./dom.js";
+import { clear, div, refusal } from "./dom.js";
 import { createStage } from "./stage.js";
 
 // Tells index.html this module resolved and ran. Without it, a module that
@@ -163,7 +163,7 @@ const key = (sq) => `${sq[0]},${sq[1]}`;
 
 async function getJSON(url) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
+  if (!res.ok) throw new Error(await refusal(res, url));
   return res.json();
 }
 
@@ -173,7 +173,7 @@ async function postJSON(url, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
+  if (!res.ok) throw new Error(await refusal(res, url));
   return res.json();
 }
 
@@ -560,8 +560,7 @@ function freeformPower(s, p) {
   const n = (aimless ? (p.shows || []) : p.squares).length;
   foot.appendChild(div(
     "power-link",
-    aimless ? `covers ${n} square${n === 1 ? "" : "s"}`
-            : `${n} square${n === 1 ? "" : "s"}`,
+    aimless && !n ? "" : `${aimless ? "covers " : ""}${n} square${n === 1 ? "" : "s"}`,
   ));
   b.appendChild(foot);
   // Same sentence the enumerated list shows, for the same reason: freeform is
@@ -707,12 +706,26 @@ function showAimable(power, at) {
   // rows `squares` is empty for, and these squares are not clickable.
   const lit = (power.squares || []).length ? power.squares : (power.shows || []);
   for (const sq of lit) tint(el.highlights, "hl hl-affected", sq);
+  for (const sq of targetSquares(power)) tint(el.highlights, "hl hl-target", sq);
   const covers = at ? (power.footprints || {})[at] : null;
   if (!covers) return;
   aimedAt = at;
   // After the aim squares, so it draws over them: this is the more specific
   // answer, the same way a hovered path draws over the movement range.
   for (const sq of covers) tint(el.highlights, "hl hl-hit", sq);
+}
+
+/**
+ * Where the creatures stand that this power may be used on, for one that picks a
+ * creature and not a square. The rest of its lit squares are only its range.
+ */
+function targetSquares(power) {
+  if (Object.keys(power.footprints || {}).length) return [];
+  const mine = new Set(power.option_indices || []);
+  const who = new Set((state.options || []).filter((o) => mine.has(o.index)).flatMap((o) => o.targets || []));
+  const lit = new Set((power.squares || []).map(key));
+  return (state.actors || []).filter((a) => who.has(a.id)).flatMap((a) => a.squares || [])
+    .filter((sq) => lit.has(key(sq)));
 }
 
 /** Show what the aim square under the pointer would catch, if anything. */
@@ -821,7 +834,8 @@ function optionButton(s, o) {
   if (!affordable) b.classList.add("unaffordable");
   if (o.kind) b.dataset.kind = o.kind;
 
-  const label = o.label || o.kind || `#${o.index}`;
+  const words = o.label || o.kind || `#${o.index}`;
+  const label = words[0].toUpperCase() + words.slice(1);
   const line = div("option-line");
   line.appendChild(div("option-label", label));
   // `targets` holds wire ids, and most labels already read "Power → <the
@@ -1626,7 +1640,10 @@ function pick([x, y]) {
   }
   if (!freeform) return;  // powers are only aimed by pointing in freeform
   const power = (state.roster || [])[aiming];
-  if (power && here(power.squares)) aimAt(square, aiming);
+  const targets = power ? targetSquares(power) : [];
+  if (targets.length && here(power.squares) && !here(targets)) {
+    say("There is nobody there to aim at. Click a brightly lit creature.", "warn");
+  } else if (power && here(power.squares)) aimAt(square, aiming);
   else say("That power cannot be aimed there.", "warn");
 }
 

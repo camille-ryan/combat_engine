@@ -712,6 +712,9 @@ def _play(page, check: Checks, problems: list[str], served: list[dict],  # noqa:
     # derived from the same push, so once a logline is in, a zero here is a
     # real zero rather than a frame still in flight.
     prose = _settled(page, "#log .narration", 1)
+    codes = [t for t in page.locator("#log .narration").all_inner_texts()
+             if re.search(r"\be\d+\[|\b(rt|cf):|\b[pmi]\d{2,}|[a-z]_[a-z]", t)]
+    check.that(not codes, "and no line of it shows a code", "; ".join(codes[:3]))
     check.that(prose > 0, f"the log reads as prose ({prose} lines)",
                "raw events arrived but no narration frames did")
     narration = page.locator("#log .narration")
@@ -2133,6 +2136,39 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             _became(page, lambda: f"hl-hit:{hits}" in _table(page).get("lit", "").split()),
             f"{power['name']} shows on the table the {hits} squares it would hit",
             _table(page).get("lit", ""),
+        )
+
+    # A power that picks a creature: its range is lit, but only a creature can be aimed at.
+    foes = {o["index"]: o["targets"] for o in state["options"] if o.get("targets")}
+    there = {tuple(sq) for a in state["actors"] for sq in a["squares"]}
+    power = next((p for p in state["roster"] or [] if p["available"]
+                  and {tuple(sq) for sq in p["squares"]} - there
+                  and not p.get("footprints") and any(i in foes for i in p["option_indices"])),
+                 None)
+    if power is None:
+        check.skip("aiming at an empty square says so", "nobody has a power that picks a creature")
+    else:
+        page.locator("#actions button").filter(
+            has_text=re.compile(rf"^\s*{re.escape(power['name'])}", re.I)).first.click()
+        can = {i for n in power["option_indices"] for i in foes.get(n, [])}
+        lit = {tuple(sq) for sq in power["squares"]}
+        bright = {tuple(sq) for a in state["actors"] if a["id"] in can for sq in a["squares"]}
+        check.that(
+            _became(page, lambda: f"hl-target:{len(bright & lit)}"
+                    in _table(page).get("lit", "").split()),
+            "the creatures a power can be aimed at stand out from its range",
+            f"wanted {len(bright & lit)}; {_table(page).get('lit', '')}",
+        )
+        calls.clear()
+        spot = _point_until(page, {f"{x},{y}" for x, y in lit - there})
+        if spot:
+            page.mouse.click(spot[0], spot[1])
+        page.wait_for_timeout(300)
+        said = page.locator("#status").inner_text()
+        check.that(
+            spot is not None and "nobody there" in said and not any("/aim" in c for c in calls),
+            "aiming at an empty square says so, and sends nothing",
+            f"{spot} {said!r} {calls[:2]}",
         )
 
     # Played back, so a walk is a walk and not a jump to the end. **Somewhere in between**
