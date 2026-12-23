@@ -35,7 +35,7 @@ like it worked.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
@@ -269,6 +269,8 @@ class Step:
     #: that beat has usually gone one way, so "the last beat" is the one
     #: beat least likely to be the mixed one worth asserting.
     challenge_notes: list[str] = field(default_factory=list)
+    #: Every check of a standalone challenge, with who helped. #1931.
+    challenge_tries: list[challenge_mod.Attempt] = field(default_factory=list)
     #: How many obstacle checks were **refused for want of the action**.
     #: Expected to be **zero**, and asserted as zero. `#1841`.
     #:
@@ -1815,7 +1817,7 @@ def _narratable(scene: Scene, director: beat_mod.Director | None) -> bool:
 
     * **a director**, because the loop's whole point is that a declared
       intent is matched to a skill. Without one there is nobody to declare
-      and `taking_turns` is the honest fallback;
+      and `leading` is the honest fallback;
     * **phrasings**, because `Try.what` is *"the only thing the matcher
       compares a declared intent against"*. Measured on `#932`: a bare
       skill name scores **3 of 12** against a written phrasing's 12 of 12,
@@ -1878,6 +1880,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
                             record=campaign.record,
                             behind=_behind(campaign, scene, step))
     meant: set[str] = set()
+    people = actors_for(campaign)
     #: How many of `run.attempts` `tell` has already printed. #1146.
     shown = 0
     #: The `Playing` the resolver was handed, so `tell` can read the note
@@ -1898,7 +1901,12 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
 
     def resolve(playing: Any, tbl: Any, intent: Any, chosen: Any,
                 party_level: int) -> beat_mod.Ruling:
-        made = ch.resolve(run, tbl, intent.slot, chosen.skill)
+        # A person decides what their own hero does, so theirs never helps
+        # unasked. Neither does anybody already doing something this beat.
+        mine = {n for n, a in enumerate(people) if not a.played}
+        helping = {i for a in run.attempts[beat_from:] for i, _ in a.helped}
+        made = ch.resolve(run, tbl, intent.slot, chosen.skill,
+                          mine | helping | playing.trying)
         # **The fact comes off the challenge, once.** `scene.means` is the
         # printed sentence for that result, and a fact does not become true
         # again on the second success with the same skill -- the probe that
@@ -2000,7 +2008,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         nonlocal shown, beat_from
         for attempt in run.attempts[shown:]:
             step.say(f"  {attempt}", "roll",
-                     f"  {told_try(attempt, _who(campaign, attempt.slot))}")
+                     f"  {_told(campaign, attempt)}")
         shown = len(run.attempts)
         # **And the next beat starts here.** `tell` is `play_scene`'s
         # `after`, which runs once per beat after `one_beat` returns, so
@@ -2057,7 +2065,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     # `step.next_id = playing.leads_to`, which cannot fire because
     # `_challenge_options` builds affordances with no `leads_to`.
     playing = beat_mod.play_scene(
-        scene, table, actors_for(campaign), director,
+        scene, table, people, director,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
@@ -2141,7 +2149,14 @@ def told_ruling(ruling: beat_mod.Ruling) -> str:
             f"{_went(ruling.roll.total, ruling.dc, ruling.won)}.")
 
 
-def told_try(made: challenge_mod.Attempt, who: str) -> str:
+def _told(campaign: Campaign, made: challenge_mod.Attempt) -> str:
+    return told_try(made, _who(campaign, made.slot),
+                    [_who(campaign, i) for i, ok in made.helped if ok],
+                    [_who(campaign, i) for i, ok in made.helped if not ok])
+
+
+def told_try(made: challenge_mod.Attempt, who: str,
+             helped: Sequence[str] = (), botched: Sequence[str] = ()) -> str:
     """One challenge check in plain words: who, what, and how close. #1767.
 
     The margin is `beat.margin`, the word the DM is already given, so the
@@ -2154,14 +2169,23 @@ def told_try(made: challenge_mod.Attempt, who: str) -> str:
         return (f"The party tries {made.skill} together, and "
                 + ("enough of them manage it."
                    if made.success else "too few of them manage it."))
+    if helped:
+        lead += f" with help from {' and '.join(helped)}"
+    if botched:
+        lead += (f", though {' and '.join(botched)} "
+                 f"{'gets' if len(botched) == 1 else 'get'} in the way,")
     if made.counted == "assist":
-        return f"{lead}, and it helps."
+        return f"{lead.rstrip(',')}, and it helps."
     again = " at the second try" if made.rerolled else ""
     return f"{lead} and {_went(made.total, made.dc, made.success)}{again}."
 
 
 def _behind(campaign: Campaign, scene: Scene, step: Step) -> int:
     """Failures an earlier loss left waiting here, spent and said. #1931."""
+    if scene.ahead:
+        step.say(f"Starts {scene.ahead} success(es) ahead, for the way they "
+                 "came.", "note",
+                 "The way the party came has made this easier from the start.")
     owed = campaign.behind.pop(scene.id, 0)
     if owed:
         step.say(f"Starts {owed} failure(s) down, from an earlier loss.",
@@ -2201,9 +2225,8 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     supplies the *conversation*; the scoring is the same code the automatic
     path runs.
 
-    `taking_turns` stays the fallback, and it is not a stub: with `--no-dm`
-    and no local model there is nobody to declare an intent, so a
-    deterministic rotation is the printed intent rather than a placeholder.
+    `leading` stays the fallback: with `--no-dm` and no local model there is
+    nobody to declare an intent, so the best hero leads and the rest help.
     """
     seed = _stream(campaign, scene, "challenge").randrange(1 << 30)
     table = table_mod.lay(campaign.party, seed=seed)
@@ -2234,7 +2257,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     # once in place and once in a block at the end.
     for made in () if narrated else run.attempts:
         step.say(f"  {made}", "roll",
-                 f"  {told_try(made, _who(campaign, made.slot))}")
+                 f"  {_told(campaign, made)}")
         # **What the roll meant, when the module said.** The challenge
         # printed five mechanical lines and a tally and nothing else: the
         # fires were never described going out or spreading. #932.
@@ -2253,6 +2276,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
                 meant_already.add(meant)
                 step.say(f"    {meant}", "scene")
     step.say(run.tally, "note", told_end(run))
+    step.challenge_tries = list(run.attempts)
     step.challenge = (run.successes, run.failures, run.won)
     step.outcome = "won" if run.won else "lost"
 
@@ -2360,7 +2384,7 @@ def _in_combat_try(
     step.challenge_spent[cost] = step.challenge_spent.get(cost, 0) + 1
     made = challenge_attempt(run, floor, slot, skill)
     step.say(f"  {made}", "roll",
-             f"  {told_try(made, _who(campaign, slot))}")
+             f"  {_told(campaign, made)}")
     # **What the roll meant, each sentence once**, which is `#932`'s rule
     # and needs state that outlives a turn here -- the standalone challenge
     # builds its `meant_already` set in one pass over `run.attempts`, and
