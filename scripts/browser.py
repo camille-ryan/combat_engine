@@ -289,6 +289,8 @@ def main() -> int:
         # by stripping whichever leaf the browser is sitting on.
         _check_party(page, check, problems)
 
+        _check_hero(server.base, browser, check)
+
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
             print(f"\n  screenshot: {args.shot}")
@@ -668,6 +670,139 @@ def _drop_party_save() -> None:
     from combat_engine.story import save
 
     save.party_path(PARTY_SAVE).unlink(missing_ok=True)
+
+
+def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """The hero page: pick, change your mind, fix a grey power, save. #1950."""
+    import re
+
+    from combat_engine.story import save
+
+    group = "browser-hero-group"
+    save.party_path(group).unlink(missing_ok=True)
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+
+    def ready() -> None:
+        page.wait_for_function("!document.body.classList.contains('busy')")
+
+    def step(title: str) -> None:
+        page.locator("#steps button", has_text=re.compile(f"^{title}$")).click()
+
+    def pick(ref: str, title: str = "") -> None:
+        where = page.locator(".hero-group", has_text=title) if title else page
+        where.locator(f".pick[data-ref='{ref}']").first.click()
+        ready()
+
+    page.goto(f"{base}/hero.html?seed=3")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    check.that(page.locator(".pick canvas").count() == page.locator(".pick").count() > 20,
+               "the hero page shows every class with its paper mini")
+    pick("fighter")
+    step("Build")
+    pick("weaponmaster")
+    step("Weapons")
+    check.that("longsword" in page.locator("#step-note").inner_text(),
+               "the weapon step says what the hero holds",
+               page.locator("#step-note").inner_text())
+    before = page.locator("#hero-holds").inner_text()
+    pick("w3619")
+    held = page.locator("#hero-holds").inner_text()
+    check.that(held != before and "greataxe" in held and page.locator("#hero .down").count() > 0,
+               "a new weapon is in hand at once, and the number it cost is marked",
+               f"{before} -> {held}")
+
+    step("Powers")
+    text = page.locator(".pick-text").all_inner_texts()
+    check.that(bool(text) and all(
+        page.evaluate("e => e.scrollHeight <= e.clientHeight + 1 && "
+                      "getComputedStyle(e).webkitLineClamp === 'none'", e.element_handle())
+        for e in page.locator(".pick-text").all()),
+        "every power shows its whole text")
+    for more in page.locator(".more").all():
+        more.click()
+    boxes = page.locator(".pick-box")
+    check.that(boxes.count() > 0 and page.locator(".pick.grey .pick-why").count()
+               == page.locator(".pick.grey").count() > 0,
+               "a grey power says why", str(boxes.count()))
+    ref = boxes.first.locator(".pick").get_attribute("data-ref")
+    boxes.first.locator(".pick").click()
+    ready()
+    check.that(page.locator(".warning").count() == 1
+               and page.locator(f".pick[data-ref='{ref}']").get_attribute("aria-pressed")
+               == "true", "it can be picked anyway, and the page warns about it",
+               str(page.locator(".warning").all_inner_texts()))
+    page.locator(".pick-box", has=page.locator(f".pick[data-ref='{ref}']")).locator(
+        ".fix").first.click()
+    ready()
+    check.that(page.locator(".warning").count() == 0
+               and page.locator(f".pick.grey[data-ref='{ref}']").count() == 0
+               and page.locator(f".pick[data-ref='{ref}']").get_attribute("aria-pressed")
+               == "true", "and one press of its fix makes it work and keeps it",
+               str(page.locator(".warning").all_inner_texts()))
+    twos = page.locator(".hero-group").first
+    unpicked = twos.locator(".pick[aria-pressed=false]:not(.grey)").first
+    new = unpicked.get_attribute("data-ref")
+    unpicked.click()
+    ready()
+    on = twos.locator(".pick[aria-pressed=true]")
+    check.that(on.count() == 2 and new in [e.get_attribute("data-ref") for e in on.all()],
+               "of two powers picked together, a new one replaces one and not both",
+               str(on.count()))
+
+    step("Feats")
+    page.fill(".hero-group input[type=search]", "leads to these")
+    page.wait_for_timeout(100)
+    check.that(page.locator(".pick").count() == page.locator(".pick-leads").count() > 0,
+               "a feat that starts a chain can be found, and says what follows it")
+    page.locator(".shelves .chip", has_text="For your people").click()
+    page.fill(".hero-group input[type=search]", "zzzz")
+    check.that(page.locator(".pick").count() == 0
+               and page.locator(".picks-rest").count() == 1,
+               "and a word in none of them says so")
+
+    step("Class")
+    pick("wizard")
+    undone = page.locator("#undone").inner_text()
+    check.that(page.locator("#undone").is_visible() and "Weaponmaster" in undone,
+               "a new class says on the page what it undid", undone)
+    page.click("#rest")
+    page.fill("#hero-name", "Wren")
+    page.click("#next")
+    check.that("group" in page.locator("#undone").inner_text() and not
+               save.party_path(group).exists(), "a hero with no group is not saved")
+    page.fill("#hero-group", group)
+    page.click("#next")
+    page.wait_for_selector(".saved")
+    who = save.load_party(group).sheets if save.party_path(group).exists() else []
+    check.that([s.cls for s in who] == ["wizard"]
+               and "Wren" in page.locator(".saved").inner_text()
+               and page.locator("#next").is_disabled(),
+               "and with one it is, once", str([s.cls for s in who]))
+    save.party_path(group).unlink(missing_ok=True)
+    check.that(not wrong, "the hero page raised no error", str(wrong[:2]))
+    page.close()
+
+    ref_word = re.compile(r"^(?:[ifpr]|x7_)\d+\w*$")
+    for why, server in (("no names on the machine", Server(localised=False)),
+                        ("names switched off", Server(names=False))):
+        with server as bare:
+            other = browser.new_page()
+            other.goto(f"{bare.base}/hero.html?seed=3")
+            other.wait_for_selector(".pick", timeout=30000)
+            said, bad = 0, []
+            for i in range(other.locator("#steps button").count() - 1):
+                other.locator("#steps button").nth(i).click()
+                said += other.locator(".pick, .score").count()
+                bad += other.locator(".pick-text").all_inner_texts()
+                if i in (2, 6, 7):
+                    bad += [t for t in other.locator(".pick-head").all_inner_texts()
+                            if not ref_word.match(t.split("\n")[0])]
+            other.close()
+        check.that(said > 50 and not bad, f"every step still works with {why},"
+                   " and prints none of the books' words", f"{said} cards; {bad[:3]}")
 
 
 def _check_party(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN001

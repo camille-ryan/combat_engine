@@ -102849,6 +102849,164 @@ def every_default_makes_the_character_the_dealer_would_have(out: Result) -> None
     )
 
 
+def a_player_is_offered_every_power_and_chooses_the_weapon(out: Result) -> None:
+    """Nothing is hidden from a person making a hero, and what they chose lasts.
+
+    Camille, 2026-12-23:
+
+    > *"I'm not sure about the decision to hide incompatible powers. There needs to be
+    > a path for characters to take the exotic weapon feats and power chains."*
+
+    So a slot offers all that is printed at its level for the class, whatever the
+    hero holds, and the weapon is a question asked before it. #1950.
+    """
+    import json as _json
+    from dataclasses import asdict
+
+    from combat_engine import chargen, story
+    from combat_engine.api import hero_gear
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Ident
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.policy import install, take_turn
+    from combat_engine.policy.doctrine import DoctrinePolicy
+    from combat_engine.story import maker as mk
+    from combat_engine.story import save as saves
+
+    asked: list[mk.Question] = []
+
+    def saying(**said: str) -> mk.Answerer:
+        """Answer these by key, or by which hand or kind of power; else the default."""
+        def answer(q: mk.Question) -> int:
+            asked.append(q)
+            want = said.get(f"{q.key}_{q.kind}".replace("-", "_").rstrip("_"), "")
+            refs = [o.ref for o in q.options]
+            if want in refs:
+                q.meant = True
+                return refs.index(want)
+            return q.default
+        return answer
+
+    def gear_of(sheet: story.Sheet) -> Gear:
+        world = World(Grid(8, 8), Rng(1), Bus())
+        return world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+
+    sword, axe = "w3610", "w3621"
+    mk.interview(saying(chassis="weaponmaster"), level=1, seed=3, cls="fighter")
+    offered = {o.ref for q in asked if q.key == "power" for o in q.options}
+    printed = {
+        p.ref for p in REGISTRY.values()
+        if p.cls.lower() == "fighter" and p.level == 1 and not p.unfinished
+        and p.usage.value in ("at-will", "encounter", "daily")
+        and p.ref in chargen._asks_for_gear() and not chargen.second_card(p.ref)}
+    out.that(
+        len(printed) > 10 and printed <= offered,
+        "a level 1 fighter is offered every power of its class that asks for"
+        " some gear, whether or not it starts with it",
+        f"{len(printed)} printed, not offered: {sorted(printed - offered)}")
+
+    # -- the weapon -----------------------------------------------------------
+    two_hands = next(
+        w.ref for w in chargen.trained_arms(chargen.CLASSES["fighter"], None)
+        if w.hands == "two-handed" and not w.ranged)
+    chosen = mk.interview(saying(chassis="weaponmaster", arms_main=two_hands),
+                          level=1, seed=3, cls="fighter")
+    held = gear_of(chosen)
+    out.that(
+        [w.ref for w in held.held] == [two_hands] and not held.shield,
+        "a fighter who picks a two-handed weapon holds it, with no shield",
+        f"{[w.slug for w in held.held]}, shield {held.shield}")
+    usual = mk.interview(saying(chassis="weaponmaster", arms_main=sword),
+                         level=1, seed=3, cls="fighter")
+    feat_arms = {w for f in usual.feats if f in REGISTRY for w in REGISTRY[f].proficiency}
+    out.that(
+        bool(feat_arms) and [w.ref for w in gear_of(usual).held] == [sword],
+        "one who picks the usual sword keeps it in hand, though its feat came"
+        " with a weapon of its own",
+        f"feat opens {feat_arms}, holds {[w.slug for w in gear_of(usual).held]}")
+    free = gear_of(mk.interview(
+        saying(chassis="weaponmaster", arms_main=sword, arms_off=chargen.EMPTY_HAND),
+        level=1, seed=3, cls="fighter"))
+    pair = gear_of(mk.interview(
+        saying(chassis="weaponmaster", arms_main=sword, arms_off=spare_arm(chargen)),
+        level=1, seed=3, cls="fighter"))
+    out.that(
+        not free.shield and len(free.held) == 1 and pair.two_weapon,
+        "the other hand can be kept empty, or hold a second weapon",
+        f"empty: shield {free.shield}, {len(free.held)} held; pair {pair.two_weapon}")
+    folk = next(r for r, line in chargen.RACES.items()
+                if str(line.size.value).lower() == "small")
+    small = {w.ref for w in chargen.trained_arms(
+        chargen.CLASSES["fighter"], None, folk)}
+    bought = chargen._bought_weapons()
+    out.that(
+        len(small) > 10 and not any(chargen._too_big(chargen.PRINTED[r]) for r in small)
+        and small <= bought,
+        "a small hero is offered no weapon too big for it, and nobody a magic"
+        " blade that has no price",
+        str(sorted(small - bought)))
+
+    # -- a power it cannot use yet ---------------------------------------------
+    needs_two = next(
+        r for r in sorted(printed)
+        if hero_gear.needs(r) == "a two-handed weapon"
+        and REGISTRY[r].usage.value == "at-will")
+    grey = mk.interview(
+        saying(chassis="weaponmaster", arms_main=sword, power_at_will=needs_two),
+        level=1, seed=3, cls="fighter")
+    out.that(
+        needs_two in grey.powers and not hero_gear.in_play(needs_two, gear_of(grey)),
+        "a power the weapon cannot make can be picked, and is kept",
+        f"{needs_two}: held {needs_two in grey.powers}")
+    armed = mk.interview(
+        saying(chassis="weaponmaster", arms_main=two_hands, power_at_will=needs_two),
+        level=1, seed=3, cls="fighter")
+    out.that(
+        hero_gear.in_play(needs_two, gear_of(armed)),
+        "and works once the weapon it asks for is the one picked", needs_two)
+
+    # -- and it lasts ----------------------------------------------------------
+    party = story.Party(sheets=[chosen, *story.Party.of(
+        ["cleric", "rogue", "wizard"], level=1, seed=3).sheets])
+    after = []
+    for n in (1, 2):
+        board = story.field_encounter(3 + n, 1, party=party)
+        mine = next(e for e, i in board.world.each(Ident) if i.ref == "c:fighter")
+        after.append([w.ref for w in board.world.need(mine, Gear).held])
+        fight = Encounter(board.world)
+        policy = DoctrinePolicy()
+        install(board.world, fight, {}, default=policy)
+        fight.start()
+        while not fight.finished and board.world.round <= 6:
+            if (turn := board.world.turn) is None:
+                break
+            take_turn(board.world, fight, turn, policy)
+            fight.advance()
+        story.harvest(board.world, party)
+        # The way a saved group goes to disk and back.
+        party.sheets = [saves._sheet(_json.loads(_json.dumps(asdict(s))))
+                        for s in party.sheets]
+    out.that(
+        after == [[two_hands], [two_hands]],
+        "the weapon picked is the one in hand at the start of two fights in a"
+        " row, saved and loaded between them", str(after))
+    old = asdict(chosen)
+    del old["arms"]
+    one, other = saves._sheet(old), saves._sheet(old)
+    one.arms.append(axe)
+    out.that(
+        other.arms == [] and all(s.arms == [] for s in party.sheets[1:]),
+        "a save from before weapons were asked for loads with none chosen, and"
+        " no two heroes share a list", str(other.arms))
+
+
+def spare_arm(chargen) -> str:  # noqa: ANN001
+    """An off-hand weapon a fighter knows."""
+    return next(w.ref for w in chargen.trained_arms(chargen.CLASSES["fighter"], None)
+                if "off-hand" in w.properties and not w.ranged)
+
+
 def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
     """The same seed plays the same campaign -- in a *new interpreter*.
 
@@ -177345,6 +177503,10 @@ DRIVERS = {
     "chargen_defaults": (
         every_default_makes_the_character_the_dealer_would_have,
         "a hand-made character taking every default is the dealt one (#793)",
+    ),
+    "chosen_arms": (
+        a_player_is_offered_every_power_and_chooses_the_weapon,
+        "a player is offered every power, and the weapon they chose lasts (#1950)",
     ),
     "party_size": (
         a_module_gets_the_party_size_it_asked_for,

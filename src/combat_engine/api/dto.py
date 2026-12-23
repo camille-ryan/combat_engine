@@ -557,6 +557,14 @@ class PartySwapsDTO(BaseModel):
     party: list[PartySwapDTO] = Field(default_factory=list)
 
 
+class HeroFixDTO(BaseModel):
+    """One way to make a greyed pick work, and the answers that do it."""
+
+    label: str
+    #: By slot id. An empty ref takes that pick back.
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
 class HeroOptionDTO(BaseModel):
     """One thing a player could pick while making a hero. #1950."""
 
@@ -568,6 +576,15 @@ class HeroOptionDTO(BaseModel):
     text: str = ""
     #: False on a power that is allowed and does not suit the build.
     suits: bool = True
+    #: Why this hero could not use it as things stand. It may still be picked.
+    why: str = ""
+    fixes: list[HeroFixDTO] = Field(default_factory=list)
+    #: What picking it opens up later.
+    leads: list[str] = Field(default_factory=list)
+    #: The pick already made that this one builds on.
+    follows: str = ""
+    #: Which shelf of a long list it goes on.
+    shelf: str = ""
     #: On a class only: what its paper mini is made of.
     mini: MiniDTO | None = None
 
@@ -607,6 +624,7 @@ class HeroSheetDTO(BaseModel):
     numbers: list[tuple[str, int]] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     holds: str = ""
+    belt: str = ""
 
 
 class HeroDraftDTO(BaseModel):
@@ -614,5 +632,7 @@ class HeroDraftDTO(BaseModel):
     hero: HeroSheetDTO
     #: Picks an earlier answer made impossible, as the page should say them.
     undone: list[str] = Field(default_factory=list)
+    #: What the player should know before saving: a picked power that will not work.
+    warnings: list[str] = Field(default_factory=list)
     #: The answers that still stand, by slot id.
     answers: dict[str, str] = Field(default_factory=dict)

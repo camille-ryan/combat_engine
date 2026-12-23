@@ -27,6 +27,7 @@ const state = {
   //: Groups of choices whose whole list is showing, and what is typed to narrow one.
   open: new Set(),
   find: {},
+  shelf: {},
   //: The numbers before the last pick, to show what it changed.
   before: null,
   saved: null,
@@ -129,29 +130,54 @@ function face(mini, label) {
 function card(group, option) {
   const b = button("", "pick", () => choose(group, option.ref));
   b.dataset.ref = option.ref;
+  if (option.why) b.classList.add("grey");
   const on = group.slots.some((s) => s.picked === option.ref);
   b.setAttribute("aria-pressed", String(on));
   if (option.mini) b.append(face(option.mini, option.label));
   const head = div("pick-head", option.label);
   if (group.slots.some((s) => s.suggested === option.ref)) head.append(div("pick-tag", "Suggested"));
+  if (option.follows) head.append(div("pick-tag", `Builds on ${option.follows}`));
   b.append(head);
   if (option.facts) b.append(div("pick-facts", option.facts));
+  if (option.why) b.append(div("pick-why", option.why));
+  for (const line of option.leads) b.append(div("pick-leads", line));
   if (option.text) b.append(div("pick-text", option.text));
-  return b;
+  if (!option.fixes.length) return b;
+  // Beside the card, not in it: a button cannot hold a button.
+  const box = div("pick-box");
+  const fixes = div("pick-fixes");
+  for (const fix of option.fixes) {
+    fixes.append(button(fix.label, "fix", () => {
+      for (const [slot, ref] of Object.entries(fix.answers)) {
+        if (ref) state.answers[slot] = ref;
+        else delete state.answers[slot];
+      }
+      if (on) refresh();
+      else choose(group, option.ref);
+    }));
+  }
+  box.append(b, fixes);
+  return box;
 }
+
+/** What to say above each part of a list. The first part needs no words. */
+const PARTS = ["", "You can take these, but they do not play to this build's strengths:", "These need other gear:"];
+const shelfOf = (o) => (o.why ? 2 : o.suits ? 0 : 1);
 
 /** Every option of a group once: the suggested, then the rest as sent. A pick stays where it is. */
 function listed(group) {
   const seen = new Map();
   for (const s of group.slots) for (const o of s.options) if (!seen.has(o.ref)) seen.set(o.ref, o);
-  const rank = (o) => (group.slots.some((s) => s.suggested === o.ref) ? 0 : o.suits ? 1 : 2);
+  const rank = (o) =>
+    group.slots.some((s) => s.suggested === o.ref) ? 0 : o.follows ? 1 : shelfOf(o) + 2;
   return [...seen.values()].sort((a, b) => rank(a) - rank(b));
 }
 
 function choices(group) {
   const box = div("hero-group");
   const many = group.slots.length;
-  const id = group.slots[0].id;
+  // By title as well: a feat can be picked on two steps.
+  const id = `${group.slots[0].id}/${group.title}`;
   box.append(div("group-title", many > 1 ? `${group.title}: pick ${many}` : group.title));
   if (group.note) box.append(div("group-note", group.note));
   const all = listed(group);
@@ -161,14 +187,19 @@ function choices(group) {
   const fill = () => {
     clear(list);
     const word = (state.find[id] || "").toLowerCase();
-    const found = word ? all.filter((o) => `${o.label} ${o.facts} ${o.text}`.toLowerCase().includes(word)) : all;
+    const shelf = state.shelf[id] || "";
+    const found = all.filter(
+      (o) =>
+        (!shelf || o.shelf === shelf) &&
+        (!word || `${o.label} ${o.facts} ${o.why} ${o.leads.join(" ")} ${o.text}`.toLowerCase().includes(word)),
+    );
     const shown = whole || state.open.has(id) ? found
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
-    let warned = false;
+    let part = 0;
     for (const o of shown) {
-      if (!o.suits && !warned) {
-        warned = true;
-        list.append(div("picks-rest", "Allowed, but they use an ability this build is weak in:"));
+      if (shelfOf(o) > part && !group.slots.some((s) => s.suggested === o.ref)) {
+        part = shelfOf(o);
+        list.append(div("picks-rest", PARTS[part]));
       }
       list.append(card(group, o));
     }
@@ -191,6 +222,20 @@ function choices(group) {
       fill();
     });
     box.append(find);
+    const shelves = [...new Set(all.map((o) => o.shelf).filter(Boolean))].sort();
+    if (shelves.length > 1) {
+      const row = div("shelves");
+      for (const name of ["", ...shelves]) {
+        const chip = button(name || "All", "chip", () => {
+          state.shelf[id] = name;
+          for (const c of row.children) c.setAttribute("aria-pressed", String(c === chip));
+          fill();
+        });
+        chip.setAttribute("aria-pressed", String(name === (state.shelf[id] || "")));
+        row.append(chip);
+      }
+      box.append(row);
+    }
   }
   fill();
   box.append(list);
@@ -249,7 +294,7 @@ function naming() {
 function again() {
   Object.assign(state, {
     answers: {}, at: 0, name: "", saved: null, draft: null, before: null,
-    seed: Math.floor(Math.random() * 1e6), open: new Set(), find: {},
+    seed: Math.floor(Math.random() * 1e6), open: new Set(), find: {}, shelf: {},
   });
   refresh();
 }
@@ -267,7 +312,10 @@ function drawHero() {
     const moved = value - (state.before?.get(label) ?? value);
     if (moved) cell.append(div(moved > 0 ? "up" : "down", `${moved > 0 ? "▲" : "▼"} ${Math.abs(moved)}`));
   }
-  $("hero-holds").textContent = hero.holds ? `Holds: ${hero.holds}` : "";
+  $("hero-holds").textContent = hero.holds ? `In hand: ${hero.holds}` : "";
+  $("hero-belt").textContent = hero.belt ? `On the belt: ${hero.belt}` : "";
+  const warn = emptied($("warnings"));
+  for (const line of state.draft.warnings) warn.append(div("warning", line));
   $("hero-skills").textContent = hero.skills.length ? `Trained in: ${hero.skills.join(", ")}` : "";
 }
 

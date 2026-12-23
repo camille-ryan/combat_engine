@@ -88,7 +88,8 @@ class Question:
     default: int = 0
     #: True when the answer may be repeated -- feats and powers are lists.
     many: bool = False
-    #: What sort of power is asked for, and at which level it is gained.
+    #: What sort of power is asked for, and at which level it is gained. For a
+    #: weapon, which hand: `main`, `off` or `far`.
     kind: str = ""
     level: int = 0
     #: Which of the powers offered suit the build. The rest are allowed.
@@ -126,6 +127,64 @@ def _index_of(options: list[Option], ref: str) -> int:
         if option.ref == ref:
             return i
     return 0
+
+
+#: The answer that means "nothing here".
+NONE = "none"
+
+
+def _best_weapon(arm: chargen.Weapon) -> tuple:
+    """Hits often, then hits hard."""
+    dice, _, sides = arm.damage.partition("d")
+    hurts = int(dice) * (int(sides) + 1) / 2 if dice.isdigit() and sides.isdigit() else 0
+    return (-(hurts + arm.proficiency), arm.slug)
+
+
+def ask_arms(answer: Answerer, line: chargen.ClassLine, build: chargen.Build,
+             race: str) -> list[str]:
+    """Which weapons to start with, or `[]` for what the build starts with. #1950.
+
+    Three questions: one to swing, one for the other hand, one for far away.
+    A player who answers any of them has settled it, even on what was suggested.
+    """
+    meant = False
+    own = [w for w in chargen.starting_arms(line, build, race) if w.group != "implement"]
+    near = [w for w in own if not w.ranged]
+    known = sorted(chargen.trained_arms(line, build, race), key=_best_weapon)
+
+    def ask(kind: str, prompt: str, arms: list[chargen.Weapon], dealt: str) -> str:
+        nonlocal meant
+        options = [Option(ref=w.ref) for w in arms]
+        if kind == "off" and line.shield and not build.free_hand:
+            options.insert(0, Option(ref=chargen.EMPTY_HAND))
+        # Only where the build starts without one: an empty list means its own.
+        if kind == "off" or not dealt:
+            options.insert(0, Option(ref=NONE))
+        question = Question(key="arms", kind=kind, prompt=prompt, options=options,
+                            default=_index_of(options, dealt or NONE))
+        took = options[answer(question)].ref
+        meant = meant or question.meant
+        return "" if took == NONE else took
+
+    main = ask("main", "Which weapon do you fight with up close?",
+               [w for w in known if not w.ranged], near[0].ref if near else "")
+    first = chargen.PRINTED.get(main)
+    off = ""
+    if first is not None and first.hands == "one-handed" and not first.natural:
+        # A ranger's page lets the other hand hold any one-handed weapon, and so
+        # does a build that starts with such a pair. The rest need one made for it.
+        any_hand = line.name == "ranger" or (
+            len(near) > 1 and "off-hand" not in near[1].properties)
+        off = ask("off", "What is in your other hand?",
+                  [w for w in known if not w.ranged and not w.natural
+                   and (w.hands == "one-handed" if any_hand else "off-hand" in w.properties)],
+                  near[1].ref if len(near) > 1 else "")
+    shot = [w for w in own if w.ranged]
+    far = ask("far", "Which weapon do you use from far away?",
+              [w for w in known if w.ranged], shot[0].ref if shot else "")
+    took = [ref for ref in (main, off, far) if ref]
+    same = sorted(took) == sorted(w.ref for w in own)
+    return [] if same and not meant else took
 
 
 def interview(
@@ -238,17 +297,22 @@ def interview(
     # `race=` for the reason `Party.of` passes it: the hand now depends on
     # the pre-feat trained set, and `drivers.chargen_defaults` asserts this
     # dealer and that one produce the identical `Sheet`. #1162.
+    line = chargen.Character(cls=cls, level=level, build=build.name).line
+    arms = ask_arms(answer, line, build, race)
+
     def _pick_the_power(slot: chargen.PowerSlot) -> str:
         # All of them, best first, with what suits this build ahead of the rest.
         found = ranking.power_options(list(slot.offers), cls, build)
         options = _ranked(
             sorted(found, key=lambda c: c.ref not in slot.suits), limit=len(found))
+        if not slot.dealt:
+            options.insert(0, Option(ref=NONE))
         which = f" ({slot.nth + 1} of {slot.of})" if slot.of > 1 else ""
         question = Question(
             key="power",
             prompt=f"Which level {slot.level} {slot.kind} power?{which}",
             options=options,
-            default=_index_of(options, slot.dealt),
+            default=_index_of(options, slot.dealt or NONE),
             many=True,
             kind=slot.kind,
             level=slot.level,
@@ -257,7 +321,7 @@ def interview(
         return options[answer(question)].ref
 
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
-                              race=race, choose=_pick_the_power)
+                              race=race, choose=_pick_the_power, arms=arms)
 
     # -- feats -------------------------------------------------------------
     dealt_feats = chargen.feats_for(
@@ -267,8 +331,14 @@ def interview(
     taken: list[str] = []
     for slot in range(chargen.feat_slots(level, race)):
         legal = ranking.legal_feats(cls, level, build, race, taken)
-        ranked = [o for o in _ranked(ranking.feat_options(legal, cls, build), limit=show)
-                  if o.ref not in taken]
+        found = ranking.feat_options(legal, cls, build)
+        ranked = [o for o in _ranked(found, limit=show) if o.ref not in taken]
+        fitting = frozenset(o.ref for o in ranked)
+        if show is None:
+            # The ranker leaves out what pays off through a weak ability. A
+            # player is shown those as well, last.
+            ranked += [Option(ref=r) for r in legal
+                       if r not in fitting and r not in taken]
         want = dealt_feats[slot] if slot < len(dealt_feats) else ""
         if want and want not in [o.ref for o in ranked]:
             ranked.insert(0, Option(ref=want, why="what you would be dealt"))
@@ -280,6 +350,7 @@ def interview(
             options=ranked,
             default=_index_of(ranked, want) if want else 0,
             many=True,
+            suits=fitting,
         )
         taken.append(ranked[answer(question)].ref)
 
@@ -340,7 +411,8 @@ def interview(
         asdict(magic)
         for magic in chargen.treasure(
             chargen.Character(cls, level, build=build.name, race=race,
-                              powers=list(kept), feats=list(taken)),
+                              powers=list(kept), feats=list(taken),
+                              arms=tuple(arms)),
             Random(f"{seed}:{cls}:gear"),
             choose=_pick_the_item,
         )
@@ -466,7 +538,7 @@ def interview(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
         background=history, consumables=potions, choices=picked,
-        scores=chose, xp=xp.at(level),
+        scores=chose, arms=arms, xp=xp.at(level),
     )
 
 

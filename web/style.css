@@ -1981,7 +1981,7 @@ body.tabletop:not(.replay-page) .table-stage {
 #steps button:hover { background: #3a2f26; }
 #steps .done { color: #a8c08a; }
 #steps .done::before { content: "✓ "; }
-#steps [aria-current] { background: var(--gold); color: #241d17; font-weight: 700; }
+#steps button[aria-current] { background: var(--gold); color: #241d17; font-weight: 700; }
 
 #step { padding: 1rem 1.5rem 2rem; overflow: auto; }
 #step h2 { margin: 0; font-size: 1.5rem; color: inherit; text-transform: none; letter-spacing: 0; }
@@ -2033,3 +2033,12 @@ body.tabletop:not(.replay-page) .table-stage {
   #steps { display: flex; padding: 0; }
   #steps button { width: auto; white-space: nowrap; }
 }
+.pick.grey { background: #cfc6b8; color: #55493d; }
+.pick-why { padding: 0.3rem 0.5rem; font-size: 0.9rem; font-weight: 700; color: #6e2f1c; background: #e9dcc8; border-radius: 4px; }
+.pick-leads { font-size: 0.85rem; font-style: italic; }
+.pick-box { display: flex; flex-direction: column; gap: 0.3rem; }
+.pick-box .pick { flex: 1; }
+.pick-fixes { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.fix { flex: 1; padding: 0.4rem 0.6rem; background: #4d6d33; color: #fff; border: 0; border-radius: 6px; }
+.shelves { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.warning { margin-top: 0.7rem; padding: 0.5rem 0.7rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
