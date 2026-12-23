@@ -235,6 +235,7 @@ from combat_engine.engine.grid import distance
 from combat_engine.engine.query import (
     alive,
     creatures,
+    distance_between,
     enemies,
     flanked_by,
     flankers,
@@ -1899,6 +1900,29 @@ def mindless(world: Any, actor: int) -> bool:
     return stats is not None and stats.score(Ability.INT) <= MINDLESS
 
 
+def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
+    """Drop every attack that misses out the nearest enemy it could attack. #1926.
+
+    Camille, 2026-12-22: *"mindless zombies attacking the nearest thing"*.
+
+    Nearest **of those it can attack now**: somebody closer that no attack
+    reaches does not stop it, and nor does somebody already down while another
+    is standing. Which attack it uses is still scored, and so is
+    which of two equally near, where `act`'s own tie-break keeps a seed the same.
+    """
+    prey = set(foes(world, actor))
+    aimed = {id(a): got for a in options
+             if (a.kind == "charge" or _is_attack(a.ref))
+             and (got := prey.intersection(a.targets))}
+    if not aimed:
+        return options
+    can = set().union(*aimed.values())
+    up = {e for e in can if (h := world.get(e, Health)) is not None and h.hp > 0}
+    far = {e: distance_between(world, actor, e) for e in up or can}
+    near = {e for e, d in far.items() if d == min(far.values())}
+    return [a for a in options if id(a) not in aimed or aimed[id(a)] & near]
+
+
 #: Action kinds that put the creature in a new square.
 #: The kinds `act` prunes before scoring. **`charge` is deliberately not one.**
 #:
@@ -2433,6 +2457,8 @@ class DoctrinePolicy:
         spared = [a for a in usable
                   if not _hits_a_downed_ally(world, encounter, actor, a)]
         usable = spared or usable
+        if mindless(world, actor):
+            usable = nearest_only(world, actor, usable)
         # **An exact tie goes to the option that advances the turn.** #796.
         # The tie-break used to be `str(a)` alone, and `"power..."` sorts
         # above `"end..."`, so a row worth exactly as much as ending the
