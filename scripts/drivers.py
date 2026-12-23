@@ -103286,6 +103286,12 @@ def a_graph_keeps_the_paragraph_that_joins_two_people(out: Result) -> None:
              "with nothing said about it is dropped",
              f"{[e.name for e in read.entities.values()]} {tally}")
 
+    curly = gr.Graph()
+    curly.add(person("Orla\u2019s Rest", "", "place"))
+    out.that(curly.find("Orla's Rest") is not None,
+             "a name printed with a curly apostrophe is found by typing a "
+             "straight one", f"{curly.index}")
+
     # Strongest first, because a reader takes the first few.
     g = gr.Graph()
     for name in ("Ansa", "Bodo", "Cyra"):

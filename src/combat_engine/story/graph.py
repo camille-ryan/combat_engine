@@ -97,6 +97,8 @@ def _fold(text: str) -> str:
     """
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c))
+    # A book prints a curly apostrophe and a player types a straight one.
+    text = re.sub("[\u2018\u2019]", "'", text)
     text = re.sub(r"[^\w\s'-]", " ", text).casefold()
     text = re.sub(r"^(the|a|an)\s+", "", text.strip())
     return re.sub(r"\s+", " ", text).strip()
