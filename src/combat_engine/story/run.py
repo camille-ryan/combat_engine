@@ -4260,16 +4260,24 @@ _ASKS_REST = re.compile(
     r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
     r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
     r"|\btake (?:a|some) rest\b", re.I)
+#: What makes a clause something other than asking: a refusal, a condition, or
+#: talk of somebody else's rest.
 _NOT_ASKED = re.compile(
-    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you)\b", re.I)
+    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you|if|when|"
+    r"before|after|while|until we)\b", re.I)
+_CLAUSE = re.compile(r"[,.?!;:]+|\s-+\s|\b(?:but|so|then)\b", re.I)
 
 
 def asks_to_rest(line: str) -> str:
-    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop."""
-    if _NOT_ASKED.search(line):
-        return ""
-    return ("night" if _ASKS_NIGHT.search(line)
-            else "short" if _ASKS_REST.search(line) else "")
+    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop.
+
+    Judged a clause at a time: "we can't go on like this, let's rest" refuses
+    one thing and asks for another.
+    """
+    asks = [part for part in _CLAUSE.split(line.replace("\u2019", "'"))
+            if not _NOT_ASKED.search(part)]
+    return ("night" if any(map(_ASKS_NIGHT.search, asks))
+            else "short" if any(map(_ASKS_REST.search, asks)) else "")
 
 
 #: What the DM is told when a player asks to stop. **Settled before it writes**,

@@ -136283,6 +136283,16 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "Where did you sleep last night?": "",
         "Is it safe to camp here?": "",
         "We should stop them for the night watch.": "",
+        # A refusal of something else, in the same breath as the asking.
+        "We can't go on like this, let's rest.": "short",
+        "I don't like it here but we should sleep for the night.": "night",
+        "Are you all all right? Let's take a short rest.": "short",
+        "We can\u2019t go on. Let\u2019s rest.": "short",
+        "No, we should not rest here.": "",
+        "If we rest, will the guards come back?": "",
+        "Before we rest for the night, I search the room.": "",
+        "You said it is safe, so where did they sleep?": "",
+        "We won't make camp here, so I open the door.": "",
     }
     got = {x: run_mod.asks_to_rest(x) for x in lines}
     out.that(
