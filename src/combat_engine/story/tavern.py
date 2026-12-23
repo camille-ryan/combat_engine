@@ -31,7 +31,7 @@ from combat_engine.db import localisation
 from . import Sheet, llm, maker, plain
 from .save import GIVEN_NAMES, Campaign, Persona, invent_personality
 
-#: How many people are looking for work, beyond the places to fill.
+#: How many people are looking for an adventure, beyond the places to fill.
 SPARE = 2
 
 #: What a hero of each role is for, in words a player knows.
@@ -43,7 +43,7 @@ DOES = {
 }
 
 OPENING = (
-    "There is an inn on the way, the sort where people wait for work. Nobody "
+    "There is an inn on the way, the sort where people wait for company on the road. Nobody "
     "sets out from here alone if they can help it.")
 
 
@@ -59,8 +59,8 @@ class Comer:
 
     sheet: Sheet
     who: Persona
-    #: `made`, `friend` or `hired`.
-    how: str = "hired"
+    #: `made`, `friend` or `asked`.
+    how: str = "asked"
     #: What they are to the player's hero, in the player's word: `friend`.
     tie: str = ""
 
@@ -99,9 +99,9 @@ def _name(taken: set[str], rng: Random) -> str:
     return rng.choice(free or list(GIVEN_NAMES))
 
 
-def for_hire(sheets: list[Sheet], names: set[str], *, count: int, level: int,
+def looking(sheets: list[Sheet], names: set[str], *, count: int, level: int,
              seed: str) -> list[Comer]:
-    """The people at the inn looking for work."""
+    """The people at the inn looking for an adventure. They share alike: #1962."""
     rng, taken, out = Random(f"{seed}:tavern"), set(names), []
     for n, cls in enumerate(_wanted(sheets, rng, count)):
         name = _name(taken, rng)
@@ -274,9 +274,10 @@ def join(campaign: Campaign, comer: Comer) -> None:
         campaign.control.append(campaign.controls(slot))
     lead = campaign.personas[0].name if campaign.personas else ""
     who = comer.who
-    if lead and comer.how == "hired":
-        who.tie = f"You met {lead} at an inn today and were hired for this."
-        fact = f"{lead} hired {who.name} at an inn, just before setting out."
+    if lead and comer.how == "asked":
+        who.tie = f"You met {lead} at an inn today and were asked to join this adventure."
+        fact = (f"{lead} met {who.name} at an inn and asked them to join, just "
+                "before setting out.")
     elif lead and comer.how == "friend":
         what = f"{lead}'s {comer.tie}" if comer.tie else f"known to {lead}"
         who.tie = f"You are {what}, and you have travelled together before."
@@ -304,7 +305,7 @@ def gather(
     """Fill the party up to `places`, or stop when the player sets out.
 
     `tell` asks for a line of text, `make` runs the hero maker and may come
-    back with nobody. The first pick on offer is always a hire, so taking
+    back with nobody. The first pick on offer is always somebody at the inn, so taking
     every default fills the party.
     """
     sheets = campaign.party.sheets
@@ -323,11 +324,11 @@ def gather(
     def names() -> set[str]:
         return {campaign.persona(n).name for n in range(len(sheets))}
 
-    waiting = for_hire(sheets, names(), count=places - len(sheets) + SPARE,
+    waiting = looking(sheets, names(), count=places - len(sheets) + SPARE,
                        level=level, seed=seed)
     while len(sheets) < places:
         left = places - len(sheets)
-        options = [maker.Option(ref=f"hire {c.who.name}", why=c.line())
+        options = [maker.Option(ref=f"ask {c.who.name}", why=c.line())
                    for c in waiting]
         options += [
             maker.Option("friend", why="somebody you already travel with"),

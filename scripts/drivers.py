@@ -127928,7 +127928,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     roles = [chargen.class_role(s.cls) for s in sheets]
     out.that(len({s.cls for s in sheets}) == 5 and set(roles) == {
         "defender", "leader", "striker", "controller"},
-        "those looking for work do what the party cannot, and no two people "
+        "those looking for an adventure do what the party cannot, and no two people "
         "are of one class", f"{[s.cls for s in sheets]}")
     out.that(len({w.name for w in who}) == 5
              and {s.level for s in sheets} == {3},
@@ -127947,7 +127947,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
                      for n in range(40)),
              "nor of a class the party already has, whoever is there", "")
     last = save_mod.GIVEN_NAMES[7]
-    out.that(tavern.for_hire(sheets[:1], {*save_mod.GIVEN_NAMES} - {last},
+    out.that(tavern.looking(sheets[:1], {*save_mod.GIVEN_NAMES} - {last},
                              count=1, level=3, seed="x")[0].who.name == last,
              "nor have they a name somebody in the party has", "")
 
@@ -128015,15 +128015,19 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
 
     # -- what is remembered -------------------------------------------------
     hired, them = camp.personas[1], pal.personas[-1]
-    out.that("Anka" in hired.tie and "hired" in hired.tie
+    out.that("Anka" in hired.tie and "asked to join" in hired.tie
              and "friend" in them.tie and them.tie in run_mod.sheet_line(
                  pal.party.sheets[-1], them)
              and not camp.personas[0].tie,
              "each knows how they come to be here", f"{hired.tie} {them.tie}")
     note = pal.told.find("Bezabel")
     out.that(note is not None and "Anka's friend" in note.facts[0].text
-             and camp.told.find(hired.name) is not None,
+             and "asked them to join" in camp.told.find(hired.name).facts[0].text,
              "and so does the story", f"{note}")
+    out.that(not any(w in " ".join((tavern.OPENING, hired.tie,
+                                    camp.told.find(hired.name).facts[0].text))
+                     for w in ("hire", "work", "pay")),
+             "and nobody is paid for it: they share alike", "")
     plain_one = save_mod.Persona(name="x", personality="Quiet.")
     out.that(run_mod.sheet_line(pal.party.sheets[0], plain_one).endswith(
         "Quiet."), "a party that never stopped here is prompted as before", "")
@@ -128040,7 +128044,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     late.personas, late.control, late.visited = [], ["human", "ai"], ["a"]
     late.began = (1, 0)
     was = [late.persona(n).name for n in range(3)]
-    tavern.join(late, tavern.for_hire(
+    tavern.join(late, tavern.looking(
         late.party.sheets, set(was), count=1, level=3, seed="x")[0])
     out.that([p.name for p in late.personas[:3]] == was
              and late.control == ["human", "ai", "human", "ai"]
