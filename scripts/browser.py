@@ -1745,7 +1745,7 @@ BLAST_SEED = 5
 #: burst with nothing to point at. Pinned for the same
 #: reason every other seed here is: whether such a row is in the kit is
 #: otherwise a coin toss, and a check that skips itself is not a check.
-AIMLESS_SEED = 27
+AIMLESS_SEED = 7
 
 #: A fight whose board carries a trap the party's passive Perception is good
 #: enough to spot, and which has not gone off. Pinned because whether a trap
@@ -1753,6 +1753,9 @@ AIMLESS_SEED = 27
 #: party's Wisdom -- two draws deep, so an unpinned run would check this on
 #: maybe one board in six.
 TRAP_SEED = 22
+
+#: A fight that opens with a wall hiding somebody and with somebody under a condition.
+HIDDEN_SEED = 41
 
 #: A fight with an aura that reaches past the edge of the board.
 AURA_SEED = 9
@@ -2324,7 +2327,7 @@ def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN00
 
 def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """Whoever is suffering something has a counter for it, and nobody else has one."""
-    _restart(page, AURA_SEED, served)
+    _restart(page, HIDDEN_SEED, served)
     unseen = {"prone", "dead", "dying", "removed"}  # shown by the mini lying down
     want = {}
     for a in served[-1]["actors"]:
@@ -2376,7 +2379,11 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         f"{_where(page)} vs {want}",
     )
 
-    _check_glass(page, check, state)
+    _restart(page, HIDDEN_SEED, served)
+    _check_glass(page, check, served[-1])
+    _restart(page, START_SEED, served)
+    state = served[-1]
+    calls.clear()
 
     # Every creature square: a mini stands taller than its square, so this is a pointer
     # on the picture as often as on the floor.

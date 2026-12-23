@@ -1227,12 +1227,46 @@ more". `skill` only where there is real uncertainty; a thing a character can
 simply do gets no skill and still belongs in the list, because it tells the
 model that doing it is a thing this scene supports.
 
+**What losing a challenge costs goes in `cost`, and it is charged.** A page
+that prices a loss by how well it went gets one entry per band, bounded by
+the successes scored. A page that starts a later challenge with a failure
+already against the party names that challenge:
+
+    {{"what": "surge", "each": 2, "most": 1,
+      "says": "It wants something of you, and it will take it."}}
+    {{"what": "surge", "each": 1, "least": 2, "most": 3}}
+    {{"what": "failure", "scene": "keep-hidden"}}
+
+The sentence is read out before they start, so write it for the players. What
+they are told by how many successes they scored, win or lose, goes in
+`learns`:
+
+    {{"at": 2, "about": "the key", "says": "The key is iron."}}
+
+`about` is the word a player would use to ask about it later, because that is
+how the DM finds it again.
+
+**A penalty that fits none of these is not charged**, so leave it in `brief`
+and announce nothing.
+
 `lore` is what a character may **already know**, rolled for when the scene
 opens. Nobody declares it; everyone rolls their own check and whoever passes
 learns it -- the player hears it directly, a companion tells them.
 
     {{"fact": "the bridge here collapsed two winters ago",
       "skill": "history", "dc": 15}}
+
+A **combat** scene takes no `lore`. What its page lets a sharp-eyed character
+see or hear before the fight goes in `notices`, in the page's own words:
+
+    {{"skill": "perception", "dc": 15,
+      "says": "Something scrapes along the far side of the door.",
+      "about": "the door"}}
+
+`about` is the word a player would ask with later. Leave it out when the line
+matters only to this fight.
+
+`scripts/checks.py` fills in the ones the page prints plainly.
 
 **This is the single easiest thing to harvest and the page has it in bulk.**
 An adventure writes a skill heading and hangs numbered facts off it:
@@ -1287,8 +1321,9 @@ resources it counts: `{{"renown": 0}}`.
 
 ## What to leave out
 
-`_pages` is a note to you and is ignored by the loader. Delete the key or
-leave it; either is fine.
+But not `_pages`: **keep that on every scene**. It is how the game knows
+which pages the party has been to, and what not to give away yet. For a scene
+you add yourself, write the pages it came from, like `"12-15"`.
 
 Do not invent mechanics the page does not state. A creature you cannot find a
 word for gets `words: []` and is fielded on role and rank alone -- that is

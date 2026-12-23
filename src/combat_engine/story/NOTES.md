@@ -3204,3 +3204,100 @@ it is the figure a DM wanting no items would use.
 found: the heading is in small caps and extracts as nonsense, so three
 searches came back empty. The root `CLAUDE.md` carries the general lesson
 -- grep a phrase from a table's **body**, never its heading.
+
+## Which pages a campaign has been to (#1915, 2026-12-23)
+
+The graph is the whole book, so the DM could be handed what is printed fifty
+pages on. No converted scene says what page it came from: `_pages` was in the
+draft and the converters dropped it, as the brief told them they could.
+
+The outline still has it. Over the six adventures, 184 scenes: 176 placed, 7
+rests with nothing on a page, and 1 conclusion that has no heading.
+
+* **A heading is not where a scene is.** Two opening scenes sat under a
+  heading 5 and 10 pages before their read-aloud text, one of them on the
+  publisher's own front matter. The wording settled both.
+* **Text can be printed twice.** One of those two shares 40 runs with a second
+  page. Counting every run made it a tie, and the wrong heading won. Only runs
+  one page has to itself are counted.
+* **A set of pages, not "up to here".** One adventure steps backwards 14 times
+  in 50 scenes.
+* **Being placed does not open the book.** With every scene visited, 1,993 of
+  3,158 facts are on a visited page. The rest are on background, maps and
+  reference pages no scene covers, and need the "anybody may know" sort.
+
+**The sort is `hearsay`, and its prompt is the one the tests ran on** (#1917,
+last round: 0 of 100 questions gave a later fact away, one reader). It has
+not been scored alone on the whole of any adventure. Three states and not two:
+a blank answer from the model stays unsorted, so the next run asks it again,
+where a `False` would have looked like a decision.
+
+## What the page lets somebody notice before a fight (#1928)
+
+`converted.py --all` said 278 of 399 printed checks were missing, and the
+first plan was to write them all in as obstacles. Reading `_obstacle_try`
+stopped that: it runs on every character's turn without anybody choosing it,
+spends the action, and a success opens nothing. Filling in every lock and wall
+would have made the party weaker for no gain, which is this component's own
+failure mode.
+
+What was worth having was the look-and-listen block: 41 on fight pages, none
+of them in the game in any field. `scripts/checks.py` reads it by code.
+
+Read by eye against the page, one reader: 70 of 70 lines had the right number
+and the right words. 4 of 45 notices came at the wrong moment, all of them
+Insight, Heal or Religion judging somebody the party had not met yet, so only
+Perception is written. That rule was made after seeing the four, so the same
+pages cannot test it.
+
+The extracted text cuts a word at a line end with no space (`dripping` in two)
+and keeps a space at a real line end. That is what lets the halves be joined.
+
+## A challenge shows words and records numbers (#1767)
+
+`Line` is one string with two readings: the string itself has the d20, the
+DC and the count, and `Line.shown` is what a player reads. The numbers stay
+the string, because the campaign log and many drivers read them off it.
+Anything that prints to a person asks for `shown`; `play.py --dice` does not.
+
+Conversations, puzzles and obstacles do the same (#1932). A fight's own
+blow-by-blow is the transcript's job and is not touched.
+
+## What losing a challenge costs (#1931)
+
+Pages price a loss three ways the engine can charge: by how many successes
+were scored (`Cost.least`, `Cost.most`), by starting a later challenge with a
+failure on it (`failure`, held in `Campaign.behind`), and by telling the party
+less (`Scene.learns`, read out win or lose). Pages that count six failures
+print bands up to twelve successes; ours stop at three failures, so a
+converter has to fit the bands to the challenge's own length.
+
+What is learned is read out and kept in `Campaign.told` as `earned`, under the
+name the module gives it. The DM finds it only when a player says that name.
+
+## Playing on after an ending (#1916)
+
+`run.play_on` takes a party that finished one adventure into the next. Open
+play in the same place was the other choice, and there is nothing under it:
+once a module ends there is no scene to be in, and the runner is a walk over
+scenes.
+
+`Campaign.past` is what opens an ending, not `ended`. Finishing sets `ended`,
+and Camille's line has two halves: the party finishes *and* the story goes on.
+
+The first version joined the two books' graphs by name. Over the real books
+that joined every pair of double doors, every library and every goblin, and
+would have told the DM the last book's doors were already true of this one's.
+One name in all of them was a person. So only a person is the same in both.
+
+What the table said (`Campaign.told`) is not split that way, because
+everything the DM makes up is filed as a person whatever it is.
+
+## What was noticed before a fight (#1935)
+
+A live read asked about a line the party had noticed one scene earlier. It was
+in none of the DM's prompts, because `look_round` said it and kept nothing.
+
+It is stored with the names of whoever beat the number, and the DM reads "Only
+X noticed this". The bare sentence would have been handed over as plain truth,
+and the stranger being asked was not in the room.

@@ -403,7 +403,9 @@ QUEST_STATES = ("", "open", "done", "failed")
 #: cost, failed -- names *"fewer healing surges or daily powers"* for a
 #: costly **combat** win and this body proposes the same list for a lost
 #: challenge. Keying it on `Scene.kind` would build it twice.
-COSTS = ("surge", "action point", "rest")
+#: `failure` is the one that lands later: another challenge, named by
+#: `Cost.scene`, starts that many failures down. #1931.
+COSTS = ("surge", "action point", "rest", "failure")
 
 #: Environmental dangers and the Endurance DC each one imposes, printed.
 #:
@@ -555,6 +557,36 @@ class Cost:
     #: How many, per character.
     each: int = 1
     says: str = ""
+    #: The challenge a `failure` cost lands on.
+    scene: str = ""
+    #: Charged only when the successes scored are in this range, both ends
+    #: included. Pages price a lost challenge by how well it went. `None` is
+    #: no bound, which is a flat cost. #1931.
+    least: int | None = None
+    most: int | None = None
+
+    @property
+    def tiered(self) -> bool:
+        return self.least is not None or self.most is not None
+
+    def due(self, successes: int) -> bool:
+        return ((self.least is None or successes >= self.least)
+                and (self.most is None or successes <= self.most))
+
+
+@dataclass(frozen=True)
+class Learned:
+    """Something a challenge tells the party once they score this many. #1931.
+
+    Won or lost: the page that needs it prints a losing party's share of what
+    a winning one hears, by successes.
+    """
+
+    at: int
+    says: str
+    #: Who or what it is about, by name. **The DM finds it again by this**, so
+    #: it is the word a player would use when they ask.
+    about: str
 
 
 @dataclass(frozen=True)
@@ -751,6 +783,26 @@ class Vignette:
     #: which is the phrase the whole conclusion is written in.
     sides: tuple[Side, ...] = ()
     kind: str = "interaction"
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What a sharp-eyed character sees or hears just before a fight. #1928.
+
+    Everybody rolls once per skill and whoever beats `dc` is told `says`. It
+    costs no action. Not `Lore`, which a character already knew and which a
+    fight never reads.
+    """
+
+    skill: str
+    #: The page's number, and required: a line nobody priced is read-aloud
+    #: text and belongs in `sets`.
+    dc: int
+    #: The page's own words, shown to the player as they are.
+    says: str
+    #: What it is about, by the word a player would ask with, as
+    #: `Learned.about` is. Empty is shown once and not kept. #1935.
+    about: str = ""
 
 
 @dataclass(frozen=True)
@@ -1275,6 +1327,9 @@ class Scene:
     #: Which chapter and session of the published adventure this came from.
     #: Carried for reporting only -- the graph is what plays.
     chapter: str = ""
+    #: The pages of the book this came from, `"12-15"`, as `_pages` states
+    #: them. Usually empty: `reached.place` works it out. #1915.
+    pages: str = ""
     #: **The location this scene happens at**, when that is not the scene
     #: itself. Scenes sharing a `place` share their per-location memory --
     #: what was killed here, and which `once` lore has been rolled.
@@ -1331,6 +1386,8 @@ class Scene:
     pressed: bool = False
     #: What losing this scene costs. Any kind may carry one -- see `Cost`.
     cost: tuple[Cost, ...] = ()
+    #: What is learned here, by successes scored. Challenges only.
+    learns: tuple[Learned, ...] = ()
 
     # -- roleplay ------------------------------------------------------------
     #: Who is here to be talked to.
@@ -1401,6 +1458,8 @@ class Scene:
     #: cost, so a module writing one elsewhere has written a field
     #: that is never read. `#1837`.
     obstacles: tuple[Obstacle, ...] = ()
+    #: What may be noticed just before the first turn. Combat only. #1928.
+    notices: tuple[Notice, ...] = ()
 
     #: How big the room is, and what shape: `(width, height, kind)`, with
     #: `kind` one of `ROOM_KINDS`. Empty leaves the board the floor every
@@ -2011,8 +2070,40 @@ def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
             "character and must be a positive integer"
         )
         each = 1
-    return Cost(what=what, each=each,
-                says=str(raw.get("says", "")).strip())
+    scene = str(raw.get("scene", "")).strip()
+    if (what == "failure") != bool(scene):
+        problems.append(
+            f"{where}: a 'failure' cost names the 'scene' it lands on, and no "
+            "other cost does"
+        )
+    bounds: dict[str, int | None] = {}
+    for key in ("least", "most"):
+        n = raw.get(key)
+        if n is not None and (
+                not isinstance(n, int) or isinstance(n, bool) or n < 0):
+            problems.append(f"{where}: {key} is {n!r}; it is a number of "
+                            "successes")
+            n = None
+        bounds[key] = n
+    least, most = bounds["least"], bounds["most"]
+    if least is not None and most is not None and least > most:
+        problems.append(f"{where}: least {least} is above most {most}, so it "
+                        "could never be charged")
+    return Cost(what=what, each=each, says=str(raw.get("says", "")).strip(),
+                scene=scene, least=least, most=most)
+
+
+def _as_learned(raw: Any, where: str, problems: list[str]) -> Learned | None:
+    at = raw.get("at") if isinstance(raw, dict) else None
+    says = str(raw.get("says", "")).strip() if isinstance(raw, dict) else ""
+    about = str(raw.get("about", "")).strip() if isinstance(raw, dict) else ""
+    if (not isinstance(at, int) or isinstance(at, bool) or at < 0
+            or not says or not about):
+        problems.append(f"{where}: must be an object with 'at', a number of "
+                        "successes, 'says', and 'about', who or what it "
+                        "concerns")
+        return None
+    return Learned(at=at, says=says, about=about)
 
 
 def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
@@ -2043,6 +2134,30 @@ def _as_timed(raw: Any, where: str, problems: list[str]) -> Timed | None:
         unless=str(raw.get("unless", "")).strip(),
         says=str(raw.get("says", "")).strip(),
     )
+
+
+def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object with 'skill', 'dc' and "
+                        "'says'")
+        return None
+    skill = str(raw.get("skill", "")).strip().lower()
+    says = str(raw.get("says", "")).strip()
+    before = len(problems)
+    dc = _stated_dc(raw, where, "it", problems)
+    if skill not in SKILLS:
+        problems.append(f"{where}: {skill!r} is not a skill. Known: "
+                        f"{', '.join(sorted(SKILLS))}")
+    if not says:
+        problems.append(f"{where}: says nothing, so passing it is worth "
+                        "nothing")
+    if not dc and len(problems) == before:
+        problems.append(f"{where}: needs the page's 'dc'. Without a number "
+                        "everybody sees it, and it belongs in 'sets'")
+    if len(problems) > before:
+        return None
+    return Notice(skill=skill, dc=dc, says=says,
+                  about=str(raw.get("about", "")).strip())
 
 
 def _as_grant(raw: Any, where: str, problems: list[str]) -> Grant | None:
@@ -2835,6 +2950,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             for i, r in enumerate(raw.get("cost", ()) or ())
         ) if c is not None
     )
+    learns = tuple(
+        c for c in (
+            _as_learned(r, f"{where} learns {i + 1}", problems)
+            for i, r in enumerate(raw.get("learns", ()) or ())
+        ) if c is not None
+    )
+    if not raw.get("complexity") and (learns or any(c.tiered for c in cost)):
+        problems.append(f"{where}: counts successes and is not a challenge, so "
+                        "there are none to count")
     # **Terrain powers this room holds.** `#1107`. Validated here rather
     # than at fielding time for the reason every other scene list is: a
     # module that names a row nobody can use should hear about it from
@@ -2954,6 +3078,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: obstacles are a fight's, and this is a {kind!r} "
             f"scene -- nothing outside a fight spends the action they cost")
 
+    notices = tuple(
+        n for n in (
+            _as_notice(r, f"{where} notice {i + 1}", problems)
+            for i, r in enumerate(raw.get("notices", ()) or ())
+        ) if n is not None
+    )
+
     place = str(raw.get("place", "")).strip()
 
     readiness = str(raw.get("readiness", "ready")).strip().lower() or "ready"
@@ -2979,7 +3110,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     # Both read exactly like a scene that works, which is why they are refused.
     unused = {
         "roleplay": ("foes", "terrain", "complexity", "primary", "secondary",
-                     "objective", "readiness", "features", "obstacles"),
+                     "objective", "readiness", "features", "obstacles", "notices"),
         # `details` belongs to the kinds that run beats to spend them, which
         # is roleplay **and rest** since #937 -- not roleplay alone, as this
         # comment said while a rest scene had no beats to run.
@@ -2987,7 +3118,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # nothing walks its lore rows: only `_roleplay` does, and a
         # challenge never reaches it. `#1793`.
         "skill_challenge": ("foes", "terrain", "affordances", "objective",
-                            "readiness", "details", "features", "obstacles", "lore"),
+                            "readiness", "details", "features", "obstacles", "lore",
+                            "notices"),
         # **`complexity`, `primary` and `secondary` are no longer refused
         # here, and that is `#922`.** A combat scene carrying them is
         # DMG2's in-combat challenge: *"When a skill challenge occurs in a
@@ -3018,7 +3150,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # with a foe list still plays as a rest and silently drops the
         # fight, which is what this whole check is about.
         "rest": ("foes", "terrain", "complexity", "primary", "secondary",
-                 "objective", "readiness", "features", "obstacles"),
+                 "objective", "readiness", "features", "obstacles", "notices"),
         # **A puzzle tests the player, not the character**, which is the
         # printed design constraint and decides this list: no foes, no
         # objective, no complexity, and none of the beat-loop fields. The
@@ -3027,7 +3159,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # are a skill challenge's tally and a puzzle has no tally. #960.
         "puzzle": ("foes", "terrain", "complexity", "primary", "secondary",
                    "objective", "readiness", "affordances", "npcs", "lore",
-                   "details", "features", "obstacles"),
+                   "details", "features", "obstacles", "notices"),
         # **A vignette keeps every beat-loop field and loses every fight
         # field.** It is a conversation with stakes, so `affordances`,
         # `npcs`, `lore` and `details` all do their usual work -- an
@@ -3039,7 +3171,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         # the same scene.
         "vignette": ("foes", "terrain", "complexity", "primary",
                      "secondary", "objective", "readiness", "features",
-                     "obstacles"),
+                     "obstacles", "notices"),
     }[kind]
     # **And `puzzle` belongs to the one kind that runs one.** A block on any
     # other scene is written and never read, which is the fault the whole
@@ -3063,6 +3195,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         brief=str(raw.get("brief", "")),
         sets=str(raw.get("sets", "")),
         chapter=str(raw.get("chapter", "")).strip(),
+        pages=str(raw.get("_pages", "") or ""),
         exits=tuple(str(e).strip() for e in raw.get("exits", ()) if str(e).strip()),
         grants=grants,
         exposure=exposure,
@@ -3070,9 +3203,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         hours=hours,
         pressed=bool(raw.get("pressed", False)),
         cost=cost,
+        learns=learns,
         features=tuple(features),
         place=place,
         obstacles=tuple(obstacles),
+        notices=notices,
         npcs=npcs,
         affordances=affordances,
         details=details,
@@ -3178,6 +3313,24 @@ def parse(raw: dict, path: Path) -> Module:
             for i, r in enumerate(raw.get("timeline", ()) or ())
         ) if t is not None
     )
+    for one in scenes.values():
+        for item in one.learns:
+            if item.at > one.needs:
+                problems.append(
+                    f"scene {one.id!r}: something is learned at {item.at} "
+                    f"successes and the challenge ends at {one.needs}")
+        for item in one.cost:
+            if item.least is not None and item.least >= one.needs:
+                problems.append(
+                    f"scene {one.id!r}: a cost starts at {item.least} "
+                    f"successes and {one.needs} wins, so it is never charged")
+            if not item.scene:
+                continue
+            hit = scenes.get(item.scene)
+            if hit is None or not hit.complexity or hit.id == one.id:
+                problems.append(
+                    f"scene {one.id!r}: a failure cost lands on "
+                    f"{item.scene!r}, which is not another challenge here")
     for i, entry in enumerate(timeline):
         where = f"timeline entry {i + 1}"
         if entry.scene not in scenes:
