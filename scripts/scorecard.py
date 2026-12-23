@@ -346,8 +346,9 @@ class Counted(D.DoctrinePolicy):
         # needs a number to move, and there was none. Read off `weighed`, not
         # `explain`, because `explain` promises the doctrine half only.
         raw_all = self.weighed(world, encounter, actor, got)
+        table = self.table(world, actor)
         for k, v in raw_all.items():
-            w = abs(self.weights.get(k, 0.0) * v)
+            w = abs(table.get(k, 0.0) * v)
             if not w:
                 continue
             kind = "derived_mag" if k in DERIVED else "static_mag"

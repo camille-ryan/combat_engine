@@ -1564,6 +1564,7 @@ def doctrine_features(
     # -- threat removal, in rounds: hit points and control in one currency ----
     removed = 0.0
     worse_off = 0.0
+    blind = mindless(world, actor)
     if action.ref:
         laid = T.row_effects(world, actor, action.ref)
         for t in action.targets:
@@ -1589,7 +1590,9 @@ def doctrine_features(
             ours = theirs.team is mine.team
             budget = T.output(world, t)
             got = T.taken_from(world, actor, action.ref, t) if health.hp > 0 else 0.0
-            if budget <= 0:
+            # A mindless creature sees the wound and not the rounds after it, so
+            # it is given the same plain figure: hit points knocked off now.
+            if budget <= 0 or blind:
                 # **A creature that deals no damage is not free to destroy.** This used
                 # to `continue`, so a target whose `output` is zero contributed neither
                 # cost nor benefit -- and a familiar's output *is* zero, it owns no
@@ -1615,7 +1618,7 @@ def doctrine_features(
             #
             # Read off a declared `Undying`, not guessed: the row implementing the
             # clause now says so, and a policy cannot read a body.
-            if _undying(world, t):
+            if _undying(world, t) and not blind:
                 dealt = T.expected_vs(world, actor, action.ref, t)
                 if dealt >= float(T.effective_hp(world, t)):
                     got = budget if _finishes(world, t, action.ref) else 0.0
@@ -1625,7 +1628,8 @@ def doctrine_features(
             # `enabled` sums the output of everyone *not* on the target's team. Same
             # call, correct sign on both sides, which is why handing an ally combat
             # advantage against itself now costs something.
-            got += T.enabled(world, t, laid)
+            if not blind:
+                got += T.enabled(world, t, laid)
             # **A shove is the one thing here that is signed by geometry, not side.**
             # See `shove_value`: the same push is good or bad depending on where the
             # creature it wants is standing, and `denial` scores both at zero.
@@ -1834,6 +1838,67 @@ def doctrine_features(
     return f
 
 
+#: An Intelligence this low, and the creature may not plan ahead. A 2 is an
+#: ordinary beast, and those hunt in packs. #1882.
+MINDLESS = 1
+
+#: Everything a mindless creature may weigh: what an action does as it is taken,
+#: and which enemy is nearest. **Any other weighted feature is dropped before the
+#: sum**, so no training can teach it to plan ahead, and a feature added later is
+#: off for it until somebody adds the name here. Left out on purpose: what a
+#: square is good for, what the enemy or an ally does next, bracing, hiding,
+#: waiting, and saving a power for a later fight.
+NOW = frozenset({
+    "is_power", "augment_cost", "is_end", "is_move", "is_stand", "is_escape",
+    "is_second_wind", "is_open_lock", "is_move_zone", "is_move_conjuration",
+    "is_close_conjuration", "is_conjuration_attack", "is_crawl",
+    "is_coup_de_grace", "targets", "closes_distance", "nearest_enemy", "is_wield",
+    "wield_reaches", "is_load", "load_buys_a_shot", "run_penalty",
+    "is_action_point", "ap_grant", "is_shift", "is_charge", "is_sustain",
+    "is_drop", "is_release_grab", "is_item", "is_pick_up", "pick_up_disarmed",
+    "is_search", "inert_wastes_action", "is_instinctive", "is_command",
+    "swaps_stance", "hp_swing", "self_harm", "party_enabled", "threat_conceded",
+    "ca_conceded", "already_on", "inert_costs_turn", "into_enemy_zone",
+    "into_difficult", "into_hazard", "charge_without_melee", "healing_given",
+    "healing_wasted", "heals_the_dying",
+})
+
+#: What those are worth to a mindless creature. **A copy, on purpose**: training
+#: rewrites the table everybody else reads, and must not reach these. #1924.
+FIXED: dict[str, float] = {
+    "is_power": 6.0, "augment_cost": -3.0, "is_end": 0.001, "is_move": -1.0,
+    "is_stand": 3.0, "is_escape": 2.5, "is_second_wind": 0.0, "is_open_lock": 0.0,
+    "is_move_zone": 0.0, "is_move_conjuration": 0.0, "is_close_conjuration": 0.0,
+    "is_conjuration_attack": 6.0, "is_crawl": 0.0, "is_coup_de_grace": 6.0,
+    "targets": 0.0, "closes_distance": 2.0, "nearest_enemy": -0.1, "is_wield": -4.0,
+    "wield_reaches": 9.0, "is_load": -4.0, "load_buys_a_shot": 9.0, "run_penalty": -1.0,
+    "is_action_point": 4.0, "ap_grant": 1.0, "is_shift": -0.5, "is_charge": 6.0,
+    "is_sustain": 3.0, "is_drop": -2.0, "is_release_grab": -2.0, "is_item": 1.0,
+    "is_pick_up": -5.0, "pick_up_disarmed": 12.0, "is_search": 1.0,
+    "inert_wastes_action": -0.5, "is_instinctive": 5.0, "is_command": 6.0,
+    "swaps_stance": -8.0, "hp_swing": 1.0, "self_harm": 0.0, "party_enabled": 0.0,
+    "threat_conceded": -1.0, "ca_conceded": -1.0, "already_on": -4.0,
+    "inert_costs_turn": -6.0, "takes_flank": 0.6, "into_enemy_zone": -0.6,
+    "into_difficult": -0.2, "into_hazard": -1.0, "charge_without_melee": -6.0,
+    "healing_given": 1.0, "healing_wasted": -1.0, "heals_the_dying": 2.0,
+}
+
+
+def mindless(world: Any, actor: int) -> bool:
+    """Is this creature barred from planning ahead? Read off its stat block.
+
+    Camille, 2026-12-22: *"At minimum, I'm thinking if we have some lookahead
+    functionality that mindless monsters are prohibited from planning ahead."*
+
+    A creature with no scores printed is not mindless: unknown is not 1.
+    """
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.types import Ability
+
+    stats = world.get(actor, Stats)
+    return stats is not None and stats.score(Ability.INT) <= MINDLESS
+
+
 #: Action kinds that put the creature in a new square.
 #: The kinds `act` prunes before scoring. **`charge` is deliberately not one.**
 #:
@@ -2035,6 +2100,14 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     near = foes(world, actor)
     if not near or len(moves) <= KEEP:
         return moves
+    if mindless(world, actor):
+        # Towards whoever is nearest. No square is better for what comes next,
+        # none is safer, and being hurt is no reason to leave.
+        def straight(a: Action) -> tuple[int, str]:
+            to: Any = a.dest
+            return min(distance(to, _square_of(world, f) or to) for f in near), str(a)
+
+        return sorted(moves, key=straight)[:KEEP]
     melee = fights_in_melee(world, actor)
     reach = best_reach(world, actor)
 
@@ -2153,7 +2226,12 @@ class DoctrinePolicy:
     def score(
         self, world: Any, encounter: Encounter, actor: int, action: Action
     ) -> float:
-        return self.weigh(self.weighed(world, encounter, actor, action), action)
+        return self.weigh(self.weighed(world, encounter, actor, action), action,
+                          self.table(world, actor))
+
+    def table(self, world: Any, actor: int) -> dict[str, float]:
+        """The weights this creature is scored with. **Ask here, not `weights`.**"""
+        return FIXED if mindless(world, actor) else self.weights
 
     def weighed(
         self, world: Any, encounter: Encounter, actor: int, action: Action
@@ -2296,7 +2374,7 @@ class DoctrinePolicy:
             # is readable off the budget rather than guessed.
             budget = world.get(actor, Budget)
             second = budget is not None and budget.move <= 0
-            if second and not best_from(world, actor, action.dest) \
+            if second and not mindless(world, actor) and not best_from(world, actor, action.dest) \
                     and not _can_charge_from(world, actor, action.dest):
                 f["closes_distance"] = 0.0
         if action.kind == "total_defence" and best_from(world, actor, _square_of(world, actor)):
@@ -2310,6 +2388,12 @@ class DoctrinePolicy:
             # this one predicate rather than a second copy of the approach rules.
             f["is_total_defence"] = 0.0
         f.update(doctrine_features(world, encounter, actor, action))
+        if mindless(world, actor):
+            # Last, so that nothing added above can slip past it. Flanking counts
+            # for a blow struck now and never for a step.
+            struck = action.dest is None
+            f = {k: v for k, v in f.items() if k in NOW or k not in self.weights
+                 or (k == "takes_flank" and struck)}
         return f
 
     def act(
@@ -2367,7 +2451,8 @@ class DoctrinePolicy:
                    key=lambda a: (self.score(world, encounter, actor, a),
                                   a.kind == "end", str(a)))
 
-    def weigh(self, f: dict[str, float], action: Action) -> float:
+    def weigh(self, f: dict[str, float], action: Action,
+              table: dict[str, float] | None = None) -> float:
         """The weighted sum, given features already computed.
 
         Split out from `score` so a subclass can adjust a feature *before* it is
@@ -2376,7 +2461,8 @@ class DoctrinePolicy:
         is the caller: a healing row has to have `allies_caught` cleared before
         the -7.0 lands on it.
         """
-        total = sum(self.weights.get(k, 0.0) * v for k, v in f.items())
+        table = self.weights if table is None else table
+        total = sum(table.get(k, 0.0) * v for k, v in f.items())
         if self.memory is not None and action.ref:
             total += self.memory.worth(action.ref, 5.0) * f.get("expected_hits", 0.0) * 0.4
         hurt = f.get("my_hp_fraction", 1.0)
@@ -2499,7 +2585,7 @@ class DoctrinePolicy:
                 for a in _allies_of(world, actor)
                 if alive(world, a)
             ]
-            if not mates:
+            if not mates or mindless(world, actor):
                 return options[0]
 
             def isolation(sq: Any) -> tuple[int, Any]:
@@ -2509,7 +2595,8 @@ class DoctrinePolicy:
 
         if kind in ("shift", "move", "teleport") and options and _is_square(options[0]):
             health = world.get(actor, Health)
-            retreat = health is not None and health.hp < health.max_hp * 0.35
+            retreat = (health is not None and health.hp < health.max_hp * 0.35
+                       and not mindless(world, actor))
             foes = [e for e in enemies(world, actor) if alive(world, e)]
             if not foes:
                 return options[0]
@@ -2559,7 +2646,8 @@ class DoctrinePolicy:
         promises -- `policy.features`' own keys have their own report. #292.
         """
         d = self.weighed(world, encounter, actor, action)
-        return {k: self.weights.get(k, 0.0) * v for k, v in d.items()
+        table = self.table(world, actor)
+        return {k: table.get(k, 0.0) * v for k, v in d.items()
                 if k in DOCTRINE}
 
 

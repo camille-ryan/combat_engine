@@ -93,8 +93,9 @@ class Recorder(DoctrinePolicy):
         """
         raw = self.weighed(world, encounter, actor, action)
         terms = {}
+        table = self.table(world, actor)
         for name, value in raw.items():
-            weighted = self.weights.get(name, 0.0) * value
+            weighted = table.get(name, 0.0) * value
             if weighted:
                 terms[name] = round(weighted, 3)
         return {
