@@ -140921,6 +140921,77 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
+    """Asked in one round, with a hero walking up to the target in between.
+
+    Each price is set against one asked with nothing remembered, through
+    `weighed`, which is what every choice is scored by.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.movement import teleport
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, ["f963"], build="great-weapon", race="r5"), (4, 6))
+    friend = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (1, 1))
+    foe = loader.spawn(w, "m134", (8, 6), team=Team.ENEMY)
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [replace(chargen.PRINTED["w3660"])]
+    gear.stowed.clear()
+    gear.shield = 0
+    enc = Encounter(w)
+    enc.start()
+    w.turn = me
+    who = doctrine.DoctrinePolicy()
+
+    def price() -> float:
+        throw = next(a for a in actions.legal(w, enc, me) if a.ref == "rba")
+        return who.weighed(w, enc, me, throw).get("hp_swing", 0.0)
+
+    def both() -> tuple[float, float]:
+        kept = price()
+        T.clear()
+        return kept, price()
+
+    # Far away, with nobody near: the slow keeps it out of reach.
+    teleport(w, me, (3, 6))
+    far = both()
+    out.that(abs(far[0] - far[1]) < 1e-6 and far[0] > 0,
+             "premise: with nobody beside it the price is the fresh one", f"{far}")
+    round_was = w.round
+    teleport(w, friend, (9, 6))
+    near = both()
+    out.that(w.round == round_was, "premise: the same round")
+    out.that(abs(near[0] - near[1]) < 1e-6,
+             "a hero walks up to it and the price is the fresh one", f"{near}")
+    out.that(near[0] != far[0], "and it is a different price", f"{far[0]} {near[0]}")
+
+    # -- and somebody who drops is nobody to stand near --------------------
+    out.that(friend in doctrine.foes(w, foe), "premise: the monster counts that hero")
+    w.need(friend, Health).hp = -999
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(friend not in doctrine.foes(w, foe), "and not once it is down")
+
+    # -- nothing moved, so nothing is worked out again ---------------------
+    price()
+    kept = dict(T.memo(w, T.ROUND_OF))
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(bool(kept) and T.memo(w, T.ROUND_OF) == kept,
+             "with nobody moving, what was worked out is kept", f"{len(kept)} kept")
+
+
 def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
     """`m4008a4`: "an enemy starts its turn within 2 squares", and must attack.
 
@@ -178259,6 +178330,10 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "prices_follow_moves": (
+        the_ai_prices_a_slow_by_where_everybody_is_now,
+        "a slow is worth nothing once a hero is beside its target, in the same round (#1988)",
     ),
     "terrain_cannot_be_ordered": (
         a_card_cannot_order_terrain_to_attack,

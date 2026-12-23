@@ -168,6 +168,9 @@ VS = "vs"
 ROUND_OF = "round_of"
 DENIED = "denied"
 VERDICT = "verdict"
+#: What depends on where everybody is, so it is forgotten when somebody moves, comes
+#: or drops. `doctrine` adds its own. #1988.
+PLACED = {VS, ROUND_OF, BEST_CASE, DENIED}
 
 
 #: The modifiers a row's estimate reads.
@@ -200,10 +203,17 @@ def keep_up(world: Any) -> None:
     from combat_engine.engine.dsl import get
 
     seen = memo(world, SEEN)
-    at = len(world.bus.log)
-    if seen.get("log") == at:
+    told = len(world.bus.log)
+    if seen.get("log") == told:
         return
-    seen["log"] = at
+    seen["log"] = told
+    standing = tuple(
+        (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid))
+        for eid in creatures(world))
+    if seen.get("standing", standing) != standing:
+        for which in PLACED:
+            memo(world, which).clear()
+    seen["standing"] = standing
     for eid, held in world.each(Mods):
         known = world.get(eid, Powers)
         passing = _passing(world, eid)
@@ -220,9 +230,8 @@ def keep_up(world: Any) -> None:
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
             memo(world, BOARDS).pop(eid, None)
-            # Only what a row does on the measuring board. What depends on the
-            # moment -- who is in reach, who has advantage -- is read once a round,
-            # and reading it again here would do so at odd times. #1942.
+            # Only what a row does on the measuring board. What depends on where
+            # everybody stands is above.
         seen[eid] = now
 
 

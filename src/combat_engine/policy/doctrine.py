@@ -723,6 +723,7 @@ BEST = "best"
 #: Cover from the nearest enemy, per (round, creature, square). 29,798 calls
 #: for 3.6 seconds, and `Grid.cover` traces corner to corner each time.
 COVER = "cover"
+T.PLACED |= {FOES, BEST, COVER}
 
 def _round(world: Any) -> int:
     return getattr(world, "round", 0)
