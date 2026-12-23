@@ -1896,13 +1896,16 @@ body.tabletop:not(.replay-page) .table-stage {
   text-align: left;
 }
 .bar-count {
-  order: 3;
+  position: absolute;
+  top: -0.45rem;
+  right: -0.35rem;
   min-width: 1.3rem;
   padding: 0.05rem 0.3rem;
   font-size: 0.75rem;
   font-weight: 700;
   text-align: center;
-  background: rgba(15, 10, 7, 0.6);
+  background: #17110d;
+  border: 1px solid #8a6a49;
   border-radius: 1rem;
 }
 .bar-tray-box {
