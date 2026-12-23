@@ -1323,18 +1323,6 @@ def forget_canon(module_id: str = "") -> None:
         _CANON.clear()
 
 
-def _told(campaign: Campaign) -> object:
-    """What this table has established, loaded from beside its save.
-
-    A separate file from the canon and a separate layer in play: an
-    invention belongs to one campaign and must not leak into another's
-    world, nor into the adventure as shipped.
-    """
-    from combat_engine.story import graph as graph_mod
-    from combat_engine.story.save import SAVES
-    return graph_mod.load(SAVES / f"{campaign.module}.told.json")
-
-
 def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
               director: beat_mod.Director | None,
               ask_human: beat_mod.AskHuman, *, always: bool = False,
@@ -1488,7 +1476,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
-        canon=_canon(module), told=_told(campaign),
+        canon=_canon(module), told=campaign.told,
         carried=carried,
         may_end=may_end,
         # The one draw the beat loop makes -- who the DM turns to -- follows
@@ -1528,44 +1516,18 @@ def ground(world: World, scene: Scene) -> str:
 
 def _keep(campaign: Campaign, scene: Scene,
           playing: beat_mod.Playing) -> None:
-    """Write down what the table established, so it binds from now on.
+    """Take in the last reply's inventions, and say how many there were.
 
     **Camille's ruling is that invention is wanted and contradiction is
-    not**, and nothing here could hold the DM to its own word because
-    nothing was written down: a man given a knighthood in one paragraph
-    had no history at all by the next scene.
-
-    What is kept is the DM's reply, against each thing the player asked
-    about that had **nothing on record**. A subject that already had facts
-    is not re-recorded -- the DM was told not to contradict those and
-    storing its paraphrase beside them would blur the two.
-
-    The reply is stored whole rather than summarised. A summary is a
-    second model call and a second chance to drift; the paragraph is what
-    was actually said at the table, which is the thing a later beat has to
-    agree with.
+    not**, and nothing could hold the DM to its own word until this was
+    written down: a man given a knighthood in one paragraph had no history
+    at all by the next scene. `beat.keep_made_up` decides what is kept.
     """
-    from combat_engine.story import graph as graph_mod
-    from combat_engine.story.save import SAVES
-
-    told = playing.told
-    if told is None:
-        return
-    added = 0
-    for beat in playing.beats:
-        if not beat.reaction:
-            continue
-        for st in beat.standing:
-            if st.facts or st.knows == "not at all":
-                continue
-            told.remember(st.about, beat.reaction.strip(),
-                          where=scene.id)
-            added += 1
-    if added:
-        graph_mod.save(told, SAVES / f"{campaign.module}.told.json")
-        step_note = (f"{scene.id}: {added} thing(s) the DM made up are now "
-                     "on record and cannot be contradicted")
-        campaign.log.append(step_note)
+    beat_mod.collect_kept(playing)
+    if playing.kept:
+        campaign.log.append(
+            f"{scene.id}: {playing.kept} thing(s) the DM made up are now "
+            "on record and cannot be contradicted")
 
 
 #: What a typed answer is compared as. Case, surrounding punctuation and a
@@ -2014,7 +1976,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
         asked=set(campaign.recalled), canon=_canon(module),
-        told=_told(campaign), carried=carried,
+        told=campaign.told, carried=carried,
     )
     step.played = playing
     campaign.recalled = sorted(playing.asked)

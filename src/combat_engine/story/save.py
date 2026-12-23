@@ -43,6 +43,7 @@ from random import Random
 from combat_engine.db import ROOT
 
 from . import Party, Sheet
+from . import graph as graph_mod
 
 #: Bumped whenever a field is removed or changes meaning. Adding one does not
 #: need it -- `_sheet` ignores keys it does not know and defaults the rest.
@@ -397,6 +398,11 @@ class Campaign:
     #: How the last fight went, one phrase from `beat.FIGHTS`, waiting for
     #: the next conversation's DM to narrate from. Spent on read. #943.
     aftermath: str = ""
+    #: What the DM made up at this table, which binds from then on. **In the
+    #: save and not in a file beside it**: that file was named after the
+    #: adventure, so every campaign of it began with the last one's
+    #: inventions already true. #1920.
+    told: graph_mod.Graph = field(default_factory=graph_mod.Graph)
 
     @property
     def clock(self) -> dict[str, int]:
@@ -542,6 +548,7 @@ def to_dict(campaign: Campaign) -> dict:
         "record": list(campaign.record),
         "formation": list(campaign.formation),
         "spread": campaign.spread,
+        "told": graph_mod.to_dict(campaign.told),
     }
 
 
@@ -584,6 +591,8 @@ def from_dict(raw: dict) -> Campaign:
         log=[str(line) for line in raw.get("log", ())],
         recalled=[str(k) for k in raw.get("recalled", ())],
         party=Party(sheets=[_sheet(s) for s in raw.get("party", ())]),
+        told=(graph_mod.from_dict(raw["told"]) if raw.get("told")
+              else graph_mod.Graph()),
         personas=[
             Persona(**{k: str(v) for k, v in p.items()
                        if k in Persona.__dataclass_fields__})
@@ -636,6 +645,17 @@ def save(campaign: Campaign, name: str) -> Path:
     where = path_for(name)
     where.write_text(json.dumps(to_dict(campaign), indent=2) + "\n")
     return where
+
+
+def unclaimed(campaign: Campaign) -> int:
+    """How many made-up facts sit in the old file for this adventure. #1920.
+
+    Every campaign of the adventure wrote to it and nothing says which, so
+    they are counted and said, never loaded and never deleted.
+    """
+    where = SAVES / f"{campaign.module}.told.json"
+    return sum(len(e.facts)
+               for e in graph_mod.load(where).entities.values())
 
 
 def load(name: str) -> Campaign:
