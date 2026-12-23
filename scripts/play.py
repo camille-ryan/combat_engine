@@ -500,6 +500,11 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
                 f"{module.id!r}."
             )
         print(f"=== resuming {campaign.module} at {campaign.scene} ===")
+        if not campaign.told.entities and (
+                old := save_mod.unclaimed(campaign)):
+            print(f"  {old} made-up fact(s) from before are not loaded: every "
+                  "campaign of this adventure shared them, so whose they "
+                  "are is not known. #1920.")
     else:
         module = module_mod.load(path)
         campaign = run_mod.begin(module, seed=seed)

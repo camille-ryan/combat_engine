@@ -101485,6 +101485,79 @@ def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
     )
 
 
+def what_one_campaign_makes_up_stays_in_it(out: Result) -> None:
+    """Two campaigns of one adventure do not share inventions. #1920.
+
+    They did: the file was named after the adventure, so a second campaign
+    was handed the first one's made-up facts in its first exchange. Played
+    through `run.step` and a real save, because each half looked right alone.
+    """
+    import tempfile
+
+    from combat_engine.db import ROOT
+    from combat_engine.story import beat as bt
+    from combat_engine.story import graph as gr
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    module = mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json")
+    # Something on record, or ignorance means nothing and no name is noted.
+    canon = gr.Graph()
+    canon.remember("Odo", "Runs the mill.", where="p1")
+    said = '"Ferrick has a scar over one eye."'
+
+    class Fixed(bt.Director):
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return said
+
+    def asks(campaign: save_mod.Campaign) -> list[tuple[str, ...]]:
+        campaign.control = ["human"]
+        made = run_mod.step(
+            campaign, module, director=Fixed(scripted=True),
+            ask_human=lambda _a, _s: ("What does Ferrick look like?", ""),
+            god=True, record=False)
+        beats = made.played.beats if made.played else []
+        return [st.facts for b in beats[:1] for st in b.standing
+                if st.about == "Ferrick"]
+
+    def knows(campaign: save_mod.Campaign) -> list[str]:
+        found = campaign.told.find("Ferrick")
+        return [f.text for f in found.facts] if found else []
+
+    kept, was = save_mod.SAVES, run_mod._CANON.get(module.id)
+    with tempfile.TemporaryDirectory() as tmp:
+        save_mod.SAVES = Path(tmp)
+        run_mod._CANON[module.id] = canon
+        try:
+            one = run_mod.begin(module, seed=1)
+            first = asks(one)
+            out.that(first == [()] and said in knows(one),
+                     "a detail the DM makes up is kept by its campaign",
+                     f"handed {first}, kept {knows(one)}")
+            save_mod.save(one, "one")
+            again = save_mod.load("one")
+            out.that(knows(again) == knows(one) != [],
+                     "and is still there after a save and a load",
+                     f"{knows(again)}")
+            two = asks(run_mod.begin(module, seed=2))
+            out.that(two == [()],
+                     "a second campaign of the same adventure starts "
+                     "without it", f"its first exchange was handed {two}")
+            # The old shared file: counted, never read into a campaign.
+            gr.save(again.told, save_mod.SAVES / f"{module.id}.told.json")
+            fresh = run_mod.begin(module, seed=3)
+            out.that(save_mod.unclaimed(fresh) == len(knows(one))
+                     and asks(fresh) == [()],
+                     "an old shared file is counted and not loaded",
+                     f"{save_mod.unclaimed(fresh)} counted")
+        finally:
+            save_mod.SAVES = kept
+            run_mod._CANON.pop(module.id, None)
+            if was is not None:
+                run_mod._CANON[module.id] = was
+
+
 def a_beat_rolls_once_per_affordance_and_leaves_when_told(out: Result) -> None:
     """The bookkeeping around a beat, with no model in the loop at all.
 
@@ -173139,6 +173212,10 @@ DRIVERS = {
     "invent_not_contradict": (
         the_dm_may_invent_but_not_contradict,
         "the DM may make things up and may not contradict the page (#830)",
+    ),
+    "told_per_campaign": (
+        what_one_campaign_makes_up_stays_in_it,
+        "what the DM makes up belongs to one campaign (#1920)",
     ),
     "story_graph": (
         the_graph_answers_no_and_says_where_a_fact_came_from,

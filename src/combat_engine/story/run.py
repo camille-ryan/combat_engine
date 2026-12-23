@@ -1323,18 +1323,6 @@ def forget_canon(module_id: str = "") -> None:
         _CANON.clear()
 
 
-def _told(campaign: Campaign) -> object:
-    """What this table has established, loaded from beside its save.
-
-    A separate file from the canon and a separate layer in play: an
-    invention belongs to one campaign and must not leak into another's
-    world, nor into the adventure as shipped.
-    """
-    from combat_engine.story import graph as graph_mod
-    from combat_engine.story.save import SAVES
-    return graph_mod.load(SAVES / f"{campaign.module}.told.json")
-
-
 def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
               director: beat_mod.Director | None,
               ask_human: beat_mod.AskHuman, *, always: bool = False,
@@ -1488,7 +1476,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
-        canon=_canon(module), told=_told(campaign),
+        canon=_canon(module), told=campaign.told,
         carried=carried,
         may_end=may_end,
         # The one draw the beat loop makes -- who the DM turns to -- follows
@@ -1545,9 +1533,6 @@ def _keep(campaign: Campaign, scene: Scene,
     was actually said at the table, which is the thing a later beat has to
     agree with.
     """
-    from combat_engine.story import graph as graph_mod
-    from combat_engine.story.save import SAVES
-
     told = playing.told
     if told is None:
         return
@@ -1562,7 +1547,6 @@ def _keep(campaign: Campaign, scene: Scene,
                           where=scene.id)
             added += 1
     if added:
-        graph_mod.save(told, SAVES / f"{campaign.module}.told.json")
         step_note = (f"{scene.id}: {added} thing(s) the DM made up are now "
                      "on record and cannot be contradicted")
         campaign.log.append(step_note)
@@ -2014,7 +1998,7 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
         asked=set(campaign.recalled), canon=_canon(module),
-        told=_told(campaign), carried=carried,
+        told=campaign.told, carried=carried,
     )
     step.played = playing
     campaign.recalled = sorted(playing.asked)
