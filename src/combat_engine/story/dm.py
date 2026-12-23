@@ -279,11 +279,12 @@ class DM:
                 f"in {step.rounds} rounds. Do not re-fight it; describe how it went."
             )
             if step.lines:
-                told.append("What the engine recorded: " + " | ".join(step.lines[1:]))
+                told.append("What the engine recorded: "
+                            + " | ".join(ln.shown for ln in step.lines[1:]))
         elif scene.kind == "skill_challenge":
             told.append(
                 f"The party {step.outcome} the challenge. The rolls, in order: "
-                + " | ".join(ln.strip() for ln in step.lines[1:])
+                + " | ".join(ln.shown.strip() for ln in step.lines[1:])
             )
         elif scene.kind == "rest":
             told.append("They rested. Say what that was like; keep it to a sentence or two.")

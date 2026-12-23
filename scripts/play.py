@@ -384,7 +384,7 @@ def _print_head(scene: module_mod.Scene) -> None:
 
 
 def _print_step(made: run_mod.Step, *, quiet: bool, narrated: bool = False,
-                already: bool = False) -> None:
+                already: bool = False, dice: bool = False) -> None:
     """What the scene did. `already` means the lines went out as they
     happened and only the tail -- notes, outcome, the log path -- is left.
     """
@@ -405,7 +405,7 @@ def _print_step(made: run_mod.Step, *, quiet: bool, narrated: bool = False,
         pass
     elif not quiet:
         for line in made.lines:
-            print(f"   {line}")
+            print(f"   {line if dice else line.shown}")
     elif made.outcome != "done":
         print(f"   {made.outcome}" + (f" in {made.rounds} rounds" if made.rounds else ""))
     for note in made.notes:
@@ -480,7 +480,8 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
     return 0
 
 
-def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
+def play(path: str, *, seed: int, save_as: str, quiet: bool,
+         dice: bool = False, resume: str = "",
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
          god: bool = False, all_ai: bool = False,
@@ -693,7 +694,8 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             # keeps the parameter out of the call entirely for the batched
             # form the drivers assert on. #1765.
             may_end=scene_over if live else None,
-            narrate=(lambda line: print(f"   {line}", flush=True))
+            narrate=(lambda line: print(
+                f"   {line if dice else line.shown}", flush=True))
             if live else None,
             god=god,
             held=held,
@@ -725,7 +727,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
         waits = 0
         played += 1
         _print_step(made, quiet=quiet, narrated=bool(narrator),
-                    already=live)
+                    already=live, dice=dice)
         if narrator:
             narrator.narrate(scene, made)
         if made.scene.kind == "combat" and made.outcome in ("won", "lost"):
@@ -749,7 +751,9 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool, resume: str = "",
             print("The party is beaten. The campaign stops here.")
             break
 
-    print("=== " + ("finished" if campaign.finished else "stopped") + " ===")
+    print("=== " + ("the party is dead, and the campaign is over"
+                    if campaign.ended == "wiped" else
+                    "finished" if campaign.finished else "stopped") + " ===")
     print(f"  scenes played   {played}")
     if fights and god:
         # "2 fights, 0.0 rounds on average" reads as a suspiciously quick
@@ -910,6 +914,8 @@ def main() -> int:
         "move the party to a scene the current one does not lead to (#794)",
     )
     ap.add_argument("--quiet", action="store_true", help="outcomes only, no prose")
+    ap.add_argument("--dice", action="store_true",
+                    help="show a challenge's d20s, DCs and count, not plain words")
     args = ap.parse_args()
 
     if args.list:
@@ -960,7 +966,7 @@ def main() -> int:
                   f"from {args.lines}")
         code = play(
             args.play, seed=args.seed, save_as=args.save,
-            quiet=args.quiet, resume=args.resume or "", with_dm=args.dm,
+            quiet=args.quiet, dice=args.dice, resume=args.resume or "", with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
             streaming=args.streaming,

@@ -187,10 +187,17 @@ class Line(str):
     """
 
     kind: str
+    #: What a player reads. **The string itself keeps the numbers**, so the
+    #: campaign log and the drivers still have the d20 and the DC, and only
+    #: whoever prints to a person asks for this. Same as the string on every
+    #: line that has no arithmetic in it. #1767.
+    shown: str
 
-    def __new__(cls, text: str, kind: str = "scene") -> Line:
+    def __new__(cls, text: str, kind: str = "scene",
+                shown: str = "") -> Line:
         made = super().__new__(cls, text)
         made.kind = kind if kind in KINDS else "scene"
+        made.shown = shown or text
         return made
 
 
@@ -379,8 +386,8 @@ class Step:
     #: the drivers keep the batched behaviour they assert on.
     echo: Callable[[Line], None] | None = None
 
-    def say(self, line: str, kind: str = "scene") -> None:
-        made = Line(line, kind)
+    def say(self, line: str, kind: str = "scene", shown: str = "") -> None:
+        made = Line(line, kind, shown)
         self.lines.append(made)
         if self.echo is not None:
             self.echo(made)
@@ -888,6 +895,9 @@ def _fight(
             f"{challenge_mod.FAILURES} failures. Primary: "
             f"{', '.join(scene.primary)}.",
             "note",
+            "There is more to deal with here than the fight, and the party "
+            "needs both. These could help: "
+            f"{', '.join(scene.primary)}.",
         )
     while not encounter.finished and world.round <= MAX_ROUNDS:
         if dressed.waves and arrived_in != world.round:
@@ -918,7 +928,7 @@ def _fight(
             break
         if fighting is not None and floor is not None and not fighting.over:
             _in_combat_try(encounter, fighting, floor, actor, step,
-                           standards, challenge_said)
+                           standards, challenge_said, campaign)
         if scene.obstacles and floor is not None:
             # **After the challenge, deliberately.** When a fight holds
             # both, the challenge is what the scene is *about* and the
@@ -1045,15 +1055,18 @@ def _fight(
                 "The monsters are down and the challenge is not: "
                 f"{fighting.tally}. The scene wanted both.",
                 "note",
+                "The monsters are down, but the other problem was not "
+                "solved, and the party needed both.",
             )
         elif fighting.won and step.outcome != "won":
             step.say(
                 f"The challenge was overcome -- {fighting.tally} -- but the "
                 "fight was not.",
                 "note",
+                "The other problem was solved, but the fight was not won.",
             )
         else:
-            step.say(fighting.tally, "note")
+            step.say(fighting.tally, "note", told_end(fighting))
         if step.challenge_spent:
             step.say(
                 "The challenge cost "
@@ -1061,6 +1074,7 @@ def _fight(
                             for word, n in sorted(step.challenge_spent.items()))
                 + " action(s) the party did not spend fighting.",
                 "note",
+                "Working on it took time away from the fighting.",
             )
 
     shown = []
@@ -1921,7 +1935,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         # may add several and `resolve` is what appends them.
         nonlocal shown, beat_from
         for attempt in run.attempts[shown:]:
-            step.say(f"  {attempt}", "roll")
+            step.say(f"  {attempt}", "roll",
+                     f"  {told_try(attempt, _who(campaign, attempt.slot))}")
         shown = len(run.attempts)
         # **And the next beat starts here.** `tell` is `play_scene`'s
         # `after`, which runs once per beat after `one_beat` returns, so
@@ -1991,6 +2006,60 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
     return run
 
 
+#: Why a check could not count, as the player reads it. `Attempt.counted`
+#: holds the engine's own reason, which is what the log keeps. #1767.
+REFUSED = {
+    "over": "but it is already settled",
+    "not a listed skill": "but it is no help here",
+    "secondary already used": "but that has given all the help it can",
+    "skill capped": "but that has done all it can here",
+}
+
+
+def _who(campaign: Campaign, slot: int) -> str:
+    """What to call one character. A group check has no slot, so no name."""
+    if slot < 0:
+        return "the party"
+    return campaign.persona(slot).name or campaign.party.sheets[slot].cls.title()
+
+
+def told_try(made: challenge_mod.Attempt, who: str) -> str:
+    """One challenge check in plain words: who, what, and how close. #1767.
+
+    The margin is `beat.margin`, the word the DM is already given, so the
+    player and the DM are told the same thing about the same roll.
+    """
+    lead = f"{who} tries {made.skill}"
+    if not made.rolled:
+        return f"{lead}, {REFUSED.get(made.counted, 'but it cannot help')}."
+    if made.rolled_by:
+        return (f"The party tries {made.skill} together, and "
+                + ("enough of them manage it."
+                   if made.success else "too few of them manage it."))
+    if made.counted == "assist":
+        return f"{lead}, and it helps."
+    close = beat_mod.margin(made.total, made.dc) == "barely"
+    again = " at the second try" if made.rerolled else ""
+    if made.success:
+        return (f"{lead} and only just manages it{again}." if close
+                else f"{lead} and manages it easily{again}.")
+    return (f"{lead} and only just fails{again}." if close
+            else f"{lead} and gets nowhere{again}.")
+
+
+def told_end(run: challenge_mod.Running) -> str:
+    """How a challenge came out, with no count in it. #1767."""
+    if run.won:
+        if not run.failures:
+            return "The party gets through it without a slip."
+        if run.failures == challenge_mod.FAILURES - 1:
+            return "The party gets through it, but only just."
+        return "The party gets through it."
+    if run.needs - run.successes == 1:
+        return "It goes against the party, one step short."
+    return "It goes against the party."
+
+
 def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
                choose: Chooser | None,
                director: beat_mod.Director | None = None,
@@ -2041,7 +2110,8 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
     # the beat that caused it, and running both gave every roll twice --
     # once in place and once in a block at the end.
     for made in () if narrated else run.attempts:
-        step.say(f"  {made}", "roll")
+        step.say(f"  {made}", "roll",
+                 f"  {told_try(made, _who(campaign, made.slot))}")
         # **What the roll meant, when the module said.** The challenge
         # printed five mechanical lines and a tally and nothing else: the
         # fires were never described going out or spreading. #932.
@@ -2059,7 +2129,7 @@ def _challenge(campaign: Campaign, module: Module, scene: Scene, step: Step,
             if meant and meant not in meant_already:
                 meant_already.add(meant)
                 step.say(f"    {meant}", "scene")
-    step.say(run.tally, "note")
+    step.say(run.tally, "note", told_end(run))
     step.outcome = "won" if run.won else "lost"
 
 
@@ -2071,6 +2141,7 @@ def _in_combat_try(
     step: Step,
     standards: dict[int, int],
     said: set[str],
+    campaign: Campaign,
 ) -> None:
     """One character's challenge check on its own turn, paid in actions. `#922`.
 
@@ -2164,7 +2235,8 @@ def _in_combat_try(
         step.standard_spenders.append((encounter.world.round, actor))
     step.challenge_spent[cost] = step.challenge_spent.get(cost, 0) + 1
     made = challenge_attempt(run, floor, slot, skill)
-    step.say(f"  {made}", "roll")
+    step.say(f"  {made}", "roll",
+             f"  {told_try(made, _who(campaign, slot))}")
     # **What the roll meant, each sentence once**, which is `#932`'s rule
     # and needs state that outlives a turn here -- the standalone challenge
     # builds its `meant_already` set in one pass over `run.attempts`, and
@@ -2209,7 +2281,8 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
                 saw.append(campaign.persona(slot).name or sheet.cls.title())
         if saw:
             step.say(f"  {notice.skill.title()} DC {notice.dc}: "
-                     f"{', '.join(saw)}", "roll")
+                     f"{', '.join(saw)}", "roll",
+                     f"  Noticed by {', '.join(saw)}:")
             step.say(notice.says, "scene")
 
 
