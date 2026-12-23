@@ -89179,6 +89179,199 @@ _PACT_NAMED_BY_VARIANT = frozenset({
 })
 
 
+def a_hero_holds_only_the_powers_of_the_choice_it_made(out: Result) -> None:
+    """*"You gain the p4809 power"*, printed under one option of a fork, is
+    for the hero that chose that option. #1923.
+
+    `loadout` deals every level-0 power of a class, so a hero of any class
+    held the powers of the options it did not take, and could use most.
+
+    What each option hands over is read off the printed text, and only what
+    the text cannot say is written here. The choice is read off the board
+    after the fight starts, so a row that grants one late is seen as well.
+    """
+    import re
+    from random import Random
+
+    from combat_engine import chargen
+    from combat_engine.db import game
+    from combat_engine.engine import Build as _Build
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine import Encounter as _Encounter
+    from combat_engine.engine.components import Powers as _Pw
+
+    book = game()
+    early = {r for (r,) in book.execute("SELECT ref FROM power WHERE level=0")}
+    says: dict[str, set[str]] = {}
+    for ref, spec in book.execute("SELECT ref, spec FROM class_feature"):
+        if not re.search(r"-f\d+s\d+$", ref):
+            continue
+        for run in re.findall(r"(?i)you (?:also )?gain (?:the )?(?:powers )?"
+                              r"((?:p\d+(?:, and |, | and )?)+)", spec or ""):
+            says.setdefault(ref, set()).update(
+                set(re.findall(r"p\d+", run)) & early)
+    # A name the import could not turn into a ref.
+    says["cf:psion-f0s2"] = {"p8224", "p8225"}
+    says["cf:monk-f0s1"], says["cf:monk-f0s2"] = {"p16131"}, {"p16132"}
+    says["cf:monk-f0s3"], says["cf:monk-f0s4"] = {"p13123"}, {"p11207"}
+    says["cf:invoker-f1s0"] = {"p7150"}
+    # The escalation is its own feature, and names the specialty.
+    for n in range(4):
+        says[f"cf:sorcerer-elementalist-f2s{n}"] = {f"p{16224 + n}"}
+    # The blades have a rule of their own, `pact_weapon`.
+    says = {o: ps for o, ps in says.items()
+            if ps and not re.match(r"cf:warlock-hexblade-f[36]s", o)}
+    # *"Choose one of the following forms"*, where each form is a feature.
+    says.update({f"cf:wizard-arcanist-f0s{n}": {f"cf:wizard-arcanist-f0s{n}"}
+                 for n in range(6)})
+    # And the domain's, vice's and virtue's later features, by their number.
+    later = {"cf:cleric-warpriest-f1": ("cf:cleric-warpriest-f", (0, 3, 5, 6)),
+             "cf:paladin-blackguard-f3": ("cf:paladin-blackguard-f", (5, 11)),
+             "cf:paladin-cavalier-f4": ("cf:paladin-cavalier-f", (6, 10))}
+    every_ref = {r for (r,) in book.execute("SELECT ref FROM class_feature")}
+    # One choice, printed as two forks: the season and the domain.
+    same = {**{f"cf:druid-sentinel-f10s{n}": f"cf:druid-sentinel-f0s{n}"
+               for n in range(3)},
+            **{f"cf:cleric-warpriest-f0s{n}": f"cf:cleric-warpriest-f1s{n}"
+               for n in range(9)}}
+    # A whole subclass is handed what one guild of the other is.
+    says["cf:assassin-executioner-f0"] = {"p13799"}
+
+    # *"You gain two of the following powers of your choice."* How many the
+    # page gives at 1st and at 7th, and what it picks from.
+    stances = {"p12662", "p12663", "p12664", "p12665", "p12666", "p12667",
+               "p12688", "p12689", "p12690", "p12692", "p13774"}
+    tricks = {f"p{n}" for n in range(12711, 12720)}
+    cantrips = {"p1217", "p1225", "p1227", "p1930", "p12731",
+                "p13970", "p13971", "p15851", "p16272", "p16273"}
+    aspects = {"p13620", "p13621", "p13622",
+               *(f"p{n}" for n in range(13589, 13597))}
+    forms = {f"p{n}" for n in range(15853, 15858)}
+    either = {f"p{n}" for n in range(16228, 16236)}
+    heals = {"p1566", "p7240", "p8097"}
+    infusions = {"p7635", "p10187"}
+    COUNTS: dict[tuple[str, str], tuple[set[str], int, int]] = {
+        ("fighter", "knight"): (stances, 2, 3),
+        ("fighter", "slayer"): (stances, 2, 3),
+        ("fighter", "weaponmaster"): (stances, 0, 0),
+        ("rogue", "thief"): (tricks, 2, 4),
+        ("rogue", "scoundrel"): (tricks, 0, 0),
+        ("wizard", "arcanist"): (cantrips, 4, 4),
+        ("wizard", "sha-ir"): (cantrips, 4, 4),
+        ("wizard", "witch"): (cantrips, 3, 3),
+        ("wizard", "mage"): (cantrips, 3, 3),
+        ("wizard", "bladesinger"): (cantrips, 3, 3),
+        ("ranger", "hunter"): (aspects, 2, 3),
+        ("ranger", "scout"): (aspects, 2, 3),
+        ("ranger", "original"): (aspects, 0, 0),
+        ("druid", "protector"): (forms, 3, 3),
+        ("druid", "original"): (forms, 0, 0),
+        ("sorcerer", "elementalist"): (either, 1, 1),
+        ("sorcerer", "original"): (either, 0, 0),
+        ("paladin", "original"): (heals, 1, 1),
+        ("artificer", "original"): (infusions, 1, 1),
+    }
+
+    class_of = {ps: cls.lower() for ps, cls in book.execute(
+        "SELECT ref, class FROM power WHERE level=0")}
+    class_of |= {r: cls.lower() for r, cls in book.execute(
+        "SELECT ref, class FROM class_feature")}
+    tried = 0
+    for cls in chargen.BUILDS:
+        theirs = {o: ps for o, ps in says.items()
+                  if any(class_of.get(p) == cls for p in ps)}
+        for chassis in chargen.declared_chassis(cls) or ("",):
+            for level in (1, 7):
+                wrong: list[str] = []
+                counted: set[int] = set()
+                pool, at1, at7 = COUNTS.get((cls, chassis), (set(), 0, 0))
+                for seed in range(4):
+                    build = chargen.deal_build(
+                        Random(f"{seed}:{cls}:build"), cls, chassis)
+                    world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+                    eid = chargen.spawn(world, chargen.Character(
+                        cls, level, [], build=build.name, chassis=chassis), (4, 4))
+                    # Its opening draws, before anything it does in play.
+                    _Encounter(world).start()
+                    held = set(world.need(eid, _Pw).known)
+                    chose = world.need(eid, _Build).choices
+                    tried += 1
+                    # A paragon path's power, and a hybrid character's.
+                    if held & {"p5981", "p14372"}:
+                        wrong.append(f"seed {seed}: a power nobody here gains")
+
+                    def took(option: str, chose: set[str] = chose,
+                             held: set[str] = held) -> bool:
+                        asked = same.get(option, option)
+                        fork = asked.rsplit("s", 1)[0]
+                        if any(c.startswith(f"option:{fork}:") for c in chose):
+                            return f"option:{fork}:{asked}" in chose
+                        return asked in held
+
+                    mine = {p for o, ps in theirs.items() if took(o)
+                            for p in ps}
+                    others = {p for ps in theirs.values() for p in ps} - mine
+                    # A feat may hand over one of these by its own card.
+                    bought = {c.rsplit(":", 1)[-1] for c in chose
+                              if c.startswith(("option:f", "swapped:f"))}
+                    if held & others - bought:
+                        wrong.append(f"seed {seed}: {sorted(held & others)}")
+                    for fork, (stem, rungs) in later.items():
+                        took_n = [c[-1] for c in chose
+                                  if c.startswith(f"option:{fork}:")]
+                        extra = [a for a in held & every_ref for n in rungs
+                                 if a.startswith(f"{stem}{n}s")
+                                 and a[-1] not in took_n]
+                        if extra:
+                            wrong.append(f"seed {seed}: {sorted(extra)}")
+                    if mine - held:
+                        wrong.append(f"seed {seed}: missing {sorted(mine - held)}")
+                    counted.add(len(held & pool - bought))
+                if theirs or wrong:
+                    out.that(not wrong,
+                             f"a level {level} `{chassis or 'plain'}` {cls} holds"
+                             " the powers of the options it took, all of them,"
+                             " and no others",
+                             f"{wrong[:3]}")
+                if pool:
+                    want = at1 if level == 1 else at7
+                    out.that(counted == {want},
+                             f"a level {level} `{chassis}` {cls} holds {want} of"
+                             f" the {len(pool)} its class picks from",
+                             f"{sorted(counted)}")
+    out.that(tried > 250, "over every class and every kind of it", f"{tried}")
+
+    # -- a saved hero: the same picks in every fight, and one more at 7th --
+    from dataclasses import replace
+
+    from combat_engine.story import Party
+
+    def stood(who: chargen.Character, seed: int) -> set[str]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(seed))
+        eid = chargen.spawn(world, replace(who), (4, 4))
+        return set(world.need(eid, _Pw).known) & stances
+
+    knights = [s.character for seed in range(6)
+               for s in Party.of(["fighter"], level=6, seed=seed).sheets
+               if s.chassis == "knight"]
+    out.that(bool(knights), "some saved fighters are knights", f"{len(knights)}")
+    for seed, who in enumerate(knights):
+        first = stood(who, 100)
+        out.that(len(first) == 2 and first == stood(who, 101),
+                 "a saved knight has the same two stances in every fight",
+                 f"{sorted(first)} {sorted(stood(who, 101))}")
+        up = chargen.advance(who, seed=seed)
+        then = stood(up, 100)
+        out.that(first < then and len(then) == 3 and then == stood(up, 101),
+                 "and keeps them at 7th, with one more",
+                 f"{sorted(first)} -> {sorted(then)}")
+        old = replace(who, powers=[*who.powers, *sorted(
+            stances - set(who.powers))])
+        out.that(stood(old, 100) == first,
+                 "a knight saved holding every stance is back to its two",
+                 f"{sorted(stood(old, 100))}")
+
+
 def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
         out: Result) -> None:
     """`#730`: the pact weapon is dealt, and the Requirement it satisfies.
@@ -174054,6 +174247,11 @@ DRIVERS = {
         "the hexblade's pact weapon follows its pact, joins the loadout"
         " rather than replacing it, and gates the 15 rows that require"
         " it (#730)",
+    ),
+    "chosen_powers": (
+        a_hero_holds_only_the_powers_of_the_choice_it_made,
+        "a hero holds the powers of the options it took and of no others,"
+        " for every class and every kind of it (#1923)",
     ),
     "sentinel_season": (
         the_sentinels_season_agrees_across_five_parents,

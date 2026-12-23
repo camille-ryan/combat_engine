@@ -71,7 +71,7 @@ def holding(blade: str) -> Callable[[World, int], bool]:
     leg names, so there is a weapon ref to match on: all six are ordinary
     rows of the `weapon` table (`w3740`..`w3752`).
 
-    `chargen.PACT_BLADE_POWERS` deals a character only its own blade's
+    `chargen.settle` leaves a character only its own blade's
     pair. This still matters for one that comes by a row another way, or
     is no longer holding the blade: without it `c.w()` would quietly read
     whatever weapon was in hand.
