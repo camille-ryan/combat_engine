@@ -134541,12 +134541,14 @@ def losing_a_scene_costs_something_and_the_plot_goes_on(out: Result) -> None:
             scene["cost"] = cost
         return scene
 
+    loses = 3
+
     def play(scenes: list[dict], start: str = "c",
-             seed: int = 3) -> tuple[save_mod.Campaign, run_mod.Step]:
+             seed: int = 0) -> tuple[save_mod.Campaign, run_mod.Step]:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
              "start": start, "scenes": scenes}, Path("<driver>"))
-        campaign = run_mod.begin(built, seed=seed)
+        campaign = run_mod.begin(built, seed=seed or loses)
         return campaign, run_mod.step(campaign, built, record=False)
 
     def notes(made: run_mod.Step) -> list[str]:
@@ -134560,7 +134562,12 @@ def losing_a_scene_costs_something_and_the_plot_goes_on(out: Result) -> None:
     # harvests concrete numbers onto every sheet, so the pool is never
     # `None` after one -- the first draft of this asserted it was and
     # failed honestly. The baseline is the same scene without a cost.
-    plain, bare = play([challenge("n"), ONWARD])
+    # A seed whose party loses it: which one moves with what heroes hold.
+    while loses < 60:
+        plain, bare = play([challenge("n"), ONWARD])
+        if bare.outcome == "lost":
+            break
+        loses += 1
     free = [s.surges or 0 for s in plain.party.sheets]
     out.that(
         bare.outcome == "lost" and not any("Lost:" in n for n in notes(bare)),
