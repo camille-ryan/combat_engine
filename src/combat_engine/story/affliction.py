@@ -82,6 +82,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+from .line import Line, Thing
+
 if TYPE_CHECKING:
     # Under `TYPE_CHECKING` only: this module is imported by `run.py`, which
     # `story/__init__.py` does not import, and a real import here would make
@@ -198,6 +200,14 @@ def refused() -> dict[str, str]:
     return out
 
 
+#: What an illness is called when nobody has its name. #1945.
+_ILL = "a disease"
+
+#: How it went overnight, for a player.
+_WENT = {"improves": "is getting better", "worsens": "is getting worse",
+         "holds": "is no better and no worse"}
+
+
 def tick(party: Party, seed: int) -> list[str]:
     """Roll each afflicted character's check at an extended rest. #948.
 
@@ -231,6 +241,7 @@ def tick(party: Party, seed: int) -> list[str]:
     board = table_mod.lay(party, seed=seed)
     said: list[str] = []
     for slot, sheet in enumerate(sheets):
+        who = sheet.cls.replace("-", " ")
         for ref, stage in sorted(dict(sheet.afflictions).items()):
             got = known.get(ref)
             if got is None:
@@ -255,10 +266,15 @@ def tick(party: Party, seed: int) -> list[str]:
                 now, went = stage, "holds"
             if now <= CURED:
                 del sheet.afflictions[ref]
-                said.append(f"{sheet.cls} shakes off {ref}")
+                said.append(Line(
+                    f"{sheet.cls} shakes off {ref}", "note",
+                    f"The {who} shakes off {_ILL}.", (Thing(ref, _ILL),)))
                 continue
             sheet.afflictions[ref] = now
-            said.append(
-                f"{sheet.cls}'s {ref} {went} -- stage {now} of {worst(got)}"
-            )
+            said.append(Line(
+                f"{sheet.cls}'s {ref} {went} -- stage {now} of {worst(got)}",
+                "note",
+                f"The {who} is still ill with {_ILL}, and {_WENT[went]}.",
+                (Thing(ref, _ILL),),
+            ))
     return said
