@@ -140921,6 +140921,46 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
+    """`m4008a4`: "an enemy starts its turn within 2 squares", and must attack.
+
+    A trap with an initiative starts turns too, and has no ability scores.
+    Asked with a hero as well, or a row that never fired would pass.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.events import TurnStart
+    from combat_engine.engine.types import Team
+
+    def swings(trap: bool) -> tuple[bool, int, bool]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character(
+            "fighter", 10, [], build="great-weapon", race="r5"), (5, 5))
+        loader.spawn(w, "m4008", (5, 7), team=Team.ENEMY)
+        loader.spawn(w, "m4008", (6, 6), team=Team.ENEMY)
+        Encounter(w).start()
+        who = terrain.put(w, (5, 6), kind="object") if trap else hero
+        w.turn = who
+        mark = len(w.bus.log)
+        w.bus.emit(TurnStart(actor=who, round=1))
+        now = w.bus.log[mark:]
+        fired = any(type(e).__name__ == "PowerUsed" and e.power == "m4008a4"
+                    for e in now)
+        made = sum(type(e).__name__ == "AttackRolled" and e.attacker == who
+                   for e in now)
+        return fired, made, w.get(who, Stats) is not None
+
+    fired, made, able = swings(trap=False)
+    out.that(fired and made > 0 and able, "a hero starting its turn there is made to swing",
+             f"fired {fired}, {made} swings")
+    fired, made, able = swings(trap=True)
+    out.that(fired and not able, "premise: the card answers terrain's turn as well,"
+             " and terrain has no scores", f"fired {fired}")
+    out.that(made == 0, "and terrain makes no attack", f"{made} swings")
+
+
 def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
     """`f963`: you "hit with a weapon attack using a net". `f959`: "with your bola".
     `f967`: "with a whip". Each in one hand, with a longsword in the other.
@@ -178219,6 +178259,10 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "terrain_cannot_be_ordered": (
+        a_card_cannot_order_terrain_to_attack,
+        "terrain takes turns, and a card answering one cannot make it swing (#1992)",
     ),
     "hit_with_it": (
         a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
