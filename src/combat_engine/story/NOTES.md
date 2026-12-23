@@ -3402,6 +3402,30 @@ Until that is fixed an ambush is harder than its page means.
 It is refused at load where the skill caps would then make the challenge
 impossible.
 
+## Three heroes or fewer: the fight is priced by the head (#1963)
+
+The adventures shrink a fight for four and say nothing of fewer. The compendium
+does, under "Encounter XP budget": the number of characters times the XP of one
+standard threat. So the printed XP comes down in step.
+
+Twelve fights from five adventures, five seeds each, every party at its
+adventure's first level, one AI playing both sides. Fights won of 60:
+
+| heroes | one foe fewer | by the head, minions first | by the head, minions last |
+|---|---|---|---|
+| 1 | 1 | 15 | 17 |
+| 2 | 10 | 17 | 23 |
+| 3 | 26 | 24 | 29 |
+| 4 | 33 | | |
+| 5 | 41, nothing taken | | |
+
+**Taking minions first was the obvious reading of "least important" and did
+nothing for three heroes.** A minion falls to one hit, so four of them are worth
+less than their price. The page moves only non-minions, and it is right.
+
+A hero alone still loses most fights: nobody is there to stand them up. So the
+inn says so before they set out.
+
 ## A clue counts only if the players can be shown it (#1949)
 
 A person writes what has to be worked out, and code proves the clues. Counting
@@ -3484,3 +3508,51 @@ the made-up parcels too, for the same reason.
 
 Of 35 breaks tried on purpose, one was not caught at first: a named item
 swapped for another of its level. The rule's named item had no level then.
+
+## Quests nobody was paid for (#1975, #1976)
+
+Three converted adventures wrote their quests on a scene. The loader reads
+them at the top of the file and said nothing, so five never paid. With them
+back, and the other printed ones written in, one adventure pays 1,036 XP a
+hero by its third chapter. The book's own totals for the first two are 511
+and 525. Before, it was 976, and level 2 takes 1,000.
+
+A printed figure is the whole party's. A "2nd-level major quest (625 XP)" is
+five monsters at 125. The code paid every hero all of it, which nobody saw
+because no such quest loaded. One adventure prints its awards per hero, so
+its figures are written in times five.
+
+A quest that rested on a fight was also done when the fight was lost.
+
+## What is found when the fight is over (#1964)
+
+The clue report (#1949) counted 41 things for players to work out in six
+converted adventures. 35 were thin and 7 had no clue. The books were not at
+fault. A letter on a body, a map in a desk and what a prisoner says all come
+*after* a fight, and a fight had nowhere to keep one, so converting dropped
+them.
+
+`Scene.finds` is that place. The pages were read again and 47 finds put back
+in the books' own words, with a few lines a conversation had lost.
+
+| | before | after |
+|---|---|---|
+| thin | 35 | 23 |
+| no clue at all | 7 | 0 |
+
+* **A find is kept on the record**, so a later scene can be asked about it.
+* **A miss is not printed.** Saying "nobody finds anything" tells the players
+  there was something. It is on `Step.noticing` for whoever checks.
+* **A search rolls on a board of its own that is never struck**, so it spends
+  nothing: the same trap `table.py` fell into with encounter powers.
+* **A lost fight finds nothing**, and a second visit does not find it twice.
+* **A prisoner is taken for granted.** Several books say "a captured one will
+  tell them", and no fight here ends in a capture, so a win tells it.
+
+Of the 23 left, 12 have three clues but every one needs a roll or sits in one
+scene. The other 11 are the books' own gaps. Nothing was made up to fill one.
+
+**What a book says somebody must say goes in `sets`, not `details`.** Several
+pages list what a person "wants to say". A detail is only offered to the DM,
+who may leave it out, and with no model nobody hears it. The report counted
+one as sure to be heard and no longer does.

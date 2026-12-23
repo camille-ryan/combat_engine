@@ -12,7 +12,7 @@ between all of them. The combat engine is a thing this drives.
 | | |
 |---|---|
 | `__init__.py` | fields **one** encounter: `field_encounter`, `opposition`, the XP budget, `Party`/`Sheet`/`harvest`. Predates everything else here. |
-| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. |
+| `module.py` | a module is a graph of scenes. Schema, loader, validator. **What is noticed before a fight goes in `notices`, never `obstacles`**: an obstacle is tried unasked and costs an action. **A letter, map or confession found once it is over goes in `finds`.** |
 | `importer.py` | an adventure you own, out of a PDF and into a draft worth filling in. |
 | `cast_list.py` | *four of something goblin-ish* → refs. Name, then theme, then shape. |
 | `reflavour.py` | wearing a stat block as something else. |
@@ -352,9 +352,9 @@ design.
   `easier` together is refused rather than cancelled out. **A scene stating
   its own `xp` is not re-priced** — a module that prints a number for its
   own encounter is more trustworthy than our curve.
-* **Party size is one adjustment, not one per missing character**, and it
-  fires only for a scene stating its own XP, since a scene without one is
-  already scaled through `per_head`.
+* **A party of four loses one creature, as printed; three or fewer take the
+  printed XP down by the head.** Only for a scene stating its own XP: without
+  one it is already scaled through `per_head`.
 * **A fight reached without a rest is scaled back.** Short or extended both
   count — an extended rest is strictly more, so distinguishing them would
   make a night's sleep worth less than five minutes. A conversation is not a
@@ -439,9 +439,9 @@ design.
 * **A quest carries a state, not a flag** — `"" | "open" | "done" |
   "failed"` — because two active quests may be mutually exclusive, so
   completing one must be able to **fail** the other and a failed quest must
-  stay failed. **Any kind of scene may grant one.** Its XP is carried and
-  **not** awarded, and the line says `unspent` so nobody reads it as
-  working.
+  stay failed. **Any kind of scene may grant one.** Its `xp` is the whole
+  party's figure, it goes at the top of the module and never on a scene, and
+  one resting on a fight needs the fight won.
 * **A found item is carried, not worn**, and that is the whole reason no
   `winrate` run is owed: nothing in a fight reads `Sheet.carried`.
   **Equipping from inventory is the part that would owe the measurement**,

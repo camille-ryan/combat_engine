@@ -536,10 +536,7 @@ class Quest:
     `fails` names other quests this one's completion ends -- the conflict
     case, which is why a quest has a state rather than a flag.
 
-    `xp` is carried and **spent by nothing**: `Sheet` has no XP field and
-    nothing in the story engine advances a character, which is #967. The
-    figure is recorded so that award has something to read, the same way
-    `Step.clean` waits for it.
+    `xp` is the figure the page prints, which is the whole party's. #1976.
     """
 
     id: str
@@ -838,6 +835,21 @@ class Notice:
     #: What it is about, by the word a player would ask with, as
     #: `Learned.about` is. Empty is shown once and not kept. #1935.
     about: str = ""
+
+
+@dataclass(frozen=True)
+class Found:
+    """A letter, a map or a mark the party finds once the fight is won. #1964.
+
+    Books put their clues here, and a converted fight had nowhere to keep one.
+    """
+
+    says: str
+    #: What it is, by the word a player would ask with. The record is read by it.
+    about: str
+    #: Both only when the page makes somebody look for it.
+    skill: str = ""
+    dc: int = 0
 
 
 @dataclass(frozen=True)
@@ -1529,6 +1541,8 @@ class Scene:
     obstacles: tuple[Obstacle, ...] = ()
     #: What may be noticed just before the first turn. Combat only. #1928.
     notices: tuple[Notice, ...] = ()
+    #: Told once the fight or the challenge is not lost.
+    finds: tuple[Found, ...] = ()
     #: The party is the one caught out. Combat only. #1947.
     ambush: Ambush | None = None
 
@@ -1877,6 +1891,16 @@ class Module:
 
     def scene(self, scene_id: str) -> Scene:
         return self.scenes[scene_id]
+
+    @property
+    def by_chapter(self) -> bool:
+        """Do its scenes carry the level of the chapter they are in? #1974.
+
+        A converted older book states one nearly everywhere. A 4e book states
+        one on a challenge, where it only says how hard the rolls are.
+        """
+        return 2 * sum(bool(s.level) for s in self.scenes.values()) \
+            > len(self.scenes)
 
     def next_of(self, scene: Scene, chose: str = "") -> str:
         """Where play goes from here. `""` ends the module.
@@ -2257,6 +2281,28 @@ def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
                   about=str(raw.get("about", "")).strip())
 
 
+def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object with 'says' and 'about'")
+        return None
+    said = {k: str(raw.get(k, "")).strip() for k in ("says", "about", "skill")}
+    before = len(problems)
+    dc = _stated_dc(raw, where, "it", problems)
+    for name in ("says", "about"):
+        if not said[name]:
+            problems.append(f"{where}: needs {name!r}")
+    if said["skill"] and said["skill"].lower() not in SKILLS:
+        problems.append(f"{where}: {said['skill']!r} is not a skill. Known: "
+                        f"{', '.join(sorted(SKILLS))}")
+    if bool(said["skill"]) != bool(dc) and len(problems) == before:
+        problems.append(f"{where}: a search needs both 'skill' and 'dc', and "
+                        "something lying in plain sight has neither")
+    if len(problems) > before:
+        return None
+    return Found(says=said["says"], about=said["about"],
+                 skill=said["skill"].lower(), dc=dc)
+
+
 _AMBUSH = ("passive", "warns", "turns", "safe")
 
 
@@ -2581,6 +2627,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if kind not in KINDS:
         problems.append(f"{where}: kind {kind!r} is not one of {', '.join(KINDS)}")
         return None
+
+    if raw.get("quests"):
+        # Read by nothing here, so five printed ones never paid. #1975.
+        problems.append(
+            f"{where}: `quests` go at the top of the module, beside `scenes`. "
+            "`offered_by` is the id of the scene that gives one")
 
     terrain = tuple(str(w).strip().lower() for w in raw.get("terrain", ()) if str(w).strip())
     for word in terrain:
@@ -3318,6 +3370,18 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         ) if n is not None
     )
 
+    finds = tuple(
+        f for f in (
+            _as_found(r, f"{where} find {i + 1}", problems)
+            for i, r in enumerate(raw.get("finds", ()) or ())
+        ) if f is not None
+    )
+    if finds and kind not in ("combat", "skill_challenge"):
+        problems.append(
+            f"{where}: 'finds' are told when a fight or a challenge is over, "
+            f"and this is a {kind!r} scene -- something found by looking is an "
+            "affordance here")
+
     place = str(raw.get("place", "")).strip()
 
     readiness = str(raw.get("readiness", "ready")).strip().lower() or "ready"
@@ -3452,6 +3516,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
+        finds=finds,
         ambush=ambush,
         npcs=npcs,
         affordances=affordances,

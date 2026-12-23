@@ -933,7 +933,7 @@ def main() -> int:
     ap.add_argument(
         "--tavern", action="store_true",
         help="before the adventure, stop at an inn: make a hero if there is "
-        "none, then hire people, describe a friend, or make more heroes",
+        "none, then ask people to join, describe a friend, or make more heroes",
     )
     ap.add_argument(
         "--group", dest="party_name", metavar="NAME", default="",

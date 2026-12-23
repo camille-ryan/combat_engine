@@ -1278,6 +1278,15 @@ see or hear before the fight goes in `notices`, in the page's own words:
 `about` is the word a player would ask with later. Leave it out when the line
 matters only to this fight.
 
+What the party finds when the fight is over -- a letter on a body, a map in a
+chest, a mark on a wall -- goes in `finds`, in the page's own words. **Never
+leave one out**: this is where a book tells the players who is behind it all.
+
+    {{"says": "A letter, sealed in green wax. It orders the bridge burned.",
+      "about": "the letter"}}
+
+Add `"skill"` and `"dc"` only when the page makes somebody search for it.
+
 A page that says who is caught off guard when the other side springs out gets
 an `ambush`, with the page's number:
 

@@ -2880,9 +2880,7 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
     player can see it: *"don't be shy about letting the players know what
     their quests are [...] that avoids searching for the fun."*
 
-    The XP is **not** awarded: `Sheet` has no XP field and nothing in the
-    story engine advances a character. That is #967, and the figure is
-    carried so the award has something to read.
+    The XP is paid here, and `reward` applies a level it brings.
     """
     if not module.quests:
         return
@@ -2909,20 +2907,27 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
 
         if state != "open":
             continue
-        if quest.done_when != scene.id and quest.done_when not in won:
+        # A fight or a challenge has to be won. #1975.
+        here = quest.done_when == scene.id and (
+            scene.kind not in ("combat", "skill_challenge")
+            or made.outcome == "won")
+        if not here and quest.done_when not in won:
             continue
         campaign.quests[quest.id] = "done"
         # **The module's own figure wins, and divides by its kind.** An
         # adventure prints a quest's XP, so a stated number is better
         # evidence than the printed rate -- but *how* it divides is the
-        # rule's to decide, not the module's: a major quest pays each
-        # character the stated figure whatever the party's size, and a
-        # minor one is split. #967.
+        # rule's to decide, not the module's. **The figure is the whole
+        # party's**: a printed "2nd-level major quest (625 XP)" is five
+        # monsters at 125. So a major quest pays each hero one share of the
+        # party the book was written for, whatever the size of this one, and
+        # a minor one is split. #967, #1976.
         paid = xp_mod.for_quest(quest.kind, scene.level or module.party_level)
         if quest.xp:
             paid = xp_mod.Award(
                 "quest",
-                each=quest.xp if quest.kind == "major" else 0,
+                each=xp_mod.share(quest.xp, module.party_size)
+                if quest.kind == "major" else 0,
                 total=quest.xp,
                 why=f"the module's own figure for {quest.id}",
             )
@@ -3459,6 +3464,40 @@ def learn(campaign: Campaign, scene: Scene, made: Step) -> None:
             continue
         made.say(item.says, "scene")
         _put_on_record(campaign, scene, item.about, item.says)
+
+
+def search(campaign: Campaign, scene: Scene, made: Step) -> None:
+    """Tell the party what they find when it is over. #1964.
+
+    A miss is not printed, as in `look_round`: it would be a hint. It is on
+    `Step.noticing`. Looking uses a board of its own, so it costs nothing.
+    """
+    if not scene.finds or made.outcome == "lost":
+        return
+    table = None
+    totals: dict[tuple[int, str], int] = {}
+    for item in scene.finds:
+        held = campaign.told.find(item.about)
+        if held and item.says in [f.text for f in held.facts]:
+            continue
+        saw: list[str] = []
+        if item.skill:
+            table = table or table_mod.lay(
+                campaign.party, seed=seed_for(campaign, scene, "search"))
+            for slot, sheet in enumerate(campaign.party.sheets):
+                key = (slot, item.skill)
+                if key not in totals:
+                    totals[key] = table.check(slot, item.skill, item.dc).total
+                made.noticing.append((*key, item.dc, totals[key]))
+                if totals[key] >= item.dc:
+                    saw.append(campaign.persona(slot).name or sheet.cls.title())
+            if not saw:
+                continue
+            made.say(f"  {item.skill.title()} DC {item.dc}: {', '.join(saw)}",
+                     "roll", f"  Found by {', '.join(saw)}:")
+        made.say(item.says, "scene")
+        _put_on_record(campaign, scene, item.about, item.says,
+                       told_by=tuple(saw))
 
 
 def _put_on_record(campaign: Campaign, scene: Scene, about: str, says: str,
@@ -4242,7 +4281,8 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
 
     **The boundary is the pitch level changing.** Every scene carries the
     midrange of its chapter's band, so a scene pitched higher than the one
-    before it is the first scene of a later chapter. Nothing else marks a
+    before it is the first scene of a later chapter -- in a book whose scenes
+    carry one, which is what `Module.by_chapter` asks. Nothing else marks a
     chapter and nothing needs to.
 
     **One level, not a jump to the band.** A party at or slightly ahead of
@@ -4254,10 +4294,12 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
     This is **not** XP advancement and does not consume any: `reward` keeps
     its own, and a character may take a level from either.
     """
-    if not made.next_id or not campaign.party.sheets:
+    if not made.next_id or not campaign.party.sheets or not module.by_chapter:
         return
     nxt = module.scenes.get(made.next_id)
     if nxt is None or not nxt.level or nxt.level <= (scene.level or 0):
+        return
+    if all(s.level >= nxt.level for s in campaign.party.sheets):
         return
     for sheet in campaign.party.sheets:
         if sheet.level >= nxt.level:
@@ -4500,6 +4542,7 @@ def step(
     reward(campaign, module, scene, made)
     hoard(campaign, module, scene, made)
     learn(campaign, scene, made)
+    search(campaign, scene, made)
     charge(campaign, scene, made)
 
     # **The hours the scene took, before the grant and after the body.**
