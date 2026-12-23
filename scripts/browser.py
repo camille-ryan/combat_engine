@@ -1940,6 +1940,14 @@ def _check_day(page, check: Checks, problems: list[str]) -> None:  # noqa: ANN00
                " the one holding it",
                f"{pips.count()} pips")
 
+    who = page.locator("#day-curve .surge-pips")
+    points = page.locator("#day-curve .pip-points").all_inner_texts()
+    check.that(len(points) == who.count() > 0
+               and all(re.fullmatch(r"[01] AP", p) for p in points),
+               "and each hero's action points, none or the one they start with"
+               " until a second fight pays another",
+               f"{points}")
+
     done = page.locator("#day-legs .leg").nth(0)
     check.that(any(word in (done.get_attribute("class") or "")
                    for word in ("leg-won", "leg-lost", "leg-abandoned")),

@@ -1210,6 +1210,7 @@ function renderDay() {
       }
       pip.appendChild(track);
       pip.appendChild(div("pip-count", `${s.surges}/${s.surges_max}`));
+      pip.appendChild(div("pip-points", `${s.points} AP`)).title = `${s.points} action point${s.points === 1 ? "" : "s"} left`;
       if (!s.surges) pip.classList.add("dry");
       who.appendChild(pip);
     }
