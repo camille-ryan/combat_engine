@@ -1906,7 +1906,8 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
     Camille, 2026-12-22: *"mindless zombies attacking the nearest thing"*.
 
     Nearest **of those it can attack now**: somebody closer that no attack
-    reaches does not stop it. Which attack it uses is still scored, and so is
+    reaches does not stop it, and nor does somebody already down while another
+    is standing. Which attack it uses is still scored, and so is
     which of two equally near, where `act`'s own tie-break keeps a seed the same.
     """
     prey = set(foes(world, actor))
@@ -1915,7 +1916,9 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
              and (got := prey.intersection(a.targets))}
     if not aimed:
         return options
-    far = {e: distance_between(world, actor, e) for e in set().union(*aimed.values())}
+    can = set().union(*aimed.values())
+    up = {e for e in can if (h := world.get(e, Health)) is not None and h.hp > 0}
+    far = {e: distance_between(world, actor, e) for e in up or can}
     near = {e for e, d in far.items() if d == min(far.values())}
     return [a for a in options if id(a) not in aimed or aimed[id(a)] & near]
 

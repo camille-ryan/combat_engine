@@ -100764,7 +100764,7 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
     trained.weights = {k: -3.0 * v - 1.0 for k, v in pol.weights.items()}
     taught = {1: 0, 2: 0}
     skipped = {1: 0, 2: 0}
-    posed = wasted = fickle = 0
+    posed = wasted = fickle = kicked = stood = 0
     repriced = {1: 0, 2: 0}
     misprinted: list[tuple[int, str, float, float]] = []
     unknown = {1: 0, 2: 0}
@@ -100836,6 +100836,25 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                                 if a.available)
                             fickle += str(pol.act(w, enc, me, options[::-1])) != pick
                             skipped[mind] += bool(hit) and min(hit) > min(reach.values())
+                        # The nearest have fallen and another has not.
+                        fallen = [(b, b.hp) for e in reach if reach[e] < reach[far]
+                                  and (b := w.get(e, Health)) is not None]
+                        for b, _ in fallen:
+                            b.hp = 0
+                        D.forget()
+                        threat.clear()
+                        left_to = D.nearest_only(w, me, options)
+                        standing = mind == 1 and soft is not None and soft.hp > 0
+                        stood += standing
+                        kicked += standing and any(
+                            (a.kind == "charge" or D._is_attack(a.ref))
+                            and any(e in reach for e in a.targets)
+                            and not any(reach.get(e) == reach[far] for e in a.targets)
+                            for a in left_to)
+                        for b, hp_was in fallen:
+                            b.hp = hp_was
+                        D.forget()
+                        threat.clear()
                     moved[mind] += any(
                         str(x.act(w, enc, me, options)) != pick for x in wild)
                     taught[mind] += str(
@@ -100855,7 +100874,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
                     at = a.targets[0]
                     now = min(threat.expected_vs(w, me, a.ref, at),
                               float(threat.effective_hp(w, at)))
-                    if at not in enemies(w, me) or now <= 0:
+                    down = w.get(at, Health)
+                    if at not in enemies(w, me) or now <= 0 or not down or down.hp <= 0:
                         continue
                     got = []
                     for mind in (1, 2):
@@ -100921,6 +100941,8 @@ def a_mindless_creature_never_plans_ahead(out: Result) -> None:
              "**it attacks the nearest enemy it can**, though a farther one is a blow"
              " from dead", f"{skipped[1]} of {posed} went past the nearest")
     out.that(skipped[2] > 0, "at 2 it goes for the farther one", f"{skipped[2]}")
+    out.that(stood >= 5 and kicked == 0, "with the nearest already down it leaves them for one who"
+             " is standing", f"{kicked} of {stood}")
     out.that(wasted == 0, "with nobody nearer to attack it still attacks the farther",
              f"{wasted} of {posed} left with no attack")
     out.that(fickle == 0, "the order it is offered things in changes nothing, ties"
