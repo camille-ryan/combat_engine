@@ -1861,19 +1861,20 @@ def m1985a1(c: Cast) -> None:
     """Recharges when a creature adjacent to it becomes bloodied, armed the
     same way the ordinary self-bloodied recharge is elsewhere, but for
     anyone nearby. "Loses a healing surge" is `c.spend_surge` -- it already
-    spends one for nothing, which is exactly the printed line."""
+    spends one for nothing, which is exactly the printed line. Nothing is
+    printed for a target with none left, so it loses nothing."""
     me = c.me
 
     def bled(ev: Bloodied) -> None:
-        if distance_between(c.world, me, ev.actor) <= 2:
+        if ev.actor != me and distance_between(c.world, me, ev.actor) <= 1:
             c.restore_use(c.ref, on=me)
 
     c.watch(Bloodied, bled, until=When.ENCOUNTER, on=me, once=True, label=f"{c.ref} recharge")
     victim = c.target
     if victim is None or not c.is_(Condition.IMMOBILIZED, on=victim):
         return
-    if c.strike(on=victim) and not c.spend_surge(on=victim):
-        c.flat(c.surge_value(on=victim), on=victim)
+    if c.strike(on=victim):
+        c.spend_surge(on=victim)
 
 
 @power(
@@ -4307,7 +4308,9 @@ def m6674a0(c: Cast) -> None:
         if distance_between(c.world, me, ev.actor) > 3:
             return
         if not c.spend_surge(on=ev.actor):
-            c.flat(c.surge_value(on=ev.actor), on=ev.actor)
+            # "Loses a number of hit points", so nothing reduces it.
+            c.flat(c.surge_value(of=ev.actor), on=ev.actor,
+                   unpreventable=True, from_attack=False)
 
     c.aura(3, label=f"{c.ref} aura", until=When.ENCOUNTER, on=me)
     c.watch(TurnStart, tick, until=When.ENCOUNTER, on=me, label=f"{c.ref} aura")
