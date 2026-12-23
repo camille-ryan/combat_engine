@@ -423,11 +423,19 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     "same party as leg 0" check was asserting against Camille's `#923`
     ruling. See the subsequence check below.
 
+    **And moved again, the other way.** With the movement rules of 2026-12-22 the
+    party is wiped in the last leg on seed 3. Same twelve seeds, same way:
+
+        cleared all three legs    4 of 12   seeds 4,8,9,10
+        lost a leg                8 of 12   seeds 1,2,3,5,6,7,11,12
+
+    So it is **seed 4**, the lowest that clears.
+
     **The skip stays armed.** If a future change makes even this seed lose a
     leg, the run says so and names what went unexercised instead of quietly
     testing less -- which is the whole of #889.
     """
-    state = server.post("/api/day", {"level": 3, "seed": 3, "scales": [0.75, 1, 1.25]})
+    state = server.post("/api/day", {"level": 3, "seed": 4, "scales": [0.75, 1, 1.25]})
     did = state["id"]
     check.that(len(state["legs"]) == 3, "the day laid out the legs it was asked for",
                f"{len(state['legs'])}")
@@ -455,7 +463,8 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
     check.that(state["milestones"] == 0, "no milestone before any fight is done")
 
     worst = {}
-    roll_call: list[tuple[str, str]] | None = None
+    roll_call: list[str] | None = None
+    rested_last: list[str] = []
     for leg_no in range(3):
         eid = state["encounter"]
         check.that(bool(eid), f"leg {leg_no} has a fight to play")
@@ -592,8 +601,9 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
                    "and each character has its own wire id rather than two"
                    " sharing one, which positional matching would hide",
                    f"{[c['id'] for c in done['entering']]}")
+        names = [label for _, label in who]
         if roll_call is None:
-            roll_call = who
+            roll_call = names
         else:
             # **A SUBSEQUENCE of leg 0, not an equality**, and the
             # difference is Camille's `#923` ruling: a character past the
@@ -613,23 +623,29 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
             # *one `story.Party` dealt once, not a fresh draw per fight* --
             # and a fresh draw is distinguishable from a burial in two
             # ways this now asserts separately: nobody **new** appears, and
-            # those who remain keep their **order** and their ids. A fresh
+            # those who remain keep their **order**. A fresh
             # draw would change the labels; burial only removes.
-            gone = [c for c in roll_call if c not in who]
-            newcomers = [c for c in who if c not in roll_call]
+            #
+            # **By name, because the ids are dealt again each leg.** They count
+            # the heroes on that board, so losing anybody but the last moves
+            # everyone behind them up one. Comparing ids called that a fresh
+            # party; it was only ever right when the last hero died.
+            gone = [c for c in roll_call if c not in names]
+            newcomers = [c for c in names if c not in roll_call]
             check.that(not newcomers,
                        f"leg {leg_no} introduces nobody new -- it is one"
                        " `story.Party` dealt once and handed to every leg,"
                        " not a fresh draw per fight. A burial may SHORTEN"
                        " the roster (#923) and that is the one difference"
                        " allowed",
-                       f"{who} vs {roll_call}"
+                       f"{names} vs {roll_call}"
                        + (f"; buried {gone}" if gone else ""))
-            check.that(who == [c for c in roll_call if c in who],
-                       "and the survivors keep leg 0's order and ids --"
-                       " which is what tells a burial from a re-draw, since"
-                       " a fresh party would renumber and relabel",
-                       f"{who} against {[c for c in roll_call if c in who]}")
+            check.that(names == rested_last,
+                       "and it is exactly who rested after the leg before, in"
+                       " the same order -- which is what tells a burial from a"
+                       " re-draw, since a fresh party would be other people",
+                       f"{names} against {rested_last}")
+        rested_last = [c["label"] for c in done["rested"]]
         check.that(all(s["surges_max"] > 0 for s in done["rested"]),
                    "and every character has a surge track to draw -- the page"
                    " renders one pip per maximum, so a zero would print an"
