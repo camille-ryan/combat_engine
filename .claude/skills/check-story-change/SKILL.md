@@ -54,7 +54,7 @@ uv run scripts/drivers.py reflavour_retype reflavour_words skill_challenge \
     graph_edges challenge_says fight_aftermath reinforcements \
     scene_allies trap_budget room_shape templates skill_cap \
     treasure camp_talk puzzle vignette market in_combat_challenge \
-    told_per_campaign told_when_known
+    told_per_campaign told_when_known pages_reached
 ```
 
 **Read the driver and assertion counts off the run, never off a file.** The
