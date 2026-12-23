@@ -103469,6 +103469,119 @@ def a_setting_page_is_read_in_pieces_and_an_adventure_page_is_not(
              "but in an adventure a key is worth keeping", f"{sorted(found)}")
 
 
+def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
+    """#1908. A book tells how the world changed once its adventure is over.
+
+    Camille: *"shouldn't factor into play unless the party completes the
+    adventure"*. An invented book through `ingest.py --refresh`, then read
+    back by the loader the game uses.
+    """
+    import contextlib
+    import importlib
+    import io
+    import sys
+    import tempfile
+    from pathlib import Path as _Path
+    from types import SimpleNamespace
+
+    from combat_engine import db
+    from combat_engine.story import graph as gr
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import shelf
+
+    ingest = importlib.import_module("ingest")
+    leaks = importlib.import_module("leaks")
+    town = ("The town of Low Dunmere stands on a hill above the river, and "
+            "its people trade in wool and salt with the farms around it. ")
+    party = ("The PCs can search the room. If the characters open the chest, "
+             "the party must make a check, and the heroes may flee. ")
+    mayor = "Orsa Quillimar keeps the Tallow Bell. "
+    fall = ("Orsa Quillimar lies dead under the Tallow Bell. People say Quillimar earned "
+            "it. ")
+    heir = "Jorrick Pell rules Low Dunmere now, and Orsa Quillimar is forgotten. "
+    told, played = town * 12, party * 12
+    book = [told] * 4 + [mayor + played] + [played] * 5
+    book += ["## Aftermath\n\n" + played, played]
+    book += ["# Epilogue\n\n" + fall + told, "## The Salt Gate\n\n" + heir + told,
+             told, "# Appendix: Gear\n\n" + told, told]
+    late = {12, 13, 14}
+    pages = dict(enumerate(book))
+    out.that(shelf.afterwards(pages) == late,
+             "the pages after the ending are locked up to the appendix, "
+             "whatever they are headed",
+             f"{sorted(shelf.afterwards(pages))}")
+    out.that(shelf.adventures(pages) == [(4, 11)]
+             and 10 not in shelf.afterwards(pages),
+             "while the same word inside the adventure heads a scene, which "
+             "is played", f"{shelf.adventures(pages)}")
+    # Six pages, because the sorter reads a shorter gap as one adventure.
+    twice = dict(enumerate(book[:15] + [told] * 3 + [played] * 8
+                           + [told] * 4))
+    out.that(shelf.afterwards(twice) == set(range(12, 18)),
+             "a second adventure in the book is not locked by the first",
+             f"{sorted(shelf.afterwards(twice))}")
+    far = dict(enumerate(book[:12] + [told] * 4 + ["# Epilogue\n\n" + told]))
+    out.that(not shelf.afterwards(far),
+             "nor is a page long after the ending", f"{shelf.afterwards(far)}")
+
+    def fact(text: str, n: int) -> gr.Fact:
+        return gr.Fact(text=text, source="page", where=f"p{n}", quote=text)
+
+    first = gr.Graph()
+    for name, kind, facts in (
+            ("Orsa Quillimar", "person", [fact(mayor.strip(), 4),
+                                     fact(fall.strip(), 12)]),
+            ("Tallow Bell", "thing", [fact(mayor.strip(), 4)]),
+            ("Jorrick Pell", "person", [fact(heir.strip(), 13)])):
+        first.add(gr.Entity(id=gr._slug(name), name=name, kind=kind,
+                            facts=facts))
+    root, modules, leak_root = db.ROOT, ingest.MODULES, leaks.ROOT
+    argv = sys.argv
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _Path(tmp) / "modules" / "driver-after"
+        (folder / "pages").mkdir(parents=True)
+        for n, text in pages.items():
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        gr.save(first, folder / "graph.json")
+        try:
+            db.ROOT = leaks.ROOT = _Path(tmp)
+            ingest.MODULES = _Path(tmp) / "modules"
+            sys.argv = ["ingest.py", "driver-after", "--refresh"]
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                ingest.main()
+                ingest.main()
+            run_mod.forget_canon("driver-after")
+            seen = run_mod._canon(SimpleNamespace(id="driver-after"))
+            guarded = leaks._entity_candidates()
+        finally:
+            db.ROOT, ingest.MODULES, leaks.ROOT = root, modules, leak_root
+            sys.argv = argv
+            run_mod.forget_canon("driver-after")
+        whole = gr.load(folder / "graph.json", ended=True)
+    known = [f.text for f in seen.find("Orsa Quillimar").facts]
+    out.that(known == [mayor.strip()],
+             "play knows what was true before the ending and not after",
+             f"{known}")
+    out.that(seen.find("Jorrick Pell") is None,
+             "and somebody met only after it is a stranger")
+    out.that(seen.find("Quillimar") is None,
+             "nor is anybody known by a name first used after it",
+             f"{seen.find('Orsa Quillimar').aliases}")
+    text = " ".join(p.text for p in seen.passages)
+    out.that("Orsa Quillimar keeps" in text and "lies dead" not in text
+             and "rules Low Dunmere" not in text,
+             "nor does a paragraph give it away", f"{len(seen.passages)} kept")
+    out.that([f.after for f in whole.find("Orsa Quillimar").facts] == [False, True]
+             and whole.find("Jorrick Pell") is not None
+             and any(p.after and "lies dead" in p.text for p in whole.passages),
+             "all of it is still in the file after two refreshes")
+    out.that("2 facts locked" in said.getvalue(),
+             "and the lock is said out loud", said.getvalue()[:120])
+    out.that(any("jorrick" in str(k).lower() for k in guarded),
+             "the name check still knows the names in the locked part",
+             f"{len(guarded)} names")
+
+
 def a_graph_fact_is_a_claim_and_not_page_furniture(out: Result) -> None:
     """#916. 18 of chapter 1's 188 facts claimed nothing.
 
@@ -173119,6 +173232,10 @@ DRIVERS = {
     "graph_setting_pages": (
         a_setting_page_is_read_in_pieces_and_an_adventure_page_is_not,
         "a setting page is read in pieces, an adventure page whole (#1911)",
+    ),
+    "graph_afterwards": (
+        what_an_ending_changed_stays_out_of_play,
+        "what an ending changed stays out of play (#1908)",
     ),
     "graph_edges": (
         the_graph_has_edges_and_can_answer_about_a_pair,

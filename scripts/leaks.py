@@ -1134,7 +1134,7 @@ def _entity_candidates() -> dict[str, str]:
             continue
         body = "".join(f.read_text(errors="replace")
                        for f in sorted(pages.glob("*.txt")))
-        for entity in gr.load(graph_file).entities.values():
+        for entity in gr.load(graph_file, ended=True).entities.values():
             name = (entity.name or "").strip()
             low = name.lower()
             if len(name) < 6 or " " not in name:

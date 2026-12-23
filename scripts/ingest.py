@@ -58,6 +58,7 @@ import re
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -700,9 +701,19 @@ def join_up(graph: gr.Graph, folder: Path, pages: list[int]) -> None:
     """
     texts = {n: t for n in pages
              if len((t := read_page(folder, n)).strip()) >= 200}
-    for short, long in gr.short_names(graph, "\n\n".join(texts.values())):
+    late = shelf.afterwards(shelf.pages_in(folder / "pages"))
+    for short, long in gr.short_names(graph, "\n\n".join(
+            t for n, t in texts.items() if n not in late)):
         print(f"      {short!r} is also {long!r}")
-    graph.passages = [gr.Passage(text=p, where=f"p{n}")
+    locked = {f"p{n}" for n in late}
+    for entity in graph.entities.values():
+        entity.facts = [replace(f, after=f.where in locked)
+                        if f.source == "page" else f for f in entity.facts]
+    if late:
+        held = sum(f.after for e in graph.entities.values() for f in e.facts)
+        print(f"  {held:5} facts locked until the adventure is over, pages "
+              f"{min(late)}-{max(late)}")
+    graph.passages = [gr.Passage(text=p, where=f"p{n}", after=n in late)
                       for n, text in texts.items()
                       for p in gr.paragraphs(text) if not CONTENTS.search(p)]
     for entity in graph.entities.values():
@@ -745,7 +756,7 @@ def main() -> int:
     if args.refresh:
         if not where.exists():
             raise SystemExit(f"no graph at {where} to refresh")
-        graph = gr.load(where)
+        graph = gr.load(where, ended=True)
         join_up(graph, folder, pages)
         if not args.dry:
             gr.save(graph, where)

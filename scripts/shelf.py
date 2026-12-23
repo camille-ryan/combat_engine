@@ -38,6 +38,9 @@ def main() -> int:
         pages = shelf.pages_in(folder)
         found = shelf.adventures(pages)
         print(f"{folder.parent.name}: {shelf.say(found, len(pages))}")
+        late = sorted(shelf.afterwards(pages))
+        if late:
+            print(f"  locked until it is over: {', '.join(map(str, late))}")
     return 0
 
 
