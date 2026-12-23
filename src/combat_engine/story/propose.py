@@ -198,7 +198,7 @@ than the label recovers 8 of the headers; one more is unrecoverable
 (`1st to J rd`, where the face ate the *digit*), and two were never found.
 
 **A transliteration beats working around it.** Camille pointed at an OCR
-pass over the same book, and `intake.from_markdown` splits it on the page
+pass over the same book, and `importer.extract_text` splits it on the page
 markers it kept:
 
 ```

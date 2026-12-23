@@ -3,6 +3,7 @@
 
     uv run scripts/convert.py modron-ocr              the whole thing
     uv run scripts/convert.py modron-ocr --pages 8-25  one chapter
+    uv run scripts/convert.py modron-ocr --pages all   setting pages too
     uv run scripts/convert.py modron-ocr --dry         report, write nothing
     uv run scripts/convert.py modron-ocr --skeleton    stop before enriching
     uv run scripts/convert.py modron-ocr --budget 3600 stop and stay resumable
@@ -65,7 +66,7 @@ differ in what `outline.json` *is*:
 
 * on `keep` it is a **PDF bookmark tree**, written by the publisher, and
   its headings turned out to be a worse signal than the page text;
-* on a transliterated source it is written by `intake.from_markdown` from
+* on a transliterated source it is written by `importer.extract_text` from
   the markdown `#` headings -- it **is** the extracted document structure,
   and the typographic finder has little to add because the structure was
   already recovered upstream.
@@ -95,7 +96,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import intake, llm, propose
+from combat_engine.story import intake, llm, propose, shelf
 from combat_engine.story import module as module_mod
 
 #: Scenes enriched per publish. Small, because `module.parse` is
@@ -104,14 +105,19 @@ BATCH = 5
 
 
 def _pages(spec: str, module_id: str) -> list[int]:
-    """The page range to read, or every page that has text."""
+    """The pages to read. By default, the adventure pages and no others."""
     folder = propose.MODULES / module_id / "pages"
     if not folder.is_dir():
         raise SystemExit(f"no pages under {folder}. Run play.py --import first.")
-    if spec:
+    if spec and spec != "all":
         lo, _, hi = spec.partition("-")
         return list(range(int(lo), int(hi or lo) + 1))
-    return sorted(int(p.stem) for p in folder.glob("*.txt"))
+    pages = shelf.pages_in(folder)
+    if spec == "all":
+        return sorted(pages)
+    found = shelf.adventures(pages)
+    print(f"{module_id}: {shelf.say(found, len(pages))}")
+    return [n for n in sorted(pages) if any(a <= n <= b for a, b in found)]
 
 
 def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
@@ -121,6 +127,11 @@ def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
             model: str = "qwen3:14b") -> int:
     """Propose, adjudicate, build and enrich. Returns a shell exit code."""
     pages = _pages(pages_spec, module_id)
+    if not pages:
+        print("  Nothing to play, so no scenes are made. Add it to what the "
+              f"campaign knows:\n  uv run scripts/ingest.py {module_id}\n  "
+              "If that is wrong, --pages all converts it anyway.")
+        return 1
     arm = propose.ARM
     into = intake.where(module_id, arm)
     print(f"{module_id}: {len(pages)} page(s), arm {arm}, "
@@ -243,7 +254,8 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("module", help="a folder under modules/")
     ap.add_argument("--pages", default="",
-                    help="e.g. 8-25. Default: every page with text")
+                    help="e.g. 8-25, or `all`. Default: the pages "
+                         "`story/shelf.py` finds an adventure on")
     ap.add_argument("--dry", action="store_true",
                     help="run it and report, write nothing")
     ap.add_argument("--skeleton", action="store_true",

@@ -168462,6 +168462,106 @@ def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:
         f"{spans} {made['_folded']}")
 
 
+def a_setting_book_makes_no_scenes(out: Result) -> None:
+    """An adventure is found inside a book, and setting is left alone. #1880.
+
+    Through `convert._pages`, which is what decides what becomes a scene.
+    """
+    import contextlib
+    import importlib.util
+    import io
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import propose
+
+    where = Path(__file__).with_name("convert.py")
+    made = importlib.util.spec_from_file_location("convert_probe", where)
+    if made is None or made.loader is None:
+        out.that(False, "convert.py can be loaded")
+        return
+    convert = importlib.util.module_from_spec(made)
+    made.loader.exec_module(convert)
+
+    filler = "The mill town sits on a low hill and trades in grain. " * 30
+    place = filler + "Old folk there tell visitors about the flood."
+    scene = filler + ("When the PCs arrive the miller hides. If the party "
+                      "asks, he lies. The PCs can search the loft. ") * 3
+    advice = filler + ("Ask the players what they want from the campaign. "
+                       "Let players choose. The player characters may "
+                       "start in the party of a friend. The PCs grow. "
+                       "Players talk about the campaign. ") * 3
+
+    def chosen(*pages: str, spec: str = "") -> tuple[list[int], str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "book" / "pages"
+            folder.mkdir(parents=True)
+            for n, text in enumerate(pages, 1):
+                (folder / f"{n:04d}.txt").write_text(text)
+            real = propose.MODULES
+            propose.MODULES = Path(tmp)
+            told = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(told):
+                    got = convert._pages(spec, "book")
+                    if not got:
+                        out.that(convert.convert("book") == 1,
+                                 "and converting it stops before any model")
+            finally:
+                propose.MODULES = real
+            return got, told.getvalue()
+
+    got, told = chosen(*[place] * 8)
+    out.that(got == [] and "no scenes are made" in told,
+             "a book that only describes places makes no scenes, and says so",
+             f"{got}")
+    got, told = chosen(*[place] * 6, *[scene] * 4, *[place] * 6,
+                       *[scene] * 3, *[place] * 6)
+    out.that(got == [7, 8, 9, 10, 17, 18, 19]
+             and "2 adventures" in told,
+             "two short adventures inside a setting book are both found, and "
+             "the setting between them is not", f"{got}")
+    got, _ = chosen(*[scene] * 5, *[place] * 3, *[scene] * 5)
+    out.that(got == list(range(1, 14)),
+             "a quiet stretch inside an adventure stays part of it", f"{got}")
+    got, _ = chosen(*[place] * 6, "A map.", *[scene] * 3, "A map.",
+                    *[scene] * 3)
+    out.that(got[-7:] == list(range(8, 15)) and 6 not in got,
+             "a page with almost no words does not break one up", f"{got}")
+    got, _ = chosen(*[place] * 5, *[advice] * 5, *[place] * 5)
+    out.that(got == [],
+             "advice about running the game is not an adventure", f"{got}")
+    got, _ = chosen(*[place] * 4, spec="all")
+    out.that(got == [1, 2, 3, 4], "THE CONTROL: `all` takes every page")
+
+    # The import itself, on a book that was scanned to text.
+    from combat_engine.story import importer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        book = Path(tmp) / "book.md"
+        book.write_text("Front cover.\n" + "".join(
+            f"<!-- page {n} -->\n## Part {n}\n{text}\n" for n, text in
+            enumerate([*[place] * 6, *[scene] * 4, *[place] * 6], 1)))
+        real, importer.MODULES = importer.MODULES, Path(tmp)
+        kept, propose.MODULES = propose.MODULES, Path(tmp)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                done = importer.run_import(book, "book")
+                got = convert._pages("", "book")
+            heads = json.loads((done.into / "outline.json").read_text())
+            page = (done.into / "pages" / "0007.txt").read_text()
+        finally:
+            importer.MODULES, propose.MODULES = real, kept
+    out.that(done.pages == 17 and got == [7, 8, 9, 10],
+             "a scanned book is split on its page marks, and the adventure "
+             "in it is found by its real page numbers",
+             f"{done.pages} pages, {got}")
+    out.that(heads[6:7] == [{"title": "Part 7", "depth": 1, "page": 7}]
+             and page.strip().startswith("## Part 7") and "Part 8" not in page,
+             "and each heading is on its own page", f"{heads[6:7]}")
+
+
 def nobody_attacks_before_the_party_has_chosen_to_fight(out: Result) -> None:
     """The DM is told no fight has started, until one has. #1881.
 
@@ -171177,6 +171277,10 @@ DRIVERS = {
         a_label_every_chapter_has_is_not_a_place,
         "a heading every chapter has is folded and not a place, and no page "
         "is lost with it",
+    ),
+    "setting_or_adventure": (
+        a_setting_book_makes_no_scenes,
+        "only the adventure pages of a book become scenes",
     ),
     "calm_until_chosen": (
         nobody_attacks_before_the_party_has_chosen_to_fight,
