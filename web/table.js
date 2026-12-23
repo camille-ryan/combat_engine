@@ -907,7 +907,11 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
       if (zone) return { zone };
       if (thing) return { thing };
     }
-    return null;
+    // The corner of a square, beside the round base, still means whoever stands there.
+    const p = ray.ray.intersectPlane(floor, new THREE.Vector3());
+    const key = p && worldToSquare(p.x, p.z).join();
+    const actor = [...actors.values()].find((a) => (a.squares || []).some((sq) => sq.join() === key));
+    return actor ? { actor } : null;
   }
 
   const floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

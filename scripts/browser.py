@@ -1730,7 +1730,7 @@ def _check_enumerated_move(page, check: Checks) -> None:  # noqa: ANN001
 
 #: A fight whose first turn belongs to somebody holding an area power. The
 #: form's own fields, so this is the fight a player typing this seed gets.
-BLAST_SEED = 7
+BLAST_SEED = 5
 
 #: A fight whose first actor carries a burst that takes no aim -- a close
 #: burst with nothing to point at. Pinned for the same
@@ -1752,7 +1752,7 @@ TRAP_SEED = 22
 #: **A `skip` naming a missing power or square means one of these has gone stale**, since
 #: any change to chargen or the dealer deals them a different fight. Pick another then;
 #: do not leave the skip standing.
-START_SEED = 7
+START_SEED = 5
 
 
 def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa: ANN001
@@ -1768,13 +1768,19 @@ def _restart(page, seed: int, served: list[dict] | None = None) -> None:  # noqa
     deterministic the whole time; the instrument was reading the wrong board.
     #355.
     """
-    mark = len(served) if served is not None else 0
     page.fill("#seed", str(seed))
-    page.click("#restart")
+    # **This restart's own answer, by its id.** "One more than before" was also met by
+    # the last fight's answer turning up late.
+    with page.expect_response(
+        lambda r: r.request.method == "POST" and r.url.endswith("/api/encounter")
+        and (r.request.post_data_json or {}).get("seed") == seed
+    ) as answer:
+        page.click("#restart")
+    fight = answer.value.json()["id"]
     _settled(page, "#board .token", TOKENS_DRAWN)
     if served is not None:
         deadline = time.monotonic() + 15
-        while len(served) <= mark and time.monotonic() < deadline:
+        while (not served or served[-1]["id"] != fight) and time.monotonic() < deadline:
             page.wait_for_timeout(100)
     page.wait_for_timeout(600)
     # **The action list is drawn separately from the board, and every caller
@@ -1964,6 +1970,15 @@ def _where(page) -> dict[str, tuple[float, float]]:  # noqa: ANN001
     return {who: tuple(float(n) for n in at.split(",")) for who, at in pairs}
 
 
+def _set_freeform(page, on: bool) -> None:  # noqa: ANN001
+    """Flip "freeform targeting" by its own box, wherever the settings panel is."""
+    page.eval_on_selector(
+        "#freeform",
+        "(el, v) => { el.checked = v; el.dispatchEvent(new Event('change')); }",
+        on,
+    )
+
+
 def _middle(actor: dict) -> tuple[float, float]:
     xs = [x for x, _ in actor["squares"]]
     ys = [y for _, y in actor["squares"]]
@@ -2002,6 +2017,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     if not ready:
         page.locator("#tabletop").uncheck()
         return
+    _set_freeform(page, True)  # the checks before this one leave it off
     _restart(page, START_SEED, served)
     state = served[-1]
     check.that(page.locator(".board-wrap").is_hidden(), "the flat board steps aside for it")
@@ -2018,7 +2034,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     on_me = _point_until(page, {f"{x},{y}" for x, y in me["squares"]})
     card = page.locator("#card")
     check.that(
-        on_me is not None and card.is_visible() and me["label"] in card.inner_text(),
+        on_me is not None and _became(
+            page, lambda: card.is_visible() and me["label"] in card.inner_text()),
         "pointing at the acting mini shows its card",
         f"found at {on_me}",
     )
@@ -2048,9 +2065,9 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.that(False, "a lit square on the table can be pointed at", f"{len(lit)} lit")
     else:
         x, y, over = found
-        page.wait_for_timeout(100)
         check.that(
-            f"hl-path:{len(paths[over])}" in _table(page).get("lit", "").split(),
+            _became(page, lambda: f"hl-path:{len(paths[over])}"
+                    in _table(page).get("lit", "").split()),
             "pointing at a lit square draws the route to it",
             _table(page).get("lit", ""),
         )
@@ -2065,7 +2082,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                    "; ".join(wrote))
         page.locator("#recentre").click()
         page.mouse.click(x, y)
-        page.wait_for_timeout(600)
+        _became(page, lambda: any("/aim" in c for c in calls))
+        page.wait_for_timeout(300)  # long enough for a second, unwanted call to show
         aims = [c for c in calls if "/aim" in c]
         sq = [int(n) for n in over.split(",")]
         check.that(
@@ -2082,6 +2100,24 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         check.that(_became(page, arrived, timeout=15000), "and the mini ends up there",
                    f"{_where(page).get(me['id'])} from {want[me['id']]}")
 
+    # The setting a new player has, where a walk goes out as `/act`.
+    _set_freeform(page, False)
+    _restart(page, START_SEED, served)
+    began = _where(page).get(me["id"])
+    _press_move(page)
+    found = _point_until(page, safe)
+    calls.clear()
+    if found:
+        page.mouse.click(found[0], found[1])
+    check.that(
+        found is not None
+        and _became(page, lambda: any(c.startswith("200") and "/act" in c for c in calls))
+        and _became(page, lambda: _where(page).get(me["id"]) != began, timeout=15000),
+        "and a click walks there with freeform targeting off",
+        f"pointed at {found}; " + ("; ".join(calls[:3]) or "no call"),
+    )
+    _set_freeform(page, True)
+
     _restart(page, BLAST_SEED, served)
     state = served[-1]
     power = next((p for p in state["roster"] or [] if p.get("footprints")), None)
@@ -2092,10 +2128,9 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
         page.locator("#actions button").filter(
             has_text=re.compile(rf"^\s*{re.escape(power['name'])}", re.I)).first.click()
         spot = _point_until(page, set(power["footprints"]))
-        page.wait_for_timeout(100)
         hits = len(power["footprints"][spot[2]]) if spot else -1
         check.that(
-            f"hl-hit:{hits}" in _table(page).get("lit", "").split(),
+            _became(page, lambda: f"hl-hit:{hits}" in _table(page).get("lit", "").split()),
             f"{power['name']} shows on the table the {hits} squares it would hit",
             _table(page).get("lit", ""),
         )
