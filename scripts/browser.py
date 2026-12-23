@@ -2540,8 +2540,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
                 for who, at in began.items()
             )
             new = [roll for seq, roll in _rolls(page).items() if seq > quiet]
-            by_trap = page.locator("#log .kind-attack_rolled .log-text",
-                                   has_text=re.compile(r"^\? rolls")).count() > 0
+            by_trap = page.locator("#log .kind-TrapSprung").count() > 0
             sprung = sprung or by_trap
             if by_trap if seed == SPRUNG_SEED else between and (
                     any(n == 20 for n, _ in new) and any(len(up) > 1 for _, up in new)):
@@ -2558,8 +2557,18 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     else:
         check.skip("a creature's turn is walked out on the table, not jumped",
                    "nobody moved in four turns")
-    if not sprung:
-        check.skip("a trap's attack is rolled on the table too", "no trap went off")
+    told = page.locator("#log .narration").all_inner_texts()
+    opening = next((i for i, line in enumerate(told) if line.endswith(" turn")), len(told))
+    check.that(0 < opening < 10, "the log opens with what happened, not a list of traits",
+               f"{opening} lines before the first turn: {told[:4]}")
+    if sprung:
+        raw = page.locator("#log .kind-attack_rolled .log-text").all_inner_texts()
+        check.that(any(" goes off" in line for line in told)
+                   and not any("?" in line.split(" rolls ")[0] for line in [*told, *raw]),
+                   "the log says a trap went off, and calls it by name",
+                   f"{[w for w in [*told, *raw] if '?' in w or 'goes off' in w][:4]}")
+    else:
+        check.skip("a trap's attack is on the table and in the log", "no trap went off")
     for what, mine in (("attack and save", True), ("damage roll", False)):
         name = f"every {what} in the log is rolled on the table, same numbers up"
         want = {seq: roll for seq, roll in rolled.items() if (roll[0] == 20) == mine}

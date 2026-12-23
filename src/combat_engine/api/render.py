@@ -1311,6 +1311,37 @@ def _effect_name(wire: Wire, what: str) -> str:
     return wire.power(label)
 
 
+#: What a trait leaves in the log when it looked and had nothing to do.
+_IDLE = {"PowerUsed", "PowerResolved", "ActionSpent"}
+
+
+def _idle_trait(events: list[Event]) -> bool:
+    """Whether this is only a trait being switched on, or one that did nothing.
+
+    Nobody chose either, and a fight opens with dozens. A trait set off by something
+    keeps its line when anything came of it: it is why somebody just moved. #1913.
+    """
+    p = get(events[0].wire()["power"]) if events[0].kind == "PowerUsed" else None
+    if p is None or p.action is not ActionType.NONE:
+        return False
+    kinds = {e.kind for e in events}
+    return not (p.trigger or p.triggers) or ("PowerResolved" in kinds and kinds <= _IDLE)
+
+
+def _name(session: Session, eid: int | None) -> str:
+    """What to call anything on the board. A trap is no creature, so `label` has no word."""
+    from combat_engine.engine.components import Conjuration, Scenery, Trap
+
+    world, wire = session.world, session.wire
+    if eid is None or wire.id(eid):
+        return wire.label(eid)
+    for part in (Trap, Conjuration):
+        if (found := world.get(eid, part)) is not None:
+            return wire.power(found.ref)
+    prop = world.get(eid, Scenery)
+    return (prop.kind or "object") if prop is not None else wire.label(eid)
+
+
 def narrate_span(session: Session, events: list[Event]) -> str:
     """One sentence for one thing that happened.
 
@@ -1330,7 +1361,10 @@ def narrate_span(session: Session, events: list[Event]) -> str:
         d = event.wire()
         kind = event.kind
         if kind == "PowerUsed":
-            lines.append(f"{wire.label(d['actor'])} uses {wire.power(d['power'])}")
+            if not _idle_trait(events):
+                lines.append(f"{_name(session, d['actor'])} uses {wire.power(d['power'])}")
+        elif kind == "TrapSprung":
+            lines.append(f"{_name(session, d['trap'])} goes off")
         elif kind == "AttackRolled":
             lines.append(
                 f"{wire.label(d['target'])}: {d['natural']}{d['bonus']:+d} "
@@ -1391,7 +1425,7 @@ def narrate(session: Session, event: Event) -> str:
 
     def who(key: str) -> str:
         v = d.get(key)
-        return wire.label(v) if isinstance(v, int) else "?"
+        return _name(session, v) if isinstance(v, int) else "?"
 
     kind = event.kind
     if kind == "RoundStart":
@@ -1403,6 +1437,8 @@ def narrate(session: Session, event: Event) -> str:
         return ""
     if kind == "PowerUsed":
         return f"{who('actor')} uses {wire.power(d['power'])}"
+    if kind == "TrapSprung":
+        return f"{who('trap')} goes off"
     if kind == "AttackRolled":
         return (
             f"{who('attacker')} rolls {d['natural']}{d['bonus']:+d} = {d['total']} "
