@@ -71,6 +71,18 @@ RELATIONS = (
 )
 
 
+#: A paragraph over this many words is cut up.
+LONG = 150
+#: How many paragraphs answer a question about two names.
+PASSAGES = 2
+#: In front of a name, these are not part of it.
+TITLES = frozenset((
+    "lord", "lady", "king", "queen", "prince", "princess", "duke", "duchess",
+    "baron", "count", "captain", "sir", "dame", "master", "mistress",
+    "father", "mother", "brother", "sister", "old", "young", "the", "high",
+    "priest", "general"))
+
+
 class GraphError(RuntimeError):
     """A graph file that cannot be trusted. Reported, never patched over."""
 
@@ -142,6 +154,19 @@ class Entity:
         return [f for f in self.facts if f.canon or not canon_only]
 
 
+@dataclass(frozen=True)
+class Passage:
+    """One paragraph of the book, word for word, and where it is.
+
+    Kept once and beside the facts, not copied under everybody it names.
+    So a question about one name gets the sentences it always got, and only
+    a question about two of them reads a paragraph. #1901.
+    """
+
+    text: str
+    where: str = ""
+
+
 @dataclass
 class Graph:
     """One layer of what is known: a setting, or one campaign's own.
@@ -155,6 +180,7 @@ class Graph:
     entities: dict[str, Entity] = field(default_factory=dict)
     #: Folded name -> entity id. Rebuilt on load and kept in step by `add`.
     index: dict[str, str] = field(default_factory=dict)
+    passages: list[Passage] = field(default_factory=list)
 
     def add(self, entity: Entity) -> Entity:
         """Put it in, or merge its facts and aliases into what is there."""
@@ -188,13 +214,21 @@ class Graph:
         For resolving what a player just typed. Longest first so a name
         that contains another does not lose to it.
         """
-        folded = _fold(text)
-        out: dict[str, Entity] = {}
-        for key in sorted(self.index, key=len, reverse=True):
-            if re.search(rf"(?<!\w){re.escape(key)}(?!\w)", folded):
-                found = self.entities[self.index[key]]
-                out.setdefault(found.id, found)
-        return list(out.values())
+        keys = _keys(self)
+        found = _named(keys, text, inside=True)
+        return [self.entities[i] for i in dict.fromkeys(
+            self.index[k] for k in sorted(found, key=len, reverse=True))]
+
+    def named_in(self, text: str) -> list[str]:
+        """The id of everybody a paragraph names, a name inside a longer one
+        not counted.
+
+        `mentions` counts it, and has to: a player may mean either. In a
+        paragraph it would join everybody to a place that is only half of
+        another place's name.
+        """
+        return list(dict.fromkeys(
+            self.index[k] for k in _named(_keys(self), text)))
 
     def around(self, entity: Entity) -> list[Entity]:
         """One hop out along its links. The graph half of the retrieval."""
@@ -213,6 +247,9 @@ class Graph:
 
         Searched over both entities' facts and de-duplicated, because the
         same sentence is usually filed under one of them and not the other.
+
+        With no such sentence, the `PASSAGES` shortest paragraphs naming
+        both. Short, because these go into a prompt.
         """
         out: dict[str, Fact] = {}
         for owner, other in ((one, two), (two, one)):
@@ -224,6 +261,12 @@ class Graph:
                 named = {e.id for e in self.mentions(fact.quote or fact.text)}
                 if other.id in named:
                     out.setdefault(fact.quote or fact.text, fact)
+        if not out:
+            both = [p for p in self.passages
+                    if {one.id, two.id} <= set(self.named_in(p.text))]
+            for p in sorted(both, key=lambda p: len(p.text))[:PASSAGES]:
+                out[p.text] = Fact(text=p.text, source="page", where=p.where,
+                                   quote=p.text)
         return list(out.values())
 
     def remember(self, name: str, text: str, *, where: str,
@@ -239,6 +282,114 @@ class Graph:
             found = self.add(Entity(id=_slug(name), name=name, kind=kind))
         found.facts.append(Fact(text=text, source="invented", where=where))
         return found
+
+
+def _keys(graph: Graph) -> dict[tuple[str, ...], list[str]]:
+    out: dict[tuple[str, ...], list[str]] = {}
+    for key in graph.index:
+        if words := tuple(re.findall(r"\w+", key)):
+            out.setdefault(words, []).append(key)
+    return out
+
+
+def _named(keys: dict[tuple[str, ...], list[str]], text: str, *,
+           inside: bool = False) -> list[str]:
+    """The index keys a text holds, by looking its words up.
+
+    **Not one search per name.** Python keeps 512 compiled searches, so past
+    that many names every one was compiled again for every fact, and one
+    adventure took eight seconds to load.
+
+    `inside` also finds a name that is part of a longer one.
+    """
+    words = re.findall(r"\w+", _fold(text))
+    most = max(map(len, keys), default=0)
+    out: dict[str, None] = {}
+    at = 0
+    while at < len(words):
+        step = 1
+        for n in range(min(most, len(words) - at), 0, -1):
+            if found := keys.get(tuple(words[at:at + n])):
+                out.update(dict.fromkeys(found))
+                if not inside:
+                    step = n
+                    break
+        at += step
+    return list(out)
+
+
+def paragraphs(text: str) -> list[str]:
+    """A page's paragraphs, each a slice of the page. #1901.
+
+    A page out of a digital PDF often has no blank line in it, so one over
+    `LONG` words is cut between sentences. Two names on one page say
+    nothing about each other.
+    """
+    out: list[str] = []
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        while block.startswith("#"):
+            block = block.partition("\n")[2].strip()
+        if not block or block[0] == "|":
+            continue
+        if len(block.split()) <= LONG:
+            out.append(block)
+            continue
+        start = words = 0
+        last = 0
+        for end in re.finditer(r"[.!?][\"\u201d\u2019)*]*\s+", block):
+            words += len(block[last:end.end()].split())
+            last = end.end()
+            if words >= LONG // 2:
+                out.append(block[start:last].strip())
+                start, words = last, 0
+        if block[start:].strip():
+            out.append(block[start:].strip())
+    return out
+
+
+def short_names(graph: Graph, text: str) -> list[tuple[str, str]]:
+    """Let a person be found by one word of their name. #1901.
+
+    A book gives somebody's full name once and then calls them by half of
+    it, and the paragraphs that say most about them use the half.
+
+    **People only.** Tried on every kind, it tied a place to the guardians
+    named after it. And only when the word can mean nobody else: it is in no
+    other name the graph holds, the book never writes it in lower case, the
+    book does use it alone, and never in front of or behind a different
+    capitalised word -- which is what a relative looks like. Nor a word
+    after *of* or *the*, which is a place or a nickname.
+    """
+    folded = [set(re.findall(r"\w+", _fold(n)))
+              for e in graph.entities.values() for n in e.names()]
+    lower = set(re.findall(r"(?<![\w'\u2019-])[a-z][\w'\u2019-]*", text))
+    out: list[tuple[str, str]] = []
+    for entity in graph.entities.values():
+        own = re.split(r"[(,&/]|\s(?:of|the|and)\s", entity.name)[0]
+        parts = re.findall(r"[^\W\d_][\w'\u2019-]+", own)
+        if entity.kind != "person" or len(entity.name.split()) < 2:
+            continue
+        for word in parts:
+            key = _fold(word)
+            if (not word[0].isupper() or key in graph.index
+                    or word.lower() in lower or word.lower() in TITLES
+                    or sum(key in names for names in folded) > 1):
+                continue
+            rest = re.sub(r"\s+".join(map(re.escape, entity.name.split())),
+                          "\n", text)
+            uses = list(re.finditer(
+                rf"(?:\b([A-Z][\w'\u2019-]+)[ \t]+)?(?<![\w'\u2019-])"
+                rf"{re.escape(word)}(?![\w-])(?:[ \t]+([A-Z][\w-]+))?", rest))
+            if not uses or any(
+                    b or (a and a.lower() not in TITLES
+                          and a.lower() not in lower)
+                    for a, b in (u.groups() for u in uses)):
+                continue
+            entity.aliases = (*entity.aliases, word)
+            graph.index[key] = entity.id
+            out.append((word, entity.name))
+    return out
 
 
 def derive(graph: Graph) -> int:
@@ -278,18 +429,24 @@ def derive(graph: Graph) -> int:
 
     Idempotent and symmetric: both ends get the edge, and running twice
     adds nothing.
+
+    A paragraph naming two of them is evidence as well, and weaker than one
+    sentence doing it. So the edges go down strongest first, because a
+    reader takes only the first few.
     """
     drawn = 0
-    pairs: set[tuple[str, str]] = set()
+    pairs: dict[tuple[str, str], list[int]] = {}
+    keys = _keys(graph)
     for owner in list(graph.entities.values()):
         for fact in owner.facts:
-            here = {e.id for e in graph.mentions(fact.quote or fact.text)}
+            here = {graph.index[k] for k in _named(
+                keys, fact.quote or fact.text, inside=True)}
             here.add(owner.id)
-            for one in here:
-                for two in here:
-                    if one < two:
-                        pairs.add((one, two))
-    for one, two in pairs:
+            _count(pairs, here, 0)
+    for passage in graph.passages:
+        _count(pairs, {graph.index[k] for k in _named(keys, passage.text)}, 1)
+    for one, two in sorted(
+            pairs, key=lambda p: (-pairs[p][0], -pairs[p][1], p)):
         for a, b in ((one, two), (two, one)):
             entity = graph.entities[a]
             if (NAMED_WITH, b) in entity.links:
@@ -297,6 +454,14 @@ def derive(graph: Graph) -> int:
             entity.links = (*entity.links, (NAMED_WITH, b))
             drawn += 1
     return drawn
+
+
+def _count(pairs: dict[tuple[str, str], list[int]], here: set[str],
+           which: int) -> None:
+    for one in here:
+        for two in here:
+            if one < two:
+                pairs.setdefault((one, two), [0, 0])[which] += 1
 
 
 def reconcile(graph: Graph) -> list[tuple[str, str]]:
@@ -384,6 +549,7 @@ def to_dict(graph: Graph) -> dict:
             }
             for e in graph.entities.values()
         ],
+        "passages": [[p.where, p.text] for p in graph.passages],
     }
 
 
@@ -420,6 +586,8 @@ def from_dict(raw: dict) -> Graph:
             aliases=tuple(str(a) for a in item.get("aliases", ())),
             links=tuple((str(r), str(t)) for r, t in item.get("links", ())),
             facts=facts))
+    graph.passages = [Passage(text=str(t), where=str(w))
+                      for w, t in raw.get("passages", ())]
     derive(graph)
     return graph
 

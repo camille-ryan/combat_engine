@@ -103138,6 +103138,165 @@ def a_stated_xp_figure_says_it_is_not_scaled(out: Result) -> None:
     )
 
 
+def a_graph_keeps_the_paragraph_that_joins_two_people(out: Result) -> None:
+    """#1901. A page says who works for whom; the graph kept one sentence.
+
+    Through `ingest.main --refresh` and `ingest.harvest`, which are what run.
+    Every name here is invented.
+    """
+    import contextlib
+    import importlib
+    import io
+    import sys as _sys
+    import tempfile
+    from pathlib import Path as _Path
+
+    from combat_engine.story import graph as gr
+
+    ingest = importlib.import_module("ingest")
+    pad = " The rain kept on all that week and nobody went out in it."
+    pages = [
+        "Orla Venwick sells lamp oil from a cart." + pad * 3 + "\n\n"
+        "## Debts\nMost of the oil is stolen. Venwick owes money to Bramhold, and pays "
+        "it back in kind." + pad + "\n\n"
+        "Tarn Hollin keeps the ferry at Low Dunmere. Hollin is deaf." + pad
+        + "\n\n"
+        "The Warden of Low Dunmere has never met either." + pad,
+        # The word is somebody else's here, so it can mean two people.
+        "Ives Corbray and his cousin Pell Corbray share a house." + pad * 3
+        + "\n\nCorbray is out." + pad,
+        # No blank line anywhere, which is a digital PDF.
+        "Bramhold lies north." + pad * 14 + " Orla Venwick was born south.",
+        # Each of these halves is used alone, and each could mislead.
+        "Marrow is late. Hollows is empty. Farhaven is cold. Sunne waits "
+        "there. Reed left early to cut a reed." + pad * 3 + "\n\n"
+        "The part about Tarn Hollin and Bramhold starts on page 12." + pad,
+    ]
+    said = "Orla Venwick sells lamp oil from a cart."
+
+    def person(name: str, quote: str, kind: str = "person") -> gr.Entity:
+        return gr.Entity(id=gr._slug(name), name=name, kind=kind, facts=[
+            gr.Fact(text=quote, source="page", where="p0", quote=quote)])
+
+    was = ingest.MODULES, _sys.argv
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _Path(tmp) / "m"
+        (folder / "pages").mkdir(parents=True)
+        for n, text in enumerate(pages):
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        graph = gr.Graph()
+        for made in (
+                person("Orla Venwick", said),
+                person("Bramhold", "Bramhold lies north.", "place"),
+                person("Low Dunmere", "", "place"),
+                person("Dunmere", "", "place"),
+                person("Tarn Hollin", ""),
+                person("Warden of Low Dunmere", ""),
+                person("Ives Corbray", ""), person("Edda Marrow", ""),
+                person("Marrow Hill", "", "place"),
+                person("Keld Hollows", "", "place"),
+                person("Lady Sunne of Farhaven", ""),
+                person("Bram Reed", "")):
+            graph.add(made)
+        gr.save(graph, folder / "graph.json")
+        before = gr.load(folder / "graph.json")
+        try:
+            ingest.MODULES = _Path(tmp)
+            _sys.argv = ["ingest.py", "m", "--refresh"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                ingest.main()
+                once = (folder / "graph.json").read_text()
+                ingest.main()
+            twice = (folder / "graph.json").read_text()
+        finally:
+            ingest.MODULES, _sys.argv = was
+        after = gr.load(folder / "graph.json")
+
+        page = ("Mirelda Voss runs the tannery and hires only her cousins."
+                + pad * 3 + "\n2nd-lantern glow, tide step")
+
+        def ask(*_a: object, **_k: object) -> dict:
+            return {"entities": [
+                {"name": "Mirela Voss", "kind": "person",
+                 "quote": "Mirelda Voss runs the tannery and hires only her "
+                          "cousins."},
+                {"name": "lantern glow", "kind": "idea",
+                 "quote": "2nd-lantern glow, tide step"},
+                {"name": "tannery", "kind": "thing",
+                 "quote": "Mirelda Voss runs the tannery and hires only her "
+                          "cousins."}]}
+
+        (folder / "pages" / "0000.txt").write_text(page)
+        read, tally, _ = ingest.harvest(
+            folder, [0], ingest.llm.Role(), say=False, sort=False, ask=ask)
+
+    def near(g: gr.Graph, name: str) -> list[str]:
+        found = g.find(name)
+        return [e.name for e in g.around(found)] if found else ["(nobody)"]
+
+    out.that("Bramhold" not in near(before, "Orla Venwick")
+             and "Bramhold" in near(after, "Orla Venwick"),
+             "two names in one paragraph are joined, and were not before",
+             f"{near(before, 'Orla Venwick')} -> {near(after, 'Orla Venwick')}")
+    orla, bram = after.find("Orla Venwick"), after.find("Bramhold")
+    told = after.between(orla, bram) if orla and bram else []
+    out.that(bool(told) and "owes money" in told[0].text
+             and told[0].source == "page" and told[0].where == "p0"
+             and told[0].text in pages[0] and "#" not in told[0].text,
+             "and asking about the two gives the book's own paragraph, with "
+             "its page", f"{[(f.where, f.text[:50]) for f in told]}")
+    out.that(orla is not None and [f.text for f in orla.facts] == [said],
+             "while asking about one of them gives what it gave before",
+             f"{[f.text[:50] for f in orla.facts] if orla else None}")
+    out.that(after.find("Venwick") is orla and after.find("Hollin") is not None,
+             "a person is found by half their name", f"{after.index}")
+    out.that(after.find("Corbray") is None,
+             "but not by a half two people share",
+             f"{after.find('Corbray')}")
+    halves = {w: (e.name if (e := after.find(w)) else None)
+              for w in ("Marrow", "Hollows", "Farhaven", "Reed", "Sunne")}
+    out.that(halves == {"Marrow": None, "Hollows": None, "Farhaven": None,
+                        "Reed": None, "Sunne": "Lady Sunne of Farhaven"},
+             "nor by a word in another name, half a place, the place "
+             "somebody is from, or an ordinary word", f"{halves}")
+    out.that("Bramhold" not in near(after, "Tarn Hollin"),
+             "and a line saying where to find it in the book joins nobody",
+             f"{near(after, 'Tarn Hollin')}")
+    out.that([e.name for e in after.mentions("Who runs Low Dunmere?")]
+             == ["Low Dunmere", "Dunmere"],
+             "though a player naming the longer place may still mean either",
+             f"{[e.name for e in after.mentions('Who runs Low Dunmere?')]}")
+    out.that(after.find("Low") is None and after.find("Warden") is None,
+             "nor a place by half, nor a word the book uses for a person "
+             "only with more after it", f"{sorted(after.index)}")
+    out.that("Dunmere" not in near(after, "Tarn Hollin")
+             and "Low Dunmere" in near(after, "Tarn Hollin"),
+             "a paragraph naming a place does not name another inside it",
+             f"{near(after, 'Tarn Hollin')}")
+    out.that(not any("Bramhold" in p.text and "Venwick" in p.text
+                     for p in after.passages if p.where == "p2"),
+             "a page with no blank line is cut up, so its first and last "
+             "sentence are not one paragraph",
+             f"{[len(p.text.split()) for p in after.passages]}")
+    out.that(once == twice, "refreshing twice changes nothing",
+             f"{len(once)} and {len(twice)} characters")
+    out.that([e.name for e in read.entities.values()]
+             == ["Mirelda Voss", "tannery"],
+             "a misread name is put back to the page's, and a list entry "
+             "with nothing said about it is dropped",
+             f"{[e.name for e in read.entities.values()]} {tally}")
+
+    # Strongest first, because a reader takes the first few.
+    g = gr.Graph()
+    for name in ("Ansa", "Bodo", "Cyra"):
+        g.add(person(name, "Ansa trusts Cyra." if name == "Ansa" else name))
+    g.passages = [gr.Passage("Ansa and Bodo.", "p1")] * 3
+    gr.derive(g)
+    out.that(near(g, "Ansa") == ["Cyra", "Bodo"],
+             "one sentence naming two of them comes before three paragraphs",
+             f"{near(g, 'Ansa')}")
+
+
 def a_graph_fact_is_a_claim_and_not_page_furniture(out: Result) -> None:
     """#916. 18 of chapter 1's 188 facts claimed nothing.
 
@@ -172780,6 +172939,10 @@ DRIVERS = {
     "challenge_says": (
         a_challenge_says_what_each_check_meant,
         "a challenge says what each check meant (#932)",
+    ),
+    "graph_paragraphs": (
+        a_graph_keeps_the_paragraph_that_joins_two_people,
+        "the graph keeps the paragraph that joins two people (#1901)",
     ),
     "graph_edges": (
         the_graph_has_edges_and_can_answer_about_a_pair,
