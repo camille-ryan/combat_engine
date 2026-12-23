@@ -442,6 +442,8 @@ class Playing:
     #: how many such lines were kept so far. See `keep_made_up`. #1919.
     keeping: llm.Later | None = None
     kept: int = 0
+    #: Subjects whose new details were lost because the sorting call failed.
+    unsorted: list[str] = field(default_factory=list)
     #: Lore facts already rolled for, so a `once` row is not re-rolled on
     #: a second visit. Carried in from the campaign, not reset per scene.
     asked: set[str] = field(default_factory=set)
@@ -1496,7 +1498,9 @@ class Director:
                 "record_line": {"type": "string"},
                 "verdict": {"type": "string", "enum": list(_COMPARED)}},
                 "required": ["record_line", "verdict"]}, tag="keep")
-            if got.get("verdict") == _COMPARED[-1]:
+            if got.get("verdict") not in _COMPARED:
+                raise llm.NoModel(f"no verdict on a line about {about}")
+            if got["verdict"] == _COMPARED[-1]:
                 out.append(line)
         return out
 
@@ -2212,8 +2216,12 @@ def keep_made_up(playing: Playing, director: Director, beat: Beat) -> None:
     def sort() -> list[tuple[str, str]]:
         made: list[tuple[str, str]] = []
         for st in asked:
-            lines = (director.adds(st.about, st.facts, beat.reaction)
-                     if st.facts else [beat.reaction.strip()])
+            try:
+                lines = (director.adds(st.about, st.facts, beat.reaction)
+                         if st.facts else [beat.reaction.strip()])
+            except Exception:  # a dead model must not end the session
+                playing.unsorted.append(st.about)
+                continue
             made += [(st.about, x) for x in lines]
         return made
 

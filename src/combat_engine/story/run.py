@@ -1528,6 +1528,10 @@ def _keep(campaign: Campaign, scene: Scene,
         campaign.log.append(
             f"{scene.id}: {playing.kept} thing(s) the DM made up are now "
             "on record and cannot be contradicted")
+    if playing.unsorted:
+        campaign.log.append(
+            f"{scene.id}: the model did not answer, so what the DM made up "
+            f"about {', '.join(playing.unsorted)} was NOT kept")
 
 
 #: What a typed answer is compared as. Case, surrounding punctuation and a
