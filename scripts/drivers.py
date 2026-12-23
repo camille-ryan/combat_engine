@@ -101739,7 +101739,7 @@ def an_effect_is_judged_by_its_own_penalty(out: Result) -> None:
     kinds = {"nothing": laid(0), "-2": laid(-2), "-5": laid(-5),
              "dazed": laid(0, Condition.DAZED), "dazed, -5": laid(-5, Condition.DAZED)}
 
-    def ask(order: list[str], push: int) -> dict[str, float]:
+    def ask(order: list[str], push: int, foe: int = foe) -> dict[str, float]:
         threat.clear()
         return {k: threat.denial(w, foe, kinds[k], pushed=push) for k in order}
 
@@ -131538,7 +131538,7 @@ def the_party_works_a_challenge_together(out: Result) -> None:
         """A board where each hero's bonus is stated, slot by slot."""
         module = built(primary, **more)
         table = table_mod.lay(run_mod.begin(module, seed=2).party, seed=5)
-        table.modifier = lambda slot, skill: mods[skill][slot]
+        table.modifier = lambda index, skill: mods[skill][index]
         return ch.open_challenge(module.scene("a"), party_level=1), table
 
     def rolls(primary: list[Any], mods: dict[str, list[int]], n: int = 60,
