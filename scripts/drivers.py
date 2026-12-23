@@ -173395,6 +173395,7 @@ def what_may_be_noticed_before_a_fight_is_rolled_and_costs_nothing(out: Result) 
     import copy
     from pathlib import Path
 
+    from combat_engine.story import beat as beat_mod
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -173507,6 +173508,64 @@ def what_may_be_noticed_before_a_fight_is_rolled_and_costs_nothing(out: Result) 
         except mod.ModuleError as error:
             return str(error)
         return ""
+
+    # -- and the DM is told afterwards, with who saw it. #1935 -------------
+    TIDE, ROPE, NOBODY = "the tide", "the rope", "the bell"
+    named = [{**look[0], "about": TIDE}, {**look[1], "about": ROPE},
+             {**look[2], "about": NOBODY}]
+
+    def afterwards(rows: list, seed: int) -> tuple[Any, Any, dict]:
+        raw = book(rows)
+        raw["scenes"][1] = {"id": "again", "name": "Later", "brief": "x",
+                            "kind": "roleplay", "exits": ["yard"],
+                            "npcs": [{"name": "Odo", "wants": "quiet"}]}
+        there = mod.parse(raw, Path("<driver>"))
+        c = run_mod.begin(there, seed=seed)
+        c.personas = [save_mod.Persona(name=n)
+                      for n in ("Ash", "Bry", "Cob", "Dun", "Eft", "Fen")]
+        saw = run_mod.step(c, there, record=False, god=True)
+        c = save_mod.from_dict(copy.deepcopy(save_mod.to_dict(c)))
+        c.control = ["human"] * len(c.party.sheets)
+        asks = iter((f"What about {TIDE}?", f"What about {ROPE}?",
+                     f"What about {NOBODY}?"))
+        talk = run_mod.step(
+            c, there, record=False, director=beat_mod.Director(scripted=True),
+            ask_human=lambda _w, _s: (next(asks, ""), ""))
+        handed: dict[str, set[str]] = {}
+        for beat in getattr(talk.played, "beats", ()):
+            for st in beat.standing:
+                handed.setdefault(st.about, set()).update(st.facts)
+        return c, saw, handed
+
+    bad, some, few = [], 0, 0
+    for seed in range(1, 9):
+        kept, saw, handed = afterwards(named, seed)
+        for about, row in ((TIDE, look[0]), (ROPE, look[1]),
+                           (NOBODY, look[2])):
+            who = [kept.personas[s].name for s, _k, dc, total in saw.noticing
+                   if dc == row["dc"] and total >= dc]
+            want = ({f"Only {' and '.join(who)} noticed this: {row['says']}"}
+                    if who else set())
+            some += bool(who)
+            few += 0 < len(who) < len(kept.party.sheets)
+            if handed.get(about, set()) != want:
+                bad.append((seed, about, who, handed.get(about)))
+    out.that(not bad and some > 0 and few > 0,
+             "**asked about later, the DM is handed what was noticed and by "
+             "whom**, after a save, and never what nobody noticed",
+             f"{bad[:2]}, {some} noticed, {few} by some and not all")
+    quiet, _s, handed = afterwards(look, 3)
+    out.that(not any(handed.values())
+             and not quiet.told.entities,
+             "a line that does not say what it is about is shown and not "
+             "kept, as before", f"{handed}")
+    twice = [{**look[0], "about": TIDE}, {**look[0], "about": TIDE}]
+    again_kept, _s, _h = afterwards(twice, 3)
+    tide = again_kept.told.find(TIDE)
+    out.that(tide is not None and len(tide.facts) == 1
+             and tide.facts[0].source == "earned",
+             "and the same line is on record once, as earned",
+             f"{tide and tide.facts}")
 
     out.that("notices" in refused(look, "rest"),
              "only a fight may carry them: nothing else reads them", "")

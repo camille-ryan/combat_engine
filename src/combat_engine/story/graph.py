@@ -278,7 +278,8 @@ class Graph:
         return list(out.values())
 
     def remember(self, name: str, text: str, *, where: str,
-                 kind: str = "person", source: str = "invented") -> Entity:
+                 kind: str = "person", source: str = "invented",
+                 told_by: tuple[str, ...] = ()) -> Entity:
         """Write down something said at the table: made up, or `earned`.
 
         Creates the entity if this is the first anybody has heard of them,
@@ -288,7 +289,8 @@ class Graph:
         found = self.find(name)
         if found is None:
             found = self.add(Entity(id=_slug(name), name=name, kind=kind))
-        found.facts.append(Fact(text=text, source=source, where=where))
+        found.facts.append(Fact(text=text, source=source, where=where,
+                                told_by=told_by))
         return found
 
 

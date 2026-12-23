@@ -800,6 +800,9 @@ class Notice:
     dc: int
     #: The page's own words, shown to the player as they are.
     says: str
+    #: What it is about, by the word a player would ask with, as
+    #: `Learned.about` is. Empty is shown once and not kept. #1935.
+    about: str = ""
 
 
 @dataclass(frozen=True)
@@ -2153,7 +2156,8 @@ def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
                         "everybody sees it, and it belongs in 'sets'")
     if len(problems) > before:
         return None
-    return Notice(skill=skill, dc=dc, says=says)
+    return Notice(skill=skill, dc=dc, says=says,
+                  about=str(raw.get("about", "")).strip())
 
 
 def _as_grant(raw: Any, where: str, problems: list[str]) -> Grant | None:

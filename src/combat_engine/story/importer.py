@@ -1260,7 +1260,11 @@ A **combat** scene takes no `lore`. What its page lets a sharp-eyed character
 see or hear before the fight goes in `notices`, in the page's own words:
 
     {{"skill": "perception", "dc": 15,
-      "says": "Something scrapes along the far side of the door."}}
+      "says": "Something scrapes along the far side of the door.",
+      "about": "the door"}}
+
+`about` is the word a player would ask with later. Leave it out when the line
+matters only to this fight.
 
 `scripts/checks.py` fills in the ones the page prints plainly.
 
