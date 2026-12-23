@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from random import Random
 from typing import Any, Protocol
@@ -100,7 +100,7 @@ from .module import (
 from .objective import area, field_thing, watcher
 from .reflavour import Dressed
 from .reflavour import apply as apply_flavour
-from .save import Campaign, Persona
+from .save import Campaign, Finished, Persona
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
 #: target is 7-8 rounds; this is the backstop, not the goal.
@@ -430,6 +430,47 @@ def begin(module: Module, *, seed: int = 0, pcs: list[str] | None = None) -> Cam
     return Campaign(
         module=module.id, seed=seed, scene=module.start,
         party=party, flags=dict(module.flags),
+    )
+
+
+def play_on(campaign: Campaign, module: Module) -> Campaign:
+    """The same party into the next adventure, once this one is done. #1916.
+
+    > *"This is definitely post-adventure and shouldn't factor into play
+    > unless the party completes the adventure and the DM continues the
+    > story."*
+
+    So it is asked for, never automatic, and it refuses anything but an
+    adventure played to its end. Raises `ValueError` with the reason.
+
+    **The people carry over and the book does not.** What a scene id, a flag
+    or a clock means belongs to the adventure that wrote it. Time passes
+    between two adventures, so the party arrives rested, which is this
+    engine's reading. Parcels start again because they are the level's lot
+    for one adventure.
+    """
+    if campaign.ended != "module":
+        raise ValueError({
+            "wiped": "the party died, so there is nobody to play on with",
+        }.get(campaign.ended, "this adventure is not finished, or the save "
+              "does not say how it ended"))
+    if module.id in {campaign.module, *_books(campaign)}:
+        raise ValueError(f"this party has already finished {module.id!r}")
+    # Before the rest, which erases the number that says somebody died.
+    campaign.bury()
+    party = campaign.party
+    for sheet in party.sheets:
+        sheet.withheld.clear()
+    party.rest(extended=True)
+    return replace(
+        campaign,
+        module=module.id, scene=module.start, ended="", party=party,
+        past=[*campaign.past,
+              Finished(module=campaign.module, visited=campaign.visited)],
+        flags=dict(module.flags),
+        visited=[], recalled=[], fired=[], cleared={}, behind={}, quests={},
+        without={}, encounters=0, rests=0, parcels=0, denied=False,
+        aftermath="",
     )
 
 
@@ -1311,14 +1352,33 @@ class CampaignOver(Exception):
 _CANON: dict[str, object] = {}
 
 
-def _canon(module: Module) -> object | None:
-    """What the pages say, or `None` if this module has not been ingested."""
-    if module.id not in _CANON:
+def _canon(module: Module, past: tuple[str, ...] = ()) -> object | None:
+    """What the pages say, or `None` if this module has not been ingested.
+
+    `past` is the adventures this party finished and played on from. **Theirs
+    are read whole, ending included; the one in play never is.** #1916.
+    """
+    key = "|".join((module.id, *past))
+    if key not in _CANON:
         from combat_engine.db import ROOT
         from combat_engine.story import graph as graph_mod
-        where = ROOT / "modules" / module.id / "graph.json"
-        _CANON[module.id] = graph_mod.load(where) if where.exists() else None
-    return _CANON[module.id]
+
+        def book(which: str) -> Path:
+            return ROOT / "modules" / which / "graph.json"
+
+        here = book(module.id)
+        read = [p for p in past if book(p).exists()]
+        got = graph_mod.load(here) if here.exists() or read else None
+        if got is not None:
+            for which in read:
+                graph_mod.join(got, graph_mod.load(book(which), ended=True),
+                               which)
+        _CANON[key] = got
+    return _CANON[key]
+
+
+def _books(campaign: Campaign) -> tuple[str, ...]:
+    return tuple(p.module for p in campaign.past)
 
 
 def forget_canon(module_id: str = "") -> None:
@@ -1336,7 +1396,8 @@ def forget_canon(module_id: str = "") -> None:
     streaming import never needs it and nothing changes for them.
     """
     if module_id:
-        _CANON.pop(module_id, None)
+        for key in [k for k in _CANON if module_id in k.split("|")]:
+            del _CANON[key]
     else:
         _CANON.clear()
 
@@ -1494,7 +1555,7 @@ def _roleplay(campaign: Campaign, module: Module, scene: Scene, step: Step,
         speaks,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, asked=set(campaign.recalled),
-        canon=_canon(module), told=campaign.told,
+        canon=_canon(module, _books(campaign)), told=campaign.told,
         carried=carried,
         may_end=may_end,
         # The one draw the beat loop makes -- who the DM turns to -- follows
@@ -2003,7 +2064,8 @@ def _challenge_beats(campaign: Campaign, module: Module, scene: Scene,
         ask_human=ask_human, party_level=module.party_level,
         after=tell, options=_challenge_options(scene),
         resolve=resolve, stop=lambda: run.over,
-        asked=set(campaign.recalled), canon=_canon(module),
+        asked=set(campaign.recalled),
+        canon=_canon(module, _books(campaign)),
         told=campaign.told, carried=carried,
     )
     step.played = playing

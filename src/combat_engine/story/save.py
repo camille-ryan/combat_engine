@@ -261,6 +261,14 @@ def draw_personas(party: Party, rng: Random,
 
 
 @dataclass
+class Finished:
+    """An adventure the party played to its end. #1916."""
+
+    module: str
+    visited: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Campaign:
     """Where a party has got to, and what it cost them."""
 
@@ -293,6 +301,10 @@ class Campaign:
     #: are the two states that exist. An enum would invite a third before
     #: anybody has decided what it means.
     ended: str = ""
+    #: Adventures this party finished and then played on from, oldest first,
+    #: each with the scenes it saw there. **Being in here is what opens an
+    #: adventure's ending facts**, so only `run.play_on` writes it. #1916.
+    past: list[Finished] = field(default_factory=list)
     visited: list[str] = field(default_factory=list)
     party: Party = field(default_factory=Party)
     #: Campaign resources a module names -- a reputation score, a door left
@@ -517,6 +529,7 @@ def to_dict(campaign: Campaign) -> dict:
         # Why it ended, beside the fact that it did. Written here *and* read
         # back below, per the warning this function already carries.
         "ended": campaign.ended,
+        "past": [asdict(p) for p in campaign.past],
         "visited": list(campaign.visited),
         "flags": dict(campaign.flags),
         "log": list(campaign.log),
@@ -590,6 +603,11 @@ def from_dict(raw: dict) -> Campaign:
         # save written before this field existed loads as "still running",
         # which is the only honest answer for one that never recorded why.
         ended=str(raw.get("ended", "")),
+        # Absent on an older save, which is a party that has not played on,
+        # so everything stays locked. #1916.
+        past=[Finished(module=str(p.get("module", "")),
+                       visited=[str(s) for s in p.get("visited", ())])
+              for p in raw.get("past", ())],
         visited=[str(s) for s in raw.get("visited", ())],
         flags={str(k): int(v) for k, v in (raw.get("flags") or {}).items()},
         log=[str(line) for line in raw.get("log", ())],

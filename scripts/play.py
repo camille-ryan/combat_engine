@@ -481,7 +481,7 @@ def new_character(party_name: str, *, level: int, seed: int, cls: str) -> int:
 
 
 def play(path: str, *, seed: int, save_as: str, quiet: bool,
-         dice: bool = False, resume: str = "",
+         dice: bool = False, resume: str = "", play_on: bool = False,
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
          god: bool = False, all_ai: bool = False,
@@ -497,10 +497,24 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
     if resume:
         campaign = save_mod.load(resume)
         module = module_mod.load(path)
-        if campaign.module != module.id:
+        if play_on:
+            was = campaign.module
+            try:
+                campaign = run_mod.play_on(campaign, module)
+            except ValueError as no:
+                raise SystemExit(f"cannot play on: {no}") from None
+            print(f"=== {was} is finished, and the same party goes on to "
+                  f"{module.id} ===")
+            levels = sorted({s.level for s in campaign.party.sheets})
+            if levels != [module.party_level]:
+                print(f"   note: the party is level "
+                      f"{'/'.join(str(n) for n in levels)} and this adventure "
+                      f"is written for {module.party_level}")
+        elif campaign.module != module.id:
             raise SystemExit(
                 f"save {resume!r} is a campaign of {campaign.module!r}, not "
-                f"{module.id!r}."
+                f"{module.id!r}. If that adventure is finished, --play-on "
+                "takes the same party into this one."
             )
         print(f"=== resuming {campaign.module} at {campaign.scene} ===")
         if not campaign.told.entities and (
@@ -784,6 +798,9 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
     if save_as:
         where = save_mod.save(campaign, save_as)
         print(f"  saved           {where}")
+        if campaign.ended == "module":
+            print(f"  to play on      --resume {save_as} --play "
+                  "<the next adventure> --play-on")
     # A campaign that stopped because the party lost is not a failing
     # instrument -- it is a result. Only a run that played nothing is.
     return 0 if played else 1
@@ -813,6 +830,11 @@ def main() -> int:
         "because a save holds where the party got to and not the adventure "
         "itself -- the module is the user's own file and is not copied into "
         "the save",
+    )
+    ap.add_argument(
+        "--play-on", action="store_true",
+        help="with --resume and --play: take a party that finished its "
+        "adventure into the one --play names",
     )
     ap.add_argument(
         "--import", dest="import_", metavar="FILE",
@@ -948,6 +970,8 @@ def main() -> int:
         return validate(args.validate)
     if args.cast:
         return cast(args.cast)
+    if args.play_on and not args.resume:
+        raise SystemExit("--play-on needs --resume to say whose story goes on.")
     if args.resume and not args.play:
         raise SystemExit("--resume needs --play to say which module to resume into.")
     if args.play:
@@ -966,7 +990,8 @@ def main() -> int:
                   f"from {args.lines}")
         code = play(
             args.play, seed=args.seed, save_as=args.save,
-            quiet=args.quiet, dice=args.dice, resume=args.resume or "", with_dm=args.dm,
+            quiet=args.quiet, dice=args.dice, resume=args.resume or "",
+            play_on=args.play_on, with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
             streaming=args.streaming,

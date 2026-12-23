@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 #: Where a fact came from. The whole point of the field is that these are
@@ -615,6 +615,30 @@ def from_dict(raw: dict, *, ended: bool = False) -> Graph:
                       if ended or not late]
     derive(graph)
     return graph
+
+
+def join(graph: Graph, other: Graph, book: str) -> None:
+    """Add what a finished adventure's pages say to the one in play. #1916.
+
+    **Only a person is the same one in both books.** Books share names like
+    a pair of doors or a kind of creature, and the last book's doors are not
+    this one's, so there the book in play keeps its own and the other is left
+    out. A page number is only a page of its own book, so `where` gains the
+    book it came from.
+    """
+    apart = {i for i, e in other.entities.items()
+             if (here := graph.entities.get(i))
+             and not e.kind == here.kind == "person"}
+    for entity in other.entities.values():
+        if entity.id in apart:
+            continue
+        graph.add(replace(
+            entity,
+            links=tuple(x for x in entity.links if x[1] not in apart),
+            facts=[replace(f, where=f"{book}:{f.where}")
+                   for f in entity.facts]))
+    graph.passages += [replace(p, where=f"{book}:{p.where}")
+                       for p in other.passages]
 
 
 def load(path: Path, *, ended: bool = False) -> Graph:
