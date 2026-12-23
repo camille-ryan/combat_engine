@@ -130376,6 +130376,227 @@ def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
              f"let in: {let_in}")
 
 
+def a_finished_party_can_play_on(out: Result) -> None:
+    """The same party into the next adventure, and only then the ending. #1916.
+
+    > *"This is definitely post-adventure and shouldn't factor into play
+    > unless the party completes the adventure and the DM continues the
+    > story."*
+    """
+    import contextlib
+    import io
+    import json as js
+    import tempfile
+    from dataclasses import fields
+
+    import play as play_mod
+    from combat_engine import db
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import graph as gr
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    WAS = "The warden keeps the gate."
+    AFTER = "The warden walked away the week after."
+    NEXT = "The warden is only a story here."
+    DOORS = ("The double doors are bronze.", "The double doors are rotten.")
+    LATER = "The harbour freezes once everybody has left."
+
+    def book(sid: str, **more: Any) -> dict:
+        return {"id": sid, "party_level": 1, "party_size": 4, "start": "in",
+                "flags": {f"{sid}-flag": 2}, "scenes": [
+                    {"id": "in", "kind": "roleplay", "name": "In",
+                     "brief": "A room.", "exits": [],
+                     "npcs": [{"name": "Odo", "wants": "quiet"}]}], **more}
+
+    def page(text: str, n: int, after: bool = False) -> gr.Fact:
+        return gr.Fact(text=text, source="page", where=f"p{n}", quote=text,
+                       after=after)
+
+    def pages(*facts: gr.Fact, doors: str = "") -> gr.Graph:
+        made = gr.Graph()
+        made.add(gr.Entity(
+            id="the-warden", name="the warden", kind="person",
+            facts=list(facts),
+            links=(("guards", "the-double-doors"),) if doors else ()))
+        if doors:
+            made.add(gr.Entity(id="the-double-doors", name="the double doors",
+                               kind="thing", facts=[page(doors, 1)]))
+        return made
+
+    one, two = (mod.parse(book(x), Path("<driver>"))
+                for x in ("driver-one", "driver-two"))
+
+    def handed(campaign: Any, module: Any, about: str = "the warden") -> set[str]:
+        """What a scene's DM is given when the player asks."""
+        campaign.control = ["human"] * 4
+        campaign.scene = campaign.scene or "in"
+        made = run_mod.step(
+            campaign, module, record=False,
+            director=beat_mod.Director(scripted=True),
+            ask_human=lambda _w, _s: (f"What about {about}?", ""))
+        return {f for beat in getattr(made.played, "beats", ())
+                for st in beat.standing for f in st.facts}
+
+    def loaded(campaign: Any) -> Any:
+        return save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(campaign))))
+
+    def refuses(campaign: Any, module: Any) -> str:
+        try:
+            run_mod.play_on(campaign, module)
+        except ValueError as no:
+            return str(no)
+        return ""
+
+    root, saves = db.ROOT, save_mod.SAVES
+    with tempfile.TemporaryDirectory() as tmp:
+        for sid, graph in (
+                ("driver-one", pages(page(WAS, 1), page(AFTER, 2, True),
+                                     doors=DOORS[0])),
+                ("driver-two", pages(page(NEXT, 1), page(LATER, 2, True),
+                                     doors=DOORS[1]))):
+            (Path(tmp) / "modules" / sid).mkdir(parents=True)
+            gr.save(graph, Path(tmp) / "modules" / sid / "graph.json")
+        try:
+            db.ROOT, save_mod.SAVES = Path(tmp), Path(tmp) / "saves"
+            run_mod.forget_canon()
+            first = run_mod.begin(one, seed=3)
+            during = handed(first, one)
+            out.that(during == {WAS} and first.ended == "module",
+                     "while the adventure is being played its ending is not "
+                     "handed over", f"{during}, ended {first.ended!r}")
+            old = save_mod.to_dict(first)
+            old.pop("past")
+            still = save_mod.from_dict(old)
+            out.that(still.past == [] and still.finished
+                     and handed(loaded(still), one) == {WAS},
+                     "a save from before this loads, is over, and stays "
+                     "locked -- finishing is not enough, playing on is")
+
+            # What the book left behind, and what the party owns.
+            first.told.remember("Odo", "Odo owes us.", where="in")
+            first.record = ["won"]
+            first.drama = True
+            first.cleared = {"in": {"m1": 2}}
+            first.behind, first.quests = {"in": 1}, {"q": "open"}
+            first.recalled, first.fired = ["in:x"], ["1scene:in"]
+            first.without, first.parcels = {"water": 9}, 7
+            first.encounters, first.rests, first.denied = 3, 2, True
+            first.aftermath = "a rout"
+            hurt = first.party.sheets[0]
+            hurt.hp, hurt.surges, hurt.withheld = 3, 0, {"cold": 2}
+            hurt.coins, hurt.xp = 55, 900
+            who = [s.cls for s in first.party.sheets]
+            went = loaded(run_mod.play_on(loaded(first), two))
+            fresh = run_mod.begin(two, seed=3)
+            KEPT = {"seed", "party", "told", "log", "personas", "control",
+                    "record", "formation", "spread", "advanced", "drama",
+                    "past"}
+            stale = [f.name for f in fields(went) if f.name not in KEPT
+                     and getattr(went, f.name) != getattr(fresh, f.name)]
+            out.that(not stale,
+                     "everything that belonged to the old book starts again "
+                     "-- asked of every field, so a new one has to be placed",
+                     f"carried over: {stale}")
+            first_sheet = went.party.sheets[0]
+            odo = went.told.find("Odo")
+            out.that([s.cls for s in went.party.sheets] == who
+                     and (first_sheet.coins, first_sheet.xp) == (55, 900)
+                     and odo is not None and went.record == ["won"]
+                     and went.drama,
+                     "and the people, what they own and what was said come "
+                     "along")
+            out.that(first_sheet.hp is None and first_sheet.surges is None
+                     and not first_sheet.withheld,
+                     "and they arrive rested",
+                     f"hp {first_sheet.hp}, surges {first_sheet.surges}")
+            out.that([(p.module, p.visited) for p in went.past]
+                     == [("driver-one", ["in"])],
+                     "with the finished adventure on record", f"{went.past}")
+            opened = handed(went, two)
+            out.that(opened == {WAS, AFTER, NEXT},
+                     "**only now** is the first ending known, beside the new "
+                     "book -- whose own ending is still locked", f"{opened}")
+            went.scene = "in"
+            doors = handed(went, two, "the double doors")
+            out.that(doors == {DOORS[1]},
+                     "a thing both books name is the new book's own: the last "
+                     "book's doors are not these", f"{doors}")
+            canon = run_mod._canon(two, ("driver-one",))
+            wheres = {f.where for e in canon.entities.values()
+                      if e.kind == "person"
+                      for f in e.facts} if isinstance(canon, gr.Graph) else {}
+            out.that(wheres == {"p1", "driver-one:p1", "driver-one:p2"},
+                     "and a page says which book it is a page of", f"{wheres}")
+            out.that(handed(run_mod.begin(two, seed=3), two) == {NEXT},
+                     "THE CONTROL: another party in that second adventure "
+                     "knows nothing of the first")
+            gr.save(pages(page("The warden is gone.", 1)),
+                    Path(tmp) / "modules" / "driver-one" / "graph.json")
+            run_mod.forget_canon("driver-one")
+            went.scene = "in"
+            out.that("The warden is gone." in handed(went, two),
+                     "a finished book read in again is read again")
+
+            lost = loaded(first)
+            lost.party.sheets[1].hp = -999
+            left = run_mod.play_on(lost, two).party.sheets
+            out.that([s.cls for s in left] == who[:1] + who[2:],
+                     "somebody who died at the very end is not rested back "
+                     "to life", f"{[s.cls for s in left]}")
+
+            wiped = loaded(first)
+            wiped.ended = "wiped"
+            unsaid = loaded(first)
+            unsaid.ended = ""
+            running = run_mod.begin(one, seed=3)
+            no = [refuses(wiped, two), refuses(unsaid, two),
+                  refuses(running, two), refuses(first, one)]
+            out.that(all(no) and "died" in no[0] and "already" in no[3],
+                     "a dead party, a save that does not say, an adventure "
+                     "still going and the same adventure again are refused",
+                     f"{no}")
+
+            # -- the way in -----------------------------------------------
+            for made in (one, two):
+                (Path(tmp) / f"{made.id}.json").write_text(
+                    js.dumps(book(made.id)))
+            save_mod.save(first, "ours")
+
+            told = ""
+            try:
+                play_mod.play(str(Path(tmp) / "driver-two.json"), seed=0,
+                              save_as="", quiet=False, solo=True, no_llm=True,
+                              resume="ours")
+            except SystemExit as stop:
+                told = str(stop)
+            out.that("--play-on" in told,
+                     "without asking, the next adventure is refused and the "
+                     "way to ask is said", told)
+            into, argv = io.StringIO(), sys.argv
+            sys.argv = ["play.py", "--resume", "ours", "--play",
+                        str(Path(tmp) / "driver-two.json"), "--play-on",
+                        "--save", "ours", "--solo", "--no-llm"]
+            try:
+                with contextlib.redirect_stdout(into):
+                    play_mod.main()
+            except SystemExit as stop:
+                print(f"STOPPED: {stop}", file=into)
+            finally:
+                sys.argv = argv
+            done = into.getvalue()
+            now = save_mod.load("ours")
+            out.that("goes on to driver-two" in done
+                     and now.module == "driver-two" and len(now.past) == 1
+                     and "to play on" in done,
+                     "and with --play-on it is played, saved, and can go on "
+                     "again", f"{now.module}, {[p.module for p in now.past]}")
+        finally:
+            db.ROOT, save_mod.SAVES = root, saves
+            run_mod.forget_canon()
+
+
 def a_dead_party_is_not_a_finished_adventure(out: Result) -> None:
     """`Campaign.ended` tells the two apart, and it survives a save. #1230.
 
@@ -143359,6 +143580,7 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         camp.aftermath = aftermath
         if behind:
             camp.behind = {scene.id: behind}
+            camp.past = [save_mod.Finished(module="driver-gone")]
         camps.append(camp)
         made = run_mod.Step(scene=scene)
         run_mod._challenge(camp, loaded, scene, made, None,
@@ -143399,7 +143621,15 @@ def the_fixture_challenge_can_run_beats(out: Result) -> None:
         run_mod.forget_canon(loaded.id)
     automatic_step = through_challenge_scene(beat_mod.Director(scripted=True))
     narrated, automatic = narrated_step.lines, automatic_step.lines
-    down = through_challenge_scene(Narrator(scripted=False), behind=2)
+    both_books = object()
+    run_mod._CANON[f"{loaded.id}|driver-gone"] = both_books
+    try:
+        down = through_challenge_scene(Narrator(scripted=False), behind=2)
+    finally:
+        run_mod.forget_canon(loaded.id)
+    out.that(getattr(down.played, "canon", None) is both_books,
+             "a challenge's DM is given the books this party finished too"
+             " (#1916)")
     missed = sum(str(ln).strip().startswith("- ") for ln in down.lines
                  if ln.kind == "roll")
     out.that(down.challenge is not None and down.challenge[1] == 2 + missed
@@ -174791,6 +175021,11 @@ DRIVERS = {
     "challenge_price": (
         a_lost_challenge_is_priced_by_how_it_went,
         "a lost challenge is priced by how it went (#1931)",
+    ),
+    "playing_on": (
+        a_finished_party_can_play_on,
+        "a finished party can play on, and only then is the ending known "
+        "(#1916)",
     ),
     "campaign_ending": (
         a_dead_party_is_not_a_finished_adventure,

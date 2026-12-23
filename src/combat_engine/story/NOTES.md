@@ -3274,3 +3274,21 @@ converter has to fit the bands to the challenge's own length.
 
 What is learned is read out and kept in `Campaign.told` as `earned`, under the
 name the module gives it. The DM finds it only when a player says that name.
+
+## Playing on after an ending (#1916)
+
+`run.play_on` takes a party that finished one adventure into the next. Open
+play in the same place was the other choice, and there is nothing under it:
+once a module ends there is no scene to be in, and the runner is a walk over
+scenes.
+
+`Campaign.past` is what opens an ending, not `ended`. Finishing sets `ended`,
+and Camille's line has two halves: the party finishes *and* the story goes on.
+
+The first version joined the two books' graphs by name. Over the real books
+that joined every pair of double doors, every library and every goblin, and
+would have told the DM the last book's doors were already true of this one's.
+One name in all of them was a person. So only a person is the same in both.
+
+What the table said (`Campaign.told`) is not split that way, because
+everything the DM makes up is filed as a person whatever it is.
