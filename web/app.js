@@ -24,9 +24,7 @@ import {
 } from "./card.js";
 import {
   boardPixelSize,
-  place,
   pointerSquare,
-  squareRect,
   squaresRect,
 } from "./coords.js";
 import {
@@ -39,9 +37,11 @@ import {
   renderOrder,
   renderPendingSquares,
   shortLabel,
+  tint,
   withNames,
 } from "./board.js";
 import { clear, div } from "./dom.js";
+import { createStage } from "./stage.js";
 
 // Tells index.html this module resolved and ran. Without it, a module that
 // 404s or throws on load leaves an empty page that looks exactly like a server
@@ -137,8 +137,12 @@ function readFreeform() {
 // most of this file only knows about encounters.
 let day = null;
 
+//: The 3D board, or null while the flat one is showing. See stage.js.
+let table = null;
+
 const el = {
   board: document.getElementById("board"),
+  table: document.getElementById("table"),
   movement: document.getElementById("movement"),
   highlights: document.getElementById("highlights"),
   order: document.getElementById("order"),
@@ -205,6 +209,7 @@ function renderBoard(s) {
   drawBoard(s);
   renderMovement(s.movement);
   renderPendingSquares(s.pending);
+  if (table) table.show(s);
 }
 
 // Where the acting creature may walk — drawn only while the player is asking.
@@ -245,11 +250,7 @@ function previewPath(at) {
   shownPath = at;
   clear(el.highlights);
   if (!path) return;
-  for (const sq of path) {
-    const h = div("hl hl-path");
-    place(h, squareRect(sq[0], sq[1]));
-    el.highlights.appendChild(h);
-  }
+  for (const sq of path) tint(el.highlights, "hl hl-path", sq);
   const why = (move.warnings || {})[at];
   if (why) say(why, "warn");
 }
@@ -302,20 +303,10 @@ function highlight(option) {
   aimed = null;
   aimedAt = null;
   if (!option) return;
-  for (const sq of option.path || []) {
-    const h = div("hl hl-path");
-    place(h, squareRect(sq[0], sq[1]));
-    el.highlights.appendChild(h);
-  }
-  for (const sq of affectedSquares(option)) {
-    const h = div("hl hl-affected");
-    place(h, squareRect(sq[0], sq[1]));
-    el.highlights.appendChild(h);
-  }
+  for (const sq of option.path || []) tint(el.highlights, "hl hl-path", sq);
+  for (const sq of affectedSquares(option)) tint(el.highlights, "hl hl-affected", sq);
   if (option.origin) {
-    const h = div("hl hl-origin");
-    place(h, squareRect(option.origin[0], option.origin[1]));
-    el.highlights.appendChild(h);
+    tint(el.highlights, "hl hl-origin", option.origin);
   }
 }
 
@@ -470,11 +461,7 @@ function renderPending(p) {
 /** Light up a bare list of squares — an answer's place on the board. */
 function highlightSquares(squares) {
   clear(el.highlights);
-  for (const sq of squares || []) {
-    const h = div("hl hl-affected");
-    place(h, squareRect(sq[0], sq[1]));
-    el.highlights.appendChild(h);
-  }
+  for (const sq of squares || []) tint(el.highlights, "hl hl-affected", sq);
 }
 
 /** Every square any answer sits on, drawn so a player can see where to click. */
@@ -719,21 +706,13 @@ function showAimable(power, at) {
   // draw nothing at all for it. Never both — `shows` is only sent for the
   // rows `squares` is empty for, and these squares are not clickable.
   const lit = (power.squares || []).length ? power.squares : (power.shows || []);
-  for (const sq of lit) {
-    const h = div("hl hl-affected");
-    place(h, squareRect(sq[0], sq[1]));
-    el.highlights.appendChild(h);
-  }
+  for (const sq of lit) tint(el.highlights, "hl hl-affected", sq);
   const covers = at ? (power.footprints || {})[at] : null;
   if (!covers) return;
   aimedAt = at;
   // After the aim squares, so it draws over them: this is the more specific
   // answer, the same way a hovered path draws over the movement range.
-  for (const sq of covers) {
-    const h = div("hl hl-hit");
-    place(h, squareRect(sq[0], sq[1]));
-    el.highlights.appendChild(h);
-  }
+  for (const sq of covers) tint(el.highlights, "hl hl-hit", sq);
 }
 
 /** Show what the aim square under the pointer would catch, if anything. */
@@ -1143,10 +1122,13 @@ function force() {
     return;
   }
   if (!pendingState) return;
+  // Whatever was half-aimed described the board before this snapshot. **Unless it is the
+  // same board again**, which the stream sends when it connects: that one arrives after a
+  // quick player has already pressed Move, and used to put the choice back down.
+  const same = state && state.id === pendingState.id && state.seq === pendingState.seq;
+  if (!same) aiming = null;
   state = pendingState;
   pendingState = null;
-  // Whatever was half-aimed described the board before this snapshot.
-  aiming = null;
   render();
 }
 
@@ -1163,13 +1145,12 @@ function render() {
   // A crosshair only while a click would actually do something. It used to be
   // on for the whole of a freeform turn, which was true when a bare click
   // walked and is a lie now that one does not.
-  el.board.classList.toggle(
-    "aiming",
-    aiming !== null && Boolean(s.awaiting_input) && !s.pending,
-  );
+  const ready = aiming !== null && Boolean(s.awaiting_input) && !s.pending;
+  el.board.classList.toggle("aiming", ready);
   // The board is a control while a question is open, in either mode: the
   // answers are squares and clicking one is how you give it.
   el.board.classList.toggle("deciding", Boolean(s.pending));
+  el.table.classList.toggle("aiming", ready || Boolean(s.pending));
   // The card is built from a snapshot, so anything on screen from the last one
   // is about a board that no longer exists.
   hideCard();
@@ -1597,14 +1578,16 @@ anim.init({
 // `squares`, and `movement.free` / `movement.risky` / `movement.run`), and what
 // a click means is decided by the server too; this only refuses to send one the
 // server has already said is not on.
-el.board.addEventListener("click", (ev) => {
+//
+// Both boards end here with an engine square: the flat one works it out from the
+// pointer, the 3D one from the camera.
+function pick([x, y]) {
   if (!state || busy) return;
   // A question turns the board into the answer sheet, in both modes. The
   // squares each answer covers came from the server — a Large creature fills
   // four of them and working out which four is a rule — so this is a lookup
   // and not a reading of the board.
   if (state.pending) {
-    const { x, y } = pointerSquare(el.board, ev);
     const found = (state.pending.answers || []).find((a) =>
       (a.squares || []).some((s) => s[0] === x && s[1] === y),
     );
@@ -1617,7 +1600,6 @@ el.board.addEventListener("click", (ev) => {
     say("Pick Move, Run, Shift or a power first, then click a square.", "warn");
     return;
   }
-  const { x, y } = pointerSquare(el.board, ev);
   const square = [x, y];
   const here = (list) => (list || []).some((s) => s[0] === x && s[1] === y);
 
@@ -1646,10 +1628,17 @@ el.board.addEventListener("click", (ev) => {
   const power = (state.roster || [])[aiming];
   if (power && here(power.squares)) aimAt(square, aiming);
   else say("That power cannot be aimed there.", "warn");
-});
+}
 
-el.board.addEventListener("mousemove", (ev) => {
-  const { x, y } = pointerSquare(el.board, ev);
+/** The pointer is on this square, or on none. */
+function point(square) {
+  if (!square) {
+    el.hover.textContent = "";
+    previewFootprint(null);
+    previewPath(null);
+    return;
+  }
+  const [x, y] = square;
   el.hover.textContent = `(${x}, ${y})`;
   // Point at an aim square and the blast it would make appears under the
   // pointer. The board is the only place to do this: aiming is picked in the
@@ -1657,11 +1646,26 @@ el.board.addEventListener("mousemove", (ev) => {
   // hover.
   previewFootprint(`${x},${y}`);
   previewPath(`${x},${y}`);
-});
-el.board.addEventListener("mouseleave", () => {
-  el.hover.textContent = "";
-  previewFootprint(null);
-  previewPath(null);
+}
+
+const flatSquare = (ev) => {
+  const { x, y } = pointerSquare(el.board, ev);
+  return [x, y];
+};
+el.board.addEventListener("click", (ev) => pick(flatSquare(ev)));
+el.board.addEventListener("mousemove", (ev) => point(flatSquare(ev)));
+el.board.addEventListener("mouseleave", () => point(null));
+
+createStage({
+  onPick: pick,
+  onPoint: point,
+  onFail: (why) => say(why, "bad"),
+  onSwitch(now) {
+    table = now;
+    // Steps queued for the other board mean nothing to this one.
+    anim.flush();
+    render();
+  },
 });
 
 const rawToggle = document.getElementById("show-raw");

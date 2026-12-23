@@ -12,13 +12,13 @@ This is where a person plays: a board, cards and a log of what happened. The aim
 
 ## The 3D table
 
-Fights can be watched on a 3D table with paper figures on round bases.
+Fights are played on a 3D table with paper figures on round bases. A flat board is one click away.
 
 - **Figures are built from parts:** body shape, head, armour, weapons. Draw a different weapon in the game and the figure changes.
 - **All the art is original** and drawn by code.
 - **Nearly all of the 3,142 monsters have an outline,** with a note on how sure we are of it. About 70% come from the monster's own card. The rest come from books, web searches or a best guess, and the guesses are marked so they can be fixed later.
 - **Unknown stays unknown.** With no known shape, the page shows a lettered counter instead of a wrong picture.
 
-The 3D table only plays back recorded fights for now. Playing on it is being built. An automatic check drives the real page in a real browser.
+**One set of rules for both boards.** The 3D table never works out what a click means. The flat board stays loaded but hidden, and both send clicks to the same code. An automatic check plays a turn on the 3D table in a real browser, using only the mouse.
 
 **Where to look:** [`web/`](../../web), [`table.js`](../../web/table.js) for the 3D table, [`api/`](../../src/combat_engine/api) for the server

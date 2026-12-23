@@ -57,7 +57,7 @@ Lines of code measure size, not quality. The rules cards are long because each o
 - **Fights** run from start to finish. A person can play the heroes, or the AI can play both sides.
 - **Characters** are built automatically. The rules cover play up to level 10 for PCs, and level 13 for monsters. (PCs are player characters, the heroes.)
 - **Adventures** play as a chain of scenes: talking, skill challenges, fights and rest. Wounds and used-up powers carry over.
-- **The web app** plays fights on a flat board. The 3D table shows recorded fights, and playing on it is being built.
+- **The web app** plays fights on a 3D table or a flat board, and can replay recorded fights on either.
 
 **Not done yet:** training the combat AI, a knowledge graph that takes in setting books as well as adventures, and dropping in any adventure without cleaning it up by hand.
 
