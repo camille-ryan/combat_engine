@@ -102073,7 +102073,7 @@ def a_swap_costs_what_the_book_says(out: Result) -> None:
         Position,
         Powers,
     )
-    from combat_engine.engine.dsl import get
+    from combat_engine.engine.dsl import REGISTRY, get
     from combat_engine.engine.types import ActionType, Defense
     from combat_engine.policy import doctrine
 
