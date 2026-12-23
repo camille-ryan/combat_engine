@@ -140047,6 +140047,25 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "per-line note reads as the budget running short by chance, and "
              "it is two printed figures disagreeing",
              f"{[n for n in over if 'prices' in n][:1]}")
+    # The page's own list, by name, comes whole: only a shape is cut. #1993.
+    def named(stated: int, level: int = 4) -> object:
+        scene = mod.Scene(
+            id="named", kind="combat", name="named", xp=stated, foes=(
+                FoeSpec(count=6, name="mill hand", rank="standard"),
+                FoeSpec(count=1, name="mill boss", rank="elite")))
+        return cl.resolve(scene, party_level=level, draw=_Rng(7),
+                          party_size=4, stated_size=4)
+
+    whole = named(stated=200)
+    out.that(len(whole.refs) == 7,
+             "a page that prints a price and names its creatures gets every "
+             "one of them, though they price above it",
+             f"{len(whole.refs)} of 7")
+    out.that(any("fielded whole" in n for n in whole.notes),
+             "and the overspend is said out loud", f"{whole.notes}")
+    out.that(0 < len(named(stated=0, level=1).refs) < 7,
+             "THE CONTROL: with no price printed the budget is ours, and it "
+             "still cuts", f"{len(named(stated=0, level=1).refs)} of 7")
     fits = priced(stated=4000, count=2)
     out.that(not any("prices" in n and "above the" in n for n in fits),
              "THE CONTROL: a roster that fits says nothing about pricing. A "

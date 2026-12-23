@@ -2758,6 +2758,14 @@ Six breaks tried. The one that let a wave walk on to a beaten party stayed
 green until the rule had a party that loses, which took a printed budget well
 over its level: at one hit point and no surges it still won an ordinary fight.
 
+### A page's own list is fielded whole (#1993)
+
+A page that prints a price and names its creatures used to lose some of them
+when the two disagreed, and a stand-in that cost more than the creature it
+stood for did the same. The page put them there. Our curve still cuts a fight
+with no printed price, and a printed price over a bare shape. Three breaks
+tried, three red.
+
 ### Three things or an arrival is scenery
 
 Each has its own assertion, and each was proven by a plant:
