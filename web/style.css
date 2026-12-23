@@ -2042,3 +2042,4 @@ body.tabletop:not(.replay-page) .table-stage {
 .fix { flex: 1; padding: 0.4rem 0.6rem; background: #4d6d33; color: #fff; border: 0; border-radius: 6px; }
 .shelves { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
 .warning { margin-top: 0.7rem; padding: 0.5rem 0.7rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
+.page-link { margin-left: auto; color: inherit; }
