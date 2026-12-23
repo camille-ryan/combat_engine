@@ -2041,6 +2041,8 @@ def field_encounter(
     terrain.dress(world, seed, level=level, traps=traps)
 
     clamped: list[str] = []
+    stood: list[tuple[str, int]] = []
+    from combat_engine.engine.movement import make_room
     if party is not None:
         # **`squares` or the column this has always used.** The default
         # keeps every replay fixture still: a fight starts from these
@@ -2053,6 +2055,7 @@ def field_encounter(
                 standing[i] if i < len(standing)
                 else (party_at[0], party_at[1] + i * SPACING),
             )
+            stood.append((sheet.character.cls, eid))
             if (note := _wear(world, eid, sheet)):
                 clamped.append(note)
     else:
@@ -2060,7 +2063,7 @@ def field_encounter(
             party_at, len(pcs or PARTY), room, inward=1)
         for i, name in enumerate(pcs or PARTY):
             key = name.strip().lower()
-            chargen.spawn(
+            stood.append((key, chargen.spawn(
                 world,
                 chargen.Character(
                     key, level,
@@ -2068,7 +2071,12 @@ def field_encounter(
                     feats=list((feats or {}).get(key, [])),
                 ),
                 drawn_up[i] if i < len(drawn_up) else party_at,
-            )
+            )))
+    # A pillar can stand where the line-up put somebody. #1887.
+    for who, eid in stood:
+        if not make_room(world, eid):
+            clamped.append(f"{who} has no room on this board, so it starts on"
+                           " a square it cannot stand in")
 
     found_at = level
     shape = "named"
@@ -2094,7 +2102,6 @@ def field_encounter(
     # are computed independently and collide on any board small enough
     # for the bands to meet.
     from combat_engine.engine.components import Position
-    from combat_engine.engine.movement import make_room
 
     standing_now = {
         spot.square
@@ -2113,7 +2120,7 @@ def field_encounter(
         # than one. #1887.
         if not make_room(world, foe):
             clamped.append(f"{ref} has no room on this board, so it starts on"
-                           " somebody else's square")
+                           " a square it cannot stand in")
 
     number_repeats(world)
     return Fielded(world=world, enemies=list(pool), found_at=found_at,

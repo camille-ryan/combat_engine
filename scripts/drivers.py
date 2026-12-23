@@ -167676,10 +167676,22 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
     and 323 are the two of 120 that got it wrong: a Huge creature with the next
     one inside it, and a Large one over the edge.
     """
+    from types import SimpleNamespace
+
     from combat_engine import story
+    from combat_engine.content import dummy
     from combat_engine.db import game
+    from combat_engine.engine import movement
     from combat_engine.engine.components import Position
+    from combat_engine.engine.ecs import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
     from combat_engine.engine.query import creatures, squares
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Team
+    from combat_engine.story.reflavour import Reflavour
+    from combat_engine.story.run import field_allies, reinforce
 
     def wrong(world: World) -> list:
         """(creature, what) for everybody badly placed."""
@@ -167720,6 +167732,39 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
     out.that(any("no room" in line for line in got.clamped),
              "thirty do not fit, and the setup says which had no room",
              f"{len(got.clamped)} said")
+
+    # A pillar where the line-up put a character: 30 of 1,000 seeds, with six.
+    small = game().execute("SELECT ref FROM monster WHERE size = 'medium' AND level <= 5"
+                           " AND coalesce(defect, '') = '' ORDER BY ref LIMIT 1").fetchone()
+    got = story.field_encounter(7, 1, pcs=["fighter"] * 6, enemies=[small["ref"]])
+    out.that(not wrong(got.world), "nor does a character start inside a pillar",
+             f"{wrong(got.world)[:4]}")
+
+    # A long room with only the far end open.
+    long = World(bus=Bus(), grid=Grid(20, 4), rng=Rng(1))
+    long.grid.blocking |= {(x, y) for x in range(15) for y in range(4)}
+    lost = dummy.spawn(long, square=(2, 2), team=Team.ENEMY)
+    out.that(movement.make_room(long, lost) and not wrong(long),
+             "it looks as far as it has to", f"{wrong(long)[:2]}")
+
+    # A module's allies, and a wave that walks on later.
+    world = got.world
+    before = set(creatures(world))
+    stood = field_allies(world, SimpleNamespace(
+        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2))
+    out.that(len(stood) == 2 and not wrong(world),
+             "two Huge allies walk on beside the party and fit",
+             f"{len(stood)} stood, {wrong(world)[:4]}")
+    enc = Encounter(world)
+    enc.start()
+    came = reinforce(world, enc, [SimpleNamespace(
+        due=lambda now: True, refs=[huge["ref"]] * 30, flavour=Reflavour(), worth=True)], 1)
+    now = set(creatures(world)) - before
+    out.that(0 < len(came) < 30 and not wrong(world),
+             "thirty more arrive: those that fit do, and none is stacked",
+             f"{len(came)} came, {wrong(world)[:4]}")
+    out.that(len(now) == len(came) + 2, "and one turned away is not left behind",
+             f"{len(now)} new, {len(came)} came")
 
 
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:

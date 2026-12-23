@@ -2426,6 +2426,7 @@ def field_allies(world: World, dressed: Dressed) -> list[str]:
     mistaken for a character.
     """
     from combat_engine.content import loader
+    from combat_engine.engine.movement import make_room
 
     stood: list[str] = []
     if not dressed.allies:
@@ -2434,6 +2435,9 @@ def field_allies(world: World, dressed: Dressed) -> list[str]:
     for ref, flavour, square in zip(
             dressed.allies, dressed.ally_flavours, spots, strict=False):
         eid = loader.spawn(world, ref, square, team=Team.PC)
+        if not make_room(world, eid):
+            world.despawn(eid)          # too big for what is left. #1887
+            continue
         apply_flavour(world, eid, flavour)
         stood.append(ref)
     return stood
@@ -2462,6 +2466,7 @@ def reinforce(
     same kind do not act half a round apart.
     """
     from combat_engine.content import loader
+    from combat_engine.engine.movement import make_room
 
     arrived: list[tuple[str, bool]] = []
     due = [wave for wave in waves if wave.due(round_now)]
@@ -2472,6 +2477,9 @@ def reinforce(
         squares = arrival_squares(world, len(wave.refs))
         for ref, square in zip(wave.refs, squares, strict=False):
             eid = loader.spawn(world, ref, square, team=Team.ENEMY)
+            if not make_room(world, eid):
+                world.despawn(eid)      # too big for what is left. #1887
+                continue
             apply_flavour(world, eid, wave.flavour)
             encounter.join(eid, beside=beside)
             arrived.append((ref, wave.worth))
