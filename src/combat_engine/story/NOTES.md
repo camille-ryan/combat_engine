@@ -3517,13 +3517,13 @@ fault. A letter on a body, a map in a desk and what a prisoner says all come
 *after* a fight, and a fight had nowhere to keep one, so converting dropped
 them.
 
-`Scene.finds` is that place. The pages were read again and 45 finds put back
+`Scene.finds` is that place. The pages were read again and 47 finds put back
 in the books' own words, with a few lines a conversation had lost.
 
 | | before | after |
 |---|---|---|
-| thin | 35 | 26 |
-| no clue at all | 7 | 1 |
+| thin | 35 | 23 |
+| no clue at all | 7 | 0 |
 
 * **A find is kept on the record**, so a later scene can be asked about it.
 * **A miss is not printed.** Saying "nobody finds anything" tells the players
@@ -3534,5 +3534,10 @@ in the books' own words, with a few lines a conversation had lost.
 * **A prisoner is taken for granted.** Several books say "a captured one will
   tell them", and no fight here ends in a capture, so a win tells it.
 
-Of the 26 left, most have enough clues but every one needs a roll or sits in
-one scene. The rest are the book's own gaps. Nothing was made up to fill one.
+Of the 23 left, 12 have three clues but every one needs a roll or sits in one
+scene. The other 11 are the books' own gaps. Nothing was made up to fill one.
+
+**What a book says somebody must say goes in `sets`, not `details`.** Several
+pages list what a person "wants to say". A detail is only offered to the DM,
+who may leave it out, and with no model nobody hears it. The report counted
+one as sure to be heard and no longer does.

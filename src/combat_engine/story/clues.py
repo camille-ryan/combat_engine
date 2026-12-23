@@ -49,7 +49,8 @@ def lines(scene: Scene) -> Iterator[Line]:
 
     yield from line("read aloud", scene.seen, True)
     for d in scene.details:
-        yield from line("seen later in the scene", d, True)
+        # Offered to the DM, who may leave it out.
+        yield from line("if the DM works it in", d)
     for row in scene.lore:
         yield from line("known without a roll" if row.certain and not row.after
                         else f"{row.skill} roll", row.fact,

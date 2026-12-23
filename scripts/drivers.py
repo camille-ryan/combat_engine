@@ -127663,7 +127663,7 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
     shown = {(x.how, x.free) for s in built.scenes.values()
              for x in clues.lines(s)}
     out.that(shown == {
-        ("read aloud", True), ("seen later in the scene", True),
+        ("read aloud", True), ("if the DM works it in", False),
         ("if they ask the cook", False), ("history roll", False),
         ("known without a roll", True), ("if they look in the barrel", False),
         ("if they fail to look in the barrel", False),
