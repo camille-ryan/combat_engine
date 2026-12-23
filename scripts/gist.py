@@ -83,11 +83,12 @@ def main() -> int:
     into = intake.where(args.module, ARM)
     into.mkdir(parents=True, exist_ok=True)
     kept = into / "gists.jsonl"
-    known: dict[tuple[str, str], gist.Gist] = {}
+    #: By page alone: a page does not change because its scene was renamed.
+    known: dict[str, gist.Gist] = {}
     if kept.exists():
         for line in kept.read_text().splitlines():
             row = json.loads(line)
-            known[row["title"], row["page"]] = gist.Gist(**row["gist"])
+            known.setdefault(row["page"], gist.Gist(**row["gist"]))
     lo, _, hi = (args.pages or "0-99999").partition("-")
     wanted = range(int(lo), int(hi or lo) + 1)
     at = 0
@@ -121,8 +122,8 @@ def main() -> int:
 
     def read(title: str, body: str) -> gist.Gist | None:
         nonlocal silent
-        if (title, str(at)) in known:
-            return known[title, str(at)]
+        if str(at) in known:
+            return known[str(at)]
         got = ask(title, body)
         if got is None:
             silent += 1

@@ -168323,7 +168323,8 @@ def an_imported_scene_never_shows_the_players_the_notes(
 
     raw = {"id": "sight-probe", "party_level": 4, "start": "s1", "scenes": [
         {"id": f"s{n}", "name": f"Place {n}", "kind": "roleplay",
-         "brief": pages[n], "_pages": f"{n}-{n}", "exits": [],
+         **({"brief": pages[n]} if n != 1 else {}),
+         "_pages": f"{n}-{n}", "exits": [],
          **({"sets": "A line somebody wrote."} if n == 6 else {})}
         for n in pages]}
     look = sight.reader(llm.Role())
@@ -168362,6 +168363,8 @@ def an_imported_scene_never_shows_the_players_the_notes(
              "the secret is on every page and in no scene's text", f"{told}")
     out.that("murderer" in built.scene("s2").brief,
              "THE CONTROL: the DM's half still has it")
+    out.that("murderer" in built.scene("s1").brief,
+             "and is filled in from the page when the import left it out")
 
 
 def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:

@@ -555,6 +555,9 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
         scene = {k: v for k, v in old.items()
                  if k not in ("foes", "difficulty", "exits")}
         scene["kind"] = "roleplay"
+        # The DM's half. `convert.py --skeleton` leaves it for here.
+        scene.setdefault("brief", " ".join(
+            page_text(_pages(scene)[0]).split())[:1200])
         scenes.append(scene)
         for page in _pages(scene):
             #: Before the scene on its first page, after it on any other.
