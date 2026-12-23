@@ -318,6 +318,7 @@ sizes where a win rate is still noise.
 | `symbols.py` | the authoring vocabulary, sorted into categories and written to `docs/`. Verifies the committed files; `--write` |
 | `parity.py` | is every row the compendium prints accounted for in `game.db` — a reasoning error rather than a bug, so it is asked rather than assumed |
 | `gist.py` | runs `story/gist.py` over a converted module with a local model. `--score` checks it against a key and needs none. Not in `check.py`: needs `modules/` |
+| `shelf.py` | which pages of an imported book are adventure and which are setting; `--all`. Not in `check.py`: needs `modules/` |
 | `intake.py` | arm two's skeleton for a module, and what it dropped; `--all`, `--check-table` |
 | `ingest.py` | a module's pages into a story graph, locally. Not in `check.py` — `--ingest` there is `leaks.py`'s flag, which is a different question |
 | `parse.py` | does every parser agree with the column the compendium states for itself — the **parse-level harness** `build.py` names, so an `etl/` change is checkable without a rebuild. Reads `compendium.sqlite`, never `game.db`; `--show <id>`, `--limit` |

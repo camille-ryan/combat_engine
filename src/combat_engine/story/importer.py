@@ -519,13 +519,39 @@ def extract(pdf: Path, into: Path) -> tuple[int, list[Heading]]:
     return len(reader.pages), outline
 
 
+#: Where a page starts in a book that was scanned to text.
+_PAGE_MARK = re.compile(r"^<!--\s*page\s+(\d+)\s*-->\s*$", re.M)
+
+#: A markdown heading in one.
+_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.M)
+
+
 def extract_text(source: Path, into: Path) -> tuple[int, list[Heading]]:
-    """The same, for an adventure that is already text. No outline to pull."""
+    """The same, for a book that is already text.
+
+    Split on `<!-- page N -->`, and the headings are the markdown's own, with
+    `#` as depth 0 so a depth means what a PDF outline's does. What comes
+    before the first marker is page 0. A file with no markers is one page.
+    """
     pages = into / "pages"
     pages.mkdir(parents=True, exist_ok=True)
-    (pages / "0000.txt").write_text(source.read_text(errors="replace"))
-    (into / "outline.json").write_text("[]\n")
-    return 1, []
+    text = source.read_text(errors="replace")
+    marks = list(_PAGE_MARK.finditer(text))
+    ends = [m.start() for m in marks[1:]] + [len(text)]
+    spans = [(int(m.group(1)), text[m.end():end])
+             for m, end in zip(marks, ends, strict=False)]
+    head = text[:marks[0].start()] if marks else text
+    if head.strip() or not spans:
+        spans.insert(0, (0, head))
+    outline = []
+    for n, body in spans:
+        (pages / f"{n:04d}.txt").write_text(body)
+        outline += [Heading(title=m.group(2), depth=len(m.group(1)) - 1, page=n)
+                    for m in _HEADING.finditer(body)]
+    (into / "outline.json").write_text(json.dumps(
+        [{"title": h.title, "depth": h.depth, "page": h.page}
+         for h in outline], indent=2, ensure_ascii=False) + "\n")
+    return len(spans), outline
 
 
 #: A heading that introduces a recurring person, and the word it uses.
