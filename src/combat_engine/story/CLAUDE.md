@@ -29,6 +29,7 @@ between all of them. The combat engine is a thing this drives.
 | `gist.py` | who is on each page of an imported adventure, who starts a fight, and what the rest want. Turns pages into scenes. `scripts/gist.py` runs it after `scripts/convert.py`. |
 | `sight.py` | what the players are told on arriving in an imported scene: the book's read-aloud text, else its own sentences sorted by rule, else the title. **Never let a model write it**, and never leave `sets` empty: `Scene.seen` falls back to the DM's page. |
 | `reached.py` | which pages a campaign has been to. **A scene it cannot place opens nothing**, never everything. **Nothing is held back by it yet** (#1915). |
+| `hearsay.py` | which facts any local would tell a stranger, marked at import by `ingest.py --common`. An unmarked fact is held back. |
 | `resolve.py` | which names mean the same thing. **Nothing in play calls it yet** (#1838). |
 | `scripts/ingest.py` | an adventure's pages into a graph, locally, every fact quoted and checked against the page. |
 | `llm.py` | the model. A `Role` per job, two backends, a URL that can be a Tailscale host. |

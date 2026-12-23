@@ -245,12 +245,12 @@ def report(module: Module, folder: Path | None = None) -> str:
 
 
 def is_open(fact: Fact, reached: frozenset[int]) -> bool:
-    """Whether the party has been to where this fact is printed.
+    """Whether the party may be told this: anybody may, or they have been there.
 
     What the table earned or made up was said in play, so it is always open.
     **A printed fact whose page cannot be read is not.**
     """
-    if fact.source != "page":
+    if fact.source != "page" or fact.common is True:
         return True
     got = re.fullmatch(r"p(\d+)", fact.where)
     return got is not None and int(got[1]) in reached

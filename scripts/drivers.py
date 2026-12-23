@@ -172584,6 +172584,137 @@ def a_page_is_reached_only_by_a_scene_that_is_surely_on_it(out: Result) -> None:
              "what the table earned or made up is always open", "")
 
 
+def what_anybody_may_know_is_marked_and_the_rest_is_kept_back(out: Result) -> None:
+    """The mark that opens a fact wherever it is printed. #1915.
+
+    The claim: what the sorter says anybody may know is open before the
+    party has been anywhere. What it keeps back, and what it was never asked
+    or never answered, stays shut until they have been to the page. All of
+    it through `ingest.py --common`, with a scripted answer for the model.
+    """
+    import contextlib
+    import importlib
+    import io
+    import sys
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import graph as gr
+    from combat_engine.story import hearsay, llm, reached
+
+    ingest = importlib.import_module("ingest")
+    town = "Low Dunmere sells wool and salt to the farms around it."
+    plot = "Orsa Quillimar means to burn the salt barns before spring."
+    mute = "Jorrick Pell keeps a grey dog at the ferry."
+    made = "The dog is called Button."
+    said = {town: hearsay.OPEN, plot: hearsay.HELD}
+    asked: list[str] = []
+    dies_on = [""]
+
+    def answer(role: Any, messages: list[dict], schema: dict, **_k: Any) -> dict:
+        text = messages[-1]["content"].partition("\n")[2]
+        if text == dies_on[0]:
+            raise llm.NoModel("gone")
+        asked.append(text)
+        return {"verdict": said[text]} if text in said else {}
+
+    def printed(text: str, page: int) -> gr.Fact:
+        return gr.Fact(text=text, source="page", where=f"p{page}", quote=text)
+
+    def fresh() -> gr.Graph:
+        g = gr.Graph()
+        g.add(gr.Entity(id="low-dunmere", name="Low Dunmere", kind="place",
+                        facts=[printed(town, 9)]))
+        g.add(gr.Entity(id="orsa", name="Orsa Quillimar", facts=[
+            printed(plot, 9), printed(town, 9)]))
+        g.add(gr.Entity(id="jorrick", name="Jorrick Pell", facts=[
+            printed(mute, 9),
+            gr.Fact(text=made, source="invented", where="ferry")]))
+        return g
+
+    def run(module: str, *flags: str) -> int:
+        old = sys.argv
+        sys.argv = ["ingest.py", module, *flags]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return ingest.main()
+        finally:
+            sys.argv = old
+
+    def marks(where: Path) -> dict[str, bool | None]:
+        return {f.text: f.common for e in gr.load(where).entities.values()
+                for f in e.facts}
+
+    was = (ingest.MODULES, ingest.heavy.card, llm.structured, llm.reachable)
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "town" / "pages").mkdir(parents=True)
+        (Path(tmp) / "town" / "pages" / "0009.txt").write_text(
+            f"{town} {plot} {mute} " * 4)
+        where = Path(tmp) / "town" / "graph.json"
+        gr.save(fresh(), where)
+        plain = where.read_text()
+        try:
+            ingest.MODULES = Path(tmp)
+            ingest.heavy.card = lambda *_a, **_k: None
+            llm.structured, llm.reachable = answer, lambda _r: ""
+            before = marks(where)
+            code = run("town", "--common")
+            first, got = list(asked), marks(where)
+            loaded = gr.load(where)
+            asked.clear()
+            run("town", "--common")
+            again = list(asked)
+            run("town", "--refresh")
+            kept = marks(where)
+
+            gr.save(fresh(), where)
+            dies_on[0] = plot
+            try:
+                run("town", "--common")
+                raised = False
+            except llm.NoModel:
+                raised = True
+            part = marks(where)
+        finally:
+            (ingest.MODULES, ingest.heavy.card, llm.structured,
+             llm.reachable) = was
+
+    out.that(hearsay.OPEN.upper() in hearsay.SORT
+             and hearsay.HELD.upper() in hearsay.SORT,
+             "the prompt still names both of the answers it may give", "")
+    out.that("common" not in plain and set(before.values()) == {None},
+             "a graph nobody sorted is written as it always was, and says so",
+             f"{before}")
+    out.that(got.get(town) is True and got.get(plot) is False,
+             "what the sorter said is on the saved fact and is read back",
+             f"{got}")
+    out.that(code == 1 and got.get(mute) is None,
+             "a sentence the model gave no answer for is left unsorted, and "
+             "the run does not pass", f"{code}, {got}")
+    out.that(first.count(town) == 1 and made not in first,
+             "a sentence on record under two names is asked about once, and "
+             "what the table made up is not asked about", f"{first}")
+    out.that(again == [mute],
+             "running it again asks only what is still unsorted", f"{again}")
+    out.that(kept == got, "--refresh keeps the marks", f"{kept}")
+    out.that(raised and part.get(town) is True and part.get(plot) is None,
+             "a model that goes away part way is said out loud, and the marks "
+             "it gave are saved", f"{raised}, {part}")
+
+    facts = [f for e in loaded.entities.values() for f in e.facts]
+
+    def opened(at: frozenset[int]) -> set[str]:
+        return {f.text for f in facts if reached.is_open(f, at)}
+
+    out.that(opened(frozenset()) == {town, made},
+             "**before the party has been anywhere, only what anybody may "
+             "know is open** -- not the plot, and not the unsorted one",
+             f"{opened(frozenset())}")
+    out.that(opened(frozenset({9})) == {town, plot, mute, made},
+             "THE CONTROL: being on the page opens all of it",
+             f"{opened(frozenset({9}))}")
+
+
 DRIVERS = {
     "reach_refusal": (
         a_reach_refusal_says_what_is_true,
@@ -174031,6 +174162,11 @@ DRIVERS = {
         a_heading_the_summary_repeats_becomes_one_scene,
         "a heading an adventure's summary repeats becomes one scene, the "
         "copy further into the book winning (#1829)",
+    ),
+    "common_knowledge": (
+        what_anybody_may_know_is_marked_and_the_rest_is_kept_back,
+        "what anybody may know is open wherever it is printed, and what is "
+        "kept back or was never sorted stays shut (#1915)",
     ),
     "pages_reached": (
         a_page_is_reached_only_by_a_scene_that_is_surely_on_it,

@@ -130,6 +130,9 @@ class Fact:
     dc: int = 0
     #: True once the adventure is over, and not before. `load` leaves it out.
     after: bool = False
+    #: Would every local tell a stranger this? `None` when nobody has sorted
+    #: it, which is held back like `False`. See `hearsay`.
+    common: bool | None = None
 
     @property
     def canon(self) -> bool:
@@ -549,7 +552,8 @@ def to_dict(graph: Graph) -> dict:
                     {"text": f.text, "source": f.source, "where": f.where,
                      "quote": f.quote, "told_by": list(f.told_by),
                      "skill": f.skill, "dc": f.dc,
-                     **({"after": True} if f.after else {})}
+                     **({"after": True} if f.after else {}),
+                     **({} if f.common is None else {"common": f.common})}
                     for f in e.facts
                 ],
             }
@@ -597,7 +601,9 @@ def from_dict(raw: dict, *, ended: bool = False) -> Graph:
                 where=str(f.get("where", "")), quote=str(f.get("quote", "")),
                 told_by=tuple(str(x) for x in f.get("told_by", ())),
                 skill=str(f.get("skill", "")), dc=int(f.get("dc", 0) or 0),
-                after=bool(f.get("after"))))
+                after=bool(f.get("after")),
+                common=f.get("common") if f.get("common") in (True, False)
+                else None))
         graph.add(Entity(
             id=str(item.get("id", "")), name=str(item.get("name", "")),
             kind=kind,

@@ -66,7 +66,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import heavy
 from combat_engine.db import ROOT
 from combat_engine.story import graph as gr
-from combat_engine.story import llm, shelf
+from combat_engine.story import hearsay, llm, shelf
 
 # **The one home for the fuzzy quote check.** It used to live here and a
 # second caller wanted it; a copy would drift away from the curve this
@@ -724,6 +724,33 @@ def join_up(graph: gr.Graph, folder: Path, pages: list[int]) -> None:
           f"{drawn // 2} pairs")
 
 
+def common(where: Path, host: str = "", *, dry: bool = False) -> int:
+    """Mark every saved fact as common knowledge or not. `hearsay`. #1915."""
+    if not where.exists():
+        raise SystemExit(f"no graph at {where} to sort")
+    graph = gr.load(where, ended=True)
+    left = hearsay.unsorted(graph)
+    print(f"{left} fact(s) to sort")
+    if not left or dry:
+        return 0
+    role = llm.ROLES["match"]
+    if host:
+        role = replace(role, base_url=host)
+    heavy.card(role.base_url, f"ingest.py --common {where.parent.name}")
+    if why := llm.reachable(role):
+        raise SystemExit(why)
+    left = hearsay.sort(graph, lambda text: hearsay.ask(role, text),
+                        lambda g: gr.save(g, where))
+    marks = [f.common for e in graph.entities.values() for f in e.facts
+             if f.source == "page"]
+    print(f"  {marks.count(True):5} anybody may know")
+    print(f"  {marks.count(False):5} kept back")
+    if left:
+        print(f"  {left:5} got no answer, so they are kept back. Run it again")
+    print(f"\nwrote {where}")
+    return 1 if left else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("module", help="a folder under modules/")
@@ -742,6 +769,10 @@ def main() -> int:
     ap.add_argument("--refresh", action="store_true",
                     help="add the paragraphs and short names to the graph "
                          "already saved. No model, seconds")
+    ap.add_argument("--common", action="store_true",
+                    help="sort the facts already saved into what anybody may "
+                         "know and what to keep back. Carries on where it "
+                         "stopped. Uses the small model, not --model")
     args = ap.parse_args()
 
     folder = MODULES / args.module
@@ -762,6 +793,9 @@ def main() -> int:
             gr.save(graph, where)
             print(f"\nwrote {where}")
         return 0
+
+    if args.common:
+        return common(where, args.host, dry=args.dry)
 
     # A reasoning model spends its budget thinking before it answers; 200
     # tokens bought 906 characters of thought and an empty string. 4,000
@@ -840,6 +874,9 @@ def main() -> int:
                 print(f"      p{n:<4} offered {offered}, all dropped: "
                       + ", ".join(f"{k} {v}" for k, v in sorted(why.items())))
     print(f"  {tally['seconds']:.0f}s")
+
+    print(f"  {hearsay.unsorted(graph):5} facts not sorted into what anybody "
+          f"may know. Run it again with --common")
 
     if args.dry:
         print("\n--dry: nothing written")
