@@ -841,6 +841,21 @@ class Notice:
 
 
 @dataclass(frozen=True)
+class Found:
+    """A letter, a map or a mark the party finds once the fight is won. #1964.
+
+    Books put their clues here, and a converted fight had nowhere to keep one.
+    """
+
+    says: str
+    #: What it is, by the word a player would ask with. The record is read by it.
+    about: str
+    #: Both only when the page makes somebody look for it.
+    skill: str = ""
+    dc: int = 0
+
+
+@dataclass(frozen=True)
 class Ambush:
     """The other side is hiding, and who fails to notice loses a round. #1947.
 
@@ -1529,6 +1544,8 @@ class Scene:
     obstacles: tuple[Obstacle, ...] = ()
     #: What may be noticed just before the first turn. Combat only. #1928.
     notices: tuple[Notice, ...] = ()
+    #: Told once the fight or the challenge is not lost.
+    finds: tuple[Found, ...] = ()
     #: The party is the one caught out. Combat only. #1947.
     ambush: Ambush | None = None
 
@@ -2255,6 +2272,28 @@ def _as_notice(raw: Any, where: str, problems: list[str]) -> Notice | None:
         return None
     return Notice(skill=skill, dc=dc, says=says,
                   about=str(raw.get("about", "")).strip())
+
+
+def _as_found(raw: Any, where: str, problems: list[str]) -> Found | None:
+    if not isinstance(raw, dict):
+        problems.append(f"{where}: must be an object with 'says' and 'about'")
+        return None
+    said = {k: str(raw.get(k, "")).strip() for k in ("says", "about", "skill")}
+    before = len(problems)
+    dc = _stated_dc(raw, where, "it", problems)
+    for name in ("says", "about"):
+        if not said[name]:
+            problems.append(f"{where}: needs {name!r}")
+    if said["skill"] and said["skill"].lower() not in SKILLS:
+        problems.append(f"{where}: {said['skill']!r} is not a skill. Known: "
+                        f"{', '.join(sorted(SKILLS))}")
+    if bool(said["skill"]) != bool(dc) and len(problems) == before:
+        problems.append(f"{where}: a search needs both 'skill' and 'dc', and "
+                        "something lying in plain sight has neither")
+    if len(problems) > before:
+        return None
+    return Found(says=said["says"], about=said["about"],
+                 skill=said["skill"].lower(), dc=dc)
 
 
 _AMBUSH = ("passive", "warns", "turns", "safe")
@@ -3318,6 +3357,18 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         ) if n is not None
     )
 
+    finds = tuple(
+        f for f in (
+            _as_found(r, f"{where} find {i + 1}", problems)
+            for i, r in enumerate(raw.get("finds", ()) or ())
+        ) if f is not None
+    )
+    if finds and kind not in ("combat", "skill_challenge"):
+        problems.append(
+            f"{where}: 'finds' are told when a fight or a challenge is over, "
+            f"and this is a {kind!r} scene -- something found by looking is an "
+            "affordance here")
+
     place = str(raw.get("place", "")).strip()
 
     readiness = str(raw.get("readiness", "ready")).strip().lower() or "ready"
@@ -3452,6 +3503,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         place=place,
         obstacles=tuple(obstacles),
         notices=notices,
+        finds=finds,
         ambush=ambush,
         npcs=npcs,
         affordances=affordances,

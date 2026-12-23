@@ -3508,3 +3508,31 @@ the made-up parcels too, for the same reason.
 
 Of 35 breaks tried on purpose, one was not caught at first: a named item
 swapped for another of its level. The rule's named item had no level then.
+
+## What is found when the fight is over (#1964)
+
+The clue report (#1949) counted 41 things for players to work out in six
+converted adventures. 35 were thin and 7 had no clue. The books were not at
+fault. A letter on a body, a map in a desk and what a prisoner says all come
+*after* a fight, and a fight had nowhere to keep one, so converting dropped
+them.
+
+`Scene.finds` is that place. The pages were read again and 45 finds put back
+in the books' own words, with a few lines a conversation had lost.
+
+| | before | after |
+|---|---|---|
+| thin | 35 | 26 |
+| no clue at all | 7 | 1 |
+
+* **A find is kept on the record**, so a later scene can be asked about it.
+* **A miss is not printed.** Saying "nobody finds anything" tells the players
+  there was something. It is on `Step.noticing` for whoever checks.
+* **A search rolls on a board of its own that is never struck**, so it spends
+  nothing: the same trap `table.py` fell into with encounter powers.
+* **A lost fight finds nothing**, and a second visit does not find it twice.
+* **A prisoner is taken for granted.** Several books say "a captured one will
+  tell them", and no fight here ends in a capture, so a win tells it.
+
+Of the 26 left, most have enough clues but every one needs a roll or sits in
+one scene. The rest are the book's own gaps. Nothing was made up to fill one.

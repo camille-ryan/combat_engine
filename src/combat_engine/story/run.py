@@ -3461,6 +3461,40 @@ def learn(campaign: Campaign, scene: Scene, made: Step) -> None:
         _put_on_record(campaign, scene, item.about, item.says)
 
 
+def search(campaign: Campaign, scene: Scene, made: Step) -> None:
+    """Tell the party what they find when it is over. #1964.
+
+    A miss is not printed, as in `look_round`: it would be a hint. It is on
+    `Step.noticing`. Looking uses a board of its own, so it costs nothing.
+    """
+    if not scene.finds or made.outcome == "lost":
+        return
+    table = None
+    totals: dict[tuple[int, str], int] = {}
+    for item in scene.finds:
+        held = campaign.told.find(item.about)
+        if held and item.says in [f.text for f in held.facts]:
+            continue
+        saw: list[str] = []
+        if item.skill:
+            table = table or table_mod.lay(
+                campaign.party, seed=seed_for(campaign, scene, "search"))
+            for slot, sheet in enumerate(campaign.party.sheets):
+                key = (slot, item.skill)
+                if key not in totals:
+                    totals[key] = table.check(slot, item.skill, item.dc).total
+                made.noticing.append((*key, item.dc, totals[key]))
+                if totals[key] >= item.dc:
+                    saw.append(campaign.persona(slot).name or sheet.cls.title())
+            if not saw:
+                continue
+            made.say(f"  {item.skill.title()} DC {item.dc}: {', '.join(saw)}",
+                     "roll", f"  Found by {', '.join(saw)}:")
+        made.say(item.says, "scene")
+        _put_on_record(campaign, scene, item.about, item.says,
+                       told_by=tuple(saw))
+
+
 def _put_on_record(campaign: Campaign, scene: Scene, about: str, says: str,
                    *, told_by: tuple[str, ...] = ()) -> None:
     """Put something the party found out on record, once."""
@@ -4500,6 +4534,7 @@ def step(
     reward(campaign, module, scene, made)
     hoard(campaign, module, scene, made)
     learn(campaign, scene, made)
+    search(campaign, scene, made)
     charge(campaign, scene, made)
 
     # **The hours the scene took, before the grant and after the body.**

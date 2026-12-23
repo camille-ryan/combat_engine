@@ -127793,6 +127793,89 @@ def three_or_fewer_heroes_meet_a_fight_priced_by_the_head(out: Result) -> None:
              f"{len(step.enemies)} {step.notes}")
 
 
+def the_party_finds_the_letter_when_the_fight_is_won(out: Result) -> None:
+    """Books put their clues on a body or in a chest. #1964."""
+    from dataclasses import asdict
+
+    from combat_engine.story import clues, importer
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    letter = {"says": "A letter in green wax. It orders the bridge burned.",
+              "about": "the letter"}
+    hidden = {"says": "Under the boards is a map of the mill.",
+              "about": "the map", "skill": "perception", "dc": 1}
+    lost = dict(hidden, says="A ring is sewn into the lining.",
+                about="the ring", dc=60)
+
+    def raw(kind: str = "combat", *finds: dict, **more: Any) -> dict:
+        body = ({"foes": [{"count": 1, "words": ["humanoid"],
+                           "role": "brute", "rank": "minion"}]}
+                if kind == "combat" else {})
+        return {"id": "probe", "party_level": 1, "party_size": 4,
+                "start": "yard", "scenes": [
+                    {"id": "yard", "kind": kind, "name": "Yard",
+                     "sets": "A yard.", "finds": list(finds), "exits": ["end"],
+                     **body, **more},
+                    {"id": "end", "kind": "roleplay", "name": "End",
+                     "sets": "Over.", "exits": []}]}
+
+    def built(*finds: dict) -> mod.Module:
+        return mod.parse(raw("combat", *finds), Path("<driver>"))
+
+    def refused(kind: str, find: dict, **more: Any) -> str:
+        try:
+            mod.parse(raw(kind, find, **more), Path("<driver>"))
+        except mod.ModuleError as e:
+            return str(e)
+        return ""
+
+    module = built(letter, hidden, lost)
+    won = run_mod.begin(module, seed=3)
+    before = [asdict(s) for s in won.party.sheets]
+    step = run_mod.step(won, module, record=False, god=True)
+    said = [str(ln) for ln in step.lines]
+    out.that(said.count(letter["says"]) == 1 and hidden["says"] in said,
+             "what lies in sight and what a look finds are both told", f"{said}")
+    out.that(said and not any("ring" in t or "60" in t for t in said),
+             "what nobody finds is not hinted at", f"{said}")
+    out.that(any(n[1] == "perception" and n[2] == 60 for n in step.noticing),
+             "though the miss is on the step for whoever checks", "")
+    kept = {a: won.told.find(a) for a in ("the letter", "the map", "the ring")}
+    out.that(bool(kept["the letter"] and kept["the map"])
+             and kept["the ring"] is None,
+             "what is found is on record for every later scene", f"{kept}")
+    spent = run_mod.begin(module, seed=3)
+    run_mod.search(spent, module.scene("yard"), run_mod.Step(module.scene("yard")))
+    out.that([asdict(s) for s in spent.party.sheets] == before,
+             "and looking costs nothing", "")
+    again = run_mod.Step(module.scene("yard"))
+    run_mod.search(won, module.scene("yard"), again)
+    out.that(not again.lines,
+             "coming back does not find it twice", f"{again.lines}")
+    beaten = run_mod.begin(module, seed=3)
+    down = run_mod.Step(module.scene("yard"), outcome="lost")
+    run_mod.search(beaten, module.scene("yard"), down)
+    out.that(not down.lines and beaten.told.find("the letter") is None,
+             "a party that loses finds nothing", f"{down.lines}")
+
+    out.that("affordance" in refused("roleplay", letter),
+             "a conversation has its own way to find things", "")
+    for bad, why in ((dict(letter, about=""), "'about'"),
+                     (dict(letter, says=""), "'says'"),
+                     (dict(letter, skill="perception"), "both"),
+                     (dict(letter, dc=15), "both"),
+                     (dict(hidden, skill="sniffing"), "not a skill")):
+        out.that(why in refused("combat", bad), f"refused: {bad}",
+                 refused("combat", bad))
+    how = {(x.how, x.free) for x in clues.lines(module.scene("yard"))
+           if x.text != "A yard."}
+    out.that(how == {("found afterwards", True), ("perception roll", False)},
+             "and the clue report counts them", f"{how}")
+    out.that("`finds`" in importer.BRIEF,
+             "and whoever converts a book is told to look for them", "")
+
+
 def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     """One hero for certain, then whoever they choose. #1768.
 
@@ -177523,6 +177606,10 @@ DRIVERS = {
     "short_party": (
         three_or_fewer_heroes_meet_a_fight_priced_by_the_head,
         "three or fewer heroes meet a fight priced by the head (#1963)",
+    ),
+    "found_after": (
+        the_party_finds_the_letter_when_the_fight_is_won,
+        "a letter or a map is found once the fight is won, and kept (#1964)",
     ),
     "gather_party": (
         the_player_gathers_a_party_at_an_inn,
