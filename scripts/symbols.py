@@ -1806,6 +1806,9 @@ READERS: dict[str, list[str]] = {
         "can_walk",
         "can_wield",
         "granted_actions", "held_by", "holding", "holds_somebody",
+        # Beside `holding`, which answers what is in the hand. These say which
+        # of it made an attack, and a punch is made with none of it. #1953.
+        "swung", "swung_by", "unused", "unused_by",
         # `immune_to` asks about a Condition or one named Keyword;
         # `immune_to_power` asks whether a whole class of power may touch
         # this creature, which is the printed "Immune poison".
