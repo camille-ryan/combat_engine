@@ -131396,11 +131396,15 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
     )
 
     # -- through a whole fight ---------------------------------------------
-    def play(foes: list[dict], seed: int = 7) -> tuple:
+    def play(foes: list[dict], seed: int = 7, hp: int = 0) -> tuple:
         built = mod.parse(
             {"id": "probe", "party_level": 2, "party_size": 4,
-             "start": "wave", "scenes": [scene_of(foes)]}, Path("<driver>"))
+             "start": "wave",
+             "scenes": [{**scene_of(foes), "xp": 3000} if hp
+                        else scene_of(foes)]}, Path("<driver>"))
         campaign = run_mod.begin(built, seed=seed)
+        for sheet in campaign.party.sheets if hp else ():
+            sheet.hp, sheet.surges = hp, 0
         made = run_mod.step(campaign, built, record=False)
         return campaign, made
 
@@ -131466,6 +131470,41 @@ def reinforcements_arrive_on_their_round_and_not_at_the_start(out: Result) -> No
         "size the budget paid for",
         f"board {len(many.enemies)} vs {len(plain.enemies)}, "
         f"arrived {len(many.arrived)}",
+    )
+
+    # **A board cleared early does not cancel who is still to come.** The
+    # fight ended there, so a leader sent in third was never met. #1994.
+    LONE = {"count": 1, "role": "skirmisher", "rank": "minion"}
+    LATER = {"count": 1, "role": "brute", "rank": "standard", "at": 12}
+    _, early = play([LONE, LATER])
+    out.that(
+        len(early.arrived) == 1 and early.arrived_worth == early.arrived
+        and early.rounds < 12 and early.outcome == "won",
+        "a party that clears the board before a wave is due meets it anyway, "
+        "at once, and has to beat it to win",
+        f"arrived {early.arrived}, {early.outcome} in {early.rounds} rounds",
+    )
+    _, alone = play([LONE])
+    _, loose = play([LONE, {**LATER, "worth": False}])
+    out.that(
+        loose.arrived == [] and loose.rounds == alone.rounds,
+        "but a wave worth nothing does not hold the fight open, or a page's "
+        "ten rounds of stragglers would all have to be waited for",
+        f"arrived {loose.arrived}, {loose.rounds} rounds vs {alone.rounds}",
+    )
+    _, drip = play([LONE, {**LATER, "rank": "minion", "at": 3, "every": 1,
+                           "until": 6}])
+    out.that(
+        len(drip.arrived) == 4 and drip.outcome == "won",
+        "and a repeating one that pays comes exactly as often as printed, "
+        "never twice for a round it was early for",
+        f"{len(drip.arrived)} arrived over {drip.rounds} rounds",
+    )
+    _, beaten = play([{**LATER, "count": 12, "at": 1}, LATER], hp=1)
+    out.that(
+        beaten.outcome == "lost" and beaten.arrived == [],
+        "and nobody walks on to a party that has already lost",
+        f"{beaten.outcome}, arrived {beaten.arrived}",
     )
 
 
