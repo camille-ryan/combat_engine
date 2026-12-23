@@ -3225,3 +3225,9 @@ rests with nothing on a page, and 1 conclusion that has no heading.
 * **Being placed does not open the book.** With every scene visited, 1,993 of
   3,158 facts are on a visited page. The rest are on background, maps and
   reference pages no scene covers, and need the "anybody may know" sort.
+
+**The sort is `hearsay`, and its prompt is the one the tests ran on** (#1917,
+last round: 0 of 100 questions gave a later fact away, one reader). It has
+not been scored alone on the whole of any adventure. Three states and not two:
+a blank answer from the model stays unsorted, so the next run asks it again,
+where a `False` would have looked like a decision.
