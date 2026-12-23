@@ -168293,6 +168293,7 @@ def rows_that_stand_somebody_up(out: Result) -> None:
     Each row is played: with nobody in the way, with somebody on top, and
     with somebody on top and nowhere to step.
     """
+
     from combat_engine.content import dummy
     from combat_engine.engine.components import Health, Position, Powers
     from combat_engine.engine.dsl import use
@@ -168307,7 +168308,10 @@ def rows_that_stand_somebody_up(out: Result) -> None:
 
     ring = {(x, y) for x in (4, 5, 6) for y in (4, 5, 6)} - {(5, 5)}
 
-    def play(ref: str, crowded: bool, shut: bool) -> tuple[World, int]:
+    def play(
+        ref: str, crowded: bool, shut: bool, prone: bool = True,
+        decide: Callable | None = None,
+    ) -> tuple[World, int]:
         w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
         # The nearest square to it, so what is conjured lands beside it.
         w.decide = lambda who, kind, options, why="", **k: min(
@@ -168315,6 +168319,7 @@ def rows_that_stand_somebody_up(out: Result) -> None:
             if isinstance(o, tuple) and len(o) == 2 else 0)
         me = dummy.spawn(w, square=(5, 5), team=Team.PC)
         aide = dummy.spawn(w, square=(4, 5), team=Team.PC)
+        w.decide = decide or w.decide
         body = w.need(me, Health)
         body.dies_at_zero, body.surges = False, 5
         user = aide if ref in ("p10072", "p12698") else me
@@ -168325,7 +168330,7 @@ def rows_that_stand_somebody_up(out: Result) -> None:
             use(w, aide, ref)
         if ref == "p12698":
             w.damage(me, me, body.hp + 1)
-        else:
+        elif prone:
             w.effects.apply(me, me, When.ENCOUNTER, label="drivers:down",
                             conditions=(Condition.PRONE,))
         if crowded:
@@ -168357,6 +168362,29 @@ def rows_that_stand_somebody_up(out: Result) -> None:
         far = distance(w.need(me, Position).square, (5, 5))
         out.that(is_(w, me, Condition.PRONE) and far == 0,
                  f"{ref}: and nowhere to step, it stays down", f"went {far}")
+
+    def far_off(o: object) -> int:
+        return distance(o, (5, 5)) if isinstance(o, tuple) and len(o) == 2 else 0
+
+    w, me = play("p10500", False, False,
+                 decide=lambda who, kind, options, why="", **k: max(options, key=far_off))
+    out.that(distance(w.need(me, Position).square, (5, 5)) == 1,
+             "p10500: having stood it shifts 1, not the 3 of one already up")
+    w, me = play("p11232", True, False, prone=False)
+    out.that(w.need(me, Position).square == (5, 5),
+             "p11232: already up, it is not moved out of a friend's square")
+
+    asked: list = []
+
+    def decline(who: int, kind: str, options: list, why: str = "", **k: object) -> object:
+        if "stand up" in str(why):
+            asked.append(who)
+            return False if False in options else options[-1]
+        return min(options, key=far_off)
+
+    w, me = play("p10072", False, False, decide=decline)
+    out.that(asked == [me] and is_(w, me, Condition.PRONE),
+             "p10072: *can* stand, so it is asked and may say no", f"{asked}")
 
 
 def an_action_can_be_billed_to_somebody_else(out: Result) -> None:
