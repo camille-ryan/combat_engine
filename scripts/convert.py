@@ -95,7 +95,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from combat_engine.story import intake, propose
+from combat_engine.story import intake, llm, propose
 from combat_engine.story import module as module_mod
 
 #: Scenes enriched per publish. Small, because `module.parse` is
@@ -116,7 +116,9 @@ def _pages(spec: str, module_id: str) -> list[int]:
 
 def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
             skeleton: bool = False, budget: float = 0.0,
-            batch: int = BATCH, use_outline: bool = False) -> int:
+            batch: int = BATCH, use_outline: bool = False,
+            url: str = "http://127.0.0.1:11434",
+            model: str = "qwen3:14b") -> int:
     """Propose, adjudicate, build and enrich. Returns a shell exit code."""
     pages = _pages(pages_spec, module_id)
     arm = propose.ARM
@@ -131,10 +133,16 @@ def convert(module_id: str, *, pages_spec: str = "", dry: bool = False,
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
     ruled = propose.adjudicate(
         module_id, pages, classify=intake.classifier(),
+        same=propose.same_heading(llm.Role(
+            model=model, base_url=url, temperature=0.0, max_tokens=600,
+            num_ctx=8192, timeout=200, think=False)),
         use_outline=use_outline, checkpoint=checkpoint, budget=budget)
     print(f"\n  ruled {len(ruled.rulings)}  resumed {ruled.resumed}  "
           f"unruled {ruled.unruled}  {ruled.seconds:.0f}s")
     print(f"  actions {ruled.actions}")
+    print("  labels every chapter has, folded: "
+          + (", ".join(sorted(ruled.parts))
+             or "none, or no model answered at " + url))
     if ruled.stopped:
         # **Said out loud, because a stopped run looks like a finished one.**
         # The checkpoint makes it resumable; nothing else says it was cut.
@@ -244,6 +252,11 @@ def main() -> int:
                     help="seconds to spend adjudicating before stopping. "
                          "The run stays resumable: re-run to carry on from "
                          "the checkpoint")
+    ap.add_argument("--url", default="http://127.0.0.1:11434",
+                    help="where the model for repeated headings is served")
+    ap.add_argument("--model", default="qwen3:14b",
+                    help="asked once about each repeated heading. The rest "
+                         "of the run uses the local 7B")
     ap.add_argument("--batch", type=int, default=BATCH,
                     help=f"scenes enriched per publish (default {BATCH}). "
                          f"`module.parse` is all-or-nothing, so this is "
@@ -262,7 +275,8 @@ def main() -> int:
     args = ap.parse_args()
     return convert(args.module, pages_spec=args.pages, dry=args.dry,
                    skeleton=args.skeleton, budget=args.budget,
-                   batch=args.batch, use_outline=args.outline)
+                   batch=args.batch, use_outline=args.outline,
+                   url=args.url, model=args.model)
 
 
 if __name__ == "__main__":

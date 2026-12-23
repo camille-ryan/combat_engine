@@ -168364,6 +168364,101 @@ def an_imported_scene_never_shows_the_players_the_notes(
              "THE CONTROL: the DM's half still has it")
 
 
+def a_label_every_chapter_has_is_not_a_place(out: Result) -> None:
+    """`story/propose.py`: repeated headings, short ones, and lost pages.
+
+    A book prints its chapter's recap and wrap-up under the same heading every
+    chapter, and each one became a place the party walks into. #1830. The
+    model is a stand-in; the pass, its checkpoint and the module are real.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine.story import propose
+
+    body = " The party can look around here and speak to whoever is about."
+    #: page: the headings on it. The gate is met twice, the wrap-up each time.
+    book = {
+        1: ["The Old Mill"], 2: ["Wrap-Up"], 3: ["The Gate"], 4: ["Wrap-Up"],
+        5: ["The Long Bridge"], 6: ["Wrap-Up"], 7: ["The Salt Market"],
+        8: ["The Salt Market"], 9: ["The Salt Market"],
+        10: ["The Long Bridge"], 11: ["The Watch"],
+    }
+    pages = {n: "\n".join(f"## {h}\n{body}" for h in heads)
+             for n, heads in book.items()}
+    pages[11] = "They speak of the watch over the river." + body
+    cands = [propose.Candidate(n, h, "outline", 0, body)
+             for n, heads in book.items() for h in heads]
+    asked: list[tuple[str, int]] = []
+
+    def same(places: list) -> str:
+        asked.append((places[0].text, len(places)))
+        return "part" if places[0].text == "Wrap-Up" else "name"
+
+    def rule(batch: list) -> list[dict]:
+        return [{"n": i, "action": "scene", "kind": "roleplay"}
+                for i, _c in enumerate(batch, 1)]
+
+    real = propose.candidates, propose.page_text
+    propose.candidates = (  # ty: ignore[invalid-assignment]
+        lambda *_a, **_k: cands)
+    propose.page_text = (  # ty: ignore[invalid-assignment]
+        lambda _m, n: pages.get(n, ""))
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            kept = Path(tmp) / "rulings.jsonl"
+
+            def go(ask: Callable | None) -> propose.Ruled:
+                return propose.adjudicate("label-probe", list(pages),
+                                          rule=rule, same=ask,
+                                          checkpoint=kept, say=False)
+
+            first = go(same)
+            once = list(asked)
+            again = go(same)
+            stored = [json.loads(x) for x in kept.read_text().splitlines()]
+            made = propose.as_module("label-probe", first, list(pages))
+            alone = propose.adjudicate("label-probe", list(pages), rule=rule,
+                                       say=False)
+            silent = propose.adjudicate("label-probe", list(pages), rule=rule,
+                                        same=lambda _places: "", say=False)
+    finally:
+        propose.candidates, propose.page_text = real
+
+    out.that({2, 4, 6} <= set(alone.scenes),
+             "THE CONTROL: judged one at a time, the wrap-ups are places",
+             f"{sorted(alone.scenes)}")
+    out.that(not {2, 4, 6} & set(first.scenes)
+             and [a for p, _t, a, _k in first.rulings if p in (2, 4, 6)]
+             == ["subblock"] * 3,
+             "asked about together they are folded, not thrown away",
+             f"{sorted(first.scenes)}")
+    out.that({7, 8, 9} <= set(first.scenes),
+             "a place the book comes back to stays a place",
+             f"{sorted(first.scenes)}")
+    out.that(sorted(once) == [("The Salt Market", 3), ("Wrap-Up", 3)],
+             "each is asked about once with every page it is on, and a "
+             "heading on two pages is not asked about", f"{once}")
+    out.that(asked == once and again.scenes == first.scenes
+             and sum(r.get("what") == "group" for r in stored) == 2,
+             "a run picked up again does not ask twice and lands the same",
+             f"{asked}")
+    out.that(silent.scenes == alone.scenes and not silent.parts,
+             "with no model the pass is what it was",
+             f"{sorted(silent.scenes)}")
+    out.that(3 in first.scenes and 11 not in first.scenes,
+             "a short heading on a line of its own is on the page, and one "
+             "only spoken of in a sentence",
+             f"{sorted(first.scenes)} {first.refused}")
+    spans = [tuple(map(int, s["_pages"].split("-"))) for s in made["scenes"]]
+    held = {n for lo, hi in spans for n in range(lo, hi + 1)}
+    out.that(held == set(pages) and any(
+        f["dropped"] == 5 for f in made["_folded"]),
+        "and a page whose heading is dropped for a later copy is still read",
+        f"{spans} {made['_folded']}")
+
+
 def a_roster_line_is_one_creature_and_nobody_goes_unpaid(out: Result) -> None:
     """A named line fields one creature, and a short budget cuts the horde.
 
@@ -170997,6 +171092,11 @@ DRIVERS = {
         an_imported_scene_never_shows_the_players_the_notes,
         "an imported scene tells the players what they can see, never the "
         "DM's page",
+    ),
+    "repeated_headings": (
+        a_label_every_chapter_has_is_not_a_place,
+        "a heading every chapter has is folded and not a place, and no page "
+        "is lost with it",
     ),
     "roster_line": (
         a_roster_line_is_one_creature_and_nobody_goes_unpaid,

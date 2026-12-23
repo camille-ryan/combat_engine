@@ -1512,3 +1512,24 @@ first by Claude and not checked by anybody.
   The person in that scene is described as fighting, which is likely why.
 * 15 deliberate breaks, all caught. Two were missed at first and the check's
   sample page was made harder.
+
+### Headings every chapter has
+
+#1830, #1889, #1890. A chapter's recap or wrap-up became a place the party
+walks into. Judged one heading at a time the 2nd-edition book gave 20 of
+those. Now each heading on 3 or more pages is asked about once, with four of
+its places shown together. The 14B decides; there is no list of words.
+
+| | |
+|---|---|
+| standing labels found, six books | 41 of 43 |
+| hand-labelled 4e headings folded | 20 of 31 sub-sections, 0 of 10 scenes |
+| real names on 3 or more pages wrongly called a label | 1 of 19 |
+
+* **Three pages, not two**, was chosen after seeing the answers: at two, 8 of
+  31 real names were called a label. Most were a contents list and its chapter.
+* Two bugs turned up on the way. A dropped repeat took its pages with it, and
+  a heading under 12 letters could never be a scene.
+* The 2nd-edition book rebuilt with all three, saved page readings reused: no
+  fight or person lost, three recaps gone, three real places gained.
+* **The copy on disk has not been rebuilt.** That needs the 7B as well.
