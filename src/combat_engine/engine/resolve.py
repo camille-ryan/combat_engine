@@ -1493,16 +1493,18 @@ def _long_range(
     if p.reach_of(branch).kind != "ranged":
         return 0
     gear = world.get(attacker, Gear)
-    weapon = gear.ranged if gear is not None else None
-    if weapon is None or weapon.ranged is None:
+    weapon = gear.aimed if gear is not None else None
+    # What fires, or else what is thrown: the same order `dsl` takes the range in.
+    band = (weapon.ranged or weapon.thrown) if weapon is not None else None
+    if band is None:
         return 0
-    normal = weapon.ranged[0] + _stretched(
+    normal = band[0] + _stretched(
         world, attacker, "ranged",
         {**ctx, "power": power, "range_kind": "ranged"},
         # The weapon's own short range is the base a doubling scales, so
         # the long-range penalty moves with the card rather than being
         # worked out from the printed number while the attack uses another.
-        printed=weapon.ranged[0],
+        printed=band[0],
     )
     if distance_between(world, attacker, target) <= normal:
         return 0
