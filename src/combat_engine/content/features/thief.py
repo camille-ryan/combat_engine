@@ -200,6 +200,7 @@ def thief_sneak(c: Cast) -> None:
         applies=lambda target: has_combat_advantage(c.world, c.me, target),
         label=SNEAK,
         per_turn=True,
+        armed=True,
     )
 
 

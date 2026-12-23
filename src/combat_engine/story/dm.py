@@ -450,9 +450,9 @@ class DM:
             # fall back to the engine's own chooser rather than guessing -- a
             # wrong name here would roll the wrong character's dice and
             # nothing downstream would notice.
-            from .challenge import taking_turns
+            from .challenge import leading
 
-            return taking_turns(run, table)
+            return leading(run, table)
         if got.get("how"):
             self.said.append(f"[{run.scene.id}] {who}: {got['how']}")
         return names.index(who), skill

@@ -207,6 +207,20 @@ def _level(story: Story) -> int:
     return max((s.level for s in story.campaign.party.sheets), default=0)
 
 
+def _heroes(campaign: Campaign) -> list[dict[str, Any]]:
+    """How each hero is holding up. `None` is as many as a fresh one has. #1945."""
+    control = campaign.control
+    return [{
+        "name": sheet.cls,
+        "yours": i < len(control) and control[i] == "human",
+        "hp": sheet.hp,
+        "hp_max": sheet.max_hp,
+        "surges": sheet.surges,
+        "items": sum(sheet.carried.values()),
+        "dead": sheet.down,
+    } for i, sheet in enumerate(campaign.party.sheets)]
+
+
 def next_up(story: Story) -> list[dict[str, Any]]:
     """The adventures this party could play on into, nearest its level first. #1933.
 
@@ -273,7 +287,7 @@ def state(story: Story) -> dict[str, Any]:
         # the worker being busy. #931. Empty whenever no model is being
         # asked, and never `thinking` for a model with no reasoning phase.
         "phase": story.phase,
-        "party": run_mod.party_line(story.campaign),
+        "heroes": _heroes(story.campaign),
         # Set when the worker is parked waiting for the person to speak.
         "asking": (
             {"slot": question.chooser, "prompt": question.prompt}

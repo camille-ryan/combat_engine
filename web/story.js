@@ -60,11 +60,35 @@ function addLines(lines) {
   box.scrollTop = box.scrollHeight;
 }
 
+/** One hero: a name, a bar, and the numbers in words. */
+function heroChip(hero) {
+  const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const whole = hero.hp === null || hero.hp >= hero.hp_max;
+  const chip = document.createElement("div");
+  chip.className = `hero${hero.dead ? " hero-dead" : ""}`;
+  const name = document.createElement("b");
+  name.textContent = hero.name[0].toUpperCase() + hero.name.slice(1)
+    + (hero.yours ? " (you)" : "");
+  const bar = document.createElement("span");
+  bar.className = "hero-bar";
+  const full = document.createElement("i");
+  full.style.width = `${whole ? 100 : Math.max(0, (100 * hero.hp) / hero.hp_max)}%`;
+  bar.append(full);
+  const says = document.createElement("span");
+  says.textContent = hero.dead ? "dead" : [
+    whole ? "unhurt" : `${hero.hp} of ${hero.hp_max} hit points`,
+    hero.surges === null ? "all healing surges" : count(hero.surges, "healing surge"),
+    ...(hero.items ? [count(hero.items, "item")] : []),
+  ].join(", ");
+  chip.append(name, bar, says);
+  return chip;
+}
+
 function draw(st) {
   $("module-name").textContent = st.module || "Story";
   $("scene-line").textContent = st.scene_name
     ? `${st.scene_name} (${st.scene_kind})` : "";
-  $("party-line").textContent = st.party || "";
+  $("party-line").replaceChildren(...(st.heroes || []).map(heroChip));
   addLines(st.lines || []);
 
   const asking = Boolean(st.asking);

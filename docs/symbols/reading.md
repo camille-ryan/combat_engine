@@ -297,6 +297,14 @@ Readers in `combat_engine.engine.query`, which is the other half of what a row c
   - Has this creature a copy of its throwable left to throw?
 - `query.rideable_by(world: 'World', mount: 'int') -> 'frozenset[str]'`
   - Which rider sizes this creature may carry **despite the size rule**.
+- `query.swung(world: 'World', eid: 'int', ctx: 'dict[str, Any]') -> 'Weapon | None'`
+  - Which weapon made this attack, or None for a punch.
+- `query.swung_by(world: 'World', ev: 'Any') -> 'Weapon | None'`
+  - `swung`, asked of an attack event.
+- `query.unused(world: 'World', eid: 'int', ref: 'str', power: 'str') -> 'bool'`
+  - Is `ref` a row of the weapon in this creature's hand, while it punches?
+- `query.unused_by(world: 'World', eid: 'int', ref: 'str', ev: 'Any') -> 'bool'`
+  - `unused`, asked of something this creature just did.
 
 ## what has already happened
 

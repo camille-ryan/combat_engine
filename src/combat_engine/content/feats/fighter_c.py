@@ -77,6 +77,7 @@ from combat_engine.engine.query import (
     has_combat_advantage,
     moved_this_action,
     power_moves,
+    swung,
 )
 from combat_engine.engine.resolve import MARK_PENALTY as MARK_KEY
 
@@ -1332,8 +1333,7 @@ def f2475(c: Cast) -> None:
         declared = get(str(ctx.get("power", "")))
         if declared is None or Keyword.WEAPON not in declared.keywords:
             return False
-        gear = c.world.get(me, Gear)
-        held = gear.main if gear is not None else None
+        held = swung(c.world, me, ctx)
         return held is not None and held.two_handed != two_handed
 
     c.bonus("attack", 1, on=me, until=When.ENCOUNTER, kind="untyped",

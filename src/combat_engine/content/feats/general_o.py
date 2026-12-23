@@ -108,6 +108,7 @@ from combat_engine.engine.query import (
     has_combat_advantage,
     light_level,
     squares,
+    swung,
     team,
 )
 
@@ -224,7 +225,8 @@ def _weapon_attack(c: Cast, *groups: str):  # noqa: ANN202
     """"Weapon attack rolls you make with an X", as an attack-context gate."""
 
     def gate(ctx: dict[str, Any]) -> bool:
-        return _keyworded(ctx, Keyword.WEAPON) and _group(c, *groups)
+        return (_keyworded(ctx, Keyword.WEAPON) and _group(c, *groups)
+                and swung(c.world, c.me, ctx) is not None)
 
     return gate
 

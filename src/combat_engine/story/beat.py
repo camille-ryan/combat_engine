@@ -448,6 +448,9 @@ class Playing:
     #: Lore facts already rolled for, so a `once` row is not re-rolled on
     #: a second visit. Carried in from the campaign, not reset per scene.
     asked: set[str] = field(default_factory=set)
+    #: Slots with something of their own to try this beat, so nobody counts
+    #: them as free to help. Set before the first roll. #1931.
+    trying: set[int] = field(default_factory=set)
     #: Affordance ids actually **won**. `spent` is not the same thing -- it
     #: includes failures, and a failed Perception does not reveal anybody.
     found: set[str] = field(default_factory=set)
@@ -2340,6 +2343,7 @@ def one_beat(
 
     # -- match, then roll
     picks = director.match(playing, beat.intents)
+    playing.trying = {slot for slot, wanted in picks.items() if wanted != "none"}
     for intent in beat.intents:
         wanted = picks.get(intent.slot, "none")
         chosen = playing.affordance(wanted) if wanted != "none" else None

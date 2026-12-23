@@ -40,7 +40,7 @@ from combat_engine.engine import (
     power,
 )
 from combat_engine.engine.dsl import get
-from combat_engine.engine.query import allies, holding
+from combat_engine.engine.query import allies, holding, swung
 
 # **Every clause of this card is written into the row it names**, per #550.
 # `p971`'s moved first and the other three now. None of the four survived
@@ -154,7 +154,8 @@ def f1032(c: Cast) -> None:
     group = arm.group
     c.bonus(
         "attack", 1, on=c.me, until=When.ENCOUNTER, kind="feat",
-        when=lambda ctx: bool(holding(c.world, c.me, group))
+        when=lambda ctx: swung(c.world, c.me, ctx) is not None
+        and bool(holding(c.world, c.me, group))
         and (p := get(ctx.get("power", ""))) is not None
         and Keyword.WEAPON in p.keywords,
     )

@@ -3301,3 +3301,76 @@ in none of the DM's prompts, because `look_round` said it and kept nothing.
 It is stored with the names of whoever beat the number, and the DM reads "Only
 X noticed this". The bare sentence would have been handed over as plain truth,
 and the stranger being asked was not in the room.
+
+## A line carries a ref beside its words, never a name in them (#1945)
+
+`Line.shown` was only ever written for dice, so every other note reached the
+player as the log's own text: item refs, parcel counts, issue numbers, scene
+and quest ids, and the scale a fight was multiplied by. Each now has both
+halves, and `drivers.plain_lines` plays the scene that prints each one.
+
+**The name is added by whoever shows the line.** The page has a switch that
+hides printed names and `story/` cannot see it, so a line with the name already
+in it would get past the switch. `Line.things` holds the ref and our own word
+for it, and `Line.named(look)` puts the name in for a caller that may.
+
+**A reward's fading is not told to the player.** Nothing takes one away again,
+so saying it goes would be a promise the game does not keep. The log still
+names the level.
+
+Two of twelve deliberate breaks stayed green at first. The board only ever
+drew the level's first parcel, which is a gift, so the item line had never been
+printed; and nothing asked that a line whose log names a ref also carries it.
+
+## A challenge is lost the way its page says (#1931)
+
+Camille, 2026-12-23: *"for 4e adventures, I would just do what's written for
+the skill challenges."*
+
+`Scene.failures` is the page's own count where it prints one, and the rule's
+three where it does not. Three pages of one early book need it: two print six
+failures and one prints two. `Scene.xp_if_lost` is for the one page that pays
+its XP either way.
+
+Written into the four adventures that print challenges, by hand from the pages.
+Do not tune the printed numbers when a party loses: look first at how the
+party is playing.
+
+## The best hero leads and the rest help (#1931)
+
+The first measurement of those challenges had two of them lost 60 times in 60,
+and it was the party's play, not the pages. The default chooser gave everybody
+a turn, so a hero rolled what they were worst at; nobody could help; and the
+chooser compared a hero with the band's number even where the page printed its
+own, which sent them to a skill printed at 26.
+
+`challenge.leading` follows the aid another entry in the compendium: the
+highest modifier leads, up to four help, +2 for each that manages it, -1 for
+each that does not. A hero helps only at even odds or better. **Nobody has to
+take a turn**: by a published account of how the rule changed, the first book
+made everybody act in order, its 2008 correction dropped that, and the 2010
+rules leave an order to the DM. The books' own text was not to hand.
+
+60 plays each on the game's own code, twelve dealt parties, at the level each
+is met:
+
+| challenge | in turns, no help | led and helped |
+|---|---|---|
+| gate into a town | 57 | 60 |
+| crossing the town | 23 | 60 |
+| shrine doors | 21 | 59 |
+| three ghosts | 0 | 39 |
+| price of a tower | 0 | 49 |
+
+The first column is a small simulation of the same pages, not this code; for
+the shrine it has the talking only, without the lock. The second DM book says
+to rein helping in if it is overused, so `HELPERS` is the number to lower if
+challenges feel too easy.
+
+`Try.rises`, `Try.counts` and `Scene.ahead` are three rules those pages print:
+a DC that goes up with each use, one success that ends it, and a head start for
+the way the party came.
+
+**Not carried.** Two would make it harder: the town page's surprises,
+which are group checks the DM may spring; a lie that stops working once it has
+failed. One would make it easier: a bribe that lowers a DC.

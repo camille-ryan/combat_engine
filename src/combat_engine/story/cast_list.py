@@ -776,7 +776,7 @@ def resolve(
                 out.notes.append(
                     f"{scene.id}: a wave of {spec.count} arrives from round "
                     f"{spec.at} and is worth no XP by the module's own rule, "
-                    f"so {unpaid:.0f} XP of threat is unpriced (#958)"
+                    f"so {unpaid:.0f} XP of threat is unpriced"
                 )
             out.notes.append(
                 f"{scene.id}: {spec.count} arrive at the start of round "

@@ -94,7 +94,7 @@ from combat_engine.engine.events import (
     PowerResolved,
     SkillCheck,
 )
-from combat_engine.engine.query import allies, has_combat_advantage
+from combat_engine.engine.query import allies, has_combat_advantage, swung_by
 
 from .styles import (
     among,
@@ -659,7 +659,8 @@ def f2338(c: Cast) -> None:
         )
 
     def exempt(ev: Any) -> None:
-        if ev.attacker != me or not _holding(c, "bow", "crossbow"):
+        if (ev.attacker != me or not _holding(c, "bow", "crossbow")
+                or swung_by(c.world, ev) is None):
             return
         c.no_provoke(from_=ev.target, on=me, until=When.EOT)
 

@@ -60,6 +60,8 @@ from .query import (
     set_items_on,
     set_of,
     squares,
+    unused,
+    unused_by,
 )
 from .resolve import AttackResult, attack, deal_damage, heal, settle, temp_hp
 from .rng import Roll, average
@@ -473,6 +475,10 @@ def _associate_size(ref: str) -> Size:
         if member.value == word:
             return member
     return _Size.MEDIUM
+
+
+#: What a weapon in hand can add to an attack made with it.
+_SWINGS = ("attack", "damage", "crit_damage", "crit_range")
 
 
 @dataclass
@@ -4635,6 +4641,17 @@ class Cast:
         # was right about the superior weapon and wrong about the warhammer.
         return gear.proficient_with(arm) or arm.ref in gear.trained
 
+    def _punching(self, gear: Gear) -> bool:
+        """Is this a punch, or a row riding on this creature's own punch? #1952."""
+        if gear.barehanded(self.ref):
+            return True
+        p = self._declared()
+        if p is not None and p.attack is not None:
+            return False
+        ev = self.trigger
+        return (getattr(ev, "attacker", None) == self.me
+                and gear.barehanded(getattr(ev, "power", "") or ""))
+
     def _wielded(self) -> Weapon | None:
         """The weapon this power swings or fires.
 
@@ -4659,6 +4676,8 @@ class Cast:
             ranged = self.ranged
         else:
             ranged = p is not None and Keyword.RANGED in self.keywords_of(p)
+        if self._punching(gear):
+            return None
         return gear.ranged if ranged and gear.ranged else gear.main
 
     def _enhancement_of(self, p: Power | None) -> int:
@@ -4858,6 +4877,8 @@ class Cast:
                 (w for w in gear.weapons if w.ref == gear.swinging), None)
             if named is not None:
                 return named
+        if self._punching(gear):
+            return None
         weapon = gear.off if hand == "off" else gear.main
         p = self._declared()
         # The branch is the better answer where there is one: a row printing
@@ -20799,6 +20820,13 @@ class Cast:
             from .components import _CLIP
 
             key = f"{key} {_CLIP}"
+        if who == self.me and self.ref.startswith("i") and key in _SWINGS:
+            card = when
+
+            def when(ctx: dict[str, Any]) -> bool:
+                return (not unused(self.world, self.me, self.ref,
+                                   ctx.get("power") or "")
+                        and (card is None or card(ctx)))
         if dtype is not None and key not in ("damage", "crit_damage"):
             raise ValueError(
                 f"{self.ref}: c.bonus(dtype=) is the type of the extra "
@@ -21688,7 +21716,7 @@ class Cast:
             # every watcher-shaped verb in the surface.
             if holder and holder[0].suspended:
                 return
-            if running:
+            if running or unused_by(self.world, self.me, self.ref, ev):
                 return
             before = len(self.world.bus.log)
             held = len(self.world.effects.live)
@@ -29569,6 +29597,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         fired = p is not None and reach_of(
             self.world, attacker, p
         ).kind == "ranged"
+        if p is not None and gear.barehanded(p.ref):
+            return None
         return gear.ranged if fired and gear.ranged else gear.main
 
     def ammunition(self, ev: Any = None) -> bool:
@@ -30229,7 +30259,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         disagree about the same blow.
         """
         gear = self.world.get(self.me, Gear)
-        if gear is None:
+        if gear is None or self._punching(gear):
             return None
         weapon = gear.ranged if self.ranged and gear.ranged else gear.main
         return weapon.dtype if weapon is not None else None
@@ -30252,10 +30282,12 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         attacker = getattr(ev, "attacker", None) if ev is not None else None
         if attacker is None:
             return None
+        gear = self.world.get(attacker, Gear)
+        if gear is not None and gear.barehanded(getattr(ev, "power", "") or ""):
+            return None
         magic = self.held(on=attacker, what="magic")
         if magic:
             return magic[0]
-        gear = self.world.get(attacker, Gear)
         return gear.main if gear is not None else None
 
     def decay(

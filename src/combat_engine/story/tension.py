@@ -36,6 +36,8 @@ can lose, which is the opposite of tension and release. So:
 
 from __future__ import annotations
 
+from .line import Line
+
 #: How many decided scenes are remembered. Short, because the rule is about
 #: a *recent* record and a long window makes the loop sluggish and then
 #: sudden.
@@ -129,9 +131,11 @@ def why(record: list[str], *, rested: bool = True) -> str:
     """What to print about an unrested fight, or `""`."""
     if rested:
         return ""
-    return (f"No short rest since the last fight, so this one is scaled "
-            f"back (x{UNRESTED}) -- the page's own advice for a party that "
-            "runs on without resting.")
+    return Line(f"No short rest since the last fight, so this one is scaled "
+                f"back (x{UNRESTED}) -- the page's own advice for a party that "
+                "runs on without resting.", "note",
+                "The party has not rested since the last fight, so this one is "
+                "a little smaller.")
 
 
 def band(base: str, record: list[str], bands: tuple[str, ...]) -> str:
@@ -175,9 +179,12 @@ def says(record: list[str], *, fight: bool = False) -> str:
         said = ("The party has been losing, so this scene is pitched "
                 f"easier (x{EASE}) -- said out loud rather than applied "
                 "quietly.")
+        shown = "The party has been losing, so this is a little easier."
     elif stance > 0:
         said = ("The party has won everything lately, so this scene is "
                 f"pitched harder (x{TIGHTEN}).")
+        shown = ("The party has been winning everything, so this is a little "
+                 "harder.")
     else:
         return ""
-    return said + (ONLY_A_CEILING if fight else "")
+    return Line(said + (ONLY_A_CEILING if fight else ""), "note", shown)

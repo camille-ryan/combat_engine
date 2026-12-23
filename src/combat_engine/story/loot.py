@@ -58,7 +58,9 @@ from combat_engine.db import game, localisation
 # the problem `cast_list` already solved for creature names, including the
 # `les` -> `l` fault that cost 45 of 400 names. A copied guard is the thing
 # that goes wrong in the copy, so this imports the one that is measured.
+from . import plain
 from .cast_list import _singulars
+from .line import Line, Thing
 
 
 @lru_cache(maxsize=1)
@@ -127,14 +129,22 @@ def hand_over(sheets: list, grants: tuple) -> list[str]:
     for grant in grants:
         ref = find(grant.what)
         if not ref:
-            notes.append(
+            notes.append(Line(
                 f"the scene hands over {grant.count}x {grant.what!r} and no "
-                "item ref matches it, so nothing was carried away"
-            )
+                "item ref matches it, so nothing was carried away", "note",
+                f"The party is offered this, but the game has no such item, "
+                f"so nobody carries it: {grant.what}.",
+            ))
             continue
         for _ in range(grant.count):
             sheet = sheets[at % len(sheets)]
             sheet.carried[ref] = sheet.carried.get(ref, 0) + 1
             at += 1
-        notes.append(f"carried away: {grant.count}x {ref}")
+        kind = plain.item(ref)
+        notes.append(Line(
+            f"carried away: {grant.count}x {ref}", "note",
+            f"The party is given {kind}"
+            + (f" ({grant.count} of them)" if grant.count > 1 else "") + ".",
+            (Thing(ref, kind, both=True),),
+        ))
     return notes

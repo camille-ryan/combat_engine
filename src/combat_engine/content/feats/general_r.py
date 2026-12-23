@@ -118,6 +118,7 @@ from combat_engine.engine.events import RowStored
 from combat_engine.engine.query import (
     creatures,
     defence,
+    swung,
     team,
     unseen_by,
 )
@@ -322,15 +323,10 @@ def _group_of(c: Cast, ref: str) -> str:
 
 
 def _held(c: Cast) -> list[Any]:
-    """Every weapon in hand. `_main` is the first that can be swung, which
-    is the wrong question for "are you holding a two-handed one"."""
+    """Every weapon in hand. The first that can be swung is the wrong
+    question for "are you holding a two-handed one"."""
     gear = c.world.get(c.me, Gear)
     return list(gear.held) if gear is not None else []
-
-
-def _main(c: Cast) -> Any:
-    gear = c.world.get(c.me, Gear)
-    return gear.main if gear is not None else None
 
 
 def _wielding(c: Cast, *refs: str) -> bool:
@@ -2175,7 +2171,7 @@ def f3615(c: Cast) -> None:
     _NAMED_ARMS = ("w3663", "w3662", "w3630")
 
     def one_handed(ctx: dict[str, Any]) -> bool:
-        arm = _main(c)
+        arm = swung(c.world, me, ctx)
         return (arm is not None and not arm.two_handed) or _wielding(c, *_NAMED_ARMS)
 
     c.bonus(
@@ -3433,7 +3429,7 @@ def f3672(c: Cast) -> None:
     me = c.me
 
     def two_handed_melee(ctx: dict[str, Any]) -> bool:
-        arm = _main(c)
+        arm = swung(c.world, me, ctx)
         return arm is not None and arm.two_handed and not arm.ranged
 
     c.bonus(
