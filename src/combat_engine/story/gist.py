@@ -48,7 +48,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 from .importer import _CHAPTER
-from .module import RANKS, ROLES
+from .module import RANKS, ROLES, SETS_OFF, START_FIGHT
 from .sight import FIGHT, title_only
 
 if TYPE_CHECKING:
@@ -426,6 +426,13 @@ def _only_if(quote: str, body: str) -> bool:
     return bool(re.search(r"\bif\b", body[start:end], re.I))
 
 
+#: Doing this already, or waiting to. A page is mostly about its fight, so this
+#: is what comes back for somebody who has not been provoked yet, and a DM told
+#: it plays it. #1881.
+_FIGHTING = re.compile(
+    r"\b(?:attack|fight|charg|slaughter|strik|ambush|in wait|scrag|combat"
+    r"|battle|engag|slam|captur)\w*", re.I)
+
 #: What a page with no heading is called when the model is asked about it.
 _UNNAMED = "the main encounter on this page"
 
@@ -523,8 +530,10 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
                 scenes.append(talk)
             talk["_gist"] = [note]
             if got.people:
-                talk["npcs"] = [{"name": p["name"], "wants": p["wants"],
-                                 "looks": p["doing"]} for p in got.people]
+                talk["npcs"] = [{
+                    "name": p["name"], "wants": p["wants"],
+                    "looks": "" if _FIGHTING.search(p["doing"])
+                    else p["doing"]} for p in got.people]
             aside[base] = {
                 "id": f"{base}-if", "kind": "combat", **here,
                 "foes": got.wary, "difficulty":
@@ -555,6 +564,9 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
         scene = {k: v for k, v in old.items()
                  if k not in ("foes", "difficulty", "exits")}
         scene["kind"] = "roleplay"
+        # The DM's half. `convert.py --skeleton` leaves it for here.
+        scene.setdefault("brief", " ".join(
+            page_text(_pages(scene)[0]).split())[:1200])
         scenes.append(scene)
         for page in _pages(scene):
             #: Before the scene on its first page, after it on any other.
@@ -592,10 +604,10 @@ def weave(raw: dict[str, Any], page_text: Callable[[int], str],
         sparks = {p["trigger"]: p["name"]
                   for p in scene["_gist"][0]["people"] if p["trigger"]}
         scene["affordances"] = [
-            {"id": "start-a-fight", "leads_to": fight["id"],
+            {"id": START_FIGHT, "leads_to": fight["id"],
              "what": f"attack {them}, draw weapons, or start a fight",
              "win": f"the party attacks {them}"},
-            *({"id": f"sets-off-{n}", "leads_to": fight["id"], "what": what,
+            *({"id": f"{SETS_OFF}{n}", "leads_to": fight["id"], "what": what,
                "win": f"that sets off {who}"}
               for n, (what, who) in enumerate(sparks.items(), 1)),
             *({"id": "move-on", "leads_to": on,

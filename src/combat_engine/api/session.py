@@ -436,7 +436,9 @@ class Session:
                 if any(t in standing for t in option.targets):
                     self.act(i)
                     return
-        raise LookupError(f"{ref} cannot be aimed at {square}")
+        if not standing:
+            raise LookupError("There is nobody there to aim at.")
+        raise LookupError("That power cannot be aimed there.")
 
     def roster_refs(self) -> list[str]:
         """The refs behind the roster, in the order the page is shown them.

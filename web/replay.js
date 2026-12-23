@@ -13,7 +13,7 @@
 import * as anim from "./anim.js";
 import { renderBoard, renderOrder, withNames } from "./board.js";
 import { choiceCard, hideCard, moveCard, showCard } from "./card.js";
-import { clear, div } from "./dom.js";
+import { clear, div, refusal } from "./dom.js";
 import { createStage } from "./stage.js";
 
 const el = {
@@ -57,7 +57,7 @@ const NOISE = new Set([
 
 async function getJSON(url) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
+  if (!res.ok) throw new Error(await refusal(res, url));
   return res.json();
 }
 
@@ -67,7 +67,7 @@ async function postJSON(url, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} — ${url}`);
+  if (!res.ok) throw new Error(await refusal(res, url));
   return res.json();
 }
 

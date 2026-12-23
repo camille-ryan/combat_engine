@@ -42,6 +42,7 @@ const TONES = {
   "mv-risky": { colour: "#f0b429", fill: 0.38, lift: 0.05, pick: true },
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
+  "hl-target": { colour: "#ffe08a", fill: 0.45, lift: 0.059, pick: true },
   "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
   "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
   "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
@@ -49,6 +50,8 @@ const TONES = {
 /** Further than this between press and release is a drag, not a click. */
 const DRAG = 5;
 const CARD_THICK = 0.035;
+/** How much of a card is down in its base: the tab under the feet, and no more. */
+const SUNK = 0.06;
 const BASE_THICK = 0.1;
 
 const ease = (t) => t * t * (3 - 2 * t);
@@ -462,14 +465,14 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
     for (const at of [-1, -0.5, 0, 0.5, 1]) {
       const sheet = new THREE.Mesh(
         plane,
-        new THREE.MeshStandardMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95 }),
+        new THREE.MeshStandardMaterial({ alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.95 }),
       );
       sheet.position.z = (at * CARD_THICK) / 2;
       sheet.castShadow = at === 0;
       sheet.userData.printed = Math.abs(at) === 1;
       card.add(sheet);
     }
-    card.position.y = BASE_THICK + tall / 2 - tall * 0.02;
+    card.position.y = BASE_THICK + tall / 2 - tall * SUNK;
     upright.add(base, health, card);
     root.traverse((o) => {
       o.userData.actor = actor.id;
