@@ -50,6 +50,9 @@ import heavy
 #: Healing surges each thing costs the party. #314.
 SURGE, DAILY, ACTION_POINT, DEATH = 1.0, 2.0, 1.0, 10.0
 LEVELS = (1, 5, 10)
+#: Held back for the last test of a trained AI, and refused without `--final`.
+#: A choice made after seeing these would make them practice like the rest. #314.
+HELD = range(7001, 7201)
 #: A day today's AI clears about half the time, so there is room to see it get
 #: better or worse. Chosen on seeds 5001 to 5040, which score nothing: 25 of 40,
 #: 16 of 40 and 19 of 38 on `cd44a298`. #314.
@@ -279,6 +282,8 @@ def main() -> int:
     ap.add_argument("--day", type=float, nargs="+", action="append", metavar="SIZE",
                     help="one size per fight, 1 is the printed budget. Repeat it to"
                          " try several days")
+    ap.add_argument("--final", action="store_true",
+                    help="allow the seeds held back for the last test")
     ap.add_argument("--fair", action="store_true",
                     help="the day each level clears about half the time")
     ap.add_argument("--party", default="", help="weights file for the party")
@@ -297,6 +302,10 @@ def main() -> int:
         return 0
 
     levels = tuple(args.level or LEVELS)
+    asked = range(args.from_seed, args.from_seed + args.seeds)
+    if not args.final and max(asked.start, HELD.start) < min(asked.stop, HELD.stop):
+        raise SystemExit(f"seeds {HELD.start} to {HELD.stop - 1} are held back for the"
+                         " last test of a trained AI: --final, once")
     if args.fair and (args.day or not set(levels) <= set(FAIR)):
         raise SystemExit(f"--fair picks the day itself, for levels {sorted(FAIR)}")
     days = {level: [FAIR[level]] if args.fair else
