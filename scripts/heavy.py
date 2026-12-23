@@ -191,11 +191,14 @@ def take(name: str, what: str) -> None:
 def card(url: str, what: str) -> None:
     """Hold the desktop's card for a model at `url`, unless it is this Mac's.
 
+    On the desktop the same address is the card, so there it does lock.
+
     Call it just before the first real request, so a run that finds every
     answer already saved takes nothing.
     """
     at = urlsplit(url)
-    if at.port == 11434 and at.hostname in ("127.0.0.1", "localhost", "::1"):
+    if _AWAY and at.port == 11434 and at.hostname in (
+            "127.0.0.1", "localhost", "::1"):
         return
     take("gpu", what)
 
