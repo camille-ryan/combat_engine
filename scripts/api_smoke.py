@@ -903,7 +903,7 @@ def check_roster(check: Checks, state: dict) -> None:
     # under it, with nothing wrong.
     vague = [
         p["name"] for p in greyed
-        if "squares away" in (p["reason"] or "")
+        if "the nearest is" in (p["reason"] or "")
         and not any(ch.isdigit() for ch in p["reason"])
     ]
     check.that(

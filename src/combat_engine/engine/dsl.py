@@ -5866,7 +5866,7 @@ def usable(
     # wrong question for a forced attack: `c.basic(who=victim, on=<the victim's
     # own ally>)` makes the victim the swinger, so the row was refused unless
     # something hostile to the *victim* happened to stand nearby. Measured:
-    # `usable(world, victim, "m145a0") -> (False, 'nearest is 8 squares away')`
+    # `usable(world, victim, "m145a0") -> (False, 'no enemy within 1 square; ...')`
     # on a swing the card describes exactly. **Every "turn them on each other"
     # row in the tree worked by accident.**
     #
@@ -6412,52 +6412,83 @@ def _group_spent(world: World, actor: int, p: Power) -> bool:
 def _no_targets(world: World, actor: int, p: Power) -> str:
     """Say how far short the power fell, not merely that it did.
 
-    "3 squares away" is actionable; "no targets" is not. **And this string is
-    shown to the player** -- `actions.legal(include_blocked=True)` puts it on
-    the greyed card -- so a wrong reason is a wrong sentence on screen.
+    **This string is shown to the player** -- `actions.legal(include_blocked=True)`
+    puts it on the greyed card -- so a wrong reason is a wrong sentence on screen.
+    The pool is narrowed by the clauses `candidates` narrows it by, and the clause
+    that emptied it is named rather than guessed at. #403.
 
-    It used to measure the **unfiltered** side pool, so a row refused because
-    nothing *qualifies* blamed geometry: a reach-1 row with two enemies standing
-    adjacent reported "nearest is 0 squares away", which is both untrue as an
-    explanation and absurd on its face. That was always wrong for `holding` and
-    `max_size`; it became wrong on roughly 190 rows at once when the relational
-    and condition filters landed, because those rows previously carried a
-    `requires_text` and the card said something true. #403.
-
-    So the pool is narrowed by every clause `candidates` narrows it by, and the
-    clause that emptied it is named rather than guessed at.
+    Distance is only the reason when nobody is in range. Somebody in range who still
+    cannot be aimed at is behind a wall, or off limits, and "the nearest is 2 away"
+    would be untrue as an explanation. #1912.
     """
-    from .query import distance_between, holding
+    from .query import distance_between, is_, line_of_effect, speed
 
     aim = p.target
-    pool = enemies(world, actor) if aim.side == "enemy" else creatures(world)
-    live = [c for c in pool if alive(world, c)]
+    pool = list(_pool_for(world, actor, aim.side, aim))
+    if aim.objects and aim.side != "object":
+        pool += [e for e in scenery(world, "object", loose=aim.loose) if e not in pool]
+    corpse = Condition.DEAD in aim.conditions
+    # The caster is left out because this only runs when the power can land on nobody,
+    # them included. Counted, they are the nearest creature to themselves.
+    live = [
+        c for c in pool
+        if c != actor and (targetable(world, c) or (corpse and is_(world, c, Condition.DEAD)))
+    ]
     if not live:
         return "no targets"
     fits = [c for c in live if _stands_right(world, actor, aim, c, p.ref)]
-    if aim.holding:
-        fits = [c for c in fits if holding(world, c, aim.holding)]
-    if aim.max_size is not None:
-        cap = aim.max_size.order
-        fits = [c for c in fits if _size_of(world, c).order <= cap]
-    if aim.max_size_relative is not None:
-        mine = _size_of(world, actor).order + aim.max_size_relative
-        fits = [c for c in fits if _size_of(world, c).order <= mine]
     if not fits:
         # The printed wording, which is what `Target.__str__` returns when the
         # row carries a label -- so the card says the restriction the card
         # states, rather than a distance that has nothing to do with it.
         return f'nothing here is "{aim}"'
-    nearest = min(distance_between(world, actor, c) for c in fits)
-    # Through the per-creature readers: a feat offering a longer aiming makes
-    # the row reach further for *that* creature, and a distance guard reading
-    # the print alone refuses a shot the card allows.
-    furthest = max(
-        reach_of(world, actor, p, b).size for b in branches_for(world, actor, p)
-    )
-    if p.reach.kind in ("melee", "close_burst", "close_blast") and not p.reach.alt:
-        return f"nearest is {nearest} squares away"
-    return f"nearest is {nearest} squares away, range {furthest}"
+    compelled = compelled_targets(world, actor) if p.attack is not None else None
+    if compelled is not None:
+        fits = [c for c in fits if c in compelled]
+        if not fits:
+            return "something decides who you must attack, and this cannot be aimed at them"
+
+    furthest, nearest = 0, None
+    close: set[int] = set()
+    seen: set[int] = set()
+    for b in branches_for(world, actor, p):
+        # Through the per-creature readers: a feat offering a longer aiming makes the
+        # row reach further for *that* creature.
+        r = reach_of(world, actor, p, b)
+        far = _reach_of(world, actor, r, p.ref) if r.kind in ("melee", "ranged") else r.size
+        if r.kind == "area_burst":
+            far += r.within
+        elif r.kind == "wall":
+            far = r.within
+        eyes = origins(world, actor, r, p)
+        furthest = max(furthest, far)
+        for c in fits:
+            # A charge covers ground first, and `_can_land` allows it the same run.
+            run = speed(world, actor, {"charge": True, "target": c}) if p.charges else 0
+            away = min(
+                (_apparent(world, actor, c)
+                 if eye == actor and r.kind in ("melee", "ranged")
+                 else distance_between(world, eye, c)) - run
+                for eye in eyes
+            )
+            if away <= far:
+                close.add(c)
+            if any(line_of_effect(world, eye, c) for eye in eyes):
+                seen.add(c)
+            nearest = away + run if nearest is None else min(nearest, away + run)
+
+    who = {"enemy": "enemy", "ally": "ally"}.get(aim.side, "")
+    if len(fits) < len(live):
+        # Somebody of that side may be nearer and not be what the card asks for.
+        who = ""
+    span = f"within {furthest} square{'' if furthest == 1 else 's'}"
+    anybody = "nothing" if aim.objects else "nobody"
+    nobody = f"no {who}" if who else f"{anybody} you can target"
+    if not close:
+        return f"{nobody} {span}; the nearest is {nearest} away"
+    if not close & seen:
+        return f"something solid is in the way of everybody {span}"
+    return "somebody is in range, but cannot be targeted from here"
 
 
 # --------------------------------------------------------------------------

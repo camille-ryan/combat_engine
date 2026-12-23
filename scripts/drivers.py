@@ -171683,7 +171683,74 @@ def a_heading_the_summary_repeats_becomes_one_scene(out: Result) -> None:
              "session in a summary and a recap before the section itself",
              f"{[(s['id'], s['_pages']) for s in thrice['scenes']]}")
 
+def a_reach_refusal_says_what_is_true(out: Result) -> None:
+    """The reason on a power that can land on nobody is true of the board. #1912.
+
+    It is a sentence a player reads. It said "nearest is 0 squares away" of the caster,
+    and blamed distance for somebody standing behind a wall.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Powers, Side
+    from combat_engine.engine.dsl import REGISTRY, usable
+    from combat_engine.engine.types import Team
+
+    def said(ref: str, foe: tuple[int, int], *, ally: tuple[int, int] | None = None,
+             wall: bool = False, bound: bool = False) -> str:
+        world = World(Grid(24, 16), Rng(3), Bus())
+
+        def stand(at: tuple[int, int], team: Team) -> int:
+            who = chargen.spawn(world, chargen.Character(
+                cls="fighter", level=1, build="", feats=[], powers=[]), at)
+            must(world.get(who, Side), "a side").team = team
+            return who
+
+        me = stand((2, 5), Team.PC)
+        must(world.get(me, Powers), "powers").known.append(ref)
+        stand(foe, Team.ENEMY)
+        if ally:
+            stand(ally, Team.PC)
+        if wall:
+            world.grid.blocking.update((4, y) for y in range(16))
+        if bound:
+            Cast(world=world, me=me, ref="probe").must_attack(on=me)
+        ok, why = usable(world, me, must(REGISTRY.get(ref), ref))
+        return "usable" if ok else why
+
+    # Reach 1 and enemies only; ranged 10 and enemies only; a blast of 3 catching others;
+    # and a blast of 5 whose target line is anybody at all, the caster included.
+    near, far, blast, whole = "mba", "p13913", "p13974", "p5186"
+    for what, got, want in (
+        ("too far", said(near, (9, 5)), "no enemy within 1 square; the nearest is 7 away"),
+        ("too far for a shot", said(far, (15, 5)),
+         "no enemy within 10 squares; the nearest is 13 away"),
+        ("behind a wall, in range", said(far, (7, 5), wall=True),
+         "something solid is in the way of everybody within 10 squares"),
+        ("an ally beside you, no enemy near", said(near, (9, 5), ally=(3, 5)),
+         "no enemy within 1 square; the nearest is 7 away"),
+        ("it can catch others", said(blast, (12, 5)),
+         "nobody you can target within 3 squares; the nearest is 10 away"),
+        ("it can catch anybody, and the caster is not the nearest", said(whole, (12, 5)),
+         "nobody you can target within 5 squares; the nearest is 10 away"),
+        ("it can catch others, and an ally is the nearest",
+         said(blast, (12, 5), ally=(8, 5)),
+         "nobody you can target within 3 squares; the nearest is 6 away"),
+        ("made to attack the nearest, who is a friend", said(far, (7, 5), ally=(3, 5), bound=True),
+         "something decides who you must attack, and this cannot be aimed at them"),
+        ("in reach", said(near, (3, 5)), "usable"),
+        ("in range of a shot", said(far, (7, 5)), "usable"),
+        ("in reach of a blast", said(blast, (4, 5)), "usable"),
+    ):
+        out.that(got == want, f"{what}: {want}", got)
+
+
 DRIVERS = {
+    "reach_refusal": (
+        a_reach_refusal_says_what_is_true,
+        "the reason on a power that can land on nobody gives the range and the nearest,"
+        " or says a wall is in the way, and never counts the caster",
+    ),
     "weapon_prereq_bands": (
         a_weapon_prerequisite_reads_the_printed_bands,
         "a `weapon_prof` prerequisite reads the chassis line's printed"
