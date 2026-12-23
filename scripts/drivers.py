@@ -127602,6 +127602,98 @@ def an_objective_moves_the_budget_one_band_and_says_so(out: Result) -> None:
     )
 
 
+def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
+    """Every clue on the list is proved, and what is thin is named. #1949."""
+    from combat_engine.story import clues
+    from combat_engine.story import module as mod
+
+    def told(sid: str, to: str, **more: Any) -> dict:
+        return {"id": sid, "kind": "roleplay", "name": sid,
+                "exits": [to] if to else [], **more}
+
+    built = mod.parse({
+        "id": "probe", "party_level": 1, "party_size": 4, "start": "yard",
+        "scenes": [
+            told("yard", "well", sets="Wet ropes hang in the yard.",
+                 brief="The cooper did it.", details=["A barrel has no lid."],
+                 npcs=[{"name": "the cook", "wants": "quiet",
+                        "knows": ["the cooper was out all night"],
+                        "hides": ["she let him in"]}],
+                 lore=[{"fact": "coopers mark their own barrels",
+                        "skill": "history", "dc": 12},
+                       {"fact": "rope this wet came out of a well",
+                        "skill": "nature", "band": "easy", "certain": True}],
+                 affordances=[{"id": "look", "what": "look in the barrel",
+                               "skill": "perception",
+                               "win": "a mark is burnt inside it",
+                               "lose": "it smells of brine",
+                               "leads_to": ""}]),
+            told("well", "forge", sets="The well has no rope."),
+            {"id": "forge", "kind": "combat", "name": "forge", "exits": [],
+             "sets": "The cooper is waiting.", "difficulty": "standard",
+             "tactics": "He runs for the well.",
+             "notices": [{"skill": "perception", "dc": 12,
+                          "says": "Somebody is breathing behind the door."}],
+             "foes": [{"count": 1, "name": "the cooper",
+                       "words": ["humanoid"], "role": "brute",
+                       "rank": "standard"}]},
+        ]}, Path("<driver>"))
+
+    def ask(*said: tuple[str, str], by: str = "forge") -> Any:
+        try:
+            return clues.read([{"id": "who", "what": "who did it", "by": by,
+                                "clues": [{"scene": a, "says": b}
+                                          for a, b in said]}], built)[0]
+        except ValueError as e:
+            return str(e)
+
+    good = ask(("yard", "the cooper was OUT  all night"),
+               ("yard", "a barrel has no lid"), ("well", "no rope"))
+    out.that(not isinstance(good, str) and len(good.clues) == 3
+             and not good.worries(),
+             "three clues in two scenes, one of them in plain sight, is sound",
+             f"{good}")
+    for where, says in (("the page only the DM reads", "the cooper did it"),
+                        ("what somebody is hiding", "she let him in")):
+        got = ask(("yard", says))
+        out.that("nothing the players are shown" in str(got),
+                 f"{where} is not a clue", f"{got}")
+    out.that("nothing the players are shown" in str(ask(("forge", "runs for"))),
+             "nor is how a foe fights", "")
+    shown = {(x.how, x.free) for s in built.scenes.values()
+             for x in clues.lines(s)}
+    out.that(shown == {
+        ("read aloud", True), ("seen later in the scene", True),
+        ("if they ask the cook", False), ("history roll", False),
+        ("known without a roll", True), ("if they look in the barrel", False),
+        ("if they fail to look in the barrel", False),
+        ("perception roll", False)},
+        "each line says what it takes to hear it", f"{sorted(shown)}")
+    late = ask(("well", "no rope"), by="yard")
+    out.that("too late" in str(late), "a clue found afterwards is too late",
+             f"{late}")
+    twice = ask(("yard", "the cooper was out"), ("yard", "out all night"))
+    out.that("already counted" in str(twice), "one line is one clue", f"{twice}")
+    out.that("no scene" in str(ask(by="cellar"))
+             and "a clue needs" in str(ask(("cellar", "x"))),
+             "a scene that is not there is named", "")
+
+    def thin(*said: tuple[str, str]) -> str:
+        got = ask(*said)
+        return got if isinstance(got, str) else "; ".join(got.worries())
+
+    out.that(thin() == "0 of 3 clues"
+             and "2 of 3" in thin(("yard", "wet ropes"), ("well", "no rope")),
+             "fewer than three is thin", thin())
+    asked = thin(("yard", "out all night"), ("yard", "coopers mark"),
+                 ("forge", "somebody is breathing"))
+    out.that(asked == "every clue needs a roll or the right question",
+             "so is a thing nobody learns without a roll or a question", asked)
+    one = thin(("yard", "wet ropes"), ("yard", "no lid"), ("yard", "all night"))
+    out.that(one == "every clue is in one scene",
+             "and one the party loses by missing one scene", one)
+
+
 def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     """One hero for certain, then whoever they choose. #1768.
 
@@ -177324,6 +177416,11 @@ DRIVERS = {
     # driver's, and a duplicate dict key is kept silently by the *last*
     # writer -- the second time today a new registration ran somebody
     # else's driver and reported its green assertions as mine.
+    "clue_list": (
+        a_clue_is_something_the_players_can_be_shown,
+        "a clue is something the players can be shown in time, and three are "
+        "enough (#1949)",
+    ),
     "gather_party": (
         the_player_gathers_a_party_at_an_inn,
         "the player makes one hero and gathers the rest at an inn (#1768)",

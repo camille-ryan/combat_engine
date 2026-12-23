@@ -3402,6 +3402,20 @@ Until that is fixed an ambush is harder than its page means.
 It is refused at load where the skill caps would then make the challenge
 impossible.
 
+## A clue counts only if the players can be shown it (#1949)
+
+A person writes what has to be worked out, and code proves the clues. Counting
+words that match was not tried: what must be understood is a judgement, and a
+line that mentions a person need not point to them.
+
+First run over the six converted adventures: 41 things to work out, 35 thin and
+7 with no clue at all. **That is the conversion and not the books.** One page
+prints a letter that names the villain and says he has a spy; the converted
+fight has no place for a letter, so it was dropped, and nothing else in our copy
+says either thing.
+
+Thin does not fail the run, because the plot goes on whatever is missed.
+
 ## Who comes with you is asked before the adventure (#1768)
 
 `tavern.gather` runs before the first scene: one hero is made for certain, then
