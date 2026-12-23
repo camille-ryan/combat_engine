@@ -49,7 +49,8 @@ def lines(scene: Scene) -> Iterator[Line]:
 
     yield from line("read aloud", scene.seen, True)
     for d in scene.details:
-        yield from line("seen later in the scene", d, True)
+        # Offered to the DM, who may leave it out.
+        yield from line("if the DM works it in", d)
     for row in scene.lore:
         yield from line("known without a roll" if row.certain and not row.after
                         else f"{row.skill} roll", row.fact,
@@ -62,6 +63,9 @@ def lines(scene: Scene) -> Iterator[Line]:
         yield from line(f"if they fail to {a.what.split(';')[0]}", a.lose)
     for n in scene.notices:
         yield from line(f"{n.skill} roll", n.says)
+    for f in scene.finds:
+        yield from line(f"{f.skill} roll" if f.skill else "found afterwards",
+                        f.says, not f.skill)
     for text in (scene.puzzle.clues if scene.puzzle else ()):
         yield from line("part of the puzzle", text, True)
     for skill in (*scene.primary, *scene.secondary):

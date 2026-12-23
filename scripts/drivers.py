@@ -127926,7 +127926,7 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
     shown = {(x.how, x.free) for s in built.scenes.values()
              for x in clues.lines(s)}
     out.that(shown == {
-        ("read aloud", True), ("seen later in the scene", True),
+        ("read aloud", True), ("if the DM works it in", False),
         ("if they ask the cook", False), ("history roll", False),
         ("known without a roll", True), ("if they look in the barrel", False),
         ("if they fail to look in the barrel", False),
@@ -127955,6 +127955,224 @@ def a_clue_is_something_the_players_can_be_shown(out: Result) -> None:
     one = thin(("yard", "wet ropes"), ("yard", "no lid"), ("yard", "all night"))
     out.that(one == "every clue is in one scene",
              "and one the party loses by missing one scene", one)
+
+
+def three_or_fewer_heroes_meet_a_fight_priced_by_the_head(out: Result) -> None:
+    """The encounter rule is so much XP per character. #1963.
+
+    The adventures shrink a fight for four and say nothing of fewer, so one
+    hero met four of the five creatures meant for five.
+    """
+    from combat_engine.db import game
+    from combat_engine.story import cast_list as cl
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story.reflavour import Dressed, Reflavour, Wave
+
+    def one(rank: str, level: int, skip: int = 0) -> str:
+        return game().execute(
+            "SELECT ref FROM monster WHERE rank = ? AND level = ? AND xp > 0 "
+            "ORDER BY ref LIMIT 1 OFFSET ?", (rank, level, skip)).fetchone()[0]
+
+    def worth(refs: list[str]) -> int:
+        return sum(cl._facts(r)[0] for r in refs)
+
+    grunt, other = one("standard", 3), one("standard", 3, 1)
+    boss, small = one("elite", 3), one("minion", 3)
+    alone = one("solo", 3)
+
+    def scene(refs: list[str], printed: int | None = None) -> mod.Scene:
+        return mod.parse({
+            "id": "probe", "party_level": 3, "party_size": 5, "start": "pit",
+            "scenes": [{"id": "pit", "kind": "combat", "name": "Pit",
+                        "exits": [], "sets": "A pit.",
+                        "xp": worth(refs) if printed is None else printed,
+                        "foes": [{"count": 5, "words": ["humanoid"],
+                                  "role": "brute", "rank": "standard"}]}]},
+            Path("<driver>")).scene("pit")
+
+    def cut(refs: list[str], heads: int, waves: tuple = ()) -> Dressed:
+        made = Dressed(refs=list(refs), waves=list(waves), flavours=[
+            Reflavour(name=f"{r} {n}") for n, r in enumerate(refs)])
+        cl._for_party_size(made, scene(refs), 3, heads, 5)
+        return made
+
+    five = [grunt] * 5
+    got = {n: len(cut(five, n).refs) for n in (1, 2, 3, 4, 5)}
+    out.that(got == {1: 1, 2: 2, 3: 3, 4: 4, 5: 5},
+             "five equal creatures meant for five leave one per hero", f"{got}")
+
+    crowd = [boss, grunt, grunt, other, small, small, small, small]
+    for heads in (1, 2, 3):
+        made = cut(crowd, heads)
+        due = worth(crowd) * heads / 5
+        out.that(worth(made.refs) >= due
+                 and boss in made.refs and len(made.refs) < len(crowd),
+                 f"for {heads}, the leader stays and the total is not under "
+                 "the price", f"{made.refs} {worth(made.refs)} of {due:.0f}")
+        out.that(all(f.name.startswith(r) for r, f
+                     in zip(made.refs, made.flavours, strict=True)),
+                 "and each one left still wears its own name", "")
+    first = cut(crowd, 3).refs
+    out.that(first.count(grunt) == 0 and first.count(small) == 3,
+             "full-strength creatures go before any minion, as printed",
+             f"{first}")
+    pairs = cut([boss, other, grunt, grunt], 3).refs
+    out.that(pairs == [boss, other],
+             "one of a pair goes before the only one of its kind", f"{pairs}")
+    tough = one("standard", 5)
+    second = cut([grunt, tough], 3).refs
+    out.that(second == [tough] or len(second) == 2,
+             "and the leader never goes", f"{second}")
+    odd = cut([boss, grunt, tough], 3).refs
+    out.that(odd == [boss, tough], "the lowest of them goes first", f"{odd}")
+    horde = cut([boss] + [small] * 8, 2).refs
+    out.that(boss in horde and horde.count(small) < 8,
+             "minions go when there is nobody else to take", f"{horde}")
+
+    lone = cut([alone], 1)
+    out.that(lone.refs == [alone] and "much harder" in lone.notes[-1],
+             "a fight that is one great beast stays, and is said to be too hard",
+             f"{lone.notes}")
+    out.that("much harder" not in cut(five, 2).notes[-1],
+             "and a fight that came down fairly is not", "")
+    wave = Wave(at=2, every=0, until=0, refs=(small,) * 5, flavour=Reflavour())
+    late = {n: len(cut(five, n, (wave,)).waves[0].refs) for n in (1, 3, 4)}
+    out.that(late == {1: 1, 3: 3, 4: 5},
+             "those who come later come down too", f"{late}")
+
+    module = mod.parse({
+        "id": "probe", "party_level": 3, "party_size": 5, "start": "pit",
+        "scenes": [{"id": "pit", "kind": "combat", "name": "Pit",
+                    "exits": [], "sets": "A pit.", "xp": 750,
+                    "foes": [{"count": 5, "words": ["humanoid"],
+                              "role": "brute", "rank": "standard"}]}]},
+        Path("<driver>"))
+    pair = run_mod.begin(module, seed=4, pcs=run_mod.party_for(2))
+    step = run_mod.step(pair, module, record=False)
+    out.that(any("well short" in n for n in step.notes)
+             and len(step.enemies) in (2, 3),
+             "and a party of two that sets out meets the smaller fight",
+             f"{len(step.enemies)} {step.notes}")
+
+
+def a_chapter_is_a_book_that_climbs(out: Result) -> None:
+    """A level on a skill challenge is not a new chapter. #1974."""
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    def played(levels: list[int], party: int = 1) -> tuple[Any, Any]:
+        """Cross from the first scene to the second."""
+        raw = {"id": "probe", "party_level": party, "party_size": 4,
+               "start": "s0", "scenes": [
+                   {"id": f"s{n}", "kind": "roleplay", "name": f"S{n}",
+                    "sets": "A room.",
+                    "exits": [f"s{n + 1}"] if n + 1 < len(levels) else [],
+                    **({"level": at} if at else {})}
+                   for n, at in enumerate(levels)]}
+        module = mod.parse(raw, Path("<driver>"))
+        camp = run_mod.begin(module, seed=5)
+        made = run_mod.Step(module.scene("s0"), next_id="s1")
+        run_mod.cross_chapter(camp, module, module.scene("s0"), made)
+        return camp, made
+
+    camp, made = played([1, 2, 2, 3])
+    out.that({s.level for s in camp.party.sheets} == {2}
+             and any("new chapter" in str(getattr(x, "told", x)) or "chapter"
+                     in str(x) for x in made.lines),
+             "a book that climbs takes the party up one, and says so",
+             f"{[s.level for s in camp.party.sheets]} {made.lines}")
+    camp, made = played([0, 2, 0, 0])
+    out.that({s.level for s in camp.party.sheets} == {1} and not made.lines,
+             "one hard challenge in a book that states no levels does not",
+             f"{[s.level for s in camp.party.sheets]} {made.lines}")
+    camp, made = played([1, 2, 2, 3], party=2)
+    out.that({s.level for s in camp.party.sheets} == {2} and not made.lines,
+             "and nobody is told they grew stronger when nobody did",
+             f"{made.lines}")
+
+
+def the_party_finds_the_letter_when_the_fight_is_won(out: Result) -> None:
+    """Books put their clues on a body or in a chest. #1964."""
+    from dataclasses import asdict
+
+    from combat_engine.story import clues, importer
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    letter = {"says": "A letter in green wax. It orders the bridge burned.",
+              "about": "the letter"}
+    hidden = {"says": "Under the boards is a map of the mill.",
+              "about": "the map", "skill": "perception", "dc": 1}
+    lost = dict(hidden, says="A ring is sewn into the lining.",
+                about="the ring", dc=60)
+
+    def raw(kind: str = "combat", *finds: dict, **more: Any) -> dict:
+        body = ({"foes": [{"count": 1, "words": ["humanoid"],
+                           "role": "brute", "rank": "minion"}]}
+                if kind == "combat" else {})
+        return {"id": "probe", "party_level": 1, "party_size": 4,
+                "start": "yard", "scenes": [
+                    {"id": "yard", "kind": kind, "name": "Yard",
+                     "sets": "A yard.", "finds": list(finds), "exits": ["end"],
+                     **body, **more},
+                    {"id": "end", "kind": "roleplay", "name": "End",
+                     "sets": "Over.", "exits": []}]}
+
+    def built(*finds: dict) -> mod.Module:
+        return mod.parse(raw("combat", *finds), Path("<driver>"))
+
+    def refused(kind: str, find: dict, **more: Any) -> str:
+        try:
+            mod.parse(raw(kind, find, **more), Path("<driver>"))
+        except mod.ModuleError as e:
+            return str(e)
+        return ""
+
+    module = built(letter, hidden, lost)
+    won = run_mod.begin(module, seed=3)
+    before = [asdict(s) for s in won.party.sheets]
+    step = run_mod.step(won, module, record=False, god=True)
+    said = [str(ln) for ln in step.lines]
+    out.that(said.count(letter["says"]) == 1 and hidden["says"] in said,
+             "what lies in sight and what a look finds are both told", f"{said}")
+    out.that(said and not any("ring" in t or "60" in t for t in said),
+             "what nobody finds is not hinted at", f"{said}")
+    out.that(any(n[1] == "perception" and n[2] == 60 for n in step.noticing),
+             "though the miss is on the step for whoever checks", "")
+    kept = {a: won.told.find(a) for a in ("the letter", "the map", "the ring")}
+    out.that(bool(kept["the letter"] and kept["the map"])
+             and kept["the ring"] is None,
+             "what is found is on record for every later scene", f"{kept}")
+    spent = run_mod.begin(module, seed=3)
+    run_mod.search(spent, module.scene("yard"), run_mod.Step(module.scene("yard")))
+    out.that([asdict(s) for s in spent.party.sheets] == before,
+             "and looking costs nothing", "")
+    again = run_mod.Step(module.scene("yard"))
+    run_mod.search(won, module.scene("yard"), again)
+    out.that(not again.lines,
+             "coming back does not find it twice", f"{again.lines}")
+    beaten = run_mod.begin(module, seed=3)
+    down = run_mod.Step(module.scene("yard"), outcome="lost")
+    run_mod.search(beaten, module.scene("yard"), down)
+    out.that(not down.lines and beaten.told.find("the letter") is None,
+             "a party that loses finds nothing", f"{down.lines}")
+
+    out.that("affordance" in refused("roleplay", letter),
+             "a conversation has its own way to find things", "")
+    for bad, why in ((dict(letter, about=""), "'about'"),
+                     (dict(letter, says=""), "'says'"),
+                     (dict(letter, skill="perception"), "both"),
+                     (dict(letter, dc=15), "both"),
+                     (dict(hidden, skill="sniffing"), "not a skill")):
+        out.that(why in refused("combat", bad), f"refused: {bad}",
+                 refused("combat", bad))
+    how = {(x.how, x.free) for x in clues.lines(module.scene("yard"))
+           if x.text != "A yard."}
+    out.that(how == {("found afterwards", True), ("perception roll", False)},
+             "and the clue report counts them", f"{how}")
+    out.that("`finds`" in importer.BRIEF,
+             "and whoever converts a book is told to look for them", "")
 
 
 def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
@@ -128009,7 +128227,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     roles = [chargen.class_role(s.cls) for s in sheets]
     out.that(len({s.cls for s in sheets}) == 5 and set(roles) == {
         "defender", "leader", "striker", "controller"},
-        "those looking for work do what the party cannot, and no two people "
+        "those looking for an adventure do what the party cannot, and no two people "
         "are of one class", f"{[s.cls for s in sheets]}")
     out.that(len({w.name for w in who}) == 5
              and {s.level for s in sheets} == {3},
@@ -128028,7 +128246,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
                      for n in range(40)),
              "nor of a class the party already has, whoever is there", "")
     last = save_mod.GIVEN_NAMES[7]
-    out.that(tavern.for_hire(sheets[:1], {*save_mod.GIVEN_NAMES} - {last},
+    out.that(tavern.looking(sheets[:1], {*save_mod.GIVEN_NAMES} - {last},
                              count=1, level=3, seed="x")[0].who.name == last,
              "nor have they a name somebody in the party has", "")
 
@@ -128096,15 +128314,19 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
 
     # -- what is remembered -------------------------------------------------
     hired, them = camp.personas[1], pal.personas[-1]
-    out.that("Anka" in hired.tie and "hired" in hired.tie
+    out.that("Anka" in hired.tie and "asked to join" in hired.tie
              and "friend" in them.tie and them.tie in run_mod.sheet_line(
                  pal.party.sheets[-1], them)
              and not camp.personas[0].tie,
              "each knows how they come to be here", f"{hired.tie} {them.tie}")
     note = pal.told.find("Bezabel")
     out.that(note is not None and "Anka's friend" in note.facts[0].text
-             and camp.told.find(hired.name) is not None,
+             and "asked them to join" in camp.told.find(hired.name).facts[0].text,
              "and so does the story", f"{note}")
+    out.that(not any(w in " ".join((tavern.OPENING, hired.tie,
+                                    camp.told.find(hired.name).facts[0].text))
+                     for w in ("hire", "work", "pay")),
+             "and nobody is paid for it: they share alike", "")
     plain_one = save_mod.Persona(name="x", personality="Quiet.")
     out.that(run_mod.sheet_line(pal.party.sheets[0], plain_one).endswith(
         "Quiet."), "a party that never stopped here is prompted as before", "")
@@ -128121,7 +128343,7 @@ def the_player_gathers_a_party_at_an_inn(out: Result) -> None:
     late.personas, late.control, late.visited = [], ["human", "ai"], ["a"]
     late.began = (1, 0)
     was = [late.persona(n).name for n in range(3)]
-    tavern.join(late, tavern.for_hire(
+    tavern.join(late, tavern.looking(
         late.party.sheets, set(was), count=1, level=3, seed="x")[0])
     out.that([p.name for p in late.personas[:3]] == was
              and late.control == ["human", "ai", "human", "ai"]
@@ -134741,17 +134963,16 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
     from combat_engine.story import xp as xp_mod
 
     out.that(
-        any("20 XP each" in n for n in said)
-        and done.party.sheets[0].xp - xp_mod.at(2) == 20,
-        "a completed quest pays the module's own figure, and the module's "
-        "figure wins over the printed rate because an adventure that "
-        "prints a number means it",
+        any("5 XP each" in n for n in said)
+        and done.party.sheets[0].xp - xp_mod.at(2) == 5,
+        "a completed quest pays the module's own figure, which is the whole "
+        "party's: 20 for a party of four is 5 each",
         f"{[n for n in said if 'XP' in n]}, xp={done.party.sheets[0].xp - xp_mod.at(2)}",
     )
     out.that(
         all(s.level == 2 for s in done.party.sheets)
         and not xp_mod.ready(done.party.sheets[0]),
-        "and nothing advances off the back of it -- 20 XP is not a level, "
+        "and nothing advances off the back of it -- 5 XP is not a level, "
         "and applying one is #1013 either way",
         f"levels={[s.level for s in done.party.sheets]}",
     )
@@ -134829,6 +135050,31 @@ def a_quest_is_offered_completed_and_can_be_ruled_out(out: Result) -> None:
         "a combat scene can grant a quest, which the adventure's own "
         "chapter 5 does",
         f"{states[0]}",
+    )
+
+    # -- a fight has to be won ---------------------------------------------
+    for outcome, state in (("lost", "open"), ("won", "done")):
+        built = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "brief", "scenes": MIXED,
+             "quests": [{"id": "beat-them", "done_when": "brief",
+                         "xp": 625}]}, Path("<driver>"))
+        camp = run_mod.begin(built, seed=3)
+        made = run_mod.Step(built.scene("brief"), outcome=outcome)
+        run_mod.quests(camp, built, built.scene("brief"), made)
+        got = camp.party.sheets[0].xp - xp_mod.at(2)
+        out.that(
+            camp.quests.get("beat-them") == state
+            and got == (125 if outcome == "won" else 0),
+            f"a quest that rests on a fight is {state} when it is {outcome}, "
+            "and a 625 one pays each of five 125",
+            f"{camp.quests}, {got} each",
+        )
+    out.that(
+        "go at the top of the module" in refused(
+            [], [{**THREE[0], "quests": [{"id": "q", "done_when": "save"}]},
+                 *THREE[1:]]),
+        "one written on a scene is refused, because nothing reads it there",
     )
 
     # -- the refusals ------------------------------------------------------
@@ -177890,6 +178136,18 @@ DRIVERS = {
         a_clue_is_something_the_players_can_be_shown,
         "a clue is something the players can be shown in time, and three are "
         "enough (#1949)",
+    ),
+    "short_party": (
+        three_or_fewer_heroes_meet_a_fight_priced_by_the_head,
+        "three or fewer heroes meet a fight priced by the head (#1963)",
+    ),
+    "chapter_level": (
+        a_chapter_is_a_book_that_climbs,
+        "a level is given for a new chapter, not for a hard challenge (#1974)",
+    ),
+    "found_after": (
+        the_party_finds_the_letter_when_the_fight_is_won,
+        "a letter or a map is found once the fight is won, and kept (#1964)",
     ),
     "gather_party": (
         the_player_gathers_a_party_at_an_inn,
