@@ -4190,7 +4190,8 @@ def loadout(
 
     pick = rng or Random(0)
     build = build or build_of(cls)
-    mine = [p for p in REGISTRY.values() if p.cls == cls]
+    mine = [p for p in REGISTRY.values()
+            if p.cls == cls and p.ref not in BLADE_ONLY]
     # **Skill powers, whose `cls` is a skill rather than a class.** `#999`'s
     # import decision and the only thing that makes one identifiable, so it
     # is also what selects them here. A character holds none unless it is
@@ -8297,6 +8298,25 @@ PACT_BLADE: dict[str, str] = {
     "cf:warlock-hexblade-f3s5": "w3742",
 }
 
+#: The two powers each blade brings at 1st level, read off each card's own
+#: Requirement. `spawn` deals the pair for the blade the character took. #1921.
+PACT_BLADE_POWERS: dict[str, tuple[str, str]] = {
+    "w3740": ("p13670", "p13671"),
+    "w3741": ("p13680", "p13681"),
+    "w3742": ("p13722", "p13723"),
+    "w3743": ("p13746", "p13747"),
+    "w3744": ("p13963", "p13964"),
+    "w3752": ("p16258", "p16259"),
+}
+
+#: What `loadout` never deals or draws: it cannot see which blade, and dealt
+#: all of them. The third power, printed at 7th, and the six options that hand
+#: one over are here too: `cf:warlock-hexblade-f6` gives the right one.
+BLADE_ONLY = frozenset(
+    ref for pair in PACT_BLADE_POWERS.values() for ref in pair
+) | {"p13672", "p13682", "p13724", "p13752", "p13965", "p16260"} | {
+    f"cf:warlock-hexblade-f6s{n}" for n in range(6)}
+
 
 def feats_for(
     cls: str, level: int = 1, build: Build | None = None,
@@ -11529,6 +11549,11 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # the split that comment prevents.
         pinned=who.choices_pinned,
     )
+    # The blade's own two powers. Before the feats, which may ask for one. #1921.
+    powers = [*powers, *(
+        ref for opt, blade in PACT_BLADE.items()
+        if f"option:{PACT_WEAPON_FORK}:{opt}" in from_hand
+        for ref in PACT_BLADE_POWERS[blade] if ref not in powers)]
     # The ref each option settled on, which is the shape a prerequisite
     # names. `_trained_skills` already recovers them this way -- cut at the
     # LAST `:cf:`, because `option:{parent}:{value}` carries colons in both

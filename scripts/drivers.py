@@ -89212,10 +89212,8 @@ def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
     * the **chassis** decides, not the leg alone: the base warlock's page
       and the binder's print no pact-weapon section, so neither manifests
       one.
-    * and the gate is **load-bearing**, which is the measurement that
-      makes it worth declaring: a dealt hexblade is handed all six pacts'
-      power sets rather than its own pact's, so without `holding` an
-      infernal hexblade could swing the star pact's rows.
+    * the **powers follow the blade** too. A dealt warlock of any kind was
+      handed all six sets, so `holding` was all that kept five inert. #1921.
     """
     import re
     from random import Random
@@ -89271,9 +89269,8 @@ def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
         wrong = [r for other, _w, r in PACTS
                  if other != leg and passes(r)]
         out.that(not wrong,
-                 "and the other pacts' rows refuse themselves on it -- the "
-                 "hand holds all six sets, so this gate is what makes five "
-                 "of them inert",
+                 "and the other pacts' rows would refuse themselves on it, "
+                 "for a hero handed one some other way",
                  f"{wrong}")
 
     # -- `-f4` raises the uses of ITS OWN pact's encounter attack ---------
@@ -89308,10 +89305,42 @@ def the_hexblades_pact_weapon_follows_the_pact_and_gates_its_powers(
         others = {r: n for r, n in raised.items()
                   if r in set(ENCOUNTER.values()) and r != mine}
         out.that(not others,
-                 "PLANT: and raises NO other pact's -- the hand holds all"
-                 " six sets, so a row reading the hand instead of the"
-                 " chosen option would raise every one of them",
+                 "PLANT: and raises NO other pact's",
                  f"{others}")
+
+    # -- and the hand holds that blade's powers and nobody else's ---------
+    # Read off the class page's sections, not off `chargen`'s own table. #1921.
+    from combat_engine.engine import Encounter as _Encounter
+    PAGE = {"w3740": {"p13670", "p13671"}, "w3741": {"p13680", "p13681"},
+            "w3742": {"p13722", "p13723"}, "w3743": {"p13746", "p13747"},
+            "w3744": {"p13963", "p13964"}, "w3752": {"p16258", "p16259"}}
+    LATER = {"w3740": "p13672", "w3741": "p13682", "w3742": "p13724",
+             "w3743": "p13752", "w3744": "p13965", "w3752": "p16260"}
+    every = set().union(*PAGE.values(), LATER.values())
+    seen: set[str] = set()
+    for leg in ("infernal", "star", "elemental", "gloom", "fey"):
+        for seed in range(6):
+            held, eid, world = dealt("hexblade", leg, seed)
+            blade = next((w for w in held if w in PAGE), "")
+            seen.add(blade)
+            hand = set(world.need(eid, _Pw).known) & every
+            out.that(bool(blade) and hand == PAGE[blade],
+                     f"a `{leg}` hexblade holding `{blade}` is dealt that"
+                     " blade's two powers, and none of the other five's",
+                     f"{sorted(hand)}")
+            _Encounter(world).start()
+            third = set(world.need(eid, _Pw).known) & set(LATER.values())
+            out.that(third == {LATER[blade]},
+                     f"and once a fight starts, `{LATER[blade]}`, the third"
+                     " that blade prints, and no other blade's",
+                     f"{sorted(third)}")
+    out.that(seen == set(PAGE), "over all six blades", f"{sorted(seen)}")
+    for chassis in ("original", "binder"):
+        _held, eid, world = dealt(chassis, "infernal")
+        hand = set(world.need(eid, _Pw).known) & every
+        out.that(not hand,
+                 f"a `{chassis}` warlock is dealt none of the sixteen",
+                 f"{sorted(hand)}")
 
     # -- the implement survives, which the first attempt destroyed -------
     for leg, _want, _row in PACTS:
