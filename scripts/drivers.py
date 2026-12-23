@@ -103600,15 +103600,16 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
     back by the loader the game uses.
     """
     import contextlib
+    import dataclasses
     import importlib
     import io
     import sys
     import tempfile
     from pathlib import Path as _Path
-    from types import SimpleNamespace
 
     from combat_engine import db
     from combat_engine.story import graph as gr
+    from combat_engine.story import module as module_mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import shelf
 
@@ -103653,11 +103654,17 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
     first = gr.Graph()
     for name, kind, facts in (
             ("Orsa Quillimar", "person", [fact(mayor.strip(), 4),
-                                     fact(fall.strip(), 12)]),
+                                          fact(fall.strip(), 12)]),
             ("Tallow Bell", "thing", [fact(mayor.strip(), 4)]),
             ("Jorrick Pell", "person", [fact(heir.strip(), 13)])):
         first.add(gr.Entity(id=gr._slug(name), name=name, kind=kind,
                             facts=facts))
+    def about(name: str, graph: gr.Graph) -> gr.Entity:
+        return graph.find(name) or gr.Entity(id="", name="")
+
+    book_of = dataclasses.replace(
+        module_mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+        id="driver-after")
     root, modules, leak_root = db.ROOT, ingest.MODULES, leaks.ROOT
     argv = sys.argv
     with tempfile.TemporaryDirectory() as tmp:
@@ -103674,14 +103681,17 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
                 ingest.main()
                 ingest.main()
             run_mod.forget_canon("driver-after")
-            seen = run_mod._canon(SimpleNamespace(id="driver-after"))
+            seen = run_mod._canon(book_of)
             guarded = leaks._entity_candidates()
         finally:
             db.ROOT, ingest.MODULES, leaks.ROOT = root, modules, leak_root
             sys.argv = argv
             run_mod.forget_canon("driver-after")
         whole = gr.load(folder / "graph.json", ended=True)
-    known = [f.text for f in seen.find("Orsa Quillimar").facts]
+    if not isinstance(seen, gr.Graph):
+        out.that(False, "the game reads the graph", f"{seen!r}")
+        return
+    known = [f.text for f in about("Orsa Quillimar", seen).facts]
     out.that(known == [mayor.strip()],
              "play knows what was true before the ending and not after",
              f"{known}")
@@ -103689,12 +103699,13 @@ def what_an_ending_changed_stays_out_of_play(out: Result) -> None:
              "and somebody met only after it is a stranger")
     out.that(seen.find("Quillimar") is None,
              "nor is anybody known by a name first used after it",
-             f"{seen.find('Orsa Quillimar').aliases}")
+             f"{about('Orsa Quillimar', seen).aliases}")
     text = " ".join(p.text for p in seen.passages)
     out.that("Orsa Quillimar keeps" in text and "lies dead" not in text
              and "rules Low Dunmere" not in text,
              "nor does a paragraph give it away", f"{len(seen.passages)} kept")
-    out.that([f.after for f in whole.find("Orsa Quillimar").facts] == [False, True]
+    held = [f.after for f in about("Orsa Quillimar", whole).facts]
+    out.that(held == [False, True]
              and whole.find("Jorrick Pell") is not None
              and any(p.after and "lies dead" in p.text for p in whole.passages),
              "all of it is still in the file after two refreshes")
