@@ -581,8 +581,8 @@ def swung(world: World, eid: int, ctx: dict[str, Any]) -> Weapon | None:
     gear = world.get(eid, Gear)
     if gear is None or gear.barehanded(ctx.get("power") or ""):
         return None
-    if ctx.get("ranged") and gear.ranged is not None:
-        return gear.ranged
+    if ctx.get("ranged") and gear.aimed is not None:
+        return gear.aimed
     if ctx.get("weapon") == "" and not gear.melee:
         return None  # a row riding on a punch
     return gear.main

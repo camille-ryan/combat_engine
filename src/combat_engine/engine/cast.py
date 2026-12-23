@@ -2147,8 +2147,8 @@ class Cast:
         declared = get(str(ctx.get("power") or ""))
         if declared is not None and Keyword.IMPLEMENT in declared.keywords:
             arm = gear.implement
-        elif ctx.get("ranged") and gear.ranged:
-            arm = gear.ranged
+        elif ctx.get("ranged") and gear.aimed:
+            arm = gear.aimed
         else:
             arm = gear.main
         return arm is not None and arm.ref in chosen
@@ -4678,7 +4678,7 @@ class Cast:
             ranged = p is not None and Keyword.RANGED in self.keywords_of(p)
         if self._punching(gear):
             return None
-        return gear.ranged if ranged and gear.ranged else gear.main
+        return gear.aimed if ranged and gear.aimed else gear.main
 
     def _enhancement_of(self, p: Power | None) -> int:
         """The enhancement bonus of whatever this power is cast through.
@@ -4891,8 +4891,8 @@ class Cast:
             fires = self.ranged
         else:
             fires = p is not None and Keyword.RANGED in self.keywords_of(p)
-        if fires and gear.ranged is not None:
-            weapon = gear.ranged
+        if fires and gear.aimed is not None:
+            weapon = gear.aimed
         return weapon
 
     def _high_crit(self) -> int:
@@ -10900,7 +10900,7 @@ class Cast:
         mods = self.world.get(self.me, Mods)
         handless = mods is not None and mods.total("grab_handless", {}) > 0
         gear = self.world.get(self.me, Gear)
-        if not handless and gear is not None and len(gear.held) >= 2:
+        if not handless and gear is not None and len(gear.in_hand) >= 2:
             return False
         if not self.attack(self.str_, Defense.REF, on=who, as_="grab"):
             return False
@@ -19219,8 +19219,26 @@ class Cast:
         gear = self.world.get(self.me, Gear)
         # A punch is made with none of them. #1953.
         if gear is not None and not gear.barehanded(self.ref):
-            keys += [WEAPON_CLAUSE + w.ref for w in gear.held]
+            keys += [WEAPON_CLAUSE + w.ref for w in gear.held
+                     if w in self._may_use(gear, declared)]
         return keys
+
+    def _may_use(self, gear: Gear, declared: Power) -> list[Weapon]:
+        """The weapons this row can be made with, of those in hand.
+
+        *"With your <weapon>"*, so the one in the other hand has no say. A row that
+        is melee or ranged may be either until it is aimed, and the menu asks
+        before then: `_speaks` settles it.
+        """
+        used = ([self._wielded()] if declared.reach.alt is None
+                else [gear.main, gear.aimed])
+        return [w for w in used if w is not None]
+
+    def _speaks(self, key: str) -> bool:
+        """Is this clause's weapon the one this attack is being made with?"""
+        used = self._wielded()
+        return not key.startswith(WEAPON_CLAUSE) or (
+            used is not None and key == WEAPON_CLAUSE + used.ref)
 
     def instead_of(
         self, what: str, default: Callable[[], Any], *, on: int | None = None
@@ -19294,7 +19312,7 @@ class Cast:
             return default()
         keys = self._clause_keys()
         flat = [
-            (on_what, clause)
+            (key, on_what, clause)
             for key in keys
             for (on_ref, on_what), entries in sorted(known.pre_empts.items())
             if on_ref == key
@@ -19302,11 +19320,11 @@ class Cast:
         ]
         if not 0 < self.variant <= len(flat):
             return default()
-        picked_what, picked = flat[self.variant - 1]
+        key, picked_what, picked = flat[self.variant - 1]
         # The variant names one clause. Every *other* clause of the row is
         # still the printed one, which is what makes a row with two
         # substitutable clauses work at all.
-        if picked_what != what:
+        if picked_what != what or not self._speaks(key):
             return default()
         # The using row's `Cast`, not the feat's. A substitution has to know
         # who is being hit, and the feat's own `c.target` went stale the
@@ -19374,7 +19392,7 @@ class Cast:
             return default()
         waiting = [
             entry
-            for key in self._clause_keys()
+            for key in self._clause_keys() if self._speaks(key)
             for entry in known.pre_empts.get((key, what), ())
         ]
         for clause, source in waiting:
@@ -29600,7 +29618,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         ).kind == "ranged"
         if p is not None and gear.barehanded(p.ref):
             return None
-        return gear.ranged if fired and gear.ranged else gear.main
+        return gear.aimed if fired and gear.aimed else gear.main
 
     def ammunition(self, ev: Any = None) -> bool:
         """Was that shot fired from the ammunition **this row belongs to**?
@@ -30262,7 +30280,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear = self.world.get(self.me, Gear)
         if gear is None or self._punching(gear):
             return None
-        weapon = gear.ranged if self.ranged and gear.ranged else gear.main
+        weapon = gear.aimed if self.ranged and gear.aimed else gear.main
         return weapon.dtype if weapon is not None else None
 
     def _enhancement(self) -> int:
@@ -30443,7 +30461,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             # taking a weapon off the floor is the one way an arbitrary
             # one reaches a hand. `actions._picking_up` applies the same
             # rule at the menu. #1241.
-            if _can_wield(self.world, who, item.weapon):
+            if _can_wield(self.world, who, item.weapon) \
+                    or not gear.room_for(item.weapon):
                 continue
             gear.weapons.append(item.weapon)
             gear.wield(item.weapon)
@@ -30467,14 +30486,17 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         first stowed one is taken, which is what a card saying only "a
         weapon" means.
 
-        False when there is nothing stowed to take, so a row can tell.
+        False when there is nothing stowed to take, so a row can tell, and when
+        no hand is free for it: the card pays for the draw and not for putting
+        anything away. #1961.
         """
         who = on if on is not None else self.me
         gear = self.world.get(who, Gear)
         if gear is None:
             return False
         wanted = [w for w in gear.weapons
-                  if w.ref in gear.stowed and (not ref or w.ref == ref)]
+                  if w.ref in gear.stowed and not w.end_of and ref in ("", w.ref)
+                  and gear.room_for(w)]
         if not wanted:
             return False
         gear.wield(wanted[0])
@@ -30495,15 +30517,14 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
 
         One verb each way rather than one with a flag, because a row says
         one or the other and `c.stow()` reads as the card does. `Gear.wield`
-        already stows whatever cannot share a hand with what is taken up,
-        so this is only for a card that puts something away and takes up
-        nothing.
+        stows whatever cannot share a hand with what is taken up, and a card
+        that pays for a draw does not pay for that: `draw` refuses instead.
         """
         who = on if on is not None else self.me
         gear = self.world.get(who, Gear)
         if gear is None:
             return False
-        wanted = [w for w in gear.held if not ref or w.ref == ref]
+        wanted = [w for w in gear.in_hand if not w.end_of and ref in ("", w.ref)]
         if not wanted:
             return False
         gear.stowed.add(wanted[0].ref)
@@ -30521,10 +30542,16 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         cost: ActionType = ActionType.FREE,
         per_turn: int = -1,
         only: str = "",
+        stows: bool = False,
+        swaps: bool = False,
         on: int | None = None,
         until: When = When.ENCOUNTER,
     ) -> Effect | None:
         """Make taking a weapon up cost less than the printed minor action.
+
+        `stows` is "draw **or sheathe**": putting one away has the same price and
+        uses the same allowance. `swaps` is "stow a weapon **and then** draw
+        another": one use does both. #1961.
 
         "Once per turn, you can draw or sheathe a weapon as a free action
         instead of a minor action." The draw itself is already offered --
@@ -30546,11 +30573,11 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         if gear is None:
             return None
         was = (gear.draw_cost, gear.draws_left, gear.draw_allowance,
-               gear.draw_only)
+               gear.draw_only, gear.draw_stows, gear.draw_swaps)
 
         def restore() -> None:
             (gear.draw_cost, gear.draws_left, gear.draw_allowance,
-             gear.draw_only) = was
+             gear.draw_only, gear.draw_stows, gear.draw_swaps) = was
 
         # The effect first, as `forbid` and `rolls_with` do.
         effect = self.world.effects.apply(
@@ -30562,6 +30589,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear.draw_cost = cost
         gear.draws_left = gear.draw_allowance = per_turn
         gear.draw_only = only
+        gear.draw_stows, gear.draw_swaps = stows, swaps
         # `on_suspend` only -- `Effects._lift` runs it on expiry too.
         effect.on_suspend.append(restore)
 
@@ -30569,6 +30597,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             gear.draw_cost = cost
             gear.draws_left = gear.draw_allowance = per_turn
             gear.draw_only = only
+            gear.draw_stows, gear.draw_swaps = stows, swaps
 
         effect.on_resume.append(rearm)
         return effect
@@ -30986,8 +31015,7 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         gear = self.world.get(self.me, Gear)
         if gear is None:
             return False
-        held = list(gear.held)
-        if len(held) >= 2 or any(w.two_handed for w in held):
+        if not gear.room_for(arm):
             return False
         gear.weapons.append(arm)
         gear.wield(arm)
@@ -31047,7 +31075,8 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
             return False
         found: list[tuple[int, int]] = []
         for eid, item in sorted(self.world.each(Item)):
-            if item.owner or item.weapon is None or item.was != who:
+            if item.owner or item.weapon is None or item.was != who \
+                    or not gear.room_for(item.weapon):
                 continue
             where = self.world.get(eid, Position)
             if where is None:

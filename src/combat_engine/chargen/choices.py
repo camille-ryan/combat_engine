@@ -496,9 +496,11 @@ def race_options(cls: str, level: int = 1, build: Build | None = None) -> list[C
 #: already the thing most likely to make this project unpleasant.
 _PREREQS: dict[str, int] | None = None
 
-#: `_leans_on` per (ref, leg). It reads the row's **source** with `inspect`,
-#: 411 times per feat draw. Same story as above and the larger half of it.
-_LEANS: dict[tuple[str, str], int] = {}
+#: `_leans_on` per row and the leg's two abilities, which are all it reads of the
+#: leg. Not the leg's name: classes share those. #1982. It reads the row's
+#: **source** with `inspect`, 411 times per feat draw. Same story as
+#: above and the larger half of it.
+_LEANS: dict[tuple[str, object, object], int] = {}
 
 #: `_hands_over_a_row` per ref -- another `inspect.getsource` per candidate,
 #: and it was missed on the first pass at this: caching only `_leans_on` took
@@ -1088,7 +1090,7 @@ def _leaning(declared, leg: Build, ref: str) -> int:  # noqa: ANN001
     """`chargen._leans_on`, remembered. See `_LEANS` for why that matters."""
     from . import _leans_on
 
-    key = (ref, leg.name)
+    key = (ref, leg.primary, leg.secondary)
     if key not in _LEANS:
         _LEANS[key] = _leans_on(declared, leg)
     return _LEANS[key]

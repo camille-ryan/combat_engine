@@ -164,6 +164,8 @@ def legal(
     out.extend(_sustaining(world, encounter, actor))
     out.extend(_dropping(world, encounter, actor))
     out.extend(_wielding(world, encounter, actor))
+    out.extend(_letting_go(world, encounter, actor))
+    out.extend(_strapping(world, encounter, actor))
     out.extend(_sheathing(world, encounter, actor))
     out.extend(_loading(world, encounter, actor))
     out.extend(_picking_up(world, encounter, actor))
@@ -3461,7 +3463,10 @@ def _dropping(world: World, encounter: Encounter, actor: int) -> list[Action]:
 
 
 def _wielding(world: World, encounter: Encounter, actor: int) -> list[Action]:
-    """Drawing or swapping a weapon. A minor action, as printed.
+    """Drawing a weapon into a free hand. A minor action, as printed.
+
+    **It puts nothing away.** What is in hand is sheathed for a minor of its own or
+    let go of for nothing, unless a card prints the two together. #1961.
 
     Without it a character was stuck for the whole fight with whatever it
     started holding -- which matters now that a power's melee or ranged
@@ -3495,11 +3500,48 @@ def _wielding(world: World, encounter: Encounter, actor: int) -> list[Action]:
         return ActionType.MINOR
 
     held = {w.ref for w in gear.held}
-    return [
-        Action(kind="wield", cost=price(w), subject=i, ref=w.ref)
-        for i, w in enumerate(gear.weapons)
-        if w.ref not in held and encounter.can_spend(actor, price(w))
-    ]
+    out = []
+    for i, w in enumerate(gear.weapons):
+        if w.ref in held or w.end_of:
+            continue
+        cost = price(w)
+        if not gear.room_for(w):
+            if gear.swapped_for(w) is None:
+                continue
+            if not (gear.draw_swaps and cheap and not gear.draw_half):
+                if not gear.swaps_minor:
+                    continue
+                cost = ActionType.MINOR
+        if encounter.can_spend(actor, cost):
+            out.append(Action(kind="wield", cost=cost, subject=i, ref=w.ref))
+    return out
+
+
+def _letting_go(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Dropping what is in hand. Free, and it lies where the creature stands. #1961."""
+    from .components import Gear
+
+    gear = world.get(actor, Gear)
+    if gear is None or world.turn != actor \
+            or not encounter.can_spend(actor, ActionType.FREE):
+        return []
+    return [Action(kind="let_go", cost=ActionType.FREE, subject=i, ref=w.ref)
+            for i, w in enumerate(gear.weapons)
+            if not w.handless and not w.end_of and w.ref not in gear.stowed]
+
+
+def _strapping(world: World, encounter: Encounter, actor: int) -> list[Action]:
+    """Taking a shield off, or putting it back on. A standard action. #1961."""
+    from .components import Gear
+
+    gear = world.get(actor, Gear)
+    if gear is None or not encounter.can_spend(actor, ActionType.STANDARD):
+        return []
+    if gear.shield and gear._shield_hand(gear.held):
+        return [Action(kind="shield_off", cost=ActionType.STANDARD)]
+    if gear.shield_off and gear.hands_free:
+        return [Action(kind="shield_on", cost=ActionType.STANDARD)]
+    return []
 
 
 def _sheathing(world: World, encounter: Encounter, actor: int) -> list[Action]:
@@ -3537,15 +3579,23 @@ def _sheathing(world: World, encounter: Encounter, actor: int) -> list[Action]:
     naming a free hand reads, and `Gear.hands_free` is what reads it. No
     printed rule says a creature must keep something in its hands.
     """
-    from .components import Gear
+    from .components import Gear, Weapon
 
     gear = world.get(actor, Gear)
-    if gear is None or not encounter.can_spend(actor, ActionType.MINOR):
+    if gear is None:
         return []
+
+    def price(w: Weapon) -> ActionType:
+        if gear.draw_stows and gear.draw_cost is not None and gear.draws_left != 0 \
+                and gear.draw_only in ("", w.ref):
+            return gear.draw_cost
+        return ActionType.MINOR
+
     return [
-        Action(kind="sheathe", cost=ActionType.MINOR, subject=i, ref=w.ref)
+        Action(kind="sheathe", cost=price(w), subject=i, ref=w.ref)
         for i, w in enumerate(gear.weapons)
-        if not w.natural and w.ref not in gear.stowed
+        if not w.handless and not w.end_of and w.ref not in gear.stowed
+        and encounter.can_spend(actor, price(w))
     ]
 
 
@@ -3759,7 +3809,7 @@ def _picking_up(world: World, encounter: Encounter, actor: int) -> list[Action]:
     `docs/blocked.json`'s `cf:swordmage-f0` is the printed line that
     noticed: calling a bonded blade back to hand had no state to change.
     """
-    from .components import Item, Position
+    from .components import Gear, Item, Position
     from .query import can_wield, squares
 
     out: list[Action] = []
@@ -3788,7 +3838,9 @@ def _picking_up(world: World, encounter: Encounter, actor: int) -> list[Action]:
         # the place a refusal is free: a creature that cannot use the
         # thing has no reason to spend a minor picking it up, and
         # `_hiding`'s gate is the same shape one action over.
-        if can_wield(world, actor, item.weapon):
+        gear = world.get(actor, Gear)
+        if can_wield(world, actor, item.weapon) \
+                or gear is None or not gear.room_for(item.weapon):
             continue
         out.append(Action(kind="pick_up", cost=cost, subject=eid, ref=item.ref))
     return out
@@ -5549,12 +5601,30 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
             return False
         if not 0 <= action.subject < len(gear.weapons):
             return False
-        gear.wield(gear.weapons[action.subject])
+        taken = gear.weapons[action.subject]
+        half = False
+        if gear.room_for(taken):
+            # "Draw a weapon and then draw another": the first is half of one use.
+            half = gear.draw_swaps and not gear.draw_half \
+                and action.cost == gear.draw_cost
+        else:
+            from .cast import Cast
+
+            away = gear.swapped_for(taken)
+            swaps = gear.swaps_minor if action.cost is ActionType.MINOR else (
+                gear.draw_swaps and not gear.draw_half
+                and action.cost == gear.draw_cost)
+            if away is None or not swaps:
+                return False
+            Cast(world=world, me=actor, ref="wield").stow(away.ref)
+            gear.last_sheathed = away.ref
+        gear.wield(taken)
         # Only a draw that actually used the cheap rate spends the
         # allowance; one taken at the printed minor leaves it alone.
         if gear.draw_cost is not None and action.cost == gear.draw_cost \
-                and gear.draws_left > 0:
+                and gear.draws_left > 0 and not half:
             gear.draws_left -= 1
+        gear.draw_half = half
         # **The other door, so the event means "which weapon is in hand"
         # rather than "a content row said so".** `c.draw` is the free
         # taking-up a row has already paid for; this is the printed minor
@@ -5583,7 +5653,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         if not 0 <= action.subject < len(gear.weapons):
             return False
         weapon = gear.weapons[action.subject]
-        if weapon.natural or weapon.ref in gear.stowed:
+        if weapon.handless or weapon.end_of or weapon.ref in gear.stowed:
             return False
         # The same refusals the offer applies, asserted here too because an
         # action can arrive without having been offered -- every driver
@@ -5592,6 +5662,44 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         if not Cast(world=world, me=actor, ref="sheathe").stow(weapon.ref):
             return False
         gear.last_sheathed = weapon.ref
+        if gear.draw_stows and action.cost == gear.draw_cost and gear.draws_left > 0:
+            gear.draws_left -= 1
+        return True
+
+    if action.kind == "let_go":
+        from .cast import Cast
+        from .components import Gear
+        from .events import WeaponHeld
+
+        gear = world.get(actor, Gear)
+        if gear is None or action.subject is None \
+                or not 0 <= action.subject < len(gear.weapons):
+            return False
+        weapon = gear.weapons[action.subject]
+        if weapon.handless or weapon.end_of or weapon.ref in gear.stowed:
+            return False
+        if not Cast(world=world, me=actor, ref="let_go").disarm(on=actor, weapon=weapon):
+            return False
+        world.bus.emit(WeaponHeld(actor=actor, ref=weapon.ref, drawn=False))
+        return True
+
+    if action.kind in ("shield_off", "shield_on"):
+        from .components import Defenses, Gear
+        from .types import Defense
+
+        gear, held = world.get(actor, Gear), world.get(actor, Defenses)
+        if gear is None:
+            return False
+        off = action.kind == "shield_off"
+        weight = gear.shield if off else gear.shield_off
+        if not weight or (not off and not gear.hands_free):
+            return False
+        gear.shield, gear.shield_off = (0, weight) if off else (weight, 0)
+        for d in (Defense.AC, Defense.REF):
+            if held is not None and d in held.values:
+                held.values[d] += -weight if off else weight
+        world.bus.emit(Note(
+            text=f"{actor} {'takes off' if off else 'puts on'} a shield"))
         return True
 
     if action.kind == "pick_up":
@@ -5614,7 +5722,7 @@ def perform(world: World, encounter: Encounter, actor: int, action: Action) -> b
         # because an action can arrive without having been offered --
         # `c.grant_action` hands words out and a hand-built `Action` is
         # what every driver rule uses. One rule, both doors.
-        if can_wield(world, actor, item.weapon):
+        if can_wield(world, actor, item.weapon) or not gear.room_for(item.weapon):
             return False
         gear.weapons.append(item.weapon)
         gear.wield(item.weapon)

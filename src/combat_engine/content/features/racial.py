@@ -1581,11 +1581,9 @@ def rt_r51_t0(c: Cast) -> None:
     draw is still offered at the printed minor rather than disappearing --
     the card makes it cheaper, it does not take it away.
 
-    Sheathing needs no second symbol and now no second verb either:
-    `c.stow` is `c.draw` read backwards, and `Gear.wield` already puts away
-    whatever cannot share a hand.
+    One allowance for both: draw **or** sheathe, once.
     """
-    c.draws_free(per_turn=1)
+    c.draws_free(per_turn=1, stows=True)
 
 
 @power("rt:r51-t1", level=0, cls="", usage=AT_WILL,

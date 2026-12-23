@@ -178,8 +178,8 @@ ROD = Weapon(ref="w:rod", damage="1d4", proficiency=0, group="implement")
 #: and costs an enhancement bonus per fight the moment one is magic, which
 #: is the largest bucket of magic items there is.
 ORB = Weapon(ref="w:orb", damage="1d4", proficiency=0, group="implement")
-HOLY_SYMBOL = Weapon(ref="w:holy-symbol",
-                     damage="1d4", proficiency=0, group="implement")
+HOLY_SYMBOL = Weapon(ref="w:holy-symbol", damage="1d4", proficiency=0,
+                     group="implement", worn=True)
 
 #: The three printed weapon categories, longest first so "simple one-handed
 #: melee" is read as `simple` and not matched on a bare word.
@@ -12268,7 +12268,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # print an ability minimum the character need not have. See
     # `WAIVED_FEATS`.
     waived = sorted({
-        c.rsplit(":", 1)[-1] for c in took_options
+        c.rsplit(":", 1)[-1] for c in sorted(took_options)
         if c.startswith("option:") and any(
             c.startswith(f"option:{row}:") for row in WAIVED_FEATS)
     })
@@ -12359,7 +12359,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # hundred lines below and for the reason stated there: both halves of
     # an `option:` key carry their own colons, so `rsplit(":", 1)` yields
     # a tail that matches no ref and grants nothing.
-    from_options = [v for v in map(option_value, took_options) if v]
+    from_options = [v for v in map(option_value, sorted(took_options)) if v]
     from_feats = proficiency([*feats, *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
     fits = [w for w in (*from_feats, *from_race)
@@ -12563,7 +12563,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # yields `wizard-witch-f1s1` -- which matches no ref and
                 # trains nobody. Fourth time this shape has bitten in
                 # this file.
-                + [c[c.rindex(":cf:") + 1:] for c in took_options
+                + [c[c.rindex(":cf:") + 1:] for c in sorted(took_options)
                    if ":cf:" in c],
                 # **Which build, so the pool is the one the build prints.**
                 # Seven of the chassis `declared_chassis` deals print their
@@ -12639,7 +12639,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # would raise on it anyway.
         gear = world.need(eid, Gear)
         gear.weapons += [replace(w) for w in belt]
-        gear.stowed |= {w.ref for w in belt}
+        gear.stowed |= {w.ref for w in belt if not w.worn}
     # **Ordinary ammunition for whatever launcher it owns.** Camille's
     # ruling on #520, 2026-10-28 -- 50 pieces, a supplied number because the
     # page prints none for a character. `ammunition.MUNDANE` carries the
@@ -12704,7 +12704,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         world.get(eid, Gear),
         world.get(eid, Powers),
         set(powers) | set(feats),
-        [c[len("option:cf:assassin-executioner-f3:"):] for c in took_options
+        [c[len("option:cf:assassin-executioner-f3:"):] for c in sorted(took_options)
          if c.startswith("option:cf:assassin-executioner-f3:")],
         Random(f"{world.rng.seed}:{who.cls}:{build.name}:vials"),
     )

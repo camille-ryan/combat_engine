@@ -1852,8 +1852,9 @@ def drawing(out: Result) -> None:
         gear.stowed.discard(w.ref)
     out.that(not c.draw(), "with nothing stowed it answers False")
 
-    # Named, for a card that says which weapon.
-    gear.stowed.add(second.ref)
+    # Named, for a card that says which weapon. Everything else goes on the belt
+    # too, so that there is a hand free for it. #1961.
+    gear.stowed.update(w.ref for w in gear.weapons if w is not gear.weapons[0])
     out.that(not c.draw("nosuchref"), "a ref that is not stowed is not drawn")
     out.that(second.ref in gear.stowed, "and nothing else was taken instead")
     out.that(c.draw(second.ref), "the named one is")
@@ -73731,6 +73732,14 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
              f"held={held} stowed={sorted(gear.stowed)}")
     belt = sorted(gear.stowed)[0]
 
+    # Both hands are full, so one has to be emptied first: Camille's ruling on
+    # #1706 is that a swap is two minors. #1961.
+    out.that(not any(a.kind == "wield" for a in A.legal(world, enc, beast)),
+             "with both hands full nothing can be drawn")
+    drop = next(a for a in A.legal(world, enc, beast) if a.kind == "let_go")
+    puts = [a for a in A.legal(world, enc, beast) if a.kind == "sheathe"]
+    out.that(A.perform(world, enc, beast, drop), "so it lets go of one")
+
     draws = [a for a in A.legal(world, enc, beast) if a.kind == "wield"]
     out.that([a.ref for a in draws] == [belt]
              and all(a.cost is ActionType.MINOR for a in draws),
@@ -73738,7 +73747,6 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
              " it -- what is already in hand is not offered",
              f"{[(a.ref, a.cost) for a in draws]}")
 
-    puts = [a for a in A.legal(world, enc, beast) if a.kind == "sheathe"]
     out.that(sorted(a.ref for a in puts) == sorted(held)
              and all(a.cost is ActionType.MINOR for a in puts),
              "and BOTH held weapons are offered as a sheathe at a minor --"
@@ -75808,8 +75816,12 @@ def a_weapon_the_build_chose(out: Result) -> None:
              f"{got} want {want}")
 
     stowed = sorted(gear.stowed)
+    out.that(bool(stowed) and not c.draw(stowed[0]),
+             "with both hands full a belt weapon is not drawn", f"{stowed}")
+    for w in list(gear.held):
+        c.stow(w.ref)
     out.that(bool(stowed) and c.draw(stowed[0]),
-             "a belt weapon can be taken up mid-fight",
+             "with a hand free a belt weapon can be taken up mid-fight",
              f"{stowed}")
     out.that(c.total("damage", me, ctx) == 0,
              "and the bonus stops, because the gate is the weapon actually"
@@ -92688,8 +92700,10 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
     #: day the feat pool changed -- the rogue came to carry a bow as well
     #: as a dagger, the barbarian stopped carrying a bow at all. The
     #: SHAPE is what the rule is about, so it is searched for.
+    #: The seeker is here for its bow: the others' ranged weapons are second
+    #: ones, on the belt or in a light shield's hand. #1961.
     _CLASSES = ("rogue", "ranger", "fighter", "warlord", "barbarian",
-                "cleric", "wizard", "sorcerer")
+                "cleric", "wizard", "sorcerer", "seeker")
 
     def find(want: str) -> tuple[World, int, Gear | None, str]:
         """A dealt character of the wanted gear shape, searched for.
@@ -101980,6 +101994,282 @@ def a_punch_is_paid_nothing_for_the_bow(out: Result) -> None:
     out.that(asks == {"mba": (False, 0, 1), "rba": (True, 4, 2)},
              "a chosen bow, its reroll and its trick count for a shot, not for a punch",
              f"chosen, reroll below, clauses: {asks}")
+
+
+def a_swap_costs_what_the_book_says(out: Result) -> None:
+    """Drawing needs a hand free, and emptying one is paid for. #1961.
+
+    Rules Compendium 244: draw or sheathe, a minor. Let go, free, and it lies in your
+    space. Pick up, a minor. A shield on or off, a standard.
+    """
+    from dataclasses import replace
+
+    from combat_engine import story
+    from combat_engine.chargen import GREATAXE, LONGBOW, LONGSWORD
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import Action, legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Budget,
+        Defenses,
+        Gear,
+        Ident,
+        Item,
+        Position,
+        Powers,
+    )
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import ActionType, Defense
+    from combat_engine.policy import doctrine
+
+    dagger = replace(LONGSWORD, ref="w3611", slug="dagger", damage="1d4",
+                     group="light blade")
+    minor, free, standard = ActionType.MINOR, ActionType.FREE, ActionType.STANDARD
+
+    def posed(held: list, belt: list, shield: int = 0, row: str = "",
+              who: str = "c:fighter") -> tuple:
+        w = story.field_encounter(
+            1, 5, party=story.Party.of(["fighter"], 5, seed=1)).world
+        me = next(e for e, i in w.each(Ident)
+                  if (i.ref == who if who else i.ref.startswith("m")))
+        w.need(me, Powers).known = ["mba", "rba", *([row] if row else [])]
+        gear = w.get(me, Gear)
+        if gear is None:
+            w.add(me, gear := Gear())
+        gear.weapons = [replace(x) for x in (*held, *belt)]
+        gear.stowed, gear.shield = {x.ref for x in belt}, shield
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(20):
+            if w.turn == me:
+                break
+            enc.advance()
+        return w, enc, me, gear
+
+    def kinds(b: tuple, kind: str, ref: str = "") -> list:
+        w, enc, me, _ = b
+        return [a for a in legal(w, enc, me) if a.kind == kind and ref in ("", a.ref)]
+
+    def do(b: tuple, kind: str, ref: str = "") -> bool:
+        got = kinds(b, kind, ref)
+        return bool(got) and perform(b[0], b[1], b[2], got[0]) is not False
+
+    def hands(b: tuple) -> set:
+        return {x.slug for x in b[3].held}
+
+    axe, bow, sword = GREATAXE.ref, LONGBOW.ref, LONGSWORD.ref
+    # The three swaps on the issue: none is a single minor action any more.
+    for held, belt, shield, what in (
+            ([GREATAXE], LONGBOW, 0, "an axe in both hands, a bow on the belt"),
+            ([LONGSWORD], GREATAXE, 2, "a sword and a heavy shield, an axe on the belt"),
+            ([LONGSWORD], dagger, 2, "a sword and a heavy shield, a dagger on the belt")):
+        for who in ("c:fighter", ""):
+            b = posed(held, [belt], shield, who=who)
+            i = next(i for i, x in enumerate(b[3].weapons) if x.ref == belt.ref)
+            forced = perform(b[0], b[1], b[2], Action(
+                kind="wield", cost=minor, subject=i, ref=belt.ref))
+            out.that(not kinds(b, "wield") and forced is False
+                     and hands(b) == {held[0].slug},
+                     f"{who or 'a monster'}: {what}: it cannot be drawn yet",
+                     f"offered {kinds(b, 'wield')}, holds {hands(b)}")
+    b = posed([LONGSWORD], [dagger])
+    out.that([a.cost for a in kinds(b, "wield")] == [minor] and do(b, "wield")
+             and hands(b) == {"longsword", dagger.slug},
+             "with a hand free a second weapon is drawn for a minor", f"{hands(b)}")
+
+    # Letting go.
+    b = posed([GREATAXE], [LONGBOW])
+    out.that([a.cost for a in kinds(b, "let_go")] == [free] and do(b, "let_go"),
+             "letting go is free", f"{kinds(b, 'let_go')}")
+    lies = [(x.weapon.ref, b[0].need(e, Position).square) for e, x in b[0].each(Item)
+            if x.weapon is not None and not x.owner]
+    out.that(lies == [(axe, b[0].need(b[2], Position).square)] and not b[3].held
+             and axe not in {x.ref for x in b[3].weapons},
+             "and it lies where the hero stands, off the belt", f"{lies}")
+    out.that([a.cost for a in kinds(b, "pick_up")] == [minor],
+             "picking it up is a minor", f"{kinds(b, 'pick_up')}")
+    out.that(do(b, "wield", bow) and hands(b) == {LONGBOW.slug}
+             and b[0].need(b[2], Budget).minor == 0,
+             "then the bow is drawn for the one minor", f"{hands(b)}")
+    b[0].need(b[2], Budget).minor = 1
+    out.that(not kinds(b, "pick_up"), "with both hands on the bow the axe stays there")
+
+    # Putting away.
+    b = posed([GREATAXE], [LONGBOW])
+    b[0].need(b[2], Budget).minor = 2
+    out.that([a.cost for a in kinds(b, "sheathe")] == [minor] and do(b, "sheathe")
+             and do(b, "wield", bow) and b[0].need(b[2], Budget).minor == 0
+             and b[3].stowed == {axe} and hands(b) == {LONGBOW.slug},
+             "putting the axe away and drawing the bow is two minors",
+             f"{hands(b)}, belt {b[3].stowed}")
+
+    # The shield.
+    b = posed([LONGSWORD], [GREATAXE], 2)
+    had = dict(b[0].need(b[2], Defenses).values)
+    do(b, "let_go")
+    out.that(not kinds(b, "wield"), "a shield alone keeps a two-handed weapon away")
+    costs = [a.cost for a in kinds(b, "shield_off")]
+    did = do(b, "shield_off")
+    now = b[0].need(b[2], Defenses).values
+    out.that(costs == [standard] and did and not b[3].shield
+             and [had[d] - now[d] for d in (Defense.AC, Defense.REF, Defense.FORT)]
+             == [2, 2, 0], "taking off a heavy shield is a standard and costs 2 AC and"
+             " Reflex", f"{costs}")
+    b[0].need(b[2], Budget).standard = 1
+    out.that(do(b, "wield", axe), "and then the axe can be drawn", f"{hands(b)}")
+    out.that(not kinds(b, "shield_on"), "with both hands full it cannot go back on")
+    do(b, "let_go")
+    out.that(do(b, "shield_on") and b[3].shield == 2
+             and b[0].need(b[2], Defenses).values == had,
+             "with a hand free it can, and the defences come back", f"{b[3].shield}")
+
+    # The cards that print something else.
+    def carded(row: str, held: list, belt: list) -> tuple:
+        b = posed(held, belt, row=row)
+        if not (b[3].swaps_minor or b[3].draw_cost):
+            get(row).body(Cast(world=b[0], me=b[2], ref=row))
+        return b
+
+    b = carded("f3145", [GREATAXE], [LONGBOW])
+    out.that([a.cost for a in kinds(b, "wield")] == [minor] and do(b, "wield")
+             and hands(b) == {LONGBOW.slug} and b[3].stowed == {axe}
+             and b[0].need(b[2], Budget).minor == 0,
+             "f3145 swaps for one minor, and the axe goes on the belt", f"{hands(b)}")
+    for row in ("cf:fighter-slayer-f4", "cf:assassin-executioner-f4"):
+        b = carded(row, [GREATAXE], [LONGBOW, LONGSWORD])
+        out.that({a.cost for a in kinds(b, "wield")} == {free} and do(b, "wield", bow)
+                 and hands(b) == {LONGBOW.slug} and not kinds(b, "wield"),
+                 f"{row}: one free swap a turn, and no second", f"{hands(b)}")
+        b = carded(row, [], [LONGSWORD, dagger])
+        first, second = do(b, "wield", sword), kinds(b, "wield")
+        out.that(first and [a.cost for a in second] == [free] and do(b, "wield")
+                 and len(hands(b)) == 2 and b[3].draws_left == 0,
+                 f"{row}: or two weapons into empty hands", f"{hands(b)}")
+    b = carded("rt:r51-t0", [GREATAXE], [LONGBOW])
+    put = [a.cost for a in kinds(b, "sheathe")]
+    out.that(put == [free] and not kinds(b, "wield") and do(b, "sheathe")
+             and [a.cost for a in kinds(b, "wield", bow)] == [minor],
+             "rt:r51-t0 sheathes for nothing, and the draw after it is a minor", f"{put}")
+
+    # A light shield: its hand holds a thing and cannot attack with it.
+    b = posed([LONGSWORD], [dagger], 1)
+    w, _enc, me, gear = b
+    c = Cast(world=w, me=me, ref="mba")
+    out.that(not gear.room_for(GREATAXE) and gear.hands_free == 0,
+             "a light shield and a sword leave no hand to attack or grab with",
+             f"{gear.hands_free} free")
+    out.that(do(b, "wield") and hands(b) == {"longsword", dagger.slug}
+             and gear.shield == 1, "but the shield's hand takes a dagger", f"{hands(b)}")
+    out.that([x.slug for x in gear.melee] == ["longsword"] and gear.main is not None
+             and gear.main.slug == "longsword" and not gear.two_weapon,
+             "and only the sword can be swung", f"{[x.slug for x in gear.melee]}")
+    c.stow(sword)
+    out.that([x.slug for x in gear.melee] == [dagger.slug],
+             "with the sword away the dagger is in the hand that swings",
+             f"{[x.slug for x in gear.melee]}")
+    # Listed first, drawn second: what decides is the hand and not the list.
+    b = posed([LONGSWORD], [dagger], 1)
+    b[3].weapons.reverse()
+    out.that(do(b, "wield") and [x.slug for x in b[3].melee] == ["longsword"],
+             "the same with the dagger first in the list",
+             f"{[x.slug for x in b[3].melee]}")
+    b = posed([LONGSWORD], [GREATAXE], 1)
+    do(b, "let_go")
+    out.that(not kinds(b, "wield"), "nothing two-handed beside a light shield")
+    wand = replace(LONGSWORD, ref="w:wand", slug="wand", group="implement")
+    b = posed([LONGSWORD], [wand], 1)
+    out.that(do(b, "wield") and b[3].implement is None,
+             "a wand in the shield's hand is not an implement to attack through")
+
+    # Fists are on some lists as a weapon, and fill no hand there either.
+    fist = replace(LONGSWORD, ref="w3678", slug="fist", natural=True)
+    b = posed([fist, LONGSWORD], [dagger])
+    out.that(do(b, "wield") and hands(b) == {"fist", "longsword", dagger.slug},
+             "drawing beside a sword leaves the sword, fists or no fists",
+             f"{hands(b)}")
+
+    # A weapon used as two has one body: both ends go where it goes.
+    for make in ("as_double_weapon", "split_weapon"):
+        b = posed([LONGSWORD], [dagger, LONGBOW])
+        w, _enc, me, gear = b
+        getattr(Cast(world=w, me=me, ref="mba"), make)(sword)
+        w.need(me, Budget).minor = 4
+        ends = [x for x in gear.held if x.end_of == sword]
+        full = (len(ends), gear.hands_free, [a.ref for a in kinds(b, "wield")])
+        offered = [a.ref for a in legal(w, b[1], me)
+                   if a.kind in ("sheathe", "let_go") and a.ref != sword]
+        out.that(full == (1, 0, []) and not offered,
+                 f"{make}: both hands are on it, and one end is not put away alone",
+                 f"{full} {offered}")
+        out.that(do(b, "sheathe", sword) and not gear.in_hand and gear.hands_free == 2,
+                 f"{make}: put away, both ends are away", f"{hands(b)}")
+        do(b, "wield", dagger.ref)
+        out.that(not kinds(b, "wield", sword),
+                 f"{make}: with a dagger out there is no room for it")
+        do(b, "sheathe", dagger.ref)
+        out.that(do(b, "wield", sword) and len(gear.in_hand) == 2
+                 and gear.hands_free == 0, f"{make}: drawn again, both ends are back",
+                 f"{[x.ref for x in gear.in_hand]}")
+        do(b, "let_go", sword)
+        out.that(not gear.in_hand and gear.hands_free == 2,
+                 f"{make}: dropped, neither end is left", f"{hands(b)}")
+
+    # A holy symbol works worn, so it takes no hand. Dealt, not posed: it was the
+    # dealing that lost it.
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.types import Keyword
+
+    plain = magic = 0
+    for level in (1, 5):
+        for build in chargen.BUILDS["paladin"]:
+            world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+            me = chargen.spawn(world, chargen.Character(
+                "paladin", level, [], build=build.name, race="r5"), (4, 6))
+            gear = world.need(me, Gear)
+            symbol = gear.implement
+            what = f"paladin/{build.name} at level {level}"
+            out.that(symbol is not None and symbol.worn and gear.shield == 2
+                     and gear.main is not None and gear.hands_free == 0,
+                     f"{what} has a symbol, a weapon and a heavy shield",
+                     f"{[x.ref for x in gear.held]} shield {gear.shield}")
+            if symbol is None:
+                continue
+            row = next((r for r in map(get, world.need(me, Powers).known)
+                        if r is not None and r.attack is not None
+                        and Keyword.IMPLEMENT in r.keywords
+                        and Keyword.WEAPON not in r.keywords), None)
+            if row is not None:
+                paid = Cast(world=world, me=me, ref=row.ref)._enhancement_of(row)
+                plain += symbol.enhancement == 0 and paid == 0
+                magic += symbol.enhancement > 0 and paid == symbol.enhancement
+            enc = Encounter(world)
+            enc.start()
+            for _ in range(20):
+                if world.turn == me:
+                    break
+                enc.advance()
+            about = [a.kind for a in legal(world, enc, me) if a.ref == symbol.ref
+                     and a.kind in ("wield", "sheathe", "let_go", "pick_up")]
+            out.that(not about, f"{what}: nothing to draw, put away or drop",
+                     f"{about}")
+            Cast(world=world, me=me, ref="mba").stow()
+            out.that(gear.implement is symbol and not gear.in_hand,
+                     f"{what}: putting a weapon away takes the weapon and leaves"
+                     " the symbol", f"{[x.ref for x in gear.in_hand]}")
+    out.that(magic >= 1, "a magic symbol's bonus reaches a prayer made through it",
+             f"{magic} magic, {plain} plain")
+
+    # The AI is not offered half a swap by itself, however little else there is.
+    w, enc, me, _ = posed([GREATAXE], [LONGBOW], 2)
+    w.need(me, Budget).move = w.need(me, Budget).standard = 0
+    pol = doctrine.DoctrinePolicy()
+    pol.weights["is_end"] = -50.0           # nothing but the refusal stops it
+    menu = [a for a in legal(w, enc, me) if a.kind in doctrine.HALVES]
+    seen = pol.act(w, enc, me, [*menu, Action(kind="end", cost=ActionType.NONE)])
+    out.that({"let_go", "sheathe"} <= {a.kind for a in menu} and seen.kind == "end",
+             "the AI does not drop or put away a weapon for its own sake",
+             f"{seen} of {len(menu)} ways to")
 
 
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:
@@ -141340,6 +141630,168 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
+    """`f963`: you "hit with a weapon attack using a net". `f959`: "with your bola".
+    `f967`: "with a whip". Each in one hand, with a longsword in the other.
+
+    Every pair is asked both ways, because a prize nobody ever gets would pass
+    the first half.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.types import Condition, Keyword, Team
+
+    SWORD, NET, BOLA, WHIP, DAGGER = "w3610", "w3660", "w3661", "w3622", "w3594"
+
+    def board(feat: str, *arms: str, away: int = 1):  # noqa: ANN202
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, [feat] if feat else [], build="great-weapon", race="r5"),
+            (4, 6))
+        foe = dummy.spawn(w, 1, (4 + away, 6), team=Team.ENEMY)
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in arms]
+        gear.stowed.clear()
+        gear.shield = 0
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        w.rng.loaded = 15
+        return w, enc, me, foe
+
+    def after(feat: str, row: str, *arms: str, away: int = 1,
+              variant: int = 0) -> tuple[bool, set[Condition], int]:
+        w, _enc, me, foe = board(feat, *arms, away=away)
+        mark = len(w.bus.log)
+        use(w, me, row, targets=[foe], spend=False, variant=variant)
+        now = w.bus.log[mark:]
+        c = Cast(world=w, me=me, ref="drv")
+        return (any(type(e).__name__ == "Hit" and e.power == row for e in now),
+                {x for x in (Condition.SLOWED, Condition.IMMOBILIZED)
+                 if c.is_(x, on=foe)},
+                sum(e.amount for e in now if type(e).__name__ == "DamageApplied"
+                    and e.target == foe))
+
+    # -- the net ---------------------------------------------------------
+    hit, got, _ = after("f963", "mba", SWORD, NET)
+    out.that(hit and not got, "a sword hit does not slow, with a net in the other hand",
+             f"hit {hit}, {got}")
+    hit, got, _ = after("f963", "rba", SWORD, NET, away=2)
+    out.that(hit and got == {Condition.SLOWED},
+             "the net thrown from that hand does", f"hit {hit}, {got}")
+    hit, got, _ = after("f963", "mba", NET)
+    out.that(hit and got == {Condition.SLOWED}, "and so does a swing of the net",
+             f"hit {hit}, {got}")
+
+    # -- the bola, whose prize is chosen from the menu --------------------
+    def offered(row: str, *arms: str) -> set[int]:
+        w, enc, me, _foe = board("f959", *arms, away=2 if row == "rba" else 1)
+        return {a.variant for a in actions.legal(w, enc, me) if a.ref == row}
+
+    out.that(offered("mba", SWORD, BOLA) == {0},
+             "a sword swing is not offered the bola's trick",
+             f"{offered('mba', SWORD, BOLA)}")
+    out.that(offered("rba", SWORD, BOLA) == {0, 1}, "a throw of the bola is",
+             f"{offered('rba', SWORD, BOLA)}")
+    hit, got, hurt = after("f959", "rba", SWORD, BOLA, away=2, variant=1)
+    out.that(hit and got == {Condition.IMMOBILIZED} and not hurt,
+             "and it holds the target in place of the damage",
+             f"hit {hit}, {got}, {hurt}")
+
+    # -- a row that is melee or ranged is settled when it is aimed --------
+    both = next((ref for ref, p in sorted(REGISTRY.items())
+                 if ref[0] == "p" and p.reach.alt is not None and not p.unfinished
+                 and p.requires is None and p.attack is not None
+                 and {p.reach.kind, p.reach.alt.kind} == {"melee", "ranged"}
+                 and Keyword.WEAPON in (p.keywords or ())), "")
+    out.that(bool(both), "there is a power that is melee or ranged", both)
+    w, _enc, me, _foe = board("f959", SWORD, BOLA)
+    for ranged, may in ((False, False), (True, True)):
+        c = Cast(world=w, me=me, ref=both)
+        c.branch = int(ranged)
+        out.that(c._speaks("weapon:" + BOLA) is may
+                 and "weapon:" + BOLA in c._clause_keys(),
+                 f"{both} {'shot' if ranged else 'swung'}: the bola"
+                 f" {'has' if may else 'has no'} say", f"{c._clause_keys()}")
+
+    # -- the whip --------------------------------------------------------
+    for arms, may in (((SWORD, WHIP), False), ((WHIP,), True)):
+        w, _enc, me, foe = board("f967", *arms)
+        mark = len(w.bus.log)
+        use(w, me, "mba", targets=[foe], spend=False)
+        paid = any(type(e).__name__ == "PowerUsed" and e.power == "f967"
+                   for e in w.bus.log[mark:])
+        out.that(paid is may, f"the whip's feat {'answers' if may else 'does not answer'}"
+                 f" a hit with {arms[0]}")
+
+    # -- and a light shield's hand makes no attack, a throw included ------
+    rba = REGISTRY["rba"]
+    for shield, may in ((0, True), (1, False)):
+        w, _enc, me, _foe = board("", SWORD, NET)
+        w.need(me, Gear).shield = shield
+        out.that(rba.can_branch(w, me) is may,
+                 f"with {'a light' if shield else 'no'} shield on that arm the net"
+                 f" {'can' if may else 'cannot'} be thrown")
+
+    # -- what is thrown is what rolls ------------------------------------
+    for arms, want in (((SWORD, NET), NET), ((SWORD, DAGGER), DAGGER),
+                       ((DAGGER, NET), DAGGER), ((SWORD, BOLA), BOLA)):
+        w, _enc, me, _foe = board("", *arms)
+        c = Cast(world=w, me=me, ref="rba")
+        used, dice = c._wielded(), c._swinging()
+        out.that(used is not None and used.ref == want
+                 and dice is not None and dice.ref == want,
+                 f"with {' and '.join(arms)}, a throw is {want}",
+                 f"{used and used.ref}, {dice and dice.ref}")
+        c = Cast(world=w, me=me, ref="mba")
+        used = c._wielded()
+        out.that(used is not None and used.ref == arms[0],
+                 f"and a swing is {arms[0]}", f"{used and used.ref}")
+
+
+def a_hero_is_the_same_whoever_was_dealt_first(out: Result) -> None:
+    """Classes share build names, so nothing remembered about a build may go by
+    the name alone. #1982.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+
+    def dealt(cls: str, build: str) -> tuple[list[str], list[str]]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        who = chargen.spawn(
+            w, chargen.Character(cls, 1, [], build=build, race="r5"), (4, 6))
+        return ([x.ref for x in w.need(who, Gear).weapons],
+                sorted(w.need(who, Powers).known))
+
+    named: dict[str, list[tuple[str, chargen.Build]]] = {}
+    for cls in sorted(chargen.CLASSES):
+        for leg in chargen.BUILDS[cls]:
+            named.setdefault(leg.name, []).append((cls, leg))
+    pairs = [(name, a, b) for name, each in sorted(named.items())
+             for a in each for b in each
+             if {a[1].primary, a[1].secondary} != {b[1].primary, b[1].secondary}]
+    out.that(bool(pairs), "some classes share a build name and not its abilities")
+    # The pair it was found on, and one more of each name.
+    tried = {name: (a, b) for name, a, b in pairs}
+    for name, (a, b) in [("f1s3", (("druid", None), ("warden", None))),
+                         *sorted(tried.items())]:
+        choices._LEANS.clear()
+        alone = dealt(b[0], name)
+        choices._LEANS.clear()
+        dealt(a[0], name)
+        after = dealt(b[0], name)
+        out.that(after == alone, f"{b[0]} {name} is the same after a {a[0]}",
+                 f"alone {alone[0]}, after {after[0]}")
+
+
 def the_build_cache_distinguishes_the_two_draws(out: Result) -> None:
     """`build_for`'s answer depends on the draw flag, so the flag is in the
     cache key. `#1082`.
@@ -145905,17 +146357,16 @@ UNNAMED_KINDS_OWED = frozenset(
         # the AI sheathing constantly and pricing it negative is what a
         # missing term already does.
         #
-        # **And `wield` dominates it at the same cost today**, which is the
-        # honest reason this is not merely unpriced: `Gear.wield` displaces
-        # whatever cannot share the hand for free, so the AI can already
-        # reach every grip a sheathe-then-draw would reach, in one minor
-        # instead of two. The one play it cannot make is ending up with a
-        # hand *empty*, and when that is worth a minor is Camille's call.
+        # A draw does not empty a hand for free any more, so this is half of every
+        # swap, and the value is the whole swap's. #1961, #1956.
         #
         # So the kind exists so the clause is reachable -- `perform` takes a
         # chosen `Action` and bypasses the policy entirely, and a human's
         # menu passes every kind through `render.legal_for`. `#1706`.
         "sheathe",
+        # The same, and `doctrine.HALVES` keeps the four from being weighed alone:
+        # #1956 compares whole swaps. #1961.
+        "let_go", "shield_off", "shield_on",
         # **`touch` is owed for a sharper reason than its neighbours**, and
         # it is worth distinguishing. `feint` and `diversion` are deferred
         # under `#890` because their worth is a judgement the AI cannot yet
@@ -177971,6 +178422,11 @@ DRIVERS = {
         "anybody may punch, whatever is in their hands, and a bow in the hands adds"
         " nothing to it (#1952)",
     ),
+    "swap_cost": (
+        a_swap_costs_what_the_book_says,
+        "a weapon is drawn only into a free hand, and emptying one costs a minor or "
+        "leaves the weapon on the floor (#1961)",
+    ),
     "punch_unpaid": (
         a_punch_is_paid_nothing_for_the_bow,
         "a feat, a class feature or a magic weapon that pays on a weapon attack pays "
@@ -178497,6 +178953,14 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "hit_with_it": (
+        a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
+        "\"when you hit with your X\" is not \"while you hold an X\" (#1984, #1985)",
+    ),
+    "dealt_in_any_order": (
+        a_hero_is_the_same_whoever_was_dealt_first,
+        "dealing one class does not change what another class gets (#1982)",
     ),
     "bright_default": (
         an_undeclared_board_is_in_bright_light,

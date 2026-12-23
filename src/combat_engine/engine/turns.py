@@ -635,6 +635,7 @@ class Encounter:
         gear = self.world.get(eid, Gear)
         if gear is not None and gear.draw_cost is not None and gear.draws_left >= 0:
             gear.draws_left = gear.draw_allowance
+            gear.draw_half = False
         # **Its own guard, not a line inside the draw's.** The first version
         # of this sat under `draw_cost is not None`, so a creature with a
         # cheap reload and an ordinary draw never got its allowance back --

@@ -90,9 +90,8 @@ def p9344(c: Cast) -> None:
     """Half of the card is already free here and the other half has a door
     now.
 
-    Drawing and sheathing cost no action in this engine -- `f157` records
-    it -- so that clause is the engine's behaviour rather than a benefit,
-    and `c.draw` is there for a row that needs to say it out loud.
+    Drawing or sheathing is a minor action to everybody else, and free here.
+    Drawing needs a hand free, so with full hands this empties one.
 
     **Picking something up was the shut half and `c.pick_up` opens it.**
     `actions._picking_up` offered the same thing in the action menu all
@@ -109,8 +108,8 @@ def p9344(c: Cast) -> None:
 
     `once_per_round=True` is the printed Special and is header data, so it
     holds whatever the body says."""
-    if not c.pick_up():
-        c.draw()
+    if not c.pick_up() and not c.draw():
+        c.stow()
 
 
 #: `p11600`'s printed Trigger, named once because the string is used twice --
