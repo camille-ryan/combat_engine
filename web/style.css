@@ -1857,3 +1857,13 @@ body.tabletop:not(.replay-page) .table-stage {
 .list-toggle {
   margin-right: 1rem;
 }
+.bar-more {
+  align-self: flex-end;
+  height: 3.1rem;
+  padding: 0 0.8rem;
+  color: #d8c3a3;
+  background: transparent;
+  border: 1px dashed #7a5c40;
+  border-radius: 7px;
+  cursor: pointer;
+}

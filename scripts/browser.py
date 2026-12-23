@@ -40,7 +40,8 @@ def free_port() -> int:
 
 
 class Server:
-    def __init__(self) -> None:
+    def __init__(self, names: bool = True) -> None:
+        self.names = names
         self.port = free_port()
         self.proc: subprocess.Popen | None = None
 
@@ -48,7 +49,7 @@ class Server:
         self.proc = subprocess.Popen(
             ["uv", "run", "uvicorn", "combat_engine.api.app:app",
              "--port", str(self.port), "--log-level", "warning"],
-            cwd=ROOT, env={**os.environ},
+            cwd=ROOT, env=dict(os.environ) if self.names else {**os.environ, "CE_NAMES": "off"},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             # **Its own process group, so teardown can reach the server.**
             # `self.proc` is the `uv` wrapper, not uvicorn -- terminating it
@@ -2109,6 +2110,144 @@ def _check_glass(page, check: Checks, state: dict) -> None:  # noqa: ANN001
     page.wait_for_timeout(500)  # the last quarter turn is still going round
 
 
+def _check_bar(page, check: Checks, served: list[dict],  # noqa: ANN001
+               calls: list[str]) -> None:
+    """The row of icons under the table, played with freeform targeting off. #1879."""
+    page.locator("#show-list").uncheck()
+    _set_freeform(page, False)
+    _restart(page, START_SEED, served)
+    state = served[-1]
+    icons = page.locator("#bar .bar-icon")
+
+    def labels() -> list[str]:
+        return page.eval_on_selector_all(
+            "#bar .bar-icon", "els => els.map(e => e.getAttribute('aria-label'))")
+
+    def icon(label: str):  # noqa: ANN202
+        return icons.nth(labels().index(label))
+
+    def sent() -> list[str]:
+        return [c for c in calls if "/aim" in c or "/act" in c]
+
+    check.that(page.locator(".pane-side").is_hidden(), "the long list steps aside for the bar")
+    kit = [p for p in state["roster"] if p["in_fight"]]
+    grey = [f"{p['name']}: {p['reason']}" for p in kit if not p["available"]]
+    ready = [p["name"] for p in kit if p["available"]]
+    never = [p for p in state["roster"] if not p["in_fight"]]
+    check.that(bool(never) and not any(p["name"] in w for p in never for w in labels()
+                                       if p["name"] not in {k["name"] for k in kit}),
+               f"the {len(never)} powers that do nothing in a fight have no icon",
+               f"{[p['name'] for p in never]}")
+    missing = [w for w in {*grey, *ready} if labels().count(w) != (grey + ready).count(w)]
+    check.that(bool(grey) and bool(ready) and not missing,
+               f"all {len(grey + ready)} powers have an icon, {len(grey)} grey with the reason",
+               f"wrong count for {missing[:4]}")
+
+    calls.clear()
+    card = page.locator("#card")
+    dim = icon(grey[0])
+    dim.hover()
+    why = next(p["reason"] for p in kit if not p["available"])
+    check.that(_became(page, lambda: card.is_visible() and why in card.inner_text()),
+               "pointing at a grey icon says why it cannot be used", card.inner_text()[-80:])
+    dim.click(force=True)
+    page.wait_for_timeout(300)
+    check.that(not sent() and why in page.locator("#status").inner_text(),
+               "and pressing it only says so again", f"{sent()}")
+
+    foes = {f"{x},{y}" for a in state["actors"] if a["side"] != "pc" for x, y in a["squares"]}
+    # One that picks a creature, so there are targets to light.
+    aimed = {i for o in state["options"] if len(o["targets"]) == 1 and not o["origin"]
+             for i in [o["index"]]}
+    power = next((p for p in kit if p["available"] and p["cost"] == "standard"
+                  and not p["footprints"] and set(p["option_indices"]) & aimed
+                  and foes & {f"{x},{y}" for x, y in p["squares"]}), None)
+    if power is None:
+        check.skip("an attack is an icon and then a monster", "nothing to aim at a creature")
+    else:
+        icon(power["name"]).click()
+        page.mouse.move(5, 5)
+        lit = _became(page, lambda: "hl-target" in _table(page).get("lit", ""))
+        page.keyboard.press("Escape")
+        check.that(lit and _became(page, lambda: not _table(page).get("lit"))
+                   and page.locator("#bar .picked").count() == 0 and not sent(),
+                   "pressing an icon lights its targets and Escape puts it down",
+                   f"lit {lit}, now {_table(page).get('lit')}, {sent()}")
+        icon(power["name"]).click()
+        spot = _point_until(page, foes)
+        if spot:
+            page.mouse.click(spot[0], spot[1])
+        used = _became(page, lambda: any(c.startswith("200") for c in sent()))
+        # Spent for good or only for the turn: either way the server says why.
+        spent = {f"{power['name']}: {w}" for w in (
+            "no standard action left", "already used this fight", "already used today")}
+        check.that(used and _became(page, lambda: bool(spent & set(labels()))),
+                   "a click on a monster then uses it, and the icon goes grey",
+                   f"{sent()} {[w for w in labels() if w.startswith(power['name'])]}")
+
+    _restart(page, START_SEED, served)
+    calls.clear()
+    icon("Second wind").click()
+    check.that(_became(page, lambda: "Second wind: already used this fight" in labels()),
+               "a second wind works from the bar, once",
+               f"{sent()} {[w for w in labels() if 'wind' in w]}")
+
+    # A number key is easy to hit by accident, so a thing with nothing to aim wants two.
+    _restart(page, START_SEED, served)
+    calls.clear()
+    page.evaluate("""() => [...document.querySelectorAll('#bar .bar-icon')]
+        .find(e => e.getAttribute('aria-label') === 'Total defence').click()""")
+    page.wait_for_timeout(300)
+    once = sent()
+    page.evaluate("""() => [...document.querySelectorAll('#bar .bar-icon')]
+        .find(e => e.getAttribute('aria-label') === 'Total defence').click()""")
+    check.that(not once and _became(page, lambda: any(c.startswith("200") for c in sent())),
+               "a key press asks to be sure before using a thing with nothing to aim",
+               f"after one {once}, after two {sent()}")
+    who = served[-1]["current"]
+    _became(page, lambda: page.locator("#bar .bar-end").is_enabled())
+    page.locator("#bar .bar-end").click()
+    check.that(_became(page, lambda: served[-1]["current"] != who, timeout=15000),
+               "End turn on the bar ends it", f"still {who}")
+    _check_bar_unnamed(page, check, state)
+    page.locator("#show-list").check()
+    _set_freeform(page, True)
+
+
+def _check_bar_unnamed(page, check: Checks, named: dict) -> None:  # noqa: ANN001
+    """With names off, no icon's card may show a printed name or a printed sentence."""
+    plain = {"Melee Basic Attack", "Ranged Basic Attack"}  # the rules' own words
+    prose = ("hit_text", "miss_text", "effect_text", "trigger_text")
+    printed = {p["name"] for p in named["roster"]} - plain
+    printed |= {p[k] for p in named["roster"] for k in prose if p.get(k)}
+    shown: list[str] = []
+    with Server(names=False) as server:
+        other = page.context.browser.new_page()
+        got: list[dict] = []
+
+        def keep(r) -> None:  # noqa: ANN001
+            if "/api/encounter" in r.url:
+                with contextlib.suppress(Exception):
+                    if "board" in (body := r.json()):
+                        got.append(body)
+
+        other.on("response", keep)
+        other.goto(server.base, wait_until="networkidle")
+        other.locator("#tabletop").check()
+        _set_speed(other, "instant")
+        _restart(other, named["seed"], got)
+        icons = other.locator("#bar .bar-icon")
+        for i in range(icons.count()):
+            icons.nth(i).hover()
+            shown.append((icons.nth(i).get_attribute("aria-label") or "")
+                         + "\n" + other.locator("#card").inner_text())
+        other.close()
+    found = sorted({w[:40] for w in printed for text in shown if w in text})
+    check.that(len(shown) >= sum(p["in_fight"] for p in named["roster"]) and not found,
+               f"with names off, none of {len(shown)} icons shows a printed name or text",
+               f"{len(shown)} read; {found[:5]}")
+
+
 def _check_counters(page, check: Checks, served: list[dict]) -> None:  # noqa: ANN001
     """Whoever is suffering something has a counter for it, and nobody else has one."""
     _restart(page, AURA_SEED, served)
@@ -2146,6 +2285,7 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
     print("\nplaying on the 3D table")
     problems.clear()
     page.locator("#tabletop").check()
+    page.locator("#show-list").check()  # hidden beside the table; these checks press its rows
     ready = _became(page, lambda: int(_table(page).get("stands", 0)) > 0, timeout=20000)
     check.that(ready, "the 3D table loads", "; ".join(problems[:3]))
     if not ready:
@@ -2355,6 +2495,8 @@ def _check_tabletop(page, check: Checks, problems: list[str],  # noqa: ANN001
             check.skip(name, "none in those turns")
     _set_speed(page, "instant")
     _became(page, lambda: not _table(page).get("playing"), timeout=20000)
+
+    _check_bar(page, check, served, calls)
 
     page.locator("#tabletop").uncheck()
     check.that(

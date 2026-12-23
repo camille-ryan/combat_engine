@@ -8,7 +8,7 @@
 
 import { actionCard, hideCard, powerCard, showCardAbove } from "./card.js";
 import { clear, div } from "./dom.js";
-import { actionIcon, powerIcon } from "./icons.js";
+import { actionIcon, isAttack, powerIcon } from "./icons.js";
 
 const GROUPS = [
   ["standard", "Standard"],
@@ -21,6 +21,13 @@ const REACTS = new Set(["immediate_interrupt", "immediate_reaction", "opportunit
 /** Not worth an icon each: the bar has better ways, or nobody presses them. */
 const LEFT_OUT = new Set(["power", "move", "run", "shift", "end", "delay"]);
 
+/** Seldom worth a turn, so they sit behind "More". */
+const RARE = new Set([
+  "sheathe", "wield", "load", "drop", "take_object", "search", "spot", "hide", "diversion", "feint",
+  "aid_attack", "aid_defence", "touch", "send", "mount", "dismount", "stabilise", "cow", "ally_check",
+]);
+let more = false;
+
 const groupOf = (cost) => (REACTS.has(cost) ? "react" : GROUPS.some(([id]) => id === cost) ? cost : "free");
 const sentence = (text) => text[0].toUpperCase() + text.slice(1).replace(/_/g, " ");
 
@@ -32,7 +39,8 @@ const sentence = (text) => text[0].toUpperCase() + text.slice(1).replace(/_/g, "
 export function entriesOf(s, moves) {
   const me = (s.actors || []).find((a) => a.id === s.current) || {};
   const held = (me.mini && me.mini.held) || [];
-  const entries = (s.roster || []).map((p, power) => ({
+  // What does nothing in a fight is left out. What is only grey for now never is.
+  const entries = (s.roster || []).map((p, power) => ({ p, power })).filter(({ p }) => p.in_fight !== false).map(({ p, power }) => ({
     name: p.name,
     group: groupOf(p.cost),
     usage: String(p.usage || ""),
@@ -70,6 +78,7 @@ export function entriesOf(s, moves) {
       name, group: groupOf(options[0].cost), usage: "", reason,
       icon: () => actionIcon(kind),
       card: () => actionCard(name, text, reason),
+      rare: RARE.has(kind),
       pick: { options: usable.map((o) => o.index) },
     });
   }
@@ -85,7 +94,7 @@ export function entriesOf(s, moves) {
   // Attacks first, by how often they can be used, then the rest. Never by what is usable
   // now, so an icon keeps its place and its key all fight.
   const often = (e) => ["at-will", "encounter", "recharge", "daily"].findIndex((u) => e.usage.startsWith(u));
-  const rank = (e) => (e.power ? (e.power.attack_text ? 0 : 10) + often(e) : 20);
+  const rank = (e) => (e.power ? (isAttack(e.power) ? 0 : 10) + often(e) : 20);
   return GROUPS.flatMap(([id]) => entries.filter((e) => e.group === id).sort((a, b) => rank(a) - rank(b)));
 }
 
@@ -110,7 +119,8 @@ function iconButton(e, i, { picked, busy, onPress, onPeek }) {
     hideCard();
     onPeek(null);
   });
-  b.addEventListener("click", () => onPress(e));
+  // No clicks behind it means the keyboard.
+  b.addEventListener("click", (ev) => onPress(e, ev.detail === 0));
   return b;
 }
 
@@ -118,7 +128,8 @@ function iconButton(e, i, { picked, busy, onPress, onPeek }) {
  * Draw the bar. `choices` is `{ prompt, answers: [{ label, onPick, squares }] }` when there
  * is something to answer first, shown in a row above the icons.
  */
-export function drawBar(host, { entries, isPicked, busy, waiting, choices, spent, end, onPress, onPeek, onLight }) {
+export function drawBar(host, options) {
+  const { entries, isPicked, busy, waiting, choices, spent, end, onPress, onPeek, onLight } = options;
   clear(host);
   if (choices) {
     const row = div("bar-choices");
@@ -140,7 +151,7 @@ export function drawBar(host, { entries, isPicked, busy, waiting, choices, spent
   if (waiting) strip.appendChild(div("bar-waiting", waiting));
   let shown = 0;
   for (const [id, title] of GROUPS) {
-    const mine = entries.filter((e) => e.group === id);
+    const mine = entries.filter((e) => e.group === id && (more || !e.rare));
     if (!mine.length) continue;
     const group = div("bar-group");
     const head = div("bar-title", title);
@@ -153,6 +164,18 @@ export function drawBar(host, { entries, isPicked, busy, waiting, choices, spent
     }
     group.appendChild(icons);
     strip.appendChild(group);
+  }
+  const rare = entries.filter((e) => e.rare).length;
+  if (rare) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "bar-more";
+    b.textContent = more ? "Less" : `More (${rare})`;
+    b.addEventListener("click", () => {
+      more = !more;
+      drawBar(host, options);
+    });
+    strip.appendChild(b);
   }
   if (end) {
     const b = document.createElement("button");

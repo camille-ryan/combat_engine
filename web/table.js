@@ -50,7 +50,7 @@ const TONES = {
   "mv-risky": { colour: "#f0b429", fill: 0.38, lift: 0.05, pick: true },
   "mv-answer": { colour: "#4b8dff", fill: 0.42, lift: 0.05, pick: true },
   "hl-affected": { colour: "#ff5a5a", fill: 0.36, lift: 0.056, pick: true },
-  "hl-target": { colour: "#ffe08a", fill: 0.45, lift: 0.059, pick: true },
+  "hl-target": { colour: "#ffd23f", fill: 0.6, lift: 0.059, pick: true },
   "hl-path": { colour: "#4aa3ff", fill: 0.5, lift: 0.062 },
   "hl-origin": { colour: "#ffd75e", fill: 0.15, lift: 0.062 },
   "hl-hit": { colour: "#ff2020", fill: 0.62, lift: 0.068 },
@@ -660,13 +660,34 @@ export function createTable(host, { onHover = () => {}, onPoint, onPick } = {}) 
   let clickable = new Set();
 
   /** Colour these squares and no others: `[{ square, tone }]`. */
+  const rim = new THREE.MeshBasicMaterial({ color: TONES["hl-affected"].colour });
+  const plank = new THREE.BoxGeometry(1, 1, 1);
+
+  /** A line round the outside of some squares. */
+  function edge(squares) {
+    for (const [x1, z1, x2, z2] of squaresOutline(squares)) {
+      const bar = new THREE.Mesh(plank, rim);
+      bar.scale.set(Math.abs(x2 - x1) + 0.07, 0.03, Math.abs(z2 - z1) + 0.07);
+      bar.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2);
+      marks.add(bar);
+    }
+  }
+
   function light(list) {
     marks.clear();
     clickable = new Set();
     const count = {};
+    // When there is somebody to pick out, the rest of the range is only its edge.
+    const outlined = list.some(({ tone }) => tone === "hl-target");
+    if (outlined) edge(list.filter(({ tone }) => tone === "hl-affected").map(({ square }) => square));
     for (const { square, tone } of list) {
       const { lift, pick } = TONES[tone];
       const { x, z } = squaresToWorld([square]);
+      if (outlined && tone === "hl-affected") {
+        clickable.add(square.join());
+        count[tone] = (count[tone] || 0) + 1;
+        continue;
+      }
       const tile = new THREE.Mesh(flat, tones[tone]);
       tile.position.set(x, lift, z);
       tile.renderOrder = lift;

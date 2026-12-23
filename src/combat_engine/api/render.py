@@ -43,7 +43,7 @@ from combat_engine.engine.query import (
     speed,
     squares,
 )
-from combat_engine.engine.types import ActionType, Condition, Defense
+from combat_engine.engine.types import ActionType, Condition, Defense, Usage
 from combat_engine.engine.zones import Zone
 
 from . import dto
@@ -837,6 +837,12 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
             ok, why = False, f"no {p.action.value.replace('_', ' ')} action left"
         elif why == "cannot act":
             why = _stopped(session, actor)
+        elif why == "expended":
+            why = "already used today" if p.usage is Usage.DAILY else "already used this fight"
+        elif ok and p.out_of_combat:
+            why = "not for use in a fight"
+        elif ok and (p.trigger or p.triggers) and not p.also_chosen:
+            why = "waits for its trigger"
         out.append(
             dto.PowerDTO(
                 name=_row_label(session, actor, ref),
@@ -863,8 +869,10 @@ def roster(session: Session, options: list[Action]) -> list[dto.PowerDTO]:
                 effect_text=printed.get("effect") or None,
                 targets=session.wire.in_text(str(p.target)),
                 available=bool(indices),
-                reason=None if indices else (why or "cannot be used here"),
+                # A requirement can name another power by its ref.
+                reason=None if indices else session.wire.in_text(why or "cannot be used here"),
                 squares=aims_at,
+                in_fight=not p.out_of_combat,
                 shows=sorted(
                     {sq for b in p.branches for sq in _shows(world, actor, p, b)}
                 ),

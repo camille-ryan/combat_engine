@@ -38,6 +38,12 @@ const GLYPHS = {
   mask: ["!M8 15 C18 11 30 11 40 15 C41 28 34 37 30 31 C27 26 21 26 18 31 C14 37 7 28 8 15 Z"],
   eye: ["M6 24 C15 11 33 11 42 24 C33 37 15 37 6 24 Z", "!M24 24 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0"],
   hand: ["M12 28 C18 20 24 34 36 20", "M28 18 L37 19 L36 28"],
+  figure: ["!M24 13 m-6 0 a6 6 0 1 0 12 0 a6 6 0 1 0 -12 0", "!M11 40 C11 27 16 22 24 22 C32 22 37 27 37 40 Z"],
+  gem: ["!M24 7 L37 20 L24 41 L11 20 Z"],
+  wall: ["M8 13 H40 V36 H8 Z", "M8 24 H40 M19 13 V24 M30 13 V24 M14 24 V36 M25 24 V36 M35 24 V36"],
+  ring: ["M24 24 m-16 0 a16 16 0 1 0 32 0 a16 16 0 1 0 -32 0", "!M24 24 m-5 0 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0"],
+  sun: ["!M24 24 m-7 0 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0", "M24 7 V11 M24 37 V41 M7 24 H11 M37 24 H41 M12 12 L15 15 M33 33 L36 36 M36 12 L33 15 M15 33 L12 36"],
+  stance: ["M24 9 V27", "M12 17 H36", "M24 27 L14 40 M24 27 L34 40"],
   flag: ["M14 8 V41", "!M14 9 H37 L31 17 L37 25 H14 Z"],
 };
 
@@ -67,7 +73,8 @@ const ACTIONS = {
   coup_de_grace: ["axe", "#7a2020"],
 };
 
-function svg(glyph, tint, letter) {
+/** `corner` is a small letter that tells two like pictures apart. */
+function svg(glyph, tint, letter, corner) {
   const el = document.createElementNS(NS, "svg");
   el.setAttribute("viewBox", "0 0 48 48");
   el.setAttribute("aria-hidden", "true");
@@ -98,6 +105,13 @@ function svg(glyph, tint, letter) {
       });
     }
   }
+  if (corner) {
+    const text = add("text", {
+      x: 44, y: 45, "text-anchor": "end", "font-size": 15, "font-weight": 800, "font-family": "Georgia, serif",
+      fill: "#fff3d8", stroke: "#17110d", "stroke-width": 4, "paint-order": "stroke",
+    });
+    text.textContent = corner;
+  }
   return el;
 }
 
@@ -108,21 +122,45 @@ function weaponGlyph(held, far) {
   return found.find((glyph) => glyph !== "bow") || "sword";
 }
 
+/** What a power that is not an attack mostly does, by its keywords and then its words. */
+const HELPS = [
+  ["figure", /\bsummon/],
+  ["heart", /\bhealing\b|regains? .*hit points|healing surge/],
+  ["swirl", /\bteleport/],
+  ["gem", /\bconjur/],
+  ["stance", /\bstance\b/],
+  ["ring", /\bzone\b/],
+  ["shield", /\bbonus to (all |your )*(defenses|ac|fortitude|reflex|will)\b|\bresist\b|\bto all defenses\b/],
+  ["eye", /\binvisib|\bconceal|\bhidden\b|\bstealth\b/],
+  ["step", /\bshift|\bfly\b|\bspeed\b|\bmoves?\b/],
+  ["sword", /\bbonus to (attack|damage|the attack|the damage)|\bbonus to .*attack rolls?/],
+  ["sun", /\bbright light\b|\bsheds? .*light/],
+];
+
+/** Some attacks never roll: they just hurt. */
+export function isAttack(p) {
+  return Boolean(p.attack_text || p.damage) || (p.keywords || []).some((k) => /^(implement|weapon)$/i.test(k));
+}
+
 export function powerIcon(p, held = []) {
   const words = (p.keywords || []).map((k) => k.toLowerCase());
   const range = String(p.range_text || "").toLowerCase();
   const kind = words.find((w) => w in TINTS);
-  const attacks = Boolean(p.attack_text);
+  const attacks = isAttack(p);
+  const letter = (p.name || "?")[0].toUpperCase();
   let glyph;
-  if (words.includes("teleportation")) glyph = "swirl";
-  else if (words.includes("healing") && !attacks) glyph = "heart";
-  else if (range.includes("blast")) glyph = "cone";
-  else if (range.includes("burst") && attacks) glyph = "burst";
-  else if (attacks && words.includes("implement")) glyph = range.startsWith("melee") ? "claw" : "bolt";
-  else if (attacks) glyph = weaponGlyph(held, range.startsWith("ranged"));
-  else if (words.includes("stance")) glyph = "shield";
-  else glyph = "rise";
-  return svg(glyph, TINTS[kind] || (attacks ? STEEL : CLOTH));
+  if (words.includes("summoning")) glyph = "figure";
+  else if (attacks) {
+    if (range.includes("wall")) glyph = "wall";
+    else if (range.includes("blast")) glyph = "cone";
+    else if (range.includes("burst")) glyph = "burst";
+    else if (words.includes("implement")) glyph = range.startsWith("melee") ? "claw" : "bolt";
+    else glyph = weaponGlyph(held, range.startsWith("ranged"));
+  } else {
+    const text = [...words, p.effect_text, p.hit_text].join(" ").toLowerCase();
+    glyph = (HELPS.find(([, says]) => says.test(text)) || [""])[0];
+  }
+  return svg(glyph, TINTS[kind] || (attacks ? STEEL : CLOTH), letter, glyph && letter);
 }
 
 export function actionIcon(kind) {

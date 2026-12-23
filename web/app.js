@@ -108,6 +108,8 @@ let freeform = readFreeform();
 let aiming = null;
 // Options that all fit the last thing pressed or clicked, waiting for a choice between them.
 let offered = null;
+// A thing with nothing to aim, pressed once by its number key and waiting for the second.
+let armed = null;
 
 //: The three ways of moving, as the page names them, against the `Action.kind`
 //: each one resolves to. Walking is called "walk" here and "move" on the wire
@@ -127,6 +129,14 @@ const MOVEMENT_KINDS = new Set(Object.values(MOVE_MODES));
 // have no element in common.
 let aimed = null;
 let aimedAt = null;
+
+function readFlag(name) {
+  try {
+    return localStorage.getItem(name) === "on";
+  } catch {
+    return false;
+  }
+}
 
 function readFreeform() {
   try {
@@ -904,6 +914,7 @@ const MANY_ANSWERS = 12;
 function letGo() {
   aiming = null;
   offered = null;
+  armed = null;
   highlight(null);
 }
 
@@ -970,13 +981,15 @@ function isPicked({ pick: p }) {
   return Boolean(aiming && aiming.options && p.options.length && aiming.options[0] === p.options[0]);
 }
 
-function press(entry) {
+/** `byKey` is a press off the keyboard, which is easy to do by accident. */
+function press(entry, byKey) {
   if (settling() || !state.awaiting_input || state.pending) return;
   if (entry.reason) {
     say(`${entry.name}: ${entry.reason}.`, "warn");
     return;
   }
   const again = isPicked(entry);
+  const sure = armed === entry.name;
   letGo();
   say("");
   const { mode, power, options } = entry.pick;
@@ -986,6 +999,12 @@ function press(entry) {
       ? options && !options.every((i) => state.options[i].dest || (state.options[i].targets || []).length === 1)
       : !(entry.power.squares || []).length;
     if (aimless) {
+      if (byKey && !sure && distinct(ways).length === 1) {
+        render();
+        armed = entry.name;
+        say(`${entry.name}: press again to use it.`);
+        return;
+      }
       settle(ways);
       return;
     }
@@ -1050,8 +1069,9 @@ function renderBar(s) {
 document.addEventListener("keydown", (ev) => {
   if (/^(TEXTAREA|INPUT|SELECT)$/.test(ev.target.tagName) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (!state || !document.body.classList.contains("tabletop")) return;
-  if (ev.key === "Escape" && (aiming !== null || offered)) {
+  if (ev.key === "Escape" && (aiming !== null || offered || armed)) {
     letGo();
+    say("");
     render();
     relight();
   } else if (/^[1-9]$/.test(ev.key)) el.bar.querySelectorAll(".bar-icon")[Number(ev.key) - 1]?.click();
@@ -1720,7 +1740,17 @@ freeformBox.addEventListener("change", () => {
 });
 
 const listBox = document.getElementById("show-list");
-listBox.addEventListener("change", () => document.body.classList.toggle("with-list", listBox.checked));
+const showList = () => document.body.classList.toggle("with-list", listBox.checked);
+listBox.checked = readFlag("dnd4e.list");
+showList();
+listBox.addEventListener("change", () => {
+  showList();
+  try {
+    localStorage.setItem("dnd4e.list", listBox.checked ? "on" : "off");
+  } catch {
+    /* storage off; it still works for this visit */
+  }
+});
 
 gear.addEventListener("click", () => {
   settings.hidden = !settings.hidden;

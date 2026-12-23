@@ -117,6 +117,8 @@ class PowerDTO(BaseModel):
     targets: str = ""
     available: bool = True
     reason: str | None = None
+    #: False for one that does nothing in a fight, like mending a cloak.
+    in_fight: bool = True
     squares: list[Square] = Field(default_factory=list)
     #: For an area power, what each aim square in `squares` would cover,
     #: keyed `"x,y"`. Empty for everything else. `squares` says where a blast
