@@ -43,6 +43,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = os.environ.get("CE_REMOTE_HOST", "desktop")
@@ -185,6 +186,21 @@ def take(name: str, what: str) -> None:
     os.pwrite(fd, _record(what).encode(), 0)
     _keep(name, fd)
     print(f"# heavy: took {name} for {what}", file=sys.stderr, flush=True)
+
+
+def card(url: str, what: str) -> None:
+    """Hold the desktop's card for a model at `url`, unless it is this Mac's.
+
+    On the desktop the same address is the card, so there it does lock.
+
+    Call it just before the first real request, so a run that finds every
+    answer already saved takes nothing.
+    """
+    at = urlsplit(url)
+    if _AWAY and at.port == 11434 and at.hostname in (
+            "127.0.0.1", "localhost", "::1"):
+        return
+    take("gpu", what)
 
 
 def _take_away(name: str, what: str) -> None:
