@@ -65,7 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import heavy
 from combat_engine.db import ROOT
 from combat_engine.story import graph as gr
-from combat_engine.story import llm
+from combat_engine.story import llm, shelf
 
 # **The one home for the fuzzy quote check.** It used to live here and a
 # second caller wanted it; a copy would drift away from the curve this
@@ -433,6 +433,60 @@ def _rules_vocabulary() -> set[str]:
     return out
 
 
+#: How many words of a setting page the model reads at once. #1911.
+#:
+#: A page of a setting book is packed, and asked about a whole one the model
+#: stops early. Thirty pages, against a key written first:
+#:
+#:     words at once       a page   450   250
+#:     found, of 154          127   132   134
+#:     links, of 157           86    90   100
+#:     on neither list         35    64   103   (68 with `COMMON`)
+#:
+#: **Setting pages only.** An adventure page has not been measured.
+PIECE = 250
+
+#: Kinds that are dropped from a **setting** page when the name is all in
+#: lower case: a spell, a kind of wood, a brand of ale.
+#:
+#: Not from an adventure, where a lever or a crystal key is the point of the
+#: room. And not a person, a creature, a group or a place: somebody with a job
+#: and no name is still somebody to meet.
+COMMON = ("thing", "idea")
+
+
+def _setting(folder: Path) -> frozenset[int]:
+    """The pages that describe the world and are no part of an adventure."""
+    pages = shelf.pages_in(folder / "pages")
+    played = shelf.adventures(pages)
+    return frozenset(n for n in pages
+                     if not any(a <= n <= b for a, b in played))
+
+
+def _pieces(text: str) -> list[str]:
+    """A page cut between paragraphs into parts of about `PIECE` words.
+
+    A heading goes with what is under it: it is often the only place a name
+    is given.
+    """
+    many = max(1, round(len(text.split()) / PIECE))
+    want = len(text.split()) / many
+    out: list[list[str]] = [[]]
+    words = 0
+    for block in re.split(r"\n\s*\n", text):
+        last = out[-1]
+        if words >= want * len(out) and len(out) < many:
+            head = len(last)
+            while head and last[head - 1].lstrip().startswith("#"):
+                head -= 1
+            if head:
+                out.append(last[head:])
+                del last[head:]
+        out[-1].append(block)
+        words += len(block.split())
+    return ["\n\n".join(part) for part in out]
+
+
 def _spelled(name: str, text: str) -> str:
     """The name as the page prints it, or nothing if it is not there.
 
@@ -500,6 +554,7 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
     """
     graph = gr.Graph()
     vocabulary = _rules_vocabulary()
+    told = _setting(folder)
     #: `(page, how many the model offered, which filter took them)` for
     #: every asked page that stored nothing. See the note in the loop.
     silent: list[tuple[int, int, dict]] = []
@@ -507,31 +562,34 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
              "named": 0, "retried": 0, "recovered": 0,
              "mended": 0, "mechanical": 0, "furniture": 0,
              "administration": 0, "unprinted": 0, "respelled": 0,
-             "listed": 0, "seconds": 0.0}
+             "listed": 0, "common": 0, "seconds": 0.0}
     for n in pages:
         text = read_page(folder, n)
         if len(text.strip()) < 200:
             continue
         tally["pages"] += 1
         started = time.monotonic()
-        got = ask(role, [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": f"THE PAGE:\n\n{text}"},
-        ], SCHEMA)
-        if not (got.get("entities") or []):
-            # **Asked again without the verbatim-copy paragraph.** See
-            # `SYSTEM_RETRY`: that paragraph makes the model abandon a
-            # whole mangled page rather than hand over what it can, and
-            # `ground()` below enforces the same fidelity per fact. Once,
-            # not until it passes -- `story/CLAUDE.md`'s argument against
-            # retries holds, and a second empty answer is the honest one.
-            tally["retried"] += 1
+        offered: list[dict] = []
+        for part in _pieces(text) if n in told else [text]:
             got = ask(role, [
-                {"role": "system", "content": SYSTEM_RETRY},
-                {"role": "user", "content": f"THE PAGE:\n\n{text}"},
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": f"THE PAGE:\n\n{part}"},
             ], SCHEMA)
-            if got.get("entities"):
-                tally["recovered"] += 1
+            if not (got.get("entities") or []):
+                # **Asked again without the verbatim-copy paragraph.** See
+                # `SYSTEM_RETRY`: that paragraph makes the model abandon a
+                # whole mangled page rather than hand over what it can, and
+                # `ground()` below enforces the same fidelity per fact. Once,
+                # not until it passes -- `story/CLAUDE.md`'s argument against
+                # retries holds, and a second empty answer is the honest one.
+                tally["retried"] += 1
+                got = ask(role, [
+                    {"role": "system", "content": SYSTEM_RETRY},
+                    {"role": "user", "content": f"THE PAGE:\n\n{part}"},
+                ], SCHEMA)
+                if got.get("entities"):
+                    tally["recovered"] += 1
+            offered += got.get("entities") or []
         tally["seconds"] += time.monotonic() - started
         # **A page that stores nothing is recorded with WHICH reason.**
         # Measured over the six adventures on disk: **43 of 440
@@ -551,7 +609,7 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
         # record comes first and the constraint is a decision for after
         # the breakdown exists.
         before = dict(tally)
-        for item in got.get("entities") or []:
+        for item in offered:
             tally["offered"] += 1
             name = str(item.get("name", "")).strip()
             if not name or _furniture(name):
@@ -567,6 +625,9 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
             if kind in MECHANICAL and " ".join(
                     re.findall(r"[a-z]+", name.lower())) in vocabulary:
                 tally["mechanical"] += 1
+                continue
+            if n in told and kind in COMMON and name == name.lower():
+                tally["common"] += 1
                 continue
             # **A name the page does not print is kept and counted.** On six
             # adventures half of these were real things the scan had broken,
@@ -607,11 +668,11 @@ def harvest(folder: Path, pages: list[int], role: llm.Role,
                 facts=[gr.Fact(text=span, source="page", where=f"p{n}",
                                quote=span)]))
         if tally["kept"] == before["kept"]:
-            offered = tally["offered"] - before["offered"]
+            count = tally["offered"] - before["offered"]
             why = {k: tally[k] - before[k] for k in
                    ("named", "unquotable", "mechanical", "furniture",
-                    "administration", "listed") if tally[k] - before[k]}
-            silent.append((n, offered, why))
+                    "administration", "listed", "common") if tally[k] - before[k]}
+            silent.append((n, count, why))
         if say:
             print(f"  p{n:<4} {tally['kept']:4} kept  "
                   f"{tally['unquotable']:3} unquotable  "
@@ -735,6 +796,8 @@ def main() -> int:
           f"print")
     print(f"  {tally['listed']:5} dropped: a spell or gear in a list, with "
           f"nothing said about it")
+    print(f"  {tally['common']:5} dropped: an ordinary word on a setting "
+          f"page, not a name")
     print(f"  {len(graph.entities):5} distinct entities after merging")
     join_up(graph, folder, pages)
     if tally["retried"]:

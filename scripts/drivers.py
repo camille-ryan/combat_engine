@@ -103318,7 +103318,7 @@ def a_graph_keeps_the_paragraph_that_joins_two_people(out: Result) -> None:
                           "cousins."},
                 {"name": "lantern glow", "kind": "idea",
                  "quote": "2nd-lantern glow, tide step"},
-                {"name": "tannery", "kind": "thing",
+                {"name": "tannery", "kind": "place",
                  "quote": "Mirelda Voss runs the tannery and hires only her "
                           "cousins."}]}
 
@@ -103397,6 +103397,76 @@ def a_graph_keeps_the_paragraph_that_joins_two_people(out: Result) -> None:
     out.that(near(g, "Ansa") == ["Cyra", "Bodo"],
              "one sentence naming two of them comes before three paragraphs",
              f"{near(g, 'Ansa')}")
+
+
+def a_setting_page_is_read_in_pieces_and_an_adventure_page_is_not(
+        out: Result) -> None:
+    """#1911. Asked about a packed page, the model stops before the end.
+
+    One invented book with both kinds of page in it, through `harvest`, with
+    a stub that offers the same three names every time.
+    """
+    import importlib
+    import tempfile
+    from pathlib import Path as _Path
+
+    ingest = importlib.import_module("ingest")
+    names = ("A brass key hangs by the door. The gate sergeant keeps a ledger "
+             "there. The Tallow Bell rings at dusk.")
+    town = ("The town of Low Dunmere stands on a hill above the river, and "
+            "its people trade in wool and salt with the farms around it. ")
+    party = ("The PCs can search the room. If the characters open the chest, "
+             "the party must make a check, and the heroes may flee. ")
+    # As many words above the heading as below it, so a cut by count alone
+    # falls just under it.
+    setting = (names + "\n\n" + town * 9 + "\n\n## The Salt Gate\n\n"
+               + town * 9 + "\n\n" + names)
+    played = names + "\n\n" + "\n\n".join([party * 10] * 3)
+    pages = [setting] * 6 + [played] * 6
+    sent: list[str] = []
+
+    def ask(_role: object, messages: list[dict], _schema: dict) -> dict:
+        sent.append(messages[-1]["content"].partition("\n\n")[2])
+        return {"entities": [
+            {"name": "brass key", "kind": "thing",
+             "quote": "A brass key hangs by the door."},
+            {"name": "gate sergeant", "kind": "person",
+             "quote": "The gate sergeant keeps a ledger there."},
+            {"name": "Tallow Bell", "kind": "thing",
+             "quote": "The Tallow Bell rings at dusk."}]}
+
+    def read(n: int) -> tuple[list[str], set[str], dict]:
+        sent.clear()
+        graph, tally, _ = ingest.harvest(
+            folder, [n], ingest.llm.Role(), say=False, sort=False, ask=ask)
+        return (list(sent), {e.name for e in graph.entities.values()}, tally)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = _Path(tmp)
+        (folder / "pages").mkdir()
+        for n, text in enumerate(pages):
+            (folder / "pages" / f"{n:04d}.txt").write_text(text)
+        parts, kept, tally = read(2)
+        whole, found, _ = read(9)
+    sizes = [len(p.split()) for p in parts]
+    out.that(len(parts) >= 2 and max(sizes) < 1.6 * ingest.PIECE,
+             "a long setting page is read in pieces", f"{sizes} words")
+    out.that(" ".join(" ".join(parts).split()) == " ".join(setting.split()),
+             "and every word of it is read once, in order",
+             f"{sum(sizes)} of {len(setting.split())} words")
+    out.that(not any(p.rstrip().endswith("The Salt Gate") for p in parts)
+             and any("The Salt Gate\n" in p for p in parts),
+             "a heading stays with the text under it",
+             f"{[p[-30:] for p in parts]}")
+    out.that(whole == [played], "an adventure page is read whole",
+             f"{[len(p.split()) for p in whole]} words")
+    out.that(kept == {"gate sergeant", "Tallow Bell"},
+             "on a setting page an ordinary thing is not a name, while a "
+             "person without one is still kept", f"{sorted(kept)}")
+    out.that(tally["common"] == len(parts), "and what was dropped is counted",
+             f"{tally['common']} for {len(parts)} pieces")
+    out.that("brass key" in found,
+             "but in an adventure a key is worth keeping", f"{sorted(found)}")
 
 
 def a_graph_fact_is_a_claim_and_not_page_furniture(out: Result) -> None:
@@ -103734,7 +103804,7 @@ def a_rule_for_running_the_session_is_not_a_fact_about_the_world(
 
     canned: dict = {"entities": [
         {"name": "The Long Climb", "kind": "place", "quote": toc},
-        {"name": "renown", "kind": "idea", "quote": admin},
+        {"name": "Renown", "kind": "idea", "quote": admin},
         {"name": "gate sergeant", "kind": "person", "quote": world},
     ]}
 
@@ -173045,6 +173115,10 @@ DRIVERS = {
     "graph_paragraphs": (
         a_graph_keeps_the_paragraph_that_joins_two_people,
         "the graph keeps the paragraph that joins two people (#1901)",
+    ),
+    "graph_setting_pages": (
+        a_setting_page_is_read_in_pieces_and_an_adventure_page_is_not,
+        "a setting page is read in pieces, an adventure page whole (#1911)",
     ),
     "graph_edges": (
         the_graph_has_edges_and_can_answer_about_a_pair,
