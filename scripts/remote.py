@@ -230,6 +230,7 @@ WORTH_IT = {
     "audit": "uv run scripts/audit.py",
     "drivers": "uv run scripts/drivers.py",
     "replay": "uv run scripts/replay.py verify",
+    "selfplay": "uv run scripts/selfplay.py",
 }
 
 #: The two host files `etl/sanitise.py` reads. Checked before a build,
