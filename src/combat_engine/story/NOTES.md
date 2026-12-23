@@ -3301,3 +3301,23 @@ in none of the DM's prompts, because `look_round` said it and kept nothing.
 It is stored with the names of whoever beat the number, and the DM reads "Only
 X noticed this". The bare sentence would have been handed over as plain truth,
 and the stranger being asked was not in the room.
+
+## A line carries a ref beside its words, never a name in them (#1945)
+
+`Line.shown` was only ever written for dice, so every other note reached the
+player as the log's own text: item refs, parcel counts, issue numbers, scene
+and quest ids, and the scale a fight was multiplied by. Each now has both
+halves, and `drivers.plain_lines` plays the scene that prints each one.
+
+**The name is added by whoever shows the line.** The page has a switch that
+hides printed names and `story/` cannot see it, so a line with the name already
+in it would get past the switch. `Line.things` holds the ref and our own word
+for it, and `Line.named(look)` puts the name in for a caller that may.
+
+**A reward's fading is not told to the player.** Nothing takes one away again,
+so saying it goes would be a promise the game does not keep. The log still
+names the level.
+
+Two of twelve deliberate breaks stayed green at first. The board only ever
+drew the level's first parcel, which is a gift, so the item line had never been
+printed; and nothing asked that a line whose log names a ref also carries it.

@@ -131142,6 +131142,186 @@ def every_other_roll_shows_a_player_words_too(out: Result) -> None:
              "each say so", f"{gates}")
 
 
+#: What a player must never be shown: a ref, an issue number, our own
+#: bookkeeping, or an id with its joins still in it. #1945.
+OURS = re.compile(
+    r"\b(?:x_)?[impfrwtx]\d\w*|\b(?:cf|rt|c):|#\d|\(s\)|\bparcel|\bDC\b"
+    r"|\bx0\.|\bx1\.|\w_\w|\bref\b|module|budget")
+
+
+def every_line_a_player_reads_is_in_plain_words(out: Result) -> None:
+    """No code, no issue number, no printed name; the log keeps them. #1945.
+
+    **Played, not read off the source.** Every scene below exists to reach
+    one line that used to show our own words, and the first check is that it
+    was reached: a line nobody printed is a line nobody checked.
+    """
+    from combat_engine.db import game, localisation
+    from combat_engine.story import affliction, plain
+    from combat_engine.story import line as line_mod
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    ill = min(affliction.printed())
+    thing = game().execute(
+        "SELECT ref FROM item WHERE category = 'Weapon'"
+        " ORDER BY ref LIMIT 1").fetchone()[0]
+
+    def played(scene: dict[str, Any], seed: int = 1, *,
+               before: Callable[[Any], None] | None = None,
+               **top: Any) -> list[Any]:
+        one = {"id": "here_now", "exits": ["later_on"], "sets": "A yard.",
+               **scene}
+        built = mod.parse({
+            "id": "plain-probe", "party_level": 1, "party_size": 4,
+            "start": "here_now", "scenes": [one, {
+                "id": "later_on", "kind": "roleplay", "sets": "A road.",
+                "exits": ["the_flood"]}, {
+                "id": "the_flood", "kind": "roleplay", "sets": "Water.",
+                "exits": []}], **top}, Path("<driver>"))
+        campaign = run_mod.begin(built, seed=seed)
+        campaign.control = ["ai"] * 4
+        if before is not None:
+            before(campaign)
+        return run_mod.step(campaign, built, record=False).lines
+
+    talk = {"kind": "roleplay"}
+    fight = {"kind": "combat", "foes": [
+        {"count": 2, "role": "soldier", "rank": "standard"}]}
+    lost = {"kind": "skill_challenge", "complexity": 1,
+            "primary": ["arcana"], "level": 10, "cost": [
+                {"what": "surge", "each": 1}, {"what": "rest"}]}
+
+    def ail(campaign: Any) -> None:
+        campaign.party.sheets[0].afflictions[ill] = 1
+
+    def beaten(campaign: Any) -> None:
+        campaign.record = ["lost"] * 4
+        campaign.party.sheets[1].hp = -3
+
+    def rich(campaign: Any) -> None:
+        for sheet in campaign.party.sheets:
+            sheet.xp = 1_000
+
+    def rested(campaign: Any) -> None:
+        campaign.visited = ["here_now"]
+
+    def spent(campaign: Any) -> None:
+        for sheet in campaign.party.sheets:
+            sheet.surges = 0
+
+    def denied(campaign: Any) -> None:
+        campaign.denied = True
+
+    def owed(campaign: Any) -> None:
+        campaign.party.sheets[0].withheld["cold"] = 1
+
+    camp = {"kind": "rest", "extended": True}
+    cold = {**talk, "hours": 48, "exposure": ["cold", "high altitude"]}
+    thirst = {**talk, "hours": 240, "without": ["water"]}
+    quest = {"id": "find_the-bell", "kind": "minor", "done_when": "here_now",
+             "fails": ["leave_the-bell"]}
+    other = {"id": "leave_the-bell", "kind": "minor", "done_when": "later_on",
+             "offered_by": "here_now"}
+    fights = [ln for s in range(1, 5) for ln in played(fight, s)]
+    losing = played(lost)
+    behind = played(fight, before=beaten)
+    chilled = played(cold)
+    asked = played(talk, quests=[other, quest])
+    # What the log says, and the play that says it.
+    want: dict[str, list[Any]] = {
+        "Against: m": fights,
+        "alternative reward (parcel": fights,
+        " item (parcel": [ln for at in range(1, 4) for ln in played(
+            fight, before=lambda c, n=at: setattr(c, "parcels", n))],
+        " gp, ": [ln for s in range(1, 3) for ln in played(
+            fight, s, before=lambda c: setattr(c, "parcels", 5))],
+        "carried away: 2x": played(
+            {**talk, "grants": [{"what": thing, "count": 2}]}),
+        "no item ref": played({**talk, "grants": [{"what": "a blue hen"}]}),
+        "(x0.": behind,
+        "(#1023)": behind,
+        "are surprised": played({**fight, "readiness": "asleep"}),
+        "Objective": played({**fight, "objective": {"kind": "defeat_all"}}),
+        "Lost: 1 surge": losing,
+        "short rest is denied": losing,
+        "fails Endurance": chilled,
+        "Endurance check(s) each": chilled,
+        "no surges left": played(cold, before=spent),
+        "under 8h": played({**cold, "hours": 3}),
+        "against going without": played(thirst),
+        "day grace": played({**thirst, "hours": 24}),
+        "Travel: ": played({**talk, "hours": 8, "going": "mostly"}),
+        "is out of cold": played(camp, before=owed),
+        "once per day": played(camp, before=rested),
+        "cost them this rest": played(camp, before=denied),
+        ill: [
+            ln for s in range(1, 4) for ln in played(camp, s, before=ail)],
+        "Quest done: find_the-bell": asked,
+        "Quest failed": asked,
+        "quest: leave_the-bell": asked,
+        "On the clock: the_flood": played(talk, timeline=[
+            {"when": 1, "unit": "scene", "scene": "the_flood"}]),
+        "Prevented: the_flood": played(talk, timeline=[
+            {"when": 1, "unit": "scene", "scene": "the_flood",
+             "unless": "here_now"}]),
+        "reaches level 2": played(talk, before=rich),
+        "Stuck": played({"kind": "puzzle", "puzzle": {
+            "prompt": "Which?", "answers": ["this"]}}),
+        "Encounter: ": fights,
+        " rounds -- ": fights,
+        "Challenge: ": [ln for s in range(1, 9) for ln in played(
+            {**lost, "level": 1, "primary": ["athletics", "arcana",
+                                             "religion"]}, s)],
+    }
+    unreached = [k for k, lines in want.items()
+                 if not k or not any(k in str(ln) for ln in lines)]
+    out.that(not unreached,
+             "the setup landed: every one of these lines was printed",
+             f"{len(want)} asked for, never printed: {unreached}")
+    every = [ln for lines in want.values() for ln in lines]
+    same = [k for k, lines in want.items()
+            if any(k in ln.shown for ln in lines)]
+    out.that(not [k for k in same if k and OURS.search(k)],
+             "and the log's own words are not what the player is shown",
+             f"{same}")
+    ours = sorted({ln.shown for ln in every if OURS.search(ln.shown)})
+    out.that(not ours, "no line a player reads has a code, an issue number "
+             "or our own bookkeeping in it", f"{ours[:4]}")
+    out.that(any(OURS.search(str(ln)) for ln in every),
+             "THE CONTROL: the log's half of the same lines still does")
+
+    # -- names are added by whoever may show them, never by the line -------
+    held = [ln for ln in every if ln.things]
+    out.that(len({t.ref[0] for ln in held for t in ln.things}) >= 3
+             and all(re.findall(r"\b(?:[im]\d+|x\d+_\d+)", str(ln))
+                     == [t.ref for t in ln.things] for ln in every),
+             "a line whose log names a code carries that code for the caller",
+             f"{len(held)} line(s)")
+    names = localisation()
+    leaked = [t.ref for ln in held for t in ln.things
+              if (name := (names.get(t.ref) or {}).get("name", ""))
+              and name.lower() in ln.shown.lower()]
+    out.that(not leaked, "and its words never hold the printed name", f"{leaked}")
+    out.that(all(ln.named(lambda _r: "") == ln.shown for ln in every),
+             "with no names on the machine the line reads the same")
+    wrong = [ln.shown for ln in held
+             if [w for w in re.findall(r"<(\w+)>", ln.named(
+                 lambda r: f"<{r}>"))] != [t.ref for t in ln.things]]
+    out.that(not wrong, "and with names each one lands, in order",
+             f"{wrong[:2]}")
+    two = line_mod.Line("m1, m2", "note", "a dog, a dog", (
+        line_mod.Thing("m1", "a dog"), line_mod.Thing("m2", "a dog")))
+    out.that(two.named(lambda r: {"m2": "Rex"}.get(r, "")) == "a dog, Rex",
+             "two of a kind are told apart when only the second has a name",
+             two.named(lambda r: {"m2": "Rex"}.get(r, "")))
+    kinds = {plain.item(r[0]) for r in game().execute(
+        "SELECT min(ref) FROM item GROUP BY category")}
+    out.that("an item" in kinds and len(kinds) > 12
+             and plain.item("nope") == "an item",
+             "an item is called by the sort of thing it is", f"{len(kinds)}")
+
+
 def a_lost_challenge_is_priced_by_how_it_went(out: Result) -> None:
     """What losing costs, and what is learned, by successes. #1931.
 
@@ -176027,6 +176207,11 @@ DRIVERS = {
     "plain_rolls": (
         every_other_roll_shows_a_player_words_too,
         "conversations, puzzles and obstacles show words, not numbers (#1932)",
+    ),
+    "plain_lines": (
+        every_line_a_player_reads_is_in_plain_words,
+        "every line a player reads is in plain words, and names are added "
+        "by whoever may show them (#1945)",
     ),
     "challenge_price": (
         a_lost_challenge_is_priced_by_how_it_went,

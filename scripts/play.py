@@ -46,6 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from combat_engine.db import localisation
 from combat_engine.story import Party, importer, intake, reached
 from combat_engine.story import beat as beat_mod
 from combat_engine.story import maker as maker_mod
@@ -383,6 +384,11 @@ def _print_head(scene: module_mod.Scene) -> None:
     print(head, flush=True)
 
 
+def printed(ref: str) -> str:
+    """The printed name of a ref on this machine, or `""` if it has none."""
+    return str((localisation().get(ref) or {}).get("name", ""))
+
+
 def _print_step(made: run_mod.Step, *, quiet: bool, narrated: bool = False,
                 already: bool = False, dice: bool = False) -> None:
     """What the scene did. `already` means the lines went out as they
@@ -405,7 +411,7 @@ def _print_step(made: run_mod.Step, *, quiet: bool, narrated: bool = False,
         pass
     elif not quiet:
         for line in made.lines:
-            print(f"   {line if dice else line.shown}")
+            print(f"   {line if dice else line.named(printed)}")
     elif made.outcome != "done":
         print(f"   {made.outcome}" + (f" in {made.rounds} rounds" if made.rounds else ""))
     for note in made.notes:
@@ -709,7 +715,7 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
             # form the drivers assert on. #1765.
             may_end=scene_over if live else None,
             narrate=(lambda line: print(
-                f"   {line if dice else line.shown}", flush=True))
+                f"   {line if dice else line.named(printed)}", flush=True))
             if live else None,
             god=god,
             held=held,

@@ -65,6 +65,7 @@ from . import (
     journey,
     line_up,
     loot,
+    plain,
     tension,
     treasure,
 )
@@ -77,6 +78,8 @@ from .cast_list import resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
 from .challenge import play as play_challenge
+from .line import KINDS as KINDS
+from .line import Line, Thing
 from .module import (
     CAUGHT,
     DANGERS,
@@ -86,6 +89,7 @@ from .module import (
     EXPOSURE_HOURS,
     IN_COMBAT_ACTIONS,
     SHELTERED,
+    Cost,
     Module,
     Scene,
     Vignette,
@@ -155,50 +159,6 @@ def record_scene(campaign: Campaign, made: Step) -> str:
     with where.open("a") as fh:
         fh.write(json.dumps(row) + "\n")
     return str(where)
-
-
-#: What wrote a line, so a reader can tell canon from dice from invention.
-#:
-#: **The split is the same one the graph draws between `page`, `earned`
-#: and `invented`**, and it is not decoration: who wrote a line governs
-#: how much it should be trusted. The adventure's prose is canon, a roll
-#: is a fact the dice produced, and the DM's paragraph is a model's
-#: invention that is allowed to be wrong. A reader shown all three in one
-#: voice cannot tell them apart, which is the thing this whole component
-#: spends its effort on. #930.
-KINDS = ("scene", "recall", "roll", "mine", "dm", "note", "exit")
-
-
-class Line(str):
-    """A printed line that remembers what kind of thing it is.
-
-    **A `str` subclass rather than a dataclass, deliberately.** `lines`
-    is read in a dozen places that do `" ".join(...)`, `ln.strip()` and
-    `print(ln)` -- in `play.py`, `dm.py`, the campaign log and nine
-    drivers -- and every one of them keeps working unchanged against a
-    string that happens to carry an attribute. A dataclass would have
-    meant touching all of them to gain nothing a reader of the CLI can
-    see.
-
-    **The sharp edge, stated because it will bite somebody:** any
-    transformation returns a plain `str` and drops the kind.
-    `line.strip()` is text, not a `Line`. Carry the object until the last
-    moment and read `.kind` off the original.
-    """
-
-    kind: str
-    #: What a player reads. **The string itself keeps the numbers**, so the
-    #: campaign log and the drivers still have the d20 and the DC, and only
-    #: whoever prints to a person asks for this. Same as the string on every
-    #: line that has no arithmetic in it. #1767.
-    shown: str
-
-    def __new__(cls, text: str, kind: str = "scene",
-                shown: str = "") -> Line:
-        made = super().__new__(cls, text)
-        made.kind = kind if kind in KINDS else "scene"
-        made.shown = shown or text
-        return made
 
 
 @dataclass
@@ -386,8 +346,11 @@ class Step:
     #: the drivers keep the batched behaviour they assert on.
     echo: Callable[[Line], None] | None = None
 
-    def say(self, line: str, kind: str = "scene", shown: str = "") -> None:
-        made = Line(line, kind, shown)
+    def say(self, line: str, kind: str = "scene", shown: str = "",
+            things: tuple[Thing, ...] = ()) -> None:
+        if isinstance(line, Line):
+            shown, things = shown or line.shown, things or line.things
+        made = Line(line, kind, shown, things)
         self.lines.append(made)
         if self.echo is not None:
             self.echo(made)
@@ -551,7 +514,7 @@ def _win(scene: Scene, step: Step) -> None:
     step.rounds = 0
     called = sum(f.count for f in scene.foes)
     step.say(f"God mode: {called} foe(s) not fielded. The party wins.",
-             "note")
+             "note", "God mode: the fight is skipped, and the party wins.")
     step.notes.append(
         f"{scene.id}: GOD MODE -- the fight was skipped, not played. "
         "No damage, no powers spent, no surges. Nothing here is evidence "
@@ -605,6 +568,7 @@ def _fight(
             "The party's record would have moved this fight's size, but "
             "the module states its XP outright, so it is left alone.",
             "note",
+            "This fight is the size the adventure says it is.",
         )
     step.notes += dressed.notes
     # **The dead stay dead on a revisit.** `Campaign.cleared` holds what this
@@ -631,6 +595,7 @@ def _fight(
                 f"Already cleared: {len(gone)} creature(s) killed here "
                 "before and not fielded again.",
                 "note",
+                "The ones the party killed here before are still dead.",
             )
     if not dressed.refs:
         step.outcome = "skipped"
@@ -639,6 +604,8 @@ def _fight(
             if standing
             else "Nothing written could be fielded for this scene.",
             "note",
+            "There is nobody left to fight here." if standing
+            else "There is nobody to fight here.",
         )
         return
 
@@ -681,6 +648,8 @@ def _fight(
             f"party did not fit the marching order in a "
             f"{room.width}x{room.height} room and lined up instead.",
             "note",
+            "The room is too small for the party to stand as planned, so "
+            "some of them line up instead.",
         )
     fielded = field_encounter(
         board_seed,
@@ -758,6 +727,9 @@ def _fight(
             f"The room holds {len(step.features)} usable feature(s): "
             + ", ".join(step.features) + ".",
             "note",
+            f"The room holds {plain.listed([_FEATURE] * len(step.features))}"
+            ".",
+            tuple(Thing(ref, _FEATURE) for ref in step.features),
         )
     said = ground(world, scene)
     if said:
@@ -846,6 +818,8 @@ def _fight(
             f"The party brings in {world.milestones} milestone(s), so a "
             "milestone trait is live this fight.",
             "note",
+            "The party has kept going without a long rest, and some of what "
+            "they can do works better for it.",
         )
     # **Who did not see the party coming.** The engine has had the surprise
     # round since `Encounter.start(surprised=)` -- `Condition.SURPRISED`
@@ -879,6 +853,8 @@ def _fight(
             f"The opposition is {scene.readiness}: {step.surprised} "
             "creature(s) are surprised and lose the first round.",
             "note",
+            f"The other side is {scene.readiness}, and the party gets to act "
+            "first.",
         )
     # **Reinforcements, at the top of each round.** A wave encounter
     # imported as a flat cast with every arrival standing on the board at
@@ -1069,10 +1045,15 @@ def _fight(
         step.clean = verdict.clean
         step.outcome = "won" if verdict.met else "lost"
         asked = (scene.objective.says if scene.objective else "") or step.objective
+        aim = ((scene.objective.says if scene.objective else "")
+               or _AIMS.get(step.objective, plain.words(step.objective)))
         # Held, not said, so it can be printed **after** the cast and the
         # result. Said here it came out above "Against:" -- the verdict on a
         # fight before the fight, which reads backwards.
-        objective_line = f"Objective -- {asked}: {verdict.why}."
+        objective_line = Line(
+            f"Objective -- {asked}: {verdict.why}.", "note",
+            f"What the party set out to do -- {aim.rstrip('.')}: "
+            + ("done." if verdict.met else "not done."))
 
     # **A combined scene is won only if BOTH halves are.** DMG1's worked
     # sample of this exact encounter states it as the setup: *"the party
@@ -1119,16 +1100,22 @@ def _fight(
                 "Working on it took time away from the fighting.",
             )
 
-    shown = []
+    stood, told, unnamed = [], [], []
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         ident = world.get(eid, Ident)
-        shown.append(flavour.name or (ident.ref if ident else "?"))
-    step.say(f"Against: {', '.join(shown)}", "note")
+        ref = ident.ref if ident else ""
+        stood.append(flavour.name or ref or "?")
+        told.append(flavour.name or plain.foe(ref))
+        if not flavour.name:
+            unnamed.append(Thing(ref, told[-1]))
+    step.say(f"Against: {', '.join(stood)}", "note",
+             f"Against: {', '.join(told)}", tuple(unnamed))
     if step.arrived:
         step.say(
             f"Reinforcements: {len(step.arrived)} walked on after the fight "
             f"started, {len(step.arrived_worth)} of them worth XP.",
             "note",
+            f"{len(step.arrived)} more joined the fight after it started.",
         )
     # **How it went, in one phrase from a closed set.** The fight reported
     # `Won in 4 rounds` and sent the blow-by-blow to a transcript nobody
@@ -1153,6 +1140,8 @@ def _fight(
         f"{step.outcome.title()} in {step.rounds} rounds -- "
         f"{step.aftermath}.",
         "note",
+        f"The party {'wins' if step.outcome == 'won' else 'loses'} after "
+        f"{plain.some(step.rounds, 'round')}: {step.aftermath}.",
     )
     # **Handed to the next conversation's DM**, which is the only reader it
     # has: a derived phrase nothing reads is the same as no phrase, which
@@ -1708,6 +1697,7 @@ def _puzzle(campaign: Campaign, module: Module, scene: Scene, step: Step,
             "Stuck -- the party moves on, which is the ruling that a scene"
             " never stops the plot. The outcome is recorded.",
             "note",
+            "The party cannot work it out, and moves on.",
         )
     finally:
         board.strike()
@@ -1782,25 +1772,32 @@ def _vignette(campaign: Campaign, module: Module, scene: Scene, step: Step,
         step.outcome = "compromise"
         step.say(
             "Compromise -- both sides got what they came for: "
-            + "; ".join(side.goal for side in reached), "note")
+            + "; ".join(side.goal for side in reached), "note",
+            "Both sides get what they came for: "
+            + "; ".join(side.goal for side in reached))
     elif verdict == "capitulation":
         step.outcome = "capitulation"
         step.say(
             f"{reached[0].name} carried it -- {reached[0].goal}. The other"
-            f" side gave way.", "note")
+            f" side gave way.", "note",
+            f"{reached[0].name} gets what they wanted: {reached[0].goal}. "
+            "The other side gives way.")
     else:
         step.outcome = "impasse"
         step.say(
             "Impasse -- neither side budged. That is a strong outcome rather"
             " than a failure: it leaves the question open for a later scene,"
-            " and the party moves on.", "note")
+            " and the party moves on.", "note",
+            "Neither side gives way. The question stays open, and the party "
+            "moves on.")
     if playing is not None and playing.stalled >= beat_mod.DUG_IN:
         # Printed, because a scene that ended early for a reason nobody can
         # see reads as a scene that ran out of beats.
         step.say(
             f"  (They dug in -- both sides restated themselves"
             f" {playing.stalled} beats running, so the scene was concluded"
-            f" rather than run to its limit.)", "note")
+            f" rather than run to its limit.)", "note",
+            "  (They were only repeating themselves, so the talk ends here.)")
 
 
 #: Which checks the "get a clue" rule rolls when a module names none. The
@@ -2089,6 +2086,43 @@ def _who(campaign: Campaign, slot: int) -> str:
     if slot < 0:
         return "the party"
     return campaign.persona(slot).name or campaign.party.sheets[slot].cls.title()
+
+
+#: What a room's usable feature is called when nobody has its name. #1945.
+_FEATURE = "something to turn on the other side"
+
+#: What each kind of objective asks, for a module that states no `says`.
+_AIMS = {
+    "defeat_all": "beat them all",
+    "diminish": "thin them out",
+    "defeat_foe": "bring down the one that mattered",
+    "survive": "hold out",
+    "hold": "hold the line",
+    "destroy": "break what they came to break",
+    "protect": "keep safe what they came to guard",
+    "carry": "get hold of what they came for",
+    "escort": "get their charge where it was going",
+}
+
+#: What each award was for, as the end of a sentence.
+_EARNED_BY = {
+    "encounter": " for the fight",
+    "puzzle": " for solving it",
+    "challenge": " for getting through it",
+    "drama": " for how they played it",
+}
+
+
+def _hardship(cause: str) -> str:
+    """A danger or a lack, as something that wears a person down."""
+    return (f"going without {cause}" if cause in DEPRIVATIONS
+            else f"the {cause}")
+
+
+def _price(item: Cost) -> str:
+    """What a loss takes from one character."""
+    what = "healing surge" if item.what == "surge" else item.what
+    return plain.some(item.each, what)
 
 
 def _went(total: int, dc: int, won: bool) -> str:
@@ -2480,6 +2514,7 @@ def _obstacle_try(
                 + (" -- it has to be worked from in it"
                    if not obstacle.reach else ""),
                 "note",
+                f"  {obstacle.what}: too far away to work on from here.",
             )
             continue
         cost = ActionType(obstacle.action)
@@ -2756,6 +2791,7 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
             made.say(
                 quest.says or f"New {quest.kind} quest: {quest.id}.",
                 "note",
+                quest.says or f"A new quest: {plain.words(quest.id)}.",
             )
         elif not state and not quest.offered_by:
             # A quest the party starts with is open from the first scene
@@ -2786,6 +2822,8 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
         made.say(
             f"Quest done: {quest.id} ({got.each} XP each -- {paid.why}).",
             "note",
+            f"Quest done: {plain.words(quest.id)}. Each of the party earns "
+            f"{got.each} XP.",
         )
         for other in quest.fails:
             if campaign.quests.get(other) == "open":
@@ -2794,6 +2832,8 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
                     f"Quest failed: {other} -- finishing {quest.id} ruled "
                     "it out.",
                     "note",
+                    f"Quest over: {plain.words(other)}. Finishing the other "
+                    "one ended it.",
                 )
 
 
@@ -2908,6 +2948,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
             f"{award.source.capitalize()}: {got.each} XP each "
             f"({award.why}).",
             "note",
+            f"Each of the party earns {got.each} XP"
+            f"{_EARNED_BY.get(award.source, '')}.",
         )
 
     # **Applied now, which is `#1013`.** This said *"advancement is not
@@ -2961,6 +3003,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
                 f"{sheet.cls} has {sheet.xp} XP and has earned level "
                 f"{want}, and {refused}",
                 "note",
+                f"{_who(campaign, i)} has earned level {want}, but level "
+                f"{sheet.level} is as high as this game goes.",
             )
             continue
         gained_feats = [f for f in up.feats if f not in set(sheet.feats)]
@@ -2974,6 +3018,14 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
             + (f" and {len(gained_rows)} new power(s)" if gained_rows else "")
             + ".",
             "note",
+            f"{_who(campaign, i)} reaches level {up.level}"
+            + (", with " + plain.listed(
+                ([plain.some(len(gained_feats), "new feat")]
+                 if gained_feats else [])
+                + ([plain.some(len(gained_rows), "new power")]
+                   if gained_rows else []))
+               if gained_feats or gained_rows else "")
+            + ".",
         )
 
 
@@ -3043,8 +3095,8 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
         # **To one character, not split.** An item is one object; the coin
         # half divides because coin does. Round-robin by parcel so a
         # four-item level does not load one sheet.
-        who = campaign.party.sheets[
-            (campaign.parcels - 1) % len(campaign.party.sheets)]
+        slot = (campaign.parcels - 1) % len(campaign.party.sheets)
+        who = campaign.party.sheets[slot]
         total = len(found) + len(treasure.shares(level, len(campaign.party.sheets)))
         if is_reward:
             # **`rewards`, not `carried`.** A reward is not a physical
@@ -3053,6 +3105,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
             # fades five levels later and that is the only thing worth
             # remembering about it. #1020.
             who.rewards[ref] = level
+            gift = f"a special gift (level {level + step})"
             made.say(
                 f"Treasure: {ref}, a level {level + step} alternative "
                 f"reward (parcel {campaign.parcels} of {total}) -- not a "
@@ -3060,14 +3113,23 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
                 f"it. Fades at level {level + treasure.FADES_AFTER}, "
                 "which nothing reaches yet (#1013).",
                 "note",
+                # **No fading said here.** Nothing takes one away again, so
+                # promising a player that it goes would be false. #1945.
+                f"{_who(campaign, slot)} is given {gift}. It is not "
+                "an object, so there is nothing to carry.",
+                (Thing(ref, gift, both=True),),
             )
         else:
             who.carried[ref] = who.carried.get(ref, 0) + 1
+            kind = f"{plain.item(ref)} (level {level + step})"
             made.say(
                 f"Treasure: {ref}, a level {level + step} "
                 f"item (parcel {campaign.parcels} of {total}) -- carried, "
                 "not worn; nothing equips it yet (#969).",
                 "note",
+                f"{_who(campaign, slot)} finds {kind}, and "
+                "packs it away. It is not in use.",
+                (Thing(ref, kind, both=True),),
             )
         return
     purse = treasure.shares(level, len(campaign.party.sheets))
@@ -3076,6 +3138,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
             f"No treasure can be worked out for level {level} -- no "
             "priced item is written there.",
             "note",
+            "The party finds nothing worth taking.",
         )
         return
     spent = campaign.parcels - len(found)
@@ -3091,6 +3154,7 @@ def hoard(campaign: Campaign, module: Module, scene: Scene,
         f"(parcel {campaign.parcels} of {len(found) + len(purse)} for "
         f"level {level}).",
         "note",
+        f"The party finds {parcel} gold pieces: {each} each.",
     )
 
 
@@ -3139,6 +3203,8 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
                 "Lost: the party presses on without the chance to catch "
                 "their breath -- the next short rest is denied.",
                 "note",
+                "The party has to press on, and will get nothing from its "
+                "next rest.",
             )
             continue
         for sheet in campaign.party.sheets:
@@ -3155,6 +3221,7 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
             f"{'s' if item.each != 1 else ''} each -- the party moves on "
             "to the same obstacle at a disadvantage.",
             "note",
+            f"Losing costs each of the party {_price(item)}.",
         )
 
 
@@ -3210,6 +3277,7 @@ def stake(scene: Scene, made: Step) -> None:
                 f"Losing this will cost {item.each} {item.what}"
                 f"{'s' if item.each != 1 else ''} each.",
                 "note",
+                f"Losing this will cost each of the party {_price(item)}.",
             )
 
 
@@ -3324,18 +3392,22 @@ def rally(world: World, step: Says) -> None:
                 conditions=(Condition.STABLE,),
             )
             helped.add(hurt)
-            step.say(
+            step.say(Line(
                 f"After the fight, {_named(world, helper)} stabilises "
                 f"{_named(world, hurt)} ({got.total} vs {STABILISE_DC}).",
                 "note",
-            )
+                f"After the fight, the {_named(world, helper)} stops the "
+                f"{_named(world, hurt)} from dying.",
+            ), "note")
         else:
-            step.say(
+            step.say(Line(
                 f"After the fight, {_named(world, helper)} cannot stabilise "
                 f"{_named(world, hurt)} ({got.total} vs {STABILISE_DC}) -- "
                 f"still dying.",
                 "note",
-            )
+                f"After the fight, the {_named(world, helper)} tries to help "
+                f"the {_named(world, hurt)}, who is still dying.",
+            ), "note")
     if len(down) > len(standing):
         # Printed rather than silent: a party of two standing and three
         # dying leaves somebody untried, and a clamp this engine does not
@@ -3388,13 +3460,15 @@ def travel(campaign: Campaign, module: Module, scene: Scene,
         # Nobody standing, so no pace could be worked out. Said rather
         # than defaulted: a distance off a guessed pace is a number
         # nobody can check.
-        made.say("Travel: nobody could be laid out, so no pace", "note")
+        made.say("Travel: nobody could be laid out, so no pace", "note",
+                 "Nobody is fit to travel.")
         return
     far = journey.miles(speed, hours, scene.going)
     made.say(
         f"Travel: {hours}h at the slowest pace of {speed} over "
         f"{scene.going} going -- {far:g} miles",
         "note",
+        f"The party travels {far:g} miles in {plain.some(hours, 'hour')}.",
     )
 
 
@@ -3435,7 +3509,7 @@ def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
     # surges lost to starvation, thirst, or suffocation until he eats a
     # meal, drinks, or gains access to air again"*.
     here = set(scene.exposure) | set(scene.without)
-    for sheet in campaign.party.sheets:
+    for slot, sheet in enumerate(campaign.party.sheets):
         gone = [d for d in sheet.withheld if d not in here]
         for danger in gone:
             del sheet.withheld[danger]
@@ -3444,6 +3518,8 @@ def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
                 f"{sheet.cls} is out of {', '.join(sorted(gone))} and the "
                 "surges it cost come back with this rest.",
                 "note",
+                f"{_who(campaign, slot)} gets back the strength lost to "
+                + plain.listed([_hardship(d) for d in sorted(gone)]) + ".",
             )
 
 
@@ -3636,6 +3712,8 @@ def deprive(campaign: Campaign, module: Module, scene: Scene,
                 f"{total}h without {cause}: inside the {grace}-day grace "
                 "the rule of three allows, so no Endurance check falls due.",
                 "note",
+                f"The party has gone {plain.some(total, 'hour')} without "
+                f"{cause}. Nobody is worse for it yet.",
             )
     # **The DCs as rolled, collected in the loop rather than recomputed.**
     # The first version of this note re-derived the ladder afterwards from
@@ -3651,6 +3729,8 @@ def deprive(campaign: Campaign, module: Module, scene: Scene,
                 for cause, dcs in ladder.items()
             ) + ".",
             "note",
+            f"Going without {plain.listed(list(ladder))} is wearing the party "
+            "down.",
         )
     for slot, cause, target in failures:
         sheet = campaign.party.sheets[slot]
@@ -3662,6 +3742,8 @@ def deprive(campaign: Campaign, module: Module, scene: Scene,
                 f"{sheet.cls} fails Endurance {target} against going "
                 f"without {cause} and spends a healing surge.",
                 "note",
+                f"{_who(campaign, slot)} is weakened by {_hardship(cause)}, "
+                "and loses a healing surge.",
             )
         else:
             hurt = sheet.level
@@ -3671,6 +3753,8 @@ def deprive(campaign: Campaign, module: Module, scene: Scene,
                 f"without {cause} with no surges left and takes {hurt} "
                 "damage.",
                 "note",
+                f"{_who(campaign, slot)} has no healing surges left, "
+                f"and {_hardship(cause)} does {hurt} damage.",
             )
 
 
@@ -3724,6 +3808,9 @@ def weather(campaign: Campaign, module: Module, scene: Scene,
             f"{scene.hours}h of {', '.join(scene.exposure)}: under "
             f"{EXPOSURE_HOURS}h, so no Endurance check falls due.",
             "note",
+            "The party is not out in the "
+            f"{plain.listed(list(scene.exposure))} for long enough to be hurt "
+            "by it.",
         )
         return
     eased = SHELTERED if scene.kind == "rest" else 0
@@ -3759,7 +3846,10 @@ def weather(campaign: Campaign, module: Module, scene: Scene,
     # plant that rolled against the first danger and ignored the rest.
     told = (f"{scene.hours}h of {', '.join(scene.exposure)}: "
             f"{spells * len(scene.exposure)} Endurance check(s) each")
-    made.say(told + (f", +{eased} while sheltered." if eased else "."), "note")
+    made.say(told + (f", +{eased} while sheltered." if eased else "."), "note",
+             f"The party spends {plain.some(scene.hours, 'hour')} in the "
+             f"{plain.listed(list(scene.exposure))}"
+             + (", with some shelter." if eased else "."))
     for slot, danger, target in failures:
         sheet = campaign.party.sheets[slot]
         left = sheet.surges or 0
@@ -3777,6 +3867,8 @@ def weather(campaign: Campaign, module: Module, scene: Scene,
                 f"{sheet.cls} fails Endurance {target} against {danger} "
                 "and spends a healing surge.",
                 "note",
+                f"{_who(campaign, slot)} is weakened by the {danger}, and "
+                "loses a healing surge.",
             )
         else:
             # Damage equal to level, which is the printed consequence of
@@ -3787,6 +3879,8 @@ def weather(campaign: Campaign, module: Module, scene: Scene,
                 f"{sheet.cls} fails Endurance {target} against {danger} "
                 f"with no surges left and takes {hurt} damage.",
                 "note",
+                f"{_who(campaign, slot)} has no healing surges left, "
+                f"and the {danger} does {hurt} damage.",
             )
 
 
@@ -3891,6 +3985,9 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
                 f"Prevented: {entry.scene} will not happen -- "
                 f"{entry.unless} saw to that.",
                 "note",
+                # Not what it was: the party never saw it. #1945.
+                "Something that was going to happen now will not, because of "
+                "what the party did.",
             )
             continue
         if clock.get(entry.unit, 0) >= entry.when:
@@ -3906,6 +4003,7 @@ def _due(campaign: Campaign, module: Module, made: Step) -> str:
         f"On the clock: {entry.scene} happens now ({entry.when} "
         f"{entry.unit}{'' if entry.when == 1 else 's'} in).",
         "note",
+        "Time has run out, and something happens now.",
     )
     return entry.scene
 
@@ -3950,7 +4048,9 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
         except ValueError as refused:
             # The heroic ceiling, said once rather than per character.
             made.say(f"the chapter ahead is written for level {nxt.level} "
-                     f"and {refused}", "note")
+                     f"and {refused}", "note",
+                     "A new chapter begins. The party is already as high a "
+                     "level as this game goes.")
             return
         # The same three writes `reward` makes. `Sheet.character` is a
         # read-only property, so the sheet's own fields are what carry
@@ -3963,6 +4063,9 @@ def cross_chapter(campaign: Campaign, module: Module, scene: Scene,
         f"takes a level -- now "
         + ", ".join(f"{s.cls} {s.level}" for s in campaign.party.sheets),
         "note",
+        "A new chapter begins, and the party grows stronger: "
+        + plain.listed([f"{_who(campaign, i)} is level {s.level}"
+                        for i, s in enumerate(campaign.party.sheets)]) + ".",
     )
 
 
@@ -4100,6 +4203,8 @@ def step(
                 "Refused: the scene the party lost cost them this rest, "
                 "so nothing comes back.",
                 "note",
+                "The party gets nothing from this rest, because of what it "
+                "lost earlier.",
             )
         else:
             _out_of_the_cold(campaign, scene, made)
@@ -4112,6 +4217,8 @@ def step(
                 "has had one with nothing since, so this is a short rest "
                 "-- encounter powers back, surges spent to heal.",
                 "note",
+                "The party had a long rest too recently to have another, so "
+                "this is a short one.",
             )
         elif scene.extended:
             # **The reset, which is the half that makes the counter mean
@@ -4134,6 +4241,9 @@ def step(
                 if scene.extended
                 else "Short rest: encounter powers back, surges spent to heal.",
                 "note",
+                "The party takes a long rest, and gets everything back."
+                if scene.extended
+                else "The party takes a short rest, and patches itself up.",
             )
             # **A disease moves at the end of an extended rest, and only
             # there.** The printed rule is one check per extended rest, so
@@ -4163,6 +4273,8 @@ def step(
             f"Milestone {campaign.milestones}: an action point each, "
             f"{campaign.encounters} encounters since the last extended rest.",
             "note",
+            "The party has kept going without a long rest, and each of them "
+            "gains an action point.",
         )
 
     quests(campaign, module, scene, made)
