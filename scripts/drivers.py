@@ -140919,6 +140919,43 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def a_hero_is_the_same_whoever_was_dealt_first(out: Result) -> None:
+    """Classes share build names, so nothing remembered about a build may go by
+    the name alone. #1982.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+
+    def dealt(cls: str, build: str) -> tuple[list[str], list[str]]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        who = chargen.spawn(
+            w, chargen.Character(cls, 1, [], build=build, race="r5"), (4, 6))
+        return ([x.ref for x in w.need(who, Gear).weapons],
+                sorted(w.need(who, Powers).known))
+
+    named: dict[str, list[tuple[str, chargen.Build]]] = {}
+    for cls in sorted(chargen.CLASSES):
+        for leg in chargen.BUILDS[cls]:
+            named.setdefault(leg.name, []).append((cls, leg))
+    pairs = [(name, a, b) for name, each in sorted(named.items())
+             for a in each for b in each
+             if {a[1].primary, a[1].secondary} != {b[1].primary, b[1].secondary}]
+    out.that(bool(pairs), "some classes share a build name and not its abilities")
+    # The pair it was found on, and one more of each name.
+    tried = {name: (a, b) for name, a, b in pairs}
+    for name, (a, b) in [("f1s3", (("druid", None), ("warden", None))),
+                         *sorted(tried.items())]:
+        choices._LEANS.clear()
+        alone = dealt(b[0], name)
+        choices._LEANS.clear()
+        dealt(a[0], name)
+        after = dealt(b[0], name)
+        out.that(after == alone, f"{b[0]} {name} is the same after a {a[0]}",
+                 f"alone {alone[0]}, after {after[0]}")
+
+
 def the_build_cache_distinguishes_the_two_draws(out: Result) -> None:
     """`build_for`'s answer depends on the draw flag, so the flag is in the
     cache key. `#1082`.
@@ -178055,6 +178092,10 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "dealt_in_any_order": (
+        a_hero_is_the_same_whoever_was_dealt_first,
+        "dealing one class does not change what another class gets (#1982)",
     ),
     "bright_default": (
         an_undeclared_board_is_in_bright_light,
