@@ -4,7 +4,8 @@ The page. Vanilla JS as ES modules, no build step, no framework, one
 dependency. `app.js` (state and rendering), `card.js` (hover cards),
 `anim.js`, `coords.js`, `dom.js`, `index.html`, `style.css`. `table.js` (the
 3D table), `minis.js` (its paper minis), `stage.js` (swaps it in for the
-flat board) and `looks.js` (the player's picks for a hero's mini).
+flat board), `looks.js` (the player's picks for a hero's mini) and
+`counters.js` (the condition counters by a mini's base).
 
 Global rules are in the root `CLAUDE.md`.
 

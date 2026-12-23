@@ -37109,6 +37109,21 @@ def hindering_terrain_burns_and_reads(out: Result) -> None:
              " which is the only version of it worth having",
              "a difficult square read as hindering")
 
+    # -- a flat amount, which only a board region could lay (#1909) ---------
+    world, me, foe, here = board()
+    lit = (here[0] + 2, here[1])
+    Cast(world=world, me=me, ref="drivers:hinder").zone(
+        [lit], until=When.ENCOUNTER, hindering="5", hindering_type=DamageType.FIRE)
+    hurt = world.need(foe, Health)
+    fp = world.need(foe, Position)
+    world.grid.lift(foe)
+    fp.square = (lit[0] + 1, lit[1])
+    world.grid.place(foe, frozenset({fp.square}))
+    was = hurt.hp
+    walk(world, foe, [lit])
+    out.that(was - hurt.hp == 5, "a zone of flat damage burns for exactly that",
+             f"hp {was} -> {hurt.hp}")
+
 
 def an_active_search_finds_a_trap(out: Result) -> None:
     """Looking for a trap, where noticing it in passing was the only way.
@@ -99624,8 +99639,9 @@ def an_area_attack_announces_the_squares_it_covered(out: Result) -> None:
 
     burst = next((r for r, p in REGISTRY.items()
                   if p.reach and p.reach.kind == "area_burst"
-                  and not p.unfinished
-                  and _Kw.FIRE in (p.keywords or ())), None)
+                  and not p.unfinished and p.is_attack
+                  and _Kw.ZONE not in (p.keywords or ())
+                  and {_Kw.FIRE, _Kw.ARCANE} <= set(p.keywords or ())), None)
     out.that(burst is not None,
              "the setup landed: a finished area-burst row to aim",
              f"{burst}")
@@ -99721,11 +99737,77 @@ def an_area_attack_announces_the_squares_it_covered(out: Result) -> None:
              f"{len(laid)} zone(s)"
              + (f", {len(laid[0].squares)} squares inside"
                 f" {len(evs2[0].area)}" if laid and evs2 else ""))
-    out.that(laid and laid[0].hindering,
-             "and it burns -- `hindering` is what `Zones._burns` applies"
-             " on entry and at a turn's end, so a zone laid without it"
-             " would be a region that records the damage and deals none",
-             f"hindering={laid[0].hindering if laid else '-'}")
+    # *"The area of the attack becomes a zone that lasts until the end of your
+    # next turn. Creatures that end their turns within the zone take fire
+    # damage equal to your Constitution modifier."* #1909.
+    from combat_engine.engine.components import Health, Stats
+    from combat_engine.engine.events import DamageApplied, TurnEnd
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import Ability
+
+    def burning(con: int) -> tuple[World, int, int, list, int]:
+        """The zone laid with nobody in it, and whose turn ends in it."""
+        w, m, _ = _board(FEAT, 1)
+        w.need(m, Stats).scores[Ability.CON] = con
+        k = w.need(m, _Powers)
+        k.known.append(burst)
+        k.all.append(burst)
+        foe = sorted(enemies(w, m))[0]
+        body = w.need(foe, Health)
+        body.max_hp = body.hp = 500
+        use(w, m, burst, targets=[foe], spend=False)
+        zone = next((e for e, z in w.each(Zone) if z.label == FEAT), 0)
+        took: list[tuple[int, int, str]] = []
+        w.bus.on(DamageApplied, lambda ev: took.append(
+            (ev.target, ev.amount, str(ev.dtype))))
+        return w, m, foe, took, zone
+
+    w3, m3, foe3, took3, zone3 = burning(16)
+    ground = sorted(w3.need(zone3, Zone).squares)
+    free = next(sq for sq in ground if w3.grid.occupant(sq) in (None, foe3))
+    w3.grid.lift(foe3)
+    place(w3, foe3, free)
+    w3.zones.refresh()
+    out.that(foe3 in w3.zones.occupants(zone3) and not took3,
+             "walking into it burns nobody", f"{took3}")
+    w3.bus.emit(TurnEnd(actor=foe3, round=w3.round))
+    out.that(took3 == [(foe3, 3, "fire")],
+             "ending a turn in it burns for the Constitution modifier, 3 at 16",
+             f"{took3}")
+    # The burst can catch its own caster, so move it clear first.
+    apart = max(((x, y) for x in range(w3.grid.width) for y in range(w3.grid.height)
+                 if w3.grid.passable((x, y)) and w3.grid.occupant((x, y)) is None),
+                key=lambda sq: min(distance(sq, g) for g in ground))
+    w3.grid.lift(m3)
+    place(w3, m3, apart)
+    w3.zones.refresh()
+    w3.bus.emit(TurnEnd(actor=m3, round=w3.round))
+    out.that(m3 not in w3.zones.occupants(zone3) and len(took3) == 1,
+             "somebody ending a turn outside it is not burned", f"{took3}")
+
+    w4, _m4, foe4, took4, zone4 = burning(10)
+    w4.grid.lift(foe4)
+    place(w4, foe4, sorted(w4.need(zone4, Zone).squares)[0])
+    w4.zones.refresh()
+    w4.bus.emit(TurnEnd(actor=foe4, round=w4.round))
+    out.that(not took4, "a modifier of 0 burns for nothing", f"{took4}")
+
+    w5, m5, foe5, _took5, _z5 = burning(16)
+    use(w5, m5, burst, targets=[foe5], spend=False)
+    out.that(sum(z.label == FEAT for _e, z in w5.each(Zone)) == 2,
+             "a second attack lays a second zone: the card gives no limit")
+    enc5 = Encounter(w5)
+    w5.turn = m5
+    enc5.end_turn()
+    held5 = sum(z.label == FEAT for _e, z in w5.each(Zone))
+    w5.round += 1
+    enc5._begin(m5)
+    enc5.end_turn()
+    out.that(held5 == 2 and not any(z.label == FEAT for _e, z in w5.each(Zone)),
+             "it outlasts this turn and goes at the end of the next one",
+             f"{held5} then {sum(z.label == FEAT for _e, z in w5.each(Zone))}")
 
     # -- the two negative arms, and the row's guards are invisible without
     # -- them. A single fire-burst arm cannot see either: plants removing
@@ -99765,6 +99847,20 @@ def an_area_attack_announces_the_squares_it_covered(out: Result) -> None:
              " what stops an empty zone being laid over nothing",
              f"{lays_for(hot_flat) if hot_flat else '-'} zone(s)"
              f" for {hot_flat}")
+    zoned = next((r for r, q in REGISTRY.items()
+                  if q.reach and q.reach.kind == "area_burst" and q.is_attack
+                  and not q.unfinished
+                  and {_Kw.FIRE, _Kw.ARCANE, _Kw.ZONE} <= set(q.keywords or ())),
+                 None)
+    out.that(zoned is not None and lays_for(zoned) == 0,
+             "an attack that already makes a zone does not get a second one"
+             " -- *not already a zone*", f"{zoned}")
+    godly = next((r for r, q in REGISTRY.items()
+                  if q.reach and q.reach.kind == "area_burst" and q.is_attack
+                  and not q.unfinished and _Kw.FIRE in (q.keywords or ())
+                  and not {_Kw.ARCANE, _Kw.ZONE} & set(q.keywords or ())), None)
+    out.that(godly is not None and lays_for(godly) == 0,
+             "nor does a fire attack that is not arcane", f"{godly}")
 
 
 def a_scene_places_a_terrain_power_on_its_floor(out: Result) -> None:

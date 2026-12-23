@@ -47,9 +47,11 @@ from combat_engine.engine.events import (
     Miss,
     PowerUsed,
     Summoned,
+    TurnEnd,
 )
 from combat_engine.engine.query import concealment_of, distance_between
 from combat_engine.engine.types import Cover
+from combat_engine.engine.zones import Zone
 
 # -- the cleric ------------------------------------------------------------
 
@@ -1544,53 +1546,37 @@ def mage_master_s4(c: Cast) -> None:
 def mage_master_s5(c: Cast) -> None:
     """An area fire attack's own area becomes a burning zone after the fact.
 
-    **Finished by `#1103`**, which put the area on the event. This waited
-    on `events.PowerUsed(area=)` and the marker named the event field
-    rather than a verb, deliberately: `dsl.aim_points` already computed
-    the squares at targeting time and nothing carried them forward, so a
-    verb would have been the wrong place to put the answer.
+    The squares come off `PowerUsed.area`. They cannot be read off `targets`:
+    a burst that caught two creatures covered its whole radius. #1103.
 
-    The squares are **not** recoverable from `targets`, which is why the
-    row could not be approximated meanwhile: a burst that caught two
-    creatures covered its whole radius, and a zone laid on the two
-    occupied squares is a different and much weaker rule than the printed
-    one.
+    *"Creatures that **end their turns** within the zone"* is a `TurnEnd`, and
+    not `hindering=`, which also burns whoever walks in. The watch hangs on
+    the zone's own effect, so it goes when the zone does. #1909.
 
-    The zone half needed no new mechanism -- `c.zone(hindering=)` and
-    `Zones._burns` apply the burn on entry and at a turn's end, which is
-    the path `#1039`'s printed regions already use.
-
-    **Keyed on the caster's own area FIRE attacks**, which is three tests
-    and each is in the printed sentence: it is this character's use
-    (`ev.actor`), it covered squares (`ev.area` is empty for melee,
-    ranged and personal, which is 20,108 of the 23,071 rows), and it is
-    fire (`keywords_of`, which honours a granted keyword where reading
-    `Power.keywords` directly would not).
-
-    `once=True` on the watch and a `spent` latch anyway: the card gives
-    one zone a fight, and `once=` reads the log to see whether the
-    handler *did* anything -- so a non-fire area attack does not spend
-    the hold.
+    Every such attack lays one, so there is no latch: the card gives no limit.
     """
     me = c.me
-    spent: list[bool] = []
 
-    def burns(ev: Any) -> None:
-        if spent or ev.actor != me or not ev.area:
+    def burns(ev: PowerUsed) -> None:
+        row = get(ev.power)
+        if ev.actor != me or not ev.area or row is None or not row.is_attack:
             return
-        if Keyword.FIRE not in keywords_of(c.world, me, get(ev.power)):
+        words = keywords_of(c.world, me, row)
+        if not {Keyword.ARCANE, Keyword.FIRE} <= words or Keyword.ZONE in words:
             return
-        spent.append(True)
-        c.zone(
-            ev.area,
-            label=c.ref,
-            until=When.ENCOUNTER,
-            hindering="5",
-            hindering_type=DamageType.FIRE,
-        )
+        zone = c.zone(ev.area, label=c.ref, until=When.EONT)
+        laid = c.world.get(zone, Zone)
+        if laid is None or laid.effect is None:
+            return
 
-    c.watch(PowerUsed, burns, until=When.ENCOUNTER, on=me, once=True,
-            label=c.ref)
+        def dusk(end: TurnEnd) -> None:
+            if (not end.ghost and c.con_mod > 0
+                    and end.actor in c.world.zones.occupants(zone)):
+                c.flat(c.con_mod, dtype=DamageType.FIRE, on=end.actor)
+
+        laid.effect.subs.append(c.world.bus.on(TurnEnd, dusk))
+
+    c.watch(PowerUsed, burns, until=When.ENCOUNTER, on=me, label=c.ref)
 
 
 # -- the witch, #642's wave ------------------------------------------------
