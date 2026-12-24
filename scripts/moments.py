@@ -262,7 +262,8 @@ class Fight:
         child = self.child
         assert child is not None
         whole = self.count(world)
-        self.send({"short": child["short"] or whole, "long": whole})
+        # Without `--long` only the short fights would get this far.
+        self.send({"short": child["short"] or whole, **({"long": whole} if self.long else {})})
 
     def send(self, what: dict) -> None:
         """Hand the count to the parent. The child ends here."""
