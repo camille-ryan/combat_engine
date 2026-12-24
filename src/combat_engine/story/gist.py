@@ -322,10 +322,13 @@ def reader(role: llm.Role,
             PROVE, being["name"], body, _PROOF,
             "THE BEING").get("answer") == "starts"
 
-    def trigger(name: str, body: str) -> str:
+    def trigger(name: str, body: str, *, plot: bool = False) -> str:
+        """What sets them off. `plot` counts a line of the page's outline."""
         told = ask(TRIGGER, name, body, _SPARK, "THE BEING")
-        return (" ".join(told["trigger"].split()).rstrip(".")
-                if ground(told.get("quote", ""), body) else "")
+        hit = ground(told.get("quote", ""), body)
+        if not hit or (not plot and _in_outline(body.find(hit[0]), body)):
+            return ""
+        return " ".join(told["trigger"].split()).rstrip(".")
 
     def person(name: str, body: str) -> dict[str, str]:
         # `hides` is asked for so that a secret has somewhere to go other
@@ -374,7 +377,7 @@ def reader(role: llm.Role,
             start = [] if out.stance == "talk" else [
                 b["name"] for b in who if attacks(b, body)
                 # The page says what sets them off, and it is being attacked.
-                and not _just_attacked(trigger(b["name"], body))]
+                and not _just_attacked(trigger(b["name"], body, plot=True))]
             if start and ask(NOW, "", body, _WHEN).get("page") == "about":
                 out.stance = "told"
                 return out
@@ -398,6 +401,39 @@ def reader(role: llm.Role,
 def _stems(name: str) -> set[str]:
     """The words of a name, near enough to match a plural to its singular."""
     return {w[:5] for w in re.findall(r"[a-z]{3,}", name.lower())}
+
+
+_NUMBERED = re.compile(r"(?m)^[ \t]*(\d{1,2})[.)][ \t]+\S")
+#: The longest a step of a plot gets, in letters. The ten measured stay under.
+_STEP = 500
+_HEROES = re.compile(r"\b(PCs?|heroes|party|adventurers|characters)\b", re.I)
+
+
+def _in_outline(at: int, page: str) -> bool:
+    """Is this spot inside a numbered list of what the heroes will do?
+
+    A chapter may open with its plot, one numbered line a step. That says
+    what happens next, not what makes somebody attack. A map key or a set of
+    directions is numbered too, and does not talk about the heroes, or goes
+    on for long at each one. #1870.
+    """
+    runs: list[list[int]] = []
+    for m in _NUMBERED.finditer(page):
+        if int(m[1]) == 1:
+            runs.append([m.start()])
+        elif runs and int(m[1]) == len(runs[-1]) + 1:
+            runs[-1].append(m.start())
+    for run in runs:
+        gap = re.compile(r"\n[ \t]*\n").search(page, run[-1])
+        end = min(gap.start() if gap else len(page), run[-1] + _STEP)
+        steps = [page[a:b] for a, b in
+                 zip(run, [*run[1:], end], strict=True)]
+        # Not the last: nobody can tell where that one stops.
+        long = sum(len(s) > _STEP for s in steps[:-1]) * 2 >= len(run) - 1
+        if (len(run) >= 4 and not long and run[0] <= at < end
+                and sum(bool(_HEROES.search(s)) for s in steps) * 2 > len(run)):
+            return True
+    return False
 
 
 def _just_attacked(trigger: str) -> bool:

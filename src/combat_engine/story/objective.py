@@ -67,6 +67,7 @@ from dataclasses import dataclass, field
 from combat_engine.engine.components import Position, Side, Team
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import Moved, RoundEnd
+from combat_engine.engine.grid import distance
 from combat_engine.engine.query import alive, combatants
 
 #: The objectives a scene may state.
@@ -738,7 +739,12 @@ def field_thing(world: World, objective: Objective | None,
     # each a thing a row saying "or object" means. The noun is kept beside
     # it, so a Requirement reading *"adjacent to a fire"* still asks the
     # noun and is unaffected.
-    return put(world, free[len(free) // 2], kind=objective.thing, hp=hp,
+    at = free[len(free) // 2]
+    if at in world.grid.blocking:
+        # Nobody can stand by a thing inside a pillar and pick it up. #2057.
+        clear = [sq for sq in free if sq not in world.grid.blocking]
+        at = min(clear, key=lambda sq: distance(sq, at), default=at)
+    return put(world, at, kind=objective.thing, hp=hp,
                weight=objective.weight, category="object",
                fastened=False, ref=f"objective:{objective.kind}")
 

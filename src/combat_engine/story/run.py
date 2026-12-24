@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -45,7 +46,7 @@ from typing import Any, Protocol
 from combat_engine import chargen
 from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
-from combat_engine.engine.components import Condition, Conditions, Position, Trap
+from combat_engine.engine.components import Condition, Conditions, Health, Position, Trap
 from combat_engine.engine.ecs import World
 from combat_engine.engine.events import Hit, TurnEnd
 from combat_engine.engine.query import alive, bloodied
@@ -72,6 +73,7 @@ from . import (
     journey,
     line_up,
     loot,
+    pillars_of,
     plain,
     reached,
     tension,
@@ -114,7 +116,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Quitting
+from .quits import Guest, Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
@@ -222,6 +224,8 @@ class Step:
     #: the board. Two, because only the second is what happened. #1947.
     caught: list[int] = field(default_factory=list)
     ambushed: list[int] = field(default_factory=list)
+    #: Who rolled Stealth for the party, what they got, and what against. #2099.
+    crept: tuple[int, int, int] | None = None
     #: Somebody noticed first, and the opposition is the one caught.
     turned: bool = False
     #: The board this fight was actually built on, as `(width, height)`.
@@ -233,6 +237,8 @@ class Step:
     #: legal squares, because every square of a 6x8 chamber is also a
     #: square of a 16x12 one. #974.
     room: tuple[int, int] = (0, 0)
+    #: Where the page's own pillars, trees or stones were put. #2057.
+    pillars: list[tuple[int, int]] = field(default_factory=list)
     #: How many traps were actually armed on this board, counted after
     #: `start()` rather than taken from the allowance handed in.
     #:
@@ -259,6 +265,9 @@ class Step:
     arrived: list[str] = field(default_factory=list)
     #: The subset of `arrived` that earns XP, by the module's own rule.
     arrived_worth: list[str] = field(default_factory=list)
+    #: Those who ran from an earlier fight and were met again here. Not in
+    #: `enemies`: they were paid for when they ran. #2098.
+    joined: list[str] = field(default_factory=list)
     #: Foes the party kept from ever coming, and is paid for. #2018.
     prevented: list[str] = field(default_factory=list)
     #: Foes that ran or gave up, by ref. #1873.
@@ -643,6 +652,27 @@ def _fight(
                 "note",
                 "The ones the party killed here before are still dead.",
             )
+    back, whence = turned_up(campaign, module, scene, min(living))
+    own = len(dressed.refs)
+    step.joined = list(back.refs)
+    late = scene.warned.join if scene.warned and dressed.refs else 0
+    if back.refs and late > 1:
+        dressed.waves += [
+            Wave(at=late, every=0, until=0, refs=(ref,), flavour=flavour,
+                 worth=False, name=flavour.name, whence=was,
+                 says="Somebody who got away from the party before is here.")
+            for ref, flavour, was in zip(
+                back.refs, back.flavours, whence, strict=True)]
+        step.notes.append(
+            f"{scene.id}: {len(back.refs)} who got away before come in round "
+            f"{late}, and pay no XP a second time")
+    elif back.refs:
+        dressed.refs = [*dressed.refs, *back.refs]
+        dressed.flavours = [*dressed.flavours, *back.flavours]
+        step.say(
+            f"{len(back.refs)} who got away before are here too, and pay no "
+            "XP a second time.", "note",
+            "Somebody who got away from the party before is here.")
     if not dressed.refs:
         step.outcome = "skipped"
         step.say(
@@ -654,7 +684,6 @@ def _fight(
             else "There is nobody to fight here.",
         )
         return
-
 
     board_seed = seed_for(campaign, scene, "fight")
     # **Where the party is standing, which nobody could choose before.**
@@ -672,6 +701,15 @@ def _fight(
         step.notes.append(
             f"{scene.id}: somebody here is too big for a way through a wall, "
             "so this room has none")
+    pillars = None
+    if scene.solid:
+        asked = sum(many for _, many in scene.solid)
+        pillars = pillars_of(room, asked, board_seed, biggest(everybody))
+        step.pillars = pillars
+        step.notes.append(
+            f"{scene.id}: {len(pillars)} of the page's {asked} solid things "
+            f"stand here ({', '.join(f'{n} {what}' for what, n in scene.solid)}"
+            "); the squares are ours, not the page's")
     corner, _ = bands_of(room)
     wanted = formation_mod.squares(
         len(campaign.party.sheets), corner,
@@ -719,6 +757,7 @@ def _fight(
         # was 16x12 whatever the page described, so a corridor and a
         # great hall were the same floor. #974.
         room=room,
+        solid=pillars,
     )
     world = fielded.world
     # **Anybody the floor stood up, said out loud.** Empty on an ordinary
@@ -794,6 +833,11 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
+    guests: dict[int, tuple[str, str, int]] = {}
+    if len(dressed.refs) > own:
+        guests |= zip(_enemy_eids(world)[own:], whence, strict=False)
+    for eid, (_, _, hp) in guests.items():
+        still_hurt(world, eid, hp)
     step.notes += [
         f"{scene.id}: {said}" for said in stand(
             world, _enemy_eids(world), dressed.flavours, step.stood,
@@ -897,9 +941,12 @@ def _fight(
     # **A free round is a real swing in a fight the budget sized for a fair
     # start**, so it is printed rather than applied quietly: this is a
     # balance lever as much as a narrative one.
+    crept = scene.sneak and creep_up(campaign, module, scene, step, max(
+        (passive(world, eid, "perception") for eid in _enemy_eids(world)),
+        default=0))
     caught = (
         [eid for eid in _enemy_eids(world)]
-        if scene.readiness in CAUGHT or step.turned else []
+        if scene.readiness in CAUGHT or step.turned or crept else []
     )
     # Party slots, read back the way a borrowed board does it. #1947.
     party = table_mod.characters(world)
@@ -921,6 +968,11 @@ def _fight(
             f"Ambush turned: {step.surprised} creature(s) are surprised and "
             "lose the first round.", "note",
             "The party notices them first, and gets to act before they do.")
+    elif step.surprised and crept:
+        step.say(
+            f"Crept up on: {step.surprised} creature(s) are surprised and "
+            "lose the first round.", "note",
+            "Nobody hears the party coming, and it gets to act first.")
     elif step.surprised:
         step.say(
             f"The opposition is {scene.readiness}: {step.surprised} "
@@ -1047,6 +1099,7 @@ def _fight(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now)
+        guests.update((eid, (g.one, g.name, g.hp)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
             step.say(f"{len(came)} walk on in round {round_now}.", "note",
@@ -1258,12 +1311,23 @@ def _fight(
     fallen: dict[str, int] = {}
     for eid in _enemy_eids(world):
         who = world.get(eid, Ident)
-        if who is not None and not alive(world, eid):
+        if who is not None and eid not in guests and not alive(world, eid):
             fallen[who.ref] = fallen.get(who.ref, 0) + 1
     # Gone is gone: one that ran or gave up is not here on a second visit.
     step.quit = list(quitting.ran)
-    for ref in step.quit:
-        fallen[ref] = fallen.get(ref, 0) + 1
+    for eid, ref in quitting.left.items():
+        if eid not in guests:
+            fallen[ref] = fallen.get(ref, 0) + 1
+    # Those who only turned up here are not this place's own: one still
+    # standing goes back on the list, and is here if the party comes back.
+    for eid, (one, name, _) in guests.items():
+        if eid not in quitting.left and alive(world, eid):
+            campaign.fled[one][name].append(world.need(eid, Health).hp)
+    for one, name, hp in (
+            Counter(whence) - Counter(guests.values())).elements():
+        campaign.fled[one][name].append(hp)
+    for name, hps in quitting.fled.items():
+        campaign.fled.setdefault(scene.id, {}).setdefault(name, []).extend(hps)
     record_fallen(campaign.cleared, scene.where, fallen)
     # **The round the fight stopped in, and for an objective that is not the
     # same number.** `world.round` has already rolled over by the time the
@@ -1273,7 +1337,8 @@ def _fight(
     # watcher's own count is the authority when there is one.
     step.rounds = watch.rounds if watch is not None and watch.resolved \
         else world.round
-    step.enemies = list(dressed.refs)
+    # What the party is paid for, so not those paid for when they ran.
+    step.enemies = dressed.refs[:own]
     step.traps = len(list(world.each(Trap)))
     # Off the board: one that found no free square is not there to be paid for.
     if dressed.armed:
@@ -2773,6 +2838,34 @@ def look_round(campaign: Campaign, module: Module, scene: Scene,
     step.turned = hidden.turns and bool(saw)
 
 
+def creep_up(campaign: Campaign, module: Module, scene: Scene, step: Step,
+             sharp: int) -> bool:
+    """Does the party come up on them unheard? `sharp` is who listens best.
+
+    As the book has it: the worst at Stealth rolls once for everybody, against
+    a passive Perception. A room that has seen the party before is on its
+    guard. On a scratch board, like `look_round` and for its reasons. #2099.
+    """
+    if scene.where in {module.scenes[s].where for s in campaign.visited
+                       if s in module.scenes}:
+        return False
+    table = table_mod.lay(campaign.party,
+                          seed=seed_for(campaign, scene, "sneak"))
+    up = [slot for slot, sheet in enumerate(campaign.party.sheets)
+          if sheet.hp is None or sheet.hp > 0]
+    if not up:
+        return False
+    slot = min(up, key=lambda s: passive(table.world, table.eids[s], "stealth"))
+    got = table.check(slot, "stealth", sharp).total
+    step.crept = (slot, got, sharp)
+    who = campaign.persona(slot).name or campaign.party.sheets[slot].cls.title()
+    step.say(
+        f"  {who} is the loudest: Stealth {got} against {sharp}.", "roll",
+        f"  The party tries to come up quietly. {who} is the loudest."
+        + ("" if got >= sharp else " They are heard."))
+    return got >= sharp
+
+
 def _within(world: World, actor: int, position: str, reach: int) -> bool:
     """Is this creature near enough to the position word to work on it?
 
@@ -3023,6 +3116,54 @@ def field_allies(world: World, dressed: Dressed,
     return stood
 
 
+def still_hurt(world: World, eid: int, hp: int) -> None:
+    """It ran with this many hit points; 0 if it has slept since. #2100."""
+    health = world.need(eid, Health)
+    if hp:
+        health.hp = min(health.hp, hp)
+
+
+def they_sleep_too(campaign: Campaign) -> None:
+    """The party's night is a night for whoever got away as well. #2100."""
+    for away in campaign.fled.values():
+        for name, hps in away.items():
+            away[name] = [0] * len(hps)
+
+
+def turned_up(
+    campaign: Campaign, module: Module, scene: Scene, level: int,
+) -> tuple[Dressed, list[tuple[str, str, int]]]:
+    """Whoever ran from the fights this scene was warned by. #2098.
+
+    Taken off the campaign's list, so nobody is met twice. Drawn from the
+    fight they ran from, with its own dice, so each is who it was there. The
+    second list says where each was on it: the fight, the name, and the hit
+    points it ran with.
+    """
+    out, whence = Dressed(), []
+    for one in scene.warned.by if scene.warned and scene.warned.join else ():
+        away = campaign.fled.get(one, {})
+        came = module.scene(one)
+        lines = []
+        for spec in came.foes:
+            many = min(spec.count, len(away.get(spec.name, ())))
+            if many and scene.warned.brings(spec.name):
+                lines.append(replace(
+                    spec, count=many, at=1, every=0, until=0, when=None,
+                    needs=(), stands=None))
+        if lines:
+            drew = resolve(
+                replace(came, foes=tuple(lines), allies=(), traps=()),
+                party_level=level, draw=_stream(campaign, came, "cast"),
+                party_size=len(campaign.party.sheets),
+                stated_size=module.party_size)
+            out.refs += drew.refs
+            out.flavours += drew.flavours
+            for flavour in drew.flavours:
+                whence.append((one, flavour.name, away[flavour.name].pop(0)))
+    return out, whence
+
+
 def reinforce(
     world: World, encounter: Encounter, waves: list, round_now: int,
 ) -> list[tuple[str, bool]]:
@@ -3061,6 +3202,9 @@ def reinforce(
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
             apply_flavour(world, eid, wave.flavour)
+            if wave.whence:
+                world.add(eid, Guest(*wave.whence))
+                still_hurt(world, eid, wave.whence[2])
             encounter.join(eid, beside=beside)
             arrived.append((ref, wave.worth))
     return arrived
@@ -4626,7 +4770,7 @@ def why_not_rest(campaign: Campaign, module: Module, *, night: bool,
         return here.no_night
     # **A night is once a day, as printed, and otherwise only the page refuses
     # one.** Nothing done since the last means it is still that day. #2028.
-    if next(_back(campaign, module), ("", False)) == ("rest", True):
+    if _already_rested(campaign, module):
         return "You have already slept today."
     return ""
 
@@ -4664,6 +4808,7 @@ def rest(campaign: Campaign, module: Module, *, night: bool = False,
         _out_of_the_cold(campaign, here, made)
     campaign.party.rest(extended=night)
     if night:
+        they_sleep_too(campaign)
         campaign.encounters = 0
         campaign.rests += 1
         campaign.told_worn = False
@@ -4869,6 +5014,11 @@ def step(
     # In `sets`, so the DM is told the same ending the players are. #2069.
     if more := [r.says for r in scene.read_if if r.holds(campaign.quests)]:
         scene = replace(scene, sets="\n\n".join(filter(None, [scene.sets, *more])))
+    if scene.warned and scene.warned.told(campaign.fled):
+        scene = replace(
+            scene, readiness=scene.warned.readiness or scene.readiness,
+            sneak=False,
+            sets="\n\n".join(filter(None, [scene.sets, scene.warned.says])))
     if any(a.if_done or a.unless_done for a in scene.affordances):
         scene = replace(scene, affordances=tuple(
             a for a in scene.affordances if a.offered(campaign.quests)))
@@ -5005,6 +5155,7 @@ def step(
             # points back to one -- so without this the count would run for
             # the whole module and every later fight would claim milestones
             # the party had rested away. #968.
+            they_sleep_too(campaign)
             campaign.encounters = 0
             #: The other unit a timeline entry can be due in. Counted here
             #: rather than derived from `visited`, because deriving it would

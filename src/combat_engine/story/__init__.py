@@ -1926,6 +1926,34 @@ def corners_of(shape: Shape) -> set[tuple[int, int]]:
     return blocked
 
 
+def pillars_of(
+    shape: Shape, many: int, seed: int, across: int = 1,
+) -> list[tuple[int, int]]:
+    """Where a page's own pillars, trees or stones stand. #2057.
+
+    Clear of both starting bands, and far enough apart, and from any wall
+    inside the room, that somebody `across` squares wide walks between them.
+    Fewer than `many` when the room is too small for that. From its own
+    stream, so nothing else about the board moves.
+    """
+    gap = max(2, across) + 1
+    solid = corners_of(shape)
+    # `field_encounter` clears the ground beside a dividing wall.
+    clear = set() if shape.kind != "divided" else {
+        x for x in range(shape.width) if abs(x - wall_at(shape)) <= 3}
+    free = [(x, y) for x in range(4, shape.width - 4)
+            for y in range(shape.height) if x not in clear]
+    Random(f"{seed}:pillars").shuffle(free)
+    out: list[tuple[int, int]] = []
+    for sq in free:
+        if len(out) == many:
+            break
+        if all(max(abs(sq[0] - x), abs(sq[1] - y)) >= gap
+               for x, y in (*solid, *out)):
+            out.append(sq)
+    return out
+
+
 def bands_of(shape: Shape) -> tuple[tuple[int, int], tuple[int, int]]:
     """Where each side starts on a board of this shape.
 
@@ -2065,6 +2093,7 @@ def field_encounter(
     squares: list[tuple[int, int]] | None = None,
     traps: int | None = None,
     room: Shape | None = None,
+    solid: list[tuple[int, int]] | None = None,
     paradigm: str | None = None,
 ) -> Fielded:
     """Build a board and put both sides on it.
@@ -2125,7 +2154,7 @@ def field_encounter(
     #
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
-    terrain.dress(world, seed, level=level, traps=traps)
+    terrain.dress(world, seed, level=level, traps=traps, solid=solid)
     if room.kind == "divided":
         # No pillar near the wall, or a big creature can't get to a way through.
         wall = corners_of(room)
