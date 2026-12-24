@@ -46123,9 +46123,9 @@ def multiclassed_into(out: Result) -> None:
         "f2698": (Usage.ENCOUNTER, False, Usage.AT_WILL, True),
         "f2732": (Usage.AT_WILL, True, Usage.ENCOUNTER, False),
         # The same trade with one kind on both halves. #2009.
-        "f339": (Usage.ENCOUNTER, False, None, False),
+        "f339": (Usage.ENCOUNTER, False, Usage.ENCOUNTER, False),
         "f340": (None, False, None, False),
-        "f341": (Usage.DAILY, False, None, False),
+        "f341": (Usage.DAILY, False, Usage.DAILY, False),
     }
     out.that(set(declarers) == set(want),
              f"the six cards declare the multiclass pool ({sorted(declarers)})")
