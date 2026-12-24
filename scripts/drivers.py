@@ -16983,7 +16983,7 @@ def every_triggered_action_can_be_offered(out: Result) -> None:
     # **And the subscription has to exist, not only the lookup.** `_watched`
     # builds the (event, window) pairs the bus is listened on; a row whose
     # pair is absent is offered only if another row happens to want it.
-    watched = _watched(len(REGISTRY))
+    watched = _watched(REGISTRY.changed)
     unsubscribed = []
     for row in REGISTRY.values():
         for t in row.triggers:
@@ -145573,6 +145573,59 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
 
 
+def a_row_is_asked_about_every_event_its_trigger_names(out: Result) -> None:
+    """Rows that name no such event are skipped, and nothing else may be.
+
+    Three made-up rows, one after another under one name, so that the number of
+    rows never differs between them.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, dsl
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.dsl import PERSONAL, SELF
+    from combat_engine.engine.events import Decision, Hit, Miss
+    from combat_engine.engine.triggers import WINDOW_OF, Trigger
+    from combat_engine.engine.types import ActionType, Usage
+
+    ref = "drv:hears"
+
+    def answered(names: Any) -> tuple[int, int]:
+        """How often a row naming that event answered a hit, and a miss."""
+        used: list[str] = []
+
+        def body(c: Any) -> None:
+            used.append(type(c.trigger).__name__)
+
+        dsl.power(ref, level=1, cls="", usage=Usage.AT_WILL, action=ActionType.FREE,
+                  target=SELF, reach=PERSONAL,
+                  on=Trigger(names, lambda w, me, ev: getattr(ev, "attacker", 0) == me,
+                             "you attack"))(body)
+        try:
+            w = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+            me = chargen.spawn(w, chargen.Character("fighter", 1, []), (4, 6))
+            foe = chargen.spawn(w, chargen.Character("fighter", 1, []), (5, 6))
+            w.need(me, Powers).known.append(ref)
+            Encounter(w).start()
+            w.decider = lambda who, kind, options, *a: next(
+                (o for o in options if o == ref), options[-1])
+            w.bus.emit(Hit(attacker=me, target=foe, power="mba", critical=False))
+            w.bus.emit(Miss(attacker=me, target=foe, power="mba"))
+        finally:
+            dsl.REGISTRY.pop(ref, None)
+        return used.count("Hit"), used.count("Miss")
+
+    hit, miss, both = answered(Hit), answered(Miss), answered(Decision)
+    out.that(hit == (1, 0), "a row that names a hit answers a hit", f"{hit}")
+    out.that(miss == (0, 1),
+             "**and one put in its place that names a miss answers a miss**", f"{miss}")
+    # Twice each, once for each class listened for. No declared row names such a kind.
+    out.that(min(both) > 0,
+             "**one that names the kind both belong to answers both**", f"{both}")
+    lost = [r for r, p in dsl.REGISTRY.items() for t in p.triggers
+            if not (t.window or WINDOW_OF.get(p.action_of(t.branch)))]
+    out.that(not lost, "no declared row is left out for having no window", f"{lost[:5]}")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -183750,6 +183803,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "only_who_could_answer": (
+        a_row_is_asked_about_every_event_its_trigger_names,
+        "an event is put to every row that could answer it (#1941)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,
