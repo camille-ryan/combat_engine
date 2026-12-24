@@ -100947,6 +100947,136 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
 
 
+def a_player_picks_what_a_level_brings(out: Result) -> None:
+    """At a new level the player picks the abilities, the feat, the power, what the
+    class lets them choose, and one trade. Leaving it all alone is the usual level,
+    and a companion takes that without a question. #1951."""
+    import json
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build
+    from combat_engine.story import Party, Sheet, maker, run, save
+
+    # -- nothing picked is the usual level ----------------------------------
+    def plain(who: chargen.Character) -> tuple[Any, ...]:
+        build = who.chosen
+        return (who.level, sorted(who.feats), sorted(who.powers), sorted(who.skills),
+                chargen.scores_at(who, who.line, build))
+
+    wrong, levels = [], 0
+    for cls in chargen.CLASSES:
+        sheet = maker.dealt(cls, level=1, seed=3)
+        while sheet.level < chargen.HEROIC_TOP:
+            usual = chargen.advance(sheet.character, seed=3)
+            up = maker.level_up(sheet, maker.take_default, seed=3)
+            levels += 1
+            if plain(up) != plain(usual):
+                wrong.append((cls, up.level))
+            sheet.grow(up)
+    out.that(levels == len(chargen.CLASSES) * (chargen.HEROIC_TOP - 1) and not wrong,
+             "taking every suggestion is the usual level, for every class to level 10",
+             f"{levels} levels, wrong {wrong[:6]}")
+
+    # -- a pick is kept ------------------------------------------------------
+    seen: list[maker.Question] = []
+
+    def pick(**want: Any) -> Callable[[maker.Question], int]:
+        """Answers one kind of question: a ref, or a place in the list."""
+        def answer(q: maker.Question) -> int:
+            seen.append(q)
+            refs = [o.ref for o in q.options]
+            said = want.get(q.key)
+            if isinstance(said, list):
+                said = next((r for r in said if r in refs), None)
+            return q.default if said is None else said if isinstance(said, int) \
+                else refs.index(said)
+        return answer
+
+    def after(sheet: Sheet, answer: Callable[[maker.Question], int]) -> Sheet:
+        """One level on, written to a file's words and read back."""
+        seen.clear()
+        sheet.grow(maker.level_up(sheet, answer, seed=2))
+        camp = run.Campaign(module="probe", party=Party(sheets=[sheet]))
+        return save.from_dict(json.loads(json.dumps(save.to_dict(camp)))).party.sheets[0]
+
+    def board(sheet: Sheet) -> tuple[World, int]:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(99))
+        eid = chargen.spawn(world, sheet.character, (5, 5))
+        Encounter(world).start()
+        return world, eid
+
+    def hero(page: str = "", cls: str = "fighter", level: int = 3) -> Sheet:
+        return maker.interview(
+            lambda q: [o.ref for o in q.options].index(page)
+            if q.key == "chassis" and page else q.default,
+            cls=cls, level=level, seed=2, race="r1")
+
+    who = hero()
+    was = chargen.scores_at(who.character, who.character.line, who.character.chosen)
+    who = after(who, pick(rise=["int", "cha"]))
+    now = chargen.scores_at(who.character, who.character.line, who.character.chosen)
+    moved = {a.value for a in now if now[a] != was[a]}
+    out.that(moved == {"int", "cha"}, "the two abilities picked are the two that go up",
+             f"{moved}")
+    while who.level < 5:
+        who = after(who, maker.take_default)
+    later = chargen.scores_at(who.character, who.character.line, who.character.chosen)
+    out.that(later == now, "and they are still up a level later", f"{now} {later}")
+
+    who = after(hero(), pick(feat=5))
+    asked = next(q for q in seen if q.key == "feat")
+    out.that(asked.options[5].ref in who.feats
+             and asked.options[asked.default].ref not in who.feats,
+             "the feat picked is held, and the suggested one is not", f"{who.feats}")
+
+    fork = "cf:ranger-hunter-f20"
+    who = after(hero("hunter", "ranger"), pick(fork=-1))
+    asked = next(q for q in seen if q.key == "fork")
+    last = asked.options[-1].ref
+    world, eid = board(who)
+    known = {c for c in world.need(eid, Build).choices if c.startswith(f"option:{fork}:")}
+    out.that(asked.kind == fork and f"option:{fork}:{last}" in known and len(known) == 3,
+             "a choice inside the class is the player's, and is on the board",
+             f"{asked.kind} {last} {sorted(known)}")
+
+    # -- one trade -----------------------------------------------------------
+    who = hero()
+    had = list(who.powers)
+    gone = next(p for p in chargen.droppable(who.character, seed=2) if p in had)
+    who = after(who, pick(out=gone, **{"in": 1}))
+    came = next(q for q in seen if q.key == "in").options[1].ref
+    out.that(gone not in who.powers and came in who.powers,
+             "a power traded away is gone, and the one picked is held",
+             f"{gone} -> {came}")
+    who = after(hero(), pick(out=gone))
+    out.that(gone in who.powers, "giving one up for nothing keeps it", f"{who.powers}")
+
+    # A feat may take a power as its price: f2103 took p9420 from this assassin, who
+    # could trade p9432 for it if nothing said so.
+    paid = maker.dealt("assassin", level=8, seed=3)
+    takes = chargen.swaps_for(paid.character, "p9432", seed=3)
+    out.that("traded:f2103:p9420" in paid.choices and takes and "p9420" not in takes,
+             "a power a feat took cannot be traded back for", f"{paid.choices} {takes}")
+    who = after(maker.dealt("rogue", level=8, seed=0), pick(out="f1254", **{"in": 1}))
+    out.that("f1254" not in who.feats and "p10763" in who.powers
+             and "traded:f1254:p10763" not in who.choices,
+             "but it comes back when the feat itself is traded away", f"{who.powers}")
+
+    # -- who is asked ----------------------------------------------------------
+    camp = run.Campaign(module="probe", seed=2, party=Party(sheets=[hero(), hero()]),
+                        control=["human", "ai"])
+    called: list[int] = []
+
+    def ask(_: run.Campaign, slot: int) -> None:
+        called.append(slot)
+
+    for slot in (0, 1):
+        run._grow(camp, slot, ask)
+    out.that(called == [0] and [s.level for s in camp.party.sheets] == [4, 4],
+             "only a hero a person plays is asked, and both go up", f"{called}")
+
+
 def a_level_brings_the_extra_pick_it_prints(out: Result) -> None:
     """*"You learn one additional"* trick, stance, knack or poison: a hero who levels
     up to it has as many as one dealt at that level. #2109."""
@@ -183708,6 +183838,10 @@ DRIVERS = {
     "inside_choices": (
         a_class_asks_for_the_choices_inside_it,
         "a choice printed inside a class is asked for and kept (#2008)",
+    ),
+    "level_picks": (
+        a_player_picks_what_a_level_brings,
+        "a player picks what a new level brings, and keeps it (#1951)",
     ),
     "extra_pick": (
         a_level_brings_the_extra_pick_it_prints,

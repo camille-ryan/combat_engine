@@ -1007,23 +1007,22 @@ def level_draft(sheet: Sheet, name: str, seed: int, answers: dict[str, str]) -> 
             step.note = "You may change one thing you chose before. You do not have to."
             for group in step.groups:
                 group.suggested = []
-            if out == maker.NONE:
-                step.groups[0].fold = "Trade a feat, a power or a skill for another?"
     gains = [dto.GainDTO(
         what={"rise": "Goes up by 1", "power": "You learn", "feat": "Your new feat",
               "opens": "You learn to use", "fork": "Your class gives you",
               "known": "You learn", "ready": "Ready for a fight"}[q.key],
-        name=_said(slot, picked[slot], wire), yours=slot in standing)
+        name=_said(slot, picked[slot], wire), guess=slot not in standing)
         for slot, q, _, _ in asked.slots if q.key not in ("out", "in")]
     # What the class gives with nothing to pick.
     asked_of = {q.kind for q in questions.values()}
     came = [p for p in after.powers if p not in sheet.powers]
     gains += [dto.GainDTO(what="Your class gives you", name=wire.power(ref)) for ref in came
-              if ref.startswith("cf:") and ref not in asked_of
+              if ref.startswith("cf:")
+              and not asked_of & {ref, chargen.EXTRA_PICKS.get(ref, ref)}
               and not any(p.startswith(f"{ref}s") for p in came)]
     if into != maker.NONE:
         gains.append(dto.GainDTO(what=f"In place of {_said('out', out, wire)}",
-                                 name=_said("in", into, wire), yours=True))
+                                 name=_said("in", into, wire)))
     warnings = [f"{wire.power(p)} will not work. {fixer.why(p)[0]} You can keep it all the same."
                 for p in after.powers if p in locked and p not in sheet.powers]
     if out != maker.NONE and into == maker.NONE:

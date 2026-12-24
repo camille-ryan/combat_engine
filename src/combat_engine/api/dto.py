@@ -639,8 +639,6 @@ class HeroGroupDTO(BaseModel):
     browse: bool = False
     #: Whether the list comes best first. If not, it goes from A to Z.
     ranked: bool = True
-    #: Set on a group that starts closed: what its lid says.
-    fold: str = ""
     slots: list[HeroSlotDTO] = Field(default_factory=list)
 
 
@@ -678,8 +676,9 @@ class GainDTO(BaseModel):
 
     what: str
     name: str
-    #: The player picked it. False is a suggestion they have not looked at.
-    yours: bool = False
+    #: A suggestion the player has not looked at. What they picked, and what the
+    #: class gives with nothing to pick, is not one.
+    guess: bool = False
 
 
 class HeroDraftDTO(BaseModel):

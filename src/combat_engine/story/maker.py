@@ -797,9 +797,9 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     def feat(legal: list[str], usual: str) -> str:
         found = ranking.feat_options(legal, who.cls, build)
         ranked = [o.ref for o in _ranked(found, limit=None)]
-        # What a feat already held leads to, before what it does not. #1950.
+        # What a feat already held leads to suits the hero. The page puts it first. #1950.
         onward = [r for r in legal if chargen.builds_on(r) & set(who.feats)]
-        refs = list(dict.fromkeys([*([usual] if usual else []), *onward, *ranked, *legal]))
+        refs = list(dict.fromkeys([*([usual] if usual else []), *ranked, *legal]))
         return refs[answer(Question(
             key="feat", prompt="Which feat do you take?", options=[Option(ref=r) for r in refs],
             suits=frozenset([*onward, *ranked])))] if refs else ""

@@ -938,19 +938,15 @@ def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.close()
 
 
-def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
-    """A hero who earns a level: the player picks what it brings. #1951."""
+def _level_story(base: str, page, level: int, answers: dict[str, str]) -> tuple[str, dict]:  # noqa: ANN001
+    """A story stopped where the player's own hero has earned a level: its id and state."""
     from combat_engine.story import save, xp
 
     group = "browser-level-group"
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
-    wrong: list[str] = []
-    page.on("pageerror", lambda e: wrong.append(str(e)))
-    made = page.request.post(f"{base}/api/hero", data={
-        "level": 3, "seed": 3, "group": group, "name": "Wren",
-        "answers": {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7"}})
+    page.request.post(f"{base}/api/hero", data={
+        "level": level, "seed": 3, "group": group, "name": "Wren", "answers": answers})
     party, folk = save.load_party(group), save.load_personas(group)
-    party.sheets[0].xp = xp.to_advance(3) + 5
+    party.sheets[0].xp = xp.to_advance(level) + 5
     save.save_party(party, group, folk)
     st = page.request.post(f"{base}/api/story", data={
         "seed": 4, "scripted": True, "god": True, "heroes": "own", "group": group}).json()
@@ -965,6 +961,16 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
             break
         st = page.request.post(f"{where}/{'say' if asking else 'advance'}", data=(
             {"speech": "I look around"} if asking else {})).json()
+    return where, st
+
+
+def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A hero who earns a level: the player picks what it brings. #1951."""
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    where, st = _level_story(base, page, 3, {
+        "class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7", "feat:0": "f173"})
 
     def ready() -> None:
         page.wait_for_function("!document.body.classList.contains('busy')")
@@ -978,7 +984,7 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
 
     page.goto(f"{base}/story.html?story={st['id']}")
     page.wait_for_selector(".choice-button")
-    check.that(made.ok and page.locator("#choosing-prompt").inner_text()
+    check.that(page.locator("#choosing-prompt").inner_text()
                == "Wren has reached level 4."
                and page.locator(".choice-button b").all_inner_texts()
                == ["Choose what they learn", "Pick for me"],
@@ -1009,14 +1015,20 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     feat = first.get_attribute("data-ref")
     pick(feat)
     step("Trade")
-    check.that(not page.locator(".pick").first.is_visible(),
-               "the trade is under a lid, closed")
-    page.locator(".hero-fold summary").click()
-    page.locator(".hero-fold .chip", has_text="Your powers").click()
-    old = page.locator(".hero-fold .pick").first
-    gone, given = old.get_attribute("data-ref"), old.locator(".pick-head").inner_text()
+    step("Level up")
+    left = page.locator("#steps button", has_text="Trade").inner_text()
+    step("Trade")
+    check.that(left == "Trade" and page.locator(".hero-group").count() == 1,
+               "a trade is offered, and is never owed", left)
+    old = page.locator(".pick:not([data-ref=none]):has(.band)").first
+    gone = old.get_attribute("data-ref")
+    given = old.locator(".band").evaluate("e => e.firstChild.textContent")
     pick(gone)
-    check.that(page.locator(".hero-group").count() == 2
+    step("Level up")
+    left = page.locator("#steps button", has_text="Trade").inner_text()
+    step("Trade")
+    check.that(page.locator(".hero-group").count() == 2 and "1 to pick" in left
+               and page.locator(".hero-group").first.locator(".pick").count() == 1
                and "or you keep it" in page.locator("#warnings").inner_text(),
                "giving a power up asks what comes in its place",
                page.locator("#warnings").inner_text())
@@ -1037,6 +1049,28 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         "document.querySelector('#transcript').innerText.includes('reaches level 4')")
     check.that(page.request.get(where).json()["level"] == 4 and not wrong,
                "and the story goes on with the hero one level up", str(wrong[:2]))
+
+    for said, level, asks in (
+            ({"class:0": "ranger", "chassis:0": "hunter"}, 3, "Class"),
+            ({"class:0": "cleric", "chassis:0": "warpriest"}, 2, "")):
+        where, _ = _level_story(base, page, level, said)
+        page.goto(f"{base}/story.html?story={where.rsplit('/', 1)[1]}")
+        page.locator(".choice-button").first.click()
+        page.wait_for_selector(".pick")
+        ready()
+        names = page.locator("#steps button").all_inner_texts()
+        if asks:
+            step(asks)
+            check.that(page.locator(".pick").count() > 1
+                       and page.locator(".pick[aria-pressed=true]").count() == 0,
+                       "a choice inside a class is the player's", str(names))
+        step("Level up")
+        note, tags = page.locator("#step-note").inner_text(), page.locator(".gains .pick-tag")
+        check.that(("asks nothing" in note) == (not asks) and (tags.count() == 0) == (not asks)
+                   and page.locator(".gain").count() > 0 and not wrong,
+                   "a level that asks something marks what is only suggested" if asks else
+                   "a level that asks nothing says so, and calls nothing suggested",
+                   f"{note} {tags.count()} {wrong[:2]}")
     page.close()
 
 

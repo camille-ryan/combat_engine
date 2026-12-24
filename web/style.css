@@ -2070,8 +2070,6 @@ body.tabletop:not(.replay-page) .table-stage {
 .pick.would { border: 4px dashed #a89272; }
 .pick[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 .group-count { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.3rem; }
-.hero-fold { margin-top: 1.6rem; padding: 0.8rem 1rem; border: 1px dashed #7d6a55; border-radius: 8px; }
-.hero-fold summary { font-weight: 700; cursor: pointer; }
 .picks.browse { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.5rem; }
 #step { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
 #body { flex: 1; min-height: 0; display: flex; gap: 1.2rem; }

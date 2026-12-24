@@ -49,7 +49,7 @@ const state = {
 
 /** The last step is the page's own: the server has no question for it. */
 /** Lists that close on the pick, since it brings a question of its own. */
-const SHUTS = /^(race|background):/;
+const SHUTS = /^(race|background|out):/;
 
 const KINDS = { "at-will": "At-will", encounter: "Encounter", daily: "Daily" };
 
@@ -60,6 +60,7 @@ const SHELVES = [...ABILITIES, ...Object.values(KINDS), "Requires feat"];
 
 const NAME = { key: "name", title: "Name", note: "", groups: [] };
 const LEVEL = { key: "level", title: "Level up", note: "This is what the new level brings.", groups: [] };
+const EASY = "This level asks nothing of you. This is what it brings.";
 const steps = () => [...state.draft.steps, state.draft.rising ? LEVEL : NAME];
 
 async function call(path, body, method = body ? "POST" : "GET") {
@@ -131,10 +132,6 @@ function settle(group, refs) {
   });
   refresh();
 }
-
-/** Lists that close round the pick, so what it asks next is in sight. */
-const CLOSES = { "race:": "Show the other people", "out:": "Show the others" };
-const closes = (id) => Object.entries(CLOSES).find(([key]) => id.startsWith(key))?.[1];
 
 /**
  * Pick `ref`, or put it back if it is picked. One pick alone is changed by picking another.
@@ -364,10 +361,6 @@ function listed(group) {
 }
 
 function choices(group) {
-  return group.fold ? folded(group) : choicesOf(group);
-}
-
-function choicesOf(group) {
   const box = div("hero-group");
   const many = group.slots.length;
   // By title as well: a feat can be picked on two steps.
@@ -481,16 +474,6 @@ function choicesOf(group) {
 }
 
 /** A group nobody has to open, under a lid that says what is in it. */
-function folded(group) {
-  const box = document.createElement("details");
-  const lid = document.createElement("summary");
-  lid.textContent = group.fold;
-  box.className = "hero-fold";
-  box.open = state.open.has(group.fold);
-  box.addEventListener("toggle", () => state.open[box.open ? "add" : "delete"](group.fold));
-  box.append(lid, choicesOf(group));
-  return box;
-}
 
 /** The six numbers, a row each, with the abilities still free to take it. */
 function abilities(groups) {
@@ -553,7 +536,7 @@ function levelling() {
   for (const gain of state.draft.gains) {
     const row = div("gain");
     row.append(div("gain-what", gain.what), div("gain-name", gain.name));
-    if (!gain.yours) row.append(div("pick-tag", "Suggested"));
+    if (gain.guess) row.append(div("pick-tag", "Suggested"));
     list.append(row);
   }
   const table = document.createElement("table");
@@ -604,7 +587,10 @@ function drawHero() {
 
 /** How many picks a step asks for, and how many of them are still a guess. */
 function toPick(step) {
-  const real = (step.groups ?? []).flatMap((g) => g.slots)
+  const slots = (step.groups ?? []).flatMap((g) => g.slots);
+  // Nobody has to trade. Giving a thing up does ask what comes in its place.
+  if (step.key === "swap" && !slots.some((s) => s.id.startsWith("in:"))) return [0, 0];
+  const real = slots
     .filter((s) => s.learnt || s.options.filter((o) => !o.asks).length > 1);
   // The six scores always stand somewhere: seen or moved is settled. #2112.
   const seen = step.key === "ability" && (state.scored || real.some(pickOf));
@@ -623,7 +609,8 @@ function draw() {
     nav.append(b);
   });
   $("step-title").textContent = now.title;
-  $("step-note").textContent = now.note;
+  const asks = all.some((s) => s.key !== "swap" && s.groups?.length);
+  $("step-note").textContent = now === LEVEL && !asks ? EASY : now.note;
   const link = emptied($("step-link"));
   if (now.link)
     link.append(button(now.link.label, "more", () => go(all.findIndex((s) => s.key === now.link.step))));
