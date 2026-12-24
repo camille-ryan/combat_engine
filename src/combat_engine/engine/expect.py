@@ -99,6 +99,7 @@ here. That is a real gap in the number, not a bug in the enumeration.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from fractions import Fraction
@@ -262,11 +263,31 @@ class Ledger(Cast):
 
     # -- the attack roll, dictated -------------------------------------------
 
-    def attack(self, bonus: int, vs: Any, *, on: int | None = None, **kw: Any) -> AttackResult:
+    def _declare(self, who: int, vs: Any) -> Any:
+        """Say that an attack is being made, for what answers that and not a hit. #1941."""
+        from .events import AttackDeclared
+
+        ev: Any = AttackDeclared(attacker=self.me, target=who, power=self.ref, vs=vs)
+        ev.among = tuple(self.targets) or (who,)
+        ev.branch = self.branch
+        ev.opportunity = self.opportunity
+        ev.charge = self.charge
+        ev.granted_by = self.granted_by
+        ev.granted_via = self.granted_via
+        return self.world.bus.emit(ev)
+
+    def attack(self, bonus: int, vs: Any, *, on: int | None = None, keep: str = "",
+               **kw: Any) -> AttackResult:
         who = self._who(on)
         if who is None:
             return AttackResult()
-        if self._at >= len(self._prefix):
+        said = self._declare(who, vs)
+        if said.cancelled:
+            self.result = AttackResult(target=who, cancelled=True)
+            return self.result
+        who, vs = said.target, said.vs
+
+        def sums() -> tuple[int, int]:
             ctx = self._ctx(who, vs)
             against = defence(self.world, who, vs, ctx)
             # The situational modifiers belong in the bonus the same way they do
@@ -280,9 +301,15 @@ class Ledger(Cast):
                 ca=bool(ctx["advantage"]), charge=self.charge,
                 branch=self.branch, among=tuple(self.targets) or (who,),
             )
-            raise _Rolled(against - total, self._crit_range())
-        hit, crit, natural = self._prefix[self._at]
-        self._at += 1
+            return against, total
+
+        def need() -> tuple[int, int]:
+            against, total = sums()
+            return against - total, self._crit_range()
+
+        # Rolled twice, it is two rolls to try, and the better or worse one counts. #2085.
+        rolls = [self.dictated(need) for _ in range(2 if keep else 1)]
+        hit, crit, natural = (min if keep == "worst" else max)(rolls)
         # **Combat advantage has to be on the result, not only in the bonus.**
         # `Ledger.attack` never set it, so a rider reading
         # `ev.result.advantage` -- which is how a conditional striker's extra
@@ -293,10 +320,18 @@ class Ledger(Cast):
 
         self.result = AttackResult(
             hit=hit, critical=crit, target=who, natural=natural,
-            rolls=[natural],
+            rolls=[face for _, _, face in rolls],
             advantage=has_combat_advantage(self.world, self.me, who, self.ref),
         )
-        self._announce(who)
+        # For a row that asks by how much, or rolls again and needs to know what hits.
+        against, total = sums()
+        self.result.target_defence, self.result.total = against, natural + total
+        for _ in range(3):
+            was = self.result.hit
+            self._announce(who)
+            # A reroll that turns a miss into a hit is announced again, as in `resolve`.
+            if self.result.hit == was:
+                break
         return self.result
 
     def _announce(self, who: int) -> None:
@@ -341,7 +376,7 @@ class Ledger(Cast):
         ev.granted_via = self.granted_via
         self.world.bus.emit(ev)
 
-    def strike(self, *, plus: int = 0, **kw: Any) -> AttackResult:
+    def strike(self, *, plus: int = 0, keep: str = "", **kw: Any) -> AttackResult:
         from .dsl import get
 
         p = get(self.ref)
@@ -349,7 +384,7 @@ class Ledger(Cast):
         if line is None:
             raise ValueError(f"{self.ref} declared no attack line")
         bonus = line.bonus_for(self.world, self.me, self.ref, self.branch)
-        return self.attack(bonus + plus, line.vs)
+        return self.attack(bonus + plus, line.vs, keep=keep)
 
     def _ctx(self, who: int, vs: Any) -> dict[str, Any]:
         """The attack context, with the keys `resolve.attack` puts in it.
@@ -579,13 +614,15 @@ def expected(world: Any, me: int, ref: str, target: int, *,
              ticks: Fraction = ONGOING_TICKS,
              burns: set[DamageType] | None = None,
              branch: int = 0,
-             paths: list[tuple[float, int, int, float]] | None = None) -> Fraction:
+             paths: list[tuple[float, int, int, float]] | None = None,
+             again: Callable[[], object] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
     `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
     filled with the kinds of ongoing damage any path leaves. `branch` is which half of
     a "Melee or Ranged" line is used. `paths` is filled with each way it can go: how
-    likely, how many rolls hit and missed, and the damage.
+    likely, how many rolls hit and missed, and the damage. `again` is called before each
+    path but the first, to put back anything of the caller's that a path used up.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -676,6 +713,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             for had in uses:
                 if world.get(me, type(had)) != had:
                     world.add(me, deepcopy(had))
+            if again is not None:
+                again()
         value, rolled = once(prefix)
         if rolled is None:
             if paths is not None and value:
