@@ -182598,6 +182598,70 @@ def a_success_is_not_rolled_again(out: Result) -> None:
              "THE CONTROL: a foe still spoils a hero's success", f"{spoiled}")
 
 
+def a_hit_is_not_rolled_again(out: Result) -> None:
+    """The same for an attack that hit and a save that was made. #2129.
+
+    The card: *"You make an attack roll and dislike the result. Use the second
+    roll, even if it's lower."* In 30 fights heroes used it 6 times, 5 of them
+    on a hit.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine import AC, Cast, Condition, Team, When
+    from combat_engine.engine.components import Side
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.story import Party, table
+
+    def lay(seed: int, ref: str, slot: int) -> tuple[table.Table, list[str]]:
+        sheets = Party.of(["fighter", "cleric", "rogue"], seed=3).sheets
+        sheets = [replace(s, powers=[*s.powers, ref] if i == slot and ref
+                          else s.powers) for i, s in enumerate(sheets)]
+        laid = table.lay(Party(sheets=sheets), seed=seed)
+        laid.world.need(laid.who(1), Side).team = Team.ENEMY
+        fired: list[str] = []
+        laid.world.bus.on(PowerUsed, lambda ev: fired.append(ev.power))
+        return laid, fired
+
+    def swing(laid: table.Table, by: int = 0, at: int = 1) -> bool:
+        return Cast(world=laid.world, me=laid.who(by), ref="driver").attack(
+            6, AC, on=laid.who(at)).hit
+
+    def shake(laid: table.Table) -> bool:
+        me = laid.who(0)
+        Cast(world=laid.world, me=laid.who(1), ref="driver").condition(
+            Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+        return Cast(world=laid.world, me=me, ref="driver").save(on=me)
+
+    def when_used(ref: str, act: Any, slot: int = 0) -> dict[bool, set[bool]]:
+        got: dict[bool, set[bool]] = {True: set(), False: set()}
+        for seed in range(30):
+            first = act(lay(seed, "", slot)[0])
+            laid, fired = lay(seed, ref, slot)
+            act(laid)
+            got[first].add(ref in fired)
+        return got
+
+    right = {True: {False}, False: {True}}
+    own = when_used("p1450", swing)
+    out.that(own == right, "an attack is rolled again on every miss and on no "
+             "hit", f"{own}")
+    save = when_used("f1014", shake)
+    out.that(save == right, "and a saving throw on every failure and on no "
+             "success", f"{save}")
+    better = when_used("f1015", swing)
+    out.that(better == {True: {True}, False: {True}},
+             "THE CONTROL: where the better roll is kept a hit is rolled "
+             "again too, since it may turn critical", f"{better}")
+    foe = when_used("m842a5", swing, slot=1)
+    out.that(foe == {True: {True}, False: {False}},
+             "THE CONTROL: whoever was hit still has the hit rolled again",
+             f"{foe}")
+    mate = when_used("m842a5", lambda laid: swing(laid, by=2, at=0))
+    # The rogue can lift a near miss to a hit after the roll, so not on all.
+    out.that(True in mate[True],
+             "THE CONTROL: also when it was a friend who hit them", f"{mate}")
+
+
 def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
     """A dealt hero has one theme that they may take and that does something.
 
@@ -186472,6 +186536,10 @@ DRIVERS = {
     "disliked_rolls": (
         a_success_is_not_rolled_again,
         "a reroll of a disliked check is not spent on a success (#2128)",
+    ),
+    "disliked_attacks": (
+        a_hit_is_not_rolled_again,
+        "a reroll of a disliked attack or save is not spent on a success (#2129)",
     ),
     "dealt_themes": (
         every_hero_the_campaign_deals_has_a_theme,
