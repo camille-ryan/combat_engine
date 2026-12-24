@@ -103548,6 +103548,81 @@ def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
     )
 
 
+def a_stand_in_is_the_level_the_page_prints(out: Result) -> None:
+    """The page's creature is missing, but its level is printed. #1997.
+
+    The stand-in was picked at the party's level instead, so a leader four
+    levels above his guards came out no stronger than they were.
+    """
+    from pathlib import Path
+    from random import Random
+
+    from combat_engine.db import localisation
+    from combat_engine.story import cast_list
+    from combat_engine.story import module as mod
+
+    def scene(**foe: object) -> mod.Scene:
+        raw = {"id": "probe", "party_level": 3, "party_size": 5,
+               "start": "a", "scenes": [
+                   {"id": "a", "kind": "combat", "name": "A",
+                    "foes": [{"count": 1, **foe}]}]}
+        return mod.parse(raw, Path("<driver>")).scene("a")
+
+    def levels(party: int = 3, **foe: object) -> tuple[set[int], list[str]]:
+        seen: set[int] = set()
+        notes: list[str] = []
+        for seed in range(12):
+            got = cast_list.resolve(
+                scene(**foe), party_level=party, draw=Random(seed))
+            seen |= {cast_list._facts(ref)[1] for ref in got.refs}
+            notes += got.notes
+        return seen, notes
+
+    wrong = []
+    for rank in ("standard", "elite", "minion"):
+        for role in ("brute", "controller", ""):
+            for page in (1, 3, 6):
+                got, _ = levels(name="zz probe", rank=rank, role=role,
+                                level=page)
+                if not got or any(abs(n - page) > 1 for n in got):
+                    wrong.append((rank, role, page, sorted(got)))
+    out.that(not wrong, "a stand-in is within a level of the one the page "
+             "prints, whatever its rank or role", f"{wrong[:4]}")
+
+    got, notes = levels(name="zz probe", level=9)
+    out.that(bool(got) and max(got) <= 3 + cast_list.BAND + 1,
+             "a page level far past the party stops at the band round it",
+             f"{sorted(got)}")
+    out.that(any("level 9" in n and "band" in n for n in notes),
+             "and the log says so", f"{notes[:2]}")
+    _, notes = levels(name="zz probe", level=5)
+    out.that(not any("band" in n for n in notes),
+             "a page level inside the band says nothing", f"{notes[:2]}")
+
+    names = localisation()
+
+    def _printed(ref: str) -> str:
+        return str((names.get(ref) or {}).get("name") or "")
+
+    ref = next(r for r in cast_list._pool(mod.FoeSpec(), 3)
+               if cast_list.find_by_name(_printed(r)) == r)
+    plain = cast_list.resolve(scene(name=_printed(ref)), party_level=3)
+    stated = cast_list.resolve(scene(name=_printed(ref), level=6),
+                               party_level=3)
+    out.that(plain.refs == stated.refs == [ref],
+             "a creature we do have is fielded as printed, level stated or not",
+             f"{plain.refs} {stated.refs}")
+
+    refused = []
+    for bad in (-1, "six"):
+        try:
+            scene(name="zz probe", level=bad)
+        except mod.ModuleError as exc:
+            refused.append("level must be" in str(exc))
+    out.that(refused == [True, True], "a level that is no level is refused",
+             f"{refused}")
+
+
 def a_shared_name_fields_the_one_that_can_be_fielded(out: Result) -> None:
     """Two creatures may print one name, and only one of them be written.
 
@@ -180541,6 +180616,10 @@ DRIVERS = {
     "trap_condition": (
         a_trap_lays_the_condition_its_card_prints,
         "a trap lays the condition its card prints (#1367)",
+    ),
+    "page_level": (
+        a_stand_in_is_the_level_the_page_prints,
+        "a stand-in is picked at the level the page prints (#1997)",
     ),
     "shared_name": (
         a_shared_name_fields_the_one_that_can_be_fielded,

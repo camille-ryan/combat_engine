@@ -340,6 +340,9 @@ class FoeSpec:
     words: tuple[str, ...] = ()
     role: str = ""
     rank: str = "standard"
+    #: The level the page prints for it. Read only when somebody else has to
+    #: stand in. 0 is "the page gives none". #1997.
+    level: int = 0
     #: The round this line walks on. 1 is on the board before the first
     #: turn, which is what every line meant before arrivals existed. #962.
     at: int = 1
@@ -2211,7 +2214,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
                 powers += (ref,)
     return FoeSpec(
         count=count, name=str(raw.get("name", "")).strip(),
-        words=words, role=role, rank=rank,
+        words=words, role=role, rank=rank, level=whole("level"),
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
