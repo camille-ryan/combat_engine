@@ -23108,7 +23108,7 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
 
 
 def themes_start_with_a_feature(out: Result) -> None:
-    """Every theme has a row for what it gives at first level, and the seventeen
+    """Every theme has a row for what it gives at first level, and those
     in `starts.py` do on a dealt hero what their page says. #2011.
 
     Each is played on a hero `chargen.spawn` built, beside the same hero without
@@ -23150,9 +23150,9 @@ def themes_start_with_a_feature(out: Result) -> None:
     out.that(len(every) > 110 and not [t for t in every if not rows[t]],
              "every theme has a row for its first level", str([t for t in every if not rows[t]]))
     empty = {t for t in every if not themes.starts_with(t)}
-    out.that(empty == {"x7_889", "x7_997", "x7_1016"},
-             "and hands one over, but for two themes declined whole and one whose"
-             " help comes from the story", str(sorted(empty)))
+    out.that(empty == {"x7_889", "x7_997", "x7_1016", "x7_982"},
+             "and hands one over, but for two themes declined whole and two whose"
+             " row waits on the engine", str(sorted(empty)))
     out.that(not [r for t in every for r in themes.starts_with(t)
                   if REGISTRY[r].unfinished or REGISTRY[r].declined],
              "no marked or declined row is handed to a hero")
@@ -188307,7 +188307,7 @@ DRIVERS = {
     ),
     "themes_start": (
         themes_start_with_a_feature,
-        "every theme has a first-level row, and the seventeen that print it as"
+        "every theme has a first-level row, and those that print it as"
         " prose do on a dealt hero what the page says",
     ),
     "forgo_the_boon": (

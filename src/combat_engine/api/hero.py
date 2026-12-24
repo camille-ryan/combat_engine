@@ -625,10 +625,14 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
         return dto.HeroOptionDTO(ref=ref, label="No theme", facts="A hero does not need one.")
     first = themes.starts_with(ref)
     powers = _powers(first, wire)
-    for own in themes.later(ref):
+    more = [(themes.comes_at(r), r) for r in themes.gives(ref, chargen.HEROIC_TOP)
+            if r not in first]
+    more += [(REGISTRY[r].level, r) for r in themes.later(ref)]
+    for level, own in sorted(more, key=lambda m: m[0]):
         [power] = _powers([own], wire)
-        powers.append(power.model_copy(update={
-            "name": f"{power.name} (level {REGISTRY[own].level})"}))
+        if f"level {level}" not in power.name:
+            power = power.model_copy(update={"name": f"{power.name} (level {level})"})
+        powers.append(power)
     short = themes.lacks(ref, sheet.race, sheet.cls, sheet.skills)
     why = []
     if "race" in short:
@@ -638,8 +642,8 @@ def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
     if "skill" in short:
         why.append(f"Needs training in {_either([_title(s) for s in short['skill']])}.")
     if first:
-        facts = ("You start with the first power. "
-                 "The later ones can take the place of a class power.")
+        facts = ("You start with the first power. A feature comes by itself at its level. "
+                 "The later powers can take the place of a class power.")
         brief = _does(first[0], powers[0].text)
     else:
         facts = ("What it gives at level 1 is not in the game yet. "

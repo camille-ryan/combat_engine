@@ -40,6 +40,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from random import Random
 
+from combat_engine.chargen import themes
 from combat_engine.db import ROOT
 
 from . import Party, Sheet
@@ -547,7 +548,10 @@ def _sheet(raw: dict) -> Sheet:
     field existed should get.
     """
     known = {f for f in Sheet.__dataclass_fields__}
-    return Sheet(**{k: v for k, v in raw.items() if k in known})
+    sheet = Sheet(**{k: v for k, v in raw.items() if k in known})
+    # A theme's features written after the hero passed their level. #2011.
+    sheet.powers = themes.caught_up(sheet.theme, sheet.level, sheet.powers)
+    return sheet
 
 
 def to_dict(campaign: Campaign) -> dict:

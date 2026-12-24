@@ -61,7 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
-from .themes import deal_theme, later, starts_with
+from .themes import deal_theme, gives, later
 
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the
@@ -4712,10 +4712,10 @@ def loadout(
     # board, because nothing held the choice. `Character.theme` holds it
     # now and this is the half that hands the rows over.
     #
-    # **Only what it gives at the start.** Its later powers are picked in place
+    # **Only what it gives by this level.** Its later powers are picked in place
     # of a class power, so `deal` offers them to a player and the dealer leaves
     # them. Handing over every row gave a level 10 hero three utilities over. #1740.
-    out += starts_with(theme)
+    out += gives(theme, level)
     return out + sorted(r for ref in out for r in riders.get(ref, []))
 
 
@@ -7740,10 +7740,12 @@ BUILD_OPTIONS: dict[
     # here and eleven there. #642.
     "cf:cleric-warpriest-f1": tuple(
         f"cf:cleric-warpriest-f1s{i}" for i in range(9)),
-    # **Four themes whose first feature is a choice.** #2011.
+    # **Five themes whose first feature is a choice.** #2011.
     # The first-level alchemical item whose formula the hero knows.
     "x7_849f0": ("i1564", "i3309", "i3314", "i3323", "i3482", "i470", "i471",
                  "i472", "i521", "i898", "i899"),
+    # Which of its three small tricks.
+    "x7_876f0": ("x7_876f0a", "x7_876f0b", "x7_876f0c"),
     # Which of the four printed beasts.
     "x7_915f0": ("x10_53", "x10_54", "x10_55", "x10_56"),
     # Which skill is rolled twice.
