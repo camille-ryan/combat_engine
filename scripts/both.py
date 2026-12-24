@@ -2,7 +2,7 @@
 """Every check once, shared between this Mac and the desktop.
 
     uv run scripts/both.py desktop     send its half and come back at once
-    uv run scripts/both.py here        run this half: about half an hour
+    uv run scripts/both.py here        run this half: about 40 minutes
     uv run scripts/both.py read        both halves, and whether anything is missing
 
 Camille, 2026-12-24, on running each check on one machine instead of two:
@@ -36,8 +36,9 @@ ROOT = Path(__file__).resolve().parent.parent
 HERE = ("ruff", "types", "refs", "seams", "docs", "leaks", "specs", "cited",
         "todo", "questions", "drivers", "replay", "fight", "intake", "play",
         "leaks-modules", "play-god", "api", "browser")
-#: `drivers.py` holds one core, so its rules are dealt out to this many.
-HANDS = 5
+#: `drivers.py` holds one core, so its rules are dealt out to this many. Each holds
+#: about 0.7 GB, and Camille works on this Mac too. #2142.
+HANDS = 3
 #: Run side by side, a list for each process. `browser` goes last and alone: its
 #: clicks are timed.
 TOGETHER = (

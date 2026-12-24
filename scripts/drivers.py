@@ -64191,8 +64191,11 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
     from combat_engine.engine.rng import Rng
 
     def dealt(cls: str, race: str = "") -> list[str]:
+        # The feat is fixed: one that teaches a symbol puts it in the hand, and
+        # then there is rightly none in the kit.
         world = World(Grid(24, 16), Rng(3), Bus())
-        eid = spawn(world, Character(cls=cls, level=1, race=race), (2, 2))
+        eid = spawn(world, Character(cls=cls, level=1, race=race,
+                                     feats=("f171",)), (2, 2))
         held = world.get(eid, Gear)
         return sorted(held.carried) if held is not None else []
 
@@ -102222,6 +102225,42 @@ def a_power_that_throws_needs_a_thing_to_throw(out: Result) -> None:
              "p10614 takes one to throw, and no sword")
 
 
+def a_row_that_answers_a_bow_is_used_when_one_is_shot(out: Result) -> None:
+    """Three answer a hit and one a miss. The audit's hero used to set them off by
+    throwing a weapon he could not throw, and has no bow, so they are in `never_refs`.
+    #2102."""
+    from combat_engine.engine import Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Weapon
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import Hit, Miss, PowerUsed
+
+    def shot(ref: str, ends: type) -> bool | None:
+        """Was it used on the first shot that ends so? `None`: no shot did."""
+        for seed in range(1, 60):
+            world, me, _ = _board(ref, 1)
+            world.need(me, Gear).weapons = [Weapon(
+                ref="w3631", group="bow", ranged=(20, 40), enhancement=2,
+                item=ref.partition("p")[0])]
+            world.rng = Rng(seed)
+            landed: list[str] = []
+            used: list[str] = []
+            world.bus.on(ends, lambda ev, into=landed: into.append(ev.power))
+            world.bus.on(PowerUsed, lambda ev, into=used: into.append(ev.power))
+            foe = sorted(Cast(world=world, me=me, ref=ref).enemies())[0]
+            use(world, me, "rba", targets=[foe], spend=False)
+            if "rba" in landed:
+                return ref in used
+        return None
+
+    for ref, answers in (("i1075p1", Miss), ("i2114p1", Hit), ("i2729p1", Hit),
+                         ("p15923", Hit)):
+        other = Hit if answers is Miss else Miss
+        got = shot(ref, answers), shot(ref, other)
+        out.that(got == (True, False),
+                 f"{ref} is used on a {answers.__name__.lower()} and only then", f"{got}")
+
+
 def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
     """What a card asks for by name -- *"must be wielding a bow or a crossbow"*, *"with a
     garrote"*, *"Ranged weapon"* -- a dealt hero who knows it owns, and an archer has the
@@ -111612,14 +111651,29 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
     that goes red because nobody started ollama is an instrument people route
     around, and `scripts/CLAUDE.md` is explicit that the skip has to be said
     out loud and counted.
+
+    **It asks the desktop's model and never this Mac's.** The model is 5 GB, and
+    loading it here took the memory other programs were using. #2143.
     """
+    import contextlib
+    import dataclasses
+    import json
+    import urllib.request
+
+    import heavy
+    import remote
     from combat_engine.story import llm
 
     roles = llm.roles_for()
-    why = llm.reachable(roles["match"])
+    role = dataclasses.replace(roles["match"], base_url=remote.models())
+    if not role.local:
+        out.skip("no model to ask: ssh does not know where the desktop is")
+        return
+    why = llm.reachable(role)
     if why:
         out.skip(f"no model to ask: {why.splitlines()[0]}")
         return
+    roles = {**roles, "match": role}
 
     from pathlib import Path
 
@@ -111653,6 +111707,13 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
     ]
     wanted = {0: "none", 1: "read-friar", 2: "ask-around"}
     try:
+        heavy.card(role.base_url, "drivers.py affordance_match")
+    except SystemExit:
+        # Its own message, with who has the card, is on stderr.
+        out.skip("no model to ask: somebody else has the desktop's card")
+        return
+    was_there = llm.loaded(role)
+    try:
         got = bt.Director(roles=roles).match(playing, intents)
     except llm.NoModel as exc:
         # **A cold-load timeout is a skip; a warm one stays red.** `#1817`:
@@ -111672,6 +111733,15 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
         out.skip(f"the host never finished loading the model: "
                  f"{str(exc).splitlines()[0]}")
         return
+    finally:
+        # Ollama would keep it on the card for minutes, in the next job's way.
+        if not was_there:
+            with contextlib.suppress(OSError):
+                urllib.request.urlopen(urllib.request.Request(
+                    f"{role.base_url}/api/generate", json.dumps(
+                        {"model": role.model, "keep_alive": 0}).encode()),
+                    timeout=10).close()
+        heavy.give("gpu")
     for slot, should in wanted.items():
         name = intents[slot].name
         out.that(
@@ -135381,6 +135451,36 @@ def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
         f"{cast_list._trap_allowance(light, 2, float('inf'), 0.0)}",
     )
 
+    # -- a printed fight gets no trap its page does not have. #2133 --------
+    def printed(xp: int, *names: str, **more: object) -> refl.Dressed:
+        scene = scene_of(1) | {"xp": xp, "foes": [
+            {"count": 1, "role": "soldier", "rank": "standard"}
+            | ({"name": name} if name else {}) for name in names]} | more
+        built = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 4,
+             "start": "fight", "scenes": [scene]}, Path("<driver>"))
+        return cast_list.resolve(built.scene("fight"), party_level=2,
+                                 draw=Random(5), party_size=4)
+
+    named = printed(500, "mill hand")
+    out.that(named.traps == 0 and not named.armed and len(named.refs) == 1,
+             "a page that prints a price and names its creatures gets no "
+             "added trap, though most of the price is unspent",
+             f"{named.traps} traps, {len(named.refs)} foes")
+    out.that(printed(500, "mill hand", "").traps == 0,
+             "and one creature with no name among them changes nothing",
+             f"{printed(500, 'mill hand', '').traps}")
+    listed = printed(500, "mill hand", traps=[{"count": 2, "name": "t:475"}])
+    out.that(listed.armed == ["t:475"] * 2 and listed.traps == 0,
+             "a trap the page does list is still there",
+             f"{listed.armed}")
+    out.that(printed(500, "").traps == cast_list.MOST_TRAPS,
+             "THE CONTROL: a price with nobody named is a budget to fill, so "
+             "it can still buy traps", f"{printed(500, '').traps}")
+    out.that(printed(0, "mill hand").traps == cast_list.MOST_TRAPS,
+             "THE CONTROL: and so is a fight whose page prints no price",
+             f"{printed(0, 'mill hand').traps}")
+
     # -- the cap reaches the board -----------------------------------------
     def armed(seed: int, cap: int | None) -> int:
         fielded = field_encounter(seed, 2, traps=cap)
@@ -140124,6 +140224,95 @@ def the_scene_s_text_is_read_once_and_details_are_spent(out: Result) -> None:
         "this issue is about",
         f"{[('ONE DETAIL' in p) for p in thin]}",
     )
+
+
+def a_trait_is_laid_in_every_fight_and_gives_nothing_twice(out: Result) -> None:
+    """A second fight with no rest is not a worse hero, nor a better one. #2134.
+
+    A trait counted as spent by being laid, so it was missing until the party
+    rested. Laying it again must not refill what it fills: a surge or five hit
+    points a fight, or a borrowed power good once an encounter.
+    """
+    from combat_engine.engine.components import Health, Powers
+    from combat_engine.engine.skills import modifier
+    from combat_engine.story import Party, harvest, table
+
+    def fights(cls: str, read, wear=None, rest: str = "", **sheet) -> list:  # noqa: ANN001, ANN003
+        """The same hero on three boards; `wear` is what the first does to them."""
+        party = Party.of([cls], level=5, seed=7)
+        for name, value in sheet.items():
+            setattr(party.sheets[0], name, value)
+        seen = []
+        for n in range(3):
+            board = table.lay(party, seed=n)
+            world, eid = board.world, board.eids[0]
+            if n == 0 and wear:
+                wear(world, eid)
+            seen.append(read(world, eid))
+            harvest(world, party)
+            if rest:
+                party.rest(extended=rest == "night")
+        return seen
+
+    # -- laid on every board -------------------------------------------------
+    def skill(world, eid) -> int:  # noqa: ANN001
+        return modifier(world, eid, "intimidate")
+
+    plain, with_it = fights("fighter", skill, feats=[]), fights("fighter", skill, feats=["f3103"])
+    out.that(with_it == [plain[0] + 4] * 3 and len(set(plain)) == 1,
+             "a feat that adds 4 to a skill adds it in a second and a third "
+             "fight with no rest between", f"{plain} without, {with_it} with")
+
+    # -- and nothing filled twice --------------------------------------------
+    def pools(world, eid) -> tuple:  # noqa: ANN001
+        health = world.need(eid, Health)
+        return health.hp, health.max_hp, health.surges, health.max_surges
+
+    def hurt(world, eid) -> None:  # noqa: ANN001
+        health = world.need(eid, Health)
+        health.hp, health.surges = 20, health.surges - 4
+
+    for ref, what in (("f1031", "a surge"), ("f3624", "two surges"),
+                      ("f171", "five hit points")):
+        got = fights("fighter", pools, hurt, feats=[ref])
+        out.that(len(set(got)) == 1 and got[0][0] == 20,
+                 f"a feat worth {what} is worth it once, not again every fight",
+                 f"{ref}: {got}")
+    whole = fights("fighter", pools, feats=["f1031"])
+    out.that(len(set(whole)) == 1 and whole[0][2] == whole[0][3],
+             "THE CONTROL: a hero who spent nothing keeps the feat's surge",
+             f"{whole}")
+    short = fights("fighter", lambda w, e: pools(w, e)[2:], hurt, "short", feats=["f1031"])
+    healed = [n for n, _ in short]
+    out.that(healed == sorted(healed, reverse=True) and healed[1] <= healed[0],
+             "nor is a surge found over a short rest, which only spends them",
+             f"{short}")
+    slept = fights("fighter", pools, hurt, "night", feats=["f1031"])
+    out.that(slept[1][2] == slept[1][3] == slept[0][3] and slept[1][0] == slept[1][1],
+             "THE CONTROL: after a night they are full, with the feat's surge",
+             f"{slept}")
+
+    # -- what a trait hands over stays used ----------------------------------
+    lent: list[str] = []
+
+    def use_it(world, eid) -> None:  # noqa: ANN001
+        known = world.need(eid, Powers)
+        lent[:] = list(known.granted_uses)
+        for ref in lent:
+            known.granted_spent[ref] = known.granted_uses[ref]
+            known.forbidden.add(ref)
+
+    def left(world, eid) -> list[bool]:  # noqa: ANN001
+        known = world.need(eid, Powers)
+        return [r in known.known and r not in known.forbidden for r in lent]
+
+    used = fights("fighter", left, use_it, feats=["f2628"])
+    out.that(bool(lent) and used == [[False] * len(lent)] * 3,
+             "a power a feat lends once an encounter is not ready again "
+             "without a rest", f"{lent}: {used}")
+    rested = fights("fighter", left, use_it, "short", feats=["f2628"])
+    out.that(rested[0] == [False] * len(lent) and all(rested[1]),
+             "THE CONTROL: and is, after a short one", f"{lent}: {rested}")
 
 
 def a_lasting_cost_outlives_every_rest(out: Result) -> None:
@@ -147398,7 +147587,8 @@ def _measured(monster: str) -> tuple[Any, int]:
 def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
     """Set against really using each power on the same board. One swings twice
     where it stands, one swings, moves and swings again, two move and then swing.
-    Two leave ongoing damage by the power they swing with, one by its own body.
+    Two leave ongoing damage by the power they swing with, one by its own body. Two
+    may roll one missed attack again each fight. #2129.
     """
     from combat_engine.engine import Rng
     from combat_engine.engine.cast import Cast
@@ -147408,7 +147598,7 @@ def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> No
 
     for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6"),
                          ("m4305", "m4305a2"), ("m2097", "m2097a2"),
-                         ("m2093", "m2093a1"), ("m6655", "m6655a6")):
+                         ("m2093", "m2093a1"), ("m6655", "m6655a6"), ("m189", "m189a4")):
         w, eid = _measured(monster)
         row = get(ref)
         if row is None or row.body is None:
@@ -147766,6 +147956,53 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
              "**and so is one that applies to that attack and no other**",
              f"{before}, kept {after}, fresh {fresh}")
 
+    # There and back again, with nothing cleared: each state keeps its own worth. #2047.
+    T.clear()
+    named[0] = False
+    body.hp = body.max_hp
+    kept()
+    apart = T.row_damage(w, me, "mba")
+    named[0] = True
+    out.that(not kept() and T.row_damage(w, me, "mba") == after != apart,
+             "changed, it is not handed the worth of the state before", f"{apart} {after}")
+    named[0] = False
+    out.that(kept() and T.memo(w, T.ROWS)[me, "mba"] == apart,
+             "**changed back, it has its old worth without asking again**", f"{apart}")
+    named[0] = True
+    out.that(kept() and T.memo(w, T.ROWS)[me, "mba"] == after,
+             "and so does the other state, the second time", f"{after}")
+    out.that(len(T.memo(w, T.STATES)[me]) == 1, "and each state is put by only once",
+             f"{len(T.memo(w, T.STATES)[me])}")
+
+    # The old worths come back without the board they were tried on, so what has not
+    # been asked yet has to build one. It read a stance as worth nothing.
+    def gone_and_back() -> None:
+        named[0] = False
+        kept()
+        for ref in T.swings(w, me):
+            T.row_damage(w, me, ref)
+        named[0] = True
+        kept()
+        named[0] = False
+        kept()
+
+    gone_and_back()
+    out.that(kept() and me not in T.memo(w, T.BOARDS),
+             "premise: the worth is back and the board is not")
+    late = T.stance_gain(w, me, "p12662")
+    gone_and_back()
+    try:
+        far: float | str = T.lands_from(w, me, "mba", 3)
+    except KeyError as why:
+        far = f"KeyError {why}"
+    T.clear()
+    kept()
+    now = T.stance_gain(w, me, "p12662"), T.lands_from(w, me, "mba", 3)
+    out.that(late == now[0] > 0,
+             "**a stance first asked about then is worth what it is worth afresh**",
+             f"{late}, fresh {now[0]}")
+    out.that(far == now[1], "and so is a blow at somebody farther off", f"{far}, fresh {now[1]}")
+
 
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.
@@ -147891,6 +148128,91 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
     T.keep_up(w)
     out.that(bool(kept) and T.memo(w, T.ROUND_OF) == kept,
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
+
+
+def a_round_is_priced_the_same_with_hopeless_attacks_skipped(out: Result) -> None:
+    """The best attack is found without the exact chance to hit of every one. #2047.
+
+    An attack that would not be the best even if it never missed is skipped. Asked
+    of everybody in two real fights, held back in different ways, against the same
+    question with nothing skipped.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.query import creatures
+    from combat_engine.policy import install, take_turn, threat
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    T: Any = threat
+    pins = (None, T.Pinned(weakened=True), T.Pinned(attack=-5), T.Pinned(no_standard=True),
+            T.Pinned(cannot_move=True))
+    asked, posed, wrong, over = [0], 0, [], []
+    pairs = 0
+    exact, most = T.expected_vs, T._at_most
+
+    def counted(*a: Any, **k: Any) -> float:
+        asked[0] += 1
+        return exact(*a, **k)
+
+    def compare(w: Any) -> int:
+        nonlocal posed, pairs
+        full = 0
+        for eid in creatures(w):
+            for pin in pins:
+                for anywhere in (False, True):
+                    quick = T._per_round(w, eid, pin, anywhere=anywhere)
+                    was = asked[0]
+                    T._at_most = lambda *_: float("inf")
+                    try:
+                        slow = T._per_round(w, eid, pin, anywhere=anywhere)
+                    finally:
+                        T._at_most = most
+                    full += asked[0] - was
+                    asked[0] = was
+                    posed += slow > 0
+                    if quick != slow:
+                        wrong.append((eid, pin, anywhere, quick, slow))
+            for ref in T.swings(w, eid):
+                for foe in creatures(w):
+                    if foe != eid:
+                        pairs += 1
+                        got, top = exact(w, eid, ref, foe), most(w, eid, ref, foe)
+                        if got > top + 1e-9:
+                            over.append((ref, foe, got, top))
+        return full
+
+    full = 0
+    T.expected_vs = counted
+    try:
+        for seed, level in ((21, 5), (22, 10)):
+            fielded = story.field_encounter(seed, level)
+            w = fielded.world
+            w.paradigm = fielded.paradigm
+            enc, pol = Encounter(w), DoctrinePolicy()
+            install(w, enc, {}, default=pol)
+            enc.start()
+            while not enc.finished and w.round <= 3:
+                me = w.turn
+                if me is None:
+                    break
+                # Only the comparison is counted, not the turn.
+                T.expected_vs = exact
+                take_turn(w, enc, me, pol)
+                enc.advance()
+                T.expected_vs = counted
+                T.keep_up(w)
+                if enc.index % 3 == 0:
+                    full += compare(w)
+    finally:
+        T.expected_vs, T._at_most = exact, most
+    out.that(posed >= 200, "rounds were priced, in two fights", f"{posed}")
+    out.that(not wrong, "**skipping never changes what a round is worth**",
+             f"{len(wrong)} of {posed}, first {wrong[:1]}")
+    out.that(pairs >= 200 and not over,
+             "no attack is ever worth more than it would be if it never missed",
+             f"{len(over)} of {pairs}, first {over[:1]}")
+    out.that(asked[0] * 4 < full * 3, "and it asks for at least a quarter fewer",
+             f"{asked[0]} against {full}")
 
 
 def a_row_is_asked_about_every_event_its_trigger_names(out: Result) -> None:
@@ -153041,7 +153363,10 @@ def a_page_can_put_its_own_pillars_in_a_room(out: Result) -> None:
         (x, y) for x in range(4, 12, 2) for y in range(12)]
     try:
         for seed in range(1, 9):
-            book = mod.parse(raw({"tree": 12}), Path("<driver>"))
+            # No printed price: only then are traps drawn. #2133.
+            said_ = raw({"tree": 12})
+            del said_["scenes"][0]["xp"]
+            book = mod.parse(said_, Path("<driver>"))
             with contextlib.suppress(Stop):
                 run.step(run.begin(book, seed=seed), book, record=False)
     finally:
@@ -182335,6 +182660,162 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
              f"{ {k: v for k, v in got.items() if v != 'ring the bell'} }")
 
 
+def a_success_is_not_rolled_again(out: Result) -> None:
+    """A row that rolls a disliked check again is not spent on a success. #2128.
+
+    The claim, from the cards: *"you make a skill check and dislike the
+    result"*, and the new roll stands even if it is lower. Nobody dislikes a
+    success. A person is still asked, since the card leaves it to them.
+    """
+    from dataclasses import replace
+
+    from combat_engine.content.monsters.level_12.artillery_sa import _M1091_STATUS
+    from combat_engine.engine import Cast, Condition, Team, When
+    from combat_engine.engine.components import Powers, Side
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.policy import install
+    from combat_engine.story import Party, table
+
+    def lay(seed: int, ref: str, slot: int = 0) -> table.Table:
+        sheets = Party.of(["fighter", "cleric"], seed=3).sheets
+        if ref:
+            sheets[slot] = replace(
+                sheets[slot], powers=[*sheets[slot].powers, ref])
+        return table.lay(Party(sheets=sheets), seed=seed)
+
+    def when_used(ref: str, slot: int = 0, dc: int = 12,
+                  ready: Any = None) -> dict[bool, set[bool]]:
+        """How the check comes out without the row, and whether it is used."""
+        got: dict[bool, set[bool]] = {True: set(), False: set()}
+        for seed in range(30):
+            first = lay(seed, "").check(0, "diplomacy", dc).success
+            laid = lay(seed, ref, slot)
+            if ready:
+                ready(laid)
+            fired: list[str] = []
+            laid.world.bus.on(
+                PowerUsed, lambda ev, fired=fired: fired.append(ev.power))
+            laid.check(0, "diplomacy", dc)
+            got[first].add(ref in fired)
+        return got
+
+    right = {True: {False}, False: {True}}
+    own = when_used("p14185")
+    out.that(own == right, "with nobody to ask, it is used on every failure "
+             "and on no success", f"{own}")
+    better = when_used("p12830")
+    out.that(better == right, "the same where the better roll is kept, so the "
+             "one use is saved for a check that needs it", f"{better}")
+    helped = when_used("f635b", slot=1)
+    out.that(helped == right, "and for a friend's check, asked before it is "
+             "settled", f"{helped}")
+    fought = when_used("p14185", ready=lambda laid: install(
+        laid.world, laid.encounter, {}))
+    out.that(fought == right, "and when the computer plays the hero", f"{fought}")
+    free = when_used("p14185", dc=0)
+    out.that(free == {True: {True}, False: set()},
+             "THE CONTROL: a check with no number to beat is still rolled "
+             "again, since a higher roll pays", f"{free}")
+
+    asked: list[tuple[bool, list[Any]]] = []
+    took = []
+    for seed in range(30):
+        first = lay(seed, "").check(0, "diplomacy", 12).success
+        laid = lay(seed, "p14185")
+
+        def person(_who: int, kind: str, options: list[Any], _said: str,
+                   first: bool = first) -> Any:
+            if kind == "trigger" and "p14185" in options:
+                asked.append((first, options))
+                return "p14185"
+            return options[0]
+        laid.world.decider = person
+        laid.check(0, "diplomacy", 12)
+        took.append(
+            "p14185" in laid.world.need(laid.who(0), Powers).used)
+    out.that(len(asked) == 30 and all(took)
+             and all(sorted(o) == ["", "p14185"] for _, o in asked)
+             and {(first, o[0]) for first, o in asked}
+             == {(True, ""), (False, "p14185")},
+             "a person is asked every time, may say yes to either, and is "
+             "offered No first after a success", f"{len(asked)} asked")
+
+    # A foe that spoils a hero's roll wants the successes.
+    def foe(laid: table.Table) -> None:
+        other = laid.who(1)
+        laid.world.need(other, Side).team = Team.ENEMY
+        Cast(world=laid.world, me=other, ref="m1091a5").condition(
+            Condition.SLOWED, on=laid.who(0), until=When.SAVE_ENDS,
+            label=_M1091_STATUS)
+    spoiled = when_used("m1091a5", slot=1, ready=foe)
+    out.that(True in spoiled[True],
+             "THE CONTROL: a foe still spoils a hero's success", f"{spoiled}")
+
+
+def a_hit_is_not_rolled_again(out: Result) -> None:
+    """The same for an attack that hit and a save that was made. #2129.
+
+    The card: *"You make an attack roll and dislike the result. Use the second
+    roll, even if it's lower."* In 30 fights heroes used it 6 times, 5 of them
+    on a hit.
+    """
+    from dataclasses import replace
+
+    from combat_engine.engine import AC, Cast, Condition, Team, When
+    from combat_engine.engine.components import Side
+    from combat_engine.engine.events import PowerUsed
+    from combat_engine.story import Party, table
+
+    def lay(seed: int, ref: str, slot: int) -> tuple[table.Table, list[str]]:
+        sheets = Party.of(["fighter", "cleric", "rogue"], seed=3).sheets
+        sheets = [replace(s, powers=[*s.powers, ref] if i == slot and ref
+                          else s.powers) for i, s in enumerate(sheets)]
+        laid = table.lay(Party(sheets=sheets), seed=seed)
+        laid.world.need(laid.who(1), Side).team = Team.ENEMY
+        fired: list[str] = []
+        laid.world.bus.on(PowerUsed, lambda ev: fired.append(ev.power))
+        return laid, fired
+
+    def swing(laid: table.Table, by: int = 0, at: int = 1) -> bool:
+        return Cast(world=laid.world, me=laid.who(by), ref="driver").attack(
+            6, AC, on=laid.who(at)).hit
+
+    def shake(laid: table.Table) -> bool:
+        me = laid.who(0)
+        Cast(world=laid.world, me=laid.who(1), ref="driver").condition(
+            Condition.SLOWED, on=me, until=When.SAVE_ENDS)
+        return Cast(world=laid.world, me=me, ref="driver").save(on=me)
+
+    def when_used(ref: str, act: Any, slot: int = 0) -> dict[bool, set[bool]]:
+        got: dict[bool, set[bool]] = {True: set(), False: set()}
+        for seed in range(30):
+            first = act(lay(seed, "", slot)[0])
+            laid, fired = lay(seed, ref, slot)
+            act(laid)
+            got[first].add(ref in fired)
+        return got
+
+    right = {True: {False}, False: {True}}
+    own = when_used("p1450", swing)
+    out.that(own == right, "an attack is rolled again on every miss and on no "
+             "hit", f"{own}")
+    save = when_used("f1014", shake)
+    out.that(save == right, "and a saving throw on every failure and on no "
+             "success", f"{save}")
+    better = when_used("f1015", swing)
+    out.that(better == {True: {True}, False: {True}},
+             "THE CONTROL: where the better roll is kept a hit is rolled "
+             "again too, since it may turn critical", f"{better}")
+    foe = when_used("m842a5", swing, slot=1)
+    out.that(foe == {True: {True}, False: {False}},
+             "THE CONTROL: whoever was hit still has the hit rolled again",
+             f"{foe}")
+    mate = when_used("m842a5", lambda laid: swing(laid, by=2, at=0))
+    # The rogue can lift a near miss to a hit after the roll, so not on all.
+    out.that(True in mate[True],
+             "THE CONTROL: also when it was a friend who hit them", f"{mate}")
+
+
 def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
     """A dealt hero has one theme that they may take and that does something.
 
@@ -182437,6 +182918,21 @@ def every_hero_the_campaign_deals_has_a_theme(out: Result) -> None:
                                      for i in (0, 2)),
              "a theme that rolls a skill twice does so in the story's checks",
              f"average d20 without and with: {[round(t, 1) for t in twice]}")
+    # x7_986's own reroll, which nobody is dealt but a player may pick. #2116.
+    # The same seed without it says how the first roll came out.
+    again: dict[bool, set[bool]] = {True: set(), False: set()}
+    without = Party.of(["fighter"], seed=3).sheets[0]
+    holds = replace(without, powers=[*without.powers, "p16433"])
+    for seed in range(40):
+        first = table.lay(Party(sheets=[without]), seed=seed).check(
+            0, "dungeoneering", 12).success
+        laid = table.lay(Party(sheets=[holds]), seed=seed)
+        laid.check(0, "dungeoneering", 12)
+        again[first].add("p16433" in laid.world.need(laid.who(0), Powers).used)
+    out.that(again == {True: {False}, False: {True}},
+             "a skill reroll is spent on a check that failed, and never on "
+             "one that succeeded", f"used after a success: {again[True]}, "
+             f"after a failure: {again[False]}")
 
     plain = Party.of(seed=7, level=2)
     asked = mk.interview(mk.take_default, level=2, seed=7, cls="fighter")
@@ -186054,6 +186550,10 @@ DRIVERS = {
         a_power_that_throws_needs_a_thing_to_throw,
         "a power that throws a weapon needs a thrown weapon in hand (#2102)",
     ),
+    "bow_answers": (
+        a_row_that_answers_a_bow_is_used_when_one_is_shot,
+        "a power that answers a shot from a bow is used when one is shot (#2102)",
+    ),
     "own_gear": (
         a_hero_starts_with_the_weapons_their_powers_need,
         "a dealt hero owns the weapons its powers name, and starts with the right one"
@@ -186194,6 +186694,14 @@ DRIVERS = {
         "a campaign character's trained skills do not change per encounter"
         " -- they were re-rolled off the fight's seed, 4 of 4 classes"
         " (#793)",
+    ),
+    "disliked_rolls": (
+        a_success_is_not_rolled_again,
+        "a reroll of a disliked check is not spent on a success (#2128)",
+    ),
+    "disliked_attacks": (
+        a_hit_is_not_rolled_again,
+        "a reroll of a disliked attack or save is not spent on a success (#2129)",
     ),
     "dealt_themes": (
         every_hero_the_campaign_deals_has_a_theme,
@@ -186572,6 +187080,10 @@ DRIVERS = {
         the_scene_s_text_is_read_once_and_details_are_spent,
         "the scene's text is read once and details are spent (#936)",
     ),
+    "worn_traits": (
+        a_trait_is_laid_in_every_fight_and_gives_nothing_twice,
+        "a trait is laid in every fight, rested or not, and gives nothing twice (#2134)",
+    ),
     "lasting_costs": (
         a_lasting_cost_outlives_every_rest,
         "a loss can take powers until the adventure is over (#1948)",
@@ -186771,6 +187283,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "hopeless_attacks_are_skipped": (
+        a_round_is_priced_the_same_with_hopeless_attacks_skipped,
+        "an attack that could not be the best is skipped, and the price is the same (#2047)",
     ),
     "only_who_could_answer": (
         a_row_is_asked_about_every_event_its_trigger_names,

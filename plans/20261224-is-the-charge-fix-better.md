@@ -42,7 +42,7 @@ new one is asked at every choice too. Where they differ is a moment.
    moments of a side share a fight.
 2. Play on from there both ways. The new way, the side whose turn it was uses the new AI
    from that choice on. The other side uses the old AI both ways.
-3. 20 plays each way, on the same 20 sets of dice.
+3. 10 plays each way, on the same 10 sets of dice. The trial had 20.
 4. **Short count**: stop where that creature's next turn ends, or when the fight does. The
    old AI's extra pay was for exactly that turn.
 
@@ -55,8 +55,8 @@ conditions laid, for each team. Then the score by level and by role.
 
 | | |
 |---|---|
-| Heroes | 200 moments, spread evenly over levels 1, 5 and 10 |
-| Monsters | 100, the same way |
+| Heroes | 400 moments, spread evenly over levels 1, 5 and 10 |
+| Monsters | 300, the same way |
 | Seeds | 33,000,000 up, by 100. None are added afterwards |
 | Where | the desktop, on the copy frozen after the next batch |
 
@@ -64,10 +64,10 @@ conditions laid, for each team. Then the score by level and by role.
 
 20 hero and 20 monster moments, from seeds 34,000,000 up. They are not in the result.
 
-* They say how much moments vary, so how small a gap 200 and 100 can show. That is written
+* They say how much moments vary, so how small a gap the real run can show. That is written
   here before the rest is played.
 * They are also played to the end of the fight. If the short count and the long one point
-  opposite ways, Control hears before the 200 are played.
+  opposite ways, Control hears before the rest is played.
 
 ## What counts as better, written before the run
 
@@ -98,3 +98,22 @@ Tried on `1978bf6e`, seeds 61,000,000 up, before any trial moment was played.
 * An AI that picks its worst choice scores far worse: heroes -70, give or take 54, over 5
   moments. Monsters -40, give or take 42, over 6. 3 of its 48 plays ran past their time. In
   the one read, it could delay for ever. They are counted out loud.
+
+## What the trial said, before the rest was played
+
+On `b33eff11`, 40 moments, 1,600 plays, none broke.
+
+| | short count | to the end of the fight | moments where both agree |
+|---|---|---|---|
+| heroes | +1.9, give or take 10.6 | -1.0, give or take 13.5 | 16 of 20 |
+| monsters | -3.3, give or take 15.9 | -5.5, give or take 11.7 | 16 of 20 |
+
+* The heroes' two averages have opposite signs. One moment at -117 does that to the long one.
+* The worst-choice AI on 20 monster moments: -28, give or take 18. So it shows there too. 12
+  of its 400 plays ran out of time and are left out, and one moment was lost with them.
+* A moment's spread is 24 for heroes and 36 for monsters. The dice are only 10 to 12 of that.
+  So more moments help more than more dice: 400 and 300 with 10 dice, not 200 and 100 with 20.
+
+**A real gap the run sees 4 times in 5:** heroes about 4, monsters about 6. As a rough guess a
+hero's turn is worth 18 and a monster's 13. So it sees about a quarter of a hero's turn, and
+about half of a monster's. A smaller loss for monsters can be missed, and that will be said.

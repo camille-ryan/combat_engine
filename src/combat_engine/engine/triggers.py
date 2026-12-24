@@ -32,8 +32,15 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from .components import Powers
-from .events import ConditionApplied, Event, RelationSet
+from .components import Powers, Side
+from .events import (
+    AttackRolled,
+    ConditionApplied,
+    Event,
+    RelationSet,
+    SavingThrow,
+    SkillCheck,
+)
 from .query import alive, can_act, unused_by
 from .relations import IMPLIES
 from .types import ActionType, Condition, Keyword, Window
@@ -465,7 +472,8 @@ class Triggers:
             ):
                 continue
             for ref, branch in self._answers(eid, ev, window):
-                self._ask(eid, ref, ev, branch)
+                self._ask(eid, ref, ev, branch, _wasted(
+                    self.world, eid, ref, ev, window))
                 if ev.cancelled:
                     return
 
@@ -545,7 +553,8 @@ class Triggers:
                 out.append((ref, t.branch))
         return out
 
-    def _ask(self, eid: int, ref: str, ev: Event, branch: int = 0) -> None:
+    def _ask(self, eid: int, ref: str, ev: Event, branch: int = 0,
+             wasted: bool = False) -> None:
         """Offer one power, and use it if it is taken.
 
         The offer is a real choice -- a printed trigger is permission, not an
@@ -576,6 +585,10 @@ class Triggers:
         # second fragment naturally ("or knocked prone") would otherwise get
         # "or or" on the card.
         printed = ", ".join(t.text for t in p.triggers if t.text)
+        # No comes first when a yes would throw a success away. A person is
+        # still asked, since the card allows it. #2128.
+        if wasted:
+            options = ["", *options[:-1]]
         taken = self.world.decide(eid, "trigger", options, printed)
         if not taken or taken.split("#")[0] != ref:
             return
@@ -1287,6 +1300,45 @@ def my_check(*skills: str) -> Callable[[World, int, Event], bool]:
         return not wanted or getattr(ev, "skill", "") in wanted
 
     return check
+
+
+def _wasted(world: World, eid: int, ref: str, ev: Event, window: Window) -> bool:
+    """Would this row roll again what its own side has already made? #2128.
+
+    A check with no number to beat is never one: a better roll there still
+    pays. Before the roll settles, `success` is not known yet, so the total
+    is worked out as `skills.check` is about to.
+
+    Nor is an attack where the better roll is kept, which can still turn a
+    hit into a critical. An attack on this very creature is not its side's,
+    whoever swings. #2129.
+    """
+    from .dsl import get
+    from .skills import SKILLS, modifier
+
+    verb, who = {
+        SkillCheck: ("reroll_check", "actor"),
+        SavingThrow: ("reroll_save", "actor"),
+        AttackRolled: ("reroll_attack", "attacker"),
+    }.get(type(ev), ("", ""))
+    p = get(ref)
+    code = getattr(p.body, "__code__", None) if p is not None else None
+    if not verb or code is None or verb not in code.co_names:
+        return False
+    mine, theirs = world.get(eid, Side), world.get(getattr(ev, who), Side)
+    if mine is None or theirs is None or mine.team is not theirs.team:
+        return False
+    if isinstance(ev, AttackRolled):
+        return (ev.target != eid and "best" not in code.co_consts
+                and bool(getattr(getattr(ev, "result", None), "hit", False)))
+    if isinstance(ev, SavingThrow):
+        return ev.saved
+    if not isinstance(ev, SkillCheck) or ev.dc <= 0:
+        return False
+    if window is not Window.BEFORE:
+        return ev.success
+    return ev.skill in SKILLS and ev.dc <= ev.natural + ev.bonus + modifier(
+        world, ev.actor, ev.skill, ev.target, ev.natural, ev.purpose)
 
 
 def check_succeeded(world: World, me: int, ev: Event) -> bool:
