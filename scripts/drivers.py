@@ -100854,6 +100854,49 @@ def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
                          + ("works with the skill" if sure else "is refused without it"))
 
 
+def a_weapon_items_power_works_with_any_weapon_it_can_be(out: Result) -> None:
+    """*"Even if it doesn't have the light thrown or the heavy thrown property"*, and
+    *"You make a melee basic attack as a ranged 20 attack with this weapon"*. So what is
+    in hand needs no throw of its own. #1980."""
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Health, Powers, Team
+    from combat_engine.engine.dsl import REGISTRY, usable, use
+
+    def held(ref: str, arm: str) -> tuple[World, int, int]:
+        world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        eid = chargen.spawn(world, chargen.Character(
+            "fighter", 5, race="r7", arms=[arm]), (3, 3))
+        world.need(eid, Powers).known.append(ref)
+        foe = dummy.spawn(world, 5, (7, 3), team=Team.ENEMY)
+        Encounter(world).start()
+        return world, eid, foe
+
+    P = chargen.PRINTED
+    for ref, arms in (("i1139p1", ("w3594", "w3611")), ("i1582p1", ("w3595", "w3598")),
+                      ("i2108p1", ("w3594", "w3610")), ("i1266p1", ("w3594", "w3610"))):
+        for arm in arms:
+            world, eid, _ = held(ref, arm)
+            has = world.need(eid, Gear).main
+            out.that(has is not None and has.ref == arm and ref in world.need(eid, Powers).all
+                     and usable(world, eid, REGISTRY[ref])[0],
+                     f"{ref} can be used with {arm} ({P[arm].group}) in hand")
+    # And a bow is still what a shot needs.
+    world, eid, _ = held("p919", "w3610")
+    out.that(not usable(world, eid, REGISTRY["p919"])[0],
+             "THE CONTROL, a printed shot is still refused to a sword")
+    # It is the sword's own blow, four squares off.
+    hurt = 0
+    for seed in range(20):
+        world, eid, foe = held("i1266p1", "w3610")
+        world.rng = Rng(seed)
+        before = world.need(foe, Health).hp
+        use(world, eid, "i1266p1", targets=[foe])
+        hurt = max(hurt, before - world.need(foe, Health).hp)
+    out.that(hurt > 0, "and it hurts somebody out of reach", f"{hurt}")
+
+
 def a_hero_starts_with_the_weapons_their_powers_need(out: Result) -> None:
     """What a card asks for by name -- *"must be wielding a bow or a crossbow"*, *"with a
     garrote"*, *"Ranged weapon"* -- a dealt hero who knows it owns, and an archer has the
@@ -183418,6 +183461,10 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "item_weapons": (
+        a_weapon_items_power_works_with_any_weapon_it_can_be,
+        "a weapon item's own power works with every weapon the item can be (#1980)",
     ),
     "own_gear": (
         a_hero_starts_with_the_weapons_their_powers_need,
