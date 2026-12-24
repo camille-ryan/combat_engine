@@ -146452,6 +146452,35 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     out.that(len(T.memo(w, T.STATES)[me]) == 1, "and each state is put by only once",
              f"{len(T.memo(w, T.STATES)[me])}")
 
+    # The old worths come back without the board they were tried on, so what has not
+    # been asked yet has to build one. It read a stance as worth nothing.
+    def gone_and_back() -> None:
+        named[0] = False
+        kept()
+        for ref in T.swings(w, me):
+            T.row_damage(w, me, ref)
+        named[0] = True
+        kept()
+        named[0] = False
+        kept()
+
+    gone_and_back()
+    out.that(kept() and me not in T.memo(w, T.BOARDS),
+             "premise: the worth is back and the board is not")
+    late = T.stance_gain(w, me, "p12662")
+    gone_and_back()
+    try:
+        far: float | str = T.lands_from(w, me, "mba", 3)
+    except KeyError as why:
+        far = f"KeyError {why}"
+    T.clear()
+    kept()
+    now = T.stance_gain(w, me, "p12662"), T.lands_from(w, me, "mba", 3)
+    out.that(late == now[0] > 0,
+             "**a stance first asked about then is worth what it is worth afresh**",
+             f"{late}, fresh {now[0]}")
+    out.that(far == now[1], "and so is a blow at somebody farther off", f"{far}, fresh {now[1]}")
+
 
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.

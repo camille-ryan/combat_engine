@@ -501,6 +501,18 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     return w, me, foe
 
 
+def _bench(world: Any, eid: int) -> tuple[Any, int, int] | None:
+    """The creature's measuring board, built if there is none. Its prices can be there
+    without it: they come back with an old state and the board does not. #2047."""
+    boards = memo(world, BOARDS)
+    made = boards.get(eid)
+    if made is None:
+        made = board(world, eid)
+        if made is not None:
+            boards[eid] = made
+    return made
+
+
 def unarmed(world: Any, eid: int) -> bool:
     """Has this creature nothing to attack with at all?
 
@@ -742,14 +754,10 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
     if not _runnable(ref):
         store[key] = 0.0
         return 0.0
-    boards = memo(world, BOARDS)
-    made = boards.get(eid)
+    made = _bench(world, eid)
     if made is None:
-        made = board(world, eid)
-        if made is None:
-            store[key] = 0.0
-            return 0.0
-        boards[eid] = made
+        store[key] = 0.0
+        return 0.0
     w, me, foe = made
     scrub(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
@@ -785,10 +793,11 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     key = (eid, ref, gap)
     got = store.get(key)
     if got is None:
-        w, me, foe = memo(world, BOARDS)[eid]
+        made = _bench(world, eid)
         x, y = HOME[0]
         got = 0.0
-        if x + gap < w.grid.width:
+        if made is not None and x + gap < made[0].grid.width:
+            w, me, foe = made
             scrub(w, me, foe)
             _pose_the_feature(w, me, ref)
             place(w, foe, (x + gap, y))
@@ -816,8 +825,8 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
     if got is not None:
         return got
     rows = [r for r in swings(world, eid) if row_damage(world, eid, r) > 0]
-    made = memo(world, BOARDS).get(eid)
-    if not rows or made is None or not _runnable(ref):
+    made = _bench(world, eid) if rows else None
+    if made is None or not _runnable(ref):
         store[key] = 0.0
         return 0.0
     w, me, foe = made
@@ -955,12 +964,9 @@ def row_verdict(world: Any, eid: int, ref: str) -> str:
         # running anything, which is what "the header is data" is for.
         if getattr(row, "on", None) is not None:
             return NEEDS_TRIGGER
-        made = memo(world, BOARDS).get(eid)
+        made = _bench(world, eid)
         if made is None:
-            made = board(world, eid)
-            if made is None:
-                return UNEVALUABLE
-            memo(world, BOARDS)[eid] = made
+            return UNEVALUABLE
         w, me, foe = made
         scrub(w, me, foe)
         before = len(w.bus._subs)
@@ -1080,14 +1086,10 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
     if not _runnable(ref):
         store[key] = ()
         return ()
-    boards = memo(world, BOARDS)
-    made = boards.get(eid)
+    made = _bench(world, eid)
     if made is None:
-        made = board(world, eid)
-        if made is None:
-            store[key] = ()
-            return ()
-        boards[eid] = made
+        store[key] = ()
+        return ()
     w, me, foe = made
     scrub(w, me, foe)
     try:
@@ -1155,13 +1157,9 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
     key = (eid, ref, "to hit")
     if key in store:
         return store[key]
-    boards = memo(world, BOARDS)
-    made = boards.get(eid)
+    made = _bench(world, eid)
     if made is None:
-        made = board(world, eid)
-        if made is None:
-            return None
-        boards[eid] = made
+        return None
     w, me, foe = made
     # Whatever was tried last may have left something that helps or hinders.
     scrub(w, me, foe)
