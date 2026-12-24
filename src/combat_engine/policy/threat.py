@@ -65,6 +65,7 @@ from combat_engine.engine.components import (
     Side,
 )
 from combat_engine.engine.durations import When, keywords_of
+from combat_engine.engine.events import Note
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
     ActionType,
@@ -362,7 +363,7 @@ class _Unspent:
     """How a measuring board stood before anything was measured on it."""
 
     powers: Powers
-    #: How long its log was. A row that reads how far it has come reads the log.
+    #: How much of its log is forgotten. A row that reads how far it has come reads it.
     told: int
 
 
@@ -573,7 +574,13 @@ def scrub(w: Any, me: int, foe: int) -> None:
     kept = w.get(me, _Unspent)
     if kept is not None:
         w.add(me, copy.deepcopy(kept.powers))
-        del w.bus.log[kept.told:]
+        # Blanked and not cut: some rows remember an event by its number, and a cut
+        # would hand the same number out twice.
+        log = w.bus.log
+        for n in range(kept.told, len(log)):
+            log[n] = Note(text="")
+            log[n].seq = n
+        kept.told = len(log)
     # A push or a slide moves them, and the next row would then be measured at a
     # different range -- which silently changes whether it can reach at all.
     place(w, me, HOME[0])

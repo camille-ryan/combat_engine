@@ -143817,6 +143817,14 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     after = T.row_damage(w, eid, "m5444a0")
     out.that(0 < alone == after, "steps taken trying one power are not in the next",
              f"alone {alone}, after a shift {after}")
+    # Some rows remember an event by its number, so no number may come round again.
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    before = len(b.bus.log)
+    T.scrub(b, me, foe)
+    out.that(len(b.bus.log) >= before > 0
+             and all(e.seq == n for n, e in enumerate(b.bus.log)),
+             "and wiping the board gives no event number out twice",
+             f"{before} events, then {len(b.bus.log)}")
 
     pol = D.DoctrinePolicy()
     w = story.field_encounter(1, 1, party=story.Party.of(story.PARTY, 1, seed=1)).world
