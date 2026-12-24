@@ -90,7 +90,12 @@ KINDS = ("roleplay", "skill_challenge", "combat", "rest", "puzzle", "vignette")
 #: What shape a stated room may be. An octagon and an irregular chamber
 #: need nothing new -- a cut corner is blocking squares, the same
 #: mechanism a pillar already uses. #974.
-ROOM_KINDS = ("rectangle", "octagon", "irregular")
+#: `divided` has a wall across it with ways through. #2056.
+ROOM_KINDS = ("rectangle", "octagon", "irregular", "divided")
+
+#: The smallest room a wall can cross with both sides still able to stand and
+#: a way through for the biggest creatures.
+DIVIDED_MIN = (12, 9)
 
 #: The smallest room worth fighting in, and the largest the engine will
 #: build. The printed table runs 6x8 to 10x16; the floor in use is 16x12,
@@ -334,6 +339,9 @@ class Until:
     fallen: tuple[tuple[str, int], ...] = ()
 
 
+#: Where a line of foes starts. `beside` takes a name from the scene. #2056.
+SPREAD, WAY, BESIDE = "spread", "in the way", "beside"
+
 #: How a foe stops.
 STOPS = ("runs", "yields")
 
@@ -407,10 +415,16 @@ class FoeSpec:
     #: What brings them, for a line no round brings: a word of `WHENS` and its
     #: value. In place of `at`. #2015.
     when: tuple[str, str | int] | None = None
+    #: Who has to be up to bring this line in: the page's name, and how many.
+    #: With fewer of them it never comes. #2018.
+    needs: tuple[tuple[str, int], ...] = ()
     #: The page's own words as they arrive, to the players.
     says: str = ""
     #: When it runs or gives up. None fights to the death. #1873.
     quits: Quits | None = None
+    #: Where it starts, in the page's sense: a word, and a name for `beside`.
+    #: None keeps the row everybody is dealt into. #2056.
+    stands: tuple[str, str] | None = None
 
     @property
     def arrives(self) -> bool:
@@ -1707,6 +1721,9 @@ class Scene:
     #: them. Empty is the printed default: nothing stops them. #1981.
     no_rest: str = ""
     no_night: str = ""
+    #: Fights that make it safe to sleep here once all are won, by scene id.
+    #: Empty is never. #2030.
+    night_after: tuple[str, ...] = ()
     #: What happens while they sleep here, where the page says so.
     asleep: str = ""
     #: The page's own ending, read out if nobody in the party lives through
@@ -2134,6 +2151,12 @@ def _as_room(
             f"{where}: room kind {kind!r} is not one of "
             f"{', '.join(ROOM_KINDS)}")
         return None
+    if kind == "divided" and (size[0] < DIVIDED_MIN[0]
+                              or size[1] < DIVIDED_MIN[1]):
+        problems.append(
+            f"{where}: a divided room is at least {DIVIDED_MIN[0]} wide and "
+            f"{DIVIDED_MIN[1]} high, got {size[0]}x{size[1]}")
+        return None
     return (size[0], size[1], kind)
 
 
@@ -2173,6 +2196,22 @@ def _as_when(
             f"got {value!r}")
         return None
     return word, value
+
+
+def _as_needs(
+    raw: Any, where: str, problems: list[str],
+) -> tuple[tuple[str, int], ...]:
+    """Who has to be up for this line to come, or nobody. #2018."""
+    if raw is None:
+        return ()
+    if (not isinstance(raw, dict) or not raw
+            or not all(isinstance(n, int) and not isinstance(n, bool) and n > 0
+                       for n in raw.values())):
+        problems.append(
+            f"{where}: needs is a name and how many of them, like "
+            f"{{'Jailer': 1}}, got {raw!r}")
+        return ()
+    return tuple((str(k).strip(), n) for k, n in raw.items())
 
 
 def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
@@ -2216,6 +2255,23 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
             left=one.get("left", 0),
             fallen=tuple((str(k).strip(), n) for k, n in fallen.items())))
     return Quits(tuple(whens), how, str(raw.get("says", "")).strip())
+
+
+def _as_stands(
+    raw: Any, where: str, problems: list[str],
+) -> tuple[str, str] | None:
+    """Where this line starts, or None for the row it is dealt into. #2056."""
+    if raw is None:
+        return None
+    if raw in (SPREAD, WAY):
+        return (raw, "")
+    if (isinstance(raw, dict) and set(raw) == {BESIDE}
+            and isinstance(raw[BESIDE], str) and raw[BESIDE].strip()):
+        return (BESIDE, raw[BESIDE].strip())
+    problems.append(
+        f"{where}: stands is {SPREAD!r}, {WAY!r} or {{{BESIDE!r}: a name}}, "
+        f"got {raw!r}")
+    return None
 
 
 def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
@@ -2295,7 +2351,9 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         per_hero=bool(raw.get("per_hero", False)),
         powers=powers,
         when=_as_when(raw, where, problems),
+        needs=_as_needs(raw.get("needs"), where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),
+        stands=_as_stands(raw.get("stands"), where, problems),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3233,6 +3291,32 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 problems.append(
                     f"{where}: quits waits on {', '.join(missing)} falling, "
                     "and no foe here has that name")
+        if f.needs and not f.arrives:
+            problems.append(
+                f"{where}: {f.name or 'a foe'} is here from the start, so "
+                "needs has nothing to stop")
+        for name, most in f.needs:
+            if sum(g.count for g in foes
+                   if g.name == name and not g.arrives) < most:
+                problems.append(
+                    f"{where}: needs {most} {name!r}, and fewer than that "
+                    "are here from the start")
+        if f.stands and f.arrives:
+            problems.append(
+                f"{where}: {f.name or 'a foe'} arrives later, so stands does "
+                "not place it")
+        if f.stands and f.stands[0] == BESIDE:
+            by = [g for g in foes if g.name == f.stands[1]]
+            if not by or any(
+                    g.arrives or (g.stands and g.stands[0] == BESIDE)
+                    for g in by):
+                problems.append(
+                    f"{where}: stands beside {f.stands[1]!r}, who has to be "
+                    "another foe here from the start, with a place of its own")
+    if any(a.stands for a in allies):
+        problems.append(f"{where}: stands is for a foe; an ally's is not built")
+    if any(a.needs for a in allies):
+        problems.append(f"{where}: needs is for a foe that comes later")
     if any(a.quits for a in allies):
         problems.append(f"{where}: quits is for a foe; an ally's is not built")
     # **An ally is there from the start.** A round was accepted here and
@@ -3760,6 +3844,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         extended=bool(raw.get("extended", False)),
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
+        night_after=tuple(str(x).strip() for x in raw.get("night_after", ())),
         asleep=str(raw.get("asleep", "")).strip(),
         if_wiped=str(raw.get("if_wiped", "")).strip(),
     )
@@ -3972,6 +4057,17 @@ def parse(raw: dict, path: Path) -> Module:
                 )
             elif other == quest.id:
                 problems.append(f"{where}: fails itself")
+
+    for scene in scenes.values():
+        if scene.night_after and not scene.no_night:
+            problems.append(
+                f"scene {scene.id!r}: night_after says when a night is safe "
+                "again, and no_night does not refuse one")
+        if bad := [x for x in scene.night_after
+                   if x not in scenes or scenes[x].kind != "combat"]:
+            problems.append(
+                f"scene {scene.id!r}: night_after names {', '.join(bad)}, "
+                "which is not a fight here")
 
     size = int(raw.get("party_size", 4) or 4)
     for scene in scenes.values():

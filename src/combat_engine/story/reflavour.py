@@ -224,6 +224,8 @@ class Reflavour:
     #: When it runs or gives up, by the page. `story/quits.py` reads it off
     #: the board, so an arrival carries it too. #1873.
     quits: Quits | None = None
+    #: Where it starts, by the page. `story/standing.py` reads it. #2056.
+    stands: tuple[str, str] | None = None
 
     @property
     def mechanical(self) -> bool:
@@ -438,6 +440,8 @@ class Wave:
     name: str = ""
     #: What brings it in when no round does. `module.WHENS`. #2015.
     when: tuple[str, str | int] | None = None
+    #: Who has to be up for it to come. `module.FoeSpec.needs`. #2018.
+    needs: tuple[tuple[str, int], ...] = ()
     says: str = ""
 
     def due(self, round_now: int) -> bool:
