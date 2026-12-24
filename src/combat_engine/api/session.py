@@ -184,6 +184,9 @@ class Session:
     #: A build choice made at arming time is a setup fact, and the policy
     #: is the right answerer for it.
     _setting_up: bool = False
+    #: The saved group that is fighting, and its sheets by hero, in the file's order.
+    group: str = ""
+    saved: dict[int, story.Sheet] = field(default_factory=dict)
 
     # -- building -----------------------------------------------------------
 
@@ -200,6 +203,7 @@ class Session:
         scale: float = 1.0,
         on_fielded: Callable[[Session], None] | None = None,
         names: Sequence[str] = (),
+        group: str = "",
     ) -> Session:
         # **`party` and `scale` are what an adventuring day adds**, and both
         # are pass-throughs to `story.field_encounter` rather than anything
@@ -241,6 +245,9 @@ class Session:
         # which is what `api.day` and every pinned test rely on.
         if party is None and not pcs:
             party = story.Party.of(level=level, seed=seed)
+        if group and party is not None:
+            # A budget is for a whole party, and a saved group may be one hero. #2147.
+            scale *= len(party.sheets) / len(story.PARTY)
         on_board = story.field_encounter(
             seed, level, scaling=scaling, pcs=pcs, enemies=enemies,
             party=party, scale=scale,
@@ -266,6 +273,9 @@ class Session:
         heroes = [eid for eid, ident in world.each(Ident) if ident.ref.startswith("c:")]
         for eid, name in zip(heroes, names, strict=False):
             session.wire.call(eid, name)
+        if group and party is not None:
+            session.group = group
+            session.saved = dict(zip(heroes, party.sheets, strict=True))
         session._install()
         # **The one moment the party as it walked in exists.** `create` ends
         # by running the monsters' turns, so by the time it returns the

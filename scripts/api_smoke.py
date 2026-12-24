@@ -1534,6 +1534,36 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
                 == ["Ash", "Birch"]) == names, "and so in a day of fights")
     check.that(save.party_path(HERO_GROUP).read_bytes() == before,
                "and the saved group is as it was")
+    many = {n: sum(a["side"] != "pc" for a in server.post("/api/encounter", {
+        "seed": 5, "level": 1, "pcs": ["fighter"] * n} if n > 2 else {
+        "seed": 5, "group": HERO_GROUP})["actors"]) for n in (2, 4)}
+    check.that(0 < many[2] < many[4], "and two heroes do not meet the foes of four", str(many))
+
+    # How a saved hero looks is kept in the group's file, and nothing else there moves. #1900.
+    def file() -> list[dict]:
+        return json.loads(save.party_path(HERO_GROUP).read_text())["party"]
+
+    def bare(sheets: list[dict]) -> list[dict]:
+        return [{k: v for k, v in s.items() if k != "looks"} for s in sheets]
+
+    was = file()
+    whose = next(a for a in ours if a["id"] == "pc_2")
+    worn = {"hair": "#b0508f", "style": 2, "beard": True}
+    sent = {"actor_id": whose["id"], "looks": {**worn, "skin": "url(x)", "hat": "#ffffff"}}
+    said = server.post(f"/api/encounter/{fight['id']}/looks", sent)
+    check.that(said == {"kept": True} and [s["looks"] for s in file()] == [{}, worn]
+               and bare(file()) == bare(was),
+               "a look picked on the table is kept with that hero, and junk is not",
+               str([s["looks"] for s in file()]))
+    again = server.post("/api/encounter", {"seed": 6, "group": HERO_GROUP})
+    check.that({a["id"]: a["looks"] for a in again["actors"] if a["side"] == "pc"}
+               == {"pc_1": {}, "pc_2": worn}
+               and all(a["looks"] is None for a in again["actors"] if a["side"] != "pc"),
+               "and is worn in the next fight")
+    dealt = server.post("/api/encounter", {"seed": 6})
+    check.that(server.post_status(f"/api/encounter/{dealt['id']}/looks",
+                                  {"actor_id": "pc_1", "looks": worn}) == 409,
+               "a hero nobody saved has nowhere to keep one")
     check.that(server.post_status("/api/encounter", {"group": "no-such-group"}) == 404,
                "a group that is not there is refused")
     save.party_path(HERO_GROUP).unlink(missing_ok=True)

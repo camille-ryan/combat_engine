@@ -34,6 +34,7 @@ from combat_engine.story.save import SaveError
 from . import day as day_mode
 from . import dto, render, replay, restart
 from . import hero as hero_mode
+from . import looks as looks_mode
 from . import story as story_mode
 from .session import SESSIONS, Session
 from .story import STORIES
@@ -161,6 +162,7 @@ def create_encounter(body: NewEncounter | None = None) -> dto.EncounterStateDTO:
             scale=body.scale if body.scale else 1.0,
             party=party,
             names=names,
+            group=body.group,
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -189,6 +191,24 @@ def act(encounter_id: str, body: ActRequest) -> dto.EncounterStateDTO:
     except IndexError as exc:
         raise HTTPException(400, str(exc)) from exc
     return render.state(session)
+
+
+class NewLooks(BaseModel):
+    actor_id: str
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
+
+
+@app.post("/api/encounter/{encounter_id}/looks")
+def dress(encounter_id: str, body: NewLooks) -> dict[str, bool]:
+    """A saved hero's mini, changed on the table and kept with the group. #1900."""
+    session = _session(encounter_id)
+    eid = session.wire.eid(body.actor_id)
+    if eid not in session.saved:
+        raise HTTPException(409, "only a saved hero's looks are kept")
+    sheet = session.saved[eid]
+    sheet.looks = looks_mode.clean(body.looks)
+    at = list(session.saved).index(eid)
+    return {"kept": looks_mode.keep(session.group, at, sheet.cls, sheet.race, sheet.looks)}
 
 
 @app.post("/api/encounter/{encounter_id}/decide")
@@ -644,6 +664,7 @@ def start_day(body: NewDay | None = None) -> dto.DayStateDTO:
             want=body.scales,
             party=party,
             names=names,
+            group=body.group,
         )
         session = the_day.build_leg()
     except ValueError as exc:
@@ -886,6 +907,7 @@ class HeroDraft(BaseModel):
 
 class NewHero(HeroDraft):
     name: str = ""
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
 
 
 def _awaited(story_id: str) -> tuple[story_mode.Story, int]:
@@ -913,7 +935,7 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
     came = None
     if body is not None:
         came = tavern.Comer(*hero_mode.made(
-            level, body.seed, made.campaign.party, body.answers, body.name))
+            level, body.seed, made.campaign.party, body.answers, body.name, body.looks))
     made.gate.answer_free(came)
     return story_mode.state(made)
 
@@ -937,7 +959,8 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
 def save_hero(body: NewHero) -> dict[str, object]:
     if not body.group.strip():
         raise HTTPException(400, "say which group to save the hero in")
-    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name)
+    return hero_mode.save(body.level, body.seed, body.group, body.answers, body.name,
+                          body.looks)
 
 
 class Pages(StaticFiles):

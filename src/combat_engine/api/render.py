@@ -305,6 +305,7 @@ def actor_dto(session: Session, eid: int) -> dto.ActorDTO:
         threat=_threat(session, eid),
         subtypes=None,
         mini=mini(world, eid),
+        looks=sheet.looks if (sheet := session.saved.get(eid)) else None,
     )
 
 

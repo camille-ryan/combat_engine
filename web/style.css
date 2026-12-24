@@ -1666,6 +1666,18 @@ body.tabletop:not(.replay-page) main {
 }
 
 /* How the heroes look. */
+#hero-looks {
+  display: block;
+  margin: 0.4rem auto 0;
+  padding: 0.3rem 0.9rem;
+  color: inherit;
+  background: #55463a;
+  border: 0;
+  border-radius: 6px;
+}
+#hero-looks[hidden] {
+  display: none;
+}
 .looks-panel {
   max-width: 62rem;
   padding: 1rem;

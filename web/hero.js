@@ -9,6 +9,7 @@
 
 import { clear, div } from "./dom.js";
 import { paintMini, recipeFor } from "./minis.js";
+import { dressed, openLooks, wholeLook } from "./looks.js";
 import { kept, onRestart } from "./restart.js";
 
 /** How many choices to show before asking for the rest. */
@@ -24,6 +25,7 @@ const state = {
   //: The story whose inn is waiting for this hero. It says the level.
   story: asked.get("story") || "",
   answers: {},
+  looks: {},
   draft: null,
   at: 0,
   name: "",
@@ -192,6 +194,17 @@ function button(text, className, onClick) {
   b.textContent = text;
   b.addEventListener("click", onClick);
   return b;
+}
+
+/** The hero being made, as the looks panel wants one. Rolled off the seed, so a new pick keeps it. */
+function self() {
+  const { hero, rising } = state.draft;
+  return { side: "pc", id: `hero-${state.seed}`, label: "Your hero", role: "", mini: hero.mini, looks: rising ? hero.looks : state.looks };
+}
+
+function drawMini() {
+  const { face: canvas } = paintMini(dressed(self()));
+  emptied($("hero-mini")).append(canvas);
 }
 
 function face(mini, label) {
@@ -557,7 +570,7 @@ function levelling() {
 
 function again() {
   Object.assign(state, {
-    answers: {}, at: 0, name: "", saved: null, draft: null, before: null, told: "", scored: false,
+    answers: {}, looks: {}, at: 0, name: "", saved: null, draft: null, before: null, told: "", scored: false,
     seed: Math.floor(Math.random() * 1e6), open: new Set(), find: {}, shelf: {},
   });
   refresh();
@@ -567,7 +580,8 @@ function drawHero() {
   const { hero, rising } = state.draft;
   // A level is measured from the one before it, a new hero from the last pick.
   if (rising) state.before = new Map(state.draft.before);
-  emptied($("hero-mini")).append(face(hero.mini, hero.title));
+  drawMini();
+  $("hero-looks").hidden = rising || hero.mini.shape !== "person";
   $("hero-title").textContent = hero.title;
   const table = emptied($("hero-numbers"));
   for (const [label, value] of hero.numbers) {
@@ -660,7 +674,7 @@ async function join(hero) {
 async function save() {
   if (state.story) {
     $("next").disabled = true;
-    await join({ ...picks(), name: state.name });
+    await join({ ...picks(), name: state.name, looks: wholeLook(self()) });
     return;
   }
   if (!state.group.trim()) {
@@ -670,7 +684,7 @@ async function save() {
   }
   $("next").disabled = true; // a second click would save a second hero
   try {
-    state.saved = await call("/api/hero", { ...picks(), name: state.name });
+    state.saved = await call("/api/hero", { ...picks(), name: state.name, looks: wholeLook(self()) });
     if (!state.groups.includes(state.saved.group)) state.groups.push(state.saved.group);
     draw();
   } catch (err) {
@@ -679,6 +693,12 @@ async function save() {
   }
 }
 
+$("hero-looks").addEventListener("click", () => {
+  openLooks($("looks-panel"), [self()], (hero) => {
+    state.looks = hero.looks;
+    drawMini();
+  });
+});
 $("detail-card").addEventListener("scroll", below);
 addEventListener("resize", below);
 $("leave").hidden = !state.story;
@@ -698,7 +718,7 @@ $("level").addEventListener("change", () => {
   refresh();
 });
 
-onRestart({ keeps: () => ({ ...picks(), name: state.name, at: state.at, scored: state.scored }) });
+onRestart({ keeps: () => ({ ...picks(), looks: state.looks, name: state.name, at: state.at, scored: state.scored }) });
 if (kept?.page) {
   Object.assign(state, kept.page);
   $("level").value = state.level;

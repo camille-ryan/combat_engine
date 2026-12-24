@@ -262,6 +262,9 @@ class Sheet:
     #: `choosable()` as it was before the levels a player has still to choose for. The
     #: hero has the dealer's picks until then. Empty is none owed. #2124.
     owed: dict = field(default_factory=dict)
+    #: How the player picked for the hero's paper mini to look: `api/looks.py`. No rule
+    #: and no prompt reads it. #1900.
+    looks: dict[str, str | int | bool] = field(default_factory=dict)
     #: The background this character was dealt, as a ref. Carried for the
     #: same reason `skills` is, and against the same measurement: `spawn`
     #: deals one keyed on the **fight's** seed, so the same cleric came out

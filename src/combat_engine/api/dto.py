@@ -221,6 +221,9 @@ class ActorDTO(BaseModel):
     threat: float = 0.0
     #: What the tabletop view draws. Not a rule, and nothing may read it as one.
     mini: MiniDTO = Field(default_factory=MiniDTO)
+    #: What the player picked for a saved hero. Null for anybody else, whose looks
+    #: the page keeps.
+    looks: dict[str, str | int | bool] | None = None
 
 
 class ForecastDTO(BaseModel):
@@ -668,6 +671,8 @@ class HeroSheetDTO(BaseModel):
 
     title: str
     mini: MiniDTO
+    #: Picked when the hero was made. Empty while one is being made.
+    looks: dict[str, str | int | bool] = Field(default_factory=dict)
     #: Label and number, in the order to show them.
     numbers: list[tuple[str, int]] = Field(default_factory=list)
     #: Trained in for certain. `unpicked` more are the player's to choose.

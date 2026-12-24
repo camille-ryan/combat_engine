@@ -1074,6 +1074,9 @@ def _check_level(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.close()
 
 
+MINI_NOW = "document.querySelector('#hero-mini canvas').toDataURL()"
+
+
 def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     """The hero page: pick, change your mind, fix a grey power, save. #1950."""
     import re
@@ -1527,9 +1530,16 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.click("#next")
     check.that("group" in page.locator("#undone").inner_text() and not
                save.party_path(group).exists(), "a hero with no group is not saved")
+    page.click("#hero-looks")
+    dye = page.locator(".look-swatch[data-part=skin][aria-pressed=false]").last
+    hue, was = dye.get_attribute("data-value"), page.evaluate(MINI_NOW)
+    dye.click()
+    page.locator("#looks-panel").get_by_text("Done", exact=True).click()
+    check.that(page.evaluate(MINI_NOW) != was, "picking a look changes the mini on the hero page")
     page.fill("#hero-group", group)
     page.click("#next")
     page.wait_for_selector(".saved")
+    wore = save.load_party(group).sheets[0].looks
     who = save.load_party(group).sheets if save.party_path(group).exists() else []
     check.that([s.cls for s in who] == ["wizard"]
                and "Wren" in page.locator(".saved").inner_text()
@@ -1549,6 +1559,18 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     ours = [x.split("\n") for x in page.locator("#order .unit.side-pc").all_inner_texts()]
     check.that(ours == [["Wren", "Wizard"]],
                "and the hero just made is on the table, by name and class", str(ours))
+    page.click("#looks")
+    page.wait_for_selector(".look-card")
+    now = page.locator(".look-swatch[aria-pressed=true]").evaluate_all(
+        "all => Object.fromEntries(all.map(e => [e.dataset.part, e.dataset.value]))")
+    check.that(bool(now) and now.items() <= wore.items() and hue in now.values(),
+               "wearing what was picked on the hero page", f"{now} {wore}")
+    other = page.locator(".look-swatch[data-part=skin][aria-pressed=false]").first
+    changed = other.get_attribute("data-value")
+    with page.expect_response("**/looks"):
+        other.click()
+    check.that(save.load_party(group).sheets[0].looks == {**wore, "skin": changed},
+               "and a change made on the table is kept with the group")
     save.party_path(group).unlink(missing_ok=True)
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     page.wait_for_selector("#group-field", state="hidden")

@@ -1910,7 +1910,18 @@ el.board.addEventListener("click", (ev) => pick(flatSquare(ev)));
 el.board.addEventListener("mousemove", (ev) => point(flatSquare(ev)));
 el.board.addEventListener("mouseleave", () => point(null));
 
+//: One at a time, so the last look picked is the one kept.
+let sending = Promise.resolve();
+
 createStage({
+  onLook(actor) {
+    if (!actor.looks) return; // not a saved hero: this browser keeps it
+    const [url, body] = [`/api/encounter/${state.id}/looks`, { actor_id: actor.id, looks: actor.looks }];
+    sending = sending.then(() => postJSON(url, body)).then(
+      ({ kept }) => kept || say("That look is for this fight only: the saved group has changed.", "bad"),
+      (e) => say(`The look was not saved: ${e.message}`, "bad"),
+    );
+  },
   onPick: pick,
   onPoint: point,
   onFail: (why) => say(why, "bad"),

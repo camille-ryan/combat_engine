@@ -298,6 +298,7 @@ class Day:
     curve: str = ""
     #: What the player called each hero, for a saved group. #2147.
     names: list[str] = field(default_factory=list)
+    group: str = ""
     leg: int = 0
     #: The session being played, if one is. Cleared when its fight ends.
     session_id: str = ""
@@ -327,6 +328,7 @@ class Day:
         fights: int = 4,
         party: story.Party | None = None,
         names: list[str] | None = None,
+        group: str = "",
     ) -> Day:
         """Deal the party and set out the legs. No fight is built yet.
 
@@ -377,6 +379,7 @@ class Day:
             curve=model,
             party=party,
             names=names or [],
+            group=group,
             legs=[_Leg(index=i, scale=s) for i, s in enumerate(picked)],
         )
 
@@ -412,6 +415,7 @@ class Day:
             scale=here.scale,
             on_fielded=lambda s: self._fielded(s, here),
             names=self.names,
+            group=self.group,
         )
         self.session_id = session.id
         here.status = "fighting"

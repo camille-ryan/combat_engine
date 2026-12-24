@@ -1,8 +1,9 @@
 /**
  * How each hero's paper mini looks, picked by the player: hair, skin and colours.
  *
- * Kept in this browser by the hero's label. The board deals new characters every fight, so
- * there is no saved character to keep them on. Anything not picked stays as rolled.
+ * A saved hero brings its own in `actor.looks`, and they are kept with the group. Anybody
+ * else is new every fight, so theirs are kept in this browser by label. Anything not
+ * picked stays as rolled.
  */
 
 import { clear, div } from "./dom.js";
@@ -33,7 +34,7 @@ function write() {
 /** A creature's recipe with the player's picks laid over it. */
 export function dressed(actor) {
   const recipe = recipeFor(actor);
-  const picked = actor.side === "pc" && looks[actor.label];
+  const picked = actor.looks || (actor.side === "pc" && looks[actor.label]);
   if (!picked || recipe.letters) return recipe;
   const can = choicesFor(actor.mini);
   for (const [part, value] of Object.entries(picked)) {
@@ -41,6 +42,13 @@ export function dressed(actor) {
     if (can[part]?.includes(value)) recipe[part] = value;
   }
   return recipe;
+}
+
+/** All of how a hero looks now, picked or rolled, to save with them. */
+export function wholeLook(actor) {
+  const now = dressed(actor);
+  const can = choicesFor(actor.mini);
+  return Object.fromEntries(Object.keys(can).filter((part) => can[part].includes(now[part])).map((part) => [part, now[part]]));
 }
 
 function picture(recipe, title) {
@@ -67,7 +75,7 @@ function seen(can, now) {
   return out;
 }
 
-/** Fill `dialog` with one card per hero. `onChange` is called after every pick. */
+/** Fill `dialog` with one card per hero. `onChange` is called after every pick, with whose it was. */
 export function openLooks(dialog, heroes, onChange) {
   const draw = () => {
     clear(dialog);
@@ -77,15 +85,18 @@ export function openLooks(dialog, heroes, onChange) {
     done.type = "button";
     done.textContent = "Done";
     done.addEventListener("click", () => dialog.close());
-    dialog.append(div("look-title", "Choose how your heroes look"), cards, done);
+    dialog.append(div("look-title", heroes.length > 1 ? "Choose how your heroes look" : "Choose how your hero looks"), cards, done);
   };
 
   const set = (actor, change) => {
-    if (change) looks[actor.label] = { ...looks[actor.label], ...change };
-    else delete looks[actor.label];
-    write();
+    if (actor.looks) actor.looks = change ? { ...actor.looks, ...change } : {};
+    else {
+      if (change) looks[actor.label] = { ...looks[actor.label], ...change };
+      else delete looks[actor.label];
+      write();
+    }
     draw();
-    onChange();
+    onChange(actor);
   };
 
   const button = (cls, name, on, pick) => {
