@@ -1528,6 +1528,8 @@ class Report:
     trap_secondaries: int = 0
     deity_domains: int = 0
     backgrounds: int = 0
+    #: Theme pages whose text reached the localisation. #2010.
+    theme_pages: int = 0
     background_skills: int = 0
     skill_uses: int = 0
     skill_tasks: int = 0
@@ -1638,6 +1640,7 @@ class Report:
             f"deities       {self.deities:6d}  "
             f"({self.deity_domains} print a domain line; the rest print "
             f"none, which is the page and not a parse failure)",
+            f"theme pages   {self.theme_pages:6d}  (their text, for the hero page)",
             f"backgrounds   {self.backgrounds:6d}  "
             f"({self.background_skills} name at least one of the "
             f"engine's seventeen skills)",
@@ -1840,6 +1843,7 @@ def build() -> Report:
     report.rituals, report.ritual_choices = _rituals(source, out, names)
     report.deities, report.deity_domains = _deities(source, out, names)
     report.backgrounds = _backgrounds(source, out, names)
+    report.theme_pages = _theme_pages(source, names)
     # The cross-check beside the count, the same shape `trap_hp` uses:
     # a shrinking total could be the corpus or the skill filter, and
     # two numbers say which.
@@ -5075,6 +5079,28 @@ def _backgrounds(source: sqlite3.Connection, out: sqlite3.Connection,
             names.setdefault(ref, {})["rules_text"] = prose
             names[ref].setdefault("name", name)
         written += 1
+    return written
+
+
+def _theme_pages(source: sqlite3.Connection, names: dict[str, dict[str, str]]) -> int:
+    """What each theme's page says, for the page that makes a hero. #2010.
+
+    It goes to `localization/` and nowhere else, like a background's: it is
+    flavour, and its powers are rows of their own already. Lines are kept,
+    since the page is long and has headings.
+    """
+    written = 0
+    for tid, name, plain in source.execute("SELECT ID, Name, PlainTxt FROM Theme ORDER BY ID"):
+        lines = [" ".join(line.split()) for line in (plain or "").splitlines()]
+        lines = [line for line in lines if line]
+        while lines and lines[0] == " ".join((name or "").split()):
+            lines.pop(0)
+        text = re.split(r"\n?Published in\b", "\n".join(lines))[0].strip()
+        if text:
+            entry = names.setdefault(f"x{_ALIAS_TABLES.index('Theme')}_{tid}", {})
+            entry["rules_text"] = text
+            entry.setdefault("name", name)
+            written += 1
     return written
 
 
