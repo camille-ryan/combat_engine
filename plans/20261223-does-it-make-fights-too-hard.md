@@ -63,10 +63,10 @@ Written on 2026-12-24, before the first of these days was played.
 
 * Each side's AI is loaded as a copy of its own, in all four runs. So neither reads what the
   other has worked out. New against new under two labels: 60 of 60 days the same.
-* The old AI against itself under two labels: only 58 of 60, measured on an earlier commit.
-  Its prices depended on what it had looked at first (#2059, #2088), so its own memory
-  changes play a little. Its worth over those 60 days moved by -3.5 surges, give or take
-  9.6. That is why both runs with the old AI load it twice.
+* The old AI against itself, with a memory of its own or a shared one: 58 of 60 days came
+  out different, on an earlier commit. Its prices depend on what it looked at first (#2059,
+  #2088). That moves single days a lot and the average by less than 60 days can show: -3.5
+  surges' worth, give or take 9.6. So it always gets a memory of its own here.
 * Every day saves a mark of everybody on the board at its first fight. The four must match.
 
 **Known faults in both AIs**: each is paid twice for a charge (#2084), so charges are counted
