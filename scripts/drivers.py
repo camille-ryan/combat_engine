@@ -100854,6 +100854,45 @@ def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
                          + ("works with the skill" if sure else "is refused without it"))
 
 
+def a_ki_focus_is_worn(out: Result) -> None:
+    """*"Either wear it or hold it."* So it takes no hand, like a holy symbol. And a
+    hero who learns to punch does not put a greatsword away for it. #1966."""
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import Party
+
+    def hands(*arms: Any) -> Gear:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        gear = world.need(chargen.spawn(
+            world, chargen.Character("fighter", 1, race="r7"), (3, 3)), Gear)
+        gear.weapons, gear.stowed, gear.shield = [replace(a) for a in arms], set(), 0
+        return gear
+
+    sword, staff = chargen.LONGSWORD, chargen.STAFF
+    full, free = hands(sword, staff), hands(sword, chargen.KI_FOCUS)
+    out.that(free.hands_free and not full.hands_free, "a sword and a ki focus leave a hand free",
+             "a sword and a staff do not (the control)")
+    out.that(free.implement is not None and free.implement.ref == "w:ki-focus",
+             "and it is still cast through")
+    for build, own in (("great-weapon", "w3612"), ("tempest", "")):
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(1))
+        gear = world.need(chargen.spawn(world, chargen.Character(
+            "fighter", 1, build=build, race="r7", feats=["f3699"]), (3, 3)), Gear)
+        out.that(gear.main is not None and not gear.main.natural
+                 and (not own or gear.main.ref == own),
+                 f"a {build} fighter who learns to punch still holds a weapon",
+                 f"{[w.ref for w in gear.held]}")
+    put = [(cls, s) for cls in chargen.CLASSES if cls != "monk" for s in range(6)
+           for who in [Party.of([cls], level=5, seed=s).sheets[0].character]
+           for world in [World(bus=Bus(), grid=Grid(12, 12), rng=Rng(s))]
+           for gear in [world.need(chargen.spawn(world, who, (3, 3)), Gear)]
+           if gear.stowed & {"w:ki-focus"}]
+    out.that(not put, "nobody dealt has one put away on the belt", f"{put[:4]}")
+
+
 def a_grey_power_says_what_it_needs(out: Result) -> None:
     """The bar shows why a power cannot be used, and "requirement not met" does not say.
     A feature is never on the bar, and a monster has no bar. #1938."""
@@ -183490,6 +183529,10 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "worn_focus": (
+        a_ki_focus_is_worn,
+        "a ki focus is worn, and fists put no weapon away (#1966)",
     ),
     "grey_reasons": (
         a_grey_power_says_what_it_needs,

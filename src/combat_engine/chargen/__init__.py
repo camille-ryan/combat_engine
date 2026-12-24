@@ -359,7 +359,7 @@ WAND = Weapon(ref="w:wand", damage="1d4", proficiency=0, group="implement")
 #: -- `Cast._enhancement_of` reads the flag, since `engine` must neither
 #: name an item nor import `chargen`. `#1276`.
 KI_FOCUS = Weapon(ref="w:ki-focus", damage="1d4", proficiency=0,
-                  group="implement", lends_natural=True)
+                  group="implement", lends_natural=True, worn=True)
 #: The eighth, and the only one a feat asked for before anything carried
 #: it: `f3736` narrows its accuracy to a tome and there was no tome to
 #: narrow to. #517.
@@ -9130,6 +9130,10 @@ def outfit(
         # the hero's own cannot be made without it. A net took the hand from a
         # longsword for having cost a feat. #2022.
         own_arms = [w for w in carried if _role(w) == job]
+        # Fists need no hand, so they put no weapon away. #1966.
+        if own_arms and arm.natural and arm.ref not in wanted:
+            belt.append(arm)
+            continue
         if (job != "implement" and own_arms and arm.ref not in wanted
                 and not beats(arm, own_arms, shield, hand_to_spare(carried, free_hand))
                 and not any(gear_cost(ref, own_arms, (), 0, counts_as) >= NEVER
