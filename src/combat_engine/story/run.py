@@ -978,8 +978,20 @@ def _fight(
             if got >= least:
                 call([i], f"a {got} on the d20, needing {least}")
 
+    # Everybody who could ever walk on, each wave as often as it is due.
+    listed = sum(
+        len(w.refs) * (1 if w.when is not None else sum(
+            w.due(r) for r in range(1, max(w.at, w.until) + 1)))
+        for w in dressed.waves)
+
     def walk_on(waves: list[Wave], round_now: int) -> None:
         owed = sum(len(wave.refs) for wave in waves if wave.due(round_now))
+        # **Stopped here, since `MAX_ROUNDS` cannot**: a group that comes back
+        # every turn keeps the round from ending. #2015.
+        if len(step.arrived) + owed > listed:
+            raise RuntimeError(
+                f"{scene.id}: {len(step.arrived) + owed} would have walked "
+                f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now)
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
@@ -1031,7 +1043,8 @@ def _fight(
         for wave in dressed.waves:
             if wave.when is not None and wave.when[0] == "hit_by":
                 owner = str(wave.when[1]).rsplit("a", 1)[0]
-                if owner not in dressed.refs:
+                if not any(owner in refs for refs in (
+                        dressed.refs, *(w.refs for w in dressed.waves))):
                     step.notes.append(
                         f"{scene.id}: nobody here has {wave.when[1]}, so the "
                         f"{len(wave.refs)} it would bring cannot come")

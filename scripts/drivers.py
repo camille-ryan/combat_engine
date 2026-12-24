@@ -140687,6 +140687,14 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "hit, once however often it hit, and in no other",
         f"hits {struck}, came {cames}")
 
+    def lonely(foes: list[dict]) -> bool:
+        made, _ = play([*foes, {**late, "when": {"hit_by": "m4609a2"}}])
+        return any("nobody here has m4609a2" in n for n in made.notes)
+    out.that(
+        lonely([guards]) and not lonely([guards, {**oiler, "at": 2}]),
+        "the log says so when nobody in the fight has that power, and does "
+        "not when the one who has it walks on later")
+
 
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,
