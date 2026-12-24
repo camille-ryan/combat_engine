@@ -850,7 +850,7 @@ def resolve(
             out.waves.append(Wave(
                 at=spec.at, every=spec.every, until=spec.until,
                 refs=picked, flavour=flavour, worth=spec.worth,
-                name=spec.name))
+                name=spec.name, when=spec.when, says=spec.says))
             unpaid = sum(float(_facts(r)[0]) for r in picked)
             if spec.worth:
                 # A wave that earns XP is paid for out of the budget, the
@@ -863,10 +863,17 @@ def resolve(
                 # module states the rule, so it is followed and reported
                 # rather than overridden.
                 out.notes.append(
-                    f"{scene.id}: a wave of {spec.count} arrives from round "
-                    f"{spec.at} and is worth no XP by the module's own rule, "
+                    f"{scene.id}: a wave of {spec.count} arrives "
+                    + (f"by {spec.when[0]}" if spec.when
+                       else f"from round {spec.at}")
+                    + " and is worth no XP by the module's own rule, "
                     f"so {unpaid:.0f} XP of threat is unpriced"
                 )
+            if spec.when is not None:
+                word, value = spec.when
+                out.notes.append(
+                    f"{scene.id}: {spec.count} wait on {word} {value}")
+                continue
             out.notes.append(
                 f"{scene.id}: {spec.count} arrive at the start of round "
                 f"{spec.at}"

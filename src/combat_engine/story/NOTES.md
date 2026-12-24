@@ -3656,3 +3656,22 @@ it is opened: held to pages alone, a third of it could never be told.
 six adventures, 297 are only for the person running the game and are held, and
 "the PCs" becomes "the party". The reply is cleaned too, but only of words that
 point out of the story: somebody's ledger may have a page 31.
+
+## Some foes wait for something to happen (#2015)
+
+Of 124 fights in six adventures, 32 have somebody who is not there at the
+start. Most come by a round: *"they hear the fight"* is a walk, so it is squares
+off the map over their speed, written by a person in `at`. The other few wait
+on an event the page names, which is `FoeSpec.when`: a power that hits, one of
+their own kind falling, so many heroes bloodied at once, or a die each round.
+
+**A fifth word was built and taken out.** One boss calls a helper with a power,
+but the AI never uses that power (`#2031`), so the word would have been
+accepted and done nothing. Its helpers come by round.
+
+**A helper on the party's side cannot use `when`**, because nothing prints one.
+**A fight where every line waits is refused**: it would never start.
+
+**The rule for a power that hits is checked over twelve seeds**, against how
+often it really hit. The first board never let it hit at all, so it passed by
+never asking.

@@ -368,10 +368,9 @@ design.
   start, so it is printed. `alert` is accepted and does nothing yet, and
   that is asserted rather than implied.
 * **Reinforcements must state `until`** — with no last round they are an
-  unbounded fight, and one that earned XP an unbounded reward. `worth=False`
-  earns nothing, and **an unpriced wave is said out loud** because it is
-  difficulty nobody paid for. Waves are **not** in `refs`; the opening board
-  is the same size with and without one. An arrival needs all of
+  unbounded fight and reward. `worth=False` earns nothing, and **an unpriced
+  wave is said out loud**. **`when` is for an event only** (`WHENS`); a walk is
+  a round, `at`. Waves are **not** in `refs`. An arrival needs all of
   `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour` — or
   it is scenery.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by

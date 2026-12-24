@@ -7,16 +7,16 @@ mostly start them all together, which is a harder fight than the book's.
 
 SF is one of the six converted adventures; its folder's name is a printed word.
 
-* **33 fights** have monsters who join after the start.
-* **14 of them** already do, but only in the copies waiting to go live. In the
-  live copies it is 1.
-* **19 do not, in any copy.**
+* **32 fights** have monsters who join after the start.
+* **14 of them** already did, in the copies then waiting to go live.
+* **18 did not, in any copy.** First counted as 19: pyramid C2's page has them
+  there from the start.
 * About 8 more are unclear: hidden at first, or waiting a moment. Not counted.
 
-| how the 19 join | fights |
+| how the 18 join | fights |
 |---|---|
 | **in a round the page gives, or we can work out** (7) | slaying-stone 11; thunderspire A2-1, H6, W4; pyramid P1, P2, D1 |
-| **they hear the fight, or somebody calls** (7) | SF area 4, area 13; thunderspire C4, H3, H4, T2; pyramid C2 |
+| **they hear the fight, or somebody calls** (6) | SF area 4, area 13; thunderspire C4, H3, H4, T2 |
 | **a monster's own power brings them** (2) | slaying-stone 6, 7 |
 | **one of their side falls** (1) | pyramid S2 |
 | **a die rolled each round** (1) | pyramid S1 |
@@ -33,16 +33,20 @@ waiting copies only. For W4 that covers one of its two groups.
 
 A line of foes gets one new field, `when`, in place of `at`:
 
-    {"count": 3, "name": "...", "when": {"heard": 2}}
     {"count": 1, "name": "...", "when": {"hit_by": "<power ref>"}}
-    {"count": 1, "name": "...", "when": {"used": "<power ref>"}}
     {"count": 1, "name": "...", "when": {"fallen": 1}}
     {"count": 2, "name": "...", "when": {"bloodied_heroes": 2}}
     {"count": 4, "name": "...", "when": {"roll": 10}}
 
-* `heard: 2` means two rounds after the fight starts: the walk from their room.
-  The page seldom gives it, so a person writes it and notes that it is a guess.
-* `roll: 10` is a d20 at the start of each round, from the scene's own dice.
+* `fallen` counts their own kind only.
+* `roll: 10` is a d20 at the start of each round after the first, from the
+  scene's own dice.
+* **Two words of the first draft are gone.** "They heard the fight" is only a
+  walk, so it is a round: squares off the map over speed, in `at`. "A power was
+  used" had one fight, and the AI never uses that power (#2031), so those come
+  by round too.
+* Helpers cannot use `when`: a line of them comes by its round.
+* A fight where every line waits is refused. It would never start.
 * A word the loader does not know, or `when` beside `at`, is refused.
 * Without `when`, nothing changes.
 * **Not covered:** the door in SF area 15. A fight has no doors to open.
@@ -55,7 +59,8 @@ code as today's waves, so it takes turns and is paid for the same way.
 
 **If the party clears the board first:**
 
-* A group that has heard the fight comes at once, as a wave does today (#1994).
+* A group with a round comes at once, as a wave does today (#1994).
+* A group waiting on the die comes at once too: it was always coming.
 * A group whose event can no longer happen does not come. The fight ends.
 * Nobody is paid for a group that never came. That is already how it works.
 
@@ -68,8 +73,7 @@ joins. We do not know the door, so we use the page's first case and say so.
   has no groups to remember.
 * The scene keeps a count of the dead by kind. A group that never came is not in
   it, so it is still there if the party comes back.
-* **To check first:** a second visit takes the dead out of the opening group. I
-  do not see it do the same for later groups, so a dead wave may come back.
+* A second visit now takes the dead out of later groups too (#2019).
 * The save file does not change.
 
 ## What the DM and the player may be told
@@ -91,7 +95,7 @@ joins. We do not know the door, so we use the page's first case and say so.
 * Nothing the player or the DM is given names it before it joins.
 * A scene without `when` gives the same board as before.
 * Each of those broken on purpose and seen to go red.
-* The 19 fights played before and after, same seeds.
+* The 18 fights played before and after, same seeds.
 
 ## Not in this plan
 
