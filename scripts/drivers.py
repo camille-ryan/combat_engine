@@ -140725,8 +140725,10 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
     they are not on the board, and a party that wins first never meets them,
     is not paid for them, and has still won.
     """
+    import json
     from pathlib import Path
 
+    from combat_engine.db import NAMES
     from combat_engine.engine import Ident, Team
     from combat_engine.engine.components import Health, Initiative
     from combat_engine.engine.query import alive
@@ -140816,33 +140818,38 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         return " ".join(line.shown for line in made.lines)
 
     # one of its own kind falls
-    kin = {"count": 2, "name": "", "role": "soldier", "rank": "standard",
-           "words": ["humanoid"]}
-    made, seen = play([kin, {**kin, "count": 1, "when": {"fallen": 1},
-                             "says": "A door bangs."}])
-    out.that(
-        len(made.enemies) == 2,
-        "a foe that waits is not in the opening board", f"{made.enemies}")
-    same = bool(seen) and seen[0]["came"][0][0] in made.enemies
-    out.that(
-        len(seen) == 1 and same and seen[0]["down"] >= 1
-        and seen[0]["placed"],
-        "one that waits on its own kind falling walks on once, after one "
-        "has fallen, alive and in the turn order", f"{seen}")
-    out.that(
-        made.arrived == made.arrived_worth and len(made.arrived) == 1
-        and "A door bangs." in shown(made),
-        "it is paid for once, and the players hear the page's own words",
-        f"{made.arrived}, {made.arrived_worth}")
-    before = [line for line in made.lines[:next(
-        (n for n, line in enumerate(made.lines)
-         if "door bangs" in line.shown), 0)]]
-    out.that(
-        bool(before) and not any(
-            "wait" in line.shown or "fallen" in line.shown
-            for line in before),
-        "and nothing shown to the players before that says it is waiting",
-        f"{[line.shown for line in before][:4]}")
+    names = json.loads(NAMES.read_text()) if NAMES.exists() else {}
+    if "m859" not in names:
+        out.skip("its own kind falling needs a named creature, and there are "
+                 "no names here")
+    else:
+        # Named, or the draw may hand the two groups different kinds.
+        kin = {"count": 2, "name": names["m859"]["name"], "rank": "standard"}
+        made, seen = play([kin, {**kin, "count": 1, "when": {"fallen": 1},
+                                 "says": "A door bangs."}])
+        out.that(
+            len(made.enemies) == 2,
+            "a foe that waits is not in the opening board", f"{made.enemies}")
+        same = bool(seen) and seen[0]["came"][0][0] in made.enemies
+        out.that(
+            len(seen) == 1 and same and seen[0]["down"] >= 1
+            and seen[0]["placed"],
+            "one that waits on its own kind falling walks on once, after one "
+            "has fallen, alive and in the turn order", f"{seen}")
+        out.that(
+            made.arrived == made.arrived_worth and len(made.arrived) == 1
+            and "A door bangs." in shown(made),
+            "it is paid for once, and the players hear the page's own words",
+            f"{made.arrived}, {made.arrived_worth}")
+        before = [line for line in made.lines[:next(
+            (n for n, line in enumerate(made.lines)
+             if "door bangs" in line.shown), 0)]]
+        out.that(
+            bool(before) and not any(
+                "wait" in line.shown or "fallen" in line.shown
+                for line in before),
+            "and nothing shown to the players before that says it is waiting",
+            f"{[line.shown for line in before][:4]}")
 
     # another kind falling is not its own
     made, seen = play([START, {**late, "when": {"fallen": 1}}])
@@ -140899,11 +140906,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "less its dead", f"{left}, {dead}")
 
     # a power that hits
-    import json
-
-    from combat_engine.db import NAMES
     from combat_engine.engine.events import Hit
-    names = json.loads(NAMES.read_text()) if NAMES.exists() else {}
     if not {"m4609", "m298"} <= names.keys():
         out.skip("hit_by needs a named creature, and there are no names here")
         return
