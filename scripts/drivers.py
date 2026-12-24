@@ -103750,10 +103750,14 @@ def a_stand_in_is_the_level_the_page_prints(out: Result) -> None:
             for page in (1, 3, 6):
                 got, _ = levels(name="zz probe", rank=rank, role=role,
                                 level=page)
-                if not got or any(abs(n - page) > 1 for n in got):
+                if got != {page}:
                     wrong.append((rank, role, page, sorted(got)))
-    out.that(not wrong, "a stand-in is within a level of the one the page "
-             "prints, whatever its rank or role", f"{wrong[:4]}")
+    out.that(not wrong, "a stand-in is the level the page prints, whatever "
+             "its rank or role", f"{wrong[:4]}")
+    alike, _ = levels(name="zz probe", rank="elite", role="controller",
+                      words=["natural", "humanoid", "human"], level=6)
+    out.that(alike == {6}, "even where a creature more like it is a level off",
+             f"{sorted(alike)}")
 
     got, notes = levels(name="zz probe", level=9)
     out.that(bool(got) and max(got) <= 3 + cast_list.BAND + 1,

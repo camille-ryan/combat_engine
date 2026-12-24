@@ -618,9 +618,12 @@ def _draw_for(
             pitch_at = _page_level(spec, scene, party_level, out)
         candidates = _pool(spec, pitch_at)
         if spec.level:
-            near = [r for r in candidates
-                    if abs(_facts(r)[1] - pitch_at) <= 1]
-            candidates = near or candidates
+            # The printed level itself before a better likeness a level off:
+            # one level over took a boss fight from hard to never won.
+            off = min((abs(_facts(r)[1] - pitch_at) for r in candidates),
+                      default=0)
+            candidates = [r for r in candidates
+                          if abs(_facts(r)[1] - pitch_at) == off]
         if spec.words:
             matching = [
                 r for r in candidates if set(spec.words) & _facts(r)[2]
