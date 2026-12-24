@@ -100782,10 +100782,13 @@ def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
         skills = {n["skill"] for n in node.get("all", [node]) if set(n) == {"skill"}}
         if skills:
             wants[row["ref"]] = skills
-    held, bare, chosen = 0, [], set()
+    held, bare, chosen, apart = 0, [], set(), []
     for cls in chargen.CLASSES:
         for seed in range(12):
             sheet = Party.of([cls], level=10, seed=seed).sheets[0]
+            # What the page puts first for a player is what they would be dealt.
+            if seed < 4 and maker.dealt(cls, level=10, seed=seed).feats != sheet.feats:
+                apart.append((cls, seed))
             given = chargen.given_skills(cls, sheet.race, sheet.chassis)
             for feat in wants.keys() & set(sheet.feats):
                 held += 1
@@ -100796,6 +100799,8 @@ def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
     out.that(held > 20 and not bare, "nobody dealt has such a feat without the skill",
              f"{held} held, without {bare[:3]}")
     out.that(len(chosen) >= 5, "and a skill the hero picked will do", f"{sorted(chosen)}")
+    out.that(not apart, "and a player who changes nothing gets those same feats",
+             f"{apart[:4]}")
 
     # The hero page, for a paladin of each kind: only the first is given `religion`.
     def feats(cls: str, kind: str, *skills: str) -> set[str]:
