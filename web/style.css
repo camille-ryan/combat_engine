@@ -1565,6 +1565,8 @@ body.tabletop:not(.replay-page) main {
    as one voice. `browser.py` asserts these class names. */
 
 .story-body { max-width: 52rem; margin: 0 auto; padding: 1rem; }
+/* The fight page's three columns are not for this one. */
+.story-body main { display: block; padding: .75rem 0; }
 .story-head { border-bottom: 1px solid #333; padding-bottom: .5rem; }
 .scene-line { opacity: .75; font-size: .9rem; }
 .story-head { flex-wrap: wrap; }
@@ -1614,6 +1616,9 @@ body.tabletop:not(.replay-page) main {
 .asking input { flex: 1; padding: .4rem; }
 .waiting { opacity: .6; font-style: italic; margin: .5rem 0; }
 .over { font-weight: bold; margin: .5rem 0; }
+.rests { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.rests[hidden] { display: none; }
+.rest-why { font-size: .85rem; }
 .next-adventure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .next-adventure[hidden] { display: none; }
 .next-adventure .settings-note { flex-basis: 100%; margin-left: 0; }

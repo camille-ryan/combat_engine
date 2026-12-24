@@ -739,6 +739,10 @@ class PlayOn(BaseModel):
     module: str
 
 
+class Rest(BaseModel):
+    night: bool = False
+
+
 class Said(BaseModel):
     """What the person's character says and does this beat."""
 
@@ -797,6 +801,16 @@ def read_story(story_id: str) -> dict:
 def advance_story(story_id: str) -> dict:
     made = _story(story_id)
     story_mode.advance(made, director=_director(made))
+    return story_mode.state(made)
+
+
+@app.post("/api/story/{story_id}/rest")
+def rest_story(story_id: str, body: Rest) -> dict:
+    made = _story(story_id)
+    try:
+        story_mode.rest(made, night=body.night)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return story_mode.state(made)
 
 
