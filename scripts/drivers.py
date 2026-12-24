@@ -101707,9 +101707,9 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     out.that(during > without == over,
              "a bonus gained in the fight is seen at the next decision, and one"
              " that has ended is not", f"{without}, {during}, {over}")
-    out.that(same == rate < risen,
-             "what depends on the moment as well is read once a round, and has it"
-             " the round after", f"{rate}, {same}, {risen}")
+    out.that(rate < same == risen,
+             "what depends on the moment as well has it at the next decision, and"
+             " the same the round after", f"{rate}, {same}, {risen}")
     threat.clear()
 
     # A creature that ran is as dangerous as ever by its own next turn.
@@ -141941,6 +141941,67 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
     )
 
 
+def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None:
+    """What a power is worth is kept, so each answer is set against one asked with
+    nothing kept. The numbers must also differ, or nothing here was tested.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (4, 6))
+    foe = dummy.spawn(w, 1, (5, 6), team=Team.ENEMY)
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [replace(chargen.PRINTED[r]) for r in ("w3610", "w3594")]
+    gear.stowed.clear()
+    gear.stowed.add("w3594")
+    gear.shield = 0
+    Encounter(w).start()
+    w.turn = me
+
+    def ask() -> tuple[float, float]:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.row_damage(w, me, "mba")
+        T.clear()
+        T.keep_up(w)
+        return kept, T.row_damage(w, me, "mba")
+
+    sound, _ = ask()
+    c = Cast(world=w, me=foe, ref="drv")
+    c.condition(Condition.WEAKENED, on=me, until=When.ENCOUNTER)
+    weak, fresh = ask()
+    out.that(weak == fresh != sound, "weakened, its swing is worth less",
+             f"{sound}, kept {weak}, fresh {fresh}")
+    gear.stowed.discard("w3594")
+    gear.stowed.add("w3610")
+    small, fresh = ask()
+    out.that(small == fresh != weak, "with a dagger drawn, what the dagger does",
+             f"kept {small}, fresh {fresh}")
+
+    def kept() -> bool:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        return (me, "mba") in T.memo(w, T.ROWS)
+
+    out.that(kept(), "with nothing changed, the worth is kept")
+    body = w.need(me, Health)
+    body.hp -= 1
+    out.that(kept(), "and with a scratch, still kept")
+    body.hp = body.max_hp // 2
+    out.that(not kept(), "and once bloodied, it is asked again")
+
+
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.
 
@@ -179431,6 +179492,10 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "worth_follows_the_creature": (
+        a_powers_worth_is_measured_again_when_its_owner_changes,
+        "weakened, bloodied or holding something else, a power is worth something else (#2003)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,

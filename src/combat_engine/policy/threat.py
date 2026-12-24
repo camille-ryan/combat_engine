@@ -192,16 +192,32 @@ def _passing(world: Any, eid: int) -> set[int]:
         for who, m in eff.mods if who == eid}
 
 
-def keep_up(world: Any) -> None:
-    """Forget what a creature's rows were worth once its own bonuses have changed.
-
-    A row is measured once a fight, which was right while the estimate read no
-    bonus: a stance taken later never showed, and a bonus for one turn stayed.
-    So did a rider whose only use had gone. Asked before every decision, and
-    does nothing until something has happened. #1923.
-    """
+def _condition(world: Any, eid: int) -> tuple:
+    """What about a creature changes what its rows are worth. #2003."""
     from combat_engine.engine.dsl import get
 
+    held, known = world.get(eid, Mods), world.get(eid, Powers)
+    health, gear = world.get(eid, Health), world.get(eid, Gear)
+    passing = _passing(world, eid)
+    return (
+        tuple(m for m in held.items if m.what in _PRICED and id(m) not in passing)
+        if held is not None else (),
+        tuple(sorted((r, n) for r, n in known.used.items()
+                     if (p := get(r)) is not None and getattr(p, "on", None) is not None))
+        if known is not None else (),
+        tuple(e.id for e in world.effects.of(eid)),
+        health is not None and health.hp * 2 <= health.max_hp,
+        tuple((w.ref, w.enhancement) for w in gear.held) if gear is not None else (),
+    )
+
+
+def keep_up(world: Any) -> None:
+    """Forget what has gone old: what a creature's rows are worth once it has changed,
+    and what depends on where everybody is once somebody has moved.
+
+    Asked before every decision, and does nothing until something has happened.
+    #1923, #1988, #2003.
+    """
     seen = memo(world, SEEN)
     told = len(world.bus.log)
     if seen.get("log") == told:
@@ -210,29 +226,22 @@ def keep_up(world: Any) -> None:
     standing = tuple(
         (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid))
         for eid in creatures(world))
-    if seen.get("standing", standing) != standing:
-        for which in PLACED:
-            memo(world, which).clear()
+    moved = seen.get("standing", standing) != standing
     seen["standing"] = standing
-    for eid, held in world.each(Mods):
-        known = world.get(eid, Powers)
-        passing = _passing(world, eid)
-        now = (
-            tuple(m for m in held.items if m.what in _PRICED and id(m) not in passing),
-            tuple(sorted(
-                (r, n) for r, n in known.used.items()
-                if (p := get(r)) is not None and getattr(p, "on", None) is not None
-            )) if known is not None else (),
-        )
+    for eid in creatures(world):
+        now = _condition(world, eid)
         if seen.get(eid, now) != now:
             for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
                 store = memo(world, which)
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
             memo(world, BOARDS).pop(eid, None)
-            # Only what a row does on the measuring board. What depends on where
-            # everybody stands is above.
+            # An effect changes the chance to hit as well, with nobody moving.
+            moved = True
         seen[eid] = now
+    if moved:
+        for which in PLACED:
+            memo(world, which).clear()
 
 
 def clear() -> None:
