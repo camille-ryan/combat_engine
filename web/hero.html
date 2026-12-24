@@ -17,11 +17,20 @@
       <section id="step">
         <h2 id="step-title">Loading…</h2>
         <p id="step-note"></p>
+        <div id="step-link"></div>
         <p id="undone" role="status" hidden></p>
-        <div id="groups"></div>
+        <div id="body">
+          <div id="groups"></div>
+          <div id="detail" hidden>
+            <div id="detail-card" tabindex="0" role="region" aria-label="The whole card"></div>
+            <p id="detail-more" aria-hidden="true">There is more below ↓</p>
+            <button id="detail-pick" type="button"></button>
+          </div>
+        </div>
       </section>
       <aside id="hero">
         <div id="hero-mini"></div>
+        <p id="thinking" role="status" hidden>Working it out…</p>
         <h3 id="hero-title"></h3>
         <table id="hero-numbers"></table>
         <p id="hero-holds"></p>

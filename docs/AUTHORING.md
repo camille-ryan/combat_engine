@@ -916,11 +916,18 @@ It will come back with one of two answers:
   `defect="<plain words>"`, and that is the end of it.
 
 ```python
-@power("m2515a1", ..., defect="the printed attack line has no defence in the compendium")
-def m2515a1(c: Cast) -> None:
-    """The card prints "+16 vs ;" and no defence at all, and the row is that
-    attack -- so there is nothing left to play and nothing to guess."""
+@power("m850a2", ..., defect="the printed attack line names no defence")
+def m850a2(c: Cast) -> None:
+    """A real attack of this creature's own, and the card lost the word that
+    says which defence it is against."""
 ```
+
+**A roll the import made up is not a lost defence.** `+12 vs ; 2d6+5 damage..
+The m959 makes two slam attacks.` is the card's own sentence with a pasted
+roll in front, and the extra full stop is the mark of it.
+`etl.monster._drop_pasted_roll` takes those out, so a spec should not show you
+one. Write the sentence: it points to another power, and that power has the
+roll. #612.
 
 `defect=` is the fifth marker and the only one whose value is **plain words
 rather than a symbol**, because there is no symbol: no verb anybody writes will

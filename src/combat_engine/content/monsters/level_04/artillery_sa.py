@@ -162,23 +162,21 @@ from combat_engine.engine.triggers import (
 # --------------------------------------------------------------------------
 
 
-def _one_then_two(c: Cast, single: str, pair: str) -> None:
+def _one_then_two(c: Cast, single: str, pair: str, *, reach: int = 1) -> None:
     """"It makes a gore attack and two claw attacks."
 
-    The three dragons in this batch each print a multi-attack whose content is
-    entirely two named rows, and whose own attack line did not survive
-    extraction -- "+9 vs or (whichever is lower);" with no defence and no
-    damage. So there is nothing here to roll: the row spends the action and
-    the named rows do the work. `c.use_power` rather than `c.basic`, because
-    the card names *which* rows and a monster's basic is only one of them.
+    There is nothing here to roll: the row spends the action and the named
+    rows do the work. `c.use_power` rather than `c.basic`, because the card
+    names *which* rows and a monster's basic is only one of them. `reach` is
+    the named rows' own.
     """
-    first = _adjacent_foe(c, c.ref)
-    if first is not None:
-        c.use_power(single, on=first)
-    for _ in range(2):
-        victim = _adjacent_foe(c, c.ref)
+    for ref in (single, pair, pair):
+        victim = c.choose(
+            sorted(foe for foe in c.enemies() if c.distance(foe) <= reach),
+            f"{c.ref}: which enemy",
+        )
         if victim is not None:
-            c.use_power(pair, on=victim)
+            c.use_power(ref, on=victim)
 
 
 def _two_or_one(c: Cast, pair: str, single: str, *, step: int = 0) -> None:
@@ -1469,10 +1467,9 @@ def m3571a1(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m3571a2(c: Cast) -> None:
-    _one_then_two(c, "m3571a0", "m3571a1")
+    _one_then_two(c, "m3571a0", "m3571a1", reach=2)
 
 
 @power(
@@ -1514,7 +1511,6 @@ _M3571_BLOODIED = "it is first bloodied"
     keywords=[Keyword.LIGHTNING],
     trigger=_M3571_BLOODIED,
     on=Trigger(Bloodied, about_me, _M3571_BLOODIED),
-    defect="the printed attack line names no defence",
 )
 def m3571a4(c: Cast) -> None:
     _recharge_and_fire(c, "m3571a3")

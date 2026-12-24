@@ -565,6 +565,15 @@ class HeroFixDTO(BaseModel):
     answers: dict[str, str] = Field(default_factory=dict)
 
 
+class HeroPowerDTO(BaseModel):
+    """A power that comes with a pick: a people's own, a theme's or an item's."""
+
+    name: str
+    #: `at-will`, `encounter` or `daily`: which colour its band is.
+    usage: str
+    text: str = ""
+
+
 class HeroOptionDTO(BaseModel):
     """One thing a player could pick while making a hero. #1950."""
 
@@ -585,7 +594,19 @@ class HeroOptionDTO(BaseModel):
     follows: str = ""
     #: Which shelf of a long list it goes on.
     shelf: str = ""
-    #: On a class only: what its paper mini is made of.
+    #: What to write above it and those like it, where the list is in parts.
+    heading: str = ""
+    #: It raises both abilities this build leans on.
+    both: bool = False
+    #: The shelves it goes on, where that can be several.
+    shelves: list[str] = Field(default_factory=list)
+    #: On a power only: `at-will`, `encounter` or `daily`.
+    usage: str = ""
+    #: The powers that come with it, each printed under its own band.
+    powers: list[HeroPowerDTO] = Field(default_factory=list)
+    #: One short line for a small card. The rest shows beside the list.
+    brief: str = ""
+    #: What its paper mini is made of, where it has one.
     mini: MiniDTO | None = None
 
 
@@ -607,15 +628,27 @@ class HeroGroupDTO(BaseModel):
     note: str = ""
     #: What a button would pick here, in one press.
     suggested: list[str] = Field(default_factory=list)
+    #: Small cards, with the whole of one shown beside them.
+    browse: bool = False
+    #: Whether the list comes best first. If not, it goes from A to Z.
+    ranked: bool = True
     #: Set on a group that starts closed: what its lid says.
     fold: str = ""
     slots: list[HeroSlotDTO] = Field(default_factory=list)
+
+
+class HeroLinkDTO(BaseModel):
+    """A button to the step that decides what this one holds."""
+
+    label: str
+    step: str
 
 
 class HeroStepDTO(BaseModel):
     key: str
     title: str
     note: str = ""
+    link: HeroLinkDTO | None = None
     groups: list[HeroGroupDTO] = Field(default_factory=list)
 
 

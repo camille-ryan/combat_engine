@@ -32,12 +32,26 @@ const state = {
   open: new Set(),
   find: {},
   shelf: {},
+  //: Lists the player asked to see from A to Z.
+  az: new Set(),
+  //: The card shown whole beside a list of small ones, by step.
+  look: {},
   //: The numbers before the last pick, to show what it changed.
   before: null,
   saved: null,
 };
 
 /** The last step is the page's own: the server has no question for it. */
+/** Lists that close on the pick, since it brings a question of its own. */
+const SHUTS = /^(race|background):/;
+
+const KINDS = { "at-will": "At-will", encounter: "Encounter", daily: "Daily" };
+
+/** The order every sheet lists them in. */
+const ABILITIES = ["Strength", "Constitution", "Dexterity", "Intelligence", "Wisdom", "Charisma"];
+
+const SHELVES = [...ABILITIES, ...Object.values(KINDS)];
+
 const NAME = { key: "name", title: "Name", note: "", groups: [] };
 const steps = () => [...state.draft.steps, NAME];
 
@@ -52,10 +66,25 @@ async function call(path, body, method = body ? "POST" : "GET") {
 
 const picks = () => ({ level: state.level, seed: state.seed, group: state.group, story: state.story, answers: state.answers });
 
+/** Draw again where the player is: same place on the page, same button in focus. */
+function redraw() {
+  const top = $("groups").scrollTop;
+  const on = document.activeElement?.dataset?.ref;
+  draw();
+  $("groups").scrollTop = top;
+  if (on) document.querySelector(`#groups [data-ref="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+}
+
 let asking = 0;
+/** Show the pick at once, then ask the server what it changes. */
 async function refresh() {
   const mine = ++asking;
+  if (state.draft) {
+    state.draft.undone = [];
+    redraw();
+  }
   document.body.classList.add("busy");
+  const slow = setTimeout(() => ($("thinking").hidden = false), 500);
   try {
     const draft = await call("/api/hero/draft", picks());
     if (mine !== asking) return; // a later pick is already on its way
@@ -64,16 +93,15 @@ async function refresh() {
     state.level = draft.level;
     $("level").value = draft.level;
     state.answers = draft.answers;
-    // The cards are drawn afresh: stay where the player was, on the button they pressed.
-    const top = $("step").scrollTop;
-    const on = document.activeElement?.dataset?.ref;
-    draw();
-    $("step").scrollTop = top;
-    if (on) document.querySelector(`#groups [data-ref="${CSS.escape(on)}"]`)?.focus({ preventScroll: true });
+    redraw();
   } catch (err) {
     say(`That did not work: ${err.message}`);
   } finally {
-    if (mine === asking) document.body.classList.remove("busy");
+    clearTimeout(slow);
+    if (mine === asking) {
+      document.body.classList.remove("busy");
+      $("thinking").hidden = true;
+    }
   }
 }
 
@@ -103,7 +131,7 @@ function choose(group, ref) {
   const picked = mine(group);
   if (picked.includes(ref)) settle(group, picked.filter((r) => r !== ref));
   else if (full(group)) say("Unpick one first.");
-  else if (group.slots[0].id.startsWith("race:")) {
+  else if (SHUTS.test(group.slots[0].id)) {
     state.open.delete(`${group.slots[0].id}/${group.title}`);
     settle(group, [ref]);
   }
@@ -140,21 +168,53 @@ function face(mini, label) {
   return canvas;
 }
 
+/** Do what a button beside a card says, and pick the card. */
+function take(group, option, fix) {
+  const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
+  if (!on && full(group)) return say("Unpick one first.");
+  for (const [slot, ref] of Object.entries(fix.answers)) {
+    if (ref) state.answers[slot] = ref;
+    else delete state.answers[slot];
+  }
+  if (on || group.fold) return refresh();
+  return choose(group, option.ref);
+}
+
+function fixes(group, option) {
+  const box = div("pick-fixes");
+  for (const fix of option.fixes) box.append(button(fix.label, "fix", () => take(group, option, fix)));
+  return box;
+}
+
+/** All a card says. */
+function whole(b, group, option) {
+  if (option.mini) b.append(face(option.mini, option.label));
+  const head = option.usage ? band(option.label, option.usage) : div("pick-head", option.label);
+  b.append(head);
+  const tags = option.usage ? b : head;
+  if (group.suggested.includes(option.ref)) tags.append(div("pick-tag", "Suggested"));
+  if (option.both) tags.append(div("pick-tag both-tag", "Raises both"));
+  if (option.follows) tags.append(div("pick-tag", `Builds on ${option.follows}`));
+  if (option.facts) b.append(div("pick-facts", option.facts));
+  if (option.why) b.append(div("pick-why", option.why));
+  for (const line of option.leads) b.append(div("pick-leads", line));
+  if (option.text) b.append(div("pick-text", option.text));
+  for (const power of option.powers) {
+    const own = div("pick-power");
+    own.append(band(power.name, power.usage));
+    if (power.text) own.append(div("pick-text", power.text));
+    b.append(own);
+  }
+  return b;
+}
+
 function card(group, option) {
   const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
-  const take = (fix) => {
-    if (!on && full(group)) return say("Unpick one first.");
-    for (const [slot, ref] of Object.entries(fix.answers)) {
-      if (ref) state.answers[slot] = ref;
-      else delete state.answers[slot];
-    }
-    if (on || group.fold) return refresh();
-    return choose(group, option.ref);
-  };
   // On a group that costs something, the card does what its first button says.
   const b = button("", "pick", () => {
-    if (!group.fold) choose(group, option.ref);
-    else if (option.fixes.length) take(option.fixes[0]);
+    if (b.dataset.peek) look(group, option);
+    else if (!group.fold) choose(group, option.ref);
+    else if (option.fixes.length) take(group, option, option.fixes[0]);
   });
   b.dataset.ref = option.ref;
   if (option.why) b.classList.add("grey");
@@ -165,24 +225,91 @@ function card(group, option) {
   }
   // What the hero gets here if the player leaves it.
   if (!on && group.slots.some((s) => s.picked === option.ref)) b.classList.add("would");
-  if (option.mini) b.append(face(option.mini, option.label));
-  const head = div("pick-head", option.label);
-  if (group.suggested.includes(option.ref)) head.append(div("pick-tag", "Suggested"));
-  if (option.follows) head.append(div("pick-tag", `Builds on ${option.follows}`));
-  b.append(head);
-  if (option.facts) b.append(div("pick-facts", option.facts));
-  if (option.why) b.append(div("pick-why", option.why));
-  for (const line of option.leads) b.append(div("pick-leads", line));
-  if (option.text) b.append(div("pick-text", option.text));
+  if (group.browse) return small(b, group, option);
+  whole(b, group, option);
   if (!option.fixes.length) return b;
   // Beside the card, not in it: a button cannot hold a button.
   const box = div("pick-box");
-  const fixes = div("pick-fixes");
-  for (const fix of option.fixes) {
-    fixes.append(button(fix.label, "fix", () => take(fix)));
-  }
-  box.append(b, fixes);
+  box.append(b, fixes(group, option));
   return box;
+}
+
+/** The top of a power's card, in the colour the fight gives that kind of power. */
+function band(name, usage) {
+  const top = div(`band usage-${usage}`, name);
+  top.append(div("band-kind", KINDS[usage] || usage));
+  return top;
+}
+
+/** A card with a line on it. The rest of it shows beside the list. */
+function small(b, group, option) {
+  b.classList.add("small");
+  if (option.mini) b.append(face(option.mini, option.label));
+  const words = div("small-words");
+  if (option.usage) b.append(band(option.label, option.usage));
+  else words.append(div("small-name", option.label));
+  if (group.suggested.includes(option.ref)) words.append(div("pick-tag", "Suggested"));
+  if (option.both) {
+    b.classList.add("both");
+    words.append(div("pick-tag both-tag", "Raises both"));
+  }
+  if (option.follows) words.append(div("pick-tag", `Builds on ${option.follows}`));
+  words.append(div("small-line", option.brief || option.facts));
+  if (option.why) words.append(div("small-why", option.why));
+  b.append(words);
+  // A mouse on its way to the panel crosses other cards: wait for it to stop.
+  let stop;
+  // Moved, not entered: a list drawn again slides a new card under a mouse at rest.
+  b.addEventListener("pointermove", (e) => {
+    clearTimeout(stop);
+    if (e.pointerType !== "touch") stop = setTimeout(() => look(group, option), 90);
+  });
+  b.addEventListener("pointerleave", () => clearTimeout(stop));
+  b.addEventListener("focus", () => look(group, option));
+  // A finger cannot point: its first tap shows the card, and a second picks it.
+  b.addEventListener("pointerdown", (e) => {
+    const shown = $("detail-card").firstChild?.dataset.ref === option.ref;
+    if (e.pointerType === "touch" && !shown) b.dataset.peek = "1";
+    else delete b.dataset.peek;
+  });
+  return b;
+}
+
+/** Show one card whole beside the list. */
+function look(group, option) {
+  const step = steps()[state.at].key;
+  state.look[step] = [group.slots[0].id, option.ref];
+  const box = emptied($("detail-card"));
+  const sheet = div("sheet");
+  sheet.dataset.ref = option.ref;
+  box.append(whole(sheet, group, option));
+  if (option.fixes.length) sheet.append(fixes(group, option));
+  box.scrollTop = 0;
+  const pick = $("detail-pick");
+  const on = mine(group).includes(option.ref);
+  pick.textContent = on ? "Unpick" : full(group) ? "Unpick one first" : `Pick ${option.label}`;
+  pick.disabled = !on && full(group);
+  pick.onclick = () => choose(group, option.ref);
+  below();
+}
+
+/** Say so when the card runs on past the bottom of the panel. */
+function below() {
+  const box = $("detail-card");
+  $("detail-more").classList.toggle("on", box.scrollHeight - box.scrollTop - box.clientHeight > 8);
+}
+
+/** What the panel shows before anything is pointed at: the last card, a pick, or a suggestion. */
+function lookAgain(now) {
+  const groups = now.groups.filter((g) => g.browse);
+  $("detail").hidden = !groups.length;
+  emptied($("detail-card"));
+  if (!groups.length) return;
+  const [slot, ref] = state.look[now.key] || [];
+  const group = groups.find((g) => g.slots[0].id === slot) || groups[0];
+  const all = listed(group);
+  const by = (r) => r && all.find((o) => o.ref === r);
+  look(group, by(ref) || by(mine(group)[0]) || by(group.suggested[0]) || all[0]);
 }
 
 /** What to say above each part of a list. The first part needs no words. */
@@ -215,19 +342,24 @@ function choicesOf(group) {
     box.append(count);
   }
   if (group.note) box.append(div("group-note", group.note));
+  const abc = group.browse && state.az.has(id);
   const all = listed(group);
-  const list = div("picks");
-  // Every class, people and power is on the page, never behind a button.
+  if (abc) all.sort((a, b) => a.label.localeCompare(b.label));
+  else if (!group.ranked)
+    all.sort((a, b) => (b.ref === "none") - (a.ref === "none") || shelfOf(a) - shelfOf(b) || a.label.localeCompare(b.label));
+  const list = div(group.browse ? "picks browse" : "picks");
+  // Every class, ancestry and power is on the page, never behind a button.
   const short = id.startsWith("class:") || all.length <= FIRST;
   const whole = short || id.startsWith("power:") || id.startsWith("race:");
-  // Once a people is picked, what it asks next should be in sight, not under the rest.
+  // Once one is picked, what it asks next should be in sight, not under the rest.
   const [picked] = mine(group);
-  const shut = id.startsWith("race:") && picked && !state.open.has(id);
+  const shut = SHUTS.test(id) && picked && !state.open.has(id);
+  const sum = group.browse && !shut ? div("sum") : null;
   const fill = () => {
     clear(list);
     if (shut) {
       list.append(card(group, all.find((o) => o.ref === picked)));
-      list.append(button("Show the other people", "more", () => {
+      list.append(button("Show the others", "more", () => {
         state.open.add(id);
         draw();
       }));
@@ -237,16 +369,22 @@ function choicesOf(group) {
     const shelf = state.shelf[id] || "";
     const found = all.filter(
       (o) =>
-        (!shelf || o.shelf === shelf) &&
-        (!word || `${o.label} ${o.facts} ${o.why} ${o.leads.join(" ")} ${o.text}`.toLowerCase().includes(word)),
+        (!shelf || o.shelf === shelf || o.shelves.includes(shelf)) &&
+        (!word || `${o.label} ${o.facts} ${o.why} ${o.leads.join(" ")} ${o.text} ${o.powers.map((p) => `${p.name} ${p.text}`).join(" ")}`.toLowerCase().includes(word)),
     );
     const shown = whole || state.open.has(id) ? found
       : found.filter((o, i) => i < FIRST || group.slots.some((s) => s.picked === o.ref));
+    if (sum) sum.textContent = shown.length < all.length ? `Showing ${shown.length} of ${all.length}.` : `All ${all.length} are showing.`;
     let part = 0;
+    let heading = "";
     for (const o of shown) {
-      if (shelfOf(o) > part && !group.suggested.includes(o.ref)) {
+      if (!abc && o.heading !== heading) {
+        heading = o.heading;
+        list.append(div("picks-rest", heading));
+      }
+      if (!abc && shelfOf(o) > part && !group.suggested.includes(o.ref)) {
         part = shelfOf(o);
-        list.append(div("picks-rest", PARTS[part]));
+        list.append(div("picks-rest", group.ranked ? PARTS[part] : "These ask for something this hero is not:"));
       }
       list.append(card(group, o));
     }
@@ -269,18 +407,33 @@ function choicesOf(group) {
       fill();
     });
     box.append(find);
-    const shelves = [...new Set(all.map((o) => o.shelf).filter(Boolean))].sort();
+    const shelves = [...new Set(all.flatMap((o) => [o.shelf, ...o.shelves]).filter(Boolean))].sort(
+      (a, b) => SHELVES.indexOf(a) - SHELVES.indexOf(b) || a.localeCompare(b));
     if (shelves.length > 1) {
       const row = div("shelves");
       for (const name of ["", ...shelves]) {
-        const chip = button(name || "All", "chip", () => {
+        const chip = button(ABILITIES.includes(name) ? name.slice(0, 3) : name || "All", "chip", () => {
           state.shelf[id] = name;
           for (const c of row.children) c.setAttribute("aria-pressed", String(c === chip));
           fill();
         });
         chip.setAttribute("aria-pressed", String(name === (state.shelf[id] || "")));
+        if (ABILITIES.includes(name)) chip.title = `Raises ${name}`;
         row.append(chip);
       }
+      box.append(row);
+    }
+    if (group.browse) {
+      const row = div("sorts");
+      for (const [text, on] of !group.ranked ? [] : [["Best for this hero first", false], ["A to Z", true]]) {
+        const chip = button(text, "chip", () => {
+          state.az[on ? "add" : "delete"](id);
+          draw();
+        });
+        chip.setAttribute("aria-pressed", String(on === abc));
+        row.append(chip);
+      }
+      row.append(sum);
       box.append(row);
     }
   }
@@ -311,7 +464,7 @@ function abilities(groups) {
     for (const o of slot.options) {
       const b = button(o.label, "chip", () => place(group, slot, o.ref));
       b.dataset.ref = o.ref;
-      b.setAttribute("aria-pressed", String(slot.picked === o.ref));
+      b.setAttribute("aria-pressed", String((state.answers[slot.id] || slot.picked) === o.ref));
       row.append(b);
     }
     box.append(row);
@@ -385,23 +538,36 @@ function drawHero() {
     ? `Trained in: ${[hero.skills.join(", "), more].filter(Boolean).join(", and ")}` : "";
 }
 
+/** How many picks a step asks for, and how many of them are still a guess. */
+function toPick(step) {
+  const real = (step.groups ?? []).flatMap((g) => g.slots)
+    .filter((s) => s.id !== "learn" && s.options.length > 1);
+  return [real.length, real.filter((s) => !(s.id in state.answers)).length];
+}
+
 function draw() {
   const all = steps();
   const now = all[state.at];
   const nav = emptied($("steps"));
   all.forEach((s, i) => {
-    const b = button(s.title, i < state.at ? "done" : "", () => go(i));
+    const [asked, left] = toPick(s);
+    const b = button(s.title, !left && (asked || i < state.at) ? "done" : "", () => go(i));
+    if (left && i < state.at) b.append(div("left", `${left} to pick`));
     if (i === state.at) b.setAttribute("aria-current", "step");
     nav.append(b);
   });
   $("step-title").textContent = now.title;
   $("step-note").textContent = now.note;
+  const link = emptied($("step-link"));
+  if (now.link)
+    link.append(button(now.link.label, "more", () => go(all.findIndex((s) => s.key === now.link.step))));
   const undone = state.draft.undone;
-  say(undone.length ? `That change undid these picks: ${undone.join(", ")}. A new one is suggested for each.` : "");
+  say(undone.length ? `That change undid these picks: ${undone.join(", ")}. Pick again, or keep what is suggested.` : "");
   const box = emptied($("groups"));
   if (now === all.at(-1)) box.append(naming());
   else if (now.key === "ability") box.append(abilities(now.groups));
   else for (const g of now.groups) box.append(choices(g));
+  lookAgain(now);
   drawHero();
   $("back").disabled = state.at === 0;
   $("rest").hidden = state.at === all.length - 1;
@@ -414,7 +580,7 @@ function go(at) {
   state.draft.undone = [];
   state.before = null;
   draw();
-  $("step").scrollTop = 0;
+  $("groups").scrollTop = 0;
 }
 
 /** Send the inn its hero, or word that nobody is coming, and go back there. */
@@ -450,6 +616,8 @@ async function save() {
   }
 }
 
+$("detail-card").addEventListener("scroll", below);
+addEventListener("resize", below);
 $("leave").hidden = !state.story;
 $("leave").addEventListener("click", () => join(null));
 $("level").disabled = Boolean(state.story);

@@ -23,6 +23,7 @@ area, were asking about a thing no board had.
 
 from __future__ import annotations
 
+import json
 from random import Random
 
 from combat_engine.engine import AC, FORT, REF, WILL, World, traps
@@ -72,7 +73,7 @@ _DEFENCES = {"ac": AC, "fortitude": FORT, "reflex": REF, "will": WILL}
 
 
 _TRAP_COLUMNS = (
-    "ref, level, perception_dc, attack, defence, damage, "
+    "ref, level, perception_dc, attack, defence, damage, damage_types, "
     "initiative, disable_skill, disable_dc, rider, "
     "secondary_attack, secondary_defence, secondary_rider")
 
@@ -142,7 +143,13 @@ def printed_trap(level: int, pick: Random | None = None) -> dict | None:
             "AND damage IS NOT NULL AND level <= ? ORDER BY level DESC, ref",
             (max(1, level),),
         ))
-    except Exception:            # no database, or a build without the table
+    except Exception as why:     # no database, or a build without the table
+        # A missing column is an old database under new code. Said out loud,
+        # because the fallback is made-up numbers on every board. #2005.
+        if "no such column" in str(why):
+            raise RuntimeError(
+                f"data/game.db is older than this code ({why}): rebuild it"
+            ) from why
         return None
     if not rows:
         return None
@@ -900,6 +907,8 @@ def arm(world: World, square: Square, *, level: int = 1, ref: str = "trap",
             # never printed and no way to tell. Empty says "unpriced", which
             # is a reading the hazard term can act on. #981.
             damage=(printed["damage"] or "") if printed else "",
+            damage_types=tuple(json.loads(printed["damage_types"] or "[]"))
+            if printed else (),
             # **The attack line, stored rather than closed over.** These
             # two were locals here, reachable only by the `strike` closure
             # below -- so a trap could fire the two ways that closure was

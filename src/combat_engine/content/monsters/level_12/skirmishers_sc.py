@@ -54,11 +54,7 @@ and `m1593a4` are written -- a hand-written ref set, `_M1593_KIN`, the way
 `compendium.stat_block_absent`, because the creature it names has no row
 in the import at all and no brief can cite what does not exist. #1671.
 
-**Two briefs arrived malformed and are reported rather than guessed.**
-m2341a1 and m2349a1 each print an attack line with no defence at all
-("+15 vs ; 4d8+5 damage.") in front of an Effect line naming the attacks they
-really make; the Effect line is what is written and the orphan line is
-dropped as extraction noise. m2105a3 reads "if it is in the space of a
+**One brief arrived malformed.** m2105a3 reads "if it is in the space of a
 m2105 it teleports to the space of a m2105", which is the creature's own ref
 standing in for something else, and is unwritable as it stands.
 
@@ -1793,6 +1789,25 @@ def m2341a0(c: Cast) -> None:
         c.hit()
 
 
+def _swings_and_steps(c: Cast, ref: str, times: int) -> None:
+    """`times` attacks with `ref`, and a 1-square shift after each.
+
+    Each swing picks its own target, because a step changes who is in reach.
+    Every step but the last is aimed at the nearest enemy, or the next swing
+    has nobody to hit; with nobody in reach the step is still taken, to get
+    there.
+    """
+    for swing in range(times):
+        foe = _adjacent_foe(c, c.ref)
+        if foe is not None:
+            c.use_power(ref, on=foe)
+        near = min(c.enemies(), key=lambda f: (c.distance(f), f), default=None)
+        if near is None or swing == times - 1:
+            c.shift(1)
+        else:
+            c.shift(1, toward=near)
+
+
 @power(
     "m2341a1",
     level=12,
@@ -1802,25 +1817,11 @@ def m2341a0(c: Cast) -> None:
     reach=Melee(1),
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m2341a1(c: Cast) -> None:
-    """The brief prints an attack line with no defence at all in front of the
-    Effect line that names the attacks it really makes. The Effect line is
-    what is written and the orphan is dropped as extraction noise; see the
-    report.
-
-    Each swing picks its own target, because a step between them changes who
-    is in reach.
-    """
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
-    for _ in range(4):
-        foe = _adjacent_foe(c, c.ref)
-        if foe is None:
-            break
-        c.use_power("m2341a0", on=foe)
-        c.shift(1)
+    _swings_and_steps(c, "m2341a0", 4)
 
 
 @power(
@@ -1969,20 +1970,11 @@ def m2349a0(c: Cast) -> None:
     reach=Melee(1),
     target=NO_TARGET,
     keywords=[Keyword.WEAPON],
-    defect="the printed attack line names no defence",
 )
 def m2349a1(c: Cast) -> None:
-    """Same malformed shape as m2341a1: an attack line with no defence in
-    front of the Effect line that names the real attacks. The Effect line is
-    written."""
     me = c.me
     _recharge_on(c, Bloodied, lambda ev: ev.actor == me)
-    for _ in range(4):
-        foe = _adjacent_foe(c, c.ref)
-        if foe is None:
-            break
-        c.use_power("m2349a0", on=foe)
-        c.shift(1)
+    _swings_and_steps(c, "m2349a0", 4)
 
 
 def _edge_on_somebody_close(world: World, eid: int) -> bool:

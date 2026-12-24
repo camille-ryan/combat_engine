@@ -10,35 +10,44 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import replace
 from functools import cache
 from typing import Any
 
 from combat_engine import chargen
-from combat_engine.db import localisation
+from combat_engine.chargen import themes
+from combat_engine.db import game, localisation
 from combat_engine.engine.components import Gear, Health, Skills
-from combat_engine.engine.dsl import get
+from combat_engine.engine.dsl import REGISTRY, get
 from combat_engine.engine.query import defence, speed
+from combat_engine.engine.skills import SKILLS
 from combat_engine.engine.types import Ability, Defense
+from combat_engine.ratings import UNRATED, rating
 from combat_engine.story import Party, Sheet, maker
 from combat_engine.story import save as saves
 
 from . import dto, hero_gear, hero_names
-from .mini import mini
+from .mini import HEAD_OF, mini
 from .wire import Wire, names_enabled
 
 #: The steps in the order a player takes them, with the questions each one holds.
 STEPS = (
     ("class", "Class", ("class",)),
     ("build", "Build", ("chassis", "build")),
-    ("race", "People", ("race", "boost", "trait", "borrow")),
+    ("race", "Ancestry", ("race", "boost", "trait")),
+    ("background", "Background", ("background", "knack")),
+    ("theme", "Theme", ("theme",)),
     ("ability", "Ability scores", ("ability",)),
     ("skill", "Skills", ("skill",)),
     ("arms", "Weapons", ("arms",)),
-    ("power", "Powers", ("power",)),
+    ("power", "Powers", ("borrow", "power")),
     ("feat", "Feats", ("feat",)),
     ("item", "Magic items", ("item",)),
 )
+
+#: Lists too long to read a whole card at a time.
+BROWSED = ("race", "background", "theme", "power", "borrow", "feat")
 
 #: Which jobs a group wants filled first.
 ROLES = ("defender", "leader", "striker", "controller")
@@ -79,11 +88,62 @@ def suggested_class(party: Party) -> tuple[str, str]:
     return cls, f"Your group has every job filled. A second {want} helps most."
 
 
+@cache
+def ordinary_kind(cls: str) -> str:
+    """The kind of a class to suggest: one that picks its powers.
+
+    The dealer draws any kind, and some have none to pick. Guessed for a player
+    who skipped the step, that left the Powers step empty. #1950.
+    """
+    def picks(kind: str) -> int:
+        slots: list[str] = []
+
+        def count(slot: chargen.PowerSlot) -> str:
+            slots.append(slot.kind)
+            return slot.dealt
+
+        chargen.dealt_hand(0, cls, 1, chargen.legs_for(cls, kind)[0],
+                           who_chassis=kind, choose=count)
+        return len(slots)
+
+    kinds = chargen.declared_chassis(cls)
+    if chargen.ORIGINAL in kinds and picks(chargen.ORIGINAL):
+        return chargen.ORIGINAL
+    return max(kinds, key=picks)
+
+
 def _group(name: str) -> tuple[Party, list[saves.Persona]]:
     """A saved group, or an empty one nobody has saved yet."""
     if not name.strip() or not saves.party_path(name).exists():
         return Party(), []
     return saves.load_party(name), saves.load_personas(name)
+
+
+#: Swings with another ability than Strength, so it does nothing for the strong.
+ANY_ABILITY = "f1016"
+
+
+def _arms(feat: str) -> bool:
+    """Whether a feat teaches a weapon."""
+    row = get(feat)
+    return row is not None and any(w.startswith("w") for w in row.proficiency)
+
+
+@cache
+def _names(feat: str) -> frozenset[str]:
+    """The kinds of weapon and implement a feat's page names."""
+    row = game().execute("SELECT spec FROM feat WHERE ref = ?", (feat,)).fetchone()
+    kinds = {w.group for w in chargen.PRINTED.values()} | {
+        w.slug.replace("-", " ") for w in chargen.IMPLEMENTS.values()}
+    said = (row["spec"] or "").lower() if row is not None else ""
+    return frozenset(k for k in kinds if k and re.search(rf"\b{k}s?\b", said))
+
+
+def _handy(feat: str, arms: list[chargen.Weapon]) -> bool:
+    """Whether a feat about a kind of weapon is about one of these."""
+    kinds = _names(feat)
+    return not kinds or any(
+        w.of_group(k) or w.slug.replace("-", " ") == k for w in arms for k in kinds)
 
 
 class _Asked:
@@ -92,18 +152,103 @@ class _Asked:
     def __init__(self, answers: dict[str, str], cls: str) -> None:
         self.answers = answers
         self.cls = cls
+        #: The class of this run, once it is answered.
+        self.of = cls
         self.seen: Counter[str] = Counter()
         self.slots: list[tuple[str, maker.Question, int, int]] = []
+        self.build = ""
+        self.race = ""
+
+    def _leg(self) -> chargen.Build:
+        return chargen.build_of(self.of, self.build)
+
+    def _holding(self) -> list[chargen.Weapon]:
+        arms = chargen.starting_arms(chargen.CLASSES[self.of], self._leg(), self.race)
+        picked = [chargen.PRINTED[ref] for at, ref in self.answers.items()
+                  if at.startswith("arms:") and ref in chargen.PRINTED]
+        return [w for w in arms if w.group == "implement"] + picked if picked else arms
+
+    def _skilled(self, skill: str) -> int:
+        """How good this hero could be at a skill: its ability, and any training."""
+        leg, ability = self._leg(), SKILLS[skill]
+        line = chargen.RACES.get(self.race)
+        raised = line.taken(leg) if line is not None else []
+        return (chargen.scores_for(chargen.CLASSES[self.of], leg)[ability]
+                + 2 * (ability in raised)
+                + 10 * (skill in {s.lower() for s in chargen.skill_pool(self.of)[0]}))
+
+    def _best(self, q: maker.Question, kind: str, slot: str) -> int:
+        """Which option to suggest: the best for this hero.
+
+        A question's own default is what a dealt hero gets, and that is drawn by
+        chance so that dealt heroes differ. Marked "Suggested", it was bad advice
+        a third of the time. #2024.
+        """
+        refs = [o.ref for o in q.options]
+        if refs[q.default] == maker.NONE:
+            return q.default
+        if q.key == "chassis":
+            return refs.index(ordinary_kind(self.of))
+        if q.key == "build":
+            line = chargen.RACES.get(self.answers.get("race:0", ""))
+            return next((i for i, ref in enumerate(refs) if line is not None
+                         and raises(line, chargen.build_of(self.of, ref)) < 2), 0)
+        if q.key == "race":
+            leg = self._leg()
+            q.options.sort(key=lambda o: raises(chargen.RACES[o.ref], leg))
+            return 0
+        if q.key == "background":
+            q.options.sort(key=lambda o: -max(
+                map(self._skilled, chargen.background_skills(o.ref)), default=0))
+            return 0
+        if q.key == "knack":
+            return max(range(len(refs)), key=lambda i: self._skilled(refs[i]))
+        if q.key == "opens":
+            return 0
+        if q.key not in ("skill", "power", "feat", "item"):
+            return q.default
+        good = refs
+        if q.key == "skill":
+            good = sorted(refs, key=lambda ref: -self._skilled(ref))
+        elif q.key == "item":
+            good = [o.ref for o in sorted(q.options, key=lambda o: -o.score)]
+        elif q.key == "feat":
+            # The game draws the weapon a feat teaches, so a guess here put a
+            # net in the hand of somebody who had picked a sword.
+            arms = self._holding()
+            good = [ref for ref in refs if ref in q.suits and not _arms(ref)
+                    and _handy(ref, arms)
+                    and not (ref == ANY_ABILITY and self._leg().primary is Ability.STR)
+                    ] or refs
+            # The class guides first: the ranking counts how many feats build on
+            # one, which made one feat the best for nearly every class.
+            good.sort(key=lambda ref: -(rating(ref, self.of) or UNRATED))
+        good = [ref for ref in good if ref != maker.NONE]
+        if q.usual:
+            q.usual = tuple(good[:len(q.usual)])
+        later = {ref for at, ref in self.answers.items()
+                 if at != slot and at.startswith(f"{kind}:")}
+        return refs.index(next((ref for ref in good if ref not in later), good[0]))
 
     def __call__(self, q: maker.Question) -> int:
         kind = ":".join(str(w) for w in (q.key, q.kind, q.level or "") if w)
         slot = f"{kind}:{self.seen[kind]}"
         self.seen[kind] += 1
-        refs = [o.ref for o in q.options]
-        first = refs.index(self.cls) if q.key == "class" and self.cls in refs else q.default
+        if q.key == "class":
+            refs = [o.ref for o in q.options]
+            first = refs.index(self.cls) if self.cls in refs else q.default
+        else:
+            first = self._best(q, kind, slot)
+            refs = [o.ref for o in q.options]
         said = self.answers.get(slot, "")
         took = refs.index(said) if said in refs else first
-        q.meant = said in refs
+        # Unmeant, these two are drawn again later, and the page would show one
+        # thing and make another.
+        q.meant = said in refs or q.key in ("build", "opens")
+        if q.key == "class":
+            self.of = refs[took]
+        elif q.key in ("build", "race"):
+            setattr(self, q.key, refs[took])
         self.slots.append((slot, q, took, first))
         return took
 
@@ -169,20 +314,79 @@ def _power(ref: str) -> tuple[str, str]:
     return ", ".join(facts), _printed(ref)
 
 
+#: A line of a power's card, and the plain damage most of them open with.
+_LINE = re.compile(r"^\s*(Hit|Effect|Miss|Attack|Trigger)\s*:\s*(.+)$", re.M)
+_DAMAGE = re.compile(
+    r"^(?:\d*\[W\]|\d+d\d+|\d+|Half|Your|\w+ modifier)[^.,;]*?\bdamage(?:\s*\([^)]*\))?"
+    r"(?:,? (?:and|plus)\b|[.,;]|$)\s*", re.I)
+
+
+def _does(ref: str, text: str) -> str:
+    """What sets a power apart, for its small card: what it does besides damage."""
+    row = get(ref)
+    said: dict[str, str] = {}
+    for what, line in _LINE.findall(text):
+        said.setdefault(what, line.strip())
+    parts = []
+    if row is not None and str(row.action) not in ("standard", "none"):
+        word = str(row.action).replace("_", " ")
+        parts.append(_title(word.removeprefix("immediate ")) + (
+            "." if word.startswith("immediate") else " action."))
+    if (row is not None and row.reach is not None
+            and not str(row.reach).startswith(("Melee", "Personal"))):
+        parts.append(f"{row.reach}.")
+    more = _DAMAGE.sub("", said.get("Hit", ""), count=1)
+    aim = re.search(r"\+ (\d+) vs", said.get("Attack", ""))
+    if aim:
+        parts.append(f"+{aim[1]} to hit.")
+    if more:
+        parts.append(more[0].upper() + more[1:])
+    elif said.get("Effect"):
+        parts.append(said["Effect"])
+    elif said.get("Miss"):
+        parts.append(f"Miss: {said['Miss']}")
+    elif said.get("Hit"):
+        parts.append(said["Hit"])
+        if row is not None and row.attack is not None and row.attack.vs is not Defense.AC:
+            parts.append(f"Against {row.attack.vs.name.capitalize()}.")
+    return " ".join(parts)
+
+
 #: What a trait that borrows a power gives, in our words.
 _BORROWED = {"rt:r7-t4": "One more power you can use every turn, from your own class.",
              "rt:r6-t3": "A power from another class, once each fight."}
 
 
-def _race(ref: str) -> tuple[str, str]:
-    """All a people give: numbers in our words, then each trait and power as printed."""
-    line = chargen.RACES[ref]
+def raises(line: chargen.RaceLine, leg: chargen.Build) -> int:
+    """0 for both of a build's abilities, 1 for its main, 2 for its second, 3 for neither.
+
+    By what goes on the sheet, so a free +2 counts once. #2024.
+    """
+    up = line.taken(leg)
+    return 2 * (leg.primary not in up) + (leg.secondary not in up)
+
+
+def _raised(line: chargen.RaceLine, leg: chargen.Build) -> str:
+    main, second = ABILITIES[leg.primary.value], ABILITIES[leg.secondary.value]
+    return (f"Raises {main} and {second}", f"Raises {main}, not {second}",
+            f"Raises {second}, not {main}",
+            f"Raises neither {main} nor {second}")[raises(line, leg)]
+
+
+def _ups(line: chargen.RaceLine) -> str:
+    """Which abilities an ancestry raises."""
     ups = [f"+2 {ABILITIES[a.value]}" for a in line.fixed]
     if line.choices:
         ups.append("+2 " + " or ".join(ABILITIES[a.value] for a in line.choices))
     elif not ups:
         ups.append("+2 to one ability you choose")
-    facts = [", ".join(ups)]
+    return ", ".join(ups)
+
+
+def _race(ref: str) -> tuple[str, str]:
+    """All an ancestry gives: numbers in our words, then each trait and power as printed."""
+    line = chargen.RACES[ref]
+    facts = [_ups(line)]
     if line.skills:
         facts.append(", ".join(f"+{n} {_title(s)}" for s, n in line.skills))
     if chargen.feat_slots(1, ref) > chargen.feat_slots(1):
@@ -199,7 +403,7 @@ def _race(ref: str) -> tuple[str, str]:
     facts.append(line.size.value.capitalize())
     table = localisation() if names_enabled() else {}
     said = []
-    for row in [*(f"rt:{ref}-t{at}" for at in range(20)), *line.powers]:
+    for row in (f"rt:{ref}-t{at}" for at in range(20)):
         if text := _printed(row):
             said.append(f"{(table.get(row) or {}).get('name') or ''}: {text}")
     return ". ".join(f for f in facts if f) + ".", "\n\n".join(said)
@@ -209,8 +413,19 @@ SIGHT = {"low-light": "Sees in dim light", "darkvision": "Sees in the dark"}
 
 
 def _item(ref: str) -> tuple[str, str]:
-    blocks = [_printed(f"{ref}{kind}{n}") for kind in "xp" for n in range(1, 6)]
+    blocks = [_printed(f"{ref}x{n}") for n in range(1, 6)]
     return "", "\n".join(b for b in blocks if b)
+
+
+def _usage(ref: str) -> str:
+    row = get(ref)
+    return str(row.usage) if row is not None else ""
+
+
+def _powers(refs: Iterable[str], wire: Wire) -> list[dto.HeroPowerDTO]:
+    """The powers a pick brings, as printed."""
+    return [dto.HeroPowerDTO(name=wire.power(ref), usage=_usage(ref), text=_printed(ref))
+            for ref in refs if get(ref) is not None]
 
 
 @cache
@@ -241,6 +456,8 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     ref = option.ref
     label, facts, text, face, suits = ref, "", "", None, True
     more: dict[str, Any] = {}
+    if q.key == "theme":
+        return _theme(ref, wire, sheet)
     if ref == maker.NONE:
         label = "Nothing"
         known = max(sheet.character.line.shield, chargen.armour_opened(sheet.feats)[1])
@@ -262,6 +479,14 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
         text = _printed(f"cf:{cls}-{ref}")
     elif q.key == "race":
         label, (facts, text) = wire.power(ref), _race(ref)
+        line = chargen.RACES[ref]
+        more["brief"] = _ups(line)
+        more["powers"] = _powers(line.powers, wire)
+        more["shelves"] = [ABILITIES[a.value] for a in (*line.fixed, *line.raises)]
+        leg = chargen.build_of(cls, sheet.build)
+        more["heading"], more["both"] = _raised(line, leg), raises(line, leg) == 0
+        # The class's own gear, on somebody of this ancestry.
+        face = _class_mini(cls).model_copy(update={"head": HEAD_OF.get(ref, "human")})
     elif q.key in ("ability", "boost"):
         label = ABILITIES[ref]
     elif ref == chargen.EMPTY_HAND:
@@ -273,32 +498,93 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
             facts, text = _BORROWED.get(ref, ""), _printed(ref)
         else:
             facts, text = _power(ref)
+            more["usage"] = _usage(ref)
     elif q.key in ("arms", "opens"):
         arm = chargen.PRINTED[ref]
         label, facts, more["shelf"] = (
             _title(arm.slug), hero_gear.facts(arm), arm.group.capitalize())
-    elif q.key == "skill":
+    elif q.key in ("skill", "knack"):
         label = _title(ref)
+    elif q.key == "background":
+        label = wire.power(ref).rpartition(" - ")[2]
+        text = _HEADING.sub("", _printed(ref)).partition(" Associated Skills:")[0]
+        facts = f"+2 to {_either([_title(s) for s in chargen.background_skills(ref)])}"
+        more["brief"], more["shelf"] = facts, _background_kinds().get(ref) or "Other"
     elif q.key in ("power", "borrow"):
         label, (facts, text) = wire.power(ref), _power(ref)
         row = get(ref)
+        more["brief"] = _does(ref, text)
+        more["usage"] = _usage(ref)
+        if q.kind == "utility":
+            # One list holds all three kinds.
+            more["shelf"] = more["usage"].capitalize()
         suits = row is None or q.key == "borrow" or option.ref in q.suits
         if q.key == "borrow" and row is not None:
             more["shelf"] = _title(row.cls.lower())
+        elif row is not None and row.cls == sheet.theme != "":
+            facts += ". From your theme"
+            suits = True
         elif row is not None and row.cls.lower() in trained:
             facts += f". From your {row.cls.lower()} training"
         more["why"], more["fixes"] = fixer.why(ref)
+        if q.key == "borrow" and ref in sheet.powers:
+            more["why"], more["fixes"] = "You have this one already.", []
     elif q.key == "feat":
         label, text, suits = wire.power(ref), _printed(ref), ref in q.suits
         facts = hero_gear.teaches(ref)
+        more["brief"] = facts or text.partition("Benefit")[2].lstrip(" :\n") or text
         more["leads"] = hero_gear.leads(ref, locked, fixer)
         on = hero_gear.after(ref, sheet.feats)
         more["follows"] = wire.power(on) if on else ""
         more["shelf"] = hero_gear.sort_of(ref)
     elif q.key == "item":
         label, (facts, text) = wire.item(ref), _item(ref)
+        more["powers"] = _powers((f"{ref}p{n}" for n in range(1, 6)), wire)
     return dto.HeroOptionDTO(
         ref=ref, label=label, facts=facts, text=text, suits=suits, mini=face, **more)
+
+
+#: What the compendium prints before a background's own words.
+_HEADING = re.compile(r"^Type: .*?Campaign Setting: \w+\s*")
+
+
+@cache
+def _background_kinds() -> dict[str, str]:
+    return {r["ref"]: r["kind"] or "" for r in game().execute("SELECT ref, kind FROM background")}
+
+
+def _theme(ref: str, wire: Wire, sheet: Sheet) -> dto.HeroOptionDTO:
+    """A theme: the power it starts with, and those it adds to choose from later."""
+    if ref == maker.NONE:
+        return dto.HeroOptionDTO(ref=ref, label="No theme", facts="A hero does not need one.")
+    first = themes.starts_with(ref)
+    powers = _powers(first, wire)
+    for own in themes.later(ref):
+        [power] = _powers([own], wire)
+        powers.append(power.model_copy(update={
+            "name": f"{power.name} (level {REGISTRY[own].level})"}))
+    short = themes.lacks(ref, sheet.race, sheet.cls, sheet.skills)
+    why = []
+    if "race" in short:
+        why.append(f"Only for {_either([wire.power(r) for r in short['race']])}.")
+    if "class" in short:
+        why.append(f"Only for a {_either(list(short['class']))}.")
+    if "skill" in short:
+        why.append(f"Needs training in {_either([_title(s) for s in short['skill']])}.")
+    if first:
+        facts = ("You start with the first power. "
+                 "The later ones can take the place of a class power.")
+        brief = _does(first[0], powers[0].text)
+    else:
+        facts = ("What it gives at level 1 is not in the game yet. "
+                 "Its later powers can take the place of a class power.")
+        brief = "Nothing at level 1 yet."
+    return dto.HeroOptionDTO(ref=ref, label=wire.power(ref), facts=facts, brief=brief,
+                             powers=powers, why=" ".join(why))
+
+
+def _either(words: list[str]) -> str:
+    return " or ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
 
 
 # ---------------------------------------------------------------- the hero
@@ -340,7 +626,7 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
     last = None
     for slot in slots:
         q = asked[slot.id]
-        same = ((q.kind, q.level) if key == "power" else
+        same = ((q.kind, q.level) if q.key == "power" else
                 (key, q.kind) if key == "skill" else slot.id)
         if out and same == last:
             out[-1].slots.append(slot)
@@ -348,7 +634,10 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
         last = same
         note = ""
         title = slot.prompt
-        if key == "power":
+        if q.key == "borrow":
+            title = "One more power from your ancestry"
+            note = "Your ancestry's trait gives it. Change the trait on the Ancestry step."
+        elif key == "power":
             when, note = OFTEN[q.kind]
             title = f"A power to use {when}" if q.kind != "utility" else "A power to help"
             title += f" (level {q.level})"
@@ -359,8 +648,11 @@ def _groups(key: str, slots: list[dto.HeroSlotDTO],
         elif key == "skill" and not q.kind:
             title = "Skills you are trained in"
         out.append(dto.HeroGroupDTO(
-            title=title, note=note, slots=[slot],
-            suggested=list(q.usual) or [slot.suggested]))
+            title=title, note=note, slots=[slot], browse=q.key in BROWSED,
+            ranked=q.key != "theme",
+            # A trait nobody picked is drawn later, so nothing here stands for it.
+            suggested=[] if q.key in ("trait", "borrow")
+            else list(q.usual) or [slot.suggested]))
     return out
 
 
@@ -404,8 +696,13 @@ def _untrained(fixer: hero_gear.Fixer, sheet: Sheet, wire: Wire,
 def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: bool) -> str:
     if key == "class":
         return suggested_class(party)[1]
+    if key == "background":
+        return "What your hero did before. It adds 2 to one skill."
+    if key == "theme":
+        return "A calling on top of your class. You can go without."
     if key == "ability":
-        return "Put the biggest numbers where your powers need them. Your people's +2 comes after."
+        return ("Put the biggest numbers where your powers need them. "
+                "Your ancestry's +2 comes after.")
     if key == "power":
         if empty:
             return "Every power this kind of hero has comes with the class. There are none to pick."
@@ -417,6 +714,33 @@ def _note(key: str, party: Party, sheet: Sheet, hero: dto.HeroSheetDTO, empty: b
     if key == "item":
         return "There is no magic to pick at this level." if empty else ""
     return ""
+
+
+def _ancestry_note(sheet: Sheet, wire: Wire, chosen: bool, built: bool) -> str:
+    many = len(chargen.legs_for(sheet.cls, sheet.chassis)) > 1
+    build = _title(wire.build(sheet.cls, sheet.build)) if wire.show_names else sheet.build
+    said = f"Best first for {build}" if many else f"Best first for a {sheet.cls}"
+    said += ". " if built or not many else (
+        ", the build we suggest. Pick another on the Build step and this order changes. ")
+    return said + ("" if chosen else "None is picked yet. The picture is only a guess.")
+
+
+def _link(key: str, sheet: Sheet, settled: dict[str, str], slots: list[dto.HeroSlotDTO],
+          wire: Wire) -> dto.HeroLinkDTO | None:
+    """Where to go when an earlier step decides what this one asks."""
+    if key != "power":
+        return None
+    if not slots and len(chargen.declared_chassis(sheet.cls)) > 1:
+        kind = (_title(wire.build(sheet.cls, sheet.chassis)) if wire.show_names
+                else sheet.chassis)
+        return dto.HeroLinkDTO(
+            step="build", label=f"Change the kind of {sheet.cls} (now {kind})")
+    line = chargen.RACES.get(sheet.race)
+    asks = line is not None and any(leg in maker.BORROWS for leg in line.fork)
+    if asks and "race:0" in settled and not any(s.startswith("trait") for s in settled):
+        return dto.HeroLinkDTO(
+            step="race", label="Your ancestry may give one more power. Choose its trait")
+    return None
 
 
 def draft(level: int, seed: int, group: str, answers: dict[str, str],
@@ -451,9 +775,6 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
     for slot, q, took, first in asked.slots:
         if q.key in ("boost", "trait", "borrow") and not chosen:
             continue
-        if q.key == "build" and not q.meant:
-            # Drawn again once the people are known, so say what it came to.
-            took = first = next(i for i, o in enumerate(q.options) if o.ref == sheet.build)
         made.setdefault(q.key, []).append(dto.HeroSlotDTO(
             id=slot, prompt=q.prompt, picked=q.options[took].ref,
             suggested=q.options[first].ref,
@@ -465,9 +786,9 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
         slots = [s for k in keys for s in made.get(k, ())]
         steps.append(dto.HeroStepDTO(
             key=key, title=title,
-            note=("Nobody is picked yet. The picture is only a guess."
-                  if key == "race" and not chosen
-                  else _note(key, party, sheet, hero, not slots)),
+            note=(_ancestry_note(sheet, wire, chosen, "build:0" in settled)
+                  if key == "race" else _note(key, party, sheet, hero, not slots)),
+            link=_link(key, sheet, settled, slots, wire),
             groups=_groups(key, slots, questions)))
         if key == "arms":
             steps[-1].groups += _untrained(fixer, sheet, wire, picked)
@@ -475,7 +796,10 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
             steps[-1].groups += _groups("opens", made.get("opens", []), questions)
 
     standing = settled
-    warnings = [
+    odd = next((o.why for s in made.get("theme", ()) for o in s.options
+                if o.ref == sheet.theme and o.why), "")
+    warnings = [f"{wire.power(sheet.theme)}: {odd} You can keep it all the same."] if odd else []
+    warnings += [
         f"{wire.power(p)} will not work. {fixer.why(p)[0]} You can keep it all the same."
         for p in sheet.powers if p in locked
     ] + [
@@ -495,7 +819,7 @@ def draft(level: int, seed: int, group: str, answers: dict[str, str],
 def _said(slot: str, ref: str, wire: Wire) -> str:
     """A pick that no longer stands, in words."""
     key = slot.split(":", 1)[0]
-    if key in ("power", "feat", "race", "trait", "borrow"):
+    if key in ("power", "feat", "race", "trait", "borrow", "background", "theme"):
         return _trait_name(ref) or wire.power(ref)
     if key == "item":
         return wire.item(ref)

@@ -36,8 +36,10 @@ from combat_engine.content.monsters.level_02.artillery_sa import ALL_DEFENCES, _
 from combat_engine.content.monsters.level_02.lurkers_sa import (
     _reach_kind,
     _recharge_when_using,
+    _still_swinging,
     _triggering_enemy,
     _twice,
+    _twice_holding,
 )
 from combat_engine.content.monsters.level_02.soldiers_sa import (
     _armed,
@@ -49,7 +51,6 @@ from combat_engine.content.monsters.level_02.soldiers_sa import (
 )
 from combat_engine.content.monsters.level_03.soldiers_sa import (
     _adjacent_foe_looks_away,
-    _marked_shifts,
 )
 from combat_engine.content.monsters.level_07.soldiers import (
     _aura,
@@ -129,9 +130,11 @@ from combat_engine.engine.events import (
     TurnEnd,
     TurnStart,
 )
+from combat_engine.engine.grid import Square, footprint, spread
 from combat_engine.engine.grid import distance as square_distance
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import distance_between, enemies, is_, team
+from combat_engine.engine.movement import _line
+from combat_engine.engine.query import distance_between, enemies, is_, squares, team
 from combat_engine.engine.triggers import Trigger, about_me, by_melee
 
 # --------------------------------------------------------------------------
@@ -407,12 +410,10 @@ def m1078a0(c: Cast) -> None:
 @power(
     "m1078a1", level=7, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=UpTo(2), keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=12), damage=Damage("2d6", 5),
-    defect="the printed attack line names no defence",
 )
 def m1078a1(c: Cast) -> None:
-    if c.strike():
-        c.hit()
+    """"Each against a different target", so a lone enemy is swung at once."""
+    c.use_power("m1078a0", on=c.target)
 
 
 def _adjacent_enemy_bloodied(world: World, me: int, ev: Bloodied) -> bool:
@@ -819,16 +820,11 @@ def m1981a0(c: Cast) -> None:
         side="enemy", count=1, label="creature grabbed by it",
         relation=Relation.GRABBED_BY,
     ),
-    defect="the printed attack line names no defence",
+    damage=Damage("2d6", 4),
 )
 def m1981a1(c: Cast) -> None:
-    """The printed line is two damage fragments the extraction never
-    resolved; the clear half of it -- automatic damage, no attack roll --
-    is what is written. The other half extracted as "+12 vs" and no defence
-    at all, which is a defence to fix upstream rather than invent here -- the
-    same defect `m3525a2` names. It had no marker of its own while the target
-    line was carrying one."""
-    c.flat(c.roll("2d6") + 4)
+    """No attack roll: the card says none is required."""
+    c.hit()
 
 
 @power(
@@ -1075,18 +1071,26 @@ def m2050a0(c: Cast) -> None:
         c.mark()
 
 
+def _marked_and_beside_me_moves(world: World, me: int, ev: MoveStart) -> bool:
+    """"A target marked by it moves or shifts", while it can still be hit."""
+    return (
+        ev.actor != me
+        and world.relations.holds(Relation.MARKED_BY, me, ev.actor)
+        and distance_between(world, me, ev.actor) <= 1
+    )
+
+
 @power(
     "m2050a1", level=7, usage=AT_WILL, action=OPPORTUNITY, reach=Melee(1),
     target=NO_TARGET, keywords=[Keyword.WEAPON],
-    attack=Attack(vs=AC, printed=12), damage=Damage("2d6", 5),
     trigger="a creature marked by it moves or shifts",
-    on=Trigger(MoveStart, _marked_shifts, "a creature marked by it moves or shifts"),
-    defect="the printed attack line names no defence",
+    on=Trigger(MoveStart, _marked_and_beside_me_moves,
+               "a creature marked by it moves or shifts"),
 )
 def m2050a1(c: Cast) -> None:
     foe = _triggering_enemy(c)
-    if foe is not None and c.strike(on=foe):
-        c.hit(on=foe)
+    if foe is not None:
+        c.use_power("m2050a0", on=foe)
 
 
 @power(
@@ -2876,7 +2880,6 @@ def m884a0(c: Cast) -> None:
 @power(
     "m884a1", level=7, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
     reach=PERSONAL, target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m884a1(c: Cast) -> None:
     """**The card makes no attack**, which is the whole of #767 for this row.
@@ -2895,13 +2898,21 @@ def m884a1(c: Cast) -> None:
     of this body, so the card's "after moving, it can use <the sweep>" was
     already written.
 
-    **The marker stays**, and that is #612: a printed line naming no
-    defence is malformed and the whole entry drops. Taking the invented
-    roll out does not make the card writable -- and here there is nothing
-    left to write, because the trample is already correct.
+    **The marker is off.** #612 drops an entry whose printed line names no
+    defence, and here the line is not printed: the adventure's own pages
+    give the move, the trample and the sweep, and no attack roll. #1999.
+
+    **Three squares, so the destination is named.** A bare `c.overrun()`
+    offers the creature's whole speed, which is five.
+
+    **The sweep is used from here**, because "usable only immediately after"
+    is this moment and no later one. The hold is what `m884a2` asks for, and
+    it ends with the use: left standing to the end of the turn, a free at-will
+    could be swung again and again.
     """
     me = c.me
-    for caught in c.overrun():
+    dest = _rampage_to(c, 3)
+    for caught in c.overrun(to=dest) if dest is not None else ():
         # **`.order`, not a bare `<`.** `Size` is a `StrEnum`, so the plain
         # comparison that stood here compared the *words*: "large" <
         # "medium" is True, so on this Large creature the push and the prone
@@ -2909,7 +2920,64 @@ def m884a1(c: Cast) -> None:
         if c.size_of(on=caught).order < c.size_of(on=me).order:
             c.push(1, on=caught)
             c.prone(on=caught)
-    c.effect("m884a1 rampage", on=me, until=When.EOT)
+    hold = c.effect("m884a1 rampage", on=me, until=When.EOT)
+    if c.may("use m884a2", who=me):
+        c.use_power("m884a2")
+    if hold is not None:
+        c.world.effects.end(hold, "the moment has passed")
+
+
+def _rampage_to(c: Cast, far: int) -> Square | None:
+    """Where the charge ends: within `far`, free, and through smaller bodies only.
+
+    `m884a4` is what lets it cross a creature and it says *smaller*, so a line
+    through anybody else is not offered. Ranked by enemies run down less allies
+    run down, then by enemies the sweep would reach from there, then by nearness,
+    because a creature nobody is playing takes the first.
+    """
+    me = c.me
+    mine = c.size_of(on=me)
+    foes = set(c.enemies())
+    ranked: list[tuple[int, int, int, Square]] = []
+    for dest in spread({c.here}, far):
+        crossed = {
+            who
+            for step in _line(c.here, dest)[1:]
+            for sq in footprint(step, mine)
+            for who in c.world.grid.bodies(sq)
+            if who != me
+        }
+        ends_on = {
+            who
+            for sq in footprint(dest, mine)
+            for who in c.world.grid.bodies(sq)
+            if who != me
+        }
+        if ends_on or any(
+            c.size_of(on=who).order >= mine.order for who in crossed
+        ) or not all(c.world.grid.passable(sq) for sq in footprint(dest, mine)):
+            continue
+        trampled = sum(1 if who in foes else -1 for who in crossed)
+        swept = {
+            who
+            for sq in spread(footprint(dest, mine), 1)
+            for who in c.world.grid.bodies(sq)
+            if who in foes
+        }
+        gap = min(
+            (
+                square_distance(dest, sq)
+                for foe in foes
+                for sq in squares(c.world, foe)
+            ),
+            default=0,
+        )
+        ranked.append((-trampled, -len(swept), gap, dest))
+    if not ranked:
+        return None
+    return c.world.decide(
+        me, "overrun", [dest for *_, dest in sorted(ranked)], f"{c.ref}: straight through"
+    )
 
 
 def _just_rampaged(world: World, eid: int) -> bool:
@@ -3185,7 +3253,8 @@ def m961a4(c: Cast) -> None:
 def m992a0(c: Cast) -> None:
     if c.strike():
         c.hit()
-        c.push(1)
+        if not _still_swinging(c):
+            c.push(1)
 
 
 @power(
@@ -3195,24 +3264,16 @@ def m992a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m992a1(c: Cast) -> None:
-    """Two basic attacks: at one target twice, or at two targets once each --
-    `c.targets` says which, the same choice `UpTo(2)` offers elsewhere."""
-    if not c.first:
+    """One target twice, or two targets once each."""
+    victim = c.target
+    if victim is None:
         return
-    targets_ = c.targets
-    if not targets_:
-        return
-    if len(targets_) == 1:
-        victim = targets_[0]
-        hits = sum(1 for _ in range(2) if c.basic(on=victim))
-        if hits >= 2:
-            c.dazed(until=When.SAVE_ENDS, on=victim)
-    else:
-        for victim in targets_[:2]:
-            c.basic(on=victim)
+    if len(c.targets) > 1:
+        c.use_power("m992a0", on=victim)
+    elif _twice_holding(c, "m992a0", victim):
+        c.dazed(until=When.SAVE_ENDS, on=victim)
 
 
 @power(

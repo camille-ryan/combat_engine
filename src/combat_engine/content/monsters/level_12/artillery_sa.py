@@ -652,16 +652,9 @@ def m1091a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m1091a1(c: Cast) -> None:
-    """"Make two m1091a0 attacks", which is the row above and its reach.
-
-    The card also carries a stray attack line of its own -- a bonus against
-    no defence at all and a heavier damage expression -- which no printed
-    double attack has. The sentence is what is written; the fragment is
-    reported.
-    """
+    """"Make two m1091a0 attacks", which is the row above and its reach."""
     _again(c, "m1091a0")
 
 

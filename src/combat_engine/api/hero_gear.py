@@ -315,7 +315,7 @@ def sort_of(feat: str) -> str:
     if row is not None and any(w in chargen.PRINTED for w in row.proficiency):
         return "Opens a weapon"
     keys = {k for k, _ in _atoms(feat_gates().get(feat))}
-    for key, said in (("race", "For your people"), ("class", "For your class"),
+    for key, said in (("race", "For your ancestry"), ("class", "For your class"),
                       ("ref", "Builds on what you have"), ("skill", "For a skill"),
                       ("ability", "For a high ability")):
         if key in keys:

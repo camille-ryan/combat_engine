@@ -8699,10 +8699,8 @@ def a_move_already_under_way_can_be_lengthened(out: Result) -> None:
     def dodged_it() -> int:
         """`m2341a4`: the opportunity attack MISSES, so a square is owed.
 
-        Its body is called directly rather than used. The stat block is
-        a defective entry -- `m2341a1`'s printed attack line names no
-        defence, so `loader.defective` refuses the whole creature -- and
-        that is pre-existing and nothing to do with this clause.
+        Its body is called directly rather than used, so the clause is
+        read on its own.
         """
         world, me, _ = _board(REF, 1)
         mv = world.need(me, Movement)
@@ -23040,40 +23038,59 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              " rests on",
              f"{bare[:4]}")
 
-    # The printed progression of one theme, which is the mechanism.
-    rungs = sorted((getattr(themed[r], "level", 0) or 0, r)
-                   for r in themed if str(themed[r].cls) == "x7_918")
-    at1 = {r for r in chargen.loadout("fighter", 1, theme="x7_918") if r in themed}
-    at10 = {r for r in chargen.loadout("fighter", 10, theme="x7_918") if r in themed}
-    out.that(at1 < at10,
-             "a 1st-level character gets strictly fewer of a theme's rows"
-             " than a 10th-level one",
-             f"{len(at1)} -> {len(at10)}")
-    over = [r for r in at1 if (getattr(themed[r], "level", 0) or 0) > 1]
-    out.that(not over,
-             "and none above its own level -- the filter is the printed"
-             " rung, not the whole theme",
-             f"{over}")
-    out.that(rungs and at10 >= {r for _, r in rungs
-                                if (getattr(themed[r], 'level', 0) or 0) <= 10
-                                and not themed[r].unfinished},
-             "a 10th-level character gets every unmarked rung at or below"
-             " 10, with no slot arithmetic -- a theme is granted, not"
-             " chosen from",
-             f"{len(at10)} of {len(rungs)}")
+    # **What it starts with is given, and the rest is picked in place of a class
+    # power.** This rule said every row was *"granted, not chosen from"*. The
+    # book says otherwise: Heroes of the Elemental Chaos p38, *"Whenever you
+    # reach a level at which your class grants a power, you can choose a theme
+    # power instead."* #1740.
+    def offered(level: int, theme: str, take: str = "",
+                cls: str = "fighter", kind_of: str = "weaponmaster") -> tuple[set[str], list[str]]:
+        """The theme rows a player is shown, and the hand if `take` is taken."""
+        shown: set[str] = set()
+
+        def ask(slot: chargen.PowerSlot) -> str:
+            for ref in slot.offers:
+                if ref in themed:
+                    shown.add(ref)
+                    row = themed[ref]
+                    kind = "utility" if row.level in chargen.UTILITY_GAINS else row.usage.value
+                    if row.level > slot.level or kind != slot.kind:
+                        wrong.append((ref, slot.kind, slot.level))
+            return take if take in slot.offers else slot.dealt
+
+        return shown, chargen.loadout(cls, level, theme=theme, choose=ask,
+                                      who_chassis=kind_of)
+
+    wrong: list[tuple[str, str, int]] = []
+    start = [r for r in themed if themed[r].cls == "x7_918" and not themed[r].level]
+    for level in (1, 10):
+        got = [r for r in chargen.loadout("fighter", level, theme="x7_918") if r in themed]
+        out.that(got == start and len(start) == 1,
+                 f"at level {level} a theme gives the power it starts with and no other",
+                 f"{got} {start}")
+    shown, _ = offered(1, "x7_918")
+    out.that(not shown, "at level 1 it adds nothing to pick from", str(shown))
+    six = next(r for r in themed if themed[r].cls == "x7_918" and themed[r].level == 6)
+    shown, hand = offered(6, "x7_918", take=six)
+    _, plain = offered(6, "")
+    out.that(six in shown and six in hand and len(hand) == len(plain) + 1
+             and not any(themed[r].level > 6 for r in shown),
+             "at level 6 its level 6 power can be picked, in place of a class power",
+             f"{sorted(shown)} {len(hand)} {len(plain)}")
 
     # Every theme, because one working theme says nothing about 114.
-    dead = [th for th in themes
-            if not any(r in themed for r in chargen.loadout("fighter", 10, theme=th))]
-    out.that(not dead,
-             "every theme hands over at least one row at 10th level -- one"
-             " working theme says nothing about the other 113",
-             f"{len(dead)} dead: {dead[:4]}")
-
-    # A marked row must stay out of a hand, which is `deal`'s own rule.
-    reach = set()
+    reach: set[str] = set()
+    dead = []
     for th in themes:
-        reach |= {r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        # Two of the powers are at-will, and only a psionic class picks those later on.
+        mine = offered(10, th)[0] | offered(10, th, "", "psion", "")[0] | {
+            r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        reach |= mine
+        if not mine:
+            dead.append(th)
+    out.that(not dead, "every theme gives or offers something by level 10", str(dead[:4]))
+    out.that(not wrong, "and each power only in a slot of its own kind, at its level or later",
+             str(wrong[:4]))
     marked_in = [r for r in reach if themed[r].unfinished]
     out.that(not marked_in,
              "and no MARKED theme row is handed over -- a marked row in a"
@@ -23083,6 +23100,66 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              "so nearly every declared theme row is reachable now, where"
              " #1282 measured none",
              f"{len(reach)} of {len(themed)}")
+
+
+def a_heros_past_is_the_players_to_choose(out: Result) -> None:
+    """A background's +2 goes to the skill picked, and a theme stays taken.
+
+    PHB2 p178: *"Gain a +2 bonus to checks with a skill associated with your
+    background."* Where the page lists two, which one is the player's. #1762, #1740.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.chargen import themes
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker, save
+
+    past = "x6_143"
+    first, second = chargen.background_skills(past)
+
+    def answers(want: dict[str, str]) -> Any:
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            q.meant = want.get(q.key, "") in refs
+            return refs.index(want[q.key]) if q.meant else q.default
+        return answer
+
+    def told(sheet: Any, seed: int) -> tuple[list[tuple[str, int]], frozenset[str]]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        return ([(m.what, m.value) for m in world.need(eid, Mods).items
+                 if m.kind == "background"], frozenset(world.need(eid, Powers).known))
+
+    [starts] = themes.starts_with("x7_918")
+    for want in (first, second):
+        made = maker.interview(answers({
+            "background": past, "knack": want, "theme": "x7_918"}), cls="fighter", show=None)
+        with tempfile.TemporaryDirectory() as room:
+            was, save.SAVES = save.SAVES, Path(room)
+            try:
+                save.save_party(Party(sheets=[made]), "past", [])
+                back = save.load_party("past").sheets[0]
+            finally:
+                save.SAVES = was
+        seen = [told(back, seed) for seed in (1, 2, 3)]
+        out.that(all(mods == [(f"skill:{want}", 2)] for mods, _ in seen),
+                 f"the +2 is on {want}, as picked, in every fight after a save", str(seen[0][0]))
+        out.that(back.theme == "x7_918" and all(starts in known for _, known in seen),
+                 "and the theme and the power it starts with are there", back.theme)
+    plain = maker.dealt("fighter")
+    out.that(not plain.theme and bool(plain.background),
+             "a dealt hero has a background and no theme", f"{plain.theme} {plain.background}")
+    out.that(themes.lacks("x7_1003", "r7", "fighter", []).keys() == {"race", "class"}
+             and not themes.lacks("x7_1003", "r16", "wizard", [])
+             and not themes.lacks("x7_1017", "r7", "bard", ["Diplomacy"])
+             and "skill" in themes.lacks("x7_1017", "r7", "bard", []),
+             "a theme for some people, classes or skills says which is missing")
 
 
 def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:
@@ -34777,29 +34854,40 @@ def named_in_prose(out: Result) -> None:
                  f"dazed={got}")
 
 
+#: The six rows whose attack line names no defence for want of a word, and
+#: the creature each one takes off the board. #612.
+_LOST_A_DEFENCE = {
+    "m850a2": "a real attack, and its card names no defence",
+    "m3183a1": "a real attack, and its card names no defence",
+    "m4244a2": "a real attack, and its card names no defence",
+    "m3094a1": "a real attack, and its card names no defence",
+    "m2340a1": "its secondary attack prints no roll, so something is missing",
+    "m2346a1": "points to no other power, so the roll may have been its own",
+}
+
+
 def blank_defence_is_defective(out: Result) -> None:
-    """"+X vs <blank>" is malformed, and the whole entry drops. Camille, #612.
+    """A blank defence is a defect, and a roll the import pasted in is not one.
 
-    **The ruling, 2026-10-15:** *"If an attack says '+X vs. BLANK' it's
-    malformed... To be clear, this is different than something like '+X vs
-    reflex or will, whichever is lower.'"* With #600 -- a defective part
-    drops the entire compendium entry -- that makes every one of these a
-    `defect=` and takes its creature off the board.
+    **Camille's ruling, 2026-12-23, on #612:**
 
-    **I had this wrong and the correction is worth keeping.** I read the
-    blank line as importer boilerplate pasted in front of the real text,
-    retired the marker on 26 rows and called them finished. The measurement
-    behind that reading was sound and is still asserted below -- blank-defence
-    lines draw their damage from a pool of nineteen expressions where named
-    ones use over a thousand -- but the conclusion was mine to get wrong:
-    knowing *why* a line is junk does not make the row writable. The rows'
-    original docstrings said "a compendium defect rather than a number to
-    guess", which was right, and are restored.
+    > *"There is no problem with these, and it makes me concerned that others
+    > of the same pattern were excluded. The reason that these have no attack
+    > roll is because they direct to another power which does."*
 
-    The distinction the ruling draws matters and the corpus hides it: these
-    cards read `+N vs  or  (whichever is lower)` with **both** defence names
-    absent, which is the blank form with a conjunction left over -- not the
-    legitimate `vs Reflex or Will` that prints two real defences.
+    The import put a made-up roll in front of the card's own words: `+12 vs ;
+    2d6+5 damage.. The m959 makes two slam attacks.` The extra full stop is
+    the mark of it. This rule used to hold all of those as defects, under the
+    ruling of 2026-10-15 that "+X vs. BLANK" is malformed. That ruling still
+    covers a real attack that lost its defence's name, which has no such mark.
+
+    So there are three things to hold: the made-up rolls are gone from both
+    texts, the creatures that had one can be picked, and the six in
+    `_LOST_A_DEFENCE` stay out.
+
+    **The page is read here with a pattern of this rule's own**, and not with
+    `etl.monster._PASTED_ROLL`: a rule that asked the ETL what the ETL should
+    have done would agree with it whatever it did.
     """
     import re
     import sqlite3
@@ -34807,159 +34895,140 @@ def blank_defence_is_defective(out: Result) -> None:
     from html import unescape
 
     from combat_engine.content import loader
-    from combat_engine.db import SOURCE, localisation
+    from combat_engine.db import SOURCE, game, localisation
     from combat_engine.engine.dsl import REGISTRY
-
-    if not SOURCE.exists():
-        out.skip("compendium.sqlite is not on this machine, and it is never"
-                 " committed; nothing to measure")
-        return
-
-    comp = sqlite3.connect(f"file:{SOURCE}?mode=ro", uri=True)
-    loc = localisation()
-    # "+N vs" with no defence word. The `or` left behind by a blanked pair
-    # counts as blank -- that is the whole of the ruling's second sentence.
-    blank = re.compile(r"\+\s*\d+\s+vs\.?\s*(?:or\b|;|<|$)", re.I)
-
-    def line_of(ref: str) -> str:
-        name = (loc.get(ref) or {}).get("name") or ""
-        mid = re.match(r"m(\d+)a\d+", ref)
-        if not name or not mid:
-            return ""
-        got = comp.execute("SELECT Txt FROM Monster WHERE id=?",
-                           (mid.group(1),)).fetchone()
-        if not got:
-            return ""
-        found = re.search(
-            r"<b>\s*" + re.escape(name) + r"\s*</b>(.*?)</p>\s*<p[^>]*>(.*?)</p>",
-            unescape(got[0]), re.S | re.I)
-        return (re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", found.group(2))).strip()
-                if found else "")
-
-    malformed = [
-        ref for ref in REGISTRY
-        # The conjured shape too -- `m<item>c<n>a<n>` (#601, #604). The
-        # narrow spelling measured a corpus 23 rows smaller than the one
-        # this floor claims to be about.
-        if re.match(r"^m\d+(?:c\d+)?a\d+$", ref) and blank.search(line_of(ref))
-    ]
-    out.that(len(malformed) >= 50,
-             "the corpus still holds the rows this ruling is about -- the"
-             " floor, so the two assertions below cannot pass on an empty set",
-             f"{len(malformed)} rows")
-
-    # **Both blank shapes have to stay in scope, counted separately.** A
-    # floor on the total does not do it: narrowing the pattern to drop the
-    # blanked *pair* -- "vs  or  (whichever is lower)" -- left 50+ of the
-    # single-blank form behind and the rule stayed green while quietly
-    # stopping checking half its subject. A plant found that. The pair form
-    # is the one the ruling's second sentence is about, so it is the one most
-    # worth pinning.
-    pair = [r for r in malformed if re.search(r"vs\.?\s*or\b", line_of(r), re.I)]
-    lone = [r for r in malformed if r not in pair]
-    out.that(len(pair) >= 15 and len(lone) >= 15,
-             "and both blank shapes are in scope -- the bare `vs ;` and the"
-             " blanked pair `vs  or  (whichever is lower)`, which is the one"
-             " the ruling distinguishes from a real two-defence line",
-             f"{len(lone)} bare, {len(pair)} blanked pairs")
-
-    # **One named waiver, and it is a claim about the MARKUP rather than
-    # about the ruling.** `#1290` found one printed card imported under
-    # two compendium ids: `m1807`'s copy carries `+9 vs ;` with a doubled
-    # full stop, `m1179c0`'s copy of the same card carries no blank line
-    # at all. Applied to the extracted text alone, the ruling would make
-    # the same printed ability both defective and fine depending on which
-    # id a reader opened.
-    #
-    # What settles it is the sentence the fragment sits in -- *"makes a
-    # talon attack"* -- so the ability has no attack line of its own, it
-    # reuses the block's, and `+9 vs ;` is debris from the line above.
-    # `conjured.py` records the same reading as *"import junk rather than
-    # a second attack line"*. `3bca65c6`.
-    #
-    # **Camille has not ruled on the exception**, and her ruling as quoted
-    # above does not carve one out, so this is parked as a question on
-    # `#1290` rather than treated as settled. Named rather than folded
-    # into `blank`, so the matcher keeps seeing the row and the cost of
-    # being wrong is one entry.
-    waived = {
-        "m1807a1": "one printed card under two compendium ids; its own"
-                   " sentence says it makes the block's talon attack, so"
-                   " the `+9 vs ;` is debris -- #1290, 3bca65c6",
-    }
-    # **A stale waiver is red, not silent.** The `twins.py --declared-twice`
-    # lesson: an entry whose row no longer matches means either the markup
-    # was fixed (delete it) or the matcher went blind (a real fault), and
-    # only a human can say which.
-    stale = sorted(set(waived) - set(malformed))
-    out.that(not stale,
-             "every waived row is still one the matcher finds -- a waiver"
-             " the subject no longer matches is a check that may have gone"
-             " blind, which is the half a bare allowance cannot tell apart",
-             f"{len(stale)} stale: {stale}")
-
-    undeclared = [r for r in malformed
-                  if r not in waived
-                  and not getattr(REGISTRY[r], "defect", "")]
-    out.that(not undeclared,
-             "every row whose printed attack line names no defence carries"
-             " `defect=`, which is the ruling applied -- bar"
-             f" {len(waived)} named exception(s), which the arm above pins",
-             f"{len(undeclared)} do not: {undeclared[:8]}")
-
-    kept = [s for s in {r.split("a")[0] for r in malformed
-                        if r not in waived}
-            if not loader.defective(s)]
-    out.that(not kept,
-             "and every entry holding one is defective, so #600 takes the"
-             " whole creature off the board rather than the one row",
-             f"{len(kept)} entries survive: {kept[:8]}")
-
-    # ---- the entries with no row written, which is Camille's "all of them"
-    #
-    # *"Drop all of them for defect. I can review them later to see if we can
-    # bring them back in, but the answer is probably no."* 150 compendium
-    # entries have a blank attack line and only 85 have a row today, so a
-    # row-level marker cannot reach the rest -- `etl.build._malformed_attack`
-    # writes `monster.defect` at import instead, before anybody writes a row.
-    #
-    # **The 65 that are left are not a gap**: they are never imported into
-    # `game.db` at all, so there is nothing to field and nothing to drop. The
-    # assertion is that every *imported* one is marked, which is the whole of
-    # what "all of them" can mean.
-    from combat_engine.db import game
+    from combat_engine.etl.monster import parse
 
     db = game()
-    page = set()
-    for (mid, txt) in comp.execute("SELECT ID, Txt FROM Monster WHERE Txt IS NOT NULL"):
-        if blank.search(unescape(txt)):
-            page.add(f"m{mid}")
-    imported = {r["ref"] for r in db.execute("SELECT ref FROM monster")}
-    marked = {r["ref"] for r in db.execute(
-        "SELECT ref FROM monster WHERE defect IS NOT NULL")}
-    unmarked = sorted((page & imported) - marked)
-    out.that(len(page & imported) >= 50,
-             "the floor again -- there are imported blank-defence entries to"
-             " ask about",
-             f"{len(page & imported)} imported of {len(page)} on the page")
-    out.that(not unmarked,
-             "every imported entry with a blank attack line carries"
-             " `monster.defect`, including the ones with no row written --"
-             " which a row marker could never have reached",
-             f"{len(unmarked)} unmarked: {unmarked[:8]}")
-    fieldable = [r for r in marked if loader.usable(r)]
-    out.that(not fieldable,
-             "and none of them is fieldable, which is the point of the"
-             " column rather than the record",
-             f"{len(fieldable)} still usable: {fieldable[:8]}")
+    loc = localisation()
+    blank = re.compile(r"\+\s*\d+\s+vs\.?\s*(?:or\b|;|<|$)", re.I | re.M)
 
-    # ---- why the compendium looks like this, which the ruling does not
-    # ---- need but the next reader will want -----------------------------
+    # ---- what the two texts say now --------------------------------------
+    specs = {r["ref"]: r["spec"] or "" for r in db.execute(
+        "SELECT ref, spec FROM monster_power")}
+    texts = {ref: (loc.get(ref) or {}).get("rules_text") or "" for ref in specs}
+    out.that(len(specs) > 5000 and sum(1 for s in texts.values() if s) > 5000,
+             "there are cards to read in both places, so an empty answer below"
+             " means clean and not missing",
+             f"{len(specs)} specs, {sum(1 for s in texts.values() if s)} texts")
+    for where, cards in (("game.db", specs), ("names.json", texts)):
+        left = {ref for ref, text in cards.items() if blank.search(text)}
+        out.that(left == set(_LOST_A_DEFENCE),
+                 f"in {where} the only cards with a blank defence are the six"
+                 " that stay out",
+                 f"extra {sorted(left - set(_LOST_A_DEFENCE))[:8]},"
+                 f" missing {sorted(set(_LOST_A_DEFENCE) - left)}")
+
+    # **What stood around the roll is the card's and has to survive it.** One
+    # of each shape: a burst, a range with a target line, a target line alone,
+    # a blanked pair, and a card whose own damage follows the made-up one.
+    for ref, begins, ends in (
+        ("m1147a1", "Close burst 10; undead allies", "necrotic damage."),
+        ("m1522a1", "Ranged 10; targets two allies", "swap places."),
+        ("m2085a1", "Grabbed target only; 1d8 + 5", "damage."),
+        ("m105a2", "Close burst 1; automatic hit; 2d8 acid", "(save ends)."),
+        ("m959a1", "The m959 makes two slam", "attacks."),
+    ):
+        body = specs.get(ref, "").split("\n", 1)[-1].strip()
+        out.that(body.startswith(begins) and body.endswith(ends),
+                 f"{ref} lost the made-up roll and nothing else", f"{body!r}")
+
+    # ---- the six stay out ------------------------------------------------
+    offered: dict[int, set[str]] = {}
+
+    def offers(creature: str) -> bool:
+        """Is it one of the creatures `pick` would put in a fight?"""
+        row = db.execute("SELECT level, minion FROM monster WHERE ref = ?",
+                         (creature,)).fetchone()
+        key = row["level"] * 2 + bool(row["minion"])
+        if key not in offered:
+            offered[key] = set(loader.pick(
+                row["level"], limit=0, minion=bool(row["minion"])))
+        return creature in offered[key]
+
+    column = {r["ref"]: r["defect"] for r in db.execute(
+        "SELECT ref, defect FROM monster")}
+    for ref, why in _LOST_A_DEFENCE.items():
+        creature = ref.rsplit("a", 1)[0]
+        held = (bool(REGISTRY[ref].defect), bool(column.get(creature)),
+                not loader.usable(creature), not offers(creature))
+        out.that(all(held),
+                 f"{ref} keeps its creature off the board: {why}",
+                 f"(row, column, usable, pick) hold it: {held}")
+    marked = {ref for ref, p in REGISTRY.items()
+              if re.match(r"m\d", ref) and "defence" in (p.defect or "")}
+    out.that(marked == set(_LOST_A_DEFENCE),
+             "and no other row is refused for a missing defence",
+             f"extra {sorted(marked - set(_LOST_A_DEFENCE))[:8]},"
+             f" missing {sorted(set(_LOST_A_DEFENCE) - marked)}")
+
+    # ---- the rest are back -----------------------------------------------
+    if not SOURCE.exists():
+        out.skip("compendium.sqlite is not on this machine, and it is never"
+                 " committed; nothing to say which creatures had a made-up roll")
+        return
+    comp = sqlite3.connect(f"file:{SOURCE}?mode=ro", uri=True)
+    # Up to 80 characters from the blank to the doubled stop, or to a stop
+    # straight after a semicolon. No sentence end may come between them.
+    pasted = re.compile(
+        r"\+\s*\d+\s+vs\.?\s*(?:or\s*\([^)]*\)\s*)?;"
+        r"(?:\s*\.|[^.;]{0,80}\.\s*\.)", re.I)
+    page: set[str] = set()
+    pages = []
+    for mid, txt in comp.execute(
+            "SELECT ID, Txt FROM Monster WHERE Txt IS NOT NULL"):
+        plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", unescape(txt)))
+        pages.append(plain)
+        if pasted.search(plain):
+            page.add(f"m{mid}")
+    stay = {ref.rsplit("a", 1)[0] for ref in _LOST_A_DEFENCE}
+    back = sorted((page & set(column)) - stay)
+    out.that(len(back) >= 79,
+             "the pages still show the creatures this ruling is about -- the"
+             " floor, so the next lines cannot pass on an empty set. One more,"
+             " `m1179c0`, is printed on an item's page",
+             f"{len(back)} of {len(page)} on the page")
+    # The lines above read the last build. This asks today's import, so the
+    # strip cannot be lost and go unseen until somebody builds again.
+    for ref, bare in (("m959a1", False), ("m2085a1", False),
+                      ("m2340a1", True), ("m3094a1", True)):
+        mid = int(ref[1:].split("a")[0])
+        txt = comp.execute("SELECT Txt FROM Monster WHERE ID = ?",
+                           (mid,)).fetchone()[0]
+        at = int(ref.rsplit("a", 1)[1])
+        spec = next(a.spec for a in parse(mid, txt).abilities if a.index == at)
+        out.that(bool(blank.search(spec)) is bare,
+                 f"read off its page now, {ref} "
+                 + ("still shows its blank defence" if bare
+                    else "comes out with no made-up roll"),
+                 f"{spec[-120:]!r}")
+    for creature in [*back, "m1179c0"]:
+        if column[creature] or loader.defective(creature):
+            out.that(False, f"{creature} is no longer called defective",
+                     f"{column[creature]!r} {loader.defective(creature)!r}")
+    lost = [m for m in back if not loader.usable(m)]
+    out.that(not lost and loader.usable("m1179c0"),
+             "every creature whose only fault was a made-up roll is fit to"
+             " put on a board", f"{len(lost)} are not: {lost[:8]}")
+    # `pick` asks two things more. Every power on the card must be written: a
+    # creature short of that is unfinished and not defective. And a creature
+    # something else calls up is not an encounter.
+    called = {r["ref"] for r in db.execute(
+        "SELECT ref FROM monster WHERE conjuration = 1")}
+    waiting = {m for m in back if loader.load(m).missing or loader.unfinished(m)}
+    due = [m for m in back if m not in waiting | called]
+    unpicked = [m for m in due if not offers(m)]
+    out.that(not unpicked and len(due) >= 60,
+             "and `pick` offers every one whose other powers are all written",
+             f"{len(due)} due, {len(waiting)} waiting on another power,"
+             f" wrongly left out: {unpicked[:8]}")
+
+    # ---- how to tell the import made these up -----------------------------
     line = re.compile(r"\+(\d+)\s+vs\.?\s*([A-Za-z]*)\s*(or)?[^;<]*;\s*([^.<]*?)damage\.")
     pool: Counter[str] = Counter()
     named: Counter[str] = Counter()
-    for (txt,) in comp.execute("SELECT Txt FROM Monster WHERE Txt IS NOT NULL"):
-        for m in line.finditer(unescape(txt)):
+    for plain in pages:
+        for m in line.finditer(plain):
             dice = re.sub(r"\s+", "", m.group(4))
             (pool if m.group(2) in ("", "or") else named)[dice] += 1
     if sum(pool.values()) < 20 or sum(named.values()) < 200:
@@ -34967,11 +35036,10 @@ def blank_defence_is_defective(out: Result) -> None:
         return
     out.that(len(pool) < len(named) / 10,
              "a blank-defence line's damage comes from a tiny pool where a"
-             " named one's does not -- which is how the malformation got into"
-             " the source, and is why it is not a row fault to fix",
+             " named one's does not, which is how these were known to be the"
+             " import's and not the card's",
              f"{len(pool)} distinct over {sum(pool.values())} lines against"
              f" {len(named)} over {sum(named.values())}")
-
 
 
 def area_or_close_is_one_set(out: Result) -> None:
@@ -69260,17 +69328,9 @@ def a_row_that_stands_in_for_a_basic_on_its_own_card(out: Result) -> None:
                  " an implementation that conflated the two would fail",
                  f"{basics_of(world, me)}")
 
-    # -- the third row is correct and unobservable, which is said ---------
-    # `m3547a1` carries the same declaration. Its stat block is **defective**
-    # -- `m3547a2`'s printed attack line names no defence -- so `usable`
-    # refuses every row of the creature and `basic_options` drops it before
-    # the field is consulted. That is a fact about the compendium entry and
-    # not about this field, and asserting the row's absence here would be
-    # asserting the defect.
+    # -- the third row ----------------------------------------------------
     out.that(REGISTRY["m3547a1"].instead_of_basic == "charge",
-             "the third row of the family declares it too, and is refused in"
-             " play for an unrelated reason: its stat block is defective, so"
-             " the menu never reaches the field",
+             "the third row of the family declares it too",
              f"{REGISTRY['m3547a1'].instead_of_basic!r}")
 
     # -- and the empty declaration must not answer the empty window -------
@@ -83644,10 +83704,12 @@ def a_dead_trigger_ref_is_one_compared_to_the_power(out: Result) -> None:
              " its getsource is the @power call and does not parse, so an"
              " ast walk alone loses this row silently",
              f"{sorted(read('f1319'))}")
-    out.that("m1996a1" in read("m1996a2"),
+    # `m1798a2` and not `m1996a2`: that one was the last dead trigger on the
+    # list below, and it now reads `granted_via` (#612).
+    out.that("m1798a1" in read("m1798a2"),
              "and the `getattr(ev, \"power\", \"\") == ...` spelling,"
              " which an ast.Attribute test does not see",
-             f"{sorted(read('m1996a2'))}")
+             f"{sorted(read('m1798a2'))}")
     # **`f1060` and not `f1025` or `f1665`.** Both of those were rows
     # `#1409` went on to fix, and this assertion was re-keyed off the
     # first onto the second and went red again when the second landed --
@@ -85968,6 +86030,81 @@ def a_trap_lands_its_printed_burn(out: Result) -> None:
     out.that(nothing == [],
              "and a trap with no printed rider lays none -- 540 of the 631",
              f"{nothing}")
+
+
+def a_trap_deals_the_kind_of_damage_it_prints(out: Result) -> None:
+    """#2005. A trap printing "1d10 poison damage" had no damage at all, and
+    one that did have a number dealt it as no kind, so a creature that
+    resists fire took all of a fire trap.
+
+    The board halves are `terrain.arm`, which is what lays one in play, and
+    `traps.fire`, which is what sets it off.
+    """
+    import json
+    import random
+
+    from combat_engine.content import terrain
+    from combat_engine.db import game
+    from combat_engine.engine import traps
+    from combat_engine.engine.components import Defences, Health, Position, Trap
+    from combat_engine.engine.query import enemies
+    from combat_engine.engine.types import DamageType
+
+    rows = {r["ref"]: (r["damage"], r["damage_types"]) for r in game().execute(
+        "SELECT ref, damage, damage_types FROM trap")}
+    out.that(rows["t:8"] == ("1d10", '["poison"]'),
+             "t:8 prints 1d10 poison damage", f"{rows['t:8']}")
+    out.that(rows["t:6"] == ("1d8+3", None),
+             "t:6 prints 1d8 + 3 and names no kind", f"{rows['t:6']}")
+    out.that(rows["t:418"][1] == '["cold", "necrotic"]',
+             "t:418 prints two kinds at once and keeps both", f"{rows['t:418']}")
+    out.that(rows["t:298"] == ("2d8+5", '["force"]'),
+             "t:298's number is its Hit line's own, not the fall after it",
+             f"{rows['t:298']}")
+    out.that(all(rows[r] == (None, None) for r in ("t:13", "t:401", "t:49")),
+             "a list to pick from, a table to roll on and a trap with two "
+             "attacks each stay blank", f"{[rows[r] for r in ('t:13', 't:401', 't:49')]}")
+
+    def lost(kinds: tuple[str, ...], resists: dict[DamageType, int]) -> int:
+        world, me, _ = _board("m145a0", 1)
+        foe = sorted(enemies(world, me))[0]
+        world.add(foe, Defences(resist=dict(resists)))
+        where = must(world.get(foe, Position), "the foe stands").square
+        eid = world.spawn(Position(square=where), Trap(
+            ref="t:drv", attack=99, defence="reflex", damage="1d1+9",
+            damage_types=kinds))
+        health = must(world.get(foe, Health), "the foe has hit points")
+        health.max_hp = health.hp = before = 50
+        traps.fire(world, eid, foe, by=me, why="drivers")
+        return before - health.hp
+
+    fire, cold = DamageType.FIRE, DamageType.COLD
+    out.that(lost((), {fire: 6}) == 10, "no kind printed: all 10 land",
+             f"{lost((), {fire: 6})}")
+    out.that(lost(("fire",), {fire: 6}) == 4,
+             "a fire trap against resist 6 fire: 4 land", f"{lost(('fire',), {fire: 6})}")
+    out.that(lost(("fire",), {cold: 6}) == 10,
+             "resisting something else does not help", f"{lost(('fire',), {cold: 6})}")
+    out.that(lost(("fire", "cold"), {fire: 6}) == 10,
+             "two kinds at once: resisting one of them is not enough",
+             f"{lost(('fire', 'cold'), {fire: 6})}")
+    out.that(lost(("cold", "fire"), {fire: 6, cold: 3}) == 7,
+             "and resisting both shrugs off the smaller",
+             f"{lost(('cold', 'fire'), {fire: 6, cold: 3})}")
+
+    # What a board really lays carries the page's own kind.
+    seen = 0
+    for seed in range(40):
+        world, me, _ = _board("m145a0", 1)
+        where = must(world.get(me, Position), "somebody stands").square
+        eid = terrain.arm(world, where, level=8, pick=random.Random(seed))
+        trap = world.need(eid, Trap)
+        said = json.loads(rows[trap.ref][1] or "[]")
+        seen += bool(said)
+        if list(trap.damage_types) != said:
+            out.that(False, "an armed trap carries its row's kinds",
+                     f"{trap.ref}: {trap.damage_types} against {said}")
+    out.that(seen > 5, "and boards do lay traps that print one", f"{seen} of 40")
 
 
 def through_this_implement_is_narrowed(out: Result) -> None:
@@ -103419,8 +103556,13 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     the record is kept, and a repeat or a clash is not.
 
     The model's verdicts are canned here. What it gets right is measured on
+    The model's verdicts are canned here. What it gets right is measured on
     #1919; this is what the engine does with each.
+
+    Both ways a reply is written: a question gets the person's own answer
+    (`Director.answer`), and anything else the DM's paragraph (`react`).
     """
+    from dataclasses import replace
     from pathlib import Path
     from unittest.mock import patch
 
@@ -103436,16 +103578,20 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     clash = "He never went near the north gate."
     away = "You will find him easily enough."
     again = "Odrick has a room at the north gate."
-    reply = (f'Halvard sighs. "{again} {clash} {away} {adds} Why do you ask '
-             'about him? The rain is here and we must live with it." He '
-             'wipes his hands. "Sit down and eat."')
+    spoken = (f"{again} {clash} {away} {adds} Why do you ask about him? "
+              "The rain is here and we must live with it.")
+    reply = (f'Halvard sighs. "{spoken}" He wipes his hands. '
+             '"Sit down and eat."')
     verdicts = {adds: "nothing in the record about it",
                 clash: "cannot both be true", again: "says the same"}
     put: list[str] = []
 
     def canned(role: llm.Role, messages: list[dict], schema: dict, *,
                tag: str = "") -> dict:
-        del role, schema, tag
+        del role, schema
+        if tag != "keep":
+            # He has heard of anybody he is asked about.
+            return {"how_well": "vaguely"}
         said = messages[-1]["content"]
         put.append(said)
         line = said.rsplit(": ", 1)[-1]
@@ -103455,6 +103601,11 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     class Says(bt.Director):
         def react(self, *_a: Any, **_k: Any) -> str:
             return reply
+
+        def answer(self, playing: Any, intent: Any, standing: Any,
+                   held: Any) -> Any:
+            return replace(intent, says=f"{spoken} Sit down and eat.",
+                           answered_by="Halvard")
 
         def match(self, *_a: Any, **_k: Any) -> dict:
             return {}
@@ -103470,53 +103621,102 @@ def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     canon.add(gr.Entity(id="odrick", name="Odrick", kind="person", facts=[
         gr.Fact(known, "page", where="p1", quote=known)]))
     party = run_mod.Party.of(["fighter"], level=1, seed=3)
-    live = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
     board = tbl.lay(party, seed=23)
     camp = run_mod.Campaign(module="probeK")
     dead = run_mod.Campaign(module="probeK")
+
+    def ask(playing: Any, says: str, director: Any) -> Any:
+        return bt.one_beat(
+            playing, board, [bt.Actor(0, "Fighter", "fighter", "human")],
+            director, ask_human=lambda _a, _s: (says, ""), party_level=1)
+
+    def fresh(book: Any = canon) -> Any:
+        return bt.Playing(scene=scene, canon=book, told=gr.Graph())
+
+    written: list[str] = []
+    unsure = "I don't know where Odrick is right now."
+
+    def writes(*_a: Any, **_k: Any) -> str:
+        written.append(unsure)
+        return unsure
+
+    roads = {"an answer": "Where is Odrick?",
+             "the DM's paragraph": "I am looking for Odrick."}
     try:
-        with patch.object(llm, "structured", canned):
-            beats = [bt.one_beat(
-                live, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
-                party_level=1) for _ in range(2)]
-            run_mod._keep(camp, scene, live)
+        with patch.object(llm, "structured", canned), \
+                patch.object(llm, "chat", writes):
+            went = {}
+            for road, line in roads.items():
+                put.clear()
+                live = fresh()
+                beats = [ask(live, line, Says()) for _ in range(2)]
+                run_mod._keep(camp, scene, live)
+                went[road] = (live, beats, list(put))
+            quiet_model = not written
+            # The real `answer`, and a model that says it does not know.
+            blank = []
+            bare = gr.Graph()
+            bare.add(gr.Entity(id="odrick", name="Odrick", kind="person"))
+            for book in (canon, bare):
+                unknown = fresh(book)
+                beat = ask(unknown, roads["an answer"], bt.Director())
+                bt.collect_kept(unknown)
+                got = unknown.told.find("Odrick")
+                blank.append((beat.reaction, [f.text for f in got.facts]
+                              if got else [], beat.standing))
         # A model that gives no answer loses the detail, and must say so.
-        lost = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
-        with patch.object(llm, "structured", lambda *_a, **_k: {}):
-            bt.one_beat(
-                lost, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-                Says(), ask_human=lambda _a, _s: ("Where is Odrick?", ""),
-                party_level=1)
+        lost = fresh()
+        with patch.object(llm, "structured", lambda *_a, **_k: {}), \
+                patch.object(llm, "chat", writes):
+            ask(lost, roads["an answer"], Says())
             run_mod._keep(dead, scene, lost)
-        quiet = bt.Playing(scene=scene, canon=canon, told=gr.Graph())
+        quiet = fresh()
         for _ in range(2):
-            bt.one_beat(
-                quiet, board, [bt.Actor(0, "Fighter", "fighter", "human")],
-                bt.Director(scripted=True), party_level=1,
-                ask_human=lambda _a, _s: ("Where is Odrick?", ""))
+            ask(quiet, roads["an answer"], bt.Director(scripted=True))
         bt.collect_kept(quiet)
     finally:
         board.strike()
-    asked = [st for st in beats[1].standing if st.about == "Odrick"]
-    facts = asked[0].facts if asked else ()
-    held = live.told.find("Odrick")
-    kept = [f.text for f in held.facts] if held else []
-    out.that(known in facts and adds in facts,
-             "a new detail about somebody on record is handed back on the "
-             "very next question", f"{facts}")
-    out.that(kept.count(adds) == 1, "and is kept once however often it is "
-             "said", f"{kept}")
-    out.that(clash not in kept, "a line that clashes with the record is not "
-             "kept", f"{kept}")
-    out.that(again not in kept, "nor one that only repeats it", f"{kept}")
-    out.that(not any("Why do you" in k or "Sit down" in k or "wipes" in k
-                     or "rain" in k
-                     for k in kept),
-             "nor a question, an offer, the weather or somebody's hands",
-             f"{kept}")
-    out.that(bool(put) and all(known in p for p in put),
-             "each line is compared with what is on record", f"{len(put)} asked")
+    for road, (live, beats, judged) in went.items():
+        asked = [st for st in beats[1].standing if st.about == "Odrick"]
+        facts = asked[0].facts if asked else ()
+        held = live.told.find("Odrick")
+        kept = [f.text for f in held.facts] if held else []
+        out.that(adds in beats[0].reaction,
+                 f"the setup, by {road}: the reply is the one written here",
+                 beats[0].reaction[:120])
+        out.that(known in facts and adds in facts,
+                 f"by {road}, a new detail about somebody on record is handed "
+                 "back on the very next question", f"{facts}")
+        out.that(kept.count(adds) == 1, "and is kept once however often it is "
+                 "said", f"{kept}")
+        out.that(clash not in kept, "a line that clashes with the record is "
+                 "not kept", f"{kept}")
+        out.that(again not in kept, "nor one that only repeats it", f"{kept}")
+        out.that(not any("Why do you" in k or "Sit down" in k or "wipes" in k
+                         or "rain" in k
+                         for k in kept),
+                 "nor a question, an offer, the weather or somebody's hands",
+                 f"{kept}")
+        out.that(bool(judged) and all(known in p for p in judged),
+                 "each line is compared with what is on record",
+                 f"{len(judged)} asked")
+    out.that(quiet_model, "and no reply above came from a model", "")
+    out.that(
+        all(st.about == "Odrick" for *_, sts in blank for st in sts)
+        and [len(sts) for *_, sts in blank] == [1, 1]
+        and all(unsure[:12] in h or "do not know" in h for h, *_ in blank)
+        and all(k == [] for _, k, _ in blank) and bool(written),
+        "somebody who does not know adds nothing to the record, though the "
+        "model calls it new, whether or not there is a record to compare with",
+        f"{blank}")
+    out.that(
+        [bt.no_news(x) for x in (
+            unsure, "I could not tell you exactly.",
+            "I don't know, but he drinks at the mill.",
+            "He did not know his brother had died.")]
+        == [True, True, False, False],
+        "but what comes after the *but* is news, and so is what somebody else "
+        "does not know", "")
     out.that(all(v in bt._RECORD for v in bt._COMPARED),
              "and the prompt names every verdict the schema allows",
              f"{bt._COMPARED}")
@@ -113978,17 +114178,9 @@ def a_split_creature_halves_its_hit_points_and_shares_an_initiative(
     never acts. **'Splits into two'** and every summoner print this"* --
     with `after=` for the printed shared initiative.
 
-    **Driven through the body, not through `use`, and the reason is the
-    block rather than the row.** `m1981a1`'s printed attack line names no
-    defence, so the *whole stat block* is entry-defective -- `usable`
-    answers *"the compendium is missing what this row needs"* and `pick`
-    never fields the creature. So `audit` reports `DEFECT` rather than a
-    verdict and no board can exercise this clause.
-
-    That makes this rule the only gate the row has, and it is worth
-    having: the code is right and will run the moment the defect clears,
-    and nothing else would notice it rotting. What it does **not** claim
-    is that the clause reaches play today -- it does not.
+    Driven through the body and not through `use`, so the hit points it
+    halves are the ones set below. The creature was out of play for a while
+    over a sibling row; it is back since #612.
     """
     from combat_engine.content import loader as _loader
     from combat_engine.engine.cast import Cast
@@ -132966,56 +133158,70 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
     #    observing the call settles it: `since` must be the index this
     #    beat's attempts begin at, and with the threading gone it is `None`
     #    every time. Same reason this rule already wiretaps `llm.chat`.
-    if llm.reachable(llm.roles_for()["companion"]):
-        out.skip("no model to drive a narrated challenge, which needs "
-                 "companions to declare before anything resolves")
-    else:
-        from combat_engine.story import beat as beat_mod
-        from combat_engine.story import run as run_mod
-        from combat_engine.story import table as table_mod
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import table as table_mod
 
-        slices: list[tuple[int | None, int]] = []
-        real_standing = ch.standing
+    class Tries(beat_mod.Director):
+        """Everybody tries something, each a different skill. No model."""
 
-        def spy(run: Any, stake: str = "", since: int | None = None) -> str:
-            slices.append(
-                (since, len([a for a in run.attempts if a.rolled])))
-            return real_standing(run, stake, since)
+        def joins(self, playing: Any, actors: Any) -> list[int]:
+            return [a.slot for a in actors]
 
-        ch.standing = spy  # ty: ignore[invalid-assignment]
-        try:
-            camp = run_mod.begin(
-                mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
-                seed=7)
-            # **`control`, not just a Director.** A scripted run declares
-            # nothing -- `Director.match` is called once per beat with zero
-            # intents -- so the resolver never fires and the slice is never
-            # passed. Companions act only when `control` says they do.
-            camp.control = ["ai"] * len(camp.party.sheets)
-            probe_step = run_mod.Step(scene=scene)
-            floor = table_mod.lay(camp.party, seed=7)
-            run_mod._challenge_beats(
-                camp, mod.load(
-                    ROOT / "scripts/fixtures/modules/sunken-mill.json"),
-                scene, probe_step, floor,
-                beat_mod.Director(roles=llm.roles_for()), beat_mod.silent)
-            floor.strike()
-        finally:
-            ch.standing = real_standing  # ty: ignore[invalid-assignment]
+        def declare(self, actor: Any, playing: Any, situation: str) -> Any:
+            return beat_mod.Intent(slot=actor.slot, name=actor.name,
+                                   played=True, doing="I try the wheel.")
 
-        out.that(bool(slices),
-                 "the narrated resolver ran and asked for a standing -- "
-                 "without this the two assertions below cannot fail",
-                 f"{len(slices)} call(s)")
-        out.that(all(since is not None for since, _ in slices),
-                 "**every call passes a slice** rather than defaulting to "
-                 "the last attempt -- `None` here is `#1809`'s clobber "
-                 "reinstated, and it is what removing the threading does",
-                 f"{slices}")
-        out.that([s for s, _ in slices] == sorted(s for s, _ in slices),
-                 "and the slice only ever ADVANCES, which is what makes it "
-                 "this beat's attempts rather than the whole challenge's",
-                 f"{[s for s, _ in slices]}")
+        def match(self, playing: Any, intents: list) -> dict[int, str]:
+            ways = playing.open_affordances()
+            return {n.slot: ways[n.slot % len(ways)].id if ways else "none"
+                    for n in intents}
+
+        def react(self, *_a: Any, **_k: Any) -> str:
+            return "The water keeps rising."
+
+    slices: list[tuple[int | None, int]] = []
+    real_standing = ch.standing
+
+    def spy(run: Any, stake: str = "", since: int | None = None) -> str:
+        slices.append(
+            (since, len([a for a in run.attempts if a.rolled])))
+        return real_standing(run, stake, since)
+
+    ch.standing = spy  # ty: ignore[invalid-assignment]
+    try:
+        camp = run_mod.begin(
+            mod.load(ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+            seed=7)
+        # **`control`, not just a Director.** A scripted run declares
+        # nothing -- `Director.match` is called once per beat with zero
+        # intents -- so the resolver never fires and the slice is never
+        # passed. Companions act only when `control` says they do.
+        camp.control = ["ai"] * len(camp.party.sheets)
+        probe_step = run_mod.Step(scene=scene)
+        floor = table_mod.lay(camp.party, seed=7)
+        run_mod._challenge_beats(
+            camp, mod.load(
+                ROOT / "scripts/fixtures/modules/sunken-mill.json"),
+            scene, probe_step, floor,
+            Tries(), beat_mod.silent)
+        floor.strike()
+    finally:
+        ch.standing = real_standing
+
+    out.that(bool(slices),
+             "the narrated resolver ran and asked for a standing -- "
+             "without this the two assertions below cannot fail",
+             f"{len(slices)} call(s)")
+    out.that(all(since is not None for since, _ in slices),
+             "**every call passes a slice** rather than defaulting to "
+             "the last attempt -- `None` here is `#1809`'s clobber "
+             "reinstated, and it is what removing the threading does",
+             f"{slices}")
+    out.that([s for s, _ in slices] == sorted(s for s, _ in slices),
+             "and the slice only ever ADVANCES, which is what makes it "
+             "this beat's attempts rather than the whole challenge's",
+             f"{[s for s, _ in slices]}")
 
     # -- the prompt is byte-identical with nothing to report -------------
     #
@@ -140419,7 +140625,7 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              "it is two printed figures disagreeing",
              f"{[n for n in over if 'prices' in n][:1]}")
     # The page's own list, by name, comes whole: only a shape is cut. #1993.
-    def named(stated: int, level: int = 4) -> object:
+    def named(stated: int, level: int = 4) -> cl.Dressed:
         scene = mod.Scene(
             id="named", kind="combat", name="named", xp=stated, foes=(
                 FoeSpec(count=6, name="mill hand", rank="standard"),
@@ -142313,7 +142519,7 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     """A page prices its traps, and a scene could not name one. #2002.
 
     So play armed random ones, and a fight was worth less than its page says.
-    `t:140` has every number it needs. `t:142` prints no damage.
+    `t:140` has every number it needs. `t:131` prints no damage.
     """
     from copy import copy
     from pathlib import Path
@@ -142325,7 +142531,7 @@ def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
 
-    good, bare = "t:140", "t:142"
+    good, bare = "t:140", "t:131"
 
     def raw(traps: list, kind: str = "combat") -> dict:
         scene: dict = {"id": "fight", "kind": kind, "name": "F", "exits": [],
@@ -154348,7 +154554,7 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     because the printed rule has three bands -- make it, miss it, miss it
     by 5 -- and a sample over a d20 would leave which band fired to luck.
     """
-    from combat_engine.content.terrain import arm
+    from combat_engine.content.terrain import arm, named_trap
     from combat_engine.engine import query
     from combat_engine.engine.cast import Cast
     from combat_engine.engine.components import Position, Trap
@@ -154359,7 +154565,9 @@ def a_thievery_check_takes_a_trap_out_of_action(out: Result) -> None:
     ) -> tuple[Trap, list[str], bool]:
         world, me, _ = _board("i1371p1", 3)
         x, y = world.need(me, Position).square
-        laid = arm(world, (x + gap, y), level=1, ref="audit:trap")
+        # Named, not drawn: the pool of traps with damage grew under #2005.
+        laid = arm(world, (x + gap, y), level=1, ref="audit:trap",
+                   printed=named_trap("t:262"))
         trap = world.need(laid, Trap)
         trap.found = found
         world.rng.loaded = loaded  # ty: ignore[missing-attribute]
@@ -174117,7 +174325,7 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
         return {world.need(who, Position).size.squares for who in creatures(world)}
 
     big = set()
-    for seed, level in ((302, 10), (323, 10)):
+    for seed, level in ((510, 10), (551, 10)):
         world = story.field_encounter(seed, level, scaling="full").world
         big |= sizes(world)
         out.that(not wrong(world),
@@ -178667,6 +178875,11 @@ DRIVERS = {
         "a trap's printed save-ends burn lands on a hit and not on a"
         " miss, where nothing applied one (#1367)",
     ),
+    "trap_damage_kind": (
+        a_trap_deals_the_kind_of_damage_it_prints,
+        "a trap deals the kind of damage its Hit line prints, so a creature"
+        " that resists it takes less (#2005)",
+    ),
     "granted_by_narrows": (
         granted_by_narrows,
         "a power only one chassis grants is dealt only to that chassis,"
@@ -179550,6 +179763,11 @@ DRIVERS = {
         a_feats_armour_proficiency_reaches_the_board,
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
+    ),
+    "hero_past": (
+        a_heros_past_is_the_players_to_choose,
+        "a background's +2 is on the skill picked and a theme stays taken, after"
+        " a save and in every fight (#1762, #1740)",
     ),
     "terrain_origin": (
         a_terrain_power_comes_out_of_the_feature_not_its_user,
@@ -182322,8 +182540,9 @@ DRIVERS = {
                            "the three-level band does not cross a tier"
                            " boundary -- Camille, 2026-10-15"),
     "blank_defence_is_defective": (blank_defence_is_defective,
-                                   "\"+X vs <blank>\" is malformed and the"
-                                   " whole entry drops -- Camille, #612"),
+                                   "a blank defence drops the entry, and a"
+                                   " roll the import made up does not"
+                                   " -- Camille, #612"),
     "manoeuvres": (manoeuvres,
                    "bull rush, grab and aid another, electable by anybody"),
     "difficult_aura": (difficult_aura,

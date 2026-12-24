@@ -336,13 +336,9 @@ def m1135a0(c: Cast) -> None:
     keywords=[Keyword.HEALING, Keyword.WEAPON],
     requires=_is_bloodied,
     requires_text="usable only while bloodied",
-    defect="the printed attack line names no defence",
 )
 def m1135a1(c: Cast) -> None:
-    """The card carries a second attack line -- "+6 vs ; 2d10+3" -- whose
-    defence the extraction lost, so that half cannot be declared at all and
-    is named rather than guessed. What plays is the sentence that survived
-    intact: a melee basic attack and six hit points back."""
+    """The six hit points come back whether or not the swing lands."""
     c.basic()
     if c.first:
         c.heal(6, on=c.me)

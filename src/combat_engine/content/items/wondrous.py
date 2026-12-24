@@ -3988,44 +3988,18 @@ def i1154x1(c: Cast) -> None:
     reach=PERSONAL,
     target=NO_TARGET,
     keywords=[Keyword.CONJURATION],
-    defect="the conjured block's attack line names no defence",
 )
 def i1179p1(c: Cast) -> None:
-    """A figurine conjuring a level-6 creature -- **refused, because the
-    creature it conjures is defective.**
+    """A figurine conjuring a level-6 creature.
 
-    Camille's ruling on `#1059`, which is the general rule:
+    It was refused for as long as the creature was, by Camille's rule on
+    `#1059`:
 
     > *"if the conjuraiton is defective, the thing that summons it is also
     > defective and should be removed as a defect."*
 
-    and her ruling on `#1290`, which supplies the antecedent:
-
-    > *"It looks like it's a defect for both the creature and subsequently
-    > the item that summons it."*
-
-    So this is the chain firing rather than a second judgement. `m1179c0a1`
-    and `m1807a1` -- the same printed card under two compendium ids -- now
-    both carry `defect="the printed attack line names no defence"`, which
-    takes both stat blocks out through `loader.defective`.
-
-    **This docstring previously argued the opposite and it is worth saying
-    why it was wrong rather than deleting it.** It read: *"Camille's ruling
-    stands and its premise failed ... the main session has since read the
-    page and the conjuration is not [defective] ... the ruling's antecedent
-    is false here, so its consequent does not fire."* The reasoning was
-    sound and the premise was a reading of a garbled line that Camille has
-    now read the other way. The ruling never changed; what changed is
-    whether its antecedent holds.
-
-    **Why the marker belongs here and not only on the conjuration**, which
-    is the part that is true of the mechanism whichever way the reading
-    goes: `loader.usable` consults the defect and `pick` stops offering a
-    defective creature, but `loader.spawn` consults none of it -- so a row
-    naming the ref directly puts the creature on the board whatever either
-    verdict says. This is the only declared thing that does. The printed
-    summoner `m1179` is level 12 and out of tier, so it is not declared at
-    all.
+    The creature is `m1179c0`, and the ruling on `#612` of 2026-12-23 says
+    its card has nothing wrong with it, so the reason is gone.
     """
     _conjured(c, "m1179c0")
 

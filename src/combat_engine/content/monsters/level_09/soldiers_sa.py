@@ -68,6 +68,7 @@ from combat_engine.content.monsters.level_07.soldiers_sa import (
     _marked_within_moves_away,
 )
 from combat_engine.content.monsters.level_08.soldiers_sa import _slain_rises_as
+from combat_engine.content.monsters.level_09.brutes import _volley
 from combat_engine.content.monsters.level_09.soldiers import _floored, _refuses_the_shove
 from combat_engine.engine import (
     AC,
@@ -850,23 +851,17 @@ def m2003a0(c: Cast) -> None:
 @power(
     "m2003a1", level=9, usage=AT_WILL, action=STANDARD, reach=Melee(1),
     target=ONE_CREATURE, keywords=[Keyword.PSYCHIC],
-    defect="the printed attack line names no defence",
 )
 def m2003a1(c: Cast) -> None:
-    """The printed attack line is garbled (a blank defence) and the real
-    mechanic is two uses of the claw against one target, so no attack or
-    damage is declared here -- both rolls are m2003a0's own."""
+    """The burn and the mark are one hold, because the card says "save ends
+    **both**" and two holds would be two saving throws."""
     victim = c.target
-    if victim is None:
-        return
-    hits = 0
-    for _ in range(2):
-        c.use_power("m2003a0", on=victim, spend=False)
-        if c.landed:
-            hits += 1
-    if hits >= 2:
-        c.ongoing(5, DamageType.PSYCHIC, on=victim)
-        c.mark(on=victim)
+    if victim is not None and _volley(c, "m2003a0", victim):
+        c.world.effects.apply(
+            victim, c.me, When.SAVE_ENDS, label=f"{c.ref} mark",
+            relations=[(Relation.MARKED_BY, c.me, victim)],
+            ongoing=(5, DamageType.PSYCHIC), by=c.ref,
+        )
 
 
 @power(

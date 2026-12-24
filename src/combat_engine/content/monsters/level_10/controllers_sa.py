@@ -66,7 +66,7 @@ from typing import Any
 from combat_engine.content.monsters.level_01.artillery_sa import _prone_save
 from combat_engine.content.monsters.level_02.controllers_sa import _swing_reach
 from combat_engine.content.monsters.level_03.soldiers_sa import _secondary
-from combat_engine.content.monsters.level_07.soldiers import _recharge_on
+from combat_engine.content.monsters.level_07.soldiers import _recharge_on, _tolls
 from combat_engine.content.monsters.level_09.brutes import _put_beside
 from combat_engine.content.monsters.level_10.controllers import (
     EVERY_DEFENCE,
@@ -80,6 +80,7 @@ from combat_engine.engine import (
     EACH_CREATURE,
     EACH_ENEMY,
     EACH_OTHER,
+    ENCOUNTER,
     FORT,
     FREE,
     MINOR,
@@ -914,46 +915,19 @@ def m1522a0(c: Cast) -> None:
     reach=Ranged(10),
     target=UpTo(2, side="team"),
     keywords=[Keyword.TELEPORTATION, Keyword.RANGED],
-    defect="the printed attack line names no defence",
 )
 def m1522a1(c: Cast) -> None:
-    """A teleport swap between two allies. **It was damaging them.**
-
-    The row laid `c.hit()` for 2d6+5 against `target=UpTo(2, side="ally")`,
-    at will, every turn -- so the creature spent its standard action
-    nuking its own side. Nothing reported it: the row fires and does
-    something, which is all `audit` asks.
-
-    **The compendium page is garbled and I read it to be sure.** It prints
-
-        Ranged 10; targets two allies within range, or the portal drake and
-        one ally within range; +14 vs ; 2d6+5 damage.. the targets swap
-        places.
-
-    -- a defence that is simply absent, a doubled full stop, and a damage
-    expression wedged between them. The power immediately after it on the
-    same block prints `+14 vs Reflex`, so the number belongs to a line that
-    kept its defence and this one did not.
-
-    An attack roll against an **ally's** defence to swap places with it is
-    not a sentence 4e writes, so the damage is extraction noise rather than
-    a clause this row is missing. `m977a1` is the settled precedent for
-    this shape: the swing cannot be made and **none is invented**. So the
-    `damage=` header is gone with it -- it was card data nothing could roll.
-
-    Re-marked off `etl.monster.attack_line()`, which blamed this parser --
-    a symbol since retired tree-wide for that reason.
-    The defence is missing **in the source**, which is
-    `compendium.attack_defence` and what six rows in
-    `level_04/skirmishers_sa.py` already carry.
+    """A teleport swap between two allies, with no attack in it.
 
     "The m1522 and one ally" is read off the target count: with one ally in
     range, m1522 swaps with it itself."""
+    if not c.first:
+        return
     pair = list(c.targets)
     if len(pair) >= 2:
-        c.swap(pair[1], who=pair[0])
-    elif pair:
-        c.swap(pair[0], who=c.me)
+        c.swap(pair[1], who=pair[0], kind="teleport")
+    elif pair and pair[0] != c.me:
+        c.swap(pair[0], who=c.me, kind="teleport")
 
 
 @power(
@@ -5369,6 +5343,24 @@ def m945a2(c: Cast) -> None:
     c.hit(on=victim)
     c.condition(Condition.DAZED, on=victim, until=When.SAVE_ENDS,
                 ongoing=(5, DamageType.POISON))
+
+
+@power(
+    "m945a3",
+    level=10,
+    usage=ENCOUNTER,
+    action=ActionType.NONE,
+    reach=PERSONAL,
+    target=NO_TARGET,
+    keywords=[Keyword.POISON],
+)
+def m945a3(c: Cast) -> None:
+    _tolls(
+        c,
+        c.aura(5, until=When.ENCOUNTER),
+        lambda who: who in c.enemies(),
+        lambda who: c.flat(5, dtype=DamageType.POISON, on=who),
+    )
 
 
 # ==========================================================================

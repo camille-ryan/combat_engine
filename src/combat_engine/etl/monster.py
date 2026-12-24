@@ -457,6 +457,10 @@ def parse(
         # about to become the same lines with this creature's name swapped for
         # its ref, so taking it here makes the two one extraction rather than
         # two readers that can come to disagree about the rules. #349.
+        #
+        # The pasted roll goes first, so neither text holds it. #612.
+        if f"{m.ref_id}a{a.index}" not in _KEEPS_ITS_BLANK_ROLL:
+            a.spec = _drop_pasted_roll(a.spec)
         a.rules_text = a.spec
         # **This ability's own choices get refs inside this ability**, and they
         # win the scrub outright. A stat block never reaches for another
@@ -1446,6 +1450,54 @@ _STRAY_LINE = re.compile(
     re.X,
 )
 
+#: A made-up attack roll the import pastes in front of a card's own words.
+#: Two shapes, and both have **no defence** and end on a full stop too many:
+#:
+#:     +12 vs ; 2d6+5 damage.. The m959 makes two slam attacks.
+#:     +1 vs  or  (whichever is lower); . Make two basic melee attacks.
+#:
+#: The extra full stop is the mark of a paste. A real attack that lost its
+#: defence's name has none, because its damage runs on into the card's own
+#: sentence: `+12 vs  or  (whichever is lower); 1d8+5 damage, and the target
+#: is dazed` (`m4244a2`). #612.
+_PASTED_ROLL = re.compile(
+    r"""\+[ \t]*\d+[ \t]+vs\.?[ \t]*
+    (?:or[ \t]*\(whichever[ ]is[ ]lower\)[ \t]*)?;[ \t]*
+    (?:\d+d\d+(?:[ \t]*[+-][ \t]*\d+)?[ \t]+damage\.)?[ \t]*
+    \.[ \t]*(?=[^\s.])                     # the extra full stop, then words
+    """,
+    re.X,
+)
+
+#: Two rows that carry the paste and keep it, so `build._malformed_attack`
+#: still refuses the creature. With the paste gone there would be nothing on
+#: the card to say that something is missing:
+#:
+#: * `m2340a1` -- its **Secondary Attack** has no roll, and `m2338a1` and
+#:   `m2351a1`, the same card on two other creatures, print theirs.
+#: * `m2346a1` -- blinds every enemy near it and points to no other power, so
+#:   it may have had a roll of its own.
+#:
+#: Take one out of here when a printed page settles it. #612.
+_KEEPS_ITS_BLANK_ROLL = frozenset({"m2340a1", "m2346a1"})
+
+
+def _drop_pasted_roll(spec: str) -> str:
+    """Take the import's made-up roll out, and nothing else. #612.
+
+    These cards print no roll because they point to a power that has one.
+    Camille, 2026-12-23:
+
+    > *"There is no problem with these, and it makes me concerned that others
+    > of the same pattern were excluded. The reason that these have no attack
+    > roll is because they direct to another power which does."*
+
+    What stands in front of the roll is the card's own and stays: "Close
+    burst 5;", "Ranged 10; targets two allies ...;", "Grabbed target only;".
+    """
+    return _PASTED_ROLL.sub("", spec, count=1)
+
+
 #: What must follow the seam for the run ahead of it to be stray: **prose
 #: carrying no damage of its own**.
 #:
@@ -1477,28 +1529,13 @@ _OWN_DAMAGE = re.compile(r"\d+d\d+")
 def _drop_stray_attack_line(spec: str) -> str:
     """Drop a leading attack line that belongs to no ability. #765.
 
-    **A NAMED defence only, and that is Camille's ruling talking, not a
-    tuning choice.** #612: *"If an attack says '+X vs. BLANK' it's
-    malformed"*, and with #600 that makes the whole compendium entry
-    defective -- the row is refused and `pick` stops offering the creature.
-    86 declared rows carry `defect="the printed attack line names no
-    defence"` on that ruling.
-
-    The first draft of this function matched a blank defence too and so
-    changed **68** specs, **54 of them rows under that ruling**. That is the
-    ruling undone by a parser: strip the blank line and the row no longer
-    looks defective, while the card is exactly as unwritable as it was.
-    *Knowing why a line is junk does not make the row writable* --
-    `drivers.blank_defence_is_defective` carries the correction in those
-    words, and this is the fourth session to walk into #612.
-
-    So the blank form belongs to #612 and the **named** form belongs here,
-    and the split is clean rather than negotiated: 11 named, 57 blank, and
-    **0 of the 11 carry a `defect=`**.
+    **A NAMED defence only.** The same run with a *blank* defence is
+    `_drop_pasted_roll`'s, which tells a paste from a real attack that lost
+    its defence by a mark this pattern does not ask for. #612.
 
     **Measured before writing it.** 75 of 13,459 specs open with the run;
-    11 have a named defence and are stray, 57 have a blank one and are the
-    ruling's, and 7 are neither -- the 7 being what makes this a rule rather
+    11 have a named defence and are stray, 57 have a blank one and are
+    `_drop_pasted_roll`'s, and 7 are neither -- the 7 being what makes this a rule rather
     than a `sub`:
 
     * **five have nothing after the seam at all** -- `m3554a0` is
@@ -1506,10 +1543,8 @@ def _drop_stray_attack_line(spec: str) -> str:
       whole attack line, with a stray trailing dot. Stripping it would leave
       an empty spec and lose the only mechanics the card has.
     * **three are followed by a bare damage expression** -- `m2085a1`'s
-      remainder is `"1d8 + 5 damage."` and `m1929a1`'s is
-      `"1d10 + 7 necrotic damage (no attack roll required)."`. Those cards
-      are genuinely garbled and stripping the run would leave damage with no
-      line to roll it on, which is worse than the seam.
+      remainder is `"1d8 + 5 damage."`. Those rolls are blank ones, so
+      `_drop_pasted_roll` takes them and leaves the card's own damage.
     * **one is followed by a second attack line** -- `m1124a3` continues
       `"+9 vs. Armor Class, two attacks; 1d10 + 4 damage"`, so both runs are
       real.
@@ -1520,9 +1555,7 @@ def _drop_stray_attack_line(spec: str) -> str:
     attacks", "make a melee basic attack against two separate targets",
     "makes a bite attack and a m1454a6 attack" -- so the row has no line of
     its own to roll and the run ahead of it belongs to nobody. That is the
-    whole argument for dropping it, and it is an argument the blank form
-    cannot make: there, the line may be the card's own with its defence
-    lost, which is why it is a defect and not a deletion.
+    whole argument for dropping it.
 
     The action parenthetical is kept, which the first draft of this dropped:
     `(standard, at-will) Weapon` carries the usage and the keyword and is
@@ -1549,9 +1582,8 @@ def _drop_stray_attack_line(spec: str) -> str:
     `m2346a1` stays spared and is the reason the prefix allows only one
     semicolon clause: its head is
     `"Close burst 1; targets enemies; +14 vs ; 4d8+5 damage.."` and the
-    range and target line are **real**. What is wrong there is the blank
-    defence on the row's own line, which is `#360` and must not be
-    conflated with this -- the mistake that produced 22 markers.
+    range and target line are **real**. Its roll is a blank one, kept on
+    purpose: see `_KEEPS_ITS_BLANK_ROLL`.
 
     **A trailing `..` is a different artefact and is left alone.** 41 specs
     end a sentence with one -- `"(save ends).."`, `"its next turn.."` -- and

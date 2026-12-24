@@ -130,6 +130,7 @@ from combat_engine.engine.events import (
     Moved,
     MoveStart,
     ObjectTaken,
+    PowerResolved,
     PowerUsed,
     SavingThrow,
     TurnEnd,
@@ -1280,16 +1281,12 @@ def m3546a3(c: Cast) -> None:
     reach=CloseBurst(5),
     target=Target("team", 1, label="the creature or one of its allies"),
     keywords=[Keyword.HEALING],
-    defect="the printed attack line names no defence",
 )
 def m3546a4(c: Cast) -> None:
-    """The compendium prints an attack line with no defence behind it (#360),
-    so there is no roll to make and none is invented; the heal and the step
-    are the printed Hit and they are paid. The card names the creature itself
-    first -- "m3546 **or** one of her allies" -- so the pool is `"team"`, which
-    is the side including self. It read `"ally"` back when that pool held the
-    caster; #364 emptied it of her and the label went on saying otherwise.
-    #858."""
+    """The card names the creature itself first -- "m3546 **or** one of her
+    allies" -- so the pool is `"team"`, which is the side including self. It
+    read `"ally"` back when that pool held the caster; #364 emptied it of her
+    and the label went on saying otherwise. #858."""
     mate = c.target
     if mate is None:
         return
@@ -1517,6 +1514,10 @@ def m3559a2(c: Cast) -> None:
 _M3559_ALLY_SLIPPED = "an ally uses m3559a4"
 
 
+def _within_ten(world: World, me: int, ev: Any) -> bool:
+    return distance_between(world, me, ev.actor) <= 10
+
+
 @power(
     "m3559a3",
     level=4,
@@ -1525,17 +1526,27 @@ _M3559_ALLY_SLIPPED = "an ally uses m3559a4"
     reach=Ranged(10),
     target=NO_TARGET,
     trigger=_M3559_ALLY_SLIPPED,
-    on=Trigger(PowerUsed, _ally_used("m3559a4"), _M3559_ALLY_SLIPPED),
-    defect="the printed attack line names no defence",
+    on=Trigger(
+        PowerResolved, both(_ally_used("m3559a4"), _within_ten), _M3559_ALLY_SLIPPED,
+    ),
 )
 def m3559a3(c: Cast) -> None:
-    """The compendium prints an attack line with no defence behind it (#360);
-    the Effect is what the card pays out and it is paid. The ally is read off
-    the triggering event rather than off `ev.targets`, which on a `NO_TARGET`
-    reaction names nobody."""
+    """Two **more** squares, so it waits for the ally's own shift to be over.
+    The shift is aimed at whoever is nearest, or the attack that follows it
+    has nobody to hit."""
     mate = _triggering_enemy(c)
-    if mate is not None and mate in c.allies():
-        _let_it_swing(c, mate, step=2)
+    if mate is None or mate not in c.allies():
+        return
+    foes = c.enemies()
+    if not foes:
+        return
+    near = min(foes, key=lambda f: (distance_between(c.world, mate, f), f))
+    c.shift(2, who=mate, toward=near)
+    victim = c.choose(
+        [f for f in foes if c.adjacent_to(f, mate)], "which enemy to attack", who=mate,
+    )
+    if victim is not None:
+        c.basic(who=mate, on=victim)
 
 
 @power(
