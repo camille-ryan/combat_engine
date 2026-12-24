@@ -1974,7 +1974,6 @@ body.tabletop:not(.replay-page) .table-stage {
 .hero-page button { font: inherit; cursor: pointer; }
 .hero-page :focus-visible { outline: 3px solid #7fb4ff; outline-offset: 2px; }
 .hero-page input { font: inherit; padding: 0.35rem 0.5rem; background: #1d1813; color: inherit; border: 1px solid #7a6652; border-radius: 5px; }
-.hero-page.busy #groups, .hero-page.busy #hero { opacity: 0.6; }
 
 #steps { background: #241d17; padding: 0.8rem 0; overflow: auto; }
 #steps button { display: block; width: 100%; padding: 0.5rem 1.2rem; border: 0; background: none; color: inherit; text-align: left; }
@@ -1986,7 +1985,8 @@ body.tabletop:not(.replay-page) .table-stage {
 #step { padding: 1rem 1.5rem 2rem; overflow: auto; }
 #step h2 { margin: 0; font-size: 1.5rem; color: inherit; text-transform: none; letter-spacing: 0; }
 #step-note { margin: 0.2rem 0 0; color: #d3c4a8; }
-#undone { margin: 0.8rem 0 0; padding: 0.6rem 0.8rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
+#step-link:not(:empty) { margin-top: 0.6rem; }
+#undone { position: sticky; top: 0; z-index: 2; margin: 0.8rem 0 0; padding: 0.6rem 0.8rem; background: #5a3a1c; border-left: 4px solid var(--gold); }
 .hero-group { margin-top: 1.3rem; }
 .hero-group > input { width: 18rem; max-width: 100%; margin-top: 0.4rem; }
 .group-title { font-size: 1.1rem; font-weight: 700; }
