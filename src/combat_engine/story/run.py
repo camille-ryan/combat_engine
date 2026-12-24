@@ -3245,7 +3245,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     # in an encounter, that character earns an equal share of experience
     # points"* -- so four characters with two allies divide by six, and
     # the two shares the allies earn are paid to nobody. #961.
-    heads = len(campaign.party.sheets) + len(made.allies)
+    # Unless the page says its allies cost the party none. #2017.
+    heads = len(campaign.party.sheets) + (
+        len(made.allies) if any(a.worth for a in made.scene.allies) else 0)
     for award in earned:
         if award.total <= 0:
             continue

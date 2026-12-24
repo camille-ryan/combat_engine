@@ -131788,6 +131788,48 @@ def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
         f"would have been {xp.share(with_allies_counted, 6)}",
     )
 
+    # -- a page that sets its own terms. #2017 -----------------------------
+    # *"Place only as many guards as there are players"*, of "up to 6"; and
+    # *"allies do not affect the amount of XP the characters receive"*.
+    def six(**more: Any) -> list[dict]:
+        return [{"count": 6, "rank": "minion", "role": "soldier", **more}]
+
+    out.that(
+        [len(dressed(six(per_hero=n > 2, count=n)).allies)
+         for n in (2, 3, 6)] == [2, 3, 4],
+        "one for each hero, up to what the page lists: six for a party of "
+        "four is four, and three is still three",
+        f"{[len(dressed(six(per_hero=True, count=n)).allies) for n in (3, 6)]}",
+    )
+    free = dressed(six(worth=False), foes=8)
+    out.that(
+        len(free.refs) == len(none.refs) and len(free.allies) == 6
+        and not any("topped up by" in n for n in free.notes),
+        "and where they cost the party nothing, no foe is added for them",
+        f"{len(free.refs)} foes against {len(none.refs)} with no allies",
+    )
+    free_c, freed = play([{**GUARDS[0], "worth": False}])
+    out.that(
+        len(freed.allies) == 2 and freed.outcome == "won"
+        and gained(free_c) == xp.share(xp.for_creatures(freed.enemies), 4),
+        "each hero is then paid a fourth and not a sixth, with two allies "
+        "beside four heroes",
+        f"{gained(free_c)}, against {gained(with_c)} when they share",
+    )
+    out.that(
+        "is there from the start" in refused(scene_of(
+            [{"count": 1, "at": 3}]))
+        and "keep one" in refused(scene_of(
+            [{"count": 1}, {"count": 1, "worth": False}])),
+        "an ally who comes later is refused, where it used to be put on the "
+        "board at once; and so is a scene that pays some allies and not others",
+        refused(scene_of([{"count": 1, "at": 3}]))[-90:],
+    )
+    foe_per = scene_of()
+    foe_per["foes"][0]["per_hero"] = True
+    out.that("not foes" in refused(foe_per),
+             "and foes cannot be counted by the heroes")
+
     # -- which side of the board, and dressed how --------------------------
     built = parsed(scene_of(GUARDS))
     campaign = run_mod.begin(built, seed=9)
@@ -140523,7 +140565,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         "a fight where everybody is waiting is refused, or it would be "
         "skipped as empty", "")
     out.that(
-        "an ally comes in a round" in refused(
+        "one who comes later is not built" in refused(
             [START], allies=[{**late, "when": {"fallen": 1}}]),
         "an ally with `when` is refused, since nothing would bring one in",
         "")

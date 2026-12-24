@@ -356,7 +356,11 @@ class FoeSpec:
     #: Does this line earn XP. The module states its own cutoff -- only
     #: its earliest waves count toward the reward -- which is also what
     #: keeps a ten-round fight from being worth an arbitrary amount.
+    #:
+    #: On a line of allies: do they take a share of the party's XP. #2017.
     worth: bool = True
+    #: On a line of allies: no more of them than there are heroes. #2017.
+    per_hero: bool = False
     #: Cards this line also has, by **ref**. #985.
     #:
     #: DMG2's theme step 4 adds powers to a stat block, and this is the
@@ -2210,6 +2214,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         words=words, role=role, rank=rank,
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
+        per_hero=bool(raw.get("per_hero", False)),
         powers=powers,
         when=_as_when(raw, where, problems),
         says=str(raw.get("says", "")).strip(),
@@ -3139,9 +3144,18 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     allies = tuple(
         _as_foe(a, where, problems) for a in raw.get("allies", ())
     )
-    # A line of allies walks on by its round only. #2015.
-    if any(a.when for a in allies):
-        problems.append(f"{where}: an ally comes in a round (`at`), not `when`")
+    # **An ally is there from the start.** A round was accepted here and
+    # ignored: they stood on the board before the first turn. #2017.
+    if any(a.arrives for a in allies):
+        problems.append(
+            f"{where}: an ally is there from the start; one who comes later "
+            "is not built")
+    if len({a.worth for a in allies}) > 1:
+        problems.append(
+            f"{where}: some allies take a share of the XP and some do not; "
+            "keep one")
+    if any(f.per_hero for f in foes):
+        problems.append(f"{where}: per_hero is for allies, not foes")
     if foes and all(f.when for f in foes):
         problems.append(
             f"{where}: every foe waits on `when`, so the fight never starts")

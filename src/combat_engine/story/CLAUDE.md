@@ -374,7 +374,7 @@ design.
   `loader.spawn`, `Encounter.join`, `join(beside=)` and `apply_flavour` — or
   it is scenery.
 * **An ally is a `FoeSpec`**, deliberately the same type, so it is drawn by
-  the same tiers and can arrive on a schedule for free. Allies are drawn
+  the same tiers. **It is there from the start**: a later one is refused. Drawn
   **before** a penny is spent and their worth is added to what the
   opposition may cost — at **their own XP**, not a standard monster each. The
   XP share divides by characters *plus* allies. An ally is not a character:
