@@ -31921,10 +31921,13 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
 
         "All its effects end, including those a save can end" is the half
         `Zones.end` does not do: a hold a zone laid on a creature lives on
-        that creature and outlives the zone. Nothing records which effect
-        came from which zone, so they are found by the label their maker
-        stamped them with -- a zone's label is the ref of the row that made
-        it, and every hold that row applied wears the same ref.
+        that creature and outlives the zone. They are found by the label
+        their maker stamped them with -- a zone's label is the ref of the row
+        that made it, and every hold that row applied wears the same ref.
+
+        **Another of the same kind keeps itself and its own holds.** While one
+        is standing the label is not enough, so `_laid_by_this_one` asks which
+        of them laid each hold. One it can't place is left alone. #2049.
         """
         from .components import Conjuration
         from .zones import Zone
@@ -31933,28 +31936,67 @@ True for `c.damage` and `c.half_damage` -- an attack's **damage
         conj = self.world.get(thing, Conjuration)
         if zone is None and conj is None:
             return False
-        # Spelled out rather than a conditional expression: the guard
-        # above returns when BOTH are None, which leaves `conj` non-None
-        # in the else arm -- true, and not something a checker can
-        # follow from two separate names.
-        if zone is not None:
-            name = zone.label
-        elif conj is not None:
-            name = conj.ref
-        else:
-            return False
+        name = self._thing_name(thing)
         maker = self.made_by(thing)
         why = f"{self.ref} dispelled it"
-        for eff in list(self.world.effects.live.values()):
-            if eff.ended or eff.source != maker:
-                continue
-            if eff.label in (name, f"zone {name}") or eff.label.startswith(f"{name} "):
-                self.world.effects.end(eff, why)
+        others = [t for t in self.conjurations()
+                  if t != thing and self.made_by(t) == maker
+                  and self._thing_name(t) == name]
+        # All chosen before any is ended: ending its own effect takes the
+        # thing off the board, and with it what the rest are told apart by.
+        doomed = [
+            eff for eff in self.world.effects.live.values()
+            if not eff.ended and eff.source == maker
+            and (eff.label in (name, f"zone {name}")
+                 or eff.label.startswith(f"{name} "))
+            and (not others or self._laid_by_this_one(eff, thing, others))
+        ]
+        for eff in doomed:
+            self.world.effects.end(eff, why)
         if self.world.get(thing, Zone) is not None:
             self.world.zones.end(thing, why)
         elif self.world.get(thing, Position) is not None:
             self.world.despawn(thing)
         return True
+
+    def _thing_name(self, thing: int) -> str:
+        """The label a zone or conjuration's own holds are found by."""
+        from .components import Conjuration
+        from .zones import Zone
+
+        zone = self.world.get(thing, Zone)
+        if zone is not None:
+            return zone.label
+        conj = self.world.get(thing, Conjuration)
+        return conj.ref if conj is not None else ""
+
+    def _laid_by_this_one(self, eff: Effect, thing: int, others: list[int]) -> bool:
+        """Did this zone or conjuration lay that hold, and not one beside it?
+
+        First by the use that laid it: two uses are two things. Things made by
+        one use are told apart by which of them the creature stood in when it
+        was laid on, except a hold on their maker, which is the whole use's.
+        """
+        from .zones import Zone
+
+        if eff.owner == thing or eff.owner in others:
+            return eff.owner == thing
+        used = {e.owner: e.during for e in self.world.effects.live.values()
+                if e.owner in (thing, *others) and e.during is not None}
+        mine = used.get(thing)
+        if eff.during is not None and eff.during in used.values():
+            if eff.during is not mine:
+                return False
+            if not any(used.get(t) is mine for t in others):
+                return True
+            if eff.owner == eff.source:
+                return False
+
+        def rings(of: int) -> set[int]:
+            return {of} | {z for z, zone in self.world.each(Zone) if zone.owner == of}
+
+        return bool(eff.stood_in & rings(thing)) and not any(
+            eff.stood_in & rings(t) for t in others)
 
     def terraform(
         self, square: Square | None = None, *, raise_: int = 0, sink: int = 0

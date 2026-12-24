@@ -45828,6 +45828,115 @@ def printed_regeneration(out: Result) -> None:
                  f"healed {spared}")
 
 
+def one_of_several_ends_alone(out: Result) -> None:
+    """Ending one zone or conjuration leaves its twins standing. #2049.
+
+    A card that ends *"one conjuration or zone"* ends that one and all its own
+    effects, including those a save can end. `c.dispel` used to find those by
+    label, and every twin wears the same one: p11811 lost four elementals for
+    each one it gave up. Every arm goes through `use`, because the use is half
+    of what tells two twins apart.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Conjuration, Position
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.types import Team
+    from combat_engine.engine.zones import Zone
+
+    def standing(world: World, by: int) -> list[int]:
+        return [e for e in world.having(Conjuration)
+                if world.need(e, Conjuration).by == by
+                and world.get(e, Position) is not None]
+
+    # -- several from one use --------------------------------------------
+    world, me, _ = _board("p11811")
+    dsl.use(world, me, "p11811")
+    four = standing(world, me)
+    hold = [e for e in world.effects.live.values()
+            if e.owner == me and e.label == "p11811"]
+    # As if its maker had stood beside this one alone when the hold was laid.
+    beside = {z for z, zone in world.each(Zone) if zone.owner == four[0]}
+    for e in hold:
+        e.stood_in = frozenset(beside)
+    Cast(world=world, me=me, ref="drivers").dispel(four[0])
+    out.that(len(four) == 4 and standing(world, me) == four[1:],
+             "p11811 gives up one elemental of its four and keeps three",
+             f"made {four}, left {standing(world, me)}")
+    out.that(bool(hold) and not any(e.ended for e in hold),
+             "and what it holds for all four is still held",
+             f"{[(e.label, e.ended) for e in hold]}")
+
+    # The same, and a creature it caught while beside that one alone.
+    world, me, _ = _board("p11811")
+    dsl.use(world, me, "p11811")
+    four = standing(world, me)
+    foe = loader.spawn(world, "m15", (1, 1), team=Team.ENEMY)
+    stuck = world.effects.apply(foe, me, When.SAVE_ENDS, label="p11811")
+    stuck.stood_in = frozenset(
+        z for z, zone in world.each(Zone) if zone.owner == four[0])
+    Cast(world=world, me=me, ref="drivers").dispel(four[0])
+    out.that(stuck.ended, "and a creature held beside the one that went is free",
+             f"{stuck.ended}")
+
+    # -- one each from two uses, with a hold laid before the zone --------
+    def two(which: int) -> tuple[list[bool], list[bool]]:
+        """Zones left, and who is still held, after ending one of two."""
+        world, _, _ = _board()
+        eid = loader.spawn(world, "m115939", (3, 3))
+        foes = [loader.spawn(world, "m15", sq, team=Team.PC)
+                for sq in ((6, 2), (2, 7))]
+        for foe in foes:
+            world.rng.loaded = 20
+            dsl.use(world, eid, "m115939a2", origin=_at(world, foe),
+                    targets=[foe], spend=False)
+        laid = sorted(z for z, zone in world.each(Zone)
+                      if zone.label == "m115939a2")
+        held = [next((e for e in world.effects.live.values()
+                      if e.owner == f and e.when is When.SAVE_ENDS), None)
+                for f in foes]
+        if len(laid) != 2 or None in held:
+            return [], []
+        Cast(world=world, me=foes[0], ref="drivers").dispel(laid[which])
+        return ([world.get(z, Zone) is not None for z in laid],
+                [e is not None and not e.ended for e in held])
+
+    for which, want in ((0, [False, True]), (1, [True, False])):
+        zones, held = two(which)
+        out.that(zones == want, f"ending zone {which + 1} of two ends only that"
+                 " one (m115939a2)", f"standing: {zones}")
+        out.that(held == want, "and frees the creature its own attack held, and"
+                 " not the other", f"held: {held}")
+
+    # -- a hold the zone itself lays, long after the use -----------------
+    def walked_in(which: int) -> bool | None:
+        """Is a foe slowed by the second zone still slowed when one ends?"""
+        world, me, _ = _board("i3531p1")
+        x, y = _at(world, me)
+        side = 1 if x < 5 else -1
+        spots = [(x + 4 * side, y), (x + 4 * side, y + (4 if y < 5 else -4))]
+        foe = loader.spawn(world, "m15", (x + side, y), team=Team.ENEMY)
+        for sq in spots:
+            dsl.use(world, me, "i3531p1", origin=sq, spend=False)
+        laid = sorted(z for z, zone in world.each(Zone) if zone.label == "i3531p1")
+        place(world, foe, spots[1])
+        world.zones.refresh()
+        caught = [e for e in world.effects.live.values()
+                  if e.owner == foe and e.when is When.SAVE_ENDS]
+        if len(laid) != 2 or not caught:
+            return None
+        Cast(world=world, me=foe, ref="drivers").dispel(laid[which])
+        return not any(e.ended for e in caught)
+
+    other, own = walked_in(0), walked_in(1)
+    out.that(other is True, "a creature slowed by walking into the second zone"
+             " stays slowed when the first one ends (i3531p1)", f"{other}")
+    out.that(own is False, "and is let go when the one that slowed it ends,"
+             " with the first still standing", f"{own}")
+
+
 def printed_saves(out: Result) -> None:
     """A creature rolls its saves with the number its card prints. #2048.
 
@@ -183447,6 +183556,9 @@ DRIVERS = {
     "printed_regeneration": (printed_regeneration,
                              "a stat block's Regeneration heals it, and its"
                              " printed clause stops it"),
+    "one_of_several_ends_alone": (one_of_several_ends_alone,
+                                  "ending one of several zones or conjurations"
+                                  " leaves the others, and what they hold"),
     "printed_saves": (printed_saves,
                       "elites, solos and everyone else save with the number"
                       " their card prints, and an old database says so"),
