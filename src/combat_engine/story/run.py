@@ -80,6 +80,7 @@ from . import challenge as challenge_mod
 from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
+from .beat import asks_to_rest
 from .cast_list import resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
@@ -4324,35 +4325,6 @@ def _back(campaign: Campaign, module: Module) -> Iterator[tuple[str, bool]]:
 #: scene the book wrote as a night's rest is not held to it. #1981.
 NIGHT_AFTER = 2
 
-#: A player's own line asking to stop. Read by rule, so it works with no model.
-_ASKS_NIGHT = re.compile(
-    r"\b(?:make|set up|pitch|strike up) camp\b|\b(?:long|extended) rest\b"
-    r"|\b(?:rest|sleep|camp|bed down|stop)\b[^.?!]{0,20}\b(?:for the night(?! \w)|"
-    r"until (?:morning|dawn|tomorrow))\b|\bspend the night\b"
-    r"|\b(?:we|let's|let us)(?: \w+){0,3} sleep\b", re.I)
-_ASKS_REST = re.compile(
-    r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
-    r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
-    r"|\btake (?:a|some) rest\b", re.I)
-#: What makes a clause something other than asking: a refusal, a condition, or
-#: talk of somebody else's rest.
-_NOT_ASKED = re.compile(
-    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you|if|when|"
-    r"before|after|while|until we)\b", re.I)
-_CLAUSE = re.compile(r"[,.?!;:]+|\s-+\s|\b(?:but|so|then)\b", re.I)
-
-
-def asks_to_rest(line: str) -> str:
-    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop.
-
-    Judged a clause at a time: "we can't go on like this, let's rest" refuses
-    one thing and asks for another.
-    """
-    asks = [part for part in _CLAUSE.split(line.replace("\u2019", "'"))
-            if not _NOT_ASKED.search(part)]
-    return ("night" if any(map(_ASKS_NIGHT.search, asks))
-            else "short" if any(map(_ASKS_REST.search, asks)) else "")
-
 
 #: What the DM is told when a player asks to stop. **Settled before it writes**,
 #: or it describes a night that never happens. Orders, not facts, so neither
@@ -4365,15 +4337,36 @@ REST_YES = {
              " once this talk is over. Have somebody agree to it in a few"
              " words. Do not write the rest itself.",
 }
+#: Asked whether they could, which is not saying that they will.
+REST_MAY = {
+    "night": "THE PARTY ASKED WHETHER THEY COULD SLEEP HERE. They can. Have"
+             " somebody say so in a few words and ask if they want to. Nobody"
+             " sleeps or makes camp in what you write.",
+    "short": "THE PARTY ASKED WHETHER THEY COULD REST HERE. They can, for five"
+             " minutes. Have somebody say so in a few words and ask if they"
+             " want to. Nobody rests in what you write.",
+}
+_TAKES_IT = re.compile(
+    r"\W*(?:yes|yeah|aye|sure|okay|ok|please|let['\u2019]s do (?:it|that))\b", re.I)
 REST_NO = ("THE PARTY ASKED TO REST, and it cannot. Nobody rests, sleeps or"
            " makes camp in what you write. Have somebody tell them why:\n  ")
 
 
 def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
                 step: Step) -> Callable[[str], str]:
-    """Answers a player's line that asks to rest, for the DM to put in words."""
+    """Answers a player's line that asks to rest, for the DM to put in words.
+
+    **"Can we rest here?" is told whether they may, and nobody lies down.** The
+    next line can take it up with a yes.
+    """
+    offered = ""
+
     def heard(line: str) -> str:
+        nonlocal offered
+        was, offered = offered, ""
         asked = asks_to_rest(line)
+        took = not asked and was and _TAKES_IT.match(line)
+        asked = asked or (was if took else "")
         # A scene that is a rest already is one: they are at camp.
         if not asked or scene.kind == "rest":
             return ""
@@ -4381,6 +4374,12 @@ def _hears_rest(campaign: Campaign, module: Module, scene: Scene,
         if why:
             step.say(f"No {asked} rest: {why}", "note", why)
             return REST_NO + why
+        if not took and all(
+                part.rstrip(" \"'\u201d\u2019").endswith("?")
+                for part in re.findall(r"[^.?!]+[.?!]*[\"'\u201d\u2019]*", line)
+                if asks_to_rest(part)):
+            offered = asked
+            return REST_MAY[asked]
         campaign.wants_rest = asked
         return REST_YES[asked]
     return heard

@@ -1083,6 +1083,42 @@ def reported(speech: str) -> str:
     return "; ".join(said) + (f" (put to {to})" if to else "")
 
 
+#: A player's own line asking to stop. Read by rule, so it works with no model.
+_ASKS_NIGHT = re.compile(
+    r"\b(?:make|set up|pitch|strike up) camp\b|\b(?:long|extended) rest\b"
+    r"|\b(?:rest|sleep|camp|bed down|stop)\b[^.?!]{0,20}\b(?:for the night(?! \w)|"
+    r"until (?:morning|dawn|tomorrow))\b|\bspend the night\b"
+    r"|\b(?:we|let's|let us)(?: \w+){0,3} sleep\b", re.I)
+_ASKS_REST = re.compile(
+    r"\bshort rest\b|\b(?:we|let's|let us|party|I|I'd)(?: \w+){0,4}(?<! the) (?:rest|take "
+    r"(?:a|five|ten) (?:breather|minutes)|catch (?:our|my) breath)\b"
+    r"|\btake (?:a|some) rest\b", re.I)
+#: What makes a clause something other than asking: a refusal, a condition, or
+#: talk of somebody else's rest.
+_NOT_ASKED = re.compile(
+    r"\b(?:not|never|no|don't|won't|can't|cannot|rest of|did|you|if|when|"
+    r"before|after|while|until we)\b", re.I)
+_CLAUSE = re.compile(r"[,.?!;:]+|\s-+\s|\b(?:but|so|then)\b", re.I)
+
+
+def asks_to_rest(line: str) -> str:
+    """`"night"`, `"short"`, or `""` if this is not somebody asking to stop.
+
+    Judged a clause at a time: "we can't go on like this, let's rest" refuses
+    one thing and asks for another.
+    """
+    asks = [part for part in _CLAUSE.split(line.replace("\u2019", "'"))
+            if not _NOT_ASKED.search(part)]
+    return ("night" if any(map(_ASKS_NIGHT.search, asks))
+            else "short" if any(map(_ASKS_REST.search, asks)) else "")
+
+
+def _not_resting(speech: str) -> str:
+    """What else they said. Asking to rest is answered by the DM, not looked up."""
+    return "".join(part for part in re.findall(r"[^.?!]+[.?!]*", speech)
+                   if not asks_to_rest(part))
+
+
 _OPENERS = frozenset((
     "who", "whose", "what", "which", "where", "when", "why", "how", "is",
     "are", "was", "were", "has", "have", "had", "do", "does", "did", "can",
@@ -3339,7 +3375,9 @@ def one_beat(
     beat.standing = [replace(st, held=()) for st in beat.standing
                      if st.facts or not st.held]
     for n, intent in enumerate(beat.intents):
-        asks = "" if intent.played else reported(intent.speech)
+        said = (_not_resting(intent.speech) if intent.slot in playing.resting
+                else intent.speech)
+        asks = "" if intent.played else reported(said)
         if asks:
             beat.intents[n] = director.settle(
                 playing, replace(intent, asks=asks, wondered=asks),
@@ -3369,7 +3407,8 @@ def one_beat(
     # **An answer is not followed by a paragraph from the DM.** Half the faults
     # were in it: people went on answering, and it acted for the player's own
     # hero. What the companions tried and knew is said by code. #1917.
-    if answers:
+    # Resting is the exception: only the DM is told what came of asking.
+    if answers and not playing.resting:
         beat.reaction = " ".join(_besides(playing, beat))
     else:
         beat.reaction = director.react(

@@ -137023,13 +137023,13 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
     )
     # **The DM is told the answer before it writes a word**, or it describes a
     # night that never came. What it is handed, caught on the wire.
-    def handed(line: str, **more: Any) -> tuple[str, Any, Any]:
+    def handed(*line: str, **more: Any) -> tuple[str, Any, Any]:
         m, c = start([fight(1, "f2"), fight(2, "t"), talk("f3", **more),
                       fight(3, "")])
         run_mod.step(c, m, record=False)
         run_mod.step(c, m, record=False)
         c.control = ["human"] * len(c.party.sheets)
-        said = iter([line])
+        said = iter(line)
         sent: list[str] = []
         real = llm.chat
 
@@ -137070,6 +137070,40 @@ def the_party_rests_when_nothing_stops_it(out: Result) -> None:
         "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
         "and is not told in the same breath that asking came to nothing",
         f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
+    )
+    # **Asking whether they may is not lying down.** It is told yes or no from
+    # the page, and not by somebody in the scene: "I do not know." #1917.
+    may = run_mod.REST_MAY["night"]
+    asked_p, asked_m, asked_c = handed("Can we sleep here tonight?")
+    out.that(
+        may in asked_p and run_mod.REST_YES["night"] not in asked_p
+        and asked_c.rests == 0 and asked_c.wants_rest == ""
+        and "THEY ASK YOU" not in asked_p
+        and heard(asked_m, "Oda nods.") > 0,
+        "asked whether they may sleep, the DM is told they may and to offer "
+        "it, and nobody sleeps",
+        f"nights {asked_c.rests}; {asked_p[-200:]!r}",
+    )
+    nope_p, _m, nope_c = handed("Can we sleep here tonight?",
+                                no_night="They will find you.")
+    out.that(
+        run_mod.REST_NO + "They will find you." in nope_p
+        and may not in nope_p and nope_c.rests == 0,
+        "where the page forbids it, asking gets the page's reason",
+        f"{nope_p[-200:]!r}",
+    )
+    then = {x: handed("Can we sleep here tonight?", x, max_beats=2)[2].rests
+            for x in ("Yes, please.", "Let's go.", "Who owns this place?")}
+    out.that(
+        list(then.values()) == [1, 0, 0],
+        "a yes takes the offer up, and nothing else does", f"{then}",
+    )
+    both_p, both_m, _c = handed("Let's get some sleep. Who owns this place?")
+    out.that(
+        run_mod.REST_YES["night"] in both_p and "THEY ASK YOU" in both_p
+        and heard(both_m, "Oda says") == 1 and heard(both_m, "Oda nods.") == 1,
+        "and a question beside it is answered as well",
+        f"{[str(x) for x in both_m.lines][:6]}; {both_p[-200:]!r}",
     )
     # Its own words never reach the DM, so what is looked for is the page.
     plain_p, _made, _c = handed("Share out the rest of the gold.")
