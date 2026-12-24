@@ -97,6 +97,8 @@ class Question:
     level: int = 0
     #: Which of the powers offered suit the build. The rest are allowed.
     suits: frozenset[str] = frozenset()
+    #: What cannot be picked, though a reader may want to know it is there.
+    refused: tuple[str, ...] = ()
     #: Set by an answerer that means its answer, even where it is the default. A
     #: later draw may move a default and never one of these.
     meant: bool = False
@@ -480,6 +482,8 @@ def interview(
     def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
         """A player may take any feat the hero can have by now, dealt or not."""
         legal = ranking.legal_feats(cls, level, build, race, held, like=like)
+        broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
+        legal = [f for f in legal if f not in broke]
         found = ranking.feat_options(legal, cls, build, list(hand))
         ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
@@ -498,6 +502,7 @@ def interview(
             default=_index_of(ranked, want) if want else 0,
             many=True,
             suits=fitting,
+            refused=tuple(sorted(broke)),
         )
         took = ranked[answer(question)].ref
         if question.meant:

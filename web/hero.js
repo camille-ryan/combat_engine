@@ -213,16 +213,16 @@ function card(group, option) {
   const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
   // On a group that costs something, the card does what its first button says.
   const b = button("", "pick", () => {
-    if (b.dataset.peek) look(group, option);
+    if (b.dataset.peek || option.closed) look(group, option);
     else if (!group.fold) choose(group, option.ref);
     else if (option.fixes.length) take(group, option, option.fixes[0]);
   });
   b.dataset.ref = option.ref;
   if (option.why) b.classList.add("grey");
   b.setAttribute("aria-pressed", String(on));
-  if (!on && full(group)) {
+  if (!on && (option.closed || full(group))) {
     b.setAttribute("aria-disabled", "true");
-    b.title = "Unpick one first";
+    b.title = option.closed ? option.why : "Unpick one first";
   }
   // What the hero gets here if the player leaves it.
   if (!on && group.slots.some((s) => s.picked === option.ref)) b.classList.add("would");
@@ -288,8 +288,8 @@ function look(group, option) {
   box.scrollTop = 0;
   const pick = $("detail-pick");
   const on = mine(group).includes(option.ref);
-  pick.textContent = on ? "Unpick" : full(group) ? "Unpick one first" : `Pick ${option.label}`;
-  pick.disabled = !on && full(group);
+  pick.textContent = on ? "Unpick" : option.closed ? "Cannot be picked" : full(group) ? "Unpick one first" : `Pick ${option.label}`;
+  pick.disabled = !on && (option.closed || full(group));
   pick.onclick = () => choose(group, option.ref);
   below();
 }

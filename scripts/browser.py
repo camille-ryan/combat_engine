@@ -1261,6 +1261,31 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#next").is_disabled(),
                "and with one it is, once", str([s.cls for s in who]))
     save.party_path(group).unlink(missing_ok=True)
+
+    # A feat paid for with a power, for a thief who picks none of that kind. #2023.
+    page.goto(f"{base}/hero.html?seed=3&level=4")
+    page.wait_for_selector(".pick", timeout=30000)
+    ready()
+    pick("rogue")
+    step("Build")
+    pick("thief")
+    step("Feats")
+    feats = page.locator(".hero-group").first
+    feats.locator("input[type=search]").fill("no power to trade")
+    shut = feats.locator(".pick")
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url))
+    there = shut.count()
+    if there:
+        shut.first.click(force=True)  # a mouse does not ask
+        page.wait_for_timeout(300)
+    check.that(there == 1 and "grey" in (shut.first.get_attribute("class") or "")
+               and shut.first.get_attribute("aria-disabled") == "true"
+               and shut.first.get_attribute("aria-pressed") == "false"
+               and page.locator("#detail-pick").is_disabled()
+               and not [u for u in asked if "/api/" in u],
+               "a feat this hero cannot pay for is grey, says why, and cannot be picked",
+               f"{there} {asked[:2]}")
     check.that(not wrong, "the hero page raised no error", str(wrong[:2]))
     page.close()
 

@@ -8757,6 +8757,10 @@ def feats_for(
         legal = legal_feats(cls, at, build, race_ref, taken=held + taken,
                             skills=skills, worships=worships,
                             options=options, like=like)
+        # A caller with no hand is asking about the rules, not about a hero.
+        if held:
+            broke = cannot_pay(legal, held, taken, cls)
+            legal = [f for f in legal if f not in broke]
         dealt = _one_feat(legal, cls, build, pick, held) if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
@@ -9608,6 +9612,47 @@ def hands_over(feat: str) -> bool:
     return trade is not None and not trade.pool
 
 
+def tradable(trade: Any, powers: Iterable[str], cls: str = "",
+             keep: frozenset[str] = frozenset()) -> list[str]:
+    """The powers of a hand that this trade may take."""
+    from combat_engine.engine.dsl import REGISTRY, augmentable
+
+    return [
+        p
+        for p in powers
+        # **`keep` is off the table before anything else is asked.**
+        # A caller that has pinned a card is not offering it, so it
+        # cannot be the one traded away -- see `power_swap`'s note.
+        if p not in keep
+        and (row := REGISTRY.get(p)) is not None
+        # A power with no level is a class feature or comes with one, and no
+        # card trades those. #2058.
+        and row.level >= max(1, trade.level)
+        and (trade.pool != "class" or not cls or row.cls == cls)
+        and (trade.usage is None or row.usage is trade.usage)
+        # A utility is a row with nothing to attack with, which is how
+        # `spellbook` tells the two apart as well.
+        and (row.attack is None) is trade.utility
+        # **The card names the outgoing half too.** "Swap one of your
+        # augmentable at-will attack powers for an augmentable
+        # at-will attack power" -- both, so the filter is on both.
+        # `dsl.augmentable` is the reader; 56 of the 78 say it in the
+        # body, where no header filter could see it.
+        and (not trade.augmentable or augmentable(p))
+    ]
+
+
+def cannot_pay(feats: Iterable[str], powers: Iterable[str], taken: Iterable[str],
+               cls: str) -> set[str]:
+    """Of these feats, those whose own card has to be traded for by a hero with
+    nothing to trade. `powers` have not yet paid for `taken`. #2023."""
+    from combat_engine.engine.dsl import REGISTRY
+
+    left = power_swap(list(powers), list(taken), cls=cls)
+    return {f for f in feats if hands_over(f)
+            and not tradable(REGISTRY[f].swap, left, cls)}
+
+
 def deal_fork(race: str, feats: Iterable[str], key: str, chosen: str = "") -> set[str]:
     """Which of a race's "choose one" rows a character has, as `manifest:` records.
 
@@ -9764,26 +9809,7 @@ def power_swap(powers: list[str], feats: list[str], *,
             if record is not None:
                 record.add(paid)
             continue
-        pool = [
-            p
-            for p in out
-            # **`keep` is off the table before anything else is asked.**
-            # A caller that has pinned a card is not offering it, so it
-            # cannot be the one traded away -- see the parameter's note.
-            if p not in keep
-            and (row := REGISTRY.get(p)) is not None
-            and row.level >= trade.level
-            and (trade.usage is None or row.usage is trade.usage)
-            # A utility is a row with nothing to attack with, which is how
-            # `spellbook` tells the two apart as well.
-            and (row.attack is None) is trade.utility
-            # **The card names the outgoing half too.** "Swap one of your
-            # augmentable at-will attack powers for an augmentable
-            # at-will attack power" -- both, so the filter is on both.
-            # `dsl.augmentable` is the reader; 56 of the 78 say it in the
-            # body, where no header filter could see it.
-            and (not trade.augmentable or augmentable(p))
-        ]
+        pool = tradable(trade, out, cls, keep)
         if not pool:
             continue
         gone = min(pool, key=lambda p: (REGISTRY[p].level, p))
@@ -9844,21 +9870,8 @@ def power_swap(powers: list[str], feats: list[str], *,
             and makes(p)
             and getattr(row, "cls", "") == from_list
             and (not trade.incoming_augmentable or augmentable(p))
-            # **The level-0 floor belongs to the CEILING branch only, and
-            # applying it to both silently broke two working feats.**
-            # `f2443` and `f2445` print *"of the same level"* and trade at
-            # level 0 -- `Swap(level=0)`, because those cards state no
-            # floor -- so `row.level == want` with `want == 0` is a
-            # legitimate same-level trade. With the floor on both branches
-            # the offer came back empty, `power_swap` correctly put the
-            # outgoing card back, nothing was recorded, and each row's
-            # body found no option to grant: **SILENT**, where both had
-            # fired at the previous wide sweep.
-            #
-            # Caught by `audited.json`'s per-ref list, which is exactly
-            # what a count against zero cannot do -- two rows breaking
-            # while five others healed reads as an improvement on the
-            # headline. `#1276`.
+            # A floor on the ceiling branch: what comes in has a level, as what
+            # goes out does. On the other, `want` is that level. #1276, #2058.
             # `0 < row.level <= top`, not `row.level <= top > 0`: the
             # first draft of the fix chained the wrong operand and gated
             # on the CEILING being positive, which lets a level-0 row
@@ -10116,6 +10129,10 @@ def advance(who: Character, *, seed: int | str = 0,
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
         legal = legal_feats(who.cls, at, build, who.race,
                             taken=[*who.powers, *feats], like=who)
+        if who.powers:
+            broke = cannot_pay(legal, who.powers,
+                               [f for f in feats if f not in who.feats], who.cls)
+            legal = [f for f in legal if f not in broke]
         usual = dealt.pop(0) if dealt else next(iter(legal), "")
         said = feat(legal, usual) if feat is not None else usual
         took = said if said in legal else usual

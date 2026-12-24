@@ -32151,21 +32151,9 @@ def paragon_gains_and_swaps(out: Result) -> None:
              f"recorded {came2}, level"
              f" {REGISTRY[got2].level if REGISTRY.get(got2) else '?'}")
 
-    # **A level-0 trade still works, which the level-0 floor broke.**
-    # The floor belongs to the ceiling branch and the first version put
-    # it on both: `f2443` and `f2445` print *"of the same level"* and
-    # carry `Swap(level=0)` because their cards state no floor, so
-    # `row.level == want` with `want == 0` is a legitimate trade. With
-    # the floor on both branches the offer came back empty, the outgoing
-    # card was correctly put back, nothing was recorded, and each body
-    # found no option to grant -- both rows went **SILENT** having fired
-    # at the previous wide sweep.
-    #
-    # Nothing in this rule saw it. `audited.json`'s per-ref list did,
-    # which is the thing a count against zero cannot do: two rows
-    # breaking while five healed reads as an improvement on the
-    # headline. Asserted here so the next edit to that filter reds in
-    # seconds rather than in a 25-minute sweep.
+    # **A card that states no floor still means a power with a level.** "Of
+    # your level or lower" is about a printed level, and what a class gives
+    # everybody has none. This asked the reverse, on two level-0 powers. #2058.
     for ref in ("f2443", "f2445"):
         if ref not in REGISTRY or REGISTRY[ref].swap is None:
             out.skip(f"{ref} declares no `swap=`")
@@ -32175,20 +32163,27 @@ def paragon_gains_and_swaps(out: Result) -> None:
                  f"{ref} trades at a level-0 FLOOR -- its card states"
                  " none, so 0 is that rather than a guess",
                  f"level={trade.level}")
-    rec3: set[str] = set()
-    zero = [r for r, row in REGISTRY.items()
-            if row.cls == "wizard" and row.level == 0
-            and row.attack is None and not row.unfinished][:2]
-    if len(zero) < 2:
-        out.skip("no pair of level-0 wizard utilities to trade")
-    else:
-        chargen.power_swap([zero[0], "f2443"], ["f2443"], cls="wizard",
-                           level=1, record=rec3)
-        out.that(any(r.startswith("option:f2443:") for r in rec3),
-                 "and a level-0 utility really is traded for another --"
-                 " the same-level branch must NOT carry the ceiling"
-                 " branch's level-0 floor",
-                 f"recorded {sorted(rec3)}")
+
+        def fits(level: int, trade: Any = trade) -> str:
+            """A fighter's own power of this sort, at this level."""
+            return next(r for r, row in REGISTRY.items()
+                        if row.cls == "fighter" and row.level == level
+                        and (row.attack is None) is trade.utility
+                        and trade.usage in (None, row.usage) and not row.unfinished)
+
+        first = 2 if trade.utility else 1
+        has, lacks = [fits(0), fits(first)], [fits(0)]
+        rec3: set[str] = set()
+        left = chargen.power_swap(has, [ref], cls="fighter", level=2, record=rec3)
+        came3 = [r.rsplit(":", 1)[-1] for r in rec3 if r.startswith(f"option:{ref}:")]
+        out.that(left == lacks and len(came3) == 1
+                 and REGISTRY[came3[0]].level == first,
+                 f"and {ref} trades the one with a level for another of the same,"
+                 " and leaves the one without", f"{has} -> {left}, recorded {sorted(rec3)}")
+        rec3.clear()
+        left = chargen.power_swap(lacks, [ref], cls="fighter", level=2, record=rec3)
+        out.that(left == lacks and not rec3,
+                 "with only that one in hand, nothing is traded", f"{left}, {sorted(rec3)}")
 
 
 def scope_boundary(out: Result) -> None:
@@ -74864,10 +74859,10 @@ def a_character_may_advance_a_level(out: Result) -> None:
     from combat_engine.story import maker
 
     def picks(who: chargen.Character) -> int:
-        """Powers held, less what a feat would trade away and any second card."""
-        kept = chargen.power_swap(list(who.powers), list(who.feats))
-        return sum(1 for r in kept if r in REGISTRY and REGISTRY[r].level
-                   and not r.startswith("cf:") and r[-1].isdigit())
+        """Powers held, less any second card, and those already given for a feat."""
+        return sum(c.startswith("traded:") for c in who.choices_pinned) + sum(
+            1 for r in who.powers if r in REGISTRY and REGISTRY[r].level
+            and not r.startswith("cf:") and r[-1].isdigit())
 
     over, asked, stray = [], [], []
     for kind in sorted(chargen.CLASSES):
@@ -100009,6 +100004,84 @@ def a_feat_that_trades_takes_something(out: Result) -> None:
         (plain, _), (alone, told) = stood("f173"), stood("f173", ref)
         out.that(alone - {ref} == plain and not told,
                  f"and {ref} takes and gives nothing where there is one class")
+
+
+def a_trade_takes_a_power_with_a_level(out: Result) -> None:
+    """*"Choose one martial utility power of your level or lower from your class"*, and
+    swap it for another. What a class gives everybody has no level, and is not it. #2058.
+
+    And a feat whose own card is swapped for gives nothing to a hero with nothing to
+    swap: they cannot take it. #2023.
+    """
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Usage
+    from combat_engine.story import Party, maker
+
+    gone, asked = [], 0
+    for cls in ("rogue", "fighter", "warlord", "ranger"):
+        for seed in range(4):
+            hand = maker.dealt(cls, level=10, seed=seed).powers
+            for ref in ("f2441", "f2443", "f2445", "f2446"):
+                record: set[str] = set()
+                chargen.power_swap(list(hand), [ref], cls=cls, level=10, record=record)
+                for said in (r for r in record if r.startswith("swapped:")):
+                    asked += 1
+                    gave = said.split(":", 2)[2].split("+")[0]
+                    if REGISTRY[gave].level < 1 or REGISTRY[gave].cls != cls:
+                        gone.append((cls, ref, gave))
+    out.that(asked > 20 and not gone, "a trade takes a power of the hero's class that"
+             " has a level, and never what the class gives everybody",
+             f"{asked} trades, wrong {gone[:4]}")
+
+    free, trading = [], 0
+    for cls in chargen.CLASSES:
+        for seed in range(4):
+            sheet = Party.of([cls], level=10, seed=seed).sheets[0]
+            for feat in filter(chargen.hands_over, sheet.feats):
+                trading += 1
+                if not any(c.startswith(f"traded:{feat}:") for c in sheet.choices):
+                    free.append((cls, seed, feat))
+    out.that(trading > 3 and not free, "nobody dealt has a trading feat for free",
+             f"{trading} such feats, free {free[:4]}")
+
+    # A thief picks no encounter or daily attack powers, so has none to trade.
+    def feats(kind: str, **more: str) -> tuple[dict, set[str]]:
+        got = page.draft(10, 3, "none", {
+            "class:0": "rogue", "chassis:0": kind, "race:0": "r7",
+            **{k.replace("__", ":"): v for k, v in more.items()}})
+        [step] = [s for s in got.steps if s.key == "feat"]
+        slots = [s for g in step.groups for s in g.slots]
+        return {o.ref: o for s in slots for o in s.options}, {s.picked for s in slots}
+
+    (thief, _), (other, _) = feats("thief"), feats("scoundrel")
+    shut = {r for r, o in thief.items() if o.closed}
+
+    def costs_a_daily(ref: str) -> bool:
+        return must(REGISTRY[ref].swap, f"{ref}'s `swap=`").usage is Usage.DAILY
+
+    daily = {r for r in shut if costs_a_daily(r)}
+    out.that(bool(daily) and all("no power to trade" in thief[r].why for r in shut),
+             "the page shows a thief the feats they cannot pay for, and says why",
+             f"{len(shut)} shut, {len(daily)} of them for a daily power")
+    both = sorted(r for r in daily if r in other and not other[r].closed)
+    out.that(bool(both), "THE CONTROL, a scoundrel with one to trade may take such a feat",
+             f"{both[:4]}")
+    if both:
+        out.that(both[0] not in feats("thief", feat__0=both[0])[1]
+                 and both[0] in feats("scoundrel", feat__0=both[0])[1],
+                 "and picking it all the same gives it to the second and not the thief",
+                 both[0])
+    # Going up a level asks the same.
+    who = next(s.character for seed in range(60)
+               for s in [maker.dealt("rogue", level=9, seed=seed)]
+               if s.chassis == "thief")
+    offered: list[str] = []
+    chargen.advance(who, seed=1, feat=lambda legal, usual: offered.extend(legal) or usual)
+    wrong = [f for f in offered if chargen.hands_over(f) and costs_a_daily(f)]
+    out.that(bool(offered) and not wrong, "nor is a thief offered one on going up a level",
+             f"{len(offered)} offered, wrong {wrong}")
 
 
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
@@ -139796,10 +139869,8 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
     # utilities and no daily or encounter attack. A row whose whole effect
     # is trading one away then has nothing to trade.
     #
-    # That is why two of four needed a pose and two did not: `f2443`
-    # (utility) and `f2445` (at-will) found their trade in a class feature
-    # and left `refused_refs` outright; `f2441` (daily) and `f2446`
-    # (encounter) went to `silent_refs`. Identical rows, different board.
+    # `f2443` (utility) and `f2445` (at-will) hid it for a while by trading
+    # a class feature away, which no card allows. #2058.
     #
     # `audit._pooled_trade_for` is the pose. Asserted here rather than by
     # running `audit.audit`, which would warm the module mid-suite -- the
@@ -139816,14 +139887,14 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
              " trade -- a fighter daily attack for `f2441`, matched on the"
              " row's own `Swap` rather than on a list of refs",
              f"{bait}")
-    out.that(_bait("f2443", "fighter", 10)
-             and _bait("f2445", "fighter", 10)
-             and _bait("f2446", "fighter", 10),
+    out.that(all(lent in _REG and _REG[lent].level > 0 for lent in (
+                 _bait(r, "fighter", at) for at in (1, 10)
+                 for r in ("f2443", "f2445", "f2446"))),
              "and one for each of the four, so the two that happened to"
              " work on a composed hand are posed deliberately rather than"
              " by luck -- which is what stops this going red again the"
              " next time the class features change",
-             "all four posed")
+             "all four posed, each with a power that has a level")
     out.that(not _bait("f2103", "fighter", 10),
              "**and a `Swap` row with no pool gets nothing** -- `f2103`"
              " trades for a card the feat hands over itself, so adding a"
@@ -182182,6 +182253,10 @@ DRIVERS = {
     "question_words": (
         a_question_reads_in_words,
         "numbers read as numbers and a no says no, in every question on the page",
+    ),
+    "fair_trades": (
+        a_trade_takes_a_power_with_a_level,
+        "a trade takes a power with a level, and no trade means no feat (#2058, #2023)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,

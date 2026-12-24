@@ -588,6 +588,8 @@ class HeroOptionDTO(BaseModel):
     #: Why this hero could not use it as things stand. It may still be picked.
     why: str = ""
     fixes: list[HeroFixDTO] = Field(default_factory=list)
+    #: It cannot be picked at all; `why` says why not.
+    closed: bool = False
     #: What picking it opens up later.
     leads: list[str] = Field(default_factory=list)
     #: The pick already made that this one builds on.
