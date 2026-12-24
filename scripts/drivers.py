@@ -174419,6 +174419,72 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
              "unless they said to hold another")
 
 
+def a_caster_starts_with_its_implement_in_hand(out: Result) -> None:
+    """*"You must wield or wear an implement to use its properties"* -- so a hero
+    whose attacks are mostly made through one starts with it out. #1968.
+
+    Only `Gear.held` is asked, on a hero `chargen.spawn` built. The one excuse is a
+    power that could not be made with the implement out: a bow takes both hands.
+    """
+    from combat_engine import chargen
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Gear, Powers
+    from combat_engine.engine.dsl import get, unmet_requirement
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.engine.types import Keyword
+    from combat_engine.story import maker
+
+    def look(cls: str, level: int, seed: int,
+             ) -> tuple[World, int, Gear, list[str], bool, int, int]:
+        who = maker.dealt(cls, level=level, seed=seed).character
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        eid = chargen.spawn(world, who, (3, 3))
+        arms = chargen.starting_arms(chargen.CLASSES[cls], who.chosen)
+        own = [w.ref for w in arms if w.group == "implement"]
+        hits = [p for ref in world.need(eid, Powers).known if (p := get(ref)) is not None
+                and p.level > 0 and p.attack is not None]
+        cast = [p for p in hits if Keyword.IMPLEMENT in p.keywords
+                and Keyword.WEAPON not in p.keywords]
+        return (world, eid, world.need(eid, Gear), own, len(own) < len(arms),
+                len(cast), len(hits))
+
+    seen, idle, empty = 0, [], []
+    for cls in chargen.CLASSES:
+        for level, seed in ((1, 1), (1, 2), (10, 0)):
+            world, eid, gear, own, armed, cast, hits = look(cls, level, seed)
+            # A wizard may have picked a tome in place of the orb.
+            tools = [w.ref for w in gear.weapons if w.group == "implement"]
+            own = [r for r in own if r in tools] or tools
+            if not own or cast * 2 <= hits:
+                continue
+            seen += 1
+            if armed and not any(w.group != "implement" for w in gear.held):
+                empty.append((cls, level, seed))
+            if any(w.ref in own or w.as_implement for w in gear.held):
+                continue
+            away = set(gear.stowed)
+
+            def dead(gear: Gear = gear, world: World = world, eid: int = eid) -> int:
+                return sum(unmet_requirement(world, eid, p)
+                           for ref in world.need(eid, Powers).known
+                           if (p := get(ref)) is not None)
+            was = dead()
+            gear.wield(next(w for w in gear.weapons if w.ref in own))
+            if dead() <= was:
+                idle.append((cls, level, seed, [w.slug for w in gear.weapons]))
+            gear.stowed = away
+    out.that(seen > 20 and not idle,
+             "a hero whose attacks mostly want an implement starts with their own in hand,"
+             " unless a power would be lost by it", f"{seen} asked, {idle[:4]}")
+    out.that(not empty, "and beside a weapon, where their class starts with one, to hit back with",
+             str(empty[:4]))
+    _, _, gear, own, *_ = look("shaman", 1, 1)
+    out.that({w.ref for w in gear.held} == {"w3598", *own},
+             "a shaman has a one-handed spear and a totem", str([w.slug for w in gear.held]))
+
+
 def a_dealt_hero_can_make_its_powers(out: Result) -> None:
     """*"Requirement: You must be wielding"* -- and a dealt hero can. #1943.
 
@@ -185060,6 +185126,10 @@ DRIVERS = {
         a_refusal_is_announced,
         "a row that stops the thing that triggered it announces it"
         " (#1338)",
+    ),
+    "implement_in_hand": (
+        a_caster_starts_with_its_implement_in_hand,
+        "a caster starts with its own implement in hand (#1968)",
     ),
     "can_make_its_powers": (
         a_dealt_hero_can_make_its_powers,
