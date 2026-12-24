@@ -145446,6 +145446,17 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     out.that(after == fresh < before, "a penalty that starts to apply is noticed",
              f"{before}, kept {after}, fresh {fresh}")
 
+    # One that says no until it is told which attack is meant. #2072.
+    named = [False]
+    c.penalty("attack", 6, on=me, until=When.ENCOUNTER,
+              when=lambda ctx: ctx.get("power") == "mba" and named[0])
+    before, _ = ask()
+    named[0] = True
+    after, fresh = ask()
+    out.that(after == fresh < before,
+             "**and so is one that applies to that attack and no other**",
+             f"{before}, kept {after}, fresh {fresh}")
+
 
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.
