@@ -31,7 +31,7 @@ REMOVABLE = (
 
 @power(
     "p7240",
-    level=1,
+    level=0,
     cls="paladin",
     usage=DAILY,
     action=MINOR,
