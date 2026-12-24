@@ -139,6 +139,9 @@ WEIGHTS: dict[str, float] = {
     # Part of the power is paid through an ability that is neither of the leg's
     # two. Priced, so it stays possible and is still there when a pool is thin.
     "leans_on_a_weak_one": -9.0,
+    # A feat for gear the hero does not own: "while wielding a melee weapon in
+    # each hand". Priced, as a hero may come by the gear later. #2123.
+    "wants_other_gear": -9.0,
     # -- a feat -----------------------------------------------------------
     # `_leans_on` reads the row's own source for `c.<ability>_mod`, so this is
     # "does the feat pay out through the ability this build is good at". It
@@ -529,6 +532,76 @@ _GRANTS: dict[str, bool] = {}
 
 
 
+#: Set by `gear_wanted`, once.
+_WANTS: dict[str, tuple[frozenset[str], frozenset[str]]] | None = None
+_HANDS = frozenset({"one-handed", "two-handed", "versatile"})
+_SHAPES = frozenset({"thrown", "reach"})
+TWO, SHIELD = "two weapons", "shield"
+
+
+def gear_wanted(ref: str) -> tuple[frozenset[str], frozenset[str]]:
+    """What a feat's first sentence wants in hand: the kinds, and the shapes.
+
+    *"While wielding a melee weapon in each hand"*, *"with a light blade"*. Any one
+    kind will do; every shape must be met. Empty for a feat that names none, and
+    for one that teaches a weapon. Read off the card, as most of these rows ask in
+    a helper of their own. #2123.
+    """
+    global _WANTS
+
+    if _WANTS is None:
+        from combat_engine.db import game
+
+        from . import PRINTED
+
+        names = {w for arm in PRINTED.values()
+                 for w in (arm.group, arm.slug.replace("-", " "), "polearm") if w}
+        kinds = re.compile(r"\b(" + "|".join(
+            re.escape(n) for n in sorted(names, key=len, reverse=True)) + r")s?\b")
+        _WANTS = {}
+        for row in game().execute("SELECT ref, spec FROM feat"):
+            first = re.search(r"Benefit\s*:\s*(.*?)(?:\.\s|\.?$)", row["spec"] or "", re.S)
+            said = first[1].lower().replace("\u2019", "'") if first else ""
+            if "proficien" in said or "your claw" in said:
+                continue
+            want, shape = set(), set()
+            for held in re.findall(
+                    r"\b(?:wield(?:ing)?|us(?:e|ing)|with|requires|holding)\b([^.;]*)", said):
+                if re.search(r"weapon in each hand|two (?:melee )?weapons|two \w+ blades", held):
+                    shape.add(TWO)
+                if re.search(r"\bshield\b(?! bonus)", held) and not re.search(
+                        r"(?:not|aren't) using a shield", said):
+                    shape.add(SHIELD)
+                shape |= {w for w in _HANDS | _SHAPES if re.search(rf"\b{w}\b", held)}
+                # "a thrown weapon such as a dagger or a javelin": two of many.
+                want |= set(kinds.findall(re.split(r"thrown weapon such as", held)[0]))
+            if want or shape:
+                _WANTS[row["ref"]] = frozenset(want), frozenset(shape)
+    return _WANTS.get(ref, (frozenset(), frozenset()))
+
+
+def lacks_the_gear(ref: str, arms: Sequence, shield: int, pair: bool) -> bool:
+    """Does this feat want something in hand that none of these arms is? #2123.
+
+    `pair` is whether the hero fights with two weapons. Owning two is not that.
+    """
+    want, shape = gear_wanted(ref)
+    if SHIELD in shape and not shield:
+        return True
+    if TWO in shape and not pair:
+        return True
+    hands = shape & _HANDS
+
+    def fits(arm) -> bool:  # noqa: ANN001
+        return ((not want or any(arm.of_group(w) or arm.slug.replace("-", " ") == w
+                                 for w in want))
+                and (not hands or any(w in arm.properties for w in hands))
+                and ("reach" not in shape or arm.reach > 1)
+                and ("thrown" not in shape or bool(arm.thrown)))
+
+    return bool(want or shape - {SHIELD, TWO}) and not any(map(fits, arms))
+
+
 def _prerequisite_counts() -> dict[str, int]:
     """How many feats name each ref in their own gate.
 
@@ -844,9 +917,12 @@ def _legal_feats(
 
 def feat_options(
     legal: list[str], cls: str, build: Build | None = None,
-    known: Sequence[str] = (),
+    known: Sequence[str] = (), owns: Sequence = (),
 ) -> list[Choice]:
     """The feats this character could take, ranked.
+
+    `owns` is the arms they have beyond what the class starts them with: from their
+    ancestry, a feat, or a player's own pick.
 
     `known` is the hero's own powers: a weapon that some of them cannot be made
     with is not a better one for this hero.
@@ -855,6 +931,7 @@ def feat_options(
     which gates this character meets and re-deriving it would be the same query
     twice and a second place for the answer to be wrong.
     """
+    from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
 
     from . import (
@@ -897,6 +974,9 @@ def feat_options(
         return held[arm.ref]
 
     unlocks = _prerequisite_counts()
+    has = [*arms, *owns]
+    shield = _shield_for(line, arms, leg.free_hand)
+    pair = Gear(weapons=list(arms)).two_weapon
     out: list[Choice] = []
     for ref in legal:
         declared = REGISTRY.get(ref)
@@ -916,16 +996,18 @@ def feat_options(
         better = max(map(gain, weapons), default=0.0) if fights else 0.0
         idle = bool(weapons) and armed and not better and not any(
             w.group == o.group for w in weapons for o in own)
+        lacking = cls in CLASSES and lacks_the_gear(ref, has, shield, pair)
         score, terms = _priced(
             {
                 "leans_on_build": float(_leaning(declared, leg, ref)),
+                "wants_other_gear": float(lacking),
                 "better_weapon": better,
                 "weapon_no_better": float(idle),
                 "implement_only_build": float(bool(weapons) and not armed),
                 "leans_on_companion": float(beastly and bool(leg.companion)),
                 "companionless_build": float(beastly and not leg.companion),
                 "grants_a_row": float(_granting(declared, ref)),
-                "unlocks_other_feats": float(unlocks.get(ref, 0)),
+                "unlocks_other_feats": 0.0 if lacking else float(unlocks.get(ref, 0)),
                 "carries_a_marker": float(bool(getattr(declared, "dropped", ()) or ())),
                 "out_of_combat": float(getattr(declared, "out_of_combat", False)),
                 **_rating_term(ref, cls),

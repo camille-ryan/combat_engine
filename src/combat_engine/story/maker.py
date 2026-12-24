@@ -628,7 +628,8 @@ def interview(
                                     skills=sorted(before), like=like)
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
-        found = ranking.feat_options(legal, cls, build, list(hand))
+        found = ranking.feat_options(legal, cls, build, list(hand),
+                                     chargen.learned_arms(race, held))
         ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
         if show is None:
@@ -840,7 +841,8 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
             options=options, suits=slot.suits))]
 
     def feat(legal: list[str], usual: str) -> str:
-        found = ranking.feat_options(legal, who.cls, build)
+        found = ranking.feat_options(
+            legal, who.cls, build, owns=chargen.learned_arms(who.race, who.feats))
         ranked = [o.ref for o in _ranked(found, limit=None)]
         # What a feat already held leads to suits the hero. The page puts it first. #1950.
         onward = [r for r in legal if chargen.builds_on(r) & set(who.feats)]

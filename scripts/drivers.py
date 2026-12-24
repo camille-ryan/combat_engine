@@ -101471,6 +101471,63 @@ def a_choice_printed_on_a_feat_is_the_players(out: Result) -> None:
              f"{said[:3]}")
 
 
+def a_dealt_feat_works_with_the_gear_the_hero_has(out: Result) -> None:
+    """`f173`: *"While wielding a melee weapon in each hand"*. Worth nothing to a hero
+    with one, and so for a shield or a kind of weapon. A player may take it. #2123."""
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear
+    from combat_engine.story import maker
+
+    # Read by hand off the cards: who can use it, and who cannot.
+    one, two = [chargen.PRINTED["w3610"]], [chargen.PRINTED["w3611"]] * 2
+    axe, bow = [chargen.PRINTED["w3604"]], [chargen.PRINTED["w3631"]]
+    reach = [chargen.PRINTED["w3615"]]
+    cards = [
+        ("f173", two, 0, True, one, 0, False), ("f172", two, 0, True, axe, 2, False),
+        ("f816", one, 2, False, one, 0, False), ("f3122", axe, 0, False, one, 0, False),
+        ("f3124", bow, 0, False, two, 0, True), ("f240", two, 0, True, axe, 0, False),
+        ("f140", axe, 0, False, one, 0, False), ("f2705", reach, 0, False, one, 0, False),
+    ]
+    wrong = [ref for ref, good, s1, p1, bad, s2, p2 in cards
+             if choices.lacks_the_gear(ref, good, s1, p1)
+             or not choices.lacks_the_gear(ref, bad, s2, p2)]
+    # "aren't using a shield", and one that names no gear at all.
+    wrong += [ref for ref in ("f1078", "f1016") if choices.lacks_the_gear(ref, one, 0, False)]
+    out.that(not wrong, "each card's need is read right", f"wrong {wrong}")
+
+    dead, seen = [], 0
+    for cls in chargen.CLASSES:
+        for seed in range(4):
+            sheet = maker.dealt(cls, level=10, seed=seed)
+            world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+            gear = world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+            for ref in sheet.feats:
+                seen += 1
+                if choices.lacks_the_gear(ref, gear.weapons, gear.shield, gear.two_weapon):
+                    dead.append((cls, seed, ref))
+    out.that(seen > 500 and len(dead) <= 2, "a dealt hero's feats work with what they own",
+             f"{seen} feats, {len(dead)} without their gear {dead[:4]}")
+
+    def listed(cls: str, build: str) -> list[str]:
+        draft = page.draft(1, 3, "none", {
+            "class:0": cls, "chassis:0": "original", "build:0": build, "race:0": "r1"})
+        return next([o.ref for o in s.options] for step in draft.steps
+                    for g in step.groups for s in g.slots if s.id == "feat:0")
+
+    blades, archer = listed("ranger", "two-blade"), listed("ranger", "archer")
+    out.that("f173" in blades[:5], "one who fights with two weapons is offered it early",
+             f"{blades[:5]}")
+    [scored] = choices.feat_options(["f173"], "ranger", chargen.build_of("ranger", "archer"))
+    out.that("unlocks_other_feats" not in dict(scored.terms),
+             "and is paid nothing for what it leads to", f"{scored.terms}")
+    out.that("f173" in archer and archer.index("f173") > 50,
+             "an archer is offered it too, far down",
+             f"{archer.index('f173') if 'f173' in archer else 'not offered'}")
+
+
 def a_dealt_power_uses_what_the_build_is_good_at(out: Result) -> None:
     """`p7398` attacks with Strength and adds the *Charisma* modifier to a heal. A
     warlord of Strength and Intelligence is offered it, and is not dealt it while
@@ -185517,6 +185574,10 @@ DRIVERS = {
     "feat_choice": (
         a_choice_printed_on_a_feat_is_the_players,
         "a choice printed on a feat is asked, and drawn from what the hero can use (#2122)",
+    ),
+    "feat_gear": (
+        a_dealt_feat_works_with_the_gear_the_hero_has,
+        "a dealt feat works with the gear the hero has (#2123)",
     ),
     "power_fit": (
         a_dealt_power_uses_what_the_build_is_good_at,

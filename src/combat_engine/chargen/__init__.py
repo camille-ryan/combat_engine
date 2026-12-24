@@ -8957,7 +8957,8 @@ def feats_for(
         if held:
             broke = cannot_pay(legal, held, taken, cls)
             legal = [f for f in legal if f not in broke]
-        dealt = _one_feat(legal, cls, build, pick, held) if legal else ""
+        dealt = _one_feat(legal, cls, build, pick, held,
+                          learned_arms(race_ref, taken)) if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
             break
@@ -8990,7 +8991,7 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 
 def _one_feat(
     legal: list[str], cls: str, build: Build | None, pick: Random,
-    known: Sequence[str] = (),
+    known: Sequence[str] = (), owns: Sequence[Weapon] = (),
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -9004,7 +9005,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build, known), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known, owns), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 
@@ -11765,6 +11766,11 @@ def _bought_weapons() -> frozenset[str]:
 
     return frozenset(r["ref"] for r in game().execute(
         "SELECT ref FROM weapon WHERE priced = 1 AND secondary_of IS NULL"))
+
+
+def learned_arms(race: str, feats: Iterable[str]) -> list[Weapon]:
+    """The weapons a hero's ancestry and feats teach them, whatever their class."""
+    return proficiency([*(RACES[race].granted() if race in RACES else ()), *feats])
 
 
 def trained_arms(line: ClassLine, build: Build | None,
