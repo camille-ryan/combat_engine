@@ -142806,6 +142806,24 @@ def one_refs_effect_is_not_anothers(out: Result) -> None:
     out.that(not D.running(w, eid, "m1091a1"), "and not as another power's", f"{laid}")
 
 
+def a_power_that_charges_is_worth_what_its_charge_does(out: Result) -> None:
+    """Nobody charges the enemy beside them, and the measuring board starts there.
+    A power that swings where it stands must not be given the room.
+    """
+    from combat_engine.engine.query import distance_between
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m2096", "m2096a1"), ("m3539", "m3539a3"),
+                         ("m3544", "m3544a1"), ("m3562", "m3562a1")):
+        w, eid = _measured(monster)
+        out.that(T.row_damage(w, eid, ref) > 0, f"{ref} charges, and is worth something",
+                 f"{T.row_damage(w, eid, ref)}")
+    w, eid = _measured("m2096")
+    T.row_damage(w, eid, "m2096a0")
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    out.that(distance_between(b, me, foe) == 1, "a plain blow is still tried side by side")
+
+
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
     from combat_engine.policy import threat as T
 
@@ -180403,6 +180421,10 @@ DRIVERS = {
     "an_attack_through_another_is_averaged": (
         an_attack_made_through_another_power_is_worth_its_average,
         "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_charge_needs_room": (
+        a_power_that_charges_is_worth_what_its_charge_does,
+        "a power that begins with a charge is worth something (#2039)",
     ),
     "one_name_inside_another": (
         one_refs_effect_is_not_anothers,

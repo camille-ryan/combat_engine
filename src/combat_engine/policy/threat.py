@@ -507,6 +507,8 @@ def raw(world: Any, eid: int) -> float:
 
 #: Where `board` stands the two creatures. `scrub` puts them back.
 HOME = ((4, 6), (5, 6))
+#: How far off the opponent stands for a row that charges.
+CHARGE_ROOM = 4
 
 
 def scrub(w: Any, me: int, foe: int) -> None:
@@ -642,7 +644,9 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     `expected_vs` is what scales it to a real target. Against the baseline so that
     two rows, and two creatures, are comparable.
     """
+    from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
+    from combat_engine.engine.movement import place
 
     store = memo(world, ROWS)
     key = (eid, ref)
@@ -666,6 +670,11 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     _pose_the_feature(w, me, ref)
     try:
         out = float(expected(w, me, ref, foe))
+        if not out and (p := get(ref)) is not None and p.charges:
+            # Nobody charges the enemy beside them. #2039.
+            scrub(w, me, foe)
+            place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
+            out = float(expected(w, me, ref, foe))
     except Exception:
         out = 0.0
     store[key] = out
