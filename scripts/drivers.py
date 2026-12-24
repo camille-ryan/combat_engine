@@ -80584,25 +80584,29 @@ def a_party_that_is_not_the_module_s_size_gets_the_page_s_rule(
     # module asks for, so `party_size` and `stated_size` agree and the
     # rule never fires unless somebody brings their own party.
     module = build(625, mixed)
-    five = run_mod.begin(module, seed=4)
-    four = run_mod.begin(module, seed=4, pcs=run_mod.party_for(4))
-    got = {}
-    for label, campaign in (("five", five), ("four", four)):
-        # **Not `god=True`.** God mode calls `_win` and never reaches
-        # `_fight`, so the fielding this is about does not happen -- the
-        # first version of this assertion passed `god` to keep the driver
-        # quick and measured nothing.
-        got[label] = run_mod.step(campaign, module, record=False)
+    # Counted before the fight: a hero who dies in it leaves the party. #923.
+    began, got = [], {"five": [], "four": []}
+    for seed in (3, 4, 5):
+        five = run_mod.begin(module, seed=seed)
+        four = run_mod.begin(module, seed=seed, pcs=run_mod.party_for(4))
+        began.append((len(four.party.sheets), len(five.party.sheets)))
+        for label, campaign in (("five", five), ("four", four)):
+            # **Not `god=True`.** God mode calls `_win` and never reaches
+            # `_fight`, so the fielding this is about does not happen -- the
+            # first version of this assertion passed `god` to keep the driver
+            # quick and measured nothing.
+            step = run_mod.step(campaign, module, record=False)
+            got[label].append([n for n in step.notes if "party (" in n])
     out.that(
-        len(four.party.sheets) == 4 and len(five.party.sheets) == 5,
+        set(began) == {(4, 5)},
         "a campaign can be given a party that is not the module's size",
-        f"four={len(four.party.sheets)} five={len(five.party.sheets)}",
+        f"four and five, seed by seed: {began}",
     )
     out.that(
-        any("weak party" in n for n in got["four"].notes)
-        and not any("weak party" in n for n in got["five"].notes),
+        all(any("weak party" in n for n in notes) for notes in got["four"])
+        and not any(got["five"]),
         "and run.step applies the rule for it, and not for the other",
-        f"four: {[n[-44:] for n in got['four'].notes if 'party (' in n]}",
+        f"four: {[n[-44:] for notes in got['four'] for n in notes]}",
     )
 
 
@@ -129009,22 +129013,39 @@ def a_combat_scene_is_judged_on_the_objective_its_module_states(
     # What separates them is **when the fight stopped**. Matching nobody
     # satisfies the objective at the first round boundary, so a broken build
     # ends every `defeat_foe` fight in round 1. Designating the creature that
-    # falls *last* must therefore take exactly as long as killing them all --
-    # 4 rounds against 4 here, against 1 when the lookup is gone.
+    # falls *last* must therefore take exactly as long as killing them all.
+    #
+    # **Asked of every seed, whichever falls last there.** One seed can be over
+    # in a round, and then says nothing: seed 5 came to that when the heroes
+    # got better.
     NAMED = [{"count": 1, "name": "the captain", "role": "soldier",
               "rank": "standard"},
              {"count": 3, "name": "thugs", "role": "skirmisher",
               "rank": "minion"}]
-    everything = play({"kind": "defeat_all"}, NAMED)
-    last_one = play({"kind": "defeat_foe", "foes": ["the captain"]}, NAMED)
-    sooner = play({"kind": "defeat_foe", "foes": ["thugs"]}, NAMED)
+    each = {
+        sd: tuple(play(goal, NAMED, seed=sd) for goal in (
+            {"kind": "defeat_all"},
+            {"kind": "defeat_foe", "foes": ["the captain"]},
+            {"kind": "defeat_foe", "foes": ["thugs"]}))
+        for sd in range(1, 9)}
+    rounds = {sd: tuple(s.rounds for s in three) for sd, three in each.items()}
     out.that(
-        last_one.outcome == "won"
-        and last_one.rounds == everything.rounds > 1,
+        all(s.outcome == "won" for three in each.values() for s in three)
+        and all(both == max(captain, thugs)
+                for both, captain, thugs in rounds.values()),
         "designating the last creature to fall is as long as killing them all",
-        f"the captain {last_one.rounds} rounds, defeat_all "
-        f"{everything.rounds} rounds",
+        f"all, captain, thugs by seed: {rounds}",
     )
+    long = [sd for sd, (both, captain, thugs) in rounds.items()
+            if both == captain > thugs]
+    out.that(
+        len(long) >= 3,
+        "and on several seeds that is the captain, after the first round -- "
+        "where a name nobody answers to would have ended it",
+        f"seeds {long}",
+    )
+    at = long[0] if long else 5
+    _, last_one, sooner = each.get(at, each[5])
     # **No floor on `sooner.rounds`, and removing it is a fix rather than a
     # loosening.** It read `1 < sooner.rounds < last_one.rounds`, where the
     # `1 <` stood in for "the build did not match nobody" -- matching nobody
@@ -129068,7 +129089,7 @@ def a_combat_scene_is_judged_on_the_objective_its_module_states(
         "some seed makes the thugs fall before the captain, which is what "
         "makes the assertion below posable -- a scenario where no seed "
         "separates the two designations could not tell them apart at all",
-        f"searched 39 seeds; seed 5 gives thugs {sooner.rounds} vs captain "
+        f"searched 39 seeds; seed {at} gives thugs {sooner.rounds} vs captain "
         f"{last_one.rounds}",
     )
     out.that(
@@ -129077,7 +129098,7 @@ def a_combat_scene_is_judged_on_the_objective_its_module_states(
         f"thugs {pair[0].rounds} rounds vs the captain {pair[1].rounds}"
         if pair else "no seed separates them",
     )
-    cased = play({"kind": "defeat_foe", "foes": ["THE CAPTAIN"]}, NAMED)
+    cased = play({"kind": "defeat_foe", "foes": ["THE CAPTAIN"]}, NAMED, seed=at)
     out.that(
         said(cased) == said(last_one) and cased.rounds == last_one.rounds,
         "the module's own word is matched with case folded",
@@ -136131,7 +136152,9 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         "what dividing by the number present means",
         f"4 -> {xp.share(worth, 4)}, 6 -> {xp.share(worth, 6)}",
     )
-    six, _, steps6 = play([FIGHT, CHAL, TALK], size=6)
+    # The fight alone: a party that goes on to win the challenge is paid for
+    # that too, and this compares with the fight's share. #2077.
+    six, _, steps6 = play([{**FIGHT, "exits": []}], size=6)
     out.that(
         len(six.party.sheets) == 6 and steps6[0].enemies
         and gained(six)
@@ -136142,6 +136165,48 @@ def xp_is_awarded_by_the_printed_arithmetic_and_never_spent(out: Result) -> None
         f"6 heads got {gained(six)}, "
         f"share={xp.share(xp.for_creatures(steps6[0].enemies), 6)}",
     )
+
+    # **The dead were present.** The most dangerous fight that is still won,
+    # through the runner, so that a hero really dies in it. #2077.
+    found = None
+    for hard, foes in ((h, n) for n in (4, 5, 6, 8) for h in range(1, 13)):
+        deadly = {**FIGHT, "exits": [], "difficulty": "hard",
+                  "foes": [{"count": foes, "role": "brute",
+                            "rank": "standard"}],
+                  "xp": 150 * foes}
+        camp, _, (only,) = play([deadly], seed=hard)
+        left = len(camp.party.sheets)
+        if only.outcome == "won" and 0 < left < 4:
+            found = camp, only, left, deadly, hard
+            break
+    if found is None:
+        out.skip("no fight was both won and paid for with a life, so what "
+                 "the survivors get could not be posed")
+    else:
+        camp, only, left, deadly, hard = found
+        worth = xp.for_creatures(only.enemies)
+        out.that(
+            {s.xp - xp.at(2) for s in camp.party.sheets}
+            == {xp.share(worth, 4)} != {xp.share(worth, left)},
+            "a hero who died in the fight still counts when it is divided, "
+            "so nobody is paid a dead friend's share",
+            f"{left} of 4 lived, {worth} XP, each got "
+            f"{[s.xp - xp.at(2) for s in camp.party.sheets]}")
+
+        def also(kind: str) -> set[int]:
+            """What the same fight pays more, for a quest it finishes."""
+            who, _, _ = play([deadly], [{
+                "id": "q", "kind": kind, "done_when": "fight", "xp": 240}],
+                seed=hard)
+            return {s.xp - xp.at(2) - xp.share(worth, 4)
+                    for s in who.party.sheets}
+
+        small, big = also("minor"), also("major")
+        out.that(
+            small == {60} and big == {60},
+            "nor their share of a small quest that fight finishes, and a "
+            "big one pays each hero the same whoever lived",
+            f"240 XP between 4: small {small}, big {big}, {left} lived")
 
     # **A fight the party did not overcome.** A plant dropping the
     # `outcome == "won"` test stayed green, because the probe's party wins
@@ -179322,11 +179387,12 @@ def an_obstacle_is_worked_with_a_skill_and_costs_an_action(
 
     # -- `needs` is consecutive, not cumulative
     # **Across several seeds, not one.** One seed can miss every hatch roll,
-    # and then a plant removing the reset could not bite. 2 lands four that
-    # are never consecutive and must not open it; 3 lands two in a row and
-    # must; 38 does the first and then the second. Which seeds do what moves
-    # with how the fight is played, so pick new ones when an arm goes red.
-    SEEDS = (1, 2, 3, 7, 9, 38)
+    # and then a plant removing the reset could not bite. 8, 13, 17 and 27
+    # land two or three that are never consecutive and must not open it; 1
+    # lands two in a row and must; 16 lands one, slips, then two in a row.
+    # Which seeds do what moves with the heroes and how the fight is played,
+    # so pick new ones when an arm goes red.
+    SEEDS = (1, 8, 13, 16, 17, 27)
     runs_at: dict[int, tuple[list[bool], bool, bool]] = {}
     for seed in SEEDS:
         c = run_mod.begin(module, seed=seed)

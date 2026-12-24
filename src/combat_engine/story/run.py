@@ -241,6 +241,8 @@ class Step:
     #: `_fight` pass no allowance at all stayed green against a driver
     #: that could only see the outcome. #958.
     traps: int = 0
+    #: Who died in this scene, by name. They still count when XP is shared.
+    buried: list[str] = field(default_factory=list)
     #: The traps the page named that were really on the board, by ref. #2002.
     armed: list[str] = field(default_factory=list)
     #: Creatures fielded **on the party's side**, by ref. Not in
@@ -1235,7 +1237,8 @@ def _fight(
     #
     # `Campaign.bury` rather than `Party.bury`, because `personas`,
     # `control` and `formation` run parallel to the sheets by index.
-    for who in campaign.bury():
+    step.buried = campaign.bury()
+    for who in step.buried:
         step.say(f"{who} is dead and leaves the party.", "note")
     # **Record what this fight killed, so a revisit does not raise it.**
     # Read off the board rather than from the bus log: the question is which
@@ -3182,7 +3185,8 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
                 total=quest.xp,
                 why=f"the module's own figure for {quest.id}",
             )
-        got = xp_mod.pay(campaign.party.sheets, paid)
+        got = xp_mod.pay(campaign.party.sheets, paid,
+                         heads=len(campaign.party.sheets) + len(made.buried))
         made.say(
             f"Quest done: {quest.id} ({got.each} XP each -- {paid.why}).",
             "note",
@@ -3312,7 +3316,8 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     # points"* -- so four characters with two allies divide by six, and
     # the two shares the allies earn are paid to nobody. #961.
     # Unless the page says its allies cost the party none. #2017.
-    heads = len(campaign.party.sheets) + (
+    # **The dead were there too**, and are out of the party by now. #2077.
+    heads = len(campaign.party.sheets) + len(made.buried) + (
         len(made.allies) if any(a.worth for a in made.scene.allies) else 0)
     for award in earned:
         if award.total <= 0:

@@ -6,7 +6,7 @@
     "background": "x6_320",
     "cls": "cleric",
     "feats": [
-     "f1364"
+     "f1363"
     ],
     "gear": [],
     "leg": "",
@@ -39,7 +39,7 @@
     "background": "x6_300",
     "cls": "fighter",
     "feats": [
-     "f980"
+     "f951"
     ],
     "gear": [],
     "leg": "",
@@ -145,7 +145,7 @@
     "background": "x6_194",
     "cls": "cleric",
     "feats": [
-     "f3520"
+     "f3516"
     ],
     "gear": [],
     "leg": "",
@@ -178,7 +178,7 @@
     "background": "x6_151",
     "cls": "fighter",
     "feats": [
-     "f2594"
+     "f2592"
     ],
     "gear": [],
     "leg": "",
@@ -250,7 +250,7 @@
     "background": "x6_89",
     "cls": "fighter",
     "feats": [
-     "f139"
+     "f1389"
     ],
     "gear": [],
     "leg": "",
@@ -286,7 +286,7 @@
     "background": "x6_493",
     "cls": "cleric",
     "feats": [
-     "f6"
+     "f519"
     ],
     "gear": [],
     "leg": "",
@@ -426,7 +426,7 @@
     "background": "x6_91",
     "cls": "cleric",
     "feats": [
-     "f3645"
+     "f3629"
     ],
     "gear": [],
     "leg": "",
@@ -451,7 +451,6 @@
      "diplomacy",
      "heal",
      "insight",
-     "nature",
      "religion"
     ],
     "worships": "x1_56"
@@ -461,7 +460,7 @@
     "background": "x6_99",
     "cls": "fighter",
     "feats": [
-     "f919"
+     "f811"
     ],
     "gear": [],
     "leg": "",
@@ -531,7 +530,7 @@
     "background": "x6_80",
     "cls": "fighter",
     "feats": [
-     "f3527"
+     "f3522"
     ],
     "gear": [],
     "leg": "",
