@@ -944,6 +944,8 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator("#step-link button").count() == 0,
                "with Build skipped there are still powers to pick")
     step("Build")
+    check.that(not page.locator("#detail").is_visible(),
+               "a step with no cards to read shows no empty card")
     pick("knight")
     step("Powers")
     there = page.locator(".pick").count()
@@ -1012,10 +1014,16 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.locator(".shelves button", has_text="Wis").click()
     wise = page.locator(".small-line").all_inner_texts()
     check.that(chips == ["All", "Str", "Con", "Dex", "Int", "Wis", "Cha"]
-               and 5 < len(wise) < 46 and all("Wisdom" in w or "you choose" in w for w in wise)
-               and any("or Wisdom" in w for w in wise),
+               and 5 < len(wise) < 46 and all("Wis" in w or "you choose" in w for w in wise)
+               and any("or Wis" in w for w in wise),
                "and narrowed to those who raise one ability", f"{chips} {len(wise)}")
     page.locator(".shelves button", has_text="All").click()
+    page.set_viewport_size({"width": 1000, "height": 900})  # where the cards are narrowest
+    cut = page.evaluate("""() => [...document.querySelectorAll(".small-line")]
+        .filter(e => e.scrollHeight > e.clientHeight + 1).map(e => e.textContent)""")
+    check.that(page.locator(".small-line").count() == 46 and not cut,
+               "and what each raises fits on its card", str(cut[:3]))
+    page.set_viewport_size({"width": 1280, "height": 900})
     # A finger taps once to read and again to pick. A key moves the panel as well.
     card = page.locator(".pick[data-ref=r7]")
     page.locator(".pick[data-ref=r27]").focus()
