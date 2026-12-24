@@ -2060,3 +2060,43 @@ body.tabletop:not(.replay-page) .table-stage {
 .group-count { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.3rem; }
 .hero-fold { margin-top: 1.6rem; padding: 0.8rem 1rem; border: 1px dashed #7d6a55; border-radius: 8px; }
 .hero-fold summary { font-weight: 700; cursor: pointer; }
+.picks.browse { grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 0.5rem; }
+#step { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+#body { flex: 1; min-height: 0; display: flex; gap: 1.2rem; }
+#groups { flex: 1; min-width: 0; overflow: auto; padding: 0 0.3rem 2rem; }
+#detail { flex: 0 0 20rem; align-self: flex-start; max-height: calc(100% - 2.3rem); display: flex; flex-direction: column; margin: 1.3rem 0 1rem; background: var(--card); border-radius: 8px; overflow: hidden; }
+#detail-card { flex: 0 1 auto; min-height: 0; overflow: auto; }
+#detail-more { display: none; flex: none; margin: 0; padding: 0.2rem; font-size: 0.85rem; font-weight: 700; text-align: center; color: var(--card-ink); background: #dccfb4; }
+#detail-more.on { display: block; }
+#detail-pick { flex: none; margin: 0.5rem; padding: 0.5rem; background: #4d6d33; color: #fff; border: 0; border-radius: 6px; font-weight: 700; }
+.sheet { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.8rem; color: var(--card-ink); }
+.sheet canvas { width: 7rem; align-self: center; }
+.sheet > .pick-tag { align-self: flex-start; }
+.sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.5rem; }
+.sum { color: #d3c4a8; font-size: 0.9rem; }
+.sorts .chip, .shelves .chip { padding: 0.25rem 0.6rem; }
+@media (max-width: 900px) {
+  #step { overflow: visible; }
+  #body { display: block; }
+  #groups { overflow: visible; }
+  #detail { position: sticky; bottom: 0; max-height: 45vh; margin: 0; box-shadow: 0 -4px 12px #000a; }
+}
+.pick.small { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; }
+.pick.small canvas { flex: none; width: 5.6rem; height: 4.4rem; margin: -0.35rem -0.6rem -0.35rem -0.9rem; object-fit: cover; object-position: 50% 60%; }
+.small-words { min-width: 0; }
+.small-name { font-weight: 700; line-height: 1.2; }
+.small-why { font-size: 0.8rem; font-weight: 700; color: #6e2f1c; }
+.small .pick-tag { display: inline-block; }
+.small-line { display: -webkit-box; overflow: hidden; font-size: 0.8rem; color: #5d4b3a; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* A power's name on its colour, as on a printed card. */
+.band { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; padding: 0.25rem 0.6rem; font-weight: 700; line-height: 1.2; color: #0c0a08; }
+.band.usage-encounter { color: #fff; }
+.band-kind { flex: none; font-size: 0.75rem; font-weight: 600; }
+.pick > .band, .sheet > .band:first-child { margin: -0.7rem -0.8rem 0.1rem; border-radius: 4px 4px 0 0; }
+.pick > .pick-tag { align-self: flex-start; }
+.pick.small:has(> .band) { flex-direction: column; align-items: stretch; gap: 0.25rem; padding: 0 0 0.35rem; }
+.pick.small > .band { margin: 0; }
+.pick.small > .band + .small-words { padding: 0 0.6rem; }
+.pick-power { margin-top: 0.4rem; border: 1px solid #b9a888; border-radius: 4px; overflow: hidden; }
+.pick-power .pick-text { padding: 0.4rem 0.6rem; }
+.pick.grey .band { filter: saturate(0.5); }

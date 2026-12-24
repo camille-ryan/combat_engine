@@ -834,10 +834,54 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and page.locator(".hero-group").count() == 1
                and page.locator(".pick[aria-pressed=true]").count() == 0,
                "a hero has no people in words until they are picked", title)
-    whole = page.locator(".pick[data-ref=r27]").inner_text()
+    panel = page.locator("#detail-card")
+    tall = page.locator("#groups").evaluate("e => e.scrollHeight / e.clientHeight")
+    check.that(page.locator(".pick.small canvas").count() == page.locator(".pick").count() > 40
+               and tall < 4, "every people has a small card with a picture", str(tall))
+    page.locator(".pick[data-ref=r33]").hover()
+    page.wait_for_timeout(250)
+    fits = panel.evaluate("e => e.getBoundingClientRect().bottom <= innerHeight")
+    more = page.locator("#detail-more")
+    was = more.is_visible()
+    panel.evaluate("e => e.scrollTop = e.scrollHeight")
+    page.wait_for_timeout(50)
+    check.that(fits and was and not more.is_visible() and page.locator(
+        "#detail-pick").is_visible(),
+        "pointing at one shows all of it in a panel that scrolls, and says there is more",
+        f"{fits} {was}")
+    page.locator(".pick[data-ref=r27]").hover()
+    page.wait_for_timeout(250)
+    whole = panel.inner_text()
     check.that("+2 Athletics" in whole and "dim light" in whole and "bloodied" in whole,
                "a people's card says their skills, sight and power", whole[:200])
-    pick("r7")
+    names = page.locator(".small-name")
+    best = names.all_inner_texts()
+    page.locator(".sorts button", has_text="A to Z").click()
+    check.that(names.all_inner_texts() == sorted(best, key=str.lower) != best
+               and "All 46" in page.locator(".sum").inner_text(),
+               "people can be listed from A to Z, and the page says how many there are",
+               str(names.all_inner_texts()[:4]))
+    chips = page.locator(".shelves button").all_inner_texts()
+    page.locator(".shelves button", has_text="Wis").click()
+    wise = page.locator(".small-line").all_inner_texts()
+    check.that(chips == ["All", "Str", "Con", "Dex", "Int", "Wis", "Cha"]
+               and 5 < len(wise) < 46 and all("Wisdom" in w or "you choose" in w for w in wise)
+               and any("or Wisdom" in w for w in wise),
+               "and narrowed to those who raise one ability", f"{chips} {len(wise)}")
+    page.locator(".shelves button", has_text="All").click()
+    # A finger taps once to read and again to pick. A key moves the panel as well.
+    card = page.locator(".pick[data-ref=r7]")
+    page.locator(".pick[data-ref=r27]").focus()
+    keyed = panel.locator(".sheet").get_attribute("data-ref")
+    card.dispatch_event("pointerdown", {"pointerType": "touch"})
+    card.evaluate("e => e.click()")
+    read = (panel.locator(".sheet").get_attribute("data-ref"), card.get_attribute("aria-pressed"))
+    page.locator("#detail-pick").click()
+    ready()
+    check.that(keyed == "r27" and read == ("r7", "false")
+               and page.locator(".pick[data-ref=r7]").get_attribute("aria-pressed") == "true",
+               "a tap or the keyboard shows the whole card, and a button picks it",
+               f"{keyed} {read}")
     check.that("Human" in page.locator("#hero-title").inner_text()
                and page.locator(".hero-group").count() == 3
                and page.locator(".hero-group").first.locator(".pick").count() == 1,
@@ -867,6 +911,38 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that("undid" in lost and page.locator(".hero-group").count() == usual
                and page.locator("#step-link button").count() == 0,
                "the other trait takes it off again, and says so", lost)
+
+    # A background, which skill it helps, and a theme or none.
+    step("Background")
+    check.that("302" in page.locator(".sum").inner_text()
+               and page.locator(".pick[aria-pressed=true]").count() == 0,
+               "every background is there, with none picked", page.locator(".sum").inner_text())
+    page.locator(".hero-group input[type=search]").first.fill("enforcer")
+    pick(page.locator(".pick.small").first.get_attribute("data-ref") or "")
+    knack = page.locator(".hero-group", has_text="Which skill")
+    check.that(page.locator(".pick.small").count() == 1 and knack.locator(".pick").count() == 2,
+               "a background that helps two skills asks which one")
+    pick(knack.locator(".pick").nth(1).get_attribute("data-ref") or "", "Which skill")
+    check.that(knack.locator(".pick").nth(1).get_attribute("aria-pressed") == "true",
+               "and either can be picked")
+    step("Theme")
+    first, *rest = page.locator(".small-name").all_inner_texts()
+    check.that(first == "No theme" and page.locator(".sorts button").count() == 0
+               and rest == sorted(rest, key=str.lower),
+               "themes go from A to Z, after having none", f"{first} {rest[:3]}")
+    page.locator(".hero-group input[type=search]").first.fill("theme-that-is-not")
+    page.locator(".hero-group input[type=search]").first.fill("")
+    page.locator(".more", has_text="Show all").click()
+    pick("x7_918")
+    bands = page.locator("#detail .band").all_inner_texts()
+    check.that(len(bands) == 6 and "level" not in bands[0] and "(level 2)" in bands[1],
+               "a theme shows the power it starts with, then the later ones", str(bands))
+    pick("x7_877")
+    told = page.locator(".warning").all_inner_texts()
+    check.that(len(told) == 1 and "Only for" in told[0]
+               and page.locator(".pick.grey[data-ref=x7_877]").count() == 1,
+               "a theme for other people is grey, and picking it warns", str(told))
+    pick("x7_918")
 
     # Several picks from one list: counted, never swapped behind the player's back.
     step("Skills")
@@ -925,32 +1001,35 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                f"{before} -> {held}")
 
     step("Powers")
-    text = page.locator(".pick-text").all_inner_texts()
-    check.that(bool(text) and all(
-        page.evaluate("e => e.scrollHeight <= e.clientHeight + 1 && "
-                      "getComputedStyle(e).webkitLineClamp === 'none'", e.element_handle())
-        for e in page.locator(".pick-text").all()),
-        "every power shows its whole text")
-    check.that(page.locator(".more").count() == 0,
-               "every power is on the page, with none behind a button")
-    boxes = page.locator(".pick-box")
-    check.that(boxes.count() > 0 and page.locator(".pick.grey .pick-why").count()
-               == page.locator(".pick.grey").count() > 0,
-               "a grey power says why", str(boxes.count()))
-    ref = boxes.first.locator(".pick").get_attribute("data-ref")
-    boxes.first.locator(".pick").click()
+    lines = page.locator(".small-line").all_inner_texts()
+    check.that(page.locator(".more").count() == 0 and len(lines) > 30
+               and len(set(lines)) > 0.8 * len(lines) and all(lines),
+               "every power is on the page, and its short line sets it apart",
+               f"{len(set(lines))} of {len(lines)}")
+    tones = page.locator(".pick .band").evaluate_all(
+        "(all) => all.map((e) => [e.lastChild.textContent, getComputedStyle(e).backgroundColor])")
+    fight = {"At-will": "rgb(63, 156, 83)", "Encounter": "rgb(156, 59, 50)",
+             "Daily": "rgb(125, 132, 143)"}
+    check.that({k for k, _ in tones} == set(fight) and all(fight[k] == c for k, c in tones),
+               "each has the colour the fight gives it, with the word", str(tones[:3]))
+    greys = page.locator(".pick.grey")
+    first = greys.first
+    ref = first.get_attribute("data-ref")
+    check.that(all("Needs" in t for t in greys.locator(".small-why").all_inner_texts())
+               and greys.count() > 0, "a grey power says why", str(greys.count()))
+    first.click()
     ready()
+    mine = page.locator(f".pick[data-ref='{ref}']")
     check.that(page.locator(".warning").count() == 1
-               and page.locator(f".pick[data-ref='{ref}']").get_attribute("aria-pressed")
-               == "true", "it can be picked anyway, and the page warns about it",
+               and mine.get_attribute("aria-pressed") == "true",
+               "it can be picked anyway, and the page warns about it",
                str(page.locator(".warning").all_inner_texts()))
-    page.locator(".pick-box", has=page.locator(f".pick[data-ref='{ref}']")).locator(
-        ".fix").first.click()
+    page.locator("#detail .fix").first.click()
     ready()
     check.that(page.locator(".warning").count() == 0
                and page.locator(f".pick.grey[data-ref='{ref}']").count() == 0
-               and page.locator(f".pick[data-ref='{ref}']").get_attribute("aria-pressed")
-               == "true", "and one press of its fix makes it work and keeps it",
+               and mine.get_attribute("aria-pressed") == "true",
+               "and one press of its fix makes it work and keeps it",
                str(page.locator(".warning").all_inner_texts()))
     twos = page.locator(".hero-group").first
     free = [e.get_attribute("data-ref") for e in twos.locator(
@@ -979,8 +1058,9 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     page.locator(".hero-group input[type=search]").first.fill("leads to these")
     page.wait_for_timeout(100)
     one = page.locator(".hero-group").first
-    check.that(one.locator(".pick").count()
-               == one.locator(".pick:has(.pick-leads)").count() > 0,
+    one.locator(".pick").first.focus()
+    check.that(one.locator(".pick").count() > 0 and page.locator("#detail .pick-leads").count() > 0
+               and "Showing" in one.locator(".sum").inner_text(),
                "a feat that starts a chain can be found, and says what follows it")
     page.locator(".shelves .chip", has_text="For your people").first.click()
     page.locator(".hero-group input[type=search]").first.fill("zzzz")
@@ -1015,7 +1095,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
     check.that(not wrong, "the hero page raised no error", str(wrong[:2]))
     page.close()
 
-    ref_word = re.compile(r"^(?:[ifpr]|x7_)\d+\w*$")
+    ref_word = re.compile(r"^(?:(?:[ifpr]|x[67]_)\d+\w*|No theme)$")
     for why, server in (("no names on the machine", Server(localised=False)),
                         ("names switched off", Server(names=False))):
         with server as bare:
@@ -1027,8 +1107,13 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                 other.locator("#steps button").nth(i).click()
                 said += other.locator(".pick, .score").count()
                 bad += other.locator(".pick-text").all_inner_texts()
-                if i in (2, 6, 7):
-                    bad += [t for t in other.locator(".pick-head").all_inner_texts()
+                if i in (3, 4, 8, 9):
+                    said_line = other.locator(".small-line").all_inner_texts()
+                    bad += [t for t in said_line if len(t) > 120]
+                if i in (2, 3, 4, 8, 9):
+                    bad += [t for t in other.locator(
+                                ".small-name, .band" if i == 3  # a skill is the game's own word
+                                else ".pick-head, .small-name, .band").all_inner_texts()
                             if not ref_word.match(t.split("\n")[0])]
             other.close()
         check.that(said > 50 and not bad, f"every step still works with {why},"
