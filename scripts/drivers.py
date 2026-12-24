@@ -146434,6 +146434,24 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
              "**and so is one that applies to that attack and no other**",
              f"{before}, kept {after}, fresh {fresh}")
 
+    # There and back again, with nothing cleared: each state keeps its own worth. #2047.
+    T.clear()
+    named[0] = False
+    body.hp = body.max_hp
+    kept()
+    apart = T.row_damage(w, me, "mba")
+    named[0] = True
+    out.that(not kept() and T.row_damage(w, me, "mba") == after != apart,
+             "changed, it is not handed the worth of the state before", f"{apart} {after}")
+    named[0] = False
+    out.that(kept() and T.memo(w, T.ROWS)[me, "mba"] == apart,
+             "**changed back, it has its old worth without asking again**", f"{apart}")
+    named[0] = True
+    out.that(kept() and T.memo(w, T.ROWS)[me, "mba"] == after,
+             "and so does the other state, the second time", f"{after}")
+    out.that(len(T.memo(w, T.STATES)[me]) == 1, "and each state is put by only once",
+             f"{len(T.memo(w, T.STATES)[me])}")
+
 
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.

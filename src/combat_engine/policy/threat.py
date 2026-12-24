@@ -201,6 +201,8 @@ STANCES = "stances"
 #: Above any id a fight reaches.
 STRANGER = 1_000_000
 PUSH = "push"
+#: What a creature was worth in each state it has left.
+STATES = "states"
 SEEN = "seen"
 VS = "vs"
 ROUND_OF = "round_of"
@@ -276,6 +278,27 @@ def _condition(world: Any, eid: int) -> tuple:
     )
 
 
+def _put_by(world: Any, eid: int, was: tuple, now: tuple) -> None:
+    """Swap what a creature's rows were worth for what they were worth the last time it
+    was as it is now, or for nothing. Two in five changes only undo one: down and up
+    again, a stance and back. #2047.
+    """
+    states = memo(world, STATES).setdefault(eid, [])
+    mine: dict[str, dict] = {}
+    for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
+        store = memo(world, which)
+        mine[which] = {k: store.pop(k) for k in [k for k in store if k[0] == eid]}
+    # Not the board it was tried on: that is big, and only wanted for a new price.
+    memo(world, BOARDS).pop(eid, None)
+    states.append((was, mine))
+    for i, (then, theirs) in enumerate(states):
+        if then == now:
+            for which, kept in theirs.items():
+                memo(world, which).update(kept)
+            del states[i]
+            break
+
+
 def keep_up(world: Any) -> None:
     """Forget what has gone old: what a creature's rows are worth once it has changed,
     and what depends on where everybody is once somebody has moved.
@@ -306,11 +329,7 @@ def keep_up(world: Any) -> None:
     for eid in creatures(world):
         now = _condition(world, eid)
         if seen.get(eid, now) != now:
-            for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
-                store = memo(world, which)
-                for key in [k for k in store if k[0] == eid]:
-                    del store[key]
-            memo(world, BOARDS).pop(eid, None)
+            _put_by(world, eid, seen[eid], now)
             moved = True
         seen[eid] = now
     if moved:
