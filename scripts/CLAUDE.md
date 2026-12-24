@@ -351,6 +351,7 @@ sizes where a win rate is still noise.
 | `show.py` | one row, printed text beside emitted events |
 | `build.py` | rebuild `data/game.db` |
 | `moved.py` | which refs a rebuild actually moved, by digesting two `game.db` copies per ref. **Not a gate -- a selector**, and it fails open to WIDE on any doubt. An empty diff means an `etl/` change moved no number a row reads, so **no audit is owed**; otherwise it prints the `audit.py` line. Measured: a one-field parser change goes from the wide sweep to **2.5s over one row**. Needs the previous database, so it is not in `check.py` |
+| `both.py` | every check once, shared between this Mac and the desktop: `desktop`, `here`, then `read`. Use it before a push instead of `check.py --all` twice. Not a gate: it runs them |
 | `heavy.py` | one heavy job at a time on this Mac, on the desktop and on its card. Bare: who has what. `run cpu\|gpu -- <command>` holds a lock for a job that does not take its own. Not a gate |
 | `scorecard.py` | how well the AI is playing, per side against a committed baseline. **AI policy only** |
 | `selfplay.py` | what a fight or a day costs the party in surges, one AI against another. **AI policy only** |

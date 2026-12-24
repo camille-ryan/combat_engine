@@ -1,9 +1,9 @@
 {
-  "sha": "825a77e2d72803ff5fd1799901e28b7c477b91f2",
-  "refs": 22719,
-  "fired": 21595,
+  "sha": "4fb77f630e16c2f888e9c972591ebf92a9976d19",
+  "refs": 22737,
+  "fired": 21608,
   "silent": 442,
-  "never": 461,
+  "never": 463,
   "never_refs": [
     "cf:barbarian-f2c0",
     "cf:wizard-mage-f0s3",
@@ -465,9 +465,11 @@
     "p5907",
     "p9339",
     "p9580",
-    "x2_127"
+    "x2_127",
+    "x7_915f0b",
+    "x7_999f0b"
   ],
-  "known_quiet": 220,
+  "known_quiet": 224,
   "known_quiet_refs": [
     "cf:assassin-executioner-f13",
     "cf:assassin-executioner-f3",
@@ -557,6 +559,7 @@
     "i2413x1",
     "i2582p1",
     "i2717p1",
+    "i2730p1",
     "i2772p1",
     "i2898p1",
     "i3036p1",
@@ -688,7 +691,10 @@
     "p4572",
     "p4911",
     "p7240",
-    "rt:r69-t2"
+    "rt:r69-t2",
+    "x7_1008f0",
+    "x7_915f0a",
+    "x7_999f0"
   ],
   "raises": 0,
   "silent_refs": [
@@ -1411,6 +1417,7 @@
     "m936a2",
     "m936a3",
     "m936a4",
-    "m936a5"
+    "m936a5",
+    "x7_1016f0"
   ]
 }
