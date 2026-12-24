@@ -386,7 +386,8 @@ design.
   which kind each will be is unknowable: the cautious rate is the right one,
   because an allowance may be too small and must not overspend.
   `None` means "nobody worked it out", which keeps every arcade board as it
-  was. **A scene that lists `traps` gets those, paid as printed, and none drawn.**
+  was. **A scene that lists `traps` gets those, paid as printed; none are
+  drawn there, nor for a printed price with named foes.**
 * **A room's default does not move.** `bands_of(FLOOR)` reproduces the old
   constants and `line_up` is byte-identical to the expressions it replaced.
   A cut corner is **blocking squares**, the mechanism a pillar already uses.
