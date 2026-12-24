@@ -3454,6 +3454,13 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     )
     seen_ids = [a.id for a in affordances]
     for aid in sorted({a for a in seen_ids if seen_ids.count(a) > 1}):
+        same = [a for a in affordances if a.id == aid]
+        # Two ways to do one thing, by how a quest went, are never both on
+        # offer. #2069.
+        if len(same) == 2 and any(
+                a.if_done and a.if_done == b.unless_done
+                for a, b in (same, same[::-1])):
+            continue
         problems.append(f"{where}: two affordances share the id {aid!r}")
     # -- the vignette block, #976 ------------------------------------------
     vignette: Vignette | None = None

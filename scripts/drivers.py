@@ -43903,8 +43903,8 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
              "a scene that says nothing about quests reads as it always did")
 
     # -- what can be tried -------------------------------------------------
-    CURE = [{"id": "gift", "what": "give the cure", "if_done": "keep"},
-            {"id": "tend", "what": "tend them", "unless_done": "keep"},
+    CURE = [{"id": "cure", "what": "give the cure", "if_done": "keep"},
+            {"id": "cure", "what": "tend them", "unless_done": "keep"},
             {"id": "talk", "what": "talk"}]
 
     def offers(state: str) -> list[str]:
@@ -43912,11 +43912,11 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
         camp = run_mod.begin(made_book, seed=3)
         camp.scene, camp.quests = "end", {"keep": state} if state else {}
         step = run_mod.step(camp, made_book, record=False)
-        return [a.id for a in step.played.scene.affordances]
+        return [a.what for a in step.played.scene.affordances]
 
     out.that(
-        offers("done") == ["gift", "talk"]
-        and offers("failed") == offers("") == ["tend", "talk"],
+        offers("done") == ["give the cure", "talk"]
+        and offers("failed") == offers("") == ["tend them", "talk"],
         "something to try can wait on a quest too, done or not done, and "
         "one that waits on none is always there",
         f"{offers('done')} {offers('failed')} {offers('')}")
@@ -43946,6 +43946,9 @@ def a_book_ends_by_how_its_quests_went(out: Result) -> None:
         "a word it does not know": reads(done=["a"], when="now"),
         "a try that waits on no such quest": refused(end={"affordances": [
             {"id": "x", "what": "x", "if_done": "zzz"}]}),
+        "one id for two tries that are open together": refused(end={
+            "affordances": [{"id": "x", "what": "x", "if_done": "a"},
+                            {"id": "x", "what": "y", "unless_done": "b"}]}),
     }
     out.that(all(bad.values()), "and a module that asks for the impossible is "
              "refused", f"let through: {[k for k, v in bad.items() if not v]}")
