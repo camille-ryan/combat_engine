@@ -100911,7 +100911,7 @@ def a_grey_power_says_what_it_needs(out: Result) -> None:
              " of something for has words for it",
              f"{len(asks)} ask, without words {sorted(dumb ^ never_shut)[:6]}")
     world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
-    eid = chargen.spawn(world, chargen.Character("fighter", 5, race="r7", arms=["w3610"]),
+    eid = chargen.spawn(world, chargen.Character("fighter", 5, race="r7", arms=("w3610",)),
                         (3, 3))
     dummy.spawn(world, 5, (7, 3), team=Team.ENEMY)
     Encounter(world).start()
@@ -100935,7 +100935,7 @@ def a_weapon_items_power_works_with_any_weapon_it_can_be(out: Result) -> None:
     def held(ref: str, arm: str) -> tuple[World, int, int]:
         world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
         eid = chargen.spawn(world, chargen.Character(
-            "fighter", 5, race="r7", arms=[arm]), (3, 3))
+            "fighter", 5, race="r7", arms=(arm,)), (3, 3))
         world.need(eid, Powers).known.append(ref)
         foe = dummy.spawn(world, 5, (7, 3), team=Team.ENEMY)
         Encounter(world).start()
