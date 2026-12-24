@@ -246,8 +246,10 @@ class Ledger(Cast):
     explored, so hand this a board kept for measuring and not one being played.
     """
 
-    def _setup(self, prefix: list[tuple[bool, bool, int]]) -> None:
+    def _setup(self, prefix: list[tuple[bool, bool, int]],
+               sums: dict[tuple, tuple[int, int]] | None = None) -> None:
         self._prefix = prefix
+        self._sums = {} if sums is None else sums
         self._at = 0
         #: The kinds of ongoing damage it has laid on its target.
         self.laid_burns: set[DamageType] = set()
@@ -286,8 +288,12 @@ class Ledger(Cast):
             self.result = AttackResult(target=who, cancelled=True)
             return self.result
         who, vs = said.target, said.vs
+        # The same outcomes so far mean the same sum, so it is done once and kept.
+        so_far = tuple(self._prefix[:self._at])
 
         def sums() -> tuple[int, int]:
+            if so_far in self._sums:
+                return self._sums[so_far]
             ctx = self._ctx(who, vs)
             against = defence(self.world, who, vs, ctx)
             # The situational modifiers belong in the bonus the same way they do
@@ -301,6 +307,7 @@ class Ledger(Cast):
                 ca=bool(ctx["advantage"]), charge=self.charge,
                 branch=self.branch, among=tuple(self.targets) or (who,),
             )
+            self._sums[so_far] = against, total
             return against, total
 
         def need() -> tuple[int, int]:
@@ -647,6 +654,8 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     body = row.body_of(branch) or row.body
     hurt = world.get(target, Health)
 
+    summed: dict[tuple, tuple[int, int]] = {}
+
     def once(prefix: list[tuple[bool, bool, int]]) -> tuple[Fraction | None, Any]:
         """One run of the body. Either a value, or the roll it asked for.
 
@@ -672,7 +681,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
         try:
             c = Ledger(world=world, me=me, ref=ref, target=target,
                        targets=[target], branch=branch)
-            c._setup(prefix)
+            c._setup(prefix, summed)
             world.rng = _Mean(was, c)
             try:
                 body(c)

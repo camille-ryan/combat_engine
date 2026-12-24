@@ -48,8 +48,8 @@ from __future__ import annotations
 import contextlib
 import copy
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cache, partial
 from typing import Any
@@ -69,12 +69,13 @@ from combat_engine.engine.components import (
 )
 from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.events import Note
-from combat_engine.engine.query import alive, creatures, kinds_of
+from combat_engine.engine.query import alive, creatures, has_combat_advantage, kinds_of
 from combat_engine.engine.types import (
     ActionType,
     Condition,
     DamageType,
     Defense,
+    Relation,
     Team,
 )
 
@@ -285,6 +286,7 @@ def _condition(world: Any, eid: int) -> tuple:
         tuple((w.ref, w.enhancement) for w in gear.held) if gear is not None else (),
         # Some attacks are only made from under the ground. #2137.
         moving.using if moving is not None else "",
+        frozenset(_listeners(world, eid).values()),
     )
 
 
@@ -413,6 +415,72 @@ class _Unspent:
     #: Its actions and its gear. A try can spend its one reaction a round, or put its
     #: weapon away. #2137.
     rest: tuple[Any, ...] = ()
+    #: The features it has listening for something in the fight.
+    features: frozenset[str] = frozenset()
+    #: Their effects on the practice board, each with its feature. `scrub` leaves them.
+    listening: dict[int, str] = field(default_factory=dict)
+    #: Those that lay nothing here that listens. Not tried again.
+    silent: set[str] = field(default_factory=set)
+
+
+def _is_trait(ref: str) -> bool:
+    """Always on, rather than used. `turns.arm_traits` asks the same."""
+    from combat_engine.engine.dsl import get
+
+    p = get(ref) if ref else None
+    return p is not None and p.action is ActionType.NONE and not p.triggers
+
+
+def _listens(eff: Any) -> bool:
+    """A feature that waits for something and does nothing until then. One that lays
+    a bonus is not wanted: the bonus itself was copied with the creature."""
+    return bool(eff.subs) and _is_trait(eff.by) and not (
+        eff.mods or eff.conditions or eff.relations or eff.ongoing)
+
+
+def _listeners(world: Any, eid: int) -> dict[int, str]:
+    return {e.id: e.by for e in world.effects.of(eid) if _listens(e)}
+
+
+def _switch_on(w: Any, me: int, foe: int) -> None:
+    """Have its features listening, as they are in the fight, on a practice board.
+
+    Only those listening in the fight: one that pays once a fight stops when it has.
+    And only what a try used up is set going again, since most use up nothing. #2033.
+    """
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import TurnStart
+
+    kept = w.get(me, _Unspent)
+    if kept is None or not kept.features:
+        return
+    live = w.effects.live
+    gone = {by for i, by in kept.listening.items() if i not in live}
+    gone |= kept.features - set(kept.listening.values()) - kept.silent
+    if not gone:
+        return
+    for i, by in list(kept.listening.items()):
+        if by in gone:
+            if i in live:
+                w.effects.end(live[i], "measured")
+            del kept.listening[i]
+    before = set(live)
+    had = copy.deepcopy(w.get(me, Powers))
+    for ref in sorted(gone):
+        row = get(ref)
+        if row is not None and row.body is not None:
+            with contextlib.suppress(Exception):
+                row.body(Cast(world=w, me=me, ref=ref, target=me, targets=[me]))
+    # Some hand out uses as well, and those came with the creature.
+    w.add(me, had)
+    for eff in [e for i, e in live.items() if i not in before]:
+        if not _listens(eff):
+            w.effects.end(eff, "measured")
+    kept.listening.update({i: by for i, by in _listeners(w, me).items() if i not in before})
+    kept.silent |= gone - set(kept.listening.values())
+    # Several ask whether the enemy has had a turn yet. Most have.
+    w.bus.emit(TurnStart(actor=foe, round=1))
 
 
 def _roll_here(w: Any, me: int) -> None:
@@ -498,14 +566,23 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         # An encounter has to be running or nothing a class feature arms is
         # armed -- which is exactly where a rogue's extra damage lives, and the
         # whole of what #249 was about.
+        #
+        # In a fight already begun its features are marked as used, and would not
+        # be switched on again here: a rogue without its extra damage. `scrub` does. #2033.
+        had = w.get(me, Powers)
+        begun = had is not None and any(_is_trait(ref) for ref in had.used)
         Encounter(w).start()
         place(w, me, HOME[0])
         place(w, foe, HOME[1])
-        had = w.get(me, Powers)
+        if ours is not None:
+            # Starting the fight can lay a standing edge. `OPEN` says who has one. #2033.
+            ours.items = [m for m in ours.items if m.what != "gains_ca_when"]
         if had is not None:
-            w.add(me, _Unspent(copy.deepcopy(had), len(w.bus.log),
-                               tuple(copy.deepcopy(c) for kind in (Budget, Gear)
-                                     if (c := w.get(me, kind)) is not None)))
+            w.add(me, _Unspent(
+                copy.deepcopy(had), len(w.bus.log),
+                tuple(copy.deepcopy(c) for kind in (Budget, Gear)
+                      if (c := w.get(me, kind)) is not None),
+                features=frozenset(_listeners(world if begun else w, eid).values())))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         # A row naming no weapon is priced with the one it would use anyway.
         ask = partial(DoctrinePolicy().decide, w)
@@ -575,7 +652,6 @@ def raw(world: Any, eid: int) -> float:
     The sum of the `ROUNDS` highest-scoring rows the creature knows, each priced
     by `expect.expected` against the baseline opponent.
     """
-    from combat_engine.engine.expect import expected
 
     if unarmed(world, eid):
         return 0.0
@@ -590,7 +666,7 @@ def raw(world: Any, eid: int) -> float:
     for ref in swings(w, me):
         _afresh(w, me, foe)      # see `scrub`: without it each row inherits the last
         try:
-            got = float(expected(w, me, ref, foe))
+            got = _expect(w, me, ref, foe)
         except Exception:
             # A row that cannot be evaluated standing still -- one reading
             # `c.trigger` has no triggering event -- contributes nothing. The
@@ -629,14 +705,18 @@ def scrub(w: Any, me: int, foe: int) -> None:
     8.80 against 6.35, and its best row read 19.73 instead of 18.57. Order
     dependent too, since it depended on which row happened to be measured first.
 
-    `Effects.forget` is the right tool rather than clearing `live` by hand: it
-    runs each effect's `on_end` and drops its bus subscriptions, so nothing is
+    `Effects.end` is the right tool rather than clearing `live` by hand: it
+    runs the effect's `on_end` and drops its bus subscriptions, so nothing is
     left watching. Running `on_end` on a board kept for measuring is harmless.
     """
     from combat_engine.engine.movement import place
 
-    w.effects.forget(me, "measured")
-    w.effects.forget(foe, "measured")
+    kept = w.get(me, _Unspent)
+    ears = kept.listening if kept is not None else ()
+    for eff in list(w.effects.live.values()):
+        if eff.id not in ears and {eff.owner, eff.source, eff.clock} & {me, foe}:
+            w.effects.end(eff, "measured")
+    _switch_on(w, me, foe)
     for who in (me, foe):
         health = w.get(who, Health)
         if health is not None:
@@ -645,7 +725,6 @@ def scrub(w: Any, me: int, foe: int) -> None:
             health.temp = 0
     # A rider with a limited number of uses is spent by the first row that sets
     # it off, and every row after it would be measured without. #1923.
-    kept = w.get(me, _Unspent)
     if kept is not None:
         for c in (kept.powers, *kept.rest):
             # Nine tries in ten spend nothing, and a copy is slow. #2047.
@@ -684,6 +763,13 @@ def scrub(w: Any, me: int, foe: int) -> None:
 #: Asked before the board is built now. The `except` clauses stay: a row
 #: *with* a body can still raise, and that case is a floor rather than a
 #: measurement, which the module docstring already says.
+def _expect(w: Any, me: int, ref: str, foe: int, **kw: Any) -> float:
+    """`expect.expected` on a practice board, its features listening for every outcome."""
+    from combat_engine.engine.expect import expected
+
+    return float(expected(w, me, ref, foe, again=partial(_switch_on, w, me, foe), **kw))
+
+
 def _runnable(ref: str) -> bool:
     """Does this ref name a declared row with a body to run?"""
     from combat_engine.engine.dsl import get
@@ -714,39 +800,90 @@ def _is_terrain_power(ref: str) -> bool:
 
 #: How `query.kinds_of` finds a word laid on a creature.
 POSED = "measured origin:"
+#: In a `sort`: the attacker has combat advantage on the target. Not a type word.
+OPEN = "open to the attacker"
+
+
+def _code_asks(fn: Any, words: Callable[[Any], bool], deep: bool = True) -> bool:
+    """Does this function's code hold a name or a string that `words` says yes to? Any
+    helper of its own that it calls is read too."""
+    from types import CodeType
+
+    todo, home = [getattr(fn, "__code__", None)], getattr(fn, "__globals__", {})
+    while todo:
+        code = todo.pop()
+        if code is None:
+            continue
+        if any(words(w) for w in (*code.co_names, *code.co_consts) if isinstance(w, str)):
+            return True
+        todo += [c for c in code.co_consts if isinstance(c, CodeType)]
+        if deep and any(
+                getattr(home.get(n), "__module__", "") == fn.__module__
+                and _code_asks(home[n], words, False) for n in code.co_names):
+            return True
+    return False
+
+
+def _reads_the_edge(word: str) -> bool:
+    return word == "advantage" or word in {
+        "had_advantage", "has_advantage", "has_combat_advantage", "advantage_on_roll"}
 
 
 @cache
 def _asks_the_sort(ref: str) -> bool:
-    """Does this row ask what sort of creature it is aimed at? Read off its code,
-    and off any helper of its own that it calls."""
-    from types import CodeType
-
+    """Does this row ask what sort of creature it is aimed at?"""
     from combat_engine.engine.dsl import get
 
-    def asks(fn: Any, deep: bool) -> bool:
-        todo, home = [getattr(fn, "__code__", None)], getattr(fn, "__globals__", {})
-        while todo:
-            code = todo.pop()
-            if code is None:
-                continue
-            if {"is_kind", "kinds_of"} & set(code.co_names):
-                return True
-            todo += [c for c in code.co_consts if isinstance(c, CodeType)]
-            if deep and any(
-                    getattr(home.get(n), "__module__", "") == fn.__module__
-                    and asks(home[n], False) for n in code.co_names):
-                return True
-        return False
+    p = get(ref) if ref else None
+    return p is not None and p.body is not None and _code_asks(
+        p.body, lambda w: w in {"is_kind", "kinds_of"})
+
+
+@cache
+def _asks_the_edge(ref: str) -> bool:
+    """Does this row do something else to an enemy its user has the edge on?"""
+    from combat_engine.engine.dsl import get
 
     p = get(ref) if ref else None
-    return p is not None and p.body is not None and asks(p.body, True)
+    return p is not None and p.body is not None and _code_asks(p.body, _reads_the_edge)
+
+
+def _minds_the_edge(world: Any, eid: int, ref: str) -> bool:
+    """Is this row worth more, by `eid`, than its better odds against an enemy it has
+    the edge on? By the row, by a feature that listens, or by a bonus that asks."""
+    if _asks_the_edge(ref):
+        return True
+    store = memo(world, ROWS)
+    if (eid, "edge") not in store:
+        mods = world.get(eid, Mods)
+        store[eid, "edge"] = any(
+            _asks_the_edge(by) for by in set(_listeners(world, eid).values())
+        ) or any(m.when is not None and _code_asks(m.when, _reads_the_edge)
+                 for m in (mods.items if mods is not None else ()))
+    return store[eid, "edge"]
 
 
 def sort_of(world: Any, ref: str, target: int) -> frozenset[str]:
     """The target's type words, if this row asks for them. Empty for any other row,
     so that it is measured once and not once for each sort of creature. #2089."""
     return kinds_of(world, target) if _asks_the_sort(ref) else frozenset()
+
+
+def _sort_for(world: Any, eid: int, ref: str, target: int) -> frozenset[str]:
+    """`sort_of`, and whether `eid` has the edge on this target, if this row by this
+    creature does more for it than land more often. #2033."""
+    from combat_engine.engine.dsl import get
+
+    sort = sort_of(world, ref, target)
+    if not _minds_the_edge(world, eid, ref):
+        return sort
+    store = memo(world, CHANCE)
+    key = (getattr(world, "round", 0), eid, target, ref, OPEN)
+    if key not in store:
+        p = get(ref)
+        store[key] = p is not None and p.attack is not None and has_combat_advantage(
+            world, eid, target, ref, mode=p.reach.kind if p.reach else "")
+    return sort | {OPEN} if store[key] else sort
 
 
 def spares(world: Any, eid: int, ref: str, target: int) -> bool:
@@ -760,6 +897,10 @@ def spares(world: Any, eid: int, ref: str, target: int) -> bool:
 def _pose_the_sort(w: Any, me: int, foe: int, sort: frozenset[str]) -> None:
     """Make the baseline opponent count as this sort. `scrub` takes it off again."""
     for word in sorted(sort):
+        if word == OPEN:
+            w.effects.apply(foe, me, When.ENCOUNTER, by="measured",
+                            relations=[(Relation.GRANTS_CA_TO, foe, me)])
+            continue
         w.effects.apply(foe, me, When.ENCOUNTER, label=f"{POSED}{word}", by="measured")
 
 
@@ -854,7 +995,6 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
            sort: frozenset[str] = frozenset(), **kw: Any) -> float:
     """What the row does on the measuring board, kept under `key`."""
     from combat_engine.engine.dsl import get
-    from combat_engine.engine.expect import expected
     from combat_engine.engine.movement import place
 
     store = memo(world, ROWS)
@@ -879,13 +1019,13 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, arm: Arm = None,
         kw["branch"] = arm[1]
     try:
         with _taking(w, me, arm):
-            out = float(expected(w, me, ref, foe, burns=kinds, paths=paths, **kw))
+            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             _afresh(w, me, foe)
             _pose_the_sort(w, me, foe, sort)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            out = float(expected(w, me, ref, foe, burns=kinds, paths=paths, **kw))
+            out = _expect(w, me, ref, foe, burns=kinds, paths=paths, **kw)
     except Exception:
         out, paths = 0.0, []
     store[key] = out
@@ -902,7 +1042,6 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
     For a row that picks its own victim. Whether it walks there first is in its
     body, so it is tried on the measuring board at that distance. #2006.
     """
-    from combat_engine.engine.expect import expected
     from combat_engine.engine.movement import place
 
     full = row_damage(world, eid, ref)
@@ -921,7 +1060,7 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
             _pose_the_feature(w, me, ref)
             place(w, foe, (x + gap, y))
             with contextlib.suppress(Exception):
-                got = float(expected(w, me, ref, foe)) / full
+                got = _expect(w, me, ref, foe) / full
         store[key] = got
     return got
 
@@ -936,7 +1075,6 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
 
     Offence only: a stance that guards or carries reads 0.0 here.
     """
-    from combat_engine.engine.expect import expected
 
     store = memo(world, STANCES)
     key = (eid, ref)
@@ -964,8 +1102,8 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
             _afresh(w, me, foe)
             try:
                 if taken:
-                    expected(w, me, ref, foe)
-                most = max(most, float(expected(w, me, r, foe)))
+                    _expect(w, me, ref, foe)
+                most = max(most, _expect(w, me, r, foe))
             except Exception:
                 continue
         return most
@@ -1194,7 +1332,6 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
     caller knowing which conditions imply it.
     """
     from combat_engine.engine.conditions import RULES
-    from combat_engine.engine.expect import expected
 
     # **Two stores, because this one function fills both.** `row_push` reads
     # `PUSH` and never computes it -- it calls back into here -- so the two
@@ -1217,7 +1354,8 @@ def row_effects(world: Any, eid: int, ref: str, arm: Arm = None,
     _pose_the_sort(w, me, foe, sort)
     try:
         with _taking(w, me, arm):
-            expected(w, me, ref, foe, branch=arm[1] if arm else 0)
+            # What only a critical hit does is one time in twenty, not what the row does.
+            _expect(w, me, ref, foe, branch=arm[1] if arm else 0, crits=False)
     except Exception:
         store[key] = ()
         return ()
@@ -1290,7 +1428,8 @@ def chance(world: Any, eid: int, target: int, p: Any, arm: Arm = None) -> float 
     return store[key]
 
 
-def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None) -> float | None:
+def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None,
+                  sort: frozenset[str] = frozenset()) -> float | None:
     """What this row's chance to hit the baseline opponent is.
 
     The denominator in `expected_vs`. Taken from the same scratch board the damage
@@ -1299,7 +1438,8 @@ def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None) -> float | No
     from combat_engine.engine.dsl import get
 
     store = memo(world, ROWS)
-    key = (eid, _with(ref, arm), "to hit")
+    sort &= {OPEN}
+    key = _key(eid, ref, arm, sort, "to hit")
     if key in store:
         return store[key]
     made = _bench(world, eid)
@@ -1308,6 +1448,7 @@ def _baseline_hit(world: Any, eid: int, ref: str, arm: Arm = None) -> float | No
     w, me, foe = made
     # Whatever was tried last may have left something that helps or hinders.
     _afresh(w, me, foe)
+    _pose_the_sort(w, me, foe, sort)
     p = get(ref)
     got = store[key] = _chance(w, me, foe, p, arm)
     return got
@@ -1515,7 +1656,7 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
         return 0.0
     p = get(ref)
     live = chance(world, eid, target, p, arm)
-    base = _baseline_hit(world, eid, ref, arm)
+    base = _baseline_hit(world, eid, ref, arm, _sort_for(world, eid, ref, target))
     if live is None or base is None or base <= 0:
         return dmg
     if attack:
@@ -1532,7 +1673,7 @@ def _over_the_ways(world: Any, eid: int, ref: str, target: int, arm: Arm, dmg: f
     """
     from combat_engine.engine.query import is_minion
 
-    sort = sort_of(world, ref, target)
+    sort = _sort_for(world, eid, ref, target)
     store, key = memo(world, ROWS), _key(eid, ref, arm, sort)
     paths = store.get((*key, "paths"), ())
     if (left == math.inf and store.get((*key, "plain"), True)) or not 0 < base < 1:
@@ -1558,7 +1699,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
 
     left = float(effective_hp(world, target))
     whole = expected_vs(world, eid, ref, target, arm=arm)
-    sort = sort_of(world, ref, target)
+    sort = _sort_for(world, eid, ref, target)
     paths = memo(world, ROWS).get(_key(eid, ref, arm, sort, "paths"), ())
     if whole <= 0 or left <= 0 or not paths:
         return max(0.0, min(whole, left))
@@ -1567,7 +1708,7 @@ def takes_off(world: Any, eid: int, ref: str, target: int, arm: Arm = None) -> f
     if most <= left * row_damage(world, eid, ref, arm, sort):
         return min(whole, left)
     live = chance(world, eid, target, get(ref), arm)
-    base = _baseline_hit(world, eid, ref, arm)
+    base = _baseline_hit(world, eid, ref, arm, sort)
     if live is None or base is None:
         live = base = 0.5
     return min(left, _over_the_ways(world, eid, ref, target, arm, dmg, live, base, left))
@@ -1579,12 +1720,12 @@ def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
     dmg = _against(world, eid, ref, target)
     if dmg <= 0:
         return 0.0
-    base = _baseline_hit(world, eid, ref)
+    sort = _sort_for(world, eid, ref, target)
+    base = _baseline_hit(world, eid, ref, None, sort)
     if base is None or base <= 0:
         return dmg
     # Best at one end or the other, unless it can go one hit *and* one miss: that is
     # likeliest in the middle.
-    sort = sort_of(world, ref, target)
     paths = memo(world, ROWS).get(_key(eid, ref, None, sort, "paths"), ())
     both = any(hits and misses for _, hits, misses, _ in paths)
     return max(_over_the_ways(world, eid, ref, target, None, dmg, live / 20, base)
@@ -1596,7 +1737,7 @@ def _against(world: Any, eid: int, ref: str, target: int,
     """What the row deals to this target's defences, before its chance to hit."""
     from combat_engine.engine.dsl import get
 
-    sort = sort_of(world, ref, target)
+    sort = _sort_for(world, eid, ref, target)
     dmg = row_damage(world, eid, ref, arm, sort)
     if dmg <= 0:
         return 0.0
