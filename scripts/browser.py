@@ -996,10 +996,37 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                "a step with no cards to read shows no empty card")
     pick("knight")
     step("Powers")
+    # A knight picks no attack, and two stances. #2008.
+    stances = page.locator(".pick")
+    refs = [e.get_attribute("data-ref") or "" for e in stances.all()]
+    pick(refs[-1])
+    pick(refs[-2])
+    marked = [e.get_attribute("data-ref") for e in
+              page.locator(".pick[aria-pressed=true]").all()]
+    check.that(len(refs) == 7 and page.locator(".hero-group").count() == 1
+               and "Pick 2. 2 picked." in page.locator(".group-count").inner_text()
+               and set(marked) == set(refs[-2:]),
+               "a knight picks two stances out of seven", f"{refs} {marked}")
+    step("Class")
+    pick("assassin")
+    step("Build")
+    pick("executioner")
+    guild = page.locator(".hero-group", has=page.locator(
+        ".pick[data-ref='cf:assassin-executioner-f2s1']"))
+    guild.locator(".pick").first.hover()
+    page.wait_for_timeout(250)
+    check.that(guild.locator(".pick").count() == 3
+               and page.locator("#detail .band").count() == 3,
+               "an executioner picks a guild, and its card shows the powers it brings",
+               str(page.locator("#detail .band").all_inner_texts()))
+    step("Powers")
     there = page.locator(".pick").count()
     page.locator("#step-link button").click()
     check.that(there == 0 and page.locator("#step-title").inner_text() == "Build",
                "a kind with no powers to pick has a button to change it", str(there))
+    step("Class")
+    pick("fighter")
+    step("Build")
     pick("weaponmaster")
 
     # No ancestry is named until the player picks some.
@@ -1194,10 +1221,23 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
         "and one button takes all the suggested ones", str(on()))
 
     step("Weapons")
-    lid = page.locator(".hero-fold")
-    check.that(lid.count() == 1 and not lid.locator(".pick").first.is_visible()
-               and lid.locator(".pick").count() >= 12,
-               "weapons that cost a feat are under a lid, closed")
+    done = page.locator("#steps button.done")
+    check.that(done.filter(has_text="Ability scores").count() == 0
+               and "to pick" in page.locator("#steps button", has_text="Ability").inner_text(),
+               "scores nobody has looked at are still to pick")
+    step("Ability scores")
+    step("Weapons")
+    check.that(done.filter(has_text="Ability scores").count() == 1,
+               "and seeing where they stand is enough for the check")
+    near, far = page.locator(".hero-group").first, page.locator(".hero-group").last
+    looks = near.locator(".pick").evaluate_all("""all => all.map((e) => [
+        e.querySelector(".ask-tag")?.textContent || "",
+        getComputedStyle(e).borderTopColor])""")
+    check.that(page.locator(".hero-group").count() == 2 == len({t for t, _ in looks})
+               and {t for t, _ in looks} == {"", "Requires feat"}
+               and not {c for t, c in looks if t} & {c for t, c in looks if not t},
+               "weapons that cost a feat are in the same list, with a border of their own",
+               str(looks[:4]))
     check.that("greataxe" in page.locator("#step-note").inner_text(),
                "the weapon step says what the hero holds",
                page.locator("#step-note").inner_text())
@@ -1260,16 +1300,57 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                twos.locator(".group-count").inner_text(),
                "powers are counted the same way: a third of two is refused", str(took))
 
+    # A weapon that costs a feat: the feat comes and goes with it. #2113, #2114.
     step("Weapons")
-    lid = page.locator(".hero-fold")
-    lid.locator("summary").click()
-    lid.locator("input[type=search]").fill("spiked chain")
-    lid.locator(".pick").first.click()
-    ready()
-    check.that("spiked chain" in page.locator("#hero-belt").inner_text()
-               + page.locator("#hero-holds").inner_text() and lid.get_attribute("open") is not None,
-               "taking one of those weapons takes its feat and hands it over",
-               page.locator("#hero-belt").inner_text())
+    holds, told = page.locator("#hero-holds"), page.locator("#undone")
+
+    def state() -> tuple[bool, str]:
+        return "chain" in holds.inner_text(), told.inner_text() if told.is_visible() else ""
+
+    near.locator(".chip", has_text="Requires feat").click()
+    near.locator("input[type=search]").fill("spiked chain")
+    chain = near.locator(".pick").first
+    costs = near.locator(".pick").count() == 1 and "Takes the feat" in chain.inner_text()
+    pick("w3623")
+    got = state()
+    check.that(costs and got[0] and "You also took the feat" in got[1]
+               and [e.get_attribute("data-ref") for e in near.locator(
+                   ".pick[aria-pressed=true]").all()] == ["w3623"],
+               "taking one takes its feat, says so, and puts it in hand", str(got))
+    pick("w3623")
+    back = state()
+    check.that(not back[0] and "You gave back the feat" in back[1],
+               "unpicking it gives the feat back", str(back))
+    pick("w3623")
+    near.locator("input[type=search]").fill("")
+    near.locator(".chip", has_text="All").click()
+    pick("w3612")
+    other = state()
+    check.that("greataxe" in holds.inner_text() and "You gave back the feat" in other[1],
+               "and so does picking an ordinary weapon", str(other))
+    near.locator(".chip", has_text="Requires feat").click()
+    pick("w3623")
+    pick(far.locator(".pick:not(.asks)").first.get_attribute("data-ref") or "")
+    check.that(page.locator("#steps button.done", has_text="Weapons").count() == 1
+               and "chain" in holds.inner_text(),
+               "with one for far away the step is done, and asks for no other weapon",
+               holds.inner_text())
+    pick("w3623")
+    step("Feats")
+    for at in range(page.locator(".hero-group").count()):
+        page.locator(".hero-group").nth(at).locator(
+            ".pick[aria-pressed=false]:not([aria-disabled])").nth(at).click()
+        ready()
+    step("Weapons")
+    spent = near.locator(".pick.asks").first
+    asked_for: list[str] = []
+    page.on("request", lambda r: asked_for.append(r.url) if "/hero" in r.url else None)
+    spent.click(force=True)
+    page.wait_for_timeout(200)
+    check.that(spent.get_attribute("aria-disabled") == "true" and not asked_for
+               and "no feat left" in (spent.get_attribute("title") or ""),
+               "with no feat left the card is grey, says why, and does nothing",
+               str(asked_for))
 
     step("Feats")
     page.locator(".hero-group input[type=search]").first.fill("leads to these")
@@ -1331,7 +1412,7 @@ def _check_hero(base: str, browser, check: Checks) -> None:  # noqa: ANN001
                and shut.first.get_attribute("aria-disabled") == "true"
                and shut.first.get_attribute("aria-pressed") == "false"
                and page.locator("#detail-pick").is_disabled()
-               and not [u for u in asked if "/api/" in u],
+               and not [u for u in asked if "/api/hero" in u],
                "a feat this hero cannot pay for is grey, says why, and cannot be picked",
                f"{there} {asked[:2]}")
     check.that(not wrong, "the hero page raised no error", str(wrong[:2]))

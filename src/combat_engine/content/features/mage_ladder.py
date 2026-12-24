@@ -50,6 +50,7 @@ from combat_engine.engine import (
     NO_TARGET,
     PERSONAL,
     ActionType,
+    Build,
     Cast,
     Keyword,
     Powers,
@@ -346,6 +347,10 @@ def _printed_list(ref: str, how_many: str, into_book: bool) -> object:
     )
     def row(c: Cast) -> None:
         took = c.chosen_options(ref)
+        # A player says which of the two is ready. #2008.
+        mine = c.world.get(c.me, Build)
+        if mine is not None:
+            took.sort(key=lambda spell: f"ready:{ref}:{spell}" not in mine.choices)
         # Two go in the book and one of a level is prepared. Both were ready
         # to cast, which was twice the mage's day. #1923.
         ready = took[:1] if into_book else took

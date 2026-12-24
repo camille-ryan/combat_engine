@@ -101306,6 +101306,99 @@ def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
                          + ("works with the skill" if sure else "is refused without it"))
 
 
+def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
+    """*"Choose a coven"*, *"you gain two of the following powers"*: a player picks,
+    and fights with what they picked. It was drawn by chance and never shown. #2008."""
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build, Powers
+    from combat_engine.story import maker
+
+    def fights(sheet: Any) -> tuple[set[str], set[str]]:
+        """On a seed of its own: the fight must not draw any of it again."""
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(99))
+        eid = chargen.spawn(world, sheet.character, (5, 5))
+        Encounter(world).start()
+        return set(world.need(eid, Powers).all), set(world.need(eid, Build).choices)
+
+    seen, lost, twice, mages = set(), [], [], []
+    for cls in sorted(chargen.CLASSES):
+        for kind in chargen.declared_chassis(cls) or [""]:
+            for level in (1, 7):
+                said: dict[tuple[str, str], list[str]] = {}
+                rungs: list[frozenset[str]] = []
+
+                def last(q: maker.Question) -> int:
+                    refs = [o.ref for o in q.options]
+                    if q.key == "chassis":
+                        return refs.index(kind)  # noqa: B023
+                    if q.key == "power":
+                        rungs.append(frozenset(refs))  # noqa: B023
+                    if q.key not in ("fork", "known", "ready"):
+                        return q.default
+                    said.setdefault((q.key, q.kind), []).append(refs[-1])  # noqa: B023
+                    return len(refs) - 1
+
+                sheet = maker.interview(last, cls=cls, level=level, seed=2, race="r1")
+                has, records = fights(sheet)
+                for (key, fork), took in said.items():
+                    seen.add(fork)
+                    offers = set(chargen.options_for(fork, sheet.powers))
+                    if key == "known" and any(offers <= rung for rung in rungs):
+                        twice.append(fork)
+                    if key == "ready":
+                        pair = set(said["known", fork])
+                        mages.append((fork, has & pair == set(took) < pair))
+                    elif any(f"option:{fork}:{ref}" not in records for ref in took):
+                        lost.append((fork, took))
+                    elif key == "known" and fork not in maker.BOOKS:
+                        if has & offers != set(took):
+                            lost.append((fork, took, sorted(has & offers)))
+                    elif key == "fork":
+                        brings = {p for ref in took for p in page._brings(ref)
+                                  if not ref.startswith("i")}
+                        if not brings <= has:
+                            lost.append((fork, took, sorted(brings - has)))
+    # Each domain on its own: its card lists what it hands over, and no more.
+    for domain, listed in page.DOMAIN_POWERS.items():
+        def devoted(q: maker.Question) -> int:
+            refs = [o.ref for o in q.options]
+            want = {"chassis": "warpriest", "fork": domain}.get(q.key)  # noqa: B023
+            return refs.index(want) if want else q.default
+
+        sheet = maker.interview(devoted, cls="cleric", level=1, seed=2, race="r1")
+        has, _ = fights(sheet)
+        other = {p for d, ps in page.DOMAIN_POWERS.items() if d != domain for p in ps}
+        if not set(listed) <= has or other - set(sheet.powers) & has:
+            lost.append((domain, sorted(set(listed) - has), sorted(other & has)))
+    out.that(len(seen) >= 45 and not lost,
+             "what a player picks inside a class is what the hero fights with",
+             f"{len(seen)} choices, wrong {lost[:3]}")
+    out.that(len(mages) >= 8 and all(ok for _, ok in mages),
+             "a mage has the one spell of two ready that the player says", f"{mages}")
+    out.that(not twice, "and nobody is asked for one power on two lists", f"{twice[:4]}")
+
+    # The page: what it marks is what it makes, and changing a pick keeps the rest.
+    first = {"class:0": "rogue", "chassis:0": "thief", "race:0": "r1"}
+    fork = "cf:rogue-thief-f22"
+
+    def tricks(answers: dict[str, str]) -> tuple[list[str], set[str], list[str]]:
+        got = page.draft(1, 5, "none", answers)
+        shown = [slot.picked for s in got.steps if s.key == "power" for g in s.groups
+                 for slot in g.slots if slot.id.startswith(f"known:{fork}")]
+        sheet, _ = page._run(1, 5, page._group("none")[0], answers)
+        return shown, fights(sheet)[0] & set(chargen.options_for(fork)), got.undone
+
+    shown, has, _ = tricks(first)
+    out.that(len(shown) == 2 and set(shown) == has,
+             "with nothing picked the hero gets the two the page suggests", f"{shown}, {has}")
+    # The second slot takes what was suggested for the first.
+    again, has, undone = tricks({**first, f"known:{fork}:1": shown[0]})
+    out.that(shown[0] in again and len(set(again)) == 2 and set(again) == has and not undone,
+             "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
+
+
 def a_ki_focus_is_worn(out: Result) -> None:
     """*"Either wear it or hold it."* So it takes no hand, like a holy symbol. And a
     hero who learns to punch does not put a greatsword away for it. #1966."""
@@ -173428,6 +173521,36 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
     out.that(held("w3610", "w3660", [], wanted=("w3660",)) == ["w3660"],
              "and by a player who took the feat to hold it")
 
+    # -- a player on the hero page: up close and far away are two questions ----
+    def page_hero(cls: str = "fighter", feat: str = "f178",
+                  **more: str) -> tuple[list[str], dict[str, str], str]:
+        from combat_engine.api import hero as page
+
+        said = {"class:0": cls, "race:0": "r1", "feat:0": feat, f"opens:{feat}:0": "w3650",
+                **{f"arms:{kind}:0": ref for kind, ref in more.items()}}
+        sheet, _ = page._run(1, 3, page._group("none")[0], said)
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        gear = world.need(chargen.spawn(world, sheet.character, (3, 3)), Gear)
+        slots = {s.id: s.learnt for step in page.draft(1, 3, "none", said).steps
+                 for g in step.groups for s in g.slots}
+        return [w.ref for w in gear.held], slots, sheet.arms[0] if sheet.arms else ""
+
+    bow = next(r for r, w in P.items() if w.slug == "longbow")
+    plain, slots, _ = page_hero()
+    out.that(plain == ["w3650"] == [slots["arms:main:0"]],
+             "a weapon learned with a feat answers which one is for up close",
+             f"{plain} {slots}")
+    before, after = page_hero("warlord", feat="f1016")[1], page_hero("warlord")[1]
+    out.that("arms:off:0" in before and "arms:off:0" not in after,
+             "and one that takes both hands leaves no other hand to ask about",
+             f"{before} {after}")
+    shoots, slots, _ = page_hero(far=bow)
+    out.that(shoots == ["w3650"] == [slots["arms:main:0"]],
+             "and still does once a bow is picked for far away (#2113)", f"{shoots}")
+    picks, slots, first = page_hero(main="w3610")
+    out.that("w3650" not in picks and first in picks and not slots["arms:main:0"],
+             "but not when the player picks another for up close", f"{picks}")
+
     # -- what the dealer pays for such a feat -----------------------------
     def price(feat: str, known: list[str]) -> dict[str, float]:
         found = choices.feat_options(
@@ -184951,7 +185074,7 @@ DRIVERS = {
     "feat_weapon": (
         a_feats_weapon_is_held_only_when_it_is_better,
         "a feat's weapon is held when it is better, or when a player says so"
-        " (#2022, #2024)",
+        " (#2022, #2024, #2113)",
     ),
     "hero_past": (
         a_heros_past_is_the_players_to_choose,
@@ -184995,6 +185118,10 @@ DRIVERS = {
     "feat_skills": (
         a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
         "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
+    ),
+    "inside_choices": (
+        a_class_asks_for_the_choices_inside_it,
+        "a choice printed inside a class is asked for and kept (#2008)",
     ),
     "worn_focus": (
         a_ki_focus_is_worn,

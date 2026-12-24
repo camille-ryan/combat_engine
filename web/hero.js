@@ -40,6 +40,10 @@ const state = {
   //: The numbers before the last pick, to show what it changed.
   before: null,
   saved: null,
+  //: What the last press did besides the pick, in words.
+  told: "",
+  //: The player has seen where the six scores stand.
+  scored: false,
 };
 
 /** The last step is the page's own: the server has no question for it. */
@@ -51,7 +55,7 @@ const KINDS = { "at-will": "At-will", encounter: "Encounter", daily: "Daily" };
 /** The order every sheet lists them in. */
 const ABILITIES = ["Strength", "Constitution", "Dexterity", "Intelligence", "Wisdom", "Charisma"];
 
-const SHELVES = [...ABILITIES, ...Object.values(KINDS)];
+const SHELVES = [...ABILITIES, ...Object.values(KINDS), "Requires feat"];
 
 const NAME = { key: "name", title: "Name", note: "", groups: [] };
 const steps = () => [...state.draft.steps, NAME];
@@ -112,11 +116,13 @@ function say(text) {
 }
 
 /** What the player picked in this group, in order. A suggestion is not a pick. */
-const mine = (group) => group.slots.filter((s) => s.id in state.answers).map((s) => state.answers[s.id]);
+const pickOf = (slot) => state.answers[slot.id] || slot.learnt;
+const mine = (group) => group.slots.map(pickOf).filter(Boolean);
 const full = (group) => group.slots.length > 1 && mine(group).length >= group.slots.length;
 
 /** Make these the group's picks, and leave its other slots open. */
 function settle(group, refs) {
+  state.told = "";
   group.slots.forEach((s, i) => {
     if (refs[i]) state.answers[s.id] = refs[i];
     else delete state.answers[s.id];
@@ -130,13 +136,34 @@ function settle(group, refs) {
  */
 function choose(group, ref) {
   const picked = mine(group);
-  if (picked.includes(ref)) settle(group, picked.filter((r) => r !== ref));
+  const [slot] = group.slots;
+  const card = slot.options.find((o) => o.ref === ref);
+  // A weapon that needs a feat takes it, and gives it back when it goes. #2114.
+  if (card?.asks) return pay(card.fixes[0]);
+  if (slot.learnt) {
+    const back = slot.options.find((o) => o.ref === slot.learnt).fixes[0];
+    pay({ ...back, answers: { ...back.answers, [slot.id]: ref } });
+  } else if (picked.includes(ref)) settle(group, picked.filter((r) => r !== ref));
   else if (full(group)) say("Unpick one first.");
   else if (SHUTS.test(group.slots[0].id)) {
     state.open.delete(`${group.slots[0].id}/${group.title}`);
     settle(group, [ref]);
   }
   else settle(group, group.slots.length > 1 ? [...picked, ref] : [ref]);
+}
+
+/** Set the answers a button stands for, and say what it did. */
+function pay(fix) {
+  answer(fix.answers);
+  state.told = `${fix.label.replace(/^Take the/, "You also took the").replace(/^Give back the/, "You gave back the")}.`;
+  refresh();
+}
+
+function answer(answers) {
+  for (const [slot, ref] of Object.entries(answers)) {
+    if (ref) state.answers[slot] = ref;
+    else delete state.answers[slot];
+  }
 }
 
 /** One ability in one place. Whatever had it gives it up. */
@@ -171,13 +198,11 @@ function face(mini, label) {
 
 /** Do what a button beside a card says, and pick the card. */
 function take(group, option, fix) {
-  const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
+  if (option.asks) return pay(fix);
+  const on = mine(group).includes(option.ref);
   if (!on && full(group)) return say("Unpick one first.");
-  for (const [slot, ref] of Object.entries(fix.answers)) {
-    if (ref) state.answers[slot] = ref;
-    else delete state.answers[slot];
-  }
-  if (on || group.fold) return refresh();
+  answer(fix.answers);
+  if (on) return refresh();
   return choose(group, option.ref);
 }
 
@@ -210,12 +235,11 @@ function whole(b, group, option) {
 }
 
 function card(group, option) {
-  const on = mine(group).includes(option.ref) || Boolean(group.fold && group.slots[0].picked === option.ref);
-  // On a group that costs something, the card does what its first button says.
+  const on = mine(group).includes(option.ref);
   const b = button("", "pick", () => {
+    if (option.asks && option.closed) return;
     if (b.dataset.peek || option.closed) look(group, option);
-    else if (!group.fold) choose(group, option.ref);
-    else if (option.fixes.length) take(group, option, option.fixes[0]);
+    else choose(group, option.ref);
   });
   b.dataset.ref = option.ref;
   if (option.why) b.classList.add("grey");
@@ -228,6 +252,12 @@ function card(group, option) {
   if (!on && group.slots.some((s) => s.picked === option.ref)) b.classList.add("would");
   if (group.browse) return small(b, group, option);
   whole(b, group, option);
+  if (option.asks) {
+    b.classList.add("asks");
+    b.prepend(div("ask-tag", option.asks));
+    // The card itself does what its one button would.
+    if (option.fixes.length < 2) return b;
+  }
   if (!option.fixes.length) return b;
   // Beside the card, not in it: a button cannot hold a button.
   const box = div("pick-box");
@@ -315,6 +345,7 @@ function lookAgain(now) {
 
 /** What to say above each part of a list. The first part needs no words. */
 const PARTS = ["", "You can take these, but they do not play to this build's strengths:", "These need other gear:"];
+const NO_FEAT = "These cost a feat, and you have none left. You can give one back on the Feats step:";
 const shelfOf = (o) => (o.why ? 2 : o.suits ? 0 : 1);
 
 /** Every option of a group once: the suggested, then the rest as sent. A pick stays where it is. */
@@ -351,7 +382,7 @@ function choicesOf(group) {
   const list = div(group.browse ? "picks browse" : "picks");
   // Every class, ancestry and power is on the page, never behind a button.
   const short = id.startsWith("class:") || all.length <= FIRST;
-  const whole = short || id.startsWith("power:") || id.startsWith("race:");
+  const whole = short || /^(power|known|fork):/.test(id) || id.startsWith("race:");
   // Once one is picked, what it asks next should be in sight, not under the rest.
   const [picked] = mine(group);
   const shut = SHUTS.test(id) && picked && !state.open.has(id);
@@ -385,7 +416,7 @@ function choicesOf(group) {
       }
       if (!abc && shelfOf(o) > part && !group.suggested.includes(o.ref)) {
         part = shelfOf(o);
-        list.append(div("picks-rest", group.ranked ? PARTS[part] : "These ask for something this hero is not:"));
+        list.append(div("picks-rest", o.asks ? NO_FEAT : group.ranked ? PARTS[part] : "These ask for something this hero is not:"));
       }
       list.append(card(group, o));
     }
@@ -511,7 +542,7 @@ function naming() {
 
 function again() {
   Object.assign(state, {
-    answers: {}, at: 0, name: "", saved: null, draft: null, before: null,
+    answers: {}, at: 0, name: "", saved: null, draft: null, before: null, told: "", scored: false,
     seed: Math.floor(Math.random() * 1e6), open: new Set(), find: {}, shelf: {},
   });
   refresh();
@@ -542,8 +573,10 @@ function drawHero() {
 /** How many picks a step asks for, and how many of them are still a guess. */
 function toPick(step) {
   const real = (step.groups ?? []).flatMap((g) => g.slots)
-    .filter((s) => s.id !== "learn" && s.options.length > 1);
-  return [real.length, real.filter((s) => !(s.id in state.answers)).length];
+    .filter((s) => s.learnt || s.options.filter((o) => !o.asks).length > 1);
+  // The six scores always stand somewhere: seen or moved is settled. #2112.
+  const seen = step.key === "ability" && (state.scored || real.some(pickOf));
+  return [real.length, seen ? 0 : real.filter((s) => !pickOf(s)).length];
 }
 
 function draw() {
@@ -563,7 +596,7 @@ function draw() {
   if (now.link)
     link.append(button(now.link.label, "more", () => go(all.findIndex((s) => s.key === now.link.step))));
   const undone = state.draft.undone;
-  say(undone.length ? `That change undid these picks: ${undone.join(", ")}. Pick again, or keep what is suggested.` : "");
+  say(undone.length ? `That change undid these picks: ${undone.join(", ")}. Pick again, or keep what is suggested.` : state.told);
   const box = emptied($("groups"));
   if (now === all.at(-1)) box.append(naming());
   else if (now.key === "ability") box.append(abilities(now.groups));
@@ -577,6 +610,8 @@ function draw() {
 }
 
 function go(at) {
+  if (steps()[state.at].key === "ability") state.scored = true;
+  state.told = "";
   state.at = Math.max(0, Math.min(steps().length - 1, at));
   state.draft.undone = [];
   state.before = null;
@@ -632,7 +667,7 @@ $("level").addEventListener("change", () => {
   refresh();
 });
 
-onRestart({ keeps: () => ({ ...picks(), name: state.name, at: state.at }) });
+onRestart({ keeps: () => ({ ...picks(), name: state.name, at: state.at, scored: state.scored }) });
 if (kept?.page) {
   Object.assign(state, kept.page);
   $("level").value = state.level;
