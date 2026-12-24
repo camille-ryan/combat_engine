@@ -115,14 +115,20 @@ LEANS: dict[str, tuple[str, ...]] = {
 IDLE: dict[str, str] = {
     "x7_850": "needs an animal minion, which the theme does not hand over here",
     "x7_854": "waits on a monster knowledge check, which a story never asks for",
+    "x7_920": "helps while riding, and with a weapon the hero is not dealt",
+    "x7_940": "helps while riding, and with a weapon the hero is not dealt",
     "x7_986": "rolls a skill check again outside a fight",
     "x7_988": "needs an item nobody is dealt",
     "x7_989": "helps to look for something outside a fight",
 }
 
 
+#: Themes whose first power starts to pay above level 1: half of 1 is nothing.
+FROM: dict[str, int] = {"x7_1008": 2}
+
+
 def deal_theme(rng: Random, race: str, cls: str, build: Build,
-               skills: list[str]) -> str:
+               skills: list[str], level: int = 1) -> str:
     """A theme for a hero nobody chose one for, or `""`. #1740.
 
     Any this hero may take, that gives something at once, and whose first
@@ -130,7 +136,7 @@ def deal_theme(rng: Random, race: str, cls: str, build: Build,
     """
     strong = {build.primary.value, build.secondary.value}
     fits = [t for t in themes()
-            if starts_with(t) and t not in IDLE
+            if starts_with(t) and t not in IDLE and level >= FROM.get(t, 1)
             and not lacks(t, race, cls, skills)
             and (t not in LEANS or strong & set(LEANS[t]))]
     return rng.choice(fits) if fits else ""

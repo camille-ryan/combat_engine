@@ -795,7 +795,7 @@ class Party:
             learnt = sorted(class_training(
                 key, race, Random(f"{seed}:{key}:skills"), chassis=chassis))
             theme = (deal_theme(Random(f"{seed}:{key}:theme"), race, key,
-                                build, learnt) if themed else "")
+                                build, learnt, level) if themed else "")
             hand = dealt_hand(seed, key, level, build,
                               who_chassis=chassis, race=race, theme=theme)
             taken = list((feats or {}).get(key, [])) or feats_for(

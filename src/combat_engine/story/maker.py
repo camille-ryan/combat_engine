@@ -504,7 +504,7 @@ def interview(
         answer, cls, race, chassis,
         chargen.class_training(cls, race, stream, chassis=chassis))
     theme = ask_theme(answer, show, chargen.deal_theme(
-        Random(f"{seed}:{cls}:theme"), race, cls, build, sorted(before))
+        Random(f"{seed}:{cls}:theme"), race, cls, build, sorted(before), level)
         if themed else "")
 
     inside = ask_forks(answer, chargen.class_forks(
