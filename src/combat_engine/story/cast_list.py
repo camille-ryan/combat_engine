@@ -973,6 +973,10 @@ def resolve(
     _for_party_size(out, scene, party_level, party_size, stated_size)
     if scene.traps:
         out.traps, out.armed = 0, _named_traps(out, scene)
+    elif whole and any(spec.name for spec, *_ in board):
+        # The page lists all that is in the fight. What is left of its price is
+        # our prices differing from its own, not money for a trap. #2133.
+        out.traps = 0
     else:
         out.traps = _trap_allowance(out, party_level, want, spent)
     return out

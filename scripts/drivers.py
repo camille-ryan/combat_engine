@@ -135367,6 +135367,36 @@ def a_dressed_trap_is_paid_for_out_of_the_budget(out: Result) -> None:
         f"{cast_list._trap_allowance(light, 2, float('inf'), 0.0)}",
     )
 
+    # -- a printed fight gets no trap its page does not have. #2133 --------
+    def printed(xp: int, *names: str, **more: object) -> refl.Dressed:
+        scene = scene_of(1) | {"xp": xp, "foes": [
+            {"count": 1, "role": "soldier", "rank": "standard"}
+            | ({"name": name} if name else {}) for name in names]} | more
+        built = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 4,
+             "start": "fight", "scenes": [scene]}, Path("<driver>"))
+        return cast_list.resolve(built.scene("fight"), party_level=2,
+                                 draw=Random(5), party_size=4)
+
+    named = printed(500, "mill hand")
+    out.that(named.traps == 0 and not named.armed and len(named.refs) == 1,
+             "a page that prints a price and names its creatures gets no "
+             "added trap, though most of the price is unspent",
+             f"{named.traps} traps, {len(named.refs)} foes")
+    out.that(printed(500, "mill hand", "").traps == 0,
+             "and one creature with no name among them changes nothing",
+             f"{printed(500, 'mill hand', '').traps}")
+    listed = printed(500, "mill hand", traps=[{"count": 2, "name": "t:475"}])
+    out.that(listed.armed == ["t:475"] * 2 and listed.traps == 0,
+             "a trap the page does list is still there",
+             f"{listed.armed}")
+    out.that(printed(500, "").traps == cast_list.MOST_TRAPS,
+             "THE CONTROL: a price with nobody named is a budget to fill, so "
+             "it can still buy traps", f"{printed(500, '').traps}")
+    out.that(printed(0, "mill hand").traps == cast_list.MOST_TRAPS,
+             "THE CONTROL: and so is a fight whose page prints no price",
+             f"{printed(0, 'mill hand').traps}")
+
     # -- the cap reaches the board -----------------------------------------
     def armed(seed: int, cap: int | None) -> int:
         fielded = field_encounter(seed, 2, traps=cap)
