@@ -177597,7 +177597,8 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
     world = got.world
     before = set(creatures(world))
     dressed: Any = SimpleNamespace(
-        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2)
+        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2,
+        ally_names=[])
     stood = field_allies(world, dressed)
     out.that(len(stood) == 2 and not wrong(world),
              "two Huge allies walk on beside the party and fit",
