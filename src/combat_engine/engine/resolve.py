@@ -972,7 +972,11 @@ def attack(
             branch=branch, among=among,
         )
 
-        d20 = world.rng.d20()
+        def need() -> tuple[int, int]:
+            return (defence(world, target, vs, ctx) - bonus - situational,
+                    _mods(world, attacker, "crit_range", ctx))
+
+        d20 = world.rng.to_hit(need)
         natural = d20.total
         result.rolls.append(natural)
         # "Make the attack roll twice and use either result" is printed on
@@ -980,7 +984,7 @@ def attack(
         # can arrange afterwards: by the time `c.strike` has returned the
         # first roll has already decided hit or miss and paid out its riders.
         if keep:
-            again = world.rng.d20().total
+            again = world.rng.to_hit(need).total
             result.rolls.append(again)
             natural = min(natural, again) if keep == "worst" else max(natural, again)
         total = natural + bonus + situational

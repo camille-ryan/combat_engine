@@ -250,6 +250,13 @@ class Ledger(Cast):
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
 
+    def dictated(self, need: Any) -> tuple[bool, bool, int]:
+        """The next roll's outcome, or `_Rolled` to have every one of them tried."""
+        if self._at >= len(self._prefix):
+            raise _Rolled(*need())
+        self._at += 1
+        return self._prefix[self._at - 1]
+
     # -- the attack roll, dictated -------------------------------------------
 
     def attack(self, bonus: int, vs: Any, *, on: int | None = None, **kw: Any) -> AttackResult:
@@ -535,8 +542,17 @@ class _Mean:
     that rolls its own d20 should still behave like a die.
     """
 
-    def __init__(self, real: Any) -> None:
-        self._real = real
+    def __init__(self, real: Any, script: Ledger | None = None) -> None:
+        self._real, self._script = real, script
+
+    def to_hit(self, need: Any) -> Any:
+        """An attack made through another row, on the same script as the row's own."""
+        from .rng import Roll
+
+        if self._script is None:
+            return self._real.d20()
+        face = self._script.dictated(need)[2]
+        return Roll(expr="1d20", dice=[face], bonus=0)
 
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
@@ -563,9 +579,10 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     damaged by the act of measuring it. `engine/threat.py` is the caller that
     gets this right, on a scratch board.
     """
-    from .components import Health
+    from .components import Health, Position
     from .dsl import get
     from .events import DamageApplied
+    from .movement import place
 
     row = get(ref)
     if row is None or row.body is None:
@@ -599,6 +616,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             c = Ledger(world=world, me=me, ref=ref, target=target,
                        targets=[target])
             c._setup(prefix)
+            world.rng = _Mean(was, c)
             try:
                 body(c)
             except _Rolled as r:
@@ -609,8 +627,18 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             world.rng = was
             if hurt is not None and before is not None:
                 hurt.hp = before
+    stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
+    live = set(world.effects.live)
 
     def walk(prefix: list[tuple[bool, bool, int]]) -> Fraction:
+        # Every path starts from the same board, or one that moved swings at nobody.
+        # Not after the last: `threat.stance_gain` wants the stance left standing.
+        if prefix:
+            for eff in [e for i, e in world.effects.live.items() if i not in live]:
+                world.effects.end(eff, "measured")
+            for who, square in stood.items():
+                if world.need(who, Position).square != square:
+                    place(world, who, square)
         value, rolled = once(prefix)
         if rolled is None:
             return value if value is not None else Fraction(0)
