@@ -100210,6 +100210,66 @@ def a_hero_is_trained_from_their_own_kinds_list(out: Result) -> None:
     out.that(not short, "the hero page offers each its own list", f"{short[:2]}")
 
 
+def the_powers_offered_follow_the_skills_picked(out: Result) -> None:
+    """PHB3 p.164: a skill power is for somebody trained in the skill. And skills are
+    picked before powers, so the hero page goes by the player's. #2026."""
+    import json
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.db import game
+    from combat_engine.engine.dsl import REGISTRY
+
+    def shown(seed: int, *skills: str, cls: str = "rogue") -> tuple[set[str], set[str]]:
+        """The skills on the sheet, and every power the Powers step offers."""
+        got = page.draft(6, seed, "none", {
+            "class:0": cls, "race:0": "r1",
+            **{f"skill:{i}": s for i, s in enumerate(skills)}})
+        powers = {o.ref for s in got.steps if s.key == "power"
+                  for g in s.groups for slot in g.slots for o in slot.options}
+        return {s.lower() for s in got.hero.skills}, powers
+
+    pool, picks = chargen.skill_pool("rogue", page.ordinary_kind("rogue"))
+    # Every skill that opens a power this low, and those powers.
+    opens = {s: {r for r, row in REGISTRY.items() if row.cls == s and 0 < row.level <= 6
+                 and r not in chargen.NEVER_DRAWN and not row.unfinished} for s in pool}
+    given = chargen.given_skills("rogue", "r1", page.ordinary_kind("rogue"))
+    wrong, asked = [], 0
+    for first in range(len(pool)):
+        mine = [pool[(first + i) % len(pool)] for i in range(picks)]
+        for seed in (3, 4):
+            trained, powers = shown(seed, *mine)
+            if trained != set(mine) | given:
+                wrong.append((mine, sorted(trained)))
+            for skill in pool:
+                asked += bool(opens[skill])
+                if opens[skill] and bool(opens[skill] & powers) is not (skill in mine):
+                    wrong.append((seed, skill, "picked" if skill in mine else "not picked"))
+    out.that(asked > 40 and not wrong,
+             "a skill's powers are offered to a hero whose player picked it, and to no"
+             " other", f"{asked} asked, wrong {wrong[:4]}")
+
+    # A power of the class's own may ask for a skill as well.
+    asks = {row["ref"]: json.loads(row["prereq"])["all"][0]["skill"] for row in game().execute(
+        "SELECT ref, prereq FROM power WHERE lower(class) = 'rogue' AND level BETWEEN 1 AND 6"
+        " AND prereq LIKE '{\"all\": [{\"skill\": \"%\"}]}'")}
+    asks = {r: s for r, s in asks.items() if s in pool and r in REGISTRY}
+    odd = []
+    for ref, skill in asks.items():
+        rest = [s for s in pool if s != skill]
+        if (ref in shown(3, skill, *rest[:picks - 1])[1],
+                ref in shown(4, *rest[:picks])[1]) != (True, False):
+            odd.append((ref, skill))
+    out.that(bool(asks) and not odd,
+             "and so is a power of their own class that asks for a skill",
+             f"{asks}, wrong {odd}")
+    differ = [cls for cls in ("rogue", "ranger", "wizard", "fighter")
+              if shown(3, cls=cls)[1] != shown(4, cls=cls)[1]]
+    out.that(not differ,
+             "with none picked, two seeds offer the same powers: those of the skills"
+             " the page suggests", f"differ for {differ}")
+
+
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
     """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
     them. So a prerequisite asks for the number on the board. #1989."""
@@ -182391,6 +182451,10 @@ DRIVERS = {
     "own_skills": (
         a_hero_is_trained_from_their_own_kinds_list,
         "a kind of a class with its own skill list is trained from it (#2086)",
+    ),
+    "skills_first": (
+        the_powers_offered_follow_the_skills_picked,
+        "the powers a player is offered follow the skills they picked (#2026)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,

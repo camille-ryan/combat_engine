@@ -11841,9 +11841,6 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
                 granted_by_feature |= set(grant)
         return frozenset(set(wanted) | granted_by_feature)
 
-    from combat_engine.db import game
-
-    db = game()
     # **The class and the race are settled first, which is the printed step
     # order and is what `#1135` moved.** Skills are step 4 of building a
     # character and feats are step 5, in that order precisely so that a
@@ -11851,7 +11848,25 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     # Drawn through the same helper `spawn` calls before it picks the
     # feats, so the two cannot disagree about what the pool handed out:
     # same key, same stream, same prefix of draws.
-    before = class_training(cls, race, rng, db=db, chassis=chassis)
+    before = class_training(cls, race, rng, chassis=chassis)
+    # A feat training a skill the class also offers is one training, not
+    # two -- the set does that for free -- and it does **not** buy a free
+    # pick in exchange, which is the printed rule and is why the union
+    # happens here rather than the pool being sampled from
+    # `pool - from_feats`.
+    return before | skills_taught(feats, rng, features)
+
+
+def skills_taught(feats: Iterable[str], rng: Random,
+                  features: Iterable[str] = ()) -> frozenset[str]:
+    """What these feats and class features train.
+
+    `rng` is the stream `class_training` drew from, carried on: a card may offer a
+    choice.
+    """
+    from combat_engine.db import game
+
+    db = game()
     # **And the feats apply even to a class with no entry.** A multiclass
     # feat's "you gain training in Nature" is training the character has
     # however it was built, so this is not inside any class guard.
@@ -11893,12 +11908,7 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
             from_feats.add(rng.choice(sorted(grant)))
         else:
             from_feats |= set(grant)
-    # A feat training a skill the class also offers is one training, not
-    # two -- the set does that for free -- and it does **not** buy a free
-    # pick in exchange, which is the printed rule and is why the union
-    # happens here rather than the pool being sampled from
-    # `pool - from_feats`.
-    return frozenset(before | from_feats)
+    return frozenset(from_feats)
 
 
 def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
