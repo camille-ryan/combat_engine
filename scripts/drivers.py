@@ -144468,7 +144468,7 @@ def after_a_fight_the_standing_try_to_save_the_dying(out: Result) -> None:
         if camp.party.sheets[0].hp > 0:
             continue          # the party healed it; this fight poses nothing
         dying_at = seed
-        spoke = [str(x) for x in made.lines if "After the fight" in str(x)]
+        spoke = [str(x) for x in made.lines if "When the fighting stops" in str(x)]
         break
     out.that(
         dying_at,

@@ -4106,19 +4106,19 @@ def rally(world: World, step: Says) -> None:
             )
             helped.add(hurt)
             step.say(Line(
-                f"After the fight, {_named(world, helper)} stabilises "
+                f"When the fighting stops, {_named(world, helper)} stabilises "
                 f"{_named(world, hurt)} ({got.total} vs {STABILISE_DC}).",
                 "note",
-                f"After the fight, the {_named(world, helper)} stops the "
+                f"When the fighting stops, the {_named(world, helper)} stops the "
                 f"{_named(world, hurt)} from dying.",
             ), "note")
         else:
             step.say(Line(
-                f"After the fight, {_named(world, helper)} cannot stabilise "
+                f"When the fighting stops, {_named(world, helper)} cannot stabilise "
                 f"{_named(world, hurt)} ({got.total} vs {STABILISE_DC}) -- "
                 f"still dying.",
                 "note",
-                f"After the fight, the {_named(world, helper)} tries to help "
+                f"When the fighting stops, the {_named(world, helper)} tries to help "
                 f"the {_named(world, hurt)}, who is still dying.",
             ), "note")
     if len(down) > len(standing):
