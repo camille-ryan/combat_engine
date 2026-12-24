@@ -142227,6 +142227,19 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     body.hp = body.max_hp // 2
     out.that(not kept(), "and once bloodied, it is asked again")
 
+    ask()
+    c.penalty("will", 2, on=me, until=When.ENCOUNTER)
+    out.that(kept(), "an effect that touches no attack leaves it kept")
+
+    # A penalty that asks about the fight, so its answer changes by itself.
+    stands = [False]
+    c.penalty("attack", 4, on=me, until=When.ENCOUNTER, when=lambda ctx: stands[0])
+    before, _ = ask()
+    stands[0] = True
+    after, fresh = ask()
+    out.that(after == fresh < before, "a penalty that starts to apply is noticed",
+             f"{before}, kept {after}, fresh {fresh}")
+
 
 def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
     """Asked in one round, with a hero walking up to the target in between.

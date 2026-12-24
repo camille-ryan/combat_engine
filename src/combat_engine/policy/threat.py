@@ -53,7 +53,16 @@ from functools import cache, partial
 from typing import Any
 from weakref import WeakKeyDictionary
 
-from combat_engine.engine.components import Gear, Health, Ident, Mods, Position, Powers, Side
+from combat_engine.engine.components import (
+    Conditions,
+    Gear,
+    Health,
+    Ident,
+    Mods,
+    Position,
+    Powers,
+    Side,
+)
 from combat_engine.engine.durations import When
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
@@ -193,20 +202,38 @@ def _passing(world: Any, eid: int) -> set[int]:
         for who, m in eff.mods if who == eid}
 
 
+def _holds(m: Any, eid: int) -> bool | None:
+    """Whether a modifier's own question says yes just now, against a stranger.
+
+    Some ask about the fight: "while that enemy stands". Nothing about the creature
+    changes when the answer does.
+    """
+    if m.when is None:
+        return True
+    with contextlib.suppress(Exception):
+        return bool(m.when({"attacker": eid, "target": STRANGER}))
+    return None
+
+
 def _condition(world: Any, eid: int) -> tuple:
     """What about a creature changes what its rows are worth. #2003."""
     from combat_engine.engine.dsl import get
 
     held, known = world.get(eid, Mods), world.get(eid, Powers)
     health, gear = world.get(eid, Health), world.get(eid, Gear)
+    under = world.get(eid, Conditions)
     passing = _passing(world, eid)
     return (
-        tuple(m for m in held.items if m.what in _PRICED and id(m) not in passing)
+        tuple((m, _holds(m, eid)) for m in held.items
+              if m.what in _PRICED and id(m) not in passing)
         if held is not None else (),
         tuple(sorted((r, n) for r, n in known.used.items()
                      if (p := get(r)) is not None and getattr(p, "on", None) is not None))
         if known is not None else (),
-        tuple(e.id for e in world.effects.of(eid)),
+        frozenset(known.forbidden) if known is not None else (),
+        # Not the effects themselves: the measuring board has only what they do.
+        frozenset(c for c, n in under.counts.items() if n and c not in under.suppressed)
+        if under is not None else (),
         health is not None and health.hp * 2 <= health.max_hp,
         tuple((w.ref, w.enhancement) for w in gear.held) if gear is not None else (),
     )
@@ -229,6 +256,10 @@ def keep_up(world: Any) -> None:
         for eid in creatures(world))
     moved = seen.get("standing", standing) != standing
     seen["standing"] = standing
+    # An effect changes the chance to hit as well, with nobody moving.
+    laid = [e.id for eid in creatures(world) for e in world.effects.of(eid)]
+    moved = moved or seen.get("laid", laid) != laid
+    seen["laid"] = laid
     for eid in creatures(world):
         now = _condition(world, eid)
         if seen.get(eid, now) != now:
@@ -237,7 +268,6 @@ def keep_up(world: Any) -> None:
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
             memo(world, BOARDS).pop(eid, None)
-            # An effect changes the chance to hit as well, with nobody moving.
             moved = True
         seen[eid] = now
     if moved:
