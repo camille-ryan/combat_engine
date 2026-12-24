@@ -22,9 +22,16 @@ def _themes() -> dict[str, tuple[str, ...]]:
             for theme, refs in found.items()}
 
 
+def _plays(ref: str) -> bool:
+    """Is this row one a hero can use: finished, and not declined."""
+    from combat_engine.engine.dsl import REGISTRY
+
+    return not REGISTRY[ref].unfinished and not REGISTRY[ref].declined
+
+
 def themes() -> list[str]:
-    """Every theme with a written row."""
-    return sorted(_themes())
+    """Every theme with a row that plays, now or later."""
+    return sorted(t for t, refs in _themes().items() if any(map(_plays, refs)))
 
 
 def starts_with(theme: str) -> list[str]:
@@ -33,9 +40,7 @@ def starts_with(theme: str) -> list[str]:
 
     if not theme:  # and do not read the rows before they are all in
         return []
-    return [r for r in _themes().get(theme, ())
-            if not REGISTRY[r].level and not REGISTRY[r].unfinished
-            and not REGISTRY[r].declined]
+    return [r for r in _themes().get(theme, ()) if not REGISTRY[r].level and _plays(r)]
 
 
 def later(theme: str) -> list[str]:
@@ -44,8 +49,7 @@ def later(theme: str) -> list[str]:
 
     if not theme:  # and do not read the rows before they are all in
         return []
-    return [r for r in _themes().get(theme, ())
-            if REGISTRY[r].level and not REGISTRY[r].unfinished]
+    return [r for r in _themes().get(theme, ()) if REGISTRY[r].level and _plays(r)]
 
 
 _R3_LINE = ("r3", "r56", "r57")

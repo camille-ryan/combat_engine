@@ -23090,7 +23090,9 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
         reach |= mine
         if not mine:
             dead.append(th)
-    out.that(not dead, "every theme gives or offers something by level 10", str(dead[:4]))
+    out.that(set(themes) - set(dead) == set(chargen.themes.themes()),
+             "every theme on offer gives or offers something by level 10, and no other does",
+             str(dead[:4]))
     out.that(not wrong, "and each power only in a slot of its own kind, at its level or later",
              str(wrong[:4]))
     marked_in = [r for r in reach if themed[r].unfinished]
@@ -23098,10 +23100,11 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              "and no MARKED theme row is handed over -- a marked row in a"
              " hand is a row refused in play",
              f"{marked_in[:4]}")
-    out.that(len(reach) > len(themed) - 10,
-             "so nearly every declared theme row is reachable now, where"
+    plays = [r for r, v in themed.items() if not v.unfinished and not v.declined]
+    out.that(len(reach) > len(plays) - 10,
+             "so nearly every theme row that plays is reachable now, where"
              " #1282 measured none",
-             f"{len(reach)} of {len(themed)}")
+             f"{len(reach)} of {len(plays)}")
 
 
 def themes_start_with_a_feature(out: Result) -> None:
@@ -23142,7 +23145,7 @@ def themes_start_with_a_feature(out: Result) -> None:
     from combat_engine.engine.types import Condition, DamageType, Team
 
     # -- every theme --------------------------------------------------------
-    every = themes.themes()
+    every = sorted({str(p.cls) for p in REGISTRY.values() if str(p.cls).startswith("x7_")})
     rows = {t: [r for r, p in REGISTRY.items() if p.cls == t and not p.level] for t in every}
     out.that(len(every) > 110 and not [t for t in every if not rows[t]],
              "every theme has a row for its first level", str([t for t in every if not rows[t]]))
@@ -23153,6 +23156,23 @@ def themes_start_with_a_feature(out: Result) -> None:
     out.that(not [r for t in every for r in themes.starts_with(t)
                   if REGISTRY[r].unfinished or REGISTRY[r].declined],
              "no marked or declined row is handed to a hero")
+    barred = [r for t in every for r in themes.later(t)
+              if REGISTRY[r].unfinished or REGISTRY[r].declined]
+    out.that(not barred and len([r for t in every for r in themes.later(t)]) > 350,
+             "nor offered to one later", str(barred))
+    out.that(set(every) - set(themes.themes()) == {"x7_889", "x7_997"},
+             "a theme with nothing that plays is not offered, and one with only its start"
+             " marked still is", str(sorted(set(every) - set(themes.themes()))))
+    slots: list[str] = []
+
+    def shown(slot: chargen.PowerSlot) -> str:
+        slots.extend(slot.offers)
+        return slot.dealt
+
+    chargen.loadout("fighter", 10, theme="x7_889", choose=shown, who_chassis="weaponmaster")
+    chargen.loadout("fighter", 10, theme="x7_997", choose=shown, who_chassis="weaponmaster")
+    out.that(bool(slots) and not [r for r in slots if REGISTRY[r].declined],
+             "and a hero who has such a theme already is shown none of its powers")
 
     def board(theme: str, level: int = 1, *, pin: str = "", cls: str = "fighter",
               race: str = "r7", start: bool = True, ally: bool = False,
