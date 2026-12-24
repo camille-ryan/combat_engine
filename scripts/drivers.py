@@ -144639,6 +144639,61 @@ def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
              "with nobody moving, what was worked out is kept", f"{len(kept)} kept")
 
 
+def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
+    """A creature misses with its big power, and nobody moves. #2088.
+
+    A miss lays no effect, so nothing but the spent power itself says that the
+    creature's next round is worth less. Each price is set against one asked with
+    nothing remembered.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+    chargen.spawn(w, chargen.Character("fighter", 10, []), (4, 6))
+    foe = loader.spawn(w, "m2235", (5, 6), team=Team.ENEMY)
+    enc = Encounter(w)
+    enc.start()
+    known = w.need(foe, Powers)
+    known.used.clear()
+
+    def both() -> tuple[float, float]:
+        """After something has happened: the kept price, then a fresh one."""
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.per_round(w, foe)
+        T.clear()
+        T.keep_up(w)
+        return kept, T.per_round(w, foe)
+
+    ready = both()
+    out.that(abs(ready[0] - ready[1]) < 1e-6 and ready[0] > 0,
+             "premise: with everything unspent the price is the fresh one", f"{ready}")
+    known.note_use("m2235a1", w.round)
+    spent = both()
+    out.that(spent[1] < ready[1] - 1,
+             "premise: without that power its round is worth less",
+             f"{ready[1]:.1f} {spent[1]:.1f}")
+    out.that(abs(spent[0] - spent[1]) < 1e-6,
+             "**it uses the power up and the price drops at once**", f"{spent}")
+    known.used.pop("m2235a1")
+    back = both()
+    out.that(abs(back[0] - back[1]) < 1e-6 and abs(back[0] - ready[0]) < 1e-6,
+             "**and it gets the power back and the price rises again**", f"{back}")
+
+    T.per_round(w, foe)
+    kept = dict(T.memo(w, T.ROUND_OF))
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(bool(kept) and T.memo(w, T.ROUND_OF) == kept,
+             "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
+
+
 def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
     """The book, on both numbers a weapon prints: past the second a square "can't
     be targeted", and past the first the attack "takes a -2 penalty". For a thrown
@@ -182796,6 +182851,10 @@ DRIVERS = {
     "worth_follows_the_creature": (
         a_powers_worth_is_measured_again_when_its_owner_changes,
         "weakened, bloodied or holding something else, a power is worth something else (#2003)",
+    ),
+    "prices_follow_spent_powers": (
+        the_ai_prices_a_round_by_the_powers_still_unspent,
+        "a creature that has used up its best power is priced without it at once (#2088)",
     ),
     "prices_follow_moves": (
         the_ai_prices_a_slow_by_where_everybody_is_now,
