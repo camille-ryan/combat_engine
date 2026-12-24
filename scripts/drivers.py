@@ -100270,6 +100270,91 @@ def the_powers_offered_follow_the_skills_picked(out: Result) -> None:
              " the page suggests", f"differ for {differ}")
 
 
+def a_feat_that_asks_for_a_skill_goes_to_somebody_with_it(out: Result) -> None:
+    """*"Prerequisite: trained in ..."*, asked of the skills the hero has: the ones they
+    picked, and not the ones their class usually has. #2087."""
+    import json
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.db import game
+    from combat_engine.story import Party, maker
+
+    wants: dict[str, set[str]] = {}
+    for row in game().execute("SELECT ref, prereq FROM feat WHERE prereq LIKE '%\"skill\"%'"):
+        node = json.loads(row["prereq"])
+        # Only a card that needs the skill outright.
+        skills = {n["skill"] for n in node.get("all", [node]) if set(n) == {"skill"}}
+        if skills:
+            wants[row["ref"]] = skills
+    held, bare, chosen = 0, [], set()
+    for cls in chargen.CLASSES:
+        for seed in range(12):
+            sheet = Party.of([cls], level=10, seed=seed).sheets[0]
+            given = chargen.given_skills(cls, sheet.race, sheet.chassis)
+            for feat in wants.keys() & set(sheet.feats):
+                held += 1
+                if not wants[feat] <= set(sheet.skills):
+                    bare.append((cls, sheet.chassis, seed, feat))
+                elif not wants[feat] <= given:
+                    chosen.add(feat)
+    out.that(held > 20 and not bare, "nobody dealt has such a feat without the skill",
+             f"{held} held, without {bare[:3]}")
+    out.that(len(chosen) >= 5, "and a skill the hero picked will do", f"{sorted(chosen)}")
+
+    # The hero page, for a paladin of each kind: only the first is given `religion`.
+    def feats(cls: str, kind: str, *skills: str) -> set[str]:
+        got = page.draft(4, 3, "none", {
+            "class:0": cls, "chassis:0": kind, "race:0": "r1",
+            **{f"skill:{i}": s for i, s in enumerate(skills)}})
+        return {o.ref for s in got.steps if s.key == "feat" for g in s.groups
+                for slot in g.slots for o in slot.options if not o.closed}
+
+    wrong, asked = [], 0
+    for cls, kind in (("paladin", "original"), ("paladin", "blackguard"),
+                      ("rogue", "scoundrel"), ("fighter", "weaponmaster")):
+        pool, picks = chargen.skill_pool(cls, kind)
+        given = chargen.given_skills(cls, "r1", kind)
+        for mine in (pool[:picks], pool[-picks:]):
+            offered = feats(cls, kind, *mine)
+            for feat in wants.keys() & offered:
+                asked += 1
+                if not wants[feat] <= given | set(mine):
+                    wrong.append((cls, kind, mine, feat))
+        # What the first picks open and the last do not.
+        lost = {f for f in wants if wants[f] <= given | set(pool[:picks])
+                and not wants[f] <= given | set(pool[-picks:])}
+        if cls == "rogue" and not lost & feats(cls, kind, *pool[:picks]):
+            wrong.append((cls, kind, "none of the feats its picks open", sorted(lost)))
+    out.that(asked > 20 and not wrong, "the hero page goes by the skills picked",
+             f"{asked} offered, wrong {wrong[:3]}")
+
+    # Going up a level, and changing one feat for another.
+    who = maker.dealt("rogue", level=3, seed=1).character
+    pool, _ = chargen.skill_pool("rogue", who.chassis)
+    for skills in ((), tuple(pool)):
+        able = replace(who, skills=(*chargen.given_skills("rogue", "", who.chassis), *skills))
+        seen: set[str] = set()
+        chargen.advance(able, seed=1, feat=lambda legal, usual, s=seen: s.update(legal) or usual)
+        theirs = {f for f in wants.keys() & seen if wants[f] & set(pool)}
+        out.that(bool(theirs) is bool(skills),
+                 "going up a level asks it too, of a rogue with "
+                 + ("every skill of the class" if skills else "only the skills it is given"),
+                 f"{len(theirs)} feats that need a picked skill")
+        if theirs:
+            new = min(theirs - set(who.feats))
+            for sure in (True, False):
+                them = able if sure else replace(able, skills=("stealth",))
+                try:
+                    chargen.retrain(them, drop=who.feats[0], take=new)
+                    took = True
+                except ValueError:
+                    took = False
+                out.that(took is sure, f"retraining into {new} "
+                         + ("works with the skill" if sure else "is refused without it"))
+
+
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
     """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
     them. So a prerequisite asks for the number on the board. #1989."""
@@ -182455,6 +182540,10 @@ DRIVERS = {
     "skills_first": (
         the_powers_offered_follow_the_skills_picked,
         "the powers a player is offered follow the skills they picked (#2026)",
+    ),
+    "feat_skills": (
+        a_feat_that_asks_for_a_skill_goes_to_somebody_with_it,
+        "a feat that needs a trained skill is judged by the hero's own skills (#2087)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,

@@ -528,7 +528,8 @@ def interview(
 
     def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
         """A player may take any feat the hero can have by now, dealt or not."""
-        legal = ranking.legal_feats(cls, level, build, race, held, like=like)
+        legal = ranking.legal_feats(cls, level, build, race, held,
+                                    skills=sorted(before), like=like)
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
         found = ranking.feat_options(legal, cls, build, list(hand))
@@ -558,7 +559,7 @@ def interview(
 
     taken = chargen.feats_for(
         cls, level, build, Random(f"{seed}:{cls}:{build.name}:feats"), list(hand),
-        race, like=like, choose=pick_the_feat,
+        race, skills=sorted(before), like=like, choose=pick_the_feat,
     )
 
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands

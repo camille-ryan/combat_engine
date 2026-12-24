@@ -10128,14 +10128,14 @@ def advance(who: Character, *, seed: int | str = 0,
     # The feats a dealt character has at a level hold every lower level's, so
     # the difference is the dealer's pick for the new slots.
     had = feats_for(who.cls, who.level, build, Random(key),
-                    list(who.powers), who.race)
+                    list(who.powers), who.race, skills=who.skills)
     now = feats_for(who.cls, at, build, Random(key),
-                    list(who.powers), who.race)
+                    list(who.powers), who.race, skills=who.skills)
     dealt = [f for f in now if f not in set(had) and f not in who.feats]
     feats = list(who.feats)
     for _ in range(feat_slots(at, who.race) - feat_slots(who.level, who.race)):
         legal = legal_feats(who.cls, at, build, who.race,
-                            taken=[*who.powers, *feats], like=who)
+                            taken=[*who.powers, *feats], skills=who.skills, like=who)
         if who.powers:
             broke = cannot_pay(legal, who.powers,
                                [f for f in feats if f not in who.feats], who.cls)
@@ -10484,7 +10484,7 @@ def retrain(who: Character, drop: str, take: str) -> Character:
         kept = [f for f in who.feats if f != drop]
         if take not in legal_feats(
                 who.cls, who.level, build_of(who.cls, who.build),
-                who.race, taken=[*who.powers, *kept], like=who):
+                who.race, taken=[*who.powers, *kept], skills=who.skills, like=who):
             raise ValueError(
                 f"{take} is not a feat this character may take")
         return replace(who, feats=[*kept, take])

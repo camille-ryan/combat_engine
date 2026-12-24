@@ -675,6 +675,7 @@ class Party:
             _trained_skills,
             build_of,
             chassis_of,
+            class_training,
             deal_background,
             deal_build,
             deal_chassis,
@@ -770,6 +771,8 @@ class Party:
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
+                skills=sorted(class_training(
+                    key, race, Random(f"{seed}:{key}:skills"), chassis=chassis)),
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
