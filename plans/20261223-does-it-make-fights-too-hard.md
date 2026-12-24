@@ -31,20 +31,17 @@ not say how much came from the heroes and how much from the monsters.
 
 If a third of the days come out differently, the answer is good to about 5 days in 100.
 
-## What counts as too much harder
+## No line decides anything
 
-**10 more days lost in 100.** A party that cleared 5 days in 10 would clear 4.
+This had a line at 10 more days lost in 100. Camille dropped it, 2026-12-23:
 
-| the likely range for extra days lost | then |
-|---|---|
-| all below 10 | not too much harder |
-| all above 0, and the best guess is 10 or more | too much harder |
-| anything else | too close to call, and said so |
+> *"A fully resourced party using optimal tactics should always beat a level appropriate
+> challenge. That said, don't peg tests to it. If I'm not mistaken we are still working on
+> BOTH sides, and so it's hard to assess progress? Let everyone use their full suite of
+> abilities."*
 
-No days are added afterwards. Each level is shown, but a level alone has too few days to
-decide anything.
-
-**10 is a guess at what Camille would mind. Camille can change it before the run.**
+So this run is reported and decides nothing. It started before that was said. The four runs
+below answer the better question.
 
 ## The heroes are weak ones
 
@@ -53,7 +50,33 @@ being fixed). Both sides of this run have the same heroes, so the comparison is 
 how hard a day is will move once that is fixed. So the result is "with weak heroes", and no
 fight size is proposed from it. The "after" side is played again on the fixed heroes first.
 
-## If it is too much harder
+Also missing: a power that lets an ally attack (#2020, 32 monster powers), a trample that
+picks its own distance (#2021), and a rogue's once-a-turn extra damage (#2033).
 
-The fix stays: monsters using their best attack is the goal. What would change is how big
-the fights are. That is Camille's choice.
+## Next: four runs, one side at a time
+
+Not started. It waits for #2022.
+
+| heroes' AI | monsters' AI | |
+|---|---|---|
+| old | old | the start |
+| old | new | what the monsters gained |
+| new | old | what the heroes gained |
+| new | new | play as it will be |
+
+* **Old** is the yardstick: the AI of `a25d69ba`, which `scripts/frozen.py` loads. Rules,
+  heroes and monsters are today's for all four. That file says when it may be replaced.
+* **New** is the end of this chain, by commit, written here before the start.
+* 200 days at each of levels 1, 5 and 10, so 600 a run and 2,400 in all. The same days in
+  all four. Seeds 32,000,000 up, by 100. None are added afterwards.
+* Shown: days lost, surges' worth, rounds a fight, heroes dropped, time a turn.
+
+**How small a gap it can show**, from 1,200 such days on #1988:
+
+| | likely range | a real gap this big shows up 4 times in 5 |
+|---|---|---|
+| days lost, of 100 | give or take 4 | 6 |
+| surges' worth a day, of about 98 | give or take 4 | 5 to 6 |
+
+A gap inside its likely range is called "too few days to tell", not a gain and not "no
+change". Each level is shown, but has a third of the days: only about 10 in 100 would show.
