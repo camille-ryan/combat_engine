@@ -46,6 +46,13 @@ decide anything.
 
 **10 is a guess at what Camille would mind. Camille can change it before the run.**
 
+## The heroes are weak ones
+
+Added before the run. Many dealt heroes hold a net or a whip over a better weapon (#2022,
+being fixed). Both sides of this run have the same heroes, so the comparison is fair. But
+how hard a day is will move once that is fixed. So the result is "with weak heroes", and no
+fight size is proposed from it. The "after" side is played again on the fixed heroes first.
+
 ## If it is too much harder
 
 The fix stays: monsters using their best attack is the goal. What would change is how big
