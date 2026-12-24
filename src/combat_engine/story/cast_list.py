@@ -84,6 +84,8 @@ def _by_name() -> dict[str, str]:
     First writer wins on a collision, which is deliberate rather than lazy: the
     alternative is dropping both, and a module that names a creature printed
     twice should field one of them rather than fall through to the theme tier.
+    Unless the first cannot be fielded and a later one can: twelve foes lost
+    the creature they had when a second of that name arrived unwritten. #1997.
     Collisions are reported by `--validate`, not swallowed here.
     """
     names = localisation()
@@ -91,7 +93,8 @@ def _by_name() -> dict[str, str]:
     for row in game().execute("SELECT ref FROM monster"):
         entry = names.get(row[0]) or {}
         word = (entry.get("name") or "").strip().lower()
-        if word and word not in out:
+        if word and (word not in out
+                     or (not usable(out[word]) and usable(row[0]))):
             out[word] = row[0]
     return out
 

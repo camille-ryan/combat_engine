@@ -103548,6 +103548,63 @@ def a_campaign_replays_in_a_fresh_process(out: Result) -> None:
     )
 
 
+def a_shared_name_fields_the_one_that_can_be_fielded(out: Result) -> None:
+    """Two creatures may print one name, and only one of them be written.
+
+    The page asked for that name, so it gets the one that can stand on a
+    board, whichever row comes first. Twelve foes of one fight lost the
+    creature they had when a second of its name arrived unwritten. #1997.
+    """
+    from pathlib import Path
+    from random import Random
+    from unittest.mock import patch
+
+    from combat_engine.db import game, localisation
+    from combat_engine.story import cast_list
+    from combat_engine.story import module as mod
+
+    names = localisation()
+    by: dict[str, list[str]] = {}
+    for (ref,) in game().execute("SELECT ref FROM monster"):
+        word = ((names.get(ref) or {}).get("name") or "").strip().lower()
+        if word and cast_list.usable(ref):
+            by.setdefault(word, []).append(ref)
+    pairs = {w: refs for w, refs in by.items() if len(refs) > 1}
+    if not pairs:
+        out.skip("no two usable creatures here share a printed name")
+        return
+    word, refs = min(pairs.items(), key=lambda p: p[1])
+    level = cast_list._facts(refs[0])[1]
+    scene = mod.parse(
+        {"id": "probe", "party_level": level, "party_size": 5,
+         "start": "room", "scenes": [
+             {"id": "room", "kind": "combat", "name": "R", "exits": [],
+              "foes": [{"count": 1, "name": word}]}]},
+        Path("<driver>")).scenes["room"]
+    real = cast_list.usable
+
+    def fielded(barred: str) -> list[str]:
+        cast_list._by_name.cache_clear()
+        with patch.object(cast_list, "usable",
+                          lambda ref: ref != barred and real(ref)):
+            return cast_list.resolve(
+                scene, party_level=level, draw=Random(7)).refs
+
+    try:
+        got = {barred: fielded(barred) for barred in ("", *refs)}
+    finally:
+        cast_list._by_name.cache_clear()
+    out.that(got[""] == refs[:1],
+             "with both written the first is fielded, as it always was",
+             f"{refs}: {got}")
+    out.that(got[refs[0]] == refs[1:2],
+             "with the first unwritten the page still gets its creature, and "
+             "not a stand-in", f"{refs}: {got}")
+    out.that(got[refs[1]] == refs[:1],
+             "and with the second unwritten nothing changes",
+             f"{refs}: {got}")
+
+
 def a_made_up_detail_is_kept_when_the_subject_is_known(out: Result) -> None:
     """A new detail about somebody already on record binds from then on. #1919.
 
@@ -179766,6 +179823,10 @@ DRIVERS = {
     "trap_condition": (
         a_trap_lays_the_condition_its_card_prints,
         "a trap lays the condition its card prints (#1367)",
+    ),
+    "shared_name": (
+        a_shared_name_fields_the_one_that_can_be_fielded,
+        "of two creatures with one name, the written one is fielded (#1997)",
     ),
     "scene_allies": (
         a_scene_can_field_allies_on_the_party_side,
