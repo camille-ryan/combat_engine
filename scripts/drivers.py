@@ -74026,11 +74026,11 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
     minor action**: a creature that has spent none is noticing passively,
     which is `skills.passive`.
 
-    **And the consumer is NOT here**, which these assertions do not
-    pretend otherwise about: nothing in `policy/` avoids a hazardous zone,
-    so an enemy walks into the snare whether it has noticed it or not.
-    That is `#1388`. What is asserted here is the fact and its reader.
+    **The AI asks too.** `doctrine._enemy_zone_squares` lists the squares
+    it would rather not stand in, and a snare nobody noticed is not one of
+    them. Once an enemy notices it, it is. #1388.
     """
+    from combat_engine.engine.actions import Action
     from combat_engine.engine.dsl import REGISTRY, use
     from combat_engine.engine.durations import When
     from combat_engine.engine.query import allies, enemies, notices
@@ -74080,6 +74080,34 @@ def a_zone_may_go_unnoticed_until_a_creature_perceives_it(out: Result) -> None:
     out.that(not snare.noticed,
              "and nothing is recorded, because nobody passed",
              f"{sorted(snare.noticed)}")
+
+    # -- what the AI makes of it (#1388) ---------------------------------
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.engine.types import ActionType
+    from combat_engine.policy.doctrine import doctrine_features
+
+    enc = Encounter(world)
+
+    def wary(eid: int) -> float:
+        step = Action(kind="move", cost=ActionType.MOVE,
+                      dest=min(snare.squares))
+        return doctrine_features(world, enc, eid, step).get(
+            "into_enemy_zone", 0.0)
+
+    out.that(all(wary(f) == 0.0 for f in foes),
+             "**the AI walks an enemy that has not noticed the snare into"
+             " its square as if it were plain floor** (#1388)",
+             f"{[(f, wary(f)) for f in foes]}")
+    snare.noticed.add(foes[0])
+    out.that(wary(foes[0]) == 1.0 and wary(foes[1]) == 0.0,
+             "**and the one enemy that has noticed it is wary, while the"
+             " next still is not**: it is asked per creature",
+             f"{[(f, wary(f)) for f in foes]}")
+    snare.noticed.discard(foes[0])
+    snare.perception_dc, printed = 0, snare.perception_dc
+    out.that(wary(foes[0]) == 1.0,
+             "and an enemy's zone that hides from nobody is still avoided")
+    snare.perception_dc = printed
 
     # -- the other two branches, on zones built for them -----------------
     #

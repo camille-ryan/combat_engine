@@ -240,6 +240,7 @@ from combat_engine.engine.query import (
     flanked_by,
     flankers,
     is_,
+    notices,
     squares,
     surge_value,
 )
@@ -1502,10 +1503,16 @@ def _enemy_zone_squares(world: Any, actor: int) -> set[Any]:
     it there, and a zone that does not is bad only if its owner means it for you
     -- an enemy's difficult-ground or sight-blocking zone is still somewhere not
     to stand, just not for the same reason.
+
+    **A zone this creature has not noticed is left out**, so it walks into a
+    hidden snare as it would any other floor. `query.notices` answers it, once
+    per creature, and every zone without a printed DC is noticed. #1388.
     """
     mine = world.get(actor, Side)
     out: set[Any] = set()
-    for _, zone in world.zones.all():
+    for eid, zone in world.zones.all():
+        if not notices(world, actor, eid):
+            continue
         if hurts(getattr(zone, "label", "") or ""):
             out |= set(zone.squares)
             continue
