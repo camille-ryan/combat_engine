@@ -56,11 +56,17 @@ def play(path: Path, scene: str, level: int, seed: int,
         themed=themed)
     campaign.scene = scene
     made = run.step(campaign, book, record=False)
+    heroes = campaign.party.sheets
     return {
         "scene": scene, "level": level, "seed": seed, "outcome": made.outcome,
         "rounds": made.rounds, "start": len(made.enemies),
         "later": len(made.arrived), "traps": made.traps,
-        "standing": sum(not s.down for s in campaign.party.sheets)}
+        "standing": sum(not s.down for s in heroes),
+        # The dead have none left, or losing a hero would look thrifty.
+        "surges": sum(s.surges if s.surges is not None else s.max_surges
+                      for s in heroes if not s.down),
+        "hurt": sum(s.max_hp - max(0, s.hp) for s in heroes
+                    if s.hp is not None)}
 
 
 def stood_in(scene: module.Scene) -> list[str]:
@@ -130,7 +136,11 @@ def main() -> int:
             print(f"{scene}  level {level}  {copy:8}"
                   f"won {sum(r['outcome'] == 'won' for r in rows)} of {n}"
                   f"  standing {sum(r['standing'] for r in rows) / n:.1f}"
-                  f"  rounds {sum(r['rounds'] for r in rows) / n:.1f}", flush=True)
+                  f"  rounds {sum(r['rounds'] for r in rows) / n:.1f}"
+                  # A play saved before these were kept has neither.
+                  + "".join(f"  {k} {sum(r[k] for r in rows) / n:.1f}"
+                            for k in ("surges", "hurt")
+                            if all(k in r for r in rows)), flush=True)
     return 0
 
 
