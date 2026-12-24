@@ -230,6 +230,12 @@ SOMETIMES: dict[str, tuple[str, str]] = {
         " board moved, and `scripts/CLAUDE.md` forbids clearing an excuse"
         " on the strength of one draw",
     ),
+    "i2730p1": (
+        "swing_replaced",
+        "swaps a ranged basic for a ranged at-will, and the board hands the"
+        " bow to a fighter, who holds one only when a feat brings it: 1 hand"
+        " in 3 at 1978bf6e, 0 in 8 at 825a77e2",
+    ),
 }
 
 
@@ -403,24 +409,9 @@ KNOWN_SILENT = {
                "board deals one weapon, so `gear.off` is None and the "
                "gate is correctly False. drivers.off_hand_item stages a "
                "two-weapon hand and is the proof. #1492",
-    # **`i2730p1`'s excuse is gone: the row does something now.**
-    # `audit` reported it OUTGROWN and the instrument's instruction is to
-    # delete the entry, which this is.
-    #
-    # The excuse read "the board equips an axe ... with no bow it returns
-    # at once", and that was not quite the mechanism: `c.my_weapon()`
-    # matches on `Weapon.item`, so it hands back the **axe** rather than
-    # `None`, and the row went on to `if not mine: return` -- it was
-    # silent for want of a ranged at-will to swap in, not for want of a
-    # bow. The draw now deals the character one, so it fires.
-    #
-    # Nothing about the row changed. It moved because clearing markers on
-    # `f951`, `f1252` and `i2008p1` put them in the chargen pool and the
-    # draw shifted, which is the same cause as the two rows that went
-    # silent in the sweep before this. Expect it to oscillate: if a later
-    # draw leaves the character with no ranged at-will again, this becomes
-    # a newly-silent row rather than an outgrown excuse. #1517's entry
-    # above says the same thing about itself in as many words.
+    "i2730p1": "swaps a ranged basic for a ranged at-will, and the board's"
+               " fighter seldom holds one -- see SOMETIMES."
+               " drivers.swing_replaced hands one over and is the proof.",
     "i2413x1": "the card forbids a tremorsense bypass and there is no "
                "bypass: `query.sees_through` reads `sees_invisible` and "
                "`truesight*` only, so tremorsense finds no hidden "
