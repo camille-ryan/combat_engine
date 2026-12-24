@@ -875,7 +875,7 @@ def join_story(story_id: str, body: NewHero | None = None) -> dict:
     made = _story(story_id)
     slot = story_mode.rising(made)
     if slot is not None:
-        sheet = made.campaign.party.sheets[slot]
+        sheet = made.campaign.party.sheets[slot].before
         # No body is a player who leaves it to the suggestions.
         after = hero_mode.grown(
             sheet, made.campaign.seed, body.answers if body else {})[0].character
@@ -896,8 +896,9 @@ def draft_hero(body: HeroDraft) -> dto.HeroDraftDTO:
         slot = story_mode.rising(_story(body.story))
         if slot is not None:
             campaign = _story(body.story).campaign
-            return hero_mode.level_draft(campaign.party.sheets[slot], campaign.persona(slot).name,
-                                         campaign.seed, body.answers)
+            return hero_mode.level_draft(
+                campaign.party.sheets[slot].before, campaign.persona(slot).name,
+                campaign.seed, body.answers)
         made, level = _awaited(body.story)
         return hero_mode.draft(level, body.seed, "", body.answers, made.campaign.party,
                                tuple(p.name for p in made.campaign.personas))

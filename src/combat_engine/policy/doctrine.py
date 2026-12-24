@@ -2281,7 +2281,10 @@ def worth_standing(world: Any, actor: int, moves: list[Action]) -> list[Action]:
     if third:
         # Closest to the target it is walking at, not to whatever is nearest.
         third.sort(key=lambda a: (toward(a.dest), str(a)))
-    keep = first or second or third
+    # The cut below keeps the front of the list, so the list is put in one order, the
+    # one `legal` offers. Otherwise the same squares in reverse chose differently. #2127.
+    # Which squares are best to keep is #2060.
+    keep = sorted(first or second, key=lambda a: (_STEPS.index(a.kind), a.dest, str(a))) or third
     if not keep:
         # No tier matched, so close the distance instead. For a ranged creature with
         # nothing in range this is the same thing: get in range.

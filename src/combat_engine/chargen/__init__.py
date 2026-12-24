@@ -8256,9 +8256,38 @@ WAIVED_FEATS: frozenset[str] = frozenset({
     "cf:assassin-executioner-f5",
 })
 
+@cache
+def implements_of(cls: str) -> tuple[str, ...]:
+    """The kinds of implement a class may use, off its own printed line."""
+    from combat_engine.db import game
+
+    row = game().execute(
+        "SELECT implements FROM class WHERE lower(name) = ?", (cls,)).fetchone()
+    printed = (row["implements"] or "").lower() if row is not None else ""
+    return tuple(ref for ref in IMPLEMENTS
+                 if ref.removeprefix("w:").replace("-", " ") in printed)
+
+
+def superiors_for(cls: str, build: Build, race: str = "", arms: Iterable[str] = (),
+                  feats: Iterable[str] = (), *, every: bool = False) -> tuple[str, ...]:
+    """What `f2624` may teach: *"The implement must be of a type you are already
+    able to use."* The kind in hand if there is one, else any the class or a feat
+    allows. `every` is all of them, the kind in hand first: a player's list. #2122.
+    """
+    line = CLASSES.get(cls)
+    held = [w.ref for w in starting_arms(line, build, race, tuple(arms))
+            if w.ref in IMPLEMENTS] if line is not None else []
+    opened = [w.ref for w in proficiency(list(feats)) if w.ref in IMPLEMENTS]
+    kinds = list(dict.fromkeys([*held, *implements_of(cls), *opened]))
+    if held and not every:
+        kinds = held
+    return tuple(ref for kind in kinds for ref in SUPERIOR if SUPERIOR_BASE[ref] == kind)
+
+
 def _build_options(taken: list[str], rng: Random | None = None,
                    leg: str = "", *, key: str = "",
-                   pinned: tuple[str, ...] = ()) -> set[str]:
+                   pinned: tuple[str, ...] = (),
+                   usable: tuple[str, ...] | None = None) -> set[str]:
     """`option:<ref>:<value>` for every row the build took that asks one.
 
     **`leg` is passed through for the pact-keyed forks**, which is the one
@@ -8318,6 +8347,9 @@ def _build_options(taken: list[str], rng: Random | None = None,
     skipping a draw for one fork cannot move another's. That is what
     makes this safe to apply inside the comprehension rather than around
     it.
+
+    `usable` is `superiors_for`: what `f2624` may teach this hero. `None` is a
+    caller who does not know, and gets the whole table.
 
     Empty means nothing is pinned, which is every caller that has no
     sheet: the advisor, a hand-built character, and `spawn` before
@@ -8396,6 +8428,7 @@ def _build_options(taken: list[str], rng: Random | None = None,
             # The hand, for a pool that is a filter over it rather than a
             # fixed list -- see `options_for`'s `held`.
             held=held,
+            only=usable if ref == "f2624" else None,
             # Every *held* row that grants one more pick of this fork.
             # Counted from the hand rather than from the level, because
             # a row the character does not have grants nothing -- and a
@@ -8544,7 +8577,8 @@ def option_value(key: str) -> str:
 
 def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
                        extra: int = 0,
-                       held: Iterable[str] = ()) -> tuple[str, ...]:
+                       held: Iterable[str] = (),
+                       only: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """Every option this character took for `ref`, which is usually one.
 
     `OPTION_PICKS` says how many the card deals; absent means one, so the
@@ -8591,7 +8625,7 @@ def deal_build_options(rng: Random | None, ref: str, leg: str = "", *,
     # name a set no literal can hold -- *"this tome contains two wizard
     # daily cold powers ... of a level equal to or lower than that of
     # the tome"*. Every existing entry is a tuple and is untouched.
-    options = _open_to(ref, leg, held)
+    options = [o for o in _open_to(ref, leg, held) if only is None or o in only]
     # **Capped at the list**, which is not a formality: a ranger holding
     # both knack rows picks four of five, and one more rung would ask for
     # six of five and raise inside `rng.sample`.
@@ -8923,7 +8957,8 @@ def feats_for(
         if held:
             broke = cannot_pay(legal, held, taken, cls)
             legal = [f for f in legal if f not in broke]
-        dealt = _one_feat(legal, cls, build, pick, held) if legal else ""
+        dealt = _one_feat(legal, cls, build, pick, held,
+                          learned_arms(race_ref, taken), taken) if legal else ""
         took = choose(len(taken), dealt, held + taken) if choose else dealt
         if not took:
             break
@@ -8956,7 +8991,7 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 
 def _one_feat(
     legal: list[str], cls: str, build: Build | None, pick: Random,
-    known: Sequence[str] = (),
+    known: Sequence[str] = (), owns: Sequence[Weapon] = (), taken: Sequence[str] = (),
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -8970,7 +9005,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build, known), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known, owns, taken), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 
@@ -9256,6 +9291,11 @@ def outfit(
         # the hero's own cannot be made without it. A net took the hand from a
         # longsword for having cost a feat. #2022.
         own_arms = [w for w in carried if _role(w) == job]
+        # Nor one that fills the hand this hero keeps empty: a ward asks for it.
+        if (free_hand and "two-handed" in arm.properties and arm.ref not in wanted
+                and any("two-handed" not in w.properties for w in own_arms)):
+            belt.append(arm)
+            continue
         # Fists need no hand, so they put no weapon away. #1966.
         if own_arms and arm.natural and arm.ref not in wanted:
             belt.append(arm)
@@ -11733,6 +11773,11 @@ def _bought_weapons() -> frozenset[str]:
         "SELECT ref FROM weapon WHERE priced = 1 AND secondary_of IS NULL"))
 
 
+def learned_arms(race: str, feats: Iterable[str]) -> list[Weapon]:
+    """The weapons a hero's ancestry and feats teach them, whatever their class."""
+    return proficiency([*(RACES[race].granted() if race in RACES else ()), *feats])
+
+
 def trained_arms(line: ClassLine, build: Build | None,
                  race: str = "") -> list[Weapon]:
     """Every printed weapon this character can start with and knows how to use."""
@@ -11882,8 +11927,10 @@ def lead_with(carried: list[Weapon], belt: Sequence[Weapon],
     # #2093.
     basic = "rba" if arms and arms[0].ranged else BASIC
     rows = [get(basic), *(
+        # A power the class page itself hands over is level 0, and counts where it
+        # says what to hold: a scout's needs two blades. The basic attacks do not.
         p for ref in known if (p := get(ref)) is not None
-        and p.level > 0 and (p.attack is not None or p.requires is not None))]
+        and ((p.level > 0 and p.attack is not None) or p.requires is not None))]
     waived = tuple(counts_as)
 
     def dead(first: Weapon) -> tuple[int, bool]:
@@ -12198,6 +12245,52 @@ def skills_taught(feats: Iterable[str], rng: Random,
         else:
             from_feats |= set(grant)
     return frozenset(from_feats)
+
+
+def skills_offered(feat: str) -> tuple[tuple[str, ...], bool]:
+    """The skills a feat trains, and whether it is a choice of one of them. #2130."""
+    from combat_engine.db import game
+
+    db = game()
+    got = db.execute("SELECT trains, trains_choice, trains_from FROM feat WHERE ref = ?",
+                     (feat,)).fetchone()
+    if got is None:
+        return (), False
+    if got["trains"]:
+        return tuple(sorted(s for s in got["trains"].split(",") if s)), False
+    pool = {s for s in (got["trains_choice"] or "").split(",") if s}
+    if got["trains_from"]:
+        pool |= _class_skill_pool(db, got["trains_from"])
+    return tuple(sorted(pool)), True
+
+
+def skills_due(who: Character) -> list[str]:
+    """The feats whose training this hero never got, the newest last. #2130.
+
+    For one that offers a choice there is no knowing which it gave, so it is
+    counted: what the class and ancestry give, and one more for each such feat.
+    `trained:<feat>:<skill>` in the records says a feat has paid.
+    """
+    if not who.skills:
+        return []
+    has = {s.lower() for s in who.skills}
+    paid = {c.split(":")[1] for c in who.choices_pinned if c.startswith("trained:")}
+    open_, fixed = [], set()
+    for ref in who.feats:
+        offered, choice = skills_offered(ref)
+        if choice and offered:
+            open_.append(ref)
+        else:
+            fixed |= set(offered)
+    start = (len(given_skills(who.cls, who.race, who.chassis))
+             + skill_pool(who.cls, who.chassis)[1]
+             + bool(race_skill_pool(who.cls, who.race, who.chassis)))
+    more = max(0, len(has) - len(fixed & has) - start)
+    waiting = [ref for ref in open_ if ref not in paid]
+    owed = max(0, len(open_) - more)
+    return [*(ref for ref in who.feats if ref not in paid and not skills_offered(ref)[1]
+              and set(skills_offered(ref)[0]) - has),
+            *(waiting[-owed:] if owed else [])]
 
 
 def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
@@ -12753,6 +12846,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # choice"* -- pinning only one of them would reintroduce exactly
         # the split that comment prevents.
         pinned=who.choices_pinned,
+        usable=superiors_for(who.cls, build, who.race, who.arms, feats),
     )
     # **Which beast category the draw settled on.** `#1541`, and it is
     # read off `took_options` rather than drawn again: the two

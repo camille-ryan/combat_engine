@@ -308,6 +308,44 @@ def untrained(line: chargen.ClassLine, build: chargen.Build, race: str) -> list[
             and not w.natural]
 
 
+#: What to ask for a choice printed on a feat. #2122.
+FEAT_ASKS = {
+    "f178": "Which weapon do you learn?",
+    "f1960": "Which weapon do you learn?",
+    "f2624": "Which implement do you learn?",
+    "f1646": "Which kind of damage does your breath deal?",
+    "f2743": "Which kind of damage does your critical hit add?",
+    "f2694": "Which of these powers do you learn?",
+}
+
+
+def ask_feats(answer: Answerer, feats: Iterable[str], dealt: Iterable[str],
+              who: chargen.Character, build: chargen.Build) -> dict[str, tuple[str, bool]]:
+    """What each new feat's own choice is, and whether the player said so. #1950, #2122."""
+    out: dict[str, tuple[str, bool]] = {}
+    for ref in (f for f in feats if f in FEAT_ASKS):
+        if ref in ANY_WEAPON:
+            offer = untrained(who.line, build, who.race)
+        elif ref == "f2624":
+            offer = list(chargen.superiors_for(who.cls, build, who.race, who.arms,
+                                               who.feats, every=True))
+        else:
+            offer = list(chargen.options_for(ref))
+            if offer[0] in chargen.PRINTED:
+                new = set(untrained(who.line, build, who.race))
+                offer = sorted((w for w in offer if w in new),
+                               key=lambda w: _best_weapon(chargen.PRINTED[w])) or offer
+        if not offer:
+            continue
+        usual = next((o.removeprefix(f"option:{ref}:") for o in sorted(dealt)
+                      if o.startswith(f"option:{ref}:")), "")
+        options = [Option(ref=w) for w in offer]
+        question = Question(key="opens", kind=ref, prompt=FEAT_ASKS[ref],
+                            options=options, default=_index_of(options, usual))
+        out[ref] = options[answer(question)].ref, question.meant
+    return out
+
+
 def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
                dealt: Iterable[str]) -> frozenset[str]:
     """The skills a hero is trained in before any feat: given, and picked."""
@@ -590,7 +628,8 @@ def interview(
                                     skills=sorted(before), like=like)
         broke = chargen.cannot_pay(legal, hand, held[len(hand):], cls)
         legal = [f for f in legal if f not in broke]
-        found = ranking.feat_options(legal, cls, build, list(hand))
+        found = ranking.feat_options(legal, cls, build, list(hand),
+                                     chargen.learned_arms(race, held), held)
         ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
         if show is None:
@@ -624,6 +663,10 @@ def interview(
     # over a card takes one back, so a hand pinned before the swap is a hand
     # `spawn` would then alter -- the drift `Sheet.powers` exists to stop.
     kept = chargen.power_swap(list(hand), list(taken), record=records)
+    # A class feature that a feat took goes with the choice made inside it. #2126.
+    gone = {r.split(":", 2)[2] for r in records if r.startswith("traded:")}
+    records -= {r for r in records if r.startswith("option:")
+                and any(r.startswith(f"option:{ref}:") for ref in gone)}
     # **The kit too, because this is the second dealer and they must not
     # fork.** `drivers.chargen_defaults` asserts that `dealt()` and
     # `Party.of` produce the identical `Sheet`, and it caught exactly this:
@@ -709,7 +752,8 @@ def interview(
     def forks(pinned: tuple[str, ...] = ()) -> set[str]:
         return chargen._build_options(
             [*taken, *kept], None, build.name,
-            key=f"{seed}:{cls}:build-option", pinned=pinned)
+            key=f"{seed}:{cls}:build-option", pinned=pinned,
+            usable=chargen.superiors_for(cls, build, race, arms, taken))
 
     # A weapon a player took a feat for is held, unless they said to hold another for
     # the same job: a bow for far away says nothing about up close. #2022, #2113.
@@ -720,18 +764,13 @@ def interview(
     for arm in chargen.proficiency(meant_feats):
         hold(arm.ref)
     dealt_forks = forks()
-    # A feat that opens any one weapon: which? #1950.
-    for ref in (f for f in taken if f in ANY_WEAPON):
-        usual = next((o.rsplit(":", 1)[1] for o in sorted(dealt_forks)
-                      if o.startswith(f"option:{ref}:")), "")
-        offer = [Option(ref=w) for w in untrained(line, build, race)]
-        question = Question(
-            key="opens", kind=ref, prompt="Which weapon do you learn?",
-            options=offer, default=_index_of(offer, usual))
-        took = offer[answer(question)].ref
-        if question.meant:
+    asks = chargen.Character(cls, level, build=build.name, race=race, chassis=chassis,
+                             arms=tuple(arms), feats=taken)
+    for ref, (took, meant) in ask_feats(answer, taken, dealt_forks, asks, build).items():
+        if meant:
             records.add(f"option:{ref}:{took}")
-            hold(took)
+            if took in chargen.PRINTED:
+                hold(took)
     picked = sorted(forks(tuple(records)) | records
                     | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
     return Sheet(
@@ -748,6 +787,30 @@ def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "",
     """What `Party.of` would deal for that class. The control."""
     return interview(take_default, level=level, seed=seed, cls=cls, race=race,
                      themed=themed)
+
+
+def train(who: chargen.Character, answer: Answerer | None, *,
+          seed: int = 0) -> chargen.Character:
+    """The skills this hero's feats train and they have not got. #2130.
+
+    With nobody to answer, only what is known without asking. What each feat gave is
+    written down, so a feat traded away takes its skill along.
+    """
+    for ref in chargen.skills_due(who):
+        offered, choice = chargen.skills_offered(ref)
+        has = {s.lower() for s in who.skills}
+        new = [s for s in offered if s not in has]
+        if choice and new:
+            if answer is None:
+                continue
+            usual = Random(f"{seed}:{ref}:trains").choice(new)
+            new = [new[answer(Question(
+                key="skill", kind=ref, prompt="Which skill does your feat train?",
+                options=[Option(ref=s) for s in new], default=new.index(usual)))]]
+        who = chargen.replace(
+            who, skills=tuple(sorted({*who.skills, *new})),
+            choices_pinned=(*who.choices_pinned, *(f"trained:{ref}:{s}" for s in new or [""])))
+    return who
 
 
 def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Character:
@@ -791,6 +854,10 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
         if take != NONE:
             who = chargen.replace(chargen.retrain(soon, drop, take), level=who.level)
             forget(drop)
+            for record in [r for r in records if r.startswith(f"trained:{drop}:")]:
+                records.discard(record)
+                who = chargen.replace(who, skills=tuple(
+                    s for s in who.skills if s != record.rpartition(":")[2]))
             # A feat that took a power gives it back.
             for record in [r for r in records if r.startswith(f"traded:{drop}:")]:
                 records.discard(record)
@@ -806,7 +873,9 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
             options=options, suits=slot.suits))]
 
     def feat(legal: list[str], usual: str) -> str:
-        found = ranking.feat_options(legal, who.cls, build)
+        found = ranking.feat_options(
+            legal, who.cls, build, who.powers,
+            chargen.learned_arms(who.race, who.feats), who.feats)
         ranked = [o.ref for o in _ranked(found, limit=None)]
         # What a feat already held leads to suits the hero. The page puts it first. #1950.
         onward = [r for r in legal if chargen.builds_on(r) & set(who.feats)]
@@ -823,11 +892,14 @@ def level_up(sheet: Sheet, answer: Answerer, *, seed: int = 0) -> chargen.Charac
     up = chargen.replace(up, powers=chargen.picks_instead(up.powers, gained, inside))
     records = set(up.choices_pinned) | inside
     new = [f for f in up.feats if f not in sheet.feats]
-    for ref in (f for f in new if f in ANY_WEAPON):
-        offer = [Option(ref=w) for w in untrained(up.line, build, up.race)]
-        records.add(f"option:{ref}:" + offer[answer(Question(
-            key="opens", kind=ref, prompt="Which weapon do you learn?", options=offer))].ref)
-    records |= chargen._build_options(
-        [*(p for p in up.powers if p not in sheet.powers), *new], None, build.name,
-        key=f"{seed}:{up.cls}:build-option", pinned=tuple(records))
-    return chargen.replace(up, choices_pinned=tuple(sorted(records)))
+    def drawn(pinned: Iterable[str]) -> set[str]:
+        return chargen._build_options(
+            [*(p for p in up.powers if p not in sheet.powers), *new], None, build.name,
+            key=f"{seed}:{up.cls}:build-option", pinned=tuple(pinned),
+            usable=chargen.superiors_for(up.cls, build, up.race, up.arms, up.feats))
+
+    for ref, (took, _) in ask_feats(answer, new, drawn(records), up, build).items():
+        records.add(f"option:{ref}:{took}")
+    records |= drawn(records)
+    up = train(chargen.replace(up, choices_pinned=tuple(records)), answer, seed=seed)
+    return chargen.replace(up, choices_pinned=tuple(sorted(up.choices_pinned)))

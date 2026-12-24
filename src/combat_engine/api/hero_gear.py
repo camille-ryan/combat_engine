@@ -55,9 +55,36 @@ def facts(arm: Weapon) -> str:
     return ", ".join(said) + f". {', '.join([arm.group, *more]).capitalize()}."
 
 
+#: What each property of a better implement does, for heroes up to level 10. #2122.
+#: `engine/equipment.py` pays them.
+DOES = {
+    "accurate": "+1 to hit",
+    "distant": "+2 squares of range",
+    "shielding": "a hit gives you +1 to Armor and Reflex for a turn",
+    "unstoppable": "+1 to hit against Fortitude",
+    "undeniable": "+1 to hit against Will",
+    "unerring": "+1 to hit against Reflex",
+    "empowered_crit": "critical hits deal 1d10 more damage",
+    "forceful": "pushes, pulls and slides go 1 square farther",
+    "deadly": "+1 damage",
+    "mobile": "after a hit you can shift as a minor action",
+    "blinking": "a hit with a teleportation power hides you for a turn",
+    "reaching": "+1 reach in melee",
+}
+
+
+def implement_facts(ref: str) -> str:
+    said = [f"+2 {p.partition(':')[2]} damage" if p.startswith("energized:") else DOES[p]
+            for p in chargen.SUPERIOR_IMPLEMENTS[ref]]
+    line = ", ".join(said)
+    return f"{line[0].upper()}{line[1:]}."
+
+
 def hands(gear: Gear) -> list[str]:
     """What is in the hero's hands, in words."""
-    held = [words(w) for w in gear.held]
+    held = [words(w) for w in gear.held if not w.worn]
+    # The plain one is still worn beside a better one of its kind: said once.
+    held += dict.fromkeys(words(w) for w in gear.held if w.worn)
     if gear.shield:
         held.append("heavy shield" if gear.shield == 2 else "light shield")
     if len(held) == 2 and held[0] == held[1]:

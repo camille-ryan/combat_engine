@@ -68,12 +68,10 @@ _ENEMY_CLOSES = "an enemy moves adjacent to you"
 _ENEMY_ENDS_BESIDE = "an enemy you can see ends its turn adjacent to you"
 
 
-def _two_melee(world: World, eid: int) -> bool:
-    """"You must be wielding two melee weapons" -- two that are not fired."""
+def _throws_the_off_hand(world: World, eid: int) -> bool:
+    """"A thrown weapon in your off hand and a melee weapon in your main hand." #2102."""
     gear = world.get(eid, Gear)
-    if gear is None:
-        return False
-    return len([w for w in gear.weapons if w.ranged is None]) >= 2
+    return gear is not None and gear.off is not None and gear.off.thrown is not None
 
 
 def _has_ranged(world: World, eid: int) -> bool:
@@ -232,16 +230,11 @@ def p10156(c: Cast) -> None:
     target=ONE_CREATURE,
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
-    requires=_two_melee,
-    requires_text="needs two melee weapons",
+    requires=_throws_the_off_hand,
+    requires_text="needs a thrown weapon in the off hand and a melee weapon in the main one",
 )
 def p10615(c: Cast) -> None:
     """Main weapon, off-hand, then the off-hand thrown at somebody else.
-
-    The printed Requirement is a thrown weapon in the off hand and a melee
-    weapon in the main one. No weapon carries a thrown flag, so what is
-    checked is the pair in the hands, which is the half of the sentence the
-    model can hold.
 
     The tertiary throw is rolled longhand -- it is aimed at a creature the
     header never named -- and does not provoke, which is what the printed
