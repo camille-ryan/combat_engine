@@ -136786,6 +136786,171 @@ def the_scene_s_text_is_read_once_and_details_are_spent(out: Result) -> None:
     )
 
 
+def a_lasting_cost_outlives_every_rest(out: Result) -> None:
+    """A loss can take surges and powers until the adventure is over. #1948.
+
+    The page: *"Each PC loses two healing surges and the use of one encounter
+    power and one daily power for the rest of the adventure."*
+
+    So neither rest gives them back, a fight does not offer them, a save keeps
+    them, and the next adventure starts whole.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Ident, Powers
+    from combat_engine.engine.dsl import get
+    from combat_engine.story import field_encounter
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def raw(cost: list[dict]) -> dict:
+        return {"id": "probe", "party_level": 5, "party_size": 5, "start": "c",
+                "scenes": [
+                    {"id": "c", "kind": "skill_challenge", "name": "C",
+                     "exits": ["r"], "complexity": 5, "cost": cost,
+                     "primary": [{"skill": "athletics", "dc": 60}]},
+                    {"id": "r", "kind": "rest", "name": "R",
+                     "extended": True, "exits": []}]}
+
+    def refused(cost: dict) -> str:
+        try:
+            mod.parse(raw([cost]), Path("<driver>"))
+        except mod.ModuleError as why:
+            return "; ".join(why.problems)
+        return ""
+
+    TAKES = [{"what": "surge", "each": 2, "lasting": True},
+             {"what": "encounter power", "lasting": True},
+             {"what": "daily power", "lasting": True}]
+
+    def play(cost: list[dict]) -> tuple:
+        built = mod.parse(raw(cost), Path("<driver>"))
+        camp = run_mod.begin(built, seed=3)
+        first = run_mod.step(camp, built, record=False)
+        return built, camp, first
+
+    def kinds(refs) -> list[str]:  # noqa: ANN001
+        return sorted(get(r).usage.name for r in refs)
+
+    built, camp, made = play(TAKES)
+    if made.outcome != "lost":
+        out.skip("nobody loses a challenge at DC 60 any more, so nothing here "
+                 "can be charged")
+        return
+    party = camp.party
+    could = [{u: sum(1 for r in s.powers if (row := get(r)) and row.level > 0
+                     and row.usage.name == u)
+              for u in ("ENCOUNTER", "DAILY")} for s in party.sheets]
+    owed = [sorted(u for u, n in c.items() if n) for c in could]
+    took = [list(s.kept_back) for s in party.sheets]
+    out.that(
+        [kinds(t) for t in took] == owed and any(len(o) == 2 for o in owed),
+        "each hero loses one encounter power and one daily power, of the "
+        "ones they picked, and one who has none of a kind loses none",
+        f"took {[kinds(t) for t in took]}, could lose {owed}")
+    said = [line for line in made.lines if "loses" in line]
+    out.that(
+        len(said) == sum(map(len, took))
+        and all(r in " ".join(said) for t in took for r in t),
+        "every power taken is said, and which", f"{len(said)} said")
+    short = [i for i, o in enumerate(owed) if len(o) < 2]
+    out.that(
+        not short or sum("to lose" in line for line in made.lines)
+        == sum(2 - len(owed[i]) for i in short),
+        "and so is a hero with nothing of that kind to give",
+        f"{[str(x) for x in made.lines if 'to lose' in x]}")
+    lowest = all(
+        get(r).level == min(
+            get(x).level for x in s.powers
+            if get(x) and get(x).level > 0 and get(x).usage is get(r).usage)
+        for s, t in zip(party.sheets, took, strict=True) for r in t)
+    out.that(lowest, "it is the lowest-level power of its kind that goes",
+             f"{[[(r, get(r).level) for r in t] for t in took]}")
+    ahead = [x for x in made.lines if "Losing this will cost" in x]
+    out.that(
+        len(ahead) == 3 and all(
+            "for the rest of the adventure" in getattr(x, "shown", "")
+            for x in ahead),
+        "the players are told before it starts that it lasts",
+        f"{[getattr(x, 'shown', '') for x in ahead]}")
+
+    pools = [s.max_surges for s in party.sheets]
+    kept = save_mod.from_dict(save_mod.to_dict(camp))
+    out.that(
+        [s.kept_back for s in kept.party.sheets] == took,
+        "a saved game remembers them", "")
+
+    def gone(who) -> bool:  # noqa: ANN001
+        return all(set(t) <= set(s.spent)
+                   for s, t in zip(who.sheets, took, strict=True))
+
+    party.rest(extended=False)
+    out.that(gone(party), "a short rest does not give them back",
+             f"{[sorted(s.spent) for s in party.sheets]}")
+    run_mod.step(camp, built, record=False)     # the night, through the runner
+    out.that(
+        gone(party) and all(set(s.spent) == set(t) for s, t in zip(
+            party.sheets, took, strict=True)),
+        "nor does a night's sleep, which gives back everything else",
+        f"{[sorted(s.spent) for s in party.sheets]}")
+    out.that(
+        [s.surges for s in party.sheets] == [n - 2 for n in pools],
+        "and each wakes two surges short of a full pool",
+        f"{[s.surges for s in party.sheets]} of {pools}")
+
+    # -- a real board, where a spent power is one the hero cannot use -----
+    def hands(who):  # noqa: ANN001, ANN202
+        world = field_encounter(7, 5, enemies=["m298"], party=who).world
+        return world, [world.need(e, Powers) for e, w in sorted(
+            world.each(Ident)) if w.ref.startswith("c:")]
+
+    world, on_board = hands(party)
+    out.that(
+        all(set(t) <= set(p.used) for p, t in zip(
+            on_board, took, strict=True)),
+        "in the next fight they are already spent",
+        f"{[sorted(p.used) for p in on_board]}")
+    for p in on_board:
+        p.used.clear()                      # a row that gives powers back
+    from combat_engine.story import harvest
+    harvest(world, party)
+    out.that(gone(party),
+             "and a fight that gives a power back does not give back these",
+             f"{[sorted(s.spent) for s in party.sheets]}")
+
+    # -- the control: the same loss, not lasting --------------------------
+    built, camp, made = play([{**c, "lasting": False} for c in TAKES])
+    used = [set(s.spent) for s in camp.party.sheets]
+    run_mod.step(camp, built, record=False)
+    out.that(
+        any(used) and not any(s.spent or s.kept_back
+                              for s in camp.party.sheets)
+        and all(s.surges is None for s in camp.party.sheets),
+        "a loss that is not lasting takes them too, and a night's sleep "
+        "gives everything back",
+        f"spent {[len(u) for u in used]}, then "
+        f"{[len(s.spent) for s in camp.party.sheets]}")
+
+    # -- the next adventure -----------------------------------------------
+    built, camp, _ = play(TAKES)
+    while not camp.finished:
+        run_mod.step(camp, built, record=False)
+    other = mod.parse({**raw([]), "id": "after"}, Path("<driver>"))
+    on = run_mod.play_on(camp, other)
+    out.that(
+        not any(s.kept_back or s.spent or s.withheld for s in on.party.sheets)
+        and all(s.surges is None for s in on.party.sheets),
+        "the next adventure starts with all of them back",
+        f"{[(s.kept_back, s.surges) for s in on.party.sheets]}")
+
+    bad = [refused({"what": "rest", "lasting": True}),
+           refused({"what": "surge", "lasting": "yes"})]
+    out.that(all("lasting" in b for b in bad),
+             "lasting is refused where it means nothing, or is not yes or no",
+             f"{bad}")
+
+
 def losing_a_scene_costs_something_and_the_plot_goes_on(out: Result) -> None:
     """Camille's ruling -- *"skill challenges should never prevent the plot
     from progressing"* -- was honoured, and that was the whole problem: a
@@ -181838,6 +182003,10 @@ DRIVERS = {
     "scene_once": (
         the_scene_s_text_is_read_once_and_details_are_spent,
         "the scene's text is read once and details are spent (#936)",
+    ),
+    "lasting_costs": (
+        a_lasting_cost_outlives_every_rest,
+        "a loss can take powers until the adventure is over (#1948)",
     ),
     "lost_costs": (
         losing_a_scene_costs_something_and_the_plot_goes_on,

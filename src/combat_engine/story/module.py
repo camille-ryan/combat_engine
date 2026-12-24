@@ -492,7 +492,11 @@ QUEST_STATES = ("", "open", "done", "failed")
 #: `failure` is the one that lands later: another challenge, named by
 #: `Cost.scene`, starts that many failures down. #1931.
 #: `success` lands the same way and asks that many more to win. #1947.
-COSTS = ("surge", "action point", "rest", "failure", "success")
+COSTS = ("surge", "action point", "rest", "failure", "success",
+         "encounter power", "daily power")
+
+#: The costs that can last until the adventure is over. #1948.
+LASTING = ("surge", "encounter power", "daily power")
 
 #: The costs that wait for a later challenge, named by `Cost.scene`.
 LATER = ("failure", "success")
@@ -651,6 +655,8 @@ class Cost:
     #: no bound, which is a flat cost. #1931.
     least: int | None = None
     most: int | None = None
+    #: No rest gives it back until the adventure is over. #1948.
+    lasting: bool = False
 
     @property
     def tiered(self) -> bool:
@@ -2435,6 +2441,12 @@ def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
             f"{where}: a {' or '.join(LATER)} cost names the 'scene' it lands "
             "on, and no other cost does"
         )
+    lasting = raw.get("lasting", False)
+    if not isinstance(lasting, bool) or (lasting and what not in LASTING):
+        problems.append(
+            f"{where}: lasting is {lasting!r} on a {what!r} cost; it is true "
+            f"or false, and only for {', '.join(LASTING)}")
+        lasting = False
     bounds: dict[str, int | None] = {}
     for key in ("least", "most"):
         n = raw.get(key)
@@ -2449,7 +2461,7 @@ def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
         problems.append(f"{where}: least {least} is above most {most}, so it "
                         "could never be charged")
     return Cost(what=what, each=each, says=str(raw.get("says", "")).strip(),
-                scene=scene, least=least, most=most)
+                scene=scene, least=least, most=most, lasting=lasting)
 
 
 def _as_learned(raw: Any, where: str, problems: list[str]) -> Learned | None:

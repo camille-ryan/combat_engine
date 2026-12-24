@@ -56,6 +56,7 @@ from combat_engine.policy import install, take_turn
 from combat_engine.policy.doctrine import DoctrinePolicy
 
 from . import (
+    ADVENTURE,
     FLOOR,
     PARTY,
     WAY,
@@ -454,6 +455,7 @@ def play_on(campaign: Campaign, module: Module) -> Campaign:
     party = campaign.party
     for sheet in party.sheets:
         sheet.withheld.clear()
+        sheet.kept_back.clear()
     party.rest(extended=True)
     return replace(
         campaign,
@@ -2400,7 +2402,27 @@ def _hardship(cause: str) -> str:
 def _price(item: Cost) -> str:
     """What a loss takes from one character."""
     what = "healing surge" if item.what == "surge" else item.what
-    return plain.some(item.each, what)
+    return plain.some(item.each, what) + (
+        " for the rest of the adventure" if item.lasting else "")
+
+
+def _lose_powers(campaign: Campaign, item: Cost, made: Step) -> None:
+    """Take the powers a loss costs, and say whose and which. #1948."""
+    usage = item.what.split()[0].upper()
+    for slot, sheet in enumerate(campaign.party.sheets):
+        who = _who(campaign, slot)
+        for _ in range(item.each):
+            ref = sheet.power_to_lose(usage)
+            if not ref:
+                made.say(f"{sheet.cls} has no {item.what} to lose.", "note",
+                         f"{who} has no {item.what} to give up.")
+                break
+            sheet.spent[ref] = 0
+            if item.lasting:
+                sheet.kept_back.append(ref)
+            made.say(f"{sheet.cls} loses {ref}.", "note",
+                     f"{who} loses the use of one {item.what}.",
+                     (Thing(ref, f"one {item.what}"),))
 
 
 def _went(total: int, dc: int, won: bool) -> str:
@@ -3692,8 +3714,14 @@ def charge(campaign: Campaign, scene: Scene, made: Step) -> None:
                 "next rest.",
             )
             continue
+        if item.what.endswith(" power"):
+            _lose_powers(campaign, item, made)
+            continue
         for sheet in campaign.party.sheets:
             if item.what == "surge":
+                if item.lasting:
+                    sheet.withheld[ADVENTURE] = (
+                        sheet.withheld.get(ADVENTURE, 0) + item.each)
                 have = sheet.surges
                 if have is None or have <= 0:
                     continue
@@ -4029,7 +4057,7 @@ def _out_of_the_cold(campaign: Campaign, scene: Scene, made: Step) -> None:
     # meal, drinks, or gains access to air again"*.
     here = set(scene.exposure) | set(scene.without)
     for slot, sheet in enumerate(campaign.party.sheets):
-        gone = [d for d in sheet.withheld if d not in here]
+        gone = [d for d in sheet.withheld if d not in here and d != ADVENTURE]
         for danger in gone:
             del sheet.withheld[danger]
         if gone:
