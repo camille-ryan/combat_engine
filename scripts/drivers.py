@@ -148523,6 +148523,183 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
              "and hit points come down, by the printed per-role table",
              f"{hp0} -> {hp1}")
 
+def foes_start_where_the_page_says(out: Result) -> None:
+    """A foe line's `stands` puts it there, and no line moves without one. #2056
+
+    Asked of a fight the campaign runner built, at the moment it starts. The
+    foes are the fixture's own, by shape and not by name.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Ident, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(helpers=None, room=None, many=8, big=""):  # noqa: ANN001, ANN202
+        boss = {"count": 1, "name": "zz chief", "rank": "standard",
+                "level": 3}
+        line = {"count": many, "name": big or "zz helper",
+                "rank": "standard" if big else "minion", "level": 3}
+        if helpers:
+            line["stands"] = helpers
+        scene = {"id": "f", "kind": "combat", "name": "F", "sets": "A hall.",
+                 "exits": [], "xp": 4000, "foes": [boss, line]}
+        if room:
+            scene["room"] = room
+        return {"id": "p", "party_level": 3, "party_size": 5, "start": "f",
+                "scenes": [scene]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        seen: dict = {}
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            world = self.world
+            sides = {eid: side.team for eid, side in world.each(Side)}
+            at = {eid: world.need(eid, Position).squares for eid in sides
+                  if world.get(eid, Position) is not None}
+            foes = [e for e in sorted(at) if sides[e] is Team.ENEMY]
+            seen.update(
+                boss=at[foes[0]], helpers=[at[e] for e in foes[1:]],
+                party=[at[e] for e in sorted(at) if sides[e] is Team.PC],
+                sound=all(world.grid.squares_of(e) == at[e]
+                          and all(world.grid.passable(q) for q in at[e])
+                          for e in at),
+                refs=[world.need(e, Ident).ref for e in foes])
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(campaign, book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return seen
+
+    def gap(a, b) -> int:  # noqa: ANN001
+        return min(distance(p, q) for p in a for q in b)
+
+    def nearest(seen: dict) -> float:
+        """How far the average helper is from the next one."""
+        h = seen["helpers"]
+        return sum(min(gap(a, b) for j, b in enumerate(h) if j != i)
+                   for i, a in enumerate(h)) / len(h)
+
+    seeds = range(1, 7)
+    plain = {s: board(raw(), s) for s in seeds}
+    out.that(all(len(p["helpers"]) == 8 for p in plain.values()),
+             "eight helpers and one more are on the board, or nothing below"
+             " means anything", f"{[len(p['helpers']) for p in plain.values()]}")
+
+    apart = {s: board(raw("spread"), s) for s in seeds}
+    out.that(all(nearest(apart[s]) > nearest(plain[s]) for s in seeds),
+             "`spread` leaves them further apart than the row they are dealt",
+             f"{[(nearest(plain[s]), nearest(apart[s])) for s in seeds]}")
+    out.that(all(min(x for h in a["helpers"] for x, _ in h) >= 8
+                 for a in apart.values()),
+             "and on their own half of the floor")
+
+    way = {s: board(raw("in the way"), s) for s in seeds}
+    out.that(all(max(x for p in w["party"] for x, _ in p)
+                 < min(x for h in w["helpers"] for x, _ in h)
+                 and max(x for h in w["helpers"] for x, _ in h)
+                 < min(x for x, _ in w["boss"]) for w in way.values()),
+             "`in the way` is between the party and the one behind",
+             f"{[(w['helpers'], w['boss']) for w in way.values()][:1]}")
+    out.that(all(max(y for h in w["helpers"] for _, y in h)
+                 - min(y for h in w["helpers"] for _, y in h) >= 8
+                 for w in way.values()),
+             "and reaches across the room, not a knot in the middle")
+    out.that(all(gap(a, b) >= 2 for w in way.values()
+                 for i, a in enumerate(w["helpers"])
+                 for b in w["helpers"][:i]),
+             "with a square between any two, so the party can still get past")
+
+    by = {s: board(raw({"beside": "zz chief"}), s) for s in seeds}
+    out.that(all(gap(h, b["boss"]) <= 2 for b in by.values()
+                 for h in b["helpers"]),
+             "`beside` is next to the one it names",
+             f"{[[gap(h, b['boss']) for h in b['helpers']] for b in by.values()]}")
+
+    for word, got in (("spread", apart), ("in the way", way), ("beside", by)):
+        out.that(all(got[s]["boss"] == plain[s]["boss"]
+                     and got[s]["party"] == plain[s]["party"]
+                     and got[s]["refs"] == plain[s]["refs"] for s in seeds),
+                 f"`{word}` moves nobody but the line that says it")
+
+    # Every size of room, with creatures of every size in it. A big one is
+    # asked for by name, read at run time and never written here.
+    called = {}
+    for want in ("large", "huge"):
+        for (ref,) in game().execute(
+                "SELECT ref FROM monster WHERE size = ? AND level BETWEEN 2"
+                " AND 8 ORDER BY ref", (want,)):
+            word = (localisation().get(ref) or {}).get("name", "")
+            if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+                called[want] = word
+                break
+    if len(called) < 2:
+        out.skip("no localisation, so no big creature can be asked for")
+        return
+    bad, most = [], 0
+    for wide, tall, many in ((5, 5, 4), (6, 6, 12), (6, 8, 4), (8, 8, 4),
+                             (10, 10, 4), (24, 24, 4)):
+        for word in ("spread", "in the way", {"beside": "zz chief"}):
+            for big in ("", *called.values()):
+                for s in (1, 2):
+                    seen = board(raw(word, {"width": wide, "height": tall},
+                                     many, big), s)
+                    most = max(most, *map(len, seen["helpers"]))
+                    if seen["sound"]:
+                        continue
+                    row = board(raw("", {"width": wide, "height": tall},
+                                    many, big), s)
+                    if row["sound"] or row["helpers"] != seen["helpers"]:
+                        bad.append((wide, tall, word, bool(big), s))
+    out.that(most == 9, "a creature nine squares big was among them",
+             f"{most}")
+    out.that(not bad, "nobody shares a square, or stands in a wall or off the"
+             " board, in a small room or with a big creature; where the page's"
+             " way does not fit, they keep the row they were dealt", f"{bad[:4]}")
+
+    book = mod.parse(raw("spread"), Path("<driver>"))
+    campaign = run.begin(book, seed=1)
+    made = run.step(campaign, book, record=False)
+    out.that(any("the squares are ours" in n for n in made.notes),
+             "the notes say the squares are our choice", f"{made.notes}")
+
+    def refused(change) -> str:  # noqa: ANN001
+        said = raw()
+        change(said["scenes"][0]["foes"])
+        try:
+            mod.parse(said, Path("<driver>"))
+        except mod.ModuleError as no:
+            return str(no)
+        return ""
+
+    out.that("stands is" in refused(lambda f: f[1].update(stands="upstairs")),
+             "a word it does not know is refused")
+    out.that("has to be another foe" in refused(
+                 lambda f: f[1].update(stands={"beside": "zz nobody"})),
+             "so is standing beside somebody who is not there")
+    out.that("has to be another foe" in refused(
+                 lambda f: f[1].update(stands={"beside": "zz helper"})),
+             "or beside itself")
+    out.that("arrives later" in refused(
+                 lambda f: f[1].update(stands="spread", at=3)),
+             "or a place for a foe who is not here yet")
+
+
 #: Backticked words in the importer brief that sit in a closed vocabulary's
 #: own paragraph and are **not** values of it. Each is allowed for a stated
 #: reason, the same shape as `cards.KNOWN` and `leaks.DEFERRED`.
@@ -184752,6 +184929,10 @@ DRIVERS = {
     "relevel_named": (
         a_named_creature_is_relevelled_rather_than_substituted,
         "a module's named creature is re-levelled, not replaced (#1031)",
+    ),
+    "foe_stands": (
+        foes_start_where_the_page_says,
+        "foes start where the page says they stand (#2056)",
     ),
     "brief_agrees": (
         the_importer_brief_and_the_parser_agree,

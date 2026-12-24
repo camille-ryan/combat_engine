@@ -334,6 +334,9 @@ class Until:
     fallen: tuple[tuple[str, int], ...] = ()
 
 
+#: Where a line of foes starts. `beside` takes a name from the scene. #2056.
+SPREAD, WAY, BESIDE = "spread", "in the way", "beside"
+
 #: How a foe stops.
 STOPS = ("runs", "yields")
 
@@ -411,6 +414,9 @@ class FoeSpec:
     says: str = ""
     #: When it runs or gives up. None fights to the death. #1873.
     quits: Quits | None = None
+    #: Where it starts, in the page's sense: a word, and a name for `beside`.
+    #: None keeps the row everybody is dealt into. #2056.
+    stands: tuple[str, str] | None = None
 
     @property
     def arrives(self) -> bool:
@@ -2218,6 +2224,23 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     return Quits(tuple(whens), how, str(raw.get("says", "")).strip())
 
 
+def _as_stands(
+    raw: Any, where: str, problems: list[str],
+) -> tuple[str, str] | None:
+    """Where this line starts, or None for the row it is dealt into. #2056."""
+    if raw is None:
+        return None
+    if raw in (SPREAD, WAY):
+        return (raw, "")
+    if (isinstance(raw, dict) and set(raw) == {BESIDE}
+            and isinstance(raw[BESIDE], str) and raw[BESIDE].strip()):
+        return (BESIDE, raw[BESIDE].strip())
+    problems.append(
+        f"{where}: stands is {SPREAD!r}, {WAY!r} or {{{BESIDE!r}: a name}}, "
+        f"got {raw!r}")
+    return None
+
+
 def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
     if not isinstance(raw, dict):
         problems.append(f"{where}: a foe must be an object, got {type(raw).__name__}")
@@ -2296,6 +2319,7 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
         powers=powers,
         when=_as_when(raw, where, problems),
         quits=_as_quits(raw.get("quits"), where, problems),
+        stands=_as_stands(raw.get("stands"), where, problems),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3233,6 +3257,20 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
                 problems.append(
                     f"{where}: quits waits on {', '.join(missing)} falling, "
                     "and no foe here has that name")
+        if f.stands and f.arrives:
+            problems.append(
+                f"{where}: {f.name or 'a foe'} arrives later, so stands does "
+                "not place it")
+        if f.stands and f.stands[0] == BESIDE:
+            by = [g for g in foes if g.name == f.stands[1]]
+            if not by or any(
+                    g.arrives or (g.stands and g.stands[0] == BESIDE)
+                    for g in by):
+                problems.append(
+                    f"{where}: stands beside {f.stands[1]!r}, who has to be "
+                    "another foe here from the start, with a place of its own")
+    if any(a.stands for a in allies):
+        problems.append(f"{where}: stands is for a foe; an ally's is not built")
     if any(a.quits for a in allies):
         problems.append(f"{where}: quits is for a foe; an ally's is not built")
     # **An ally is there from the start.** A round was accepted here and

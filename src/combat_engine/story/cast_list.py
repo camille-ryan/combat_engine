@@ -668,6 +668,8 @@ def _draw_for(
         flavour = replace(flavour, powers=spec.powers)
     if spec.quits:
         flavour = replace(flavour, quits=spec.quits)
+    if spec.stands:
+        flavour = replace(flavour, stands=spec.stands)
     return pool, flavour
 
 

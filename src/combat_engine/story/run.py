@@ -115,6 +115,7 @@ from .quits import Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
+from .standing import stand
 
 #: A fight that has not finished by here is a grind, not a fight. The charter's
 #: target is 7-8 rounds; this is the backstop, not the goal.
@@ -774,6 +775,9 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
+    step.notes += [
+        f"{scene.id}: {said}" for said in stand(
+            world, _enemy_eids(world), dressed.flavours, step.stood)]
 
     written = None
     if record:

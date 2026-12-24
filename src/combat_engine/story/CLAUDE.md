@@ -20,6 +20,7 @@ between all of them. The combat engine is a thing this drives.
 | `challenge.py` | successes against three failures. |
 | `objective.py` | what a fight is *for*, and what counts as failing it. |
 | `quits.py` | a foe that runs or gives up, by the page. **It pays like a dead one**, and one held fast cannot run. |
+| `standing.py` | where the foes start, when the page says. **The page gives words and never squares**, so the notes say the squares are ours. |
 | `loot.py` | what a scene hands the party, and the item refs they carry away. |
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py` | the party's recent record, read back into the next scene's numbers. |
@@ -180,8 +181,7 @@ enum-constrained call, the DC comes from `dc.py`, the roll from
   answer — a budget sized for the answer alone has bought a page of thought
   and an empty reply. A cold load is minutes, not seconds; do not read a
   first-call timing as the model's speed.
-* **A bigger model is not the fix.** A 14B reasoning model gave identical
-  coverage at twice the latency.
+* **A bigger model is not the fix.** Same coverage, twice the wait.
 
 ## Importing an adventure
 

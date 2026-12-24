@@ -224,6 +224,8 @@ class Reflavour:
     #: When it runs or gives up, by the page. `story/quits.py` reads it off
     #: the board, so an arrival carries it too. #1873.
     quits: Quits | None = None
+    #: Where it starts, by the page. `story/standing.py` reads it. #2056.
+    stands: tuple[str, str] | None = None
 
     @property
     def mechanical(self) -> bool:
