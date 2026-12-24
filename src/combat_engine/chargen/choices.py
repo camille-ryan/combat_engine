@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cache, lru_cache
 from random import Random
@@ -854,6 +854,7 @@ def feat_options(
     own = [w for w in arms if w.group != "implement"]
     asking = [ref for ref in known if ref in _asks_for_gear()]
     fights = armed and not _casts(known)
+    spare = hand_to_spare(arms, leg.free_hand) and sum(not w.ranged for w in own) == 1
     held: dict[str, float] = {}
 
     def room(those: list[Weapon]) -> int:
@@ -865,11 +866,11 @@ def feat_options(
             hands = list(arms)
             outfit(hands, [arm], asking, spent={arm.ref},
                    shield=room,
-                   counts_as=leg.counts_as)
-            rivals = [weapon_worth(w, room) for w in own if w.ranged == arm.ranged]
+                   counts_as=leg.counts_as, free_hand=leg.free_hand)
+            rivals = [weapon_worth(w, room, spare) for w in own if w.ranged == arm.ranged]
             # Held though no better: a power of theirs needs it.
             held[arm.ref] = (0.0 if arm not in hands or not rivals else
-                             max(weapon_worth(arm, room) - max(rivals), 0.0) or 1.0)
+                             max(weapon_worth(arm, room, spare) - max(rivals), 0.0) or 1.0)
         return held[arm.ref]
 
     unlocks = _prerequisite_counts()
@@ -1208,18 +1209,30 @@ def _rows_needing(known: list[str], arm: Weapon) -> int:
 
 
 def beats(arm: Weapon, own: list[Weapon],
-          shield: Callable[[list[Weapon]], int]) -> bool:
+          shield: Callable[[list[Weapon]], int], spare: bool = False) -> bool:
     """Whether a hero with these weapons would hold this one instead.
 
     By its bonus to hit, its average damage, and the shield it leaves room for.
     No if they have none for that job: that is a second weapon, not a better one.
     """
-    rivals = [weapon_worth(w, shield) for w in own if w.ranged == arm.ranged]
-    return bool(rivals) and weapon_worth(arm, shield) > max(rivals)
+    spare = spare and len(own) == 1
+    rivals = [weapon_worth(w, shield, spare) for w in own if w.ranged == arm.ranged]
+    return bool(rivals) and weapon_worth(arm, shield, spare) > max(rivals)
 
 
-def weapon_worth(arm: Weapon, shield: Callable[[list[Weapon]], int]) -> float:
-    return arm.proficiency + _average(arm.damage) + shield([arm])
+def weapon_worth(arm: Weapon, shield: Callable[[list[Weapon]], int],
+                 spare: bool = False) -> float:
+    """`spare`: the other hand would be empty but for a shield, so a versatile
+    weapon gets both and does 1 more. #2037."""
+    guard = shield([arm])
+    grip = spare and not guard and not arm.ranged and "versatile" in arm.properties
+    return arm.proficiency + _average(arm.damage) + guard + grip
+
+
+def hand_to_spare(arms: Iterable[Weapon], free_hand: bool) -> bool:
+    """No implement fills the other hand, and nobody is keeping it empty."""
+    return not free_hand and all(
+        w.group != "implement" or w.worn for w in arms)
 
 
 def _casts(known: Sequence[str]) -> bool:

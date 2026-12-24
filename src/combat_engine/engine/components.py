@@ -3748,6 +3748,9 @@ class Gear:
     #: size-appropriate weapons and `loader.spawn` gives a monster no
     #: `Weapon` at all. PHB 220, `#1241`.
     oversized: int = 0
+    #: Set by a trait that pays for an empty other hand, like `cf:swordmage-f2`:
+    #: that hand is not on the weapon. #2037.
+    keeps_a_hand_free: bool = False
     #: How many copies of a throwable weapon are left, by weapon ref.
     #:
     #: **A dict rather than a field on `Weapon`, deliberately.** `Weapon` is
@@ -4166,6 +4169,13 @@ class Gear:
                 continue
             taken += 2 if arm.two_handed else 1
         return max(0, 2 - taken)
+
+    def in_both_hands(self, weapon: Weapon) -> bool:
+        """Is this one-handed weapon gripped with both? No grip is recorded, so:
+        when it can be, and nothing else has the other hand. #2037.
+        """
+        return ("versatile" in weapon.properties and not weapon.two_handed
+                and self.hands_free > 0 and not self.keeps_a_hand_free)
 
     def _shield_hand(self, held: list[Weapon]) -> bool:
         """Does a shield fill a hand of its own? Not when it is the weapon."""

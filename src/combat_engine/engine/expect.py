@@ -406,7 +406,8 @@ class Ledger(Cast):
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self.lines.append(("full", dice, bonus, self._enhancement(), self.crit,
+        self.lines.append(("full", dice, bonus,
+                           self._enhancement() + self._grip(dice), self.crit,
                            self._high_crit_dice() if self.crit else 0))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.

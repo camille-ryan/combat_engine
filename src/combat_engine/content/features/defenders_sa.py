@@ -108,5 +108,6 @@ def swordmage_warding(c: Cast) -> None:
     def at_least(size: int) -> Any:
         return lambda _ctx: warding(world, me) >= size
 
+    c.keep_a_hand_free()
     for size in (1, 3):
         c.bonus(AC, size, until=When.ENCOUNTER, on=me, stacks=False, when=at_least(size))

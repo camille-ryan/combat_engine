@@ -720,6 +720,8 @@ def f650b(c: Cast) -> None:
     gear = c.world.get(c.me, Gear)
     held = list(gear.in_hand) if gear else []
     free = len(held) == 1 and not held[0].two_handed and not gear.shield
+    if free:
+        c.keep_a_hand_free()
     c.bonus(AC, 3 if free else 1, on=c.me, until=When.ENCOUNTER)
 
 

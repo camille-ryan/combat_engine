@@ -167842,6 +167842,131 @@ def a_refusal_is_announced(out: Result) -> None:
                  f"fired {ran.fired}, silent {ran.silent}")
 
 
+def a_versatile_weapon_in_two_hands_does_one_more(out: Result) -> None:
+    """The glossary: used two-handed it gains +1 to its damage rolls, and a Small
+    hero must use both hands and gains nothing. #2037.
+
+    Every case swings twice on the same dice, with the weapon as printed and
+    with the property taken off, so the difference is the grip and nothing else.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Powers, Team
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.events import DamageRolled
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.movement import place
+    from combat_engine.engine.relations import Relation
+    from combat_engine.engine.resolve import AttackResult
+
+    P = chargen.PRINTED
+
+    def swing(ref: str = "mba", arm: str = "w3610", *, plain: bool, seed: int = 0,
+              cls: str = "fighter", race: str = "r7", build: str = "", shield: int = 0,
+              other: str = "", chassis: str = "weaponmaster",
+              grabbing: bool = False, price: bool = False) -> float:
+        """What one use of `ref` does, or is reckoned to do, before resistance."""
+        world = World(Grid(12, 10), Rng(seed), Bus())
+        me = chargen.spawn(world, chargen.Character(
+            cls, 1, [], feats=["f738"], race=race, build=build,
+            chassis=chassis if cls == "fighter" else ""), (4, 5))
+        world.need(me, Powers).known.append(ref)
+        foe = dummy.spawn(world, 1, (5, 5), team=Team.ENEMY)
+        gear = world.need(me, Gear)
+        mine = replace(P[arm])
+        if plain:
+            mine = replace(mine, properties=type(mine.properties)(
+                p for p in mine.properties if p != "versatile"))
+        gear.weapons[:] = [mine, *([replace(P.get(other) or chargen.ROD)] if other else [])]
+        gear.shield = shield
+        gear.stowed.clear()
+        gear.wield(mine)
+        Encounter(world).start()
+        place(world, me, (4, 5))
+        place(world, foe, (5, 5))
+        if grabbing:
+            world.relations.set(Relation.GRABBED_BY, me, foe)
+        if price:
+            return float(expected(world, me, ref, foe))
+        world.rng = Rng(seed)
+        done: list[int] = []
+        world.bus.on(DamageRolled, lambda ev: done.append(ev.amount)
+                     if ev.source == me and ev.target == foe else None)
+        use(world, me, ref, targets=[foe])
+        return sum(done)
+
+    def gained(**kw: Any) -> set[float]:
+        """The difference on each hit, over a run of dice."""
+        pairs = [(swing(plain=False, seed=s, **kw), swing(plain=True, seed=s, **kw))
+                 for s in range(1, 25)]
+        return {a - b for a, b in pairs if a or b}
+
+    for want, what, kw in (
+        ({1}, "with the other hand empty it does 1 more", {}),
+        ({0}, "with a shield it does not", {"shield": 2}),
+        ({0}, "nor with a second weapon", {"other": "w3594"}),
+        ({0}, "nor with an implement there", {"other": "w:rod"}),
+        ({0}, "nor with a grabbed foe there", {"grabbing": True}),
+        ({0}, "nor for a Small hero", {"race": "r5"}),
+        ({1}, "but it does for a Small hero whose weapon is made for them",
+         {"race": "r5", "arm": "w3608"}),
+        ({1}, "extra damage on the same blow does not get it again",
+         {"chassis": "knight"}),
+        ({0}, "nor does a thrown one", {"ref": "rba", "arm": "w3640"}),
+        ({0}, "nor a spell cast with the weapon in hand",
+         {"cls": "wizard", "ref": "p1167"}),
+        ({0}, "a power that needs a hand free does not get it", {"ref": "p10473"}),
+        ({0}, "nor does a fighter paid for keeping a hand free", {"build": "brawling"}),
+        ({0}, "nor a swordmage, whose ward asks the same", {"cls": "swordmage"}),
+    ):
+        got = gained(**kw)
+        out.that(got == set(want), what, f"{sorted(got)}")
+
+    # What the AI and the dealer reckon with has to agree with the swing.
+    more = swing(plain=False, price=True) - swing(plain=True, price=True)
+    none = (swing(plain=False, price=True, shield=2)
+            - swing(plain=True, price=True, shield=2))
+    out.that(0 < more < 1 and none == 0,
+             "the reckoned swing gains 1 for each hit, and none with a shield",
+             f"{more:.3f} {none:.3f}")
+
+    # A body may deal one blow in two calls, and a flat amount is no roll.
+    world = World(Grid(12, 10), Rng(0), Bus())
+    me = chargen.spawn(world, chargen.Character(
+        "fighter", 1, [], race="r7", chassis="weaponmaster"), (4, 5))
+    gear = world.need(me, Gear)
+    gear.weapons[:], gear.shield = [replace(P["w3610"])], 0
+    gear.stowed.clear()
+    one = Cast(world=world, me=me, ref="mba", result=AttackResult(hit=True))
+    paid = [one._grip(0), one._grip("1d8"), one._grip("1d8")]
+    one.result = AttackResult(hit=True)
+    out.that([*paid, one._grip("1d8")] == [0, 1, 0, 1],
+             "once a blow, again on the next, and never on damage nobody rolls",
+             f"{paid}")
+
+    def bare(_arms: list) -> int:
+        return 0
+
+    out.that(choices.weapon_worth(P["w3610"], bare, True)
+             == choices.weapon_worth(P["w3610"], bare) + 1
+             and choices.weapon_worth(P["w3610"], lambda _a: 2, True)
+             == choices.weapon_worth(P["w3610"], lambda _a: 2),
+             "the dealer counts it, but not beside a shield")
+
+    # A stat block's damage is already its last word.
+    world = World(Grid(12, 10), Rng(0), Bus())
+    beast = loader.spawn(world, "m5310", (4, 5))
+    world.need(beast, Gear).weapons[:] = [replace(P["w3610"])]
+    world.need(beast, Gear).stowed.clear()
+    out.that(Cast(world=world, me=beast, ref="mba")._grip("1d8") == 0,
+             "a monster gets nothing")
+
+
 def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
     """A dealt hero holds a feat's weapon that beats its own, and a player any. #2022.
 
@@ -167864,8 +167989,8 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
     P = chargen.PRINTED
 
     def held(own: str, extra: str, known: list[str], shield: int = 0,
-             wanted: tuple[str, ...] = ()) -> list[str]:
-        arms = [replace(P[own])]
+             wanted: tuple[str, ...] = (), other: Any = None) -> list[str]:
+        arms = [replace(P[own]), *([replace(other)] if other else [])]
         chargen.outfit(
             arms, [replace(P[extra])], known, spent={extra}, wanted=wanted,
             shield=lambda those: 0 if any(w.two_handed for w in those) else shield)
@@ -167873,7 +167998,17 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
 
     out.that(held("w3610", "w3660", []) == ["w3610"], "a worse weapon stays on the belt",
              f"{held('w3610', 'w3660', [])}")
-    out.that(held("w3610", "w3623", []) == ["w3623"], "a better one is held")
+    out.that(held("w3611", "w3623", []) == ["w3623"], "a better one is held")
+    out.that(held("w3610", "w3623", []) == ["w3610"],
+             "but `w3610` in both hands is as good")
+    out.that(held("w3610", "w3623", [], other=chargen.ROD) == ["w:rod", "w3623"],
+             "unless an implement has the other hand",
+             f"{held('w3610', 'w3623', [], other=chargen.ROD)}")
+    def alone(*own: str) -> bool:
+        return choices.beats(P["w3598"], [P[w] for w in own], lambda _a: 0, True)
+
+    out.that(alone("w3611") and not alone("w3611", "w3611"),
+             "a versatile weapon counts both hands only when it would have them")
     out.that(held("w3610", "w3623", [], shield=2) == ["w3610"],
              "but not when it costs more shield than it adds")
     out.that(held("w3610", "w3660", ["f964b"]) == ["w3660"],
@@ -167883,11 +168018,12 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
 
     # -- what the dealer pays for such a feat -----------------------------
     def price(feat: str, known: list[str]) -> dict[str, float]:
-        found = choices.feat_options([feat], "ardent", chargen.build_of("ardent"), known)
+        found = choices.feat_options(
+            [feat], "runepriest", chargen.build_of("runepriest"), known)
         return dict(found[0].terms)
 
     swung = [r.ref for r in REGISTRY.values()
-             if r.cls == "ardent" and Keyword.WEAPON in r.keywords][:4]
+             if r.cls == "runepriest" and Keyword.WEAPON in r.keywords][:4]
     cast = [r.ref for r in REGISTRY.values()
             if r.cls == "wizard" and Keyword.IMPLEMENT in r.keywords][:4]
     good, bad = price("f1252", swung), price("f963", swung)
@@ -167919,7 +168055,8 @@ def a_feats_weapon_is_held_only_when_it_is_better(out: Result) -> None:
                 needs = any(chargen.gear_cost(p, own) >= chargen.NEVER
                             > chargen.gear_cost(p, [arm])
                             for p in (*sheet.powers, *(f"{f}b" for f in sheet.feats)))
-                if not needs and not choices.beats(arm, own, lambda _: 0):
+                spare = choices.hand_to_spare(gear.held, build.free_hand)
+                if not needs and not choices.beats(arm, own, lambda _: 0, spare):
                     wrong.append((cls, seed, arm.ref, [w.ref for w in own]))
             race = chargen.RACES[chargen.deal_race(Random(f"{seed}:{cls}:r"), cls, build)]
             if build.primary not in race.taken(build):
@@ -179124,6 +179261,10 @@ DRIVERS = {
         a_feats_armour_proficiency_reaches_the_board,
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
+    ),
+    "two_hands": (
+        a_versatile_weapon_in_two_hands_does_one_more,
+        "a versatile weapon held in both hands does 1 more damage (#2037)",
     ),
     "feat_weapon": (
         a_feats_weapon_is_held_only_when_it_is_better,

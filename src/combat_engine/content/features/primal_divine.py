@@ -768,6 +768,7 @@ def fighter_talent_brawling(c: Cast) -> None:
     free = gear.off is None and not gear.shield
     if not free and not c.grabbing():
         return
+    c.keep_a_hand_free()
     c.bonus(AC, 1, until=When.ENCOUNTER, on=c.me)
     c.bonus(FORT, 2, until=When.ENCOUNTER, on=c.me)
     # *"A +2 bonus to the attack rolls of grab attacks and attacks to move

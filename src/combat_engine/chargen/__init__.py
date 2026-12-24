@@ -8984,6 +8984,7 @@ def outfit(
     counts_as: Iterable[tuple[str, str]] = (),
     settled: bool = False,
     wanted: Iterable[str] = (),
+    free_hand: bool = False,
 ) -> list[Weapon]:
     """What the character ends up holding, and what goes on its belt.
 
@@ -9024,6 +9025,8 @@ def outfit(
     `settled` is a player who chose what to hold: a feat's weapon then goes on
     the belt unless there is nothing for its job. #1950.
 
+    `free_hand`: the other hand is no help with a versatile weapon. #2037.
+
     Returns the belt; `carried` is edited in place.
     """
     belt: list[Weapon] = []
@@ -9037,7 +9040,7 @@ def outfit(
                 carried.append(arm)
         return belt
 
-    from .choices import beats, wield_options
+    from .choices import beats, hand_to_spare, wield_options
 
     wanted = set(wanted)
     bought = ({w.ref for w in granted} if spent is None else set(spent)) | wanted
@@ -9069,7 +9072,7 @@ def outfit(
         # longsword for having cost a feat. #2022.
         own_arms = [w for w in carried if _role(w) == job]
         if (job != "implement" and own_arms and arm.ref not in wanted
-                and not beats(arm, own_arms, shield)
+                and not beats(arm, own_arms, shield, hand_to_spare(carried, free_hand))
                 and not any(gear_cost(ref, own_arms, (), 0, counts_as) >= NEVER
                             > gear_cost(ref, [arm], (), 0, counts_as)
                             for ref in known if ref in _asks_for_gear())):
@@ -12530,6 +12533,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         shield=lambda arms: _shield_for(line, arms, build.free_hand),
         counts_as=build.counts_as,
         settled=bool(who.arms),
+        free_hand=build.free_hand or _is_small(who),
         wanted={c.removeprefix("hold:") for c in who.choices_pinned
                 if c.startswith("hold:")},
     )
