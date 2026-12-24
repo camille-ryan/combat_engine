@@ -7,6 +7,8 @@
     uv run scripts/selfplay.py --seeds 100 --fair          the days an AI is judged on
     uv run scripts/selfplay.py --party new.json            a changed party AI
     uv run scripts/selfplay.py --monsters new.json         a changed monster AI
+    uv run scripts/selfplay.py --monsters-ai a25d69ba      an older AI, as
+                                                           `frozen.py` loads it
     uv run scripts/selfplay.py --read a.jsonl              print a saved run again
     uv run scripts/selfplay.py --read a.jsonl b.jsonl      b against a, seed by seed
 
@@ -31,6 +33,8 @@ is what says how many seeds a comparison needs.
 from __future__ import annotations
 
 import argparse
+import functools
+import importlib
 import json
 import math
 import multiprocessing
@@ -45,6 +49,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import frozen
 import heavy
 
 #: Healing surges each thing costs the party. #314.
@@ -110,14 +115,18 @@ Job = tuple[int, int, tuple[float, ...], dict[str, float], dict[str, float]]
 Key = tuple[tuple[float, ...], int, int]
 
 
-def play(job: Job) -> dict:
-    """One day. A plain dict, so it can cross a process and be saved."""
+def play(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
+    """One day. A plain dict, so it can cross a process and be saved.
+
+    `ais` is a commit for the party's AI and for the monsters', today's if empty.
+    An older one brings its own weights.
+    """
     from combat_engine import story
     from combat_engine.engine.components import Health, Ident, Powers, Side
     from combat_engine.engine.events import Dropped
     from combat_engine.engine.turns import Encounter
     from combat_engine.engine.types import Team
-    from combat_engine.policy import Policy, doctrine, install, take_turn, threat
+    from combat_engine.policy import Policy, install
 
     level, seed, sizes, party_w, monster_w = job
     fights = len(sizes)
@@ -128,9 +137,12 @@ def play(job: Job) -> dict:
         "level": level, "seed": seed, "sizes": sizes, "won": 0,
         "rounds": [], "drops": 0, "stalled": False, "lost": False,
     }
+    minds = {team: frozen.load(ai) if ai else importlib.import_module("combat_engine.policy")
+             for team, ai in zip((Team.PC, Team.ENEMY), ais, strict=True)}
     sides: dict[Team, Policy] = {
-        Team.PC: doctrine.DoctrinePolicy(weights=dict(party_w)),
-        Team.ENEMY: doctrine.DoctrinePolicy(weights=dict(monster_w))}
+        team: minds[team].doctrine.DoctrinePolicy(**({} if ai else {"weights": dict(w)}))
+        for team, ai, w in zip(minds, ais, (party_w, monster_w), strict=True)}
+    turns: dict[Team, list[float]] = {team: [] for team in sides}
     most = 0.0
     given = [0] * len(everybody)
     for n in range(1, fights + 1):
@@ -152,8 +164,9 @@ def play(job: Job) -> dict:
                     most += (SURGE * (body.surges + 4) + ACTION_POINT + DEATH
                              + DAILY * len(_dailies(known.known)))
         encounter = Encounter(world)
-        threat.clear()
-        doctrine.forget()
+        for mind in minds.values():
+            mind.threat.clear()
+            mind.doctrine.forget()
         install(world, encounter, sides, default=sides[Team.ENEMY])
 
         def dropped(ev: Dropped, world: Any = world) -> None:
@@ -168,8 +181,10 @@ def play(job: Job) -> dict:
                 break
             # A trap or something conjured can take a turn and be on no side.
             side = world.get(actor, Side)
-            take_turn(world, encounter, actor, sides.get(
-                side.team if side else Team.ENEMY, sides[Team.ENEMY]))
+            team = side.team if side and side.team in sides else Team.ENEMY
+            thinking = time.process_time()
+            minds[team].take_turn(world, encounter, actor, sides[team])
+            turns[team].append(round(time.process_time() - thinking, 3))
             encounter.advance()
         out["rounds"].append(world.round)
         story.harvest(world, party)
@@ -201,14 +216,15 @@ def play(job: Job) -> dict:
     out["parts"] = {k: round(v, 3) for k, v in parts.items()}
     out["cost"] = round(sum(parts.values()), 3)
     out["most"] = most
+    out["turns"] = {"party": turns[Team.PC], "monsters": turns[Team.ENEMY]}
     out["seconds"] = round(time.perf_counter() - began, 2)
     return out
 
 
-def tried(job: Job) -> dict:
+def tried(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
     """`play`, but one broken game does not end a night's run."""
     try:
-        return play(job)
+        return play(job, ais)
     except Exception:
         return {"level": job[0], "seed": job[1], "sizes": job[2],
                 "broke": traceback.format_exc()}
@@ -288,6 +304,8 @@ def main() -> int:
                     help="the day each level clears about half the time")
     ap.add_argument("--party", default="", help="weights file for the party")
     ap.add_argument("--monsters", default="", help="weights file for the monsters")
+    ap.add_argument("--party-ai", default="", metavar="COMMIT", help="an older party AI")
+    ap.add_argument("--monsters-ai", default="", metavar="COMMIT", help="an older monster AI")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--out", default="", help="where to save; default logs/selfplay/")
     ap.add_argument("--read", nargs="+", metavar="FILE", help="print saved runs")
@@ -313,6 +331,9 @@ def main() -> int:
     total = args.seeds * sum(len(day) for each in days.values() for day in each)
     if total > heavy.FIGHTS:
         heavy.take("cpu", "selfplay.py " + " ".join(sys.argv[1:]))
+    ais = args.party_ai, args.monsters_ai
+    if any(ai and w for ai, w in zip(ais, (args.party, args.monsters), strict=True)):
+        raise SystemExit("an older AI brings its own weights")
     party_w, monster_w = _weights(args.party), _weights(args.monsters)
     # Seeds are spread out because a day's nth fight is drawn from `seed + n`,
     # so days one seed apart would share three of their four fights.
@@ -324,9 +345,9 @@ def main() -> int:
     done: dict[Key, dict] = {}
     broke: list[dict] = []
     with path.open("w") as f, multiprocessing.get_context("spawn").Pool(args.jobs) as pool:
-        f.write(json.dumps({"party": party_w, "monsters": monster_w,
+        f.write(json.dumps({"party": party_w, "monsters": monster_w, "ais": ais,
                             "args": sys.argv[1:]}) + "\n")
-        for row in pool.imap_unordered(tried, jobs):
+        for row in pool.imap_unordered(functools.partial(tried, ais=ais), jobs):
             f.write(json.dumps(row) + "\n")
             f.flush()
             if "broke" in row:
