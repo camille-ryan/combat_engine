@@ -42,6 +42,14 @@ class Part:
     quits: Quits | None = None
 
 
+@dataclass(frozen=True)
+class Guest:
+    """One who ran from another fight: which, and its name there. #2098."""
+
+    one: str
+    name: str
+
+
 @dataclass
 class Quitting:
     """Watches one fight. `say` is handed the record's line and the players'."""

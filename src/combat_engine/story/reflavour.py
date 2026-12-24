@@ -443,6 +443,9 @@ class Wave:
     #: Who has to be up for it to come. `module.FoeSpec.needs`. #2018.
     needs: tuple[tuple[str, int], ...] = ()
     says: str = ""
+    #: Who this is on the campaign's list of runaways: the fight they ran
+    #: from, and the page's name. #2098.
+    whence: tuple[str, str] | None = None
 
     def due(self, round_now: int) -> bool:
         """Does this wave walk on at the start of `round_now`.

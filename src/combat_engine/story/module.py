@@ -654,8 +654,9 @@ class Warned:
     who: tuple[str, ...] = ()
     #: How ready they are then, in place of the scene's own.
     readiness: str = ""
-    #: Those who ran are here too. They were paid for when they ran.
-    join: bool = False
+    #: The round those who ran come in: 1 is here from the start, 0 not at
+    #: all. They were paid for when they ran.
+    join: int = 0
     #: Read to the players on arriving.
     says: str = ""
 
@@ -2520,15 +2521,16 @@ def _as_warned(raw: Any, where: str, problems: list[str]) -> Warned | None:
             or not isinstance(raw.get("who", []), list)
             or not all(isinstance(x, str) for x in raw.get("who", []))
             or raw.get("readiness", "ready") not in READINESS
-            or not isinstance(raw.get("join", False), bool)
+            or not isinstance(raw.get("join", False), int)
+            or raw.get("join", 0) < 0
             or not isinstance(raw.get("says", ""), str)):
         problems.append(
             f"{where}: warned takes by (a list of fights), who (names), "
-            f"readiness, join (true or false) and says, got {raw!r}")
+            f"readiness, join (true, or a round) and says, got {raw!r}")
         return None
     out = Warned(tuple(raw["by"]), tuple(raw.get("who", [])),
                  raw.get("readiness", ""),
-                 raw.get("join", False), raw.get("says", "").strip())
+                 int(raw.get("join", 0)), raw.get("says", "").strip())
     if not (out.readiness or out.join or out.says):
         problems.append(f"{where}: warned changes nothing here")
         return None

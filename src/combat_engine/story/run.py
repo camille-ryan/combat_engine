@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -114,7 +115,7 @@ from .module import (
     Side as VignetteSide,
 )
 from .objective import area, field_thing, watcher
-from .quits import Quitting
+from .quits import Guest, Quitting
 from .reflavour import Dressed, Wave
 from .reflavour import apply as apply_flavour
 from .save import Campaign, Finished, Persona
@@ -649,8 +650,20 @@ def _fight(
                 "The ones the party killed here before are still dead.",
             )
     back, whence = turned_up(campaign, module, scene, min(living))
-    if back.refs:
-        step.joined = list(back.refs)
+    own = len(dressed.refs)
+    step.joined = list(back.refs)
+    late = scene.warned.join if scene.warned and dressed.refs else 0
+    if back.refs and late > 1:
+        dressed.waves += [
+            Wave(at=late, every=0, until=0, refs=(ref,), flavour=flavour,
+                 worth=False, name=flavour.name, whence=was,
+                 says="Somebody who got away from the party before is here.")
+            for ref, flavour, was in zip(
+                back.refs, back.flavours, whence, strict=True)]
+        step.notes.append(
+            f"{scene.id}: {len(back.refs)} who got away before come in round "
+            f"{late}, and pay no XP a second time")
+    elif back.refs:
         dressed.refs = [*dressed.refs, *back.refs]
         dressed.flavours = [*dressed.flavours, *back.flavours]
         step.say(
@@ -807,8 +820,9 @@ def _fight(
 
     for eid, flavour in zip(_enemy_eids(world), dressed.flavours, strict=False):
         apply_flavour(world, eid, flavour)
-    own = len(dressed.refs) - len(step.joined)
-    guests = dict(zip(_enemy_eids(world)[own:], whence, strict=False))
+    guests: dict[int, tuple[str, str]] = {}
+    if len(dressed.refs) > own:
+        guests |= zip(_enemy_eids(world)[own:], whence, strict=False)
     step.notes += [
         f"{scene.id}: {said}" for said in stand(
             world, _enemy_eids(world), dressed.flavours, step.stood,
@@ -1070,6 +1084,7 @@ def _fight(
                 f"{scene.id}: {len(step.arrived) + owed} would have walked "
                 f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now)
+        guests.update((eid, (g.one, g.name)) for eid, g in world.each(Guest))
         if came:
             said = [w.says for w in waves if w.says and w.due(round_now)]
             step.say(f"{len(came)} walk on in round {round_now}.", "note",
@@ -1293,6 +1308,9 @@ def _fight(
     for eid, (one, name) in guests.items():
         if eid not in quitting.left and alive(world, eid):
             campaign.fled[one][name] += 1
+    for (one, name), many in (
+            Counter(whence) - Counter(guests.values())).items():
+        campaign.fled[one][name] += many
     for name, many in quitting.fled.items():
         away = campaign.fled.setdefault(scene.id, {})
         away[name] = away.get(name, 0) + many
@@ -1306,7 +1324,7 @@ def _fight(
     step.rounds = watch.rounds if watch is not None and watch.resolved \
         else world.round
     # What the party is paid for, so not those paid for when they ran.
-    step.enemies = dressed.refs[:len(dressed.refs) - len(step.joined)]
+    step.enemies = dressed.refs[:own]
     step.traps = len(list(world.each(Trap)))
     # Off the board: one that found no free square is not there to be paid for.
     if dressed.armed:
@@ -3156,6 +3174,8 @@ def reinforce(
                 world.despawn(eid)      # too big for what is left. #1887
                 continue
             apply_flavour(world, eid, wave.flavour)
+            if wave.whence:
+                world.add(eid, Guest(*wave.whence))
             encounter.join(eid, beside=beside)
             arrived.append((ref, wave.worth))
     return arrived

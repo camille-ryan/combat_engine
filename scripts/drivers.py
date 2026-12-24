@@ -105139,6 +105139,29 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
              "though they are the same creature, and either may be the one that "
              "died", f"{visits}")
 
+    # -- or they come in later, with a group that does --------------------------
+    late = book({**told, "join": 3})
+    tally = []
+    for seed in range(1, 11):
+        mine = run_mod.begin(late, seed=seed)
+        mine.scene, mine.fled = "b", {"a": {"zz one": 2}}
+        made = run_mod.step(mine, late, record=False)
+        turned_up = [r for r in made.arrived if r == made.joined[0]]
+        tally.append((made.rounds, len(made.enemies), len(turned_up),
+                      len(made.arrived_worth), mine.fled["a"]["zz one"],
+                      made.outcome))
+    out.that(all(foes == 2 and not worth for _, foes, _, worth, *_ in tally)
+             and all(came == (2 if rounds >= 3 else 0)
+                     for rounds, _, came, *_ in tally)
+             and any(came for _, _, came, *_ in tally),
+             "a page can say which round they come in, still for no XP",
+             f"{tally}")
+    out.that(all(left == 2 for _, _, came, _, left, _ in tally if not came)
+             and all(left == 0 for _, _, came, _, left, end in tally
+                     if came and end == "won")
+             and any(not came for _, _, came, *_ in tally),
+             "and one the party never met is still out there", f"{tally}")
+
     # -- only some of them bring word -----------------------------------------
     some = mod.parse(
         {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
@@ -105176,7 +105199,8 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     # -- what a page cannot say ------------------------------------------------
     bad = [{**told, "by": []}, {**told, "by": ["nowhere"]},
            {**told, "by": ["b"]}, {**told, "readiness": "cross"},
-           {"by": ["a"]}, {**told, "join": 1}, {**told, "who": "x"},
+           {"by": ["a"]}, {**told, "join": -1}, {**told, "who": "x"},
+           {**told, "join": "x"},
            {**told, "who": ["zz two"]}, {**told, "extra": 1}]
     passed = []
     for one_bad in bad:
