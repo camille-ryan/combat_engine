@@ -69,7 +69,6 @@ NEEDS: dict[str, dict[str, tuple[str, ...]]] = {
     "x7_872": {"race": ("r2", "r54", "r55")},
     "x7_874": {"race": ("r7", "r26", "r52")},
     "x7_877": {"race": ("r16",)},
-    "x7_897": {"skill": ("insight",)},
     "x7_898": {"race": (*_R3_LINE, *_R4_LINE, "r6")},
     "x7_916": {"race": ("r6", "r16", *_FEY)},
     "x7_917": {"race": ("r7", "r6")},

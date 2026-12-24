@@ -4606,6 +4606,7 @@ def loadout(
             offers += sorted(p.ref for p in printed if p.ref not in offers
                              and p.ref not in out and not p.unfinished)
             offers += [r for r in later(theme) if REGISTRY[r].level <= at and r not in out
+                       and r not in refused
                        and (REGISTRY[r].level in UTILITY_GAINS) == (usage is None)
                        and usage in (None, REGISTRY[r].usage)]
             slots = min(count, len(offers))

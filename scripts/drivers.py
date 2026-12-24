@@ -23174,6 +23174,19 @@ def themes_start_with_a_feature(out: Result) -> None:
     out.that(bool(slots) and not [r for r in slots if REGISTRY[r].declined],
              "and a hero who has such a theme already is shown none of its powers")
 
+    # A card's own prerequisite is not the theme's: x7_897 is open to everybody,
+    # and its p14376 asks for a skill.
+    asked = {}
+    for skill in ("insight", "athletics"):
+        slots.clear()
+        chargen.loadout("fighter", 2, theme="x7_897", trained=(skill,), choose=shown,
+                        who_chassis="weaponmaster")
+        asked[skill] = "p14376" in slots
+    out.that(asked == {"insight": True, "athletics": False}
+             and not themes.lacks("x7_897", "r7", "fighter", []),
+             "a theme's card that asks for a skill is offered to those who have it, and"
+             " the theme to everybody", str(asked))
+
     def board(theme: str, level: int = 1, *, pin: str = "", cls: str = "fighter",
               race: str = "r7", start: bool = True, ally: bool = False,
               before: Any = None, face: int | None = None) -> tuple[Any, int, int, int, Any]:
