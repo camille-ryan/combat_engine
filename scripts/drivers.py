@@ -141951,7 +141951,7 @@ def _measured(monster: str) -> tuple[Any, int]:
 
 def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
     """Set against really using each power on the same board. One swings twice
-    where it stands, one swings, moves and swings again.
+    where it stands, one swings, moves and swings again, two move and then swing.
     """
     from combat_engine.engine import Rng
     from combat_engine.engine.cast import Cast
@@ -141959,9 +141959,13 @@ def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> No
     from combat_engine.engine.events import DamageApplied
     from combat_engine.policy import threat as T
 
-    for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6")):
+    for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6"),
+                         ("m4305", "m4305a2"), ("m2097", "m2097a2")):
         w, eid = _measured(monster)
         row = get(ref)
+        if row is None or row.body is None:
+            out.that(False, f"{ref} can be used")
+            continue
         said = []
         for _ in range(3):
             T.memo(w, T.ROWS).clear()

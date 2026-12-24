@@ -49,7 +49,7 @@ import contextlib
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, partial
 from typing import Any
 from weakref import WeakKeyDictionary
 
@@ -365,6 +365,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     from combat_engine.engine.movement import place
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.turns import Encounter
+    from combat_engine.policy.doctrine import DoctrinePolicy
 
     level = _level_of(world, eid)
     try:
@@ -395,6 +396,8 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         had = w.get(me, Powers)
         if had is not None:
             w.add(me, _Unspent(copy.deepcopy(had)))
+        # It moves as it would in the fight, or it walks off and swings at nobody.
+        w.decider = partial(DoctrinePolicy().decide, w)
     except Exception:
         # A creature that cannot be rebuilt gets no threat rather than crashing
         # a turn. `raw` then reports zero, which reads as "harmless" when it
