@@ -357,13 +357,8 @@ def p13611(c: Cast) -> None:
     bit for the board; this card wants the snare unnoticed by *this*
     enemy until *it* notices. `Zone.noticed` is the set.
 
-    **And the thing that reads it is not here yet**, which is worth
-    stating rather than leaving to be discovered: nothing in
-    `policy/` avoids a hazardous zone today, so an enemy walks into this
-    snare whether it has noticed it or not. That half is `#1388` and is
-    AI policy. What is written is the fact and its reader -- the DC, the
-    per-creature answer, and `query.notices` -- so the clause is no longer
-    missing from the row.
+    **The AI reads it too**: an enemy that has not noticed the snare scores
+    its square as plain floor. `doctrine._enemy_zone_squares`, #1388.
     """
     room = sorted(sq for sq in c.area() if not c.in_squares([sq]))
     spot = c.choose(room, f"{c.ref}: where the snare is laid") if room else None
