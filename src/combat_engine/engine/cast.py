@@ -21,6 +21,7 @@ import re
 from collections.abc import (
     Callable,
     Collection,
+    Generator,
     Iterable,
     Iterator,
     Mapping,
@@ -6548,7 +6549,7 @@ class Cast:
         return True
 
     @contextmanager
-    def _noting(self, swinger: int, ref: str, target: int) -> Iterator[None]:
+    def _noting(self, swinger: int, ref: str, target: int) -> Generator[None]:
         """Keep the roll of a swing made by another row, for `c.landed`."""
         from .events import PowerResolved
 
