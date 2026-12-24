@@ -1647,6 +1647,8 @@ READERS: dict[str, list[str]] = {
         # stands in it -- "is this fight underwater". A section of its own
         # would hold one entry. #1209.
         "adjacent", "charging",
+        # What it stands on: a question about its squares. #2066.
+        "surface",
         # **`spared_count` is a question about squares, not about damage**,
         # which is why it sits here rather than under attacking: it answers
         # "how many squares came out of this blast", and the 2-per-square
