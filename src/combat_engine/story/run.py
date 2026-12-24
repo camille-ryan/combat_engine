@@ -248,6 +248,8 @@ class Step:
     #: `enemies`, and not characters -- they carry no sheet and take no
     #: wear out of the fight. #961.
     allies: list[str] = field(default_factory=list)
+    #: Allies who died in it, by the module's name for them. #2069.
+    lost_allies: list[str] = field(default_factory=list)
     #: Creatures that walked on after the fight started, in arrival order.
     #: **Not in `enemies`**, which is the opening board -- `cleared`
     #: bookkeeping and the "Against:" line are both written against that,
@@ -739,7 +741,8 @@ def _fight(
     # as a sheet (#797). So an ally takes no wear out of the fight and
     # cannot be mistaken for a character -- which is right for a per-scene
     # roster and is the limit of what this does.
-    step.allies = field_allies(world, dressed)
+    helpers: dict[int, str] = {}
+    step.allies = field_allies(world, dressed, helpers)
     if len(step.allies) < len(dressed.allies):
         step.say(
             f"Only {len(step.allies)} of {len(dressed.allies)} allies "
@@ -1247,6 +1250,8 @@ def _fight(
     #
     # Counted per ref and accumulated, because a scene fielding four of the
     # same creature that lost three must field one next time. #970.
+    step.lost_allies = [name for eid, name in helpers.items()
+                        if not alive(world, eid)]
     fallen: dict[str, int] = {}
     for eid in _enemy_eids(world):
         who = world.get(eid, Ident)
@@ -2969,7 +2974,8 @@ def place_features(world: World, scene: Scene) -> list[str]:
     return laid
 
 
-def field_allies(world: World, dressed: Dressed) -> list[str]:
+def field_allies(world: World, dressed: Dressed,
+                 names: dict[int, str] | None = None) -> list[str]:
     """Put the module's own allies on the party's side. #961.
 
     **A named function rather than six lines inside `_fight`, and the
@@ -2980,7 +2986,8 @@ def field_allies(world: World, dressed: Dressed) -> list[str]:
     way the module asked" are all assertable against the code that runs.
 
     Returns the refs that **actually** stood up, which may be fewer than
-    asked for: the party's band fills like any other.
+    asked for: the party's band fills like any other. `names` is filled
+    with the module's name for each one that stood.
 
     Placed in the party's band rather than the opposition's -- an ally
     that walked on among the creatures it came to fight would be
@@ -2999,14 +3006,17 @@ def field_allies(world: World, dressed: Dressed) -> list[str]:
     if not dressed.allies:
         return stood
     spots = arrival_squares(world, len(dressed.allies), party=True)
-    for ref, flavour, square in zip(
-            dressed.allies, dressed.ally_flavours, spots, strict=False):
+    called = dressed.ally_names or [""] * len(dressed.allies)
+    for ref, flavour, square, name in zip(
+            dressed.allies, dressed.ally_flavours, spots, called, strict=False):
         eid = loader.spawn(world, ref, square, team=Team.PC)
         if not make_room(world, eid):
             world.despawn(eid)          # too big for what is left. #1887
             continue
         apply_flavour(world, eid, flavour)
         stood.append(ref)
+        if names is not None and name:
+            names[eid] = name
     return stood
 
 
@@ -3179,6 +3189,13 @@ def quests(campaign: Campaign, module: Module, scene: Scene,
             campaign.quests[quest.id] = state = "open"
 
         if state != "open":
+            continue
+        if (quest.keeps in made.lost_allies
+                and quest.done_when == scene.id):
+            campaign.quests[quest.id] = "failed"
+            made.say(f"Quest failed: {quest.id} -- {quest.keeps} died.", "note",
+                     f"Quest failed: {plain.words(quest.id)}. "
+                     f"{quest.keeps} is dead.")
             continue
         # A fight or a challenge has to be won. #1975.
         here = quest.done_when == scene.id and (
@@ -4844,6 +4861,9 @@ def step(
     if campaign.finished:
         raise CampaignOver("this campaign is over.")
     scene = module.scene(campaign.scene)
+    # In `sets`, so the DM is told the same ending the players are. #2069.
+    if more := [r.says for r in scene.read_if if r.holds(campaign.quests)]:
+        scene = replace(scene, sets="\n\n".join(filter(None, [scene.sets, *more])))
     made = Step(scene=scene, echo=narrate)
 
     # **The frontier gate, asked before anything is played and before any

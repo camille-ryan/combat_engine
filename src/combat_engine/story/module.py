@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -632,6 +632,38 @@ class Quest:
     offered_by: str = ""
     fails: tuple[str, ...] = ()
     says: str = ""
+    #: An ally in the `done_when` fight, by the name the scene gives. If they
+    #: die in it the quest is failed, even if the fight is won. #2069.
+    keeps: str = ""
+
+
+@dataclass(frozen=True)
+class ReadIf:
+    """Words a scene opens with only if the quests went a certain way. #2069.
+
+    Every part that is stated has to hold. `least` and `most` count how many
+    of `among` are done.
+    """
+
+    says: str = ""
+    done: tuple[str, ...] = ()
+    undone: tuple[str, ...] = ()
+    among: tuple[str, ...] = ()
+    least: int | None = None
+    most: int | None = None
+
+    def holds(self, quests: dict[str, str]) -> bool:
+        """Whether these are the words, given each quest's state."""
+        def did(ident: str) -> bool:
+            return quests.get(ident) == "done"
+
+        many = sum(did(q) for q in self.among)
+        return (
+            all(did(q) for q in self.done)
+            and not any(did(q) for q in self.undone)
+            and (self.least is None or many >= self.least)
+            and (self.most is None or many <= self.most)
+        )
 
 
 @dataclass(frozen=True)
@@ -1735,6 +1767,8 @@ class Scene:
     #: The page's own ending, read out if nobody in the party lives through
     #: this fight. **Said to the players.** #2027.
     if_wiped: str = ""
+    #: What is read after `sets`, by how the quests went. #2069.
+    read_if: tuple[ReadIf, ...] = ()
 
     #: The puzzle a `puzzle` scene runs. #960.
     puzzle: Puzzle | None = None
@@ -2414,7 +2448,41 @@ def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
         fails=tuple(str(f).strip() for f in raw.get("fails", ())
                     if str(f).strip()),
         says=str(raw.get("says", "")).strip(),
+        keeps=str(raw.get("keeps", "")).strip(),
     )
+
+
+def _as_read_if(raw: Any, where: str, problems: list[str]) -> ReadIf | None:
+    """One `read_if` entry. Its quest ids are checked in `parse`."""
+    names = {f.name for f in fields(ReadIf)}
+    if not isinstance(raw, dict) or set(raw) - names:
+        problems.append(f"{where}: read_if takes {', '.join(sorted(names))}, "
+                        f"got {raw!r}")
+        return None
+    says = str(raw.get("says", "")).strip()
+    if not says:
+        problems.append(f"{where}: a read_if with no `says` reads nothing")
+    lists = {}
+    for key in ("done", "undone", "among"):
+        got = raw.get(key, ())
+        if not isinstance(got, (list, tuple)):
+            problems.append(f"{where}: read_if `{key}` must be a list of quests")
+            got = ()
+        lists[key] = tuple(str(x).strip() for x in got)
+    least, most = raw.get("least"), raw.get("most")
+    for key, n in (("least", least), ("most", most)):
+        if n is not None and (not isinstance(n, int) or isinstance(n, bool)
+                              or not 0 <= n <= len(lists["among"])):
+            problems.append(f"{where}: read_if `{key}` must be from 0 to the "
+                            f"number of quests in `among`, got {n!r}")
+            return None
+    if bool(lists["among"]) != (least is not None or most is not None):
+        problems.append(f"{where}: read_if needs `among` and a `least` or "
+                        "`most` together")
+    if not any(lists.values()):
+        problems.append(f"{where}: a read_if that names no quest is always "
+                        "read, so it belongs in `sets`")
+    return ReadIf(says=says, least=least, most=most, **lists)
 
 
 def _as_cost(raw: Any, where: str, problems: list[str]) -> Cost | None:
@@ -3859,6 +3927,8 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         night_after=tuple(str(x).strip() for x in raw.get("night_after", ())),
         asleep=str(raw.get("asleep", "")).strip(),
         if_wiped=str(raw.get("if_wiped", "")).strip(),
+        read_if=tuple(r for r in (_as_read_if(x, where, problems)
+                                  for x in raw.get("read_if", ()) or ()) if r),
     )
 
 
@@ -4061,6 +4131,12 @@ def parse(raw: dict, path: Path) -> Module:
                 f"{where}: granted and completed by the same scene "
                 f"{quest.done_when!r}, so it pays the party for arriving"
             )
+        fight = scenes.get(quest.done_when)
+        if quest.keeps and (fight is None or quest.keeps not in
+                            {a.name for a in fight.allies}):
+            problems.append(
+                f"{where}: keeps {quest.keeps!r}, who is not an ally in "
+                f"{quest.done_when!r}, so nothing could tell if they lived")
         for other in quest.fails:
             if other not in by_id:
                 problems.append(
@@ -4071,6 +4147,10 @@ def parse(raw: dict, path: Path) -> Module:
                 problems.append(f"{where}: fails itself")
 
     for scene in scenes.values():
+        if bad := sorted({q for r in scene.read_if
+                          for q in (*r.done, *r.undone, *r.among)} - set(by_id)):
+            problems.append(f"scene {scene.id!r}: read_if names {bad}, not a "
+                            "quest in this module")
         if scene.night_after and not scene.no_night:
             problems.append(
                 f"scene {scene.id!r}: night_after says when a night is safe "

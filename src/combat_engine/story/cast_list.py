@@ -1096,6 +1096,7 @@ def _allies(
             ref = pool[i % len(pool)]
             out.allies.append(ref)
             out.ally_flavours.append(flavour)
+            out.ally_names.append(spec.name)
             paid += float(_facts(ref)[0]) if spec.worth else 0.0
     if not out.allies:
         return 0.0

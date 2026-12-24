@@ -43782,6 +43782,154 @@ def a_shove_may_refuse_a_square(out: Result) -> None:
     # and could never have redded this one.
 
 
+
+def a_book_ends_by_how_its_quests_went(out: Result) -> None:
+    """How a book ends can hang on the quests, and on who lived. #2069.
+
+    The page counts three small quests and reads "Success" if at least as many
+    were done as failed, else "Failure"; a line is added by whether one person
+    lived. One of the three is failed if a helper dies, in a fight the party
+    may still win.
+    """
+    from pathlib import Path
+
+    from combat_engine.engine.components import Health
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    FIGHT = {"id": "fight", "kind": "combat", "name": "F", "exits": ["end"],
+             "foes": [{"count": 4, "role": "brute", "rank": "standard"}],
+             "allies": [{"count": 1, "name": "Healer", "words": ["human"],
+                         "role": "soldier", "rank": "minion"}]}
+    END = {"id": "end", "kind": "roleplay", "name": "E", "exits": [],
+           "sets": "It is over.",
+           "read_if": [
+               {"among": ["a", "b", "keep"], "least": 2, "says": "GOOD END."},
+               {"among": ["a", "b", "keep"], "most": 1, "says": "BAD END."},
+               {"done": ["keep"], "undone": ["b"], "says": "SHE LIVED ALONE."},
+           ]}
+    QUESTS = [
+        {"id": "a", "kind": "minor", "xp": 40, "done_when": "end"},
+        {"id": "b", "kind": "minor", "xp": 40, "done_when": "end"},
+        {"id": "keep", "kind": "minor", "xp": 40, "done_when": "fight",
+         "keeps": "Healer"},
+    ]
+
+    def book(fight: dict | None = None, end: dict | None = None,
+             quests: list | None = None) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 4, "start": "fight",
+             "scenes": [{**FIGHT, **(fight or {})}, {**END, **(end or {})}],
+             "quests": QUESTS if quests is None else quests}, Path("<driver>"))
+
+    # -- the helper, through a real fight ----------------------------------
+    # Whether they died is read off the board's hit points, not off the
+    # runner's own list: a runner with the two swapped passed otherwise.
+    built, seen = book(), {}
+    boards: list[tuple[World, set[int]]] = []
+    real = run_mod.field_allies
+
+    def watched(world: World, *rest: object) -> list[str]:
+        before = set(world.having(Health))
+        stood = real(world, *rest)
+        boards.append((world, set(world.having(Health)) - before))
+        return stood
+
+    run_mod.field_allies = watched
+    try:
+        for seed in range(1, 40):
+            camp = run_mod.begin(built, seed=seed)
+            made = run_mod.step(camp, built, record=False)
+            world, helpers = boards[-1]
+            if made.outcome == "won" and len(helpers) == 1:
+                hurt = world.get(helpers.pop(), Health)
+                seen.setdefault(hurt is None or hurt.hp <= 0, (camp, made))
+            if len(seen) == 2:
+                break
+    finally:
+        run_mod.field_allies = real
+    if len(seen) < 2:
+        out.skip("no two fights were won, one with the helper dead and one "
+                 "with them alive, so the quest could not be posed both ways")
+    else:
+        camp, made = seen[False]
+        out.that(camp.quests.get("keep") == "done",
+                 "a quest to keep somebody alive is done when the fight is "
+                 "won and they lived", f"{camp.quests}")
+        camp, made = seen[True]
+        said = [str(x) for x in made.lines]
+        out.that(camp.quests.get("keep") == "failed"
+                 and any("Quest failed" in x for x in said)
+                 and not any("Quest done: keep" in x for x in said),
+                 "and failed, out loud and unpaid, when they died in it, "
+                 "though the party won", f"{camp.quests}")
+        other = run_mod.step(camp, built, record=False)
+        out.that(camp.quests.get("keep") == "failed" and other is not None,
+                 "and it stays failed afterwards", f"{camp.quests}")
+
+    # -- the words, by what was done ---------------------------------------
+    def told(states: dict[str, str],
+             end: dict | None = None) -> tuple[list[str], str]:
+        made_book = book(end=end)
+        camp = run_mod.begin(made_book, seed=3)
+        camp.scene, camp.quests = "end", dict(states)
+        step = run_mod.step(camp, made_book, record=False)
+        lines = [x.text if hasattr(x, "text") else str(x) for x in step.lines
+                 if getattr(x, "kind", "") == "scene"]
+        return lines, step.scene.seen
+
+    F, D = "failed", "done"
+    cases = {
+        (D, D, D): ["It is over.", "GOOD END."],
+        (D, F, D): ["It is over.", "GOOD END.", "SHE LIVED ALONE."],
+        (D, F, F): ["It is over.", "BAD END."],
+        (F, F, D): ["It is over.", "BAD END.", "SHE LIVED ALONE."],
+        (F, F, F): ["It is over.", "BAD END."],
+        ("open", D, "open"): ["It is over.", "BAD END."],
+    }
+    got = {k: told(dict(zip(("a", "b", "keep"), k, strict=True)))
+           for k in cases}
+    out.that(
+        all(got[k][0] == want for k, want in cases.items()),
+        "the ending read out is the one the quests earned, in the page's "
+        "order, and a quest left open counts as not done",
+        f"{ {k: v[0] for k, v in got.items() if v[0] != cases[k]} }")
+    out.that(
+        all("BAD END." not in got[k][1] if "GOOD END." in cases[k]
+            else "GOOD END." not in got[k][1] and "BAD END." in got[k][1]
+            for k in cases),
+        "and the DM is handed that ending and never the other")
+    out.that(told({}, end={"read_if": []})[0] == ["It is over."],
+             "a scene that says nothing about quests reads as it always did")
+
+    # -- what is refused ---------------------------------------------------
+    def refused(**kw: object) -> str:
+        try:
+            book(**kw)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    def reads(**kw: object) -> str:
+        return refused(end={"read_if": [{"says": "x", **kw}]})
+
+    bad = {
+        "a helper who is not in the fight": refused(quests=[
+            {**QUESTS[2], "keeps": "Nobody"}, *QUESTS[:2]]),
+        "a helper in a scene with no fight": refused(quests=[
+            {**QUESTS[2], "done_when": "end"}, *QUESTS[:2]]),
+        "a quest that is not there": reads(done=["zzz"]),
+        "no quest at all": reads(),
+        "no words": refused(end={"read_if": [{"done": ["a"]}]}),
+        "a count with nothing to count": reads(done=["a"], least=1),
+        "quests to count and no count": reads(among=["a", "b"]),
+        "a count past the end": reads(among=["a"], least=2),
+        "a word it does not know": reads(done=["a"], when="now"),
+    }
+    out.that(all(bad.values()), "and a module that asks for the impossible is "
+             "refused", f"let through: {[k for k, v in bad.items() if not v]}")
+
+
 def being_bloodied_is_a_question_with_an_asker(out: Result) -> None:
     """"Enemy attacks never treat you as being bloodied."
 
@@ -181999,6 +182147,11 @@ DRIVERS = {
     "module_cast": (
         a_recurring_character_is_the_same_person_each_time,
         "a recurring character is the same person each time (#944)",
+    ),
+    "quest_endings": (
+        a_book_ends_by_how_its_quests_went,
+        "a book ends by which quests were done, and a quest can hang on a "
+        "helper living (#2069)",
     ),
     "scene_once": (
         the_scene_s_text_is_read_once_and_details_are_spent,
