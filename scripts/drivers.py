@@ -143372,6 +143372,8 @@ def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
     from combat_engine.content import loader
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Mods
+    from combat_engine.engine.dsl import get
     from combat_engine.engine.durations import When
     from combat_engine.engine.types import Condition, DamageType, Team
     from combat_engine.policy import threat as T
@@ -143428,6 +143430,36 @@ def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
         out.that(abs(burnt[-1] / burnt[0] - real / (20 / 11)) < 0.08,
                  f"a burn at {bonus:+d} is worth the turns it lasts",
                  f"{burnt[-1]:.2f} of {burnt[0]:.2f}, lasted {real:.2f}")
+    # Creatures as they are printed: an elite, a solo, one that shrugs off any burn,
+    # one hard to poison and one hard to charm. The last two burns are poison from a
+    # power that is not a poison power, and a charm's.
+    for mob, hitter, ref, kind in (
+            ("m728", "m2093", "m2093a1", None), ("m43", "m2093", "m2093a1", None),
+            ("m475", "m2093", "m2093a1", None), ("m839", "m2093", "m2093a1", None),
+            ("m839", "m5317", "m5317a1", "poison"), ("m6006", "m4634", "m4634a0", "psychic")):
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(11))
+        foe = loader.spawn(w, mob, (8, 6), team=Team.ENEMY)
+        me = loader.spawn(w, hitter, (6, 6), team=Team.PC)
+        Encounter(w).start()
+        kinds = T._burns(w, me, ref)
+        row = get(ref)
+        said = 1 / T.save_chance(w, foe, burns=kinds,
+                                 keywords=frozenset(row.keywords if row else ()))
+        real = lasts(w, foe, me, ongoing=(5, *kinds), by=ref)
+        out.that(len(kinds) == 1 and (kind is None or [k.value for k in kinds] == [kind])
+                 and abs(said - real) < 0.08 * real,
+                 f"{ref}'s burn on {mob} lasts as long as the AI thinks",
+                 f"{kinds}: said {said:.2f}, lasted {real:.2f}")
+        if kind == "poison":
+            now, whole = T._at_once(w, me, ref), T.row_damage(w, me, ref)
+            got = T.expected_vs(w, me, ref, foe)
+            w.need(foe, Mods).items.clear()
+            T.memo(w, T.VS).clear()
+            want = (now + (whole - now) * real * 11 / 20) / whole
+            out.that(want < 0.95 and abs(got / T.expected_vs(w, me, ref, foe) - want) < 0.04,
+                     f"and {ref} is worth that much less against it",
+                     f"{got:.2f}, wanted {want:.2f} of a plain creature's")
+
     for what, (plain, tough) in (("holding", held), ("opening up", helped)):
         out.that(plain > 0 and abs(tough / plain - 11 / 16) < 0.01,
                  f"{what} a creature with +5 to saves is worth 11/16 as much",

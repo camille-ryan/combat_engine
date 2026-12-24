@@ -80,18 +80,19 @@ from combat_engine.engine.types import (
 SAVE_CHANCE = 11 / 20
 
 
-def save_chance(world: Any, eid: int, *, penalty: int = 0, ongoing: bool = False,
+def save_chance(world: Any, eid: int, *, penalty: int = 0,
+                burns: frozenset[DamageType] = frozenset(),
                 conditions: tuple = (), keywords: frozenset = frozenset()) -> float:
     """`SAVE_CHANCE` for this creature, against an effect like this. #2051.
 
-    Its bonuses are asked what a real save at the end of its turn asks them. Two
-    things are left out: a save rolled twice, and what type a burn is.
+    Its bonuses are asked what a real save at the end of its turn asks them. A save
+    rolled twice is left out.
     """
     held = world.get(eid, Mods)
     bonus = penalty + (held.total("save", {
         "actor": eid, "effect": None, "label": "", "when_": "end",
         "conditions": frozenset(conditions), "keywords": keywords,
-        "ongoing": ongoing, "dtype": None, "dtypes": (),
+        "ongoing": bool(burns), "dtype": next(iter(burns), None), "dtypes": tuple(burns),
         "granted_via": "", "granted_by": -1}) if held is not None else 0)
     return min(1.0, max(1 / 20, SAVE_CHANCE + bonus / 20))
 
@@ -673,6 +674,12 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     return _tried(world, eid, ref, (eid, ref))
 
 
+def _burns(world: Any, eid: int, ref: str) -> frozenset[DamageType]:
+    """The kinds of ongoing damage the row leaves. Noted when it is tried."""
+    row_damage(world, eid, ref)
+    return memo(world, ROWS).get((eid, ref, "burns"), frozenset())
+
+
 def _at_once(world: Any, eid: int, ref: str) -> float:
     """`row_damage` without the ongoing damage it leaves."""
     return _tried(world, eid, ref, (eid, ref, "at once"), ticks=Fraction(0))
@@ -703,16 +710,18 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
     scrub(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
+    kinds: set[DamageType] = set()
     try:
-        out = float(expected(w, me, ref, foe, **kw))
+        out = float(expected(w, me, ref, foe, burns=kinds, **kw))
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             scrub(w, me, foe)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            out = float(expected(w, me, ref, foe, **kw))
+            out = float(expected(w, me, ref, foe, burns=kinds, **kw))
     except Exception:
         out = 0.0
     store[key] = out
+    store[eid, ref, "burns"] = frozenset(kinds)
     return out
 
 
@@ -1302,10 +1311,14 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     dmg = row_damage(world, eid, ref)
     if dmg <= 0:
         return 0.0
-    chance = save_chance(world, target, ongoing=True)
-    if chance != SAVE_CHANCE:
-        now = _at_once(world, eid, ref)
-        dmg = now + (dmg - now) * SAVE_CHANCE / chance
+    kinds = _burns(world, eid, ref)
+    if kinds:
+        p = get(ref)
+        chance = save_chance(world, target, burns=kinds,
+                             keywords=frozenset(p.keywords) if p is not None else frozenset())
+        if chance != SAVE_CHANCE:
+            now = _at_once(world, eid, ref)
+            dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
     dmg = after_defences(world, target, row_types(ref), dmg)
     if dmg <= 0:
