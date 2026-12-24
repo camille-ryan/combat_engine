@@ -140290,6 +140290,67 @@ def a_revisited_scene_does_not_raise_the_creatures_it_lost(
         f"{twice_over}",
     )
 
+    # -- the ones who joined late stay dead too, #2019 ---------------------
+    LATE = {**ROOM, "foes": [
+        {"count": 2, "role": "soldier", "rank": "standard"},
+        {"count": 2, "role": "brute", "rank": "standard", "at": 2}]}
+
+    def late(cleared: dict[str, int]) -> run_mod.Step:
+        module = mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [LATE]}, Path("<driver>"))
+        campaign = run_mod.begin(module, seed=11)
+        if cleared:
+            campaign.cleared = {"room": dict(cleared)}
+        return run_mod.step(campaign, module, record=False)
+
+    whole = late({})
+    out.that(
+        len(whole.enemies) == 2 and len(whole.arrived) == 2
+        and len({*whole.enemies, *whole.arrived}) == 4,
+        "the control: on a first visit two start and two more join, all "
+        "four of them different creatures",
+        f"started {whole.enemies}, joined {whole.arrived}",
+    )
+    if len({*whole.enemies, *whole.arrived}) == 4:
+        dead_one, alive_one = whole.enemies
+        came_one, came_two = whole.arrived
+        back = late({dead_one: 1, came_one: 1, came_two: 1})
+        out.that(
+            back.enemies == [alive_one] and back.arrived == [],
+            "a creature that joined late and died does not join again when "
+            "the party comes back",
+            f"started {back.enemies}, joined {back.arrived}",
+        )
+        back = late({dead_one: 1, came_one: 1})
+        out.that(
+            back.enemies == [alive_one] and back.arrived == [came_two],
+            "and one that joined late and lived is still there to meet",
+            f"started {back.enemies}, joined {back.arrived}",
+        )
+        back = late({dead_one: 1, alive_one: 1, came_one: 1})
+        out.that(
+            back.outcome != "skipped" and back.enemies == [came_two],
+            "with everybody who started it dead, the late one who lived is "
+            "who is in the room -- it is not called clear",
+            f"{back.outcome}, started {back.enemies}, joined {back.arrived}",
+        )
+        back = late({r: 1 for r in (*whole.enemies, *whole.arrived)})
+        out.that(
+            back.outcome == "skipped",
+            "and with all four dead the room is clear",
+            f"{back.outcome}, started {back.enemies}, joined {back.arrived}",
+        )
+    from combat_engine.story.reflavour import Reflavour, Wave
+    each = Wave(at=2, every=1, until=4, refs=("mX",), flavour=Reflavour())
+    left, dead = run_mod.still_to_come([each], {"mX": 3}, ["mX"])
+    out.that(
+        [w.at for w in left] == [4] and dead == ["mX", "mX"],
+        "one that comes every round for three rounds, with one death spent "
+        "on the opening board and two left over, comes once more",
+        f"rounds {[w.at for w in left]}, dead {dead}",
+    )
+
     # -- and it survives being written down --------------------------------
     back = save_mod.from_dict(save_mod.to_dict(first))
     out.that(

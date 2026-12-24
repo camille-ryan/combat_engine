@@ -607,9 +607,18 @@ def _fight(
     if standing:
         keep_refs, keep_flavours, gone = survivors(
             dressed.refs, dressed.flavours, standing)
+        dressed.waves, late = still_to_come(dressed.waves, standing, gone)
+        gone += late
+        # Whoever joined late and lived is who is standing here now.
+        lived = [w for w in dressed.waves if w.worth]
+        if not keep_refs and lived:
+            first = min(lived, key=lambda w: w.at)
+            keep_refs = list(first.refs)
+            keep_flavours = [first.flavour] * len(first.refs)
+            dressed.waves = [w for w in dressed.waves if w is not first]
+        dressed.refs = keep_refs
+        dressed.flavours = keep_flavours
         if gone:
-            dressed.refs = keep_refs
-            dressed.flavours = keep_flavours
             step.say(
                 f"Already cleared: {len(gone)} creature(s) killed here "
                 "before and not fielded again.",
@@ -2883,6 +2892,35 @@ def survivors(
             keep_refs.append(ref)
             keep_flavours.append(flavour)
     return keep_refs, keep_flavours, gone
+
+
+def still_to_come(
+    waves: list[Wave], cleared: dict[str, int], gone: list[str],
+) -> tuple[list[Wave], list[str]]:
+    """Take the already-dead off the late arrivals. Returns `(waves, gone)`.
+
+    `gone` in is who `survivors` took off the opening board, so a death is
+    spent once. A repeating wave is opened out into one wave per round first:
+    its dead came from some of its rounds and not from all of them.
+    """
+    budget = dict(cleared)
+    for ref in gone:
+        budget[ref] = budget.get(ref, 0) - 1
+    left: list[Wave] = []
+    late: list[str] = []
+    for wave in waves:
+        for due in range(wave.at, max(wave.at, wave.until) + 1):
+            if not wave.due(due):
+                continue
+            refs, _, dead = survivors(
+                list(wave.refs), [None] * len(wave.refs), budget)
+            for ref in dead:
+                budget[ref] -= 1
+            late += dead
+            if refs:
+                left.append(replace(
+                    wave, at=due, every=0, until=0, refs=tuple(refs)))
+    return left, late
 
 
 def record_fallen(
