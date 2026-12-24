@@ -179611,6 +179611,11 @@ def a_plot_outline_sets_nobody_off(out: Result) -> None:
         "said in a list too short to be a plot": numbered(STEPS[1:]),
         "said where numbers do not run on": plot.replace("2. ", "7. "),
         "said with no list at all": LINE,
+        "said in a list of long entries about the heroes":
+            numbered([x + " The heroes look about." * 30 for x in STEPS]),
+        "said far below a plot with no blank line after it":
+            numbered([*STEPS[:2], STEPS[3], "The PCs rest."])
+            + " The wind blows." * 40 + " " + LINE,
     }
     got = {why: sets_off(f"# The Tower\n\n{page}") for why, page in kept.items()}
     out.that(all(v == "ring the bell" for v in got.values()),

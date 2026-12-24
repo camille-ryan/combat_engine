@@ -404,6 +404,8 @@ def _stems(name: str) -> set[str]:
 
 
 _NUMBERED = re.compile(r"(?m)^[ \t]*(\d{1,2})[.)][ \t]+\S")
+#: The longest a step of a plot gets, in letters. The ten measured stay under.
+_STEP = 500
 _HEROES = re.compile(r"\b(PCs?|heroes|party|adventurers|characters)\b", re.I)
 
 
@@ -412,7 +414,8 @@ def _in_outline(at: int, page: str) -> bool:
 
     A chapter may open with its plot, one numbered line a step. That says
     what happens next, not what makes somebody attack. A map key or a set of
-    directions is numbered too, and does not talk about the heroes. #1870.
+    directions is numbered too, and does not talk about the heroes, or goes
+    on for long at each one. #1870.
     """
     runs: list[list[int]] = []
     for m in _NUMBERED.finditer(page):
@@ -422,10 +425,12 @@ def _in_outline(at: int, page: str) -> bool:
             runs[-1].append(m.start())
     for run in runs:
         gap = re.compile(r"\n[ \t]*\n").search(page, run[-1])
-        end = gap.start() if gap else len(page)
+        end = min(gap.start() if gap else len(page), run[-1] + _STEP)
         steps = [page[a:b] for a, b in
                  zip(run, [*run[1:], end], strict=True)]
-        if (len(run) >= 4 and run[0] <= at < end
+        # Not the last: nobody can tell where that one stops.
+        long = sum(len(s) > _STEP for s in steps[:-1]) * 2 >= len(run) - 1
+        if (len(run) >= 4 and not long and run[0] <= at < end
                 and sum(bool(_HEROES.search(s)) for s in steps) * 2 > len(run)):
             return True
     return False
