@@ -61233,7 +61233,7 @@ def the_marshals_two_choices(out: Result) -> None:
 
     out.that(
         chargen.BUILD_OPTIONS.get(FORK) == THREE
-        and chargen.BUILD_OPTIONS.get(ARCH) == ("plain", "archer"),
+        and chargen.BUILD_OPTIONS[ARCH](()) == ("plain", "archer"),
         "the three leader features are one fork and the archer is a"
         " separate choice, which is the shape Camille ruled for",
         f"leader {chargen.BUILD_OPTIONS.get(FORK)};"
@@ -178055,7 +178055,8 @@ def everybody_starts_somewhere_they_fit(out: Result) -> None:
     world = got.world
     before = set(creatures(world))
     dressed: Any = SimpleNamespace(
-        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2)
+        allies=[huge["ref"]] * 2, ally_flavours=[Reflavour()] * 2,
+        ally_names=[])
     stood = field_allies(world, dressed)
     out.that(len(stood) == 2 and not wrong(world),
              "two Huge allies walk on beside the party and fit",
