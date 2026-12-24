@@ -64177,8 +64177,11 @@ def the_kit_a_character_needs_for_its_job(out: Result) -> None:
     from combat_engine.engine.rng import Rng
 
     def dealt(cls: str, race: str = "") -> list[str]:
+        # The feat is fixed: one that teaches a symbol puts it in the hand, and
+        # then there is rightly none in the kit.
         world = World(Grid(24, 16), Rng(3), Bus())
-        eid = spawn(world, Character(cls=cls, level=1, race=race), (2, 2))
+        eid = spawn(world, Character(cls=cls, level=1, race=race,
+                                     feats=("f171",)), (2, 2))
         held = world.get(eid, Gear)
         return sorted(held.carried) if held is not None else []
 
@@ -153278,7 +153281,10 @@ def a_page_can_put_its_own_pillars_in_a_room(out: Result) -> None:
         (x, y) for x in range(4, 12, 2) for y in range(12)]
     try:
         for seed in range(1, 9):
-            book = mod.parse(raw({"tree": 12}), Path("<driver>"))
+            # No printed price: only then are traps drawn. #2133.
+            said_ = raw({"tree": 12})
+            del said_["scenes"][0]["xp"]
+            book = mod.parse(said_, Path("<driver>"))
             with contextlib.suppress(Stop):
                 run.step(run.begin(book, seed=seed), book, record=False)
     finally:
