@@ -3762,23 +3762,28 @@ def history() -> int:
         # means, and it is how this was used before there was a hook.
         where = [a for a in sys.argv[1:]
                  if not a.startswith("--") and a != "--staged"]
-        path = pathlib.Path(where[0]) if where else (
-            ROOT / ".git" / "COMMIT_EDITMSG")
-        if not path.exists():
-            print(f"{path}: no such message file", file=sys.stderr)
-            return 1
-        # A message's comment lines are stripped by git before the commit
-        # lands, so a name inside one is not published. Dropping them here
-        # keeps the gate from failing on the instructions git itself adds.
-        text = "\n".join(
-            line for line in path.read_text().splitlines()
-            if not line.startswith("#")
-        )
-        found = scan(text)
-        for _name, ref in found:
-            print(f"  the message names {ref}")
-        print(f"\n{len(found)} name(s) in {path.name}")
-        return 1 if found else 0
+        # Every file given is read. It used to read the first and say nothing
+        # about the rest, and two names reached an issue that way.
+        paths = [pathlib.Path(w) for w in where] or [
+            ROOT / ".git" / "COMMIT_EDITMSG"]
+        total = 0
+        for path in paths:
+            if not path.exists():
+                print(f"{path}: no such message file", file=sys.stderr)
+                return 1
+            text = path.read_text()
+            # Git strips its own instructions before the commit lands, so a
+            # name inside one is not published. Only where git wrote them: in
+            # an issue, or a message given with `-F`, a `#` line is published.
+            if "# Please enter the commit message" in text:
+                text = "\n".join(line for line in text.splitlines()
+                                 if not line.startswith("#"))
+            found = scan(text)
+            for _name, ref in found:
+                print(f"  the message names {ref}")
+            print(f"\n{len(found)} name(s) in {path.name}")
+            total += len(found)
+        return 1 if total else 0
 
     log = subprocess.run(
         ["git", "log", "--format=%H%x00%B%x01"], cwd=ROOT,

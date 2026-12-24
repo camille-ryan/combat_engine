@@ -322,6 +322,33 @@ WHENS = {
 
 
 @dataclass(frozen=True)
+class Until:
+    """Everything here has to be so. 0, False and empty ask nothing. #1873."""
+
+    bloodied: bool = False
+    #: At this many hit points or fewer.
+    hp: int = 0
+    #: No more than this many of its side still fighting, itself counted.
+    left: int = 0
+    #: This many of somebody are dead: the page's name for them, and how many.
+    fallen: tuple[tuple[str, int], ...] = ()
+
+
+#: How a foe stops.
+STOPS = ("runs", "yields")
+
+
+@dataclass(frozen=True)
+class Quits:
+    """When a foe stops fighting, by the page. Any one of `when` will do."""
+
+    when: tuple[Until, ...] = ()
+    how: str = "runs"
+    #: The page's own words as it does, to the players.
+    says: str = ""
+
+
+@dataclass(frozen=True)
 class FoeSpec:
     """One line of a scene's opposition: *four of something, roughly like this*.
 
@@ -340,6 +367,9 @@ class FoeSpec:
     words: tuple[str, ...] = ()
     role: str = ""
     rank: str = "standard"
+    #: The level the page prints for it. Read only when somebody else has to
+    #: stand in. 0 is "the page gives none". #1997.
+    level: int = 0
     #: The round this line walks on. 1 is on the board before the first
     #: turn, which is what every line meant before arrivals existed. #962.
     at: int = 1
@@ -379,6 +409,8 @@ class FoeSpec:
     when: tuple[str, str | int] | None = None
     #: The page's own words as they arrive, to the players.
     says: str = ""
+    #: When it runs or gives up. None fights to the death. #1873.
+    quits: Quits | None = None
 
     @property
     def arrives(self) -> bool:
@@ -1677,6 +1709,9 @@ class Scene:
     no_night: str = ""
     #: What happens while they sleep here, where the page says so.
     asleep: str = ""
+    #: The page's own ending, read out if nobody in the party lives through
+    #: this fight. **Said to the players.** #2027.
+    if_wiped: str = ""
 
     #: The puzzle a `puzzle` scene runs. #960.
     puzzle: Puzzle | None = None
@@ -2140,6 +2175,49 @@ def _as_when(
     return word, value
 
 
+def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
+    """When this foe stops, or None for one that never does. #1873."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) - {"when", "how", "says"}:
+        problems.append(
+            f"{where}: quits takes when, how and says, got {raw!r}")
+        return None
+    how = raw.get("how", "runs")
+    if how not in STOPS:
+        problems.append(
+            f"{where}: quits how {how!r} is not one of {', '.join(STOPS)}")
+        return None
+    said = raw.get("when")
+    if not isinstance(said, list) or not said:
+        problems.append(
+            f"{where}: quits when is a list, and any one of it will do")
+        return None
+
+    def count(got: Any) -> bool:
+        return isinstance(got, int) and not isinstance(got, bool) and got > 0
+
+    whens = []
+    for one in said:
+        fallen = one.get("fallen", {}) if isinstance(one, dict) else None
+        if (not isinstance(one, dict) or not one
+                or set(one) - {"bloodied", "hp", "left", "fallen"}
+                or one.get("bloodied", True) is not True
+                or any(k in one and not count(one[k]) for k in ("hp", "left"))
+                or not isinstance(fallen, dict)
+                or ("fallen" in one and not fallen)
+                or not all(count(n) for n in fallen.values())):
+            problems.append(
+                f"{where}: quits when takes bloodied (true), hp, left (counts) "
+                f"and fallen (a name and a count), got {one!r}")
+            continue
+        whens.append(Until(
+            bloodied="bloodied" in one, hp=one.get("hp", 0),
+            left=one.get("left", 0),
+            fallen=tuple((str(k).strip(), n) for k, n in fallen.items())))
+    return Quits(tuple(whens), how, str(raw.get("says", "")).strip())
+
+
 def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
     if not isinstance(raw, dict):
         problems.append(f"{where}: a foe must be an object, got {type(raw).__name__}")
@@ -2211,12 +2289,13 @@ def _as_foe(raw: Any, where: str, problems: list[str]) -> FoeSpec:
                 powers += (ref,)
     return FoeSpec(
         count=count, name=str(raw.get("name", "")).strip(),
-        words=words, role=role, rank=rank,
+        words=words, role=role, rank=rank, level=whole("level"),
         at=at, every=every, until=until,
         worth=bool(raw.get("worth", True)),
         per_hero=bool(raw.get("per_hero", False)),
         powers=powers,
         when=_as_when(raw, where, problems),
+        quits=_as_quits(raw.get("quits"), where, problems),
         says=str(raw.get("says", "")).strip(),
     )
 
@@ -3069,6 +3148,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if ahead and not rolls:
         problems.append(f"{where}: ahead is only read where a challenge is "
                         "rolled")
+    if raw.get("if_wiped") and kind != "combat":
+        problems.append(f"{where}: if_wiped is what is read when a fight kills "
+                        f"the whole party, and a {kind} scene has no fight")
     if_lost = raw.get("xp_if_lost", False)
     if not isinstance(if_lost, bool):
         problems.append(f"{where}: xp_if_lost must be true or false, got "
@@ -3144,6 +3226,15 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     allies = tuple(
         _as_foe(a, where, problems) for a in raw.get("allies", ())
     )
+    here = {f.name for f in foes}
+    for f in foes:
+        for want in f.quits.when if f.quits else ():
+            if missing := [n for n, _ in want.fallen if n not in here]:
+                problems.append(
+                    f"{where}: quits waits on {', '.join(missing)} falling, "
+                    "and no foe here has that name")
+    if any(a.quits for a in allies):
+        problems.append(f"{where}: quits is for a foe; an ally's is not built")
     # **An ally is there from the start.** A round was accepted here and
     # ignored: they stood on the board before the first turn. #2017.
     if any(a.arrives for a in allies):
@@ -3670,6 +3761,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
         asleep=str(raw.get("asleep", "")).strip(),
+        if_wiped=str(raw.get("if_wiped", "")).strip(),
     )
 
 

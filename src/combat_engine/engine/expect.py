@@ -247,6 +247,8 @@ class Ledger(Cast):
     def _setup(self, prefix: list[tuple[bool, bool, int]]) -> None:
         self._prefix = prefix
         self._at = 0
+        #: The kinds of ongoing damage it has laid on its target.
+        self.laid_burns: set[DamageType] = set()
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
 
@@ -462,12 +464,8 @@ class Ledger(Cast):
         the printed save. Two things it does **not** read, said here so the
         next reader does not take the figure for more than it is:
 
-        * **a save bonus or penalty.** The target's `save_mod` moves the
-          real number and is not consulted, so a creature with a bonus to
-          saves is priced as though it had none. That is a bounded error in
-          a known direction and reading it would mean pricing against a
-          *particular* target's modifiers, which the rest of this ledger
-          deliberately does not do.
+        * **a save bonus or penalty.** That is a *particular* target's, and
+          `policy/threat.py` asks it, by the kinds of burn noted here. #2051.
         * **resistance and immunity**, which `Cast.ongoing` applies when the
           damage lands. Same reasoning as the dice above: this records what
           the row offers, and `expected` is handed a board to measure
@@ -480,6 +478,9 @@ class Ledger(Cast):
         if who is None:
             return None
         self._dealt(who, ("ongoing", 0, int(amount), 0, False, 0))
+        if who == self.target:
+            self.laid_burns.update(kw.get("dtypes") or _a[:1] or (
+                kw.get("dtype", DamageType.UNTYPED),))
         return None
 
     def hit(self, *, on: int | None = None, half: bool = False) -> int:
@@ -574,10 +575,12 @@ class _Mean:
 
 def expected(world: Any, me: int, ref: str, target: int, *,
              cap: int = 6, crits: bool = True,
-             ticks: Fraction = ONGOING_TICKS) -> Fraction:
+             ticks: Fraction = ONGOING_TICKS,
+             burns: set[DamageType] | None = None) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
 
-    `ticks` is how many turns ongoing damage lasts; 0 leaves it out.
+    `ticks` is how many turns ongoing damage lasts; 0 leaves it out. `burns` is
+    filled with the kinds of ongoing damage any path leaves.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -635,9 +638,14 @@ def expected(world: Any, me: int, ref: str, target: int, *,
                 return None, r
             # What this Ledger lays it only notes down. One left standing was laid by
             # another power, or by a rider. #2041.
-            burns = sum(eff.ongoing[0] for eff in world.effects.of(target)
-                        if eff.ongoing and eff.id not in live)
-            return worth(c.lines, ticks) + sum(foreign) + ticks * burns, None
+            left = [eff for eff in world.effects.of(target)
+                    if eff.ongoing and eff.id not in live]
+            if burns is not None:
+                burns.update(c.laid_burns)
+                for e in left:
+                    burns.update(e.ongoing_types or (e.ongoing[1],))
+            return (worth(c.lines, ticks) + sum(foreign)
+                    + ticks * sum(e.ongoing[0] for e in left)), None
         finally:
             world.bus.off(sub)
             world.rng = was
