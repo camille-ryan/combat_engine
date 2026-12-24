@@ -517,14 +517,15 @@ class Ledger(Cast):
 ONGOING_TICKS = Fraction(20, 11)
 
 
-def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]]) -> Fraction:
+def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]],
+          ticks: Fraction = ONGOING_TICKS) -> Fraction:
     """Expected damage of one recorded path, exactly."""
     total = Fraction(0)
     for kind, dice, bonus, enh, crit, hc in lines:
         if kind == "half":
             total += halved(dice, int(bonus))
         elif kind == "ongoing":
-            total += ONGOING_TICKS * bonus
+            total += ticks * bonus
         elif kind == "flat":
             total += bonus
         elif crit:
@@ -571,8 +572,11 @@ class _Mean:
 
 
 def expected(world: Any, me: int, ref: str, target: int, *,
-             cap: int = 6, crits: bool = True) -> Fraction:
+             cap: int = 6, crits: bool = True,
+             ticks: Fraction = ONGOING_TICKS) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
+
+    `ticks` is how many turns ongoing damage lasts; 0 leaves it out.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -632,7 +636,7 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             # another power, or by a rider. #2041.
             burns = sum(eff.ongoing[0] for eff in world.effects.of(target)
                         if eff.ongoing and eff.id not in live)
-            return worth(c.lines) + sum(foreign) + ONGOING_TICKS * burns, None
+            return worth(c.lines, ticks) + sum(foreign) + ticks * burns, None
         finally:
             world.bus.off(sub)
             world.rng = was

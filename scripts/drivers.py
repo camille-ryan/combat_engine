@@ -143235,6 +143235,75 @@ def a_power_that_charges_is_worth_what_its_charge_does(out: Result) -> None:
     out.that(distance_between(b, me, foe) == 1, "a plain blow is still tried side by side")
 
 
+def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
+    """The turns the AI counts on, set against saves the engine really rolls: for
+    creatures with different bonuses, and for a bonus that covers one kind of effect.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, DamageType, Team
+    from combat_engine.policy import threat as T
+
+    stun, slow = (Condition.STUNNED,), (Condition.SLOWED,)
+
+    def posed(bonus: int, when: Any = None, who: str = "m2093") -> tuple[Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(11))
+        foe = loader.spawn(w, "m134", (8, 6), team=Team.ENEMY)
+        me = loader.spawn(w, who, (7, 6), team=Team.PC)
+        Encounter(w).start()
+        if bonus:
+            Cast(world=w, me=foe, ref="driver").bonus(
+                "save", bonus, on=foe, until=When.ENCOUNTER, when=when)
+        return w, foe, me
+
+    def lasts(w: Any, foe: int, me: int, tries: int = 1500, **kw: Any) -> float:
+        turns = 0
+        for _ in range(tries):
+            eff = w.effects.apply(foe, me, When.SAVE_ENDS, label="driver", **kw)
+            while eff.id in w.effects.live:
+                turns += 1
+                w.effects.save(eff)
+        return turns / tries
+
+    def only_stuns(ctx: dict) -> bool:
+        return Condition.STUNNED in ctx["conditions"]
+
+    for bonus, when, conds, penalty in ((0, None, stun, 0), (2, None, stun, 0),
+                                        (5, None, stun, 0), (0, None, stun, -5),
+                                        (5, only_stuns, stun, 0), (5, only_stuns, slow, 0)):
+        w, foe, me = posed(bonus, when)
+        laid = T.Laid(when=When.SAVE_ENDS, conditions=conds, save=penalty)
+        said = T._turns(w, foe, laid, T.ROUNDS_OF)
+        real = lasts(w, foe, me, conditions=conds, save_mod=penalty)
+        out.that(abs(said - real) < 0.08 * real,
+                 f"{conds[0].value} at {bonus:+d}{' for stuns' if when else ''}, "
+                 f"{penalty:+d} to the save, lasts as long as the AI thinks",
+                 f"said {said:.2f}, lasted {real:.2f}")
+
+    # What the choices read, and not only the odds.
+    held, helped, burnt = [], [], []
+    laid = (T.Laid(when=When.SAVE_ENDS, conditions=stun, grants_ca=True),)
+    share = 0.0
+    for bonus in (0, 5):
+        w, foe, me = posed(bonus, who="m3472")
+        held.append(T.denial(w, foe, laid))
+        helped.append(T.enabled(w, foe, laid))
+        w, foe, me = posed(bonus)
+        whole, now = T.expected_vs(w, me, "m2093a1", foe), T._at_once(w, me, "m2093a1")
+        share = share or whole / T.row_damage(w, me, "m2093a1")
+        burnt.append(whole / share - now)
+        real = lasts(w, foe, me, ongoing=(5, DamageType.FIRE))
+        out.that(abs(burnt[-1] / burnt[0] - real / (20 / 11)) < 0.08,
+                 f"a burn at {bonus:+d} is worth the turns it lasts",
+                 f"{burnt[-1]:.2f} of {burnt[0]:.2f}, lasted {real:.2f}")
+    for what, (plain, tough) in (("holding", held), ("opening up", helped)):
+        out.that(plain > 0 and abs(tough / plain - 11 / 16) < 0.01,
+                 f"{what} a creature with +5 to saves is worth 11/16 as much",
+                 f"{tough:.2f} of {plain:.2f}")
+
+
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
     from combat_engine.policy import threat as T
 
@@ -180844,6 +180913,10 @@ DRIVERS = {
     "a_charge_needs_room": (
         a_power_that_charges_is_worth_what_its_charge_does,
         "a power that begins with a charge is worth something (#2039)",
+    ),
+    "a_save_ends_it_sooner": (
+        an_effect_is_priced_by_the_save_that_ends_it,
+        "the AI asks the target's own bonus to saves (#2051)",
     ),
     "one_name_inside_another": (
         one_refs_effect_is_not_anothers,

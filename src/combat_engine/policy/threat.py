@@ -49,6 +49,7 @@ import contextlib
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import cache, partial
 from typing import Any
 from weakref import WeakKeyDictionary
@@ -63,7 +64,7 @@ from combat_engine.engine.components import (
     Powers,
     Side,
 )
-from combat_engine.engine.durations import When
+from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
     ActionType,
@@ -77,6 +78,31 @@ from combat_engine.engine.types import (
 #: `roll.total + bonus >= 10` (`durations.py`), so eleven faces in twenty succeed.
 #: Derived rather than typed so it tracks the rule if the rule ever moves.
 SAVE_CHANCE = 11 / 20
+
+
+def save_chance(world: Any, eid: int, *, penalty: int = 0, ongoing: bool = False,
+                conditions: tuple = (), keywords: frozenset = frozenset()) -> float:
+    """`SAVE_CHANCE` for this creature, against an effect like this. #2051.
+
+    Its bonuses are asked what a real save at the end of its turn asks them. Two
+    things are left out: a save rolled twice, and what type a burn is.
+    """
+    held = world.get(eid, Mods)
+    bonus = penalty + (held.total("save", {
+        "actor": eid, "effect": None, "label": "", "when_": "end",
+        "conditions": frozenset(conditions), "keywords": keywords,
+        "ongoing": ongoing, "dtype": None, "dtypes": (),
+        "granted_via": "", "granted_by": -1}) if held is not None else 0)
+    return min(1.0, max(1 / 20, SAVE_CHANCE + bonus / 20))
+
+
+def _turns(world: Any, eid: int, one: Laid, table: dict[When, float]) -> float:
+    """How many turns this effect would last on this creature."""
+    if one.when is not When.SAVE_ENDS:
+        return table.get(one.when, 0.0)
+    return 1 / save_chance(world, eid, penalty=one.save, conditions=one.conditions,
+                           keywords=one.keywords)
+
 
 #: How many of the affected creature's turns each duration covers.
 #:
@@ -644,12 +670,21 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     `expected_vs` is what scales it to a real target. Against the baseline so that
     two rows, and two creatures, are comparable.
     """
+    return _tried(world, eid, ref, (eid, ref))
+
+
+def _at_once(world: Any, eid: int, ref: str) -> float:
+    """`row_damage` without the ongoing damage it leaves."""
+    return _tried(world, eid, ref, (eid, ref, "at once"), ticks=Fraction(0))
+
+
+def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
+    """What the row does on the measuring board, kept under `key`."""
     from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
     from combat_engine.engine.movement import place
 
     store = memo(world, ROWS)
-    key = (eid, ref)
     got = store.get(key)
     if got is not None:
         return got
@@ -669,12 +704,12 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
     try:
-        out = float(expected(w, me, ref, foe))
+        out = float(expected(w, me, ref, foe, **kw))
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
             scrub(w, me, foe)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
-            out = float(expected(w, me, ref, foe))
+            out = float(expected(w, me, ref, foe, **kw))
     except Exception:
         out = 0.0
     store[key] = out
@@ -942,6 +977,9 @@ class Laid:
     #: Defence penalties the effect imposes, by `Defense`. The other half of
     #: enablement: this is the printed "-2 to AC" that scored nothing at all.
     defences: tuple[tuple[Any, int], ...] = ()
+    #: What it does to the save against itself, and what a bonus to saves may ask of it.
+    save: int = 0
+    keywords: frozenset = frozenset()
 
 
 #: Per (board, caster, row), what that row lays. Cached because it costs a Ledger
@@ -1030,7 +1068,8 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
             if isinstance(what, Defense):
                 defs[what] = defs.get(what, 0) + m.value
         laid = Laid(when=_shortened(eff.when, conds), conditions=conds, mods=mods,
-                    grants_ca=ca, defences=tuple(sorted(defs.items())))
+                    grants_ca=ca, defences=tuple(sorted(defs.items())),
+                    save=eff.save_mod, keywords=keywords_of(eff))
         # **Deduplicated, because `expected` runs the body once per outcome path**
         # and each run lays the effect again. A row that rolls twice left four
         # identical immobilisations standing, and counting them would have priced
@@ -1263,6 +1302,10 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     dmg = row_damage(world, eid, ref)
     if dmg <= 0:
         return 0.0
+    chance = save_chance(world, target, ongoing=True)
+    if chance != SAVE_CHANCE:
+        now = _at_once(world, eid, ref)
+        dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
     dmg = after_defences(world, target, row_types(ref), dmg)
     if dmg <= 0:
@@ -1605,7 +1648,8 @@ def denial(world: Any, target: int, laid: Sequence[Laid],
     # condition, and shared an answer with an effect that does nothing. #1944.
     store = memo(world, DENIED)
     key = (getattr(world, "round", 0), target,
-           tuple((o.when, from_rules(o.conditions, o.mods)) for o in laid), pushed)
+           tuple((_turns(world, target, o, ROUNDS_OF), from_rules(o.conditions, o.mods))
+                 for o in laid), pushed)
     hit = store.get(key)
     if hit is not None:
         return hit
@@ -1629,7 +1673,7 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
     # whole round.
     entries = list(laid) or ([Laid(when=When.EOTNT)] if where else [])
     for one in entries:
-        turns = ROUNDS_OF.get(one.when, 0.0)
+        turns = _turns(world, target, one, ROUNDS_OF)
         if not turns:
             continue
         pin = from_rules(one.conditions, one.mods)
@@ -1667,7 +1711,7 @@ def enabled(world: Any, target: int, laid: Sequence[Laid]) -> float:
         return 0.0
     best = 0.0
     for one in laid:
-        turns = ENABLE_ROUNDS.get(one.when, 0.0)
+        turns = _turns(world, target, one, ENABLE_ROUNDS)
         if not turns:
             continue
         # Combat advantage is +2, and a defence penalty is its own size. Both are
