@@ -47,11 +47,13 @@ def levels(book: module.Module) -> dict[str, int]:
     return out
 
 
-def play(path: Path, scene: str, level: int, seed: int) -> dict:
+def play(path: Path, scene: str, level: int, seed: int,
+         themed: bool = True) -> dict:
     book = module.load(path)
     campaign = run.begin(book, seed=seed)
     campaign.party = Party.of(
-        run.party_for(book.party_size), level=level, seed=seed)
+        run.party_for(book.party_size), level=level, seed=seed,
+        themed=themed)
     campaign.scene = scene
     made = run.step(campaign, book, record=False)
     return {
@@ -82,6 +84,8 @@ def main() -> int:
     ap.add_argument("--level", type=int, default=0)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--no-themes", action="store_true",
+                    help="deal the heroes no theme")
     args = ap.parse_args()
     if bool(args.scene) == args.all:
         ap.error("name one scene, or say --all")
@@ -108,7 +112,8 @@ def main() -> int:
     want = [(copy, scene, args.level or due[scene], seed) for scene in fights
             for copy in paths for seed in range(1, args.seeds + 1)]
     with ProcessPoolExecutor(max(1, args.jobs)) as pool:
-        going = {pool.submit(play, paths[key[0]], *key[1:]): key
+        going = {pool.submit(play, paths[key[0]], *key[1:],
+                             themed=not args.no_themes): key
                  for key in want if key not in kept}
         for done in as_completed(going):
             key = going[done]

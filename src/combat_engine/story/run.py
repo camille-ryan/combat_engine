@@ -431,6 +431,7 @@ def begin(module: Module, *, seed: int = 0, pcs: list[str] | None = None) -> Cam
     """A fresh campaign at the module's opening scene."""
     party = Party.of(
         pcs or party_for(module.party_size), level=module.party_level, seed=seed,
+        themed=True,
     )
     return Campaign(
         module=module.id, seed=seed, scene=module.start,

@@ -61,7 +61,7 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
-from .themes import later, starts_with
+from .themes import deal_theme, later, starts_with
 
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the

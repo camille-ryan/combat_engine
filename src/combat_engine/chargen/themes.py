@@ -8,6 +8,11 @@ Elemental Chaos p38, Heroes of the Feywild p104).
 from __future__ import annotations
 
 from functools import cache
+from random import Random
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from . import Build
 
 
 @cache
@@ -90,3 +95,38 @@ def lacks(theme: str, race: str, cls: str, skills: list[str]) -> dict[str, tuple
     has = {"race": {race}, "class": {cls}, "skill": {s.lower() for s in skills}}
     return {what: want for what, want in NEEDS.get(theme, {}).items()
             if not has[what] & set(want)}
+
+
+#: Themes whose first power works off an ability it names, any one of them. The
+#: rest say *highest* or *primary*, or need none. Read off each card by hand.
+LEANS: dict[str, tuple[str, ...]] = {
+    "x7_859": ("wis", "cha"),
+    "x7_868": ("str", "dex"),
+    "x7_927": ("int", "wis", "cha"),
+    "x7_990": ("cha",),
+}
+
+#: Themes whose first power does nothing for a dealt hero here, and why. A
+#: player may still pick one.
+IDLE: dict[str, str] = {
+    "x7_850": "needs an animal minion, which the theme does not hand over here",
+    "x7_854": "waits on a monster knowledge check, which a story never asks for",
+    "x7_986": "rolls a skill check again outside a fight",
+    "x7_988": "needs an item nobody is dealt",
+    "x7_989": "helps to look for something outside a fight",
+}
+
+
+def deal_theme(rng: Random, race: str, cls: str, build: Build,
+               skills: list[str]) -> str:
+    """A theme for a hero nobody chose one for, or `""`. #1740.
+
+    Any this hero may take, that gives something at once, and whose first
+    power does not lean on an ability the hero is weak in. #1700.
+    """
+    strong = {build.primary.value, build.secondary.value}
+    fits = [t for t in themes()
+            if starts_with(t) and t not in IDLE
+            and not lacks(t, race, cls, skills)
+            and (t not in LEANS or strong & set(LEANS[t]))]
+    return rng.choice(fits) if fits else ""

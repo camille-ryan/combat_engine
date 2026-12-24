@@ -271,11 +271,15 @@ def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
     return ref
 
 
-def ask_theme(answer: Answerer, show: int | None) -> str:
-    """One theme or none. None unless a player says so. #1740."""
-    options = [Option(ref=r) for r in (NONE, *themes.themes()[:show])]
+def ask_theme(answer: Answerer, show: int | None, dealt: str = "") -> str:
+    """One theme or none. The usual answer is `dealt`, or none. #1740."""
+    refs = [NONE, *themes.themes()[:show]]
+    if dealt and dealt not in refs:
+        refs.insert(1, dealt)
+    options = [Option(ref=r) for r in refs]
     took = options[answer(Question(
-        key="theme", prompt="A theme?", options=options, default=0))].ref
+        key="theme", prompt="A theme?", options=options,
+        default=_index_of(options, dealt or NONE)))].ref
     return "" if took == NONE else took
 
 
@@ -332,9 +336,12 @@ def ask_skills(answer: Answerer, cls: str, race: str, chassis: str,
 
 def interview(
     answer: Answerer, *, level: int = 1, seed: int = 0, cls: str = "",
-    race: str = "", show: int | None = SHOW,
+    race: str = "", show: int | None = SHOW, themed: bool = False,
 ) -> Sheet:
     """Walk somebody through a character and hand back a `Sheet`.
+
+    `themed` deals a theme as the usual answer. Off for a player, who is
+    asked, and whose usual answer is none. #1740.
 
     `cls` and `race` skip their questions, for a caller who already knows.
 
@@ -440,7 +447,6 @@ def interview(
     history = ask_background(
         answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
         records, show, chassis)
-    theme = ask_theme(answer, show)
     god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
            if chargen.DEAL_DEITY else "")
     race2, race2_power = chargen.deal_second_race(
@@ -453,6 +459,9 @@ def interview(
     before = ask_skills(
         answer, cls, race, chassis,
         chargen.class_training(cls, race, stream, chassis=chassis))
+    theme = ask_theme(answer, show, chargen.deal_theme(
+        Random(f"{seed}:{cls}:theme"), race, cls, build, sorted(before))
+        if themed else "")
 
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
@@ -679,6 +688,8 @@ def interview(
     )
 
 
-def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "") -> Sheet:
+def dealt(cls: str, *, level: int = 1, seed: int = 0, race: str = "",
+          themed: bool = False) -> Sheet:
     """What `Party.of` would deal for that class. The control."""
-    return interview(take_default, level=level, seed=seed, cls=cls, race=race)
+    return interview(take_default, level=level, seed=seed, cls=cls, race=race,
+                     themed=themed)
