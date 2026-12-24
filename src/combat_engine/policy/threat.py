@@ -1339,6 +1339,33 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     """`expected_vs` without the memo. Split so the cache has one entry point."""
     from combat_engine.engine.dsl import get
 
+    dmg = _against(world, eid, ref, target)
+    if dmg <= 0:
+        return 0.0
+    p = get(ref)
+    live = p.hit_chance(world, eid, target) if p is not None else None
+    base = _baseline_hit(world, eid, ref)
+    if live is None or base is None or base <= 0:
+        return dmg
+    if attack:
+        live = min(0.95, max(0.05, live + attack / 20))
+    return dmg * live / base
+
+
+def _at_most(world: Any, eid: int, ref: str, target: int) -> float:
+    """What `expected_vs` could not beat: the same row if it never missed. It skips the
+    chance to hit, which is most of the cost. #2047."""
+    dmg = _against(world, eid, ref, target)
+    if dmg <= 0:
+        return 0.0
+    base = _baseline_hit(world, eid, ref)
+    return dmg if base is None or base <= 0 else max(dmg, dmg / base)
+
+
+def _against(world: Any, eid: int, ref: str, target: int) -> float:
+    """What the row deals to this target's defences, before its chance to hit."""
+    from combat_engine.engine.dsl import get
+
     dmg = row_damage(world, eid, ref)
     if dmg <= 0:
         return 0.0
@@ -1351,17 +1378,7 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
             now = _at_once(world, eid, ref)
             dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
-    dmg = after_defences(world, target, row_types(ref), dmg)
-    if dmg <= 0:
-        return 0.0
-    p = get(ref)
-    live = p.hit_chance(world, eid, target) if p is not None else None
-    base = _baseline_hit(world, eid, ref)
-    if live is None or base is None or base <= 0:
-        return dmg
-    if attack:
-        live = min(0.95, max(0.05, live + attack / 20))
-    return dmg * live / base
+    return after_defences(world, target, row_types(ref), dmg)
 
 
 @dataclass(frozen=True)
@@ -1573,7 +1590,7 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
     if not foes:
         return 0.0
     speed = _speed_under(world, eid, pin)
-    best = 0.0
+    tries: list[tuple[float, float, str, int]] = []
     for ref in swings(world, eid):
         p = get(ref)
         if p is None or p.reach is None or p.reach.kind == "personal":
@@ -1590,14 +1607,18 @@ def _per_round(world: Any, eid: int, pin: Pinned | None,
                 continue
             if not anywhere and distance(stand, them.square) > span:
                 continue
-            got = expected_vs(world, eid, ref, target,
-                              attack=pin.attack if pin else 0)
-            if area:
-                got *= min(area_bodies(p.reach.kind, p.reach.size), len(foes))
-            if pin is not None and pin.weakened:
-                got /= 2        # `Rules.weakened`: the damage it deals is halved
-            best = max(best, got)
-    return best
+            times = min(area_bodies(p.reach.kind, p.reach.size), len(foes)) if area else 1
+            tries.append((_at_most(world, eid, ref, target) * times, times, ref, target))
+    # Likeliest first, and stop once nothing left could be better.
+    tries.sort(key=lambda t: -t[0])
+    best = 0.0
+    for top, times, ref, target in tries:
+        if top <= best:
+            break
+        got = expected_vs(world, eid, ref, target, attack=pin.attack if pin else 0) * times
+        best = max(best, got)
+    # `Rules.weakened`: the damage it deals is halved
+    return best / 2 if pin is not None and pin.weakened else best
 
 
 def potential(world: Any, eid: int) -> float:

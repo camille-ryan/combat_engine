@@ -146561,6 +146561,91 @@ def the_ai_prices_a_round_by_the_powers_still_unspent(out: Result) -> None:
              "with nothing spent, what was worked out is kept", f"{len(kept)} kept")
 
 
+def a_round_is_priced_the_same_with_hopeless_attacks_skipped(out: Result) -> None:
+    """The best attack is found without the exact chance to hit of every one. #2047.
+
+    An attack that would not be the best even if it never missed is skipped. Asked
+    of everybody in two real fights, held back in different ways, against the same
+    question with nothing skipped.
+    """
+    from combat_engine import story
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.query import creatures
+    from combat_engine.policy import install, take_turn, threat
+    from combat_engine.policy.doctrine import DoctrinePolicy
+
+    T: Any = threat
+    pins = (None, T.Pinned(weakened=True), T.Pinned(attack=-5), T.Pinned(no_standard=True),
+            T.Pinned(cannot_move=True))
+    asked, posed, wrong, over = [0], 0, [], []
+    pairs = 0
+    exact, most = T.expected_vs, T._at_most
+
+    def counted(*a: Any, **k: Any) -> float:
+        asked[0] += 1
+        return exact(*a, **k)
+
+    def compare(w: Any) -> int:
+        nonlocal posed, pairs
+        full = 0
+        for eid in creatures(w):
+            for pin in pins:
+                for anywhere in (False, True):
+                    quick = T._per_round(w, eid, pin, anywhere=anywhere)
+                    was = asked[0]
+                    T._at_most = lambda *_: float("inf")
+                    try:
+                        slow = T._per_round(w, eid, pin, anywhere=anywhere)
+                    finally:
+                        T._at_most = most
+                    full += asked[0] - was
+                    asked[0] = was
+                    posed += slow > 0
+                    if quick != slow:
+                        wrong.append((eid, pin, anywhere, quick, slow))
+            for ref in T.swings(w, eid):
+                for foe in creatures(w):
+                    if foe != eid:
+                        pairs += 1
+                        got, top = exact(w, eid, ref, foe), most(w, eid, ref, foe)
+                        if got > top + 1e-9:
+                            over.append((ref, foe, got, top))
+        return full
+
+    full = 0
+    T.expected_vs = counted
+    try:
+        for seed, level in ((21, 5), (22, 10)):
+            fielded = story.field_encounter(seed, level)
+            w = fielded.world
+            w.paradigm = fielded.paradigm
+            enc, pol = Encounter(w), DoctrinePolicy()
+            install(w, enc, {}, default=pol)
+            enc.start()
+            while not enc.finished and w.round <= 3:
+                me = w.turn
+                if me is None:
+                    break
+                # Only the comparison is counted, not the turn.
+                T.expected_vs = exact
+                take_turn(w, enc, me, pol)
+                enc.advance()
+                T.expected_vs = counted
+                T.keep_up(w)
+                if enc.index % 3 == 0:
+                    full += compare(w)
+    finally:
+        T.expected_vs, T._at_most = exact, most
+    out.that(posed >= 200, "rounds were priced, in two fights", f"{posed}")
+    out.that(not wrong, "**skipping never changes what a round is worth**",
+             f"{len(wrong)} of {posed}, first {wrong[:1]}")
+    out.that(pairs >= 200 and not over,
+             "no attack is ever worth more than it would be if it never missed",
+             f"{len(over)} of {pairs}, first {over[:1]}")
+    out.that(asked[0] * 4 < full * 3, "and it asks for at least a quarter fewer",
+             f"{asked[0]} against {full}")
+
+
 def a_row_is_asked_about_every_event_its_trigger_names(out: Result) -> None:
     """Rows that name no such event are skipped, and nothing else may be.
 
@@ -185120,6 +185205,10 @@ DRIVERS = {
     "prices_follow_spent_powers": (
         the_ai_prices_a_round_by_the_powers_still_unspent,
         "a creature that has used up its best power is priced without it at once (#2088)",
+    ),
+    "hopeless_attacks_are_skipped": (
+        a_round_is_priced_the_same_with_hopeless_attacks_skipped,
+        "an attack that could not be the best is skipped, and the price is the same (#2047)",
     ),
     "only_who_could_answer": (
         a_row_is_asked_about_every_event_its_trigger_names,
