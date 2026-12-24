@@ -146290,6 +146290,9 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
     from combat_engine import story
     from combat_engine.engine import Encounter
     from combat_engine.engine.actions import legal
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Budget, Gear
+    from combat_engine.engine.durations import When
     from combat_engine.policy import doctrine as D
     from combat_engine.policy import install
     from combat_engine.policy import threat as T
@@ -146309,6 +146312,33 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
              and all(e.seq == n for n, e in enumerate(b.bus.log)),
              "and wiping the board gives no event number out twice",
              f"{before} events, then {len(b.bus.log)}")
+    # A penalty the last try laid was there while a stance was tried, and it was put
+    # back for good. A reaction the last try spent stayed spent. #2137.
+    T.clear()
+    T.row_damage(w, eid, "m5444a0")
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    b.need(me, Budget).immediate_round = b.round
+    T.scrub(b, me, foe)
+    out.that(b.need(me, Budget).immediate_round != b.round,
+             "a reaction spent in one try is there for the next")
+    b.need(me, Gear).stowed.add("drv")
+    T.scrub(b, me, foe)
+    out.that("drv" not in b.need(me, Gear).stowed,
+             "**and so is a weapon that was put away**")
+    Cast(world=w, me=eid, ref="p12662").stance(label="p12662")
+    out.that(bool(w.effects.stances_of(eid)), "premise: it stands in a stance")
+    T.clear()
+    sound = T.row_damage(w, eid, "m5444a0")
+    for ref in T.swings(w, eid):
+        T.row_damage(w, eid, ref)
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    Cast(world=b, me=foe, ref="drv").penalty("attack", 6, on=me, until=When.EONT)
+    T.stance_gain(w, eid, "p12662")
+    T.memo(w, T.ROWS).clear()
+    after = T.row_damage(w, eid, "m5444a0")
+    out.that(sound == after > 0, "**nor does what the last try laid, once a stance is tried**",
+             f"alone {sound}, after a stance {after}")
+
     # This one rolls a check when it is tried. #2136.
     seen = []
     for _ in range(12):
@@ -146368,7 +146398,7 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     from combat_engine.content import dummy
     from combat_engine.engine import Bus, Encounter, Grid, Rng, World
     from combat_engine.engine.cast import Cast
-    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.components import Gear, Health, Movement
     from combat_engine.engine.durations import When
     from combat_engine.engine.events import Note
     from combat_engine.engine.types import Condition, Team
@@ -146441,6 +146471,26 @@ def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None
     out.that(after == fresh < before,
              "**and so is one that applies to that attack and no other**",
              f"{before}, kept {after}, fresh {fresh}")
+
+    # One that hands its owner combat advantage and touches no number itself. #2137.
+    alone, _ = ask()
+    lent = c.bonus("gains_ca_when", 1, on=me, until=When.ENCOUNTER)
+    ahead, fresh = ask()
+    out.that(ahead == fresh > alone, "**one that gives combat advantage is noticed too**",
+             f"{alone}, kept {ahead}, fresh {fresh}")
+    if lent is not None:
+        w.effects.end(lent, "drv")
+
+    # One attack is only made from under the ground, and nothing else says it is there.
+    m, digger = _measured("m5303")
+    walks = T.row_damage(m, digger, "m5303a3")
+    T.keep_up(m)
+    m.need(digger, Movement).using = "burrow"
+    m.bus.emit(Note(text="-"))
+    T.keep_up(m)
+    digs = T.row_damage(m, digger, "m5303a3")
+    out.that(digs > walks == 0, "**one that starts to dig is asked again**",
+             f"walking {walks}, digging {digs}")
 
     # There and back again, with nothing cleared: each state keeps its own worth. #2047.
     T.clear()

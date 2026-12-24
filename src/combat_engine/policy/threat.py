@@ -55,11 +55,13 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from combat_engine.engine.components import (
+    Budget,
     Conditions,
     Gear,
     Health,
     Ident,
     Mods,
+    Movement,
     Position,
     Powers,
     Side,
@@ -213,8 +215,10 @@ VERDICT = "verdict"
 PLACED = {VS, ROUND_OF, BEST_CASE, DENIED}
 
 
-#: The modifiers a row's estimate reads.
-_PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range"})
+#: The modifiers a row's estimate reads. The last two say whether its owner has combat
+#: advantage, which is part of the chance to hit. #2137.
+_PRICED = frozenset({"damage", "crit_damage", "attack", "crit_range",
+                     "gains_ca_when", "no_ca_gained"})
 
 
 def _passing(world: Any, eid: int) -> set[int]:
@@ -258,7 +262,7 @@ def _condition(world: Any, eid: int) -> tuple:
 
     held, known = world.get(eid, Mods), world.get(eid, Powers)
     health, gear = world.get(eid, Health), world.get(eid, Gear)
-    under = world.get(eid, Conditions)
+    under, moving = world.get(eid, Conditions), world.get(eid, Movement)
     passing = _passing(world, eid)
     attacks = tuple(r for r in known.all if (p := get(r)) is not None and p.attack
                     ) if known is not None else ()
@@ -275,6 +279,8 @@ def _condition(world: Any, eid: int) -> tuple:
         if under is not None else (),
         health is not None and health.hp * 2 <= health.max_hp,
         tuple((w.ref, w.enhancement) for w in gear.held) if gear is not None else (),
+        # Some attacks are only made from under the ground. #2137.
+        moving.using if moving is not None else "",
     )
 
 
@@ -399,6 +405,9 @@ class _Unspent:
     powers: Powers
     #: How much of its log is forgotten. A row that reads how far it has come reads it.
     told: int
+    #: Its actions and its gear. A try can spend its one reaction a round, or put its
+    #: weapon away. #2137.
+    rest: tuple[Any, ...] = ()
 
 
 def _roll_here(w: Any, me: int) -> None:
@@ -489,7 +498,9 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         place(w, foe, HOME[1])
         had = w.get(me, Powers)
         if had is not None:
-            w.add(me, _Unspent(copy.deepcopy(had), len(w.bus.log)))
+            w.add(me, _Unspent(copy.deepcopy(had), len(w.bus.log),
+                               tuple(copy.deepcopy(c) for kind in (Budget, Gear)
+                                     if (c := w.get(me, kind)) is not None)))
         # It moves as it would in the fight, or it walks off and swings at nobody.
         w.decider = partial(DoctrinePolicy().decide, w)
     except Exception:
@@ -629,6 +640,9 @@ def scrub(w: Any, me: int, foe: int) -> None:
     kept = w.get(me, _Unspent)
     if kept is not None:
         w.add(me, copy.deepcopy(kept.powers))
+        for c in kept.rest:
+            if w.get(me, type(c)) != c:
+                w.add(me, copy.deepcopy(c))
         # Blanked and not cut: some rows remember an event by its number, and a cut
         # would hand the same number out twice.
         log = w.bus.log
@@ -839,6 +853,8 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
         store[key] = 0.0
         return 0.0
     w, me, foe = made
+    # Wiped first: what the last try laid would be put back below, for good. #2137.
+    _afresh(w, me, foe)
     # Without the stance it is in now, which taking this one would end.
     held = w.get(me, Mods)
     kept = held.items if held is not None else []
