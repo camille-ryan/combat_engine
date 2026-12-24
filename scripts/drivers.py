@@ -99976,15 +99976,13 @@ def a_feat_that_trades_takes_something(out: Result) -> None:
                  f"{ref} takes one power of its kind and writes it down", gone)
 
     # `f339` to `f341`: the new power is one of the second class's.
-    from combat_engine.db import game
     from combat_engine.engine import World
     from combat_engine.engine.components import Powers
     from combat_engine.engine.events import Bus
     from combat_engine.engine.grid import Grid
     from combat_engine.engine.rng import Rng
 
-    [second] = game().execute(
-        "SELECT min(ref) FROM feat WHERE category = 'Multiclass Wizard'").fetchone()
+    second = "f1221"  # makes the fighter a wizard too
 
     def stood(*feats: str) -> tuple[set[str], set[str]]:
         """The hand, and what the feats' bodies are told to hand over."""
