@@ -137,8 +137,9 @@ def play(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
         "level": level, "seed": seed, "sizes": sizes, "won": 0,
         "rounds": [], "drops": 0, "stalled": False, "lost": False,
     }
-    minds = {team: frozen.load(ai) if ai else importlib.import_module("combat_engine.policy")
-             for team, ai in zip((Team.PC, Team.ENEMY), ais, strict=True)}
+    minds: dict[Team, Any] = {
+        team: frozen.load(ai) if ai else importlib.import_module("combat_engine.policy")
+        for team, ai in zip((Team.PC, Team.ENEMY), ais, strict=True)}
     sides: dict[Team, Policy] = {
         team: minds[team].doctrine.DoctrinePolicy(**({} if ai else {"weights": dict(w)}))
         for team, ai, w in zip(minds, ais, (party_w, monster_w), strict=True)}
