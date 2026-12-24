@@ -1093,6 +1093,9 @@ class Target:
     #: Five rows asked it in their bodies and spelled it four different ways
     #: between them, one of them with the wrong notion of airborne. #660.
     on_the_ground: bool | None = None
+    #: What it must be standing on, in `grid.SURFACE_WORDS`: *"that is standing
+    #: on soil or sand"*. A field so the menu offers nobody else. #2066.
+    surface: tuple[str, ...] = ()
     #: "One creature in the burst the m3675 has **concealment or cover
     #: against**." One row, and it is a field rather than a body check for
     #: the usual reason: the page and `policy/` read the header.
@@ -5055,6 +5058,7 @@ def candidates(
         or aim.liftable
         or aim.any_of
         or aim.on_the_ground is not None
+        or aim.surface
         or aim.sheltered_from
     ):
         pool = [c for c in pool if _stands_right(world, actor, aim, c, p.ref)]
@@ -6133,6 +6137,11 @@ def _stands_right(world: World, actor: int, aim: Target, target: int, ref: str =
         from .query import on_the_ground
 
         if on_the_ground(world, target) is not aim.on_the_ground:
+            return False
+    if aim.surface:
+        from .query import surface
+
+        if not surface(world, target, *aim.surface):
             return False
     if aim.only_grabbed:
         # **Asked only when something is held.** An empty grip narrows

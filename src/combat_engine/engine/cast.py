@@ -10065,25 +10065,13 @@ class Cast:
         `m5808a0`'s rule, and the same direction `DIFFICULT_LABELS` keeps
         `shallow water` apart from `water` for.
         """
-        from .grid import SURFACE_WORDS
+        from .query import surface
 
-        bad = sorted(set(words) - SURFACE_WORDS)
-        if bad or not words:
-            raise ValueError(
-                f"{self.ref}: c.surface({bad or 'no word'}) -- not in the"
-                f" surface vocabulary; it holds {sorted(SURFACE_WORDS)}"
-            )
-        who = self.me if on is None else on
-        grid = self.world.grid
-        want = set(words)
-        held = grid.squares_of(who)
-        # **Any of its squares, not all of them.** A Large creature half on
-        # stone is standing on a stone surface in any plain reading of the
-        # printed line, and on a board whose `material` map is empty every
-        # square answers `ground` alike, so this only differs where a row
-        # has made the floor uneven on purpose.
-        return any((grid.material.get(sq) or grid.ground) in want
-                   for sq in held)
+        # A bad word is raised with this row's ref, so it can be found.
+        try:
+            return surface(self.world, self.me if on is None else on, *words)
+        except ValueError as wrong:
+            raise ValueError(f"{self.ref}: {wrong}") from None
 
     def milestone(self) -> int:
         """How many milestones the party has reached today. `c.milestone()`.

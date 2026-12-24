@@ -46025,6 +46025,44 @@ def a_lent_swing_pays_only_when_it_lands(out: Result) -> None:
              f"{lent}, {c.landed}")
 
 
+def aimed_only_at_whoever_stands_on_it(out: Result) -> None:
+    """*"A target within 10 squares of you that is standing on soil or
+    sand"* (i1751p1). #2066. It could be aimed at anybody, on any floor."""
+    from combat_engine.content import loader
+    from combat_engine.engine import dsl
+    from combat_engine.engine.dsl import REGISTRY, candidates
+    from combat_engine.engine.query import is_
+    from combat_engine.engine.types import Condition, Team
+
+    row = REGISTRY["i1751p1"]
+
+    def offered(ground: str, patch: str = "") -> tuple[bool, bool, bool]:
+        """Is the foe offered, does it take when aimed by hand, is it held?"""
+        world, me, _ = _board("i1751p1")
+        x, y = _at(world, me)
+        spot = (x + (2 if x < 8 else -2), y)
+        foe = loader.spawn(world, "m15", spot, team=Team.ENEMY)
+        world.grid.ground = ground
+        world.grid.material = {spot: patch} if patch else {}
+        seen = foe in candidates(world, me, row)
+        took = dsl.use(world, me, "i1751p1", targets=[foe], spend=False)
+        return seen, took, is_(world, foe, Condition.RESTRAINED)
+
+    for ground in ("earth", "sand"):
+        out.that(offered(ground) == (True, True, True),
+                 f"on {ground} the foe can be aimed at and is held",
+                 f"{offered(ground)}")
+    out.that(offered("stone") == (False, False, False),
+             "on stone it cannot, not even when named", f"{offered('stone')}")
+    out.that(offered("stone", "sand") == (True, True, True),
+             "one square of sand on a stone floor is enough",
+             f"{offered('stone', 'sand')}")
+    out.that(offered("earth", "wood") == (False, False, False),
+             "and boards laid over soil are not soil", f"{offered('earth', 'wood')}")
+    out.that(offered("") == (False, False, False),
+             "a floor nobody described is not soil either", f"{offered('')}")
+
+
 def printed_action_points(out: Result) -> None:
     """A creature starts with the action points its card prints. #2054.
 
@@ -183700,6 +183738,9 @@ DRIVERS = {
     "a_lent_swing_pays_only_when_it_lands": (
         a_lent_swing_pays_only_when_it_lands,
         "a rider on another row's swing is paid on a hit and not on a miss"),
+    "aimed_only_at_whoever_stands_on_it": (
+        aimed_only_at_whoever_stands_on_it,
+        "a power for targets on soil or sand is offered nobody else"),
     "printed_action_points": (printed_action_points,
                               "creatures start with the action points their card"
                               " prints, and by rank where it prints none"),
