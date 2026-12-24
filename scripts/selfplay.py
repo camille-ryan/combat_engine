@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import functools
-import importlib
 import json
 import math
 import multiprocessing
@@ -138,7 +137,7 @@ def play(job: Job, ais: tuple[str, str] = ("", "")) -> dict:
         "rounds": [], "drops": 0, "stalled": False, "lost": False,
     }
     minds: dict[Team, Any] = {
-        team: frozen.load(ai) if ai else importlib.import_module("combat_engine.policy")
+        team: frozen.load(ai) if ai else frozen.whole("combat_engine.policy")
         for team, ai in zip((Team.PC, Team.ENEMY), ais, strict=True)}
     sides: dict[Team, Policy] = {
         team: minds[team].doctrine.DoctrinePolicy(**({} if ai else {"weights": dict(w)}))

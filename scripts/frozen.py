@@ -47,6 +47,13 @@ def _source(commit: str, name: str, package: str) -> str:
     return text.replace("combat_engine.policy", package)
 
 
+def whole(package: str) -> Any:
+    """An AI with its parts loaded, so `ai.threat` and `ai.doctrine` are there."""
+    for name in ("threat", "doctrine"):
+        importlib.import_module(f"{package}.{name}")
+    return importlib.import_module(package)
+
+
 def load(commit: str) -> Any:
     """That commit's `policy` package."""
     sha = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"],
@@ -65,7 +72,4 @@ def load(commit: str) -> Any:
                 raise
     if str(home) not in sys.path:
         sys.path.insert(0, str(home))
-    ai = importlib.import_module(package)
-    for name in ("threat", "doctrine"):
-        importlib.import_module(f"{package}.{name}")
-    return ai
+    return whole(package)
