@@ -19,6 +19,7 @@ between all of them. The combat engine is a thing this drives.
 | `table.py` | a board with nobody to fight on it, so a conversation can roll. |
 | `challenge.py` | successes against three failures. |
 | `objective.py` | what a fight is *for*, and what counts as failing it. |
+| `quits.py` | a foe that runs or gives up, by the page. **It pays like a dead one**, and one held fast cannot run. |
 | `loot.py` | what a scene hands the party, and the item refs they carry away. |
 | `formation.py` | where the party is standing when a fight starts. |
 | `tension.py` | the party's recent record, read back into the next scene's numbers. |
