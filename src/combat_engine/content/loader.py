@@ -225,6 +225,7 @@ def spawn(world: World, ref: str, square: tuple[int, int], *, team: Team = Team.
     )
     place(world, eid, square)
     _lay_regeneration(world, eid, ref, row)
+    _lay_saves(world, eid, ref, row)
     return eid
 
 
@@ -526,6 +527,53 @@ def _lay_regeneration(world: World, eid: int, ref: str, row) -> None:  # noqa: A
         unless_damaged_by=types,
         unless_struck_by=row["regen_unless_struck_by"] or "",
     )
+
+
+#: Printed, stored, and never paid: no creature here ever saves against being
+#: thrown off a mount. One card prints it (m4031). #2048.
+_NEVER_SAVED_AGAINST = frozenset({"dismounted"})
+
+
+def _saves_against(word: str, ctx: dict) -> bool:
+    """Is this throw against what the printed line calls `word`?"""
+    if word == "ongoing":
+        return bool(ctx.get("ongoing"))
+    if word in ("charm", "fear", "poison"):
+        return Keyword(word) in ctx.get("keywords", ()) or (
+            word == "poison" and DamageType.POISON in ctx.get("dtypes", ()))
+    return Condition(word) in ctx.get("conditions", ())
+
+
+def _lay_saves(world: World, eid: int, ref: str, row) -> None:  # noqa: ANN001
+    """The printed `Saving Throws` line, as standing bonuses. #2048.
+
+    Each number is the whole bonus to that throw, so "+2 (+7 against charm)"
+    is 7 against a charm and not 9. The narrower one is laid as the 5 it adds.
+    """
+    from combat_engine.engine.components import Mod
+
+    if "saves" not in row:
+        raise RuntimeError(
+            "data/game.db is older than this code (no monster.saves):"
+            " rebuild it")
+    printed = json.loads(row["saves"] or "{}")
+    plain = printed.pop("all", 0)
+    narrow = {w: n for w, n in printed.items() if w not in _NEVER_SAVED_AGAINST}
+    # Asked now, so a word nobody can test stops the spawn and not a throw.
+    for word in narrow:
+        _saves_against(word, {})
+
+    def best(ctx: dict) -> int:
+        return max((n for w, n in narrow.items() if _saves_against(w, ctx)),
+                   default=plain)
+
+    mods = world.need(eid, Mods).items
+    if plain:
+        mods.append(Mod(what="save", value=plain, label=f"{ref}:saves"))
+    for total in sorted(set(narrow.values())):
+        mods.append(Mod(
+            what="save", value=total - plain, label=f"{ref}:saves",
+            when=lambda ctx, total=total: best(ctx) == total))
 
 
 def _basic(stock: Stock) -> str:

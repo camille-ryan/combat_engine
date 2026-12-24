@@ -6610,6 +6610,9 @@ class Cast:
         target = self._who(on)
         if target is None:
             return False
+        # Terrain takes turns, so a card answering one can name it. It cannot swing.
+        if self.world.get(attacker, Stats) is None:
+            return False
         harm: Mod | None = None
         if harmless:
             # **Held for the whole swing and lifted in a `finally`**, not

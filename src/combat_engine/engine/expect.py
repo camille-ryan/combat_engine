@@ -250,6 +250,13 @@ class Ledger(Cast):
         #: (kind, dice, bonus, enhancement, was_a_crit, high_crit_dice)
         self.lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]] = []
 
+    def dictated(self, need: Any) -> tuple[bool, bool, int]:
+        """The next roll's outcome, or `_Rolled` to have every one of them tried."""
+        if self._at >= len(self._prefix):
+            raise _Rolled(*need())
+        self._at += 1
+        return self._prefix[self._at - 1]
+
     # -- the attack roll, dictated -------------------------------------------
 
     def attack(self, bonus: int, vs: Any, *, on: int | None = None, **kw: Any) -> AttackResult:
@@ -393,6 +400,12 @@ class Ledger(Cast):
              for what, asked in (("damage", from_attack), ("crit_damage", crit))
              if asked), Fraction(0))
 
+    def _dealt(self, who: int, line: tuple[str, str | int, int | Fraction, int, bool,
+                                           str | int]) -> None:
+        """Write a line down, unless it is a price this creature pays itself. #2013."""
+        if who != self.me:
+            self.lines.append(line)
+
     def damage(self, dice: str | int = 0, bonus: int = 0, *,
                on: int | None = None, **kw: Any) -> int:
         who = self._who(on)
@@ -400,15 +413,15 @@ class Ledger(Cast):
             return 0
         extra = self._riders(who, crit=self.crit, swung=True, **kw)
         if extra:
-            self.lines.append(("flat", 0, extra, 0, False, 0))
+            self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # **Asked at record time and not in `worth`.** The dice depend on the
         # weapon in hand and the row's keywords, which `worth` is handed none
         # of -- and asking the `Cast` is what keeps one reading of "which
         # dice" rather than two. Only on a critical, because that is the only
         # branch `Cast.damage` adds it on. #678.
-        self.lines.append(("full", dice, bonus,
-                           self._enhancement() + self._grip(dice), self.crit,
-                           self._high_crit_dice() if self.crit else 0))
+        self._dealt(who, ("full", dice, bonus,
+                          self._enhancement() + self._grip(dice), self.crit,
+                          self._high_crit_dice() if self.crit else 0))
         # A body writing `if c.damage(...):` is asking whether damage landed,
         # so this has to come back truthy.
         return int(mean(dice)) + bonus + 1
@@ -421,17 +434,17 @@ class Ledger(Cast):
         # Added after the halving, as `deal_damage` does.
         extra = self._riders(who, f"{self.ref} (half)", **kw)
         if extra:
-            self.lines.append(("flat", 0, extra, 0, False, 0))
+            self._dealt(who, ("flat", 0, extra, 0, False, 0))
         # No high crit: `Cast.half_damage` does not add it, and a halved
         # critical is not a thing the kernel produces anyway.
-        self.lines.append(("half", dice, bonus, 0, False, 0))
+        self._dealt(who, ("half", dice, bonus, 0, False, 0))
         return int(mean(dice)) + bonus
 
     def flat(self, amount: int, *, on: int | None = None, **kw: Any) -> int:
         who = self._who(on)
         if who is None:
             return 0
-        self.lines.append(("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
+        self._dealt(who, ("flat", 0, amount + self._riders(who, **kw), 0, False, 0))
         return amount
 
     def ongoing(self, amount: int, *_a: Any, on: int | None = None,
@@ -463,9 +476,10 @@ class Ledger(Cast):
         Returns `None` rather than the amount, matching `Cast.ongoing`'s
         `Effect | None` -- no body in the corpus reads it as a number.
         """
-        if self._who(on) is None:
+        who = self._who(on)
+        if who is None:
             return None
-        self.lines.append(("ongoing", 0, int(amount), 0, False, 0))
+        self._dealt(who, ("ongoing", 0, int(amount), 0, False, 0))
         return None
 
     def hit(self, *, on: int | None = None, half: bool = False) -> int:
@@ -504,14 +518,15 @@ class Ledger(Cast):
 ONGOING_TICKS = Fraction(20, 11)
 
 
-def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]]) -> Fraction:
+def worth(lines: list[tuple[str, str | int, int | Fraction, int, bool, str | int]],
+          ticks: Fraction = ONGOING_TICKS) -> Fraction:
     """Expected damage of one recorded path, exactly."""
     total = Fraction(0)
     for kind, dice, bonus, enh, crit, hc in lines:
         if kind == "half":
             total += halved(dice, int(bonus))
         elif kind == "ongoing":
-            total += ONGOING_TICKS * bonus
+            total += ticks * bonus
         elif kind == "flat":
             total += bonus
         elif crit:
@@ -536,8 +551,17 @@ class _Mean:
     that rolls its own d20 should still behave like a die.
     """
 
-    def __init__(self, real: Any) -> None:
-        self._real = real
+    def __init__(self, real: Any, script: Ledger | None = None) -> None:
+        self._real, self._script = real, script
+
+    def to_hit(self, need: Any) -> Any:
+        """An attack made through another row, on the same script as the row's own."""
+        from .rng import Roll
+
+        if self._script is None:
+            return self._real.d20()
+        face = self._script.dictated(need)[2]
+        return Roll(expr="1d20", dice=[face], bonus=0)
 
     def roll(self, expr: str | int) -> Any:
         from .rng import Roll
@@ -549,8 +573,11 @@ class _Mean:
 
 
 def expected(world: Any, me: int, ref: str, target: int, *,
-             cap: int = 6, crits: bool = True) -> Fraction:
+             cap: int = 6, crits: bool = True,
+             ticks: Fraction = ONGOING_TICKS) -> Fraction:
     """Expected damage `ref` deals to `target`, over every path of its body.
+
+    `ticks` is how many turns ongoing damage lasts; 0 leaves it out.
 
     `cap` bounds how many attack rolls are explored. A body rolling more than
     six times is an area attack over a crowd, where "expected damage on one
@@ -564,9 +591,10 @@ def expected(world: Any, me: int, ref: str, target: int, *,
     damaged by the act of measuring it. `engine/threat.py` is the caller that
     gets this right, on a scratch board.
     """
-    from .components import Health
+    from .components import Health, Position
     from .dsl import get
     from .events import DamageApplied
+    from .movement import place
 
     row = get(ref)
     if row is None or row.body is None:
@@ -600,18 +628,33 @@ def expected(world: Any, me: int, ref: str, target: int, *,
             c = Ledger(world=world, me=me, ref=ref, target=target,
                        targets=[target])
             c._setup(prefix)
+            world.rng = _Mean(was, c)
             try:
                 body(c)
             except _Rolled as r:
                 return None, r
-            return worth(c.lines) + sum(foreign), None
+            # What this Ledger lays it only notes down. One left standing was laid by
+            # another power, or by a rider. #2041.
+            burns = sum(eff.ongoing[0] for eff in world.effects.of(target)
+                        if eff.ongoing and eff.id not in live)
+            return worth(c.lines, ticks) + sum(foreign) + ticks * burns, None
         finally:
             world.bus.off(sub)
             world.rng = was
             if hurt is not None and before is not None:
                 hurt.hp = before
+    stood = {e: at.square for e in (me, target) if (at := world.get(e, Position))}
+    live = set(world.effects.live)
 
     def walk(prefix: list[tuple[bool, bool, int]]) -> Fraction:
+        # Every path starts from the same board, or one that moved swings at nobody.
+        # Not after the last: `threat.stance_gain` wants the stance left standing.
+        if prefix:
+            for eff in [e for i, e in world.effects.live.items() if i not in live]:
+                world.effects.end(eff, "measured")
+            for who, square in stood.items():
+                if world.need(who, Position).square != square:
+                    place(world, who, square)
         value, rolled = once(prefix)
         if rolled is None:
             return value if value is not None else Fraction(0)

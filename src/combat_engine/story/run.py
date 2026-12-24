@@ -47,8 +47,8 @@ from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
-from combat_engine.engine.events import TurnEnd
-from combat_engine.engine.query import alive
+from combat_engine.engine.events import Hit, TurnEnd
+from combat_engine.engine.query import alive, bloodied
 from combat_engine.engine.skills import passive
 from combat_engine.engine.turns import Encounter
 from combat_engine.engine.types import ActionType
@@ -613,7 +613,7 @@ def _fight(
         dressed.waves, late = still_to_come(dressed.waves, standing, gone)
         gone += late
         # Whoever joined late and lived is who is standing here now.
-        lived = [w for w in dressed.waves if w.worth]
+        lived = [w for w in dressed.waves if w.worth and w.when is None]
         if not keep_refs and lived:
             first = min(lived, key=lambda w: w.at)
             keep_refs = list(first.refs)
@@ -931,9 +931,73 @@ def _fight(
     #: The `(wave, round)` arrivals already made ahead of their round.
     early: set[tuple[int, int]] = set()
 
+    #: The waves a `when` has already brought in, and their own dice.
+    called: set[int] = set()
+    chance = Random(seed_for(campaign, scene, "late arrivals"))
+
+    def call(which: list[int], why: str) -> None:
+        """Bring in waves whose moment has come. #2015."""
+        called.update(which)
+        step.say(f"Called in by {why}.", "note")
+        walk_on([replace(dressed.waves[i], when=None, at=world.round,
+                         every=0, until=0) for i in which], world.round)
+
+    def waiting(word: str) -> list[tuple[int, Any]]:
+        return [(i, w.when[1]) for i, w in enumerate(dressed.waves)
+                if w.when is not None and w.when[0] == word
+                and i not in called]
+
+    def struck(ev: Hit) -> None:
+        if ev.cancelled:
+            return
+        if due := [i for i, ref in waiting("hit_by") if ref == ev.power]:
+            call(due, f"{ev.power} hitting")
+
+    def turned(_ev: TurnEnd) -> None:
+        """The two that are a state of the board, asked as each turn ends."""
+        down: dict[str, int] = {}
+        for eid in _enemy_eids(world):
+            who = world.get(eid, Ident)
+            if who is not None and not alive(world, eid):
+                down[who.ref] = down.get(who.ref, 0) + 1
+        for i, most in waiting("fallen"):
+            kin = set(dressed.waves[i].refs)
+            if sum(down.get(ref, 0) for ref in kin) >= most:
+                call([i], f"{most} of their own falling")
+        # Characters only: a familiar or a summon is on their side too.
+        hurt = sum(1 for eid, who in world.each(Ident)
+                   if who.ref.startswith("c:") and alive(world, eid)
+                   and bloodied(world, eid))
+        for i, most in waiting("bloodied_heroes"):
+            if hurt >= most:
+                call([i], f"{hurt} bloodied heroes")
+
+    def rolled() -> None:
+        for i, least in waiting("roll"):
+            got = chance.randint(1, 20)
+            if got >= least:
+                call([i], f"a {got} on the d20, needing {least}")
+
+    # Everybody who could ever walk on, each wave as often as it is due.
+    listed = sum(
+        len(w.refs) * (1 if w.when is not None else sum(
+            w.due(r) for r in range(1, max(w.at, w.until) + 1)))
+        for w in dressed.waves)
+
     def walk_on(waves: list[Wave], round_now: int) -> None:
         owed = sum(len(wave.refs) for wave in waves if wave.due(round_now))
+        # **Stopped here, since `MAX_ROUNDS` cannot**: a group that comes back
+        # every turn keeps the round from ending. #2015.
+        if len(step.arrived) + owed > listed:
+            raise RuntimeError(
+                f"{scene.id}: {len(step.arrived) + owed} would have walked "
+                f"on, and only {listed} are listed")
         came = reinforce(world, encounter, waves, round_now)
+        if came:
+            said = [w.says for w in waves if w.says and w.due(round_now)]
+            step.say(f"{len(came)} walk on in round {round_now}.", "note",
+                     " ".join(dict.fromkeys(said))
+                     or "More of them are here.")
         if len(came) < owed:
             step.say(f"Only {len(came)} of {owed} reinforcements found room"
                      " to walk on.", "note")
@@ -952,22 +1016,38 @@ def _fight(
         """
         if encounter.winner is not Team.PC:
             return
+        # One that waits on the dice was always coming. The other words need
+        # somebody alive to bring it about, so theirs never will.
+        sure = [i for i, _ in waiting("roll") if dressed.waves[i].worth]
         left = [(r, i) for i, wave in enumerate(dressed.waves) if wave.worth
                 for r in range(world.round + 1,
                                max(wave.at, wave.until) + 1)
                 if wave.due(r) and (i, r) not in early]
         if not left:
+            if sure:
+                call(sure, "the board being clear")
             return
         soonest = min(left)[0]
         now = [i for r, i in left if r == soonest]
         early.update((i, soonest) for i in now)
         step.say(f"The board is clear, so the wave due in round {soonest} "
                  "arrives now.", "note",
-                 "There is no time to catch a breath. More of them are here.")
+                 "There is no time to catch a breath.")
         walk_on([dressed.waves[i] for i in now], soonest)
 
     if dressed.waves:
+        # `turned` first: the last of them falling may be what brings more.
+        world.bus.on(TurnEnd, turned, late=True)
         world.bus.on(TurnEnd, no_pause, late=True)
+        world.bus.on(Hit, struck, late=True)
+        for wave in dressed.waves:
+            if wave.when is not None and wave.when[0] == "hit_by":
+                owner = str(wave.when[1]).rsplit("a", 1)[0]
+                if not any(owner in refs for refs in (
+                        dressed.refs, *(w.refs for w in dressed.waves))):
+                    step.notes.append(
+                        f"{scene.id}: nobody here has {wave.when[1]}, so the "
+                        f"{len(wave.refs)} it would bring cannot come")
     # **The in-combat challenge, on the fight's own board.** DMG2:
     # *"When a skill challenge occurs in a combat setting, it effectively
     # replaces one or more monsters in the encounter."* -- so it is not a
@@ -1022,6 +1102,8 @@ def _fight(
     while not encounter.finished and world.round <= MAX_ROUNDS:
         if dressed.waves and arrived_in != world.round:
             arrived_in = world.round
+            if world.round > 1:
+                rolled()
             walk_on([wave for i, wave in enumerate(dressed.waves)
                      if (i, world.round) not in early], world.round)
         if watch is not None and watch.resolved:
@@ -1223,7 +1305,7 @@ def _fight(
     # above bloodied, so a character counted as both cannot change the
     # phrase today. It is the count being a correct count, and the thing
     # that would silently go wrong if that ranking were ever reordered.
-    bloodied = sum(
+    hurt = sum(
         1 for sheet in campaign.party.sheets
         if sheet.hp is not None and sheet.max_hp
         and 0 < sheet.hp <= sheet.max_hp // 2)
@@ -1231,7 +1313,7 @@ def _fight(
         1 for sheet in campaign.party.sheets
         if sheet.hp is not None and sheet.hp <= 0)
     step.aftermath = beat_mod.aftermath(
-        step.outcome == "won", bloodied, floored)
+        step.outcome == "won", hurt, floored)
     step.say(
         f"{step.outcome.title()} in {step.rounds} rounds -- "
         f"{step.aftermath}.",
@@ -2937,7 +3019,7 @@ def still_to_come(
     late: list[str] = []
     for wave in waves:
         for due in range(wave.at, max(wave.at, wave.until) + 1):
-            if not wave.due(due):
+            if wave.when is None and not wave.due(due):
                 continue
             refs, _, dead = survivors(
                 list(wave.refs), [None] * len(wave.refs), budget)
@@ -3163,7 +3245,9 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
     # in an encounter, that character earns an equal share of experience
     # points"* -- so four characters with two allies divide by six, and
     # the two shares the allies earn are paid to nobody. #961.
-    heads = len(campaign.party.sheets) + len(made.allies)
+    # Unless the page says its allies cost the party none. #2017.
+    heads = len(campaign.party.sheets) + (
+        len(made.allies) if any(a.worth for a in made.scene.allies) else 0)
     for award in earned:
         if award.total <= 0:
             continue

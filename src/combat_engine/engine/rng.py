@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import random
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 _DICE = re.compile(r"^\s*(\d*)d(\d+)\s*(?:([+-])\s*(\d+))?\s*$", re.IGNORECASE)
@@ -55,6 +56,13 @@ class Rng:
 
     def d20(self) -> Roll:
         return self.roll("1d20")
+
+    def to_hit(self, need: Callable[[], tuple[int, int]]) -> Roll:
+        """The d20 of an attack. `need` says what face hits and how wide it crits.
+
+        Only `expect` asks, to count every outcome in place of rolling one. #2004.
+        """
+        return self.d20()
 
     def roll(self, expr: str | int) -> Roll:
         """Resolve `NdM+K`. A bare int is a constant, which keeps callers that

@@ -981,3 +981,40 @@ def m966a0(c: Cast) -> None:
 def m966a1(c: Cast) -> None:
     if c.strike():
         c.hit()
+
+
+# ==========================================================================
+# m9000002 -- printed beside m9000001 in `pyramid`. #2001
+# ==========================================================================
+
+
+@power(
+    "m9000002a0",
+    level=10,
+    usage=AT_WILL,
+    action=STANDARD,
+    reach=Melee(1),
+    target=ONE_CREATURE,
+    keywords=[Keyword.WEAPON],
+    attack=Attack(vs=AC, printed=15),
+    damage=Damage("", 3, kind=MINION),
+)
+def m9000002a0(c: Cast) -> None:
+    if c.strike():
+        c.hit()
+
+
+@power(
+    "m9000002a1",
+    level=10,
+    usage=AT_WILL,
+    action=STANDARD,
+    reach=Ranged(10),
+    target=ONE_CREATURE,
+    keywords=[Keyword.FORCE],
+    attack=Attack(vs=REF, printed=15),
+    damage=Damage("", 6, kind=MINION, dtype=DamageType.FORCE),
+)
+def m9000002a1(c: Cast) -> None:
+    if c.strike():
+        c.hit()

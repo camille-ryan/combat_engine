@@ -45,15 +45,26 @@ is not the whole of what makes a creature dangerous.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cache
+from fractions import Fraction
+from functools import cache, partial
 from typing import Any
 from weakref import WeakKeyDictionary
 
-from combat_engine.engine.components import Gear, Health, Ident, Mods, Position, Powers, Side
-from combat_engine.engine.durations import When
+from combat_engine.engine.components import (
+    Conditions,
+    Gear,
+    Health,
+    Ident,
+    Mods,
+    Position,
+    Powers,
+    Side,
+)
+from combat_engine.engine.durations import When, keywords_of
 from combat_engine.engine.query import alive, creatures
 from combat_engine.engine.types import (
     ActionType,
@@ -67,6 +78,31 @@ from combat_engine.engine.types import (
 #: `roll.total + bonus >= 10` (`durations.py`), so eleven faces in twenty succeed.
 #: Derived rather than typed so it tracks the rule if the rule ever moves.
 SAVE_CHANCE = 11 / 20
+
+
+def save_chance(world: Any, eid: int, *, penalty: int = 0, ongoing: bool = False,
+                conditions: tuple = (), keywords: frozenset = frozenset()) -> float:
+    """`SAVE_CHANCE` for this creature, against an effect like this. #2051.
+
+    Its bonuses are asked what a real save at the end of its turn asks them. Two
+    things are left out: a save rolled twice, and what type a burn is.
+    """
+    held = world.get(eid, Mods)
+    bonus = penalty + (held.total("save", {
+        "actor": eid, "effect": None, "label": "", "when_": "end",
+        "conditions": frozenset(conditions), "keywords": keywords,
+        "ongoing": ongoing, "dtype": None, "dtypes": (),
+        "granted_via": "", "granted_by": -1}) if held is not None else 0)
+    return min(1.0, max(1 / 20, SAVE_CHANCE + bonus / 20))
+
+
+def _turns(world: Any, eid: int, one: Laid, table: dict[When, float]) -> float:
+    """How many turns this effect would last on this creature."""
+    if one.when is not When.SAVE_ENDS:
+        return table.get(one.when, 0.0)
+    return 1 / save_chance(world, eid, penalty=one.save, conditions=one.conditions,
+                           keywords=one.keywords)
+
 
 #: How many of the affected creature's turns each duration covers.
 #:
@@ -168,6 +204,9 @@ VS = "vs"
 ROUND_OF = "round_of"
 DENIED = "denied"
 VERDICT = "verdict"
+#: What depends on where everybody is, so it is forgotten when somebody moves, comes
+#: or drops. `doctrine` adds its own. #1988.
+PLACED = {VS, ROUND_OF, BEST_CASE, DENIED}
 
 
 #: The modifiers a row's estimate reads.
@@ -189,41 +228,77 @@ def _passing(world: Any, eid: int) -> set[int]:
         for who, m in eff.mods if who == eid}
 
 
-def keep_up(world: Any) -> None:
-    """Forget what a creature's rows were worth once its own bonuses have changed.
+def _holds(m: Any, eid: int) -> bool | None:
+    """Whether a modifier's own question says yes just now, against a stranger.
 
-    A row is measured once a fight, which was right while the estimate read no
-    bonus: a stance taken later never showed, and a bonus for one turn stayed.
-    So did a rider whose only use had gone. Asked before every decision, and
-    does nothing until something has happened. #1923.
+    Some ask about the fight: "while that enemy stands". Nothing about the creature
+    changes when the answer does.
     """
+    if m.when is None:
+        return True
+    with contextlib.suppress(Exception):
+        return bool(m.when({"attacker": eid, "target": STRANGER}))
+    return None
+
+
+def _condition(world: Any, eid: int) -> tuple:
+    """What about a creature changes what its rows are worth. #2003."""
     from combat_engine.engine.dsl import get
 
+    held, known = world.get(eid, Mods), world.get(eid, Powers)
+    health, gear = world.get(eid, Health), world.get(eid, Gear)
+    under = world.get(eid, Conditions)
+    passing = _passing(world, eid)
+    return (
+        tuple((m, _holds(m, eid)) for m in held.items
+              if m.what in _PRICED and id(m) not in passing)
+        if held is not None else (),
+        tuple(sorted((r, n) for r, n in known.used.items()
+                     if (p := get(r)) is not None and getattr(p, "on", None) is not None))
+        if known is not None else (),
+        frozenset(known.forbidden) if known is not None else (),
+        # Not the effects themselves: the measuring board has only what they do.
+        frozenset(c for c, n in under.counts.items() if n and c not in under.suppressed)
+        if under is not None else (),
+        health is not None and health.hp * 2 <= health.max_hp,
+        tuple((w.ref, w.enhancement) for w in gear.held) if gear is not None else (),
+    )
+
+
+def keep_up(world: Any) -> None:
+    """Forget what has gone old: what a creature's rows are worth once it has changed,
+    and what depends on where everybody is once somebody has moved.
+
+    Asked before every decision, and does nothing until something has happened.
+    #1923, #1988, #2003.
+    """
     seen = memo(world, SEEN)
-    at = len(world.bus.log)
-    if seen.get("log") == at:
+    told = len(world.bus.log)
+    if seen.get("log") == told:
         return
-    seen["log"] = at
-    for eid, held in world.each(Mods):
-        known = world.get(eid, Powers)
-        passing = _passing(world, eid)
-        now = (
-            tuple(m for m in held.items if m.what in _PRICED and id(m) not in passing),
-            tuple(sorted(
-                (r, n) for r, n in known.used.items()
-                if (p := get(r)) is not None and getattr(p, "on", None) is not None
-            )) if known is not None else (),
-        )
+    seen["log"] = told
+    standing = tuple(
+        (eid, at.square if (at := world.get(eid, Position)) else None, alive(world, eid))
+        for eid in creatures(world))
+    moved = seen.get("standing", standing) != standing
+    seen["standing"] = standing
+    # An effect changes the chance to hit as well, with nobody moving.
+    laid = [e.id for eid in creatures(world) for e in world.effects.of(eid)]
+    moved = moved or seen.get("laid", laid) != laid
+    seen["laid"] = laid
+    for eid in creatures(world):
+        now = _condition(world, eid)
         if seen.get(eid, now) != now:
             for which in (ROWS, EFFECTS, PUSH, VERDICT, STANCES):
                 store = memo(world, which)
                 for key in [k for k in store if k[0] == eid]:
                     del store[key]
             memo(world, BOARDS).pop(eid, None)
-            # Only what a row does on the measuring board. What depends on the
-            # moment -- who is in reach, who has advantage -- is read once a round,
-            # and reading it again here would do so at odd times. #1942.
+            moved = True
         seen[eid] = now
+    if moved:
+        for which in PLACED:
+            memo(world, which).clear()
 
 
 def clear() -> None:
@@ -346,6 +421,7 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
     from combat_engine.engine.movement import place
     from combat_engine.engine.rng import Rng
     from combat_engine.engine.turns import Encounter
+    from combat_engine.policy.doctrine import DoctrinePolicy
 
     level = _level_of(world, eid)
     try:
@@ -376,6 +452,8 @@ def board(world: Any, eid: int) -> tuple[Any, int, int] | None:
         had = w.get(me, Powers)
         if had is not None:
             w.add(me, _Unspent(copy.deepcopy(had)))
+        # It moves as it would in the fight, or it walks off and swings at nobody.
+        w.decider = partial(DoctrinePolicy().decide, w)
     except Exception:
         # A creature that cannot be rebuilt gets no threat rather than crashing
         # a turn. `raw` then reports zero, which reads as "harmless" when it
@@ -455,6 +533,8 @@ def raw(world: Any, eid: int) -> float:
 
 #: Where `board` stands the two creatures. `scrub` puts them back.
 HOME = ((4, 6), (5, 6))
+#: How far off the opponent stands for a row that charges.
+CHARGE_ROOM = 4
 
 
 def scrub(w: Any, me: int, foe: int) -> None:
@@ -590,10 +670,21 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     `expected_vs` is what scales it to a real target. Against the baseline so that
     two rows, and two creatures, are comparable.
     """
+    return _tried(world, eid, ref, (eid, ref))
+
+
+def _at_once(world: Any, eid: int, ref: str) -> float:
+    """`row_damage` without the ongoing damage it leaves."""
+    return _tried(world, eid, ref, (eid, ref, "at once"), ticks=Fraction(0))
+
+
+def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
+    """What the row does on the measuring board, kept under `key`."""
+    from combat_engine.engine.dsl import get
     from combat_engine.engine.expect import expected
+    from combat_engine.engine.movement import place
 
     store = memo(world, ROWS)
-    key = (eid, ref)
     got = store.get(key)
     if got is not None:
         return got
@@ -613,11 +704,45 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
     try:
-        out = float(expected(w, me, ref, foe))
+        out = float(expected(w, me, ref, foe, **kw))
+        if not out and (p := get(ref)) is not None and p.charges:
+            # Nobody charges the enemy beside them. #2039.
+            scrub(w, me, foe)
+            place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
+            out = float(expected(w, me, ref, foe, **kw))
     except Exception:
         out = 0.0
     store[key] = out
     return out
+
+
+def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
+    """The share of `row_damage` this row still does to somebody `gap` squares off.
+
+    For a row that picks its own victim. Whether it walks there first is in its
+    body, so it is tried on the measuring board at that distance. #2006.
+    """
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.movement import place
+
+    full = row_damage(world, eid, ref)
+    if full <= 0 or gap <= 1:
+        return 1.0 if full > 0 else 0.0
+    store = memo(world, ROWS)
+    key = (eid, ref, gap)
+    got = store.get(key)
+    if got is None:
+        w, me, foe = memo(world, BOARDS)[eid]
+        x, y = HOME[0]
+        got = 0.0
+        if x + gap < w.grid.width:
+            scrub(w, me, foe)
+            _pose_the_feature(w, me, ref)
+            place(w, foe, (x + gap, y))
+            with contextlib.suppress(Exception):
+                got = float(expected(w, me, ref, foe)) / full
+        store[key] = got
+    return got
 
 
 def stance_gain(world: Any, eid: int, ref: str) -> float:
@@ -852,6 +977,9 @@ class Laid:
     #: Defence penalties the effect imposes, by `Defense`. The other half of
     #: enablement: this is the printed "-2 to AC" that scored nothing at all.
     defences: tuple[tuple[Any, int], ...] = ()
+    #: What it does to the save against itself, and what a bonus to saves may ask of it.
+    save: int = 0
+    keywords: frozenset = frozenset()
 
 
 #: Per (board, caster, row), what that row lays. Cached because it costs a Ledger
@@ -940,7 +1068,8 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
             if isinstance(what, Defense):
                 defs[what] = defs.get(what, 0) + m.value
         laid = Laid(when=_shortened(eff.when, conds), conditions=conds, mods=mods,
-                    grants_ca=ca, defences=tuple(sorted(defs.items())))
+                    grants_ca=ca, defences=tuple(sorted(defs.items())),
+                    save=eff.save_mod, keywords=keywords_of(eff))
         # **Deduplicated, because `expected` runs the body once per outcome path**
         # and each run lays the effect again. A row that rolls twice left four
         # identical immobilisations standing, and counting them would have priced
@@ -1173,6 +1302,10 @@ def _expected_vs(world: Any, eid: int, ref: str, target: int,
     dmg = row_damage(world, eid, ref)
     if dmg <= 0:
         return 0.0
+    chance = save_chance(world, target, ongoing=True)
+    if chance != SAVE_CHANCE:
+        now = _at_once(world, eid, ref)
+        dmg = now + (dmg - now) * SAVE_CHANCE / chance
     # **What the target would actually take**, which this did not ask. #317.
     dmg = after_defences(world, target, row_types(ref), dmg)
     if dmg <= 0:
@@ -1515,7 +1648,8 @@ def denial(world: Any, target: int, laid: Sequence[Laid],
     # condition, and shared an answer with an effect that does nothing. #1944.
     store = memo(world, DENIED)
     key = (getattr(world, "round", 0), target,
-           tuple((o.when, from_rules(o.conditions, o.mods)) for o in laid), pushed)
+           tuple((_turns(world, target, o, ROUNDS_OF), from_rules(o.conditions, o.mods))
+                 for o in laid), pushed)
     hit = store.get(key)
     if hit is not None:
         return hit
@@ -1539,7 +1673,7 @@ def _denial(world: Any, target: int, laid: Sequence[Laid], pushed: int) -> float
     # whole round.
     entries = list(laid) or ([Laid(when=When.EOTNT)] if where else [])
     for one in entries:
-        turns = ROUNDS_OF.get(one.when, 0.0)
+        turns = _turns(world, target, one, ROUNDS_OF)
         if not turns:
             continue
         pin = from_rules(one.conditions, one.mods)
@@ -1577,7 +1711,7 @@ def enabled(world: Any, target: int, laid: Sequence[Laid]) -> float:
         return 0.0
     best = 0.0
     for one in laid:
-        turns = ENABLE_ROUNDS.get(one.when, 0.0)
+        turns = _turns(world, target, one, ENABLE_ROUNDS)
         if not turns:
             continue
         # Combat advantage is +2, and a defence penalty is its own size. Both are
@@ -1734,7 +1868,9 @@ def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     which a flat penalty could not express at all.
     """
     budget = output(world, target)
-    if budget <= 0 or _for_friends(ref):
+    mine, theirs = world.get(eid, Side), world.get(target, Side)
+    friend = mine is not None and theirs is not None and mine.team is theirs.team
+    if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
     hurt = risked(world, target, expected_vs(world, eid, ref, target))
     rounds = denial(world, target, row_effects(world, eid, ref),

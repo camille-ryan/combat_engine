@@ -45828,6 +45828,136 @@ def printed_regeneration(out: Result) -> None:
                  f"healed {spared}")
 
 
+def printed_saves(out: Result) -> None:
+    """A creature rolls its saves with the number its card prints. #2048.
+
+    The numbers below were copied from the cards by hand, not read from the
+    column, so a parser that misreads a card goes red here. Each throw is the
+    one a real turn end makes.
+    """
+    import sqlite3
+
+    from combat_engine.content import loader
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SavingThrow
+    from combat_engine.engine.types import Condition, DamageType, Keyword
+
+    def laid_by(word: Keyword, *, without: tuple[Keyword, ...] = ()) -> str:
+        return next(r for r, p in sorted(REGISTRY.items())
+                    if word in p.keywords and not set(without) & set(p.keywords))
+
+    three = (Keyword.CHARM, Keyword.FEAR, Keyword.POISON)
+    plain = next(r for r, p in sorted(REGISTRY.items())
+                 if r.startswith("m") and not set(three) & set(p.keywords))
+    holds: dict[str, dict[str, Any]] = {
+        "dazed": {"label": plain, "conditions": [Condition.DAZED]},
+        "slowed": {"label": plain, "conditions": [Condition.SLOWED]},
+        "weakened": {"label": plain, "conditions": [Condition.WEAKENED]},
+        "fire burn": {"label": plain, "ongoing": (5, DamageType.FIRE)},
+        "poison burn": {"label": plain, "ongoing": (5, DamageType.POISON)},
+        "charm": {"label": laid_by(Keyword.CHARM, without=three[1:]),
+                  "conditions": [Condition.DAZED]},
+        "fear": {"label": laid_by(Keyword.FEAR, without=(three[0], three[2])),
+                 "conditions": [Condition.DAZED]},
+    }
+
+    def throw(ref: str, hold: str, die: int = 10,
+              first: str = "") -> SavingThrow | None:
+        """The throw it makes at the end of its own turn."""
+        world, me, _ = _board()
+        eid = loader.spawn(world, ref, (10, 10))
+        if world.encounter is None or world.get(eid, Position) is None:
+            return None
+        world.encounter.join(eid)
+        if first:
+            REGISTRY[first].body(Cast(world=world, me=eid, ref=first))
+        world.effects.apply(eid, me, When.SAVE_ENDS, **holds[hold])
+        seen: list[SavingThrow] = []
+
+        def note(ev: SavingThrow) -> None:
+            if ev.actor == eid:
+                seen.append(ev)
+
+        world.bus.on(SavingThrow, note)
+        for _ in range(60):
+            world.rng.loaded = die
+            world.encounter.advance()
+            if seen:
+                return seen[0]
+        return None
+
+    #: ref, what the card is, and hold -> the bonus its card prints.
+    cards: list[tuple[str, str, dict[str, int]]] = [
+        ("m728", "an elite printing +2", {"dazed": 2, "charm": 2}),
+        ("m43", "a solo printing +5", {"dazed": 5, "fire burn": 5}),
+        ("m915", "a solo printing +4", {"dazed": 4}),
+        ("m896", "an elite printing no line", {"dazed": 0, "charm": 0}),
+        ("m15", "a standard creature printing no line",
+         {"dazed": 0, "charm": 0, "fire burn": 0}),
+        ("m960", "an elite printing +2, and +7 against charm",
+         {"dazed": 2, "charm": 7, "fear": 2}),
+        ("m961", "a standard creature printing +5 against charm",
+         {"dazed": 0, "charm": 5, "fear": 0}),
+        ("m177", "one printing 5 against charm, with no plus sign",
+         {"dazed": 0, "charm": 5}),
+        ("m5843", "an elite printing +2, and +5 against fear",
+         {"dazed": 2, "fear": 5, "charm": 2}),
+        ("m4449", "an elite printing +2, and +7 against poison",
+         {"dazed": 2, "poison burn": 7, "fire burn": 2}),
+        ("m3474", "a solo printing +5, and +7 against ongoing damage",
+         {"dazed": 5, "fire burn": 7}),
+        ("m5476", "an elite printing +2, and +4 against being slowed",
+         {"dazed": 2, "slowed": 4}),
+        ("m5391", "a standard creature printing +5 against weakened",
+         {"dazed": 0, "weakened": 5}),
+        ("m9000001", "the book's elite printing +2", {"dazed": 2}),
+    ]
+    for ref, what, printed in cards:
+        got = {}
+        for hold in printed:
+            ev = throw(ref, hold)
+            got[hold] = None if ev is None else ev.bonus
+        out.that(got == printed, f"{what} rolls with exactly that ({ref})",
+                 f"rolled with {got}, the card prints {printed}")
+
+    # The die has to feel it: 5 saves for the solo and for nobody else here.
+    ended = {ref: (ev := throw(ref, "dazed", die=5)) is not None and ev.saved
+             for ref in ("m43", "m728", "m15")}
+    out.that(ended == {"m43": True, "m728": False, "m15": False},
+             "a 5 on the die frees the solo, and not the elite or the standard",
+             f"{ended}")
+
+    both = throw("m850", "charm", first="m850a4")
+    out.that(both is not None and both.bonus == 4,
+             "m850a4 is already in its printed +4 against charm, so using it"
+             " pays nothing twice",
+             f"rolled with {both.bonus if both else None}")
+
+    # -- a database from before the column --------------------------------
+    old = sqlite3.connect(":memory:")
+    old.row_factory = sqlite3.Row
+    where: Any = loader
+    now = where.game
+    now().backup(old)
+    old.execute("ALTER TABLE monster DROP COLUMN saves")
+    said = ""
+    world, _, _ = _board()
+    where.game = lambda: old
+    try:
+        loader.spawn(world, "m43", (10, 10))
+    except RuntimeError as why:
+        said = str(why)
+    finally:
+        where.game = now
+        old.close()
+    out.that("older than this code" in said and "rebuild" in said,
+             "an old database stops the spawn and says to rebuild",
+             said or "it spawned without a word")
+
+
 def sealed_space(out: Result) -> None:
     """"An enemy cannot enter this creature's space by any means."
 
@@ -102127,9 +102257,9 @@ def the_estimate_counts_what_a_real_blow_adds(out: Result) -> None:
     out.that(during > without == over,
              "a bonus gained in the fight is seen at the next decision, and one"
              " that has ended is not", f"{without}, {during}, {over}")
-    out.that(same == rate < risen,
-             "what depends on the moment as well is read once a round, and has it"
-             " the round after", f"{rate}, {same}, {risen}")
+    out.that(rate < same == risen,
+             "what depends on the moment as well has it at the next decision, and"
+             " the same the round after", f"{rate}, {same}, {risen}")
     threat.clear()
 
     # A creature that ran is as dangerous as ever by its own next turn.
@@ -132320,6 +132450,48 @@ def a_scene_can_field_allies_on_the_party_side(out: Result) -> None:
         f"would have been {xp.share(with_allies_counted, 6)}",
     )
 
+    # -- a page that sets its own terms. #2017 -----------------------------
+    # *"Place only as many guards as there are players"*, of "up to 6"; and
+    # *"allies do not affect the amount of XP the characters receive"*.
+    def six(**more: Any) -> list[dict]:
+        return [{"count": 6, "rank": "minion", "role": "soldier", **more}]
+
+    out.that(
+        [len(dressed(six(per_hero=n > 2, count=n)).allies)
+         for n in (2, 3, 6)] == [2, 3, 4],
+        "one for each hero, up to what the page lists: six for a party of "
+        "four is four, and three is still three",
+        f"{[len(dressed(six(per_hero=True, count=n)).allies) for n in (3, 6)]}",
+    )
+    free = dressed(six(worth=False), foes=8)
+    out.that(
+        len(free.refs) == len(none.refs) and len(free.allies) == 6
+        and not any("topped up by" in n for n in free.notes),
+        "and where they cost the party nothing, no foe is added for them",
+        f"{len(free.refs)} foes against {len(none.refs)} with no allies",
+    )
+    free_c, freed = play([{**GUARDS[0], "worth": False}])
+    out.that(
+        len(freed.allies) == 2 and freed.outcome == "won"
+        and gained(free_c) == xp.share(xp.for_creatures(freed.enemies), 4),
+        "each hero is then paid a fourth and not a sixth, with two allies "
+        "beside four heroes",
+        f"{gained(free_c)}, against {gained(with_c)} when they share",
+    )
+    out.that(
+        "is there from the start" in refused(scene_of(
+            [{"count": 1, "at": 3}]))
+        and "keep one" in refused(scene_of(
+            [{"count": 1}, {"count": 1, "worth": False}])),
+        "an ally who comes later is refused, where it used to be put on the "
+        "board at once; and so is a scene that pays some allies and not others",
+        refused(scene_of([{"count": 1, "at": 3}]))[-90:],
+    )
+    foe_per = scene_of()
+    foe_per["foes"][0]["per_hero"] = True
+    out.that("not foes" in refused(foe_per),
+             "and foes cannot be counted by the heroes")
+
     # -- which side of the board, and dressed how --------------------------
     built = parsed(scene_of(GUARDS))
     campaign = run_mod.begin(built, seed=9)
@@ -141020,6 +141192,237 @@ def the_budget_clamps_to_what_the_database_can_field_and_says_so(
              " above while fielding nobody at all")
 
 
+def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
+    """Some foes are not there until something happens. #2015.
+
+    The claims, from the printed pages: one comes *if a power hits*; one
+    joins *if one of its kind falls*; two rush in *if two or more characters
+    are bloodied*; one is freed on a d20 of ten or more each round. Until then
+    they are not on the board, and a party that wins first never meets them,
+    is not paid for them, and has still won.
+    """
+    import json
+    from pathlib import Path
+
+    from combat_engine.db import NAMES
+    from combat_engine.engine import Ident, Team
+    from combat_engine.engine.components import Health, Initiative
+    from combat_engine.engine.query import alive
+    from combat_engine.engine.query import bloodied as hurt
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    START = {"count": 2, "role": "soldier", "rank": "standard"}
+
+    def scene(foes: list[dict], **more: object) -> dict:
+        return {"id": "room", "kind": "combat", "name": "R", "exits": [],
+                "difficulty": "standard", "foes": foes, **more}
+
+    def parsed(foes: list[dict], **more: object) -> mod.Module:
+        return mod.parse(
+            {"id": "probe", "party_level": 2, "party_size": 5,
+             "start": "room", "scenes": [scene(foes, **more)]},
+            Path("<driver>"))
+
+    def refused(foes: list[dict], **more: object) -> str:
+        try:
+            parsed(foes, **more)
+        except mod.ModuleError as exc:
+            return str(exc)
+        return ""
+
+    # -- the loader --------------------------------------------------------
+    late = {"count": 1, "role": "brute", "rank": "standard"}
+    for bad, why in (
+        ({"when": {"smells": 1}}, "is not one of"),
+        ({"when": {"fallen": 0}}, "takes a number"),
+        ({"when": {"roll": 21}}, "takes a number"),
+        ({"when": {"hit_by": "a loud word"}}, "takes a power's ref"),
+        ({"when": {"fallen": 1, "roll": 10}}, "one word and its value"),
+        ({"when": {"fallen": 1}, "at": 2}, "keep one"),
+    ):
+        said = refused([START, {**late, **bad}])
+        out.that(why in said, f"{bad} is refused, and says why",
+                 said[-160:] or "accepted")
+    out.that(
+        "never starts" in refused([{**late, "when": {"fallen": 1}}]),
+        "a fight where everybody is waiting is refused, or it would be "
+        "skipped as empty", "")
+    out.that(
+        "one who comes later is not built" in refused(
+            [START], allies=[{**late, "when": {"fallen": 1}}]),
+        "an ally with `when` is refused, since nothing would bring one in",
+        "")
+
+    # -- in play -----------------------------------------------------------
+    real = run_mod.reinforce
+
+    def play(foes: list[dict], seed: int = 11, level: int = 2):  # noqa: ANN202
+        """One fight, with what the board held as each group walked on."""
+        seen: list[dict] = []
+
+        def spy(world, encounter, waves, round_now):  # noqa: ANN001, ANN202
+            foes_now = [e for e in run_mod._enemy_eids(world)]
+            state = {
+                "round": world.round,
+                "down": sum(not alive(world, e) for e in foes_now),
+                "hurt": sum(1 for e, who in world.each(Ident)
+                            if who.ref.startswith("c:") and hurt(world, e)),
+                "clear": encounter.winner is Team.PC,
+            }
+            came = real(world, encounter, waves, round_now)
+            if came:
+                fresh = [e for e in run_mod._enemy_eids(world)
+                         if e not in foes_now]
+                state["came"] = came
+                state["placed"] = all(
+                    world.get(e, Initiative) is not None
+                    and world.need(e, Health).hp > 0 for e in fresh)
+                seen.append(state)
+            return came
+
+        module = parsed(foes)
+        campaign = run_mod.begin(module, seed=seed)
+        run_mod.reinforce = spy
+        try:
+            made = run_mod.step(campaign, module, record=False)
+        finally:
+            run_mod.reinforce = real
+        return made, seen
+
+    def shown(made: run_mod.Step) -> str:
+        return " ".join(line.shown for line in made.lines)
+
+    # one of its own kind falls
+    names = json.loads(NAMES.read_text()) if NAMES.exists() else {}
+    if "m859" not in names:
+        out.skip("its own kind falling needs a named creature, and there are "
+                 "no names here")
+    else:
+        # Named, or the draw may hand the two groups different kinds.
+        kin = {"count": 2, "name": names["m859"]["name"], "rank": "standard"}
+        made, seen = play([kin, {**kin, "count": 1, "when": {"fallen": 1},
+                                 "says": "A door bangs."}])
+        out.that(
+            len(made.enemies) == 2,
+            "a foe that waits is not in the opening board", f"{made.enemies}")
+        same = bool(seen) and seen[0]["came"][0][0] in made.enemies
+        out.that(
+            len(seen) == 1 and same and seen[0]["down"] >= 1
+            and seen[0]["placed"],
+            "one that waits on its own kind falling walks on once, after one "
+            "has fallen, alive and in the turn order", f"{seen}")
+        out.that(
+            made.arrived == made.arrived_worth and len(made.arrived) == 1
+            and "A door bangs." in shown(made),
+            "it is paid for once, and the players hear the page's own words",
+            f"{made.arrived}, {made.arrived_worth}")
+        before = [line for line in made.lines[:next(
+            (n for n, line in enumerate(made.lines)
+             if "door bangs" in line.shown), 0)]]
+        out.that(
+            bool(before) and not any(
+                "wait" in line.shown or "fallen" in line.shown
+                for line in before),
+            "and nothing shown to the players before that says it is waiting",
+            f"{[line.shown for line in before][:4]}")
+
+    # another kind falling is not its own
+    made, seen = play([START, {**late, "when": {"fallen": 1}}])
+    out.that(
+        made.outcome == "won" and not seen and not made.arrived
+        and len(made.enemies) == 2,
+        "the control: a different kind falling does not bring it. The party "
+        "wins first, nobody comes, nobody is paid for, and it is still a win",
+        f"{made.outcome}, {seen}, {made.arrived}")
+
+    # two heroes bloodied
+    hit, brought = 0, []
+    for seed in range(1, 9):
+        made, seen = play(
+            [{**START, "count": 4},
+             {**late, "when": {"bloodied_heroes": 2}}], seed=seed)
+        brought += seen
+        hit += bool(seen)
+    out.that(
+        0 < hit < 8 and all(s["hurt"] >= 2 for s in brought),
+        "one that waits on two bloodied heroes comes in some fights and not "
+        "in others, and never with fewer than two bloodied",
+        f"{hit} of 8, {[s['hurt'] for s in brought]}")
+
+    # a die each round
+    rounds: list[int] = []
+    for seed in range(1, 9):
+        made, seen = play(
+            [{**START, "count": 3}, {**late, "when": {"roll": 10}}],
+            seed=seed)
+        out.that(
+            len(made.arrived) == 1,
+            f"one that waits on the dice always comes in the end, seed {seed}",
+            f"{made.arrived}")
+        rounds += [s["round"] for s in seen]
+    out.that(
+        min(rounds, default=0) >= 1 and len(set(rounds)) > 1,
+        "and not in the same round every time", f"{rounds}")
+    made, seen = play([{**START, "count": 3}, {**late, "when": {"roll": 1}}])
+    out.that(
+        [s["round"] for s in seen] == [2],
+        "the first roll is at the top of round 2: a roll that cannot fail "
+        "brings it then and not before", f"{seen}")
+
+    # -- still to come on a second visit -----------------------------------
+    from combat_engine.story.reflavour import Reflavour, Wave
+    owed = Wave(at=1, every=0, until=0, refs=("mX", "mX"),
+                flavour=Reflavour(), when=("fallen", 1))
+    left, dead = run_mod.still_to_come([owed], {"mX": 1}, [])
+    out.that(
+        [(w.refs, w.when) for w in left] == [(("mX",), ("fallen", 1))]
+        and dead == ["mX"],
+        "a group that waits is still waiting when the party comes back, "
+        "less its dead", f"{left}, {dead}")
+
+    # a power that hits
+    from combat_engine.engine.events import Hit
+    if not {"m4609", "m298"} <= names.keys():
+        out.skip("hit_by needs a named creature, and there are no names here")
+        return
+    oiler = {"count": 1, "name": names["m4609"]["name"], "rank": "standard"}
+    # Its own guards, so it lives long enough to use the power at all.
+    guards = {"count": 2, "name": names["m298"]["name"], "rank": "standard"}
+    installed = run_mod.install
+    struck: list[int] = []
+
+    def watched(world, *args, **more):  # noqa: ANN001, ANN002, ANN003, ANN202
+        struck.append(0)
+
+        def note(ev: Hit) -> None:
+            if ev.power == "m4609a2" and not ev.cancelled:
+                struck[-1] += 1
+        world.bus.on(Hit, note, late=True)
+        return installed(world, *args, **more)
+
+    run_mod.install = watched
+    try:
+        cames = [len(play([oiler, guards, {
+            **late, "when": {"hit_by": "m4609a2"}}], seed=seed)[0].arrived)
+            for seed in range(1, 13)]
+    finally:
+        run_mod.install = installed
+    out.that(
+        cames == [min(1, n) for n in struck] and 0 < sum(cames) < len(cames),
+        "a foe that waits on a power hitting comes in every fight where it "
+        "hit, once however often it hit, and in no other",
+        f"hits {struck}, came {cames}")
+
+    def lonely(foes: list[dict]) -> bool:
+        made, _ = play([*foes, {**late, "when": {"hit_by": "m4609a2"}}])
+        return any("nobody here has m4609a2" in n for n in made.notes)
+    out.that(
+        lonely([guards]) and not lonely([guards, {**oiler, "at": 2}]),
+        "the log says so when nobody in the fight has that power, and does "
+        "not when the one who has it walks on later")
+
+
 def a_revisited_scene_does_not_raise_the_creatures_it_lost(
     out: Result,
 ) -> None:
@@ -143124,6 +143527,451 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
         "for",
         elsewhere[:90],
     )
+
+
+def _measured(monster: str) -> tuple[Any, int]:
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Grid, Rng, World
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    return w, loader.spawn(w, monster, (4, 6))
+
+
+def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> None:
+    """Set against really using each power on the same board. One swings twice
+    where it stands, one swings, moves and swings again, two move and then swing.
+    Two leave ongoing damage by the power they swing with, one by its own body.
+    """
+    from combat_engine.engine import Rng
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.events import DamageApplied
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m3472", "m3472a2"), ("m1173", "m1173a1"), ("m396", "m396a6"),
+                         ("m4305", "m4305a2"), ("m2097", "m2097a2"),
+                         ("m2093", "m2093a1"), ("m6655", "m6655a6")):
+        w, eid = _measured(monster)
+        row = get(ref)
+        if row is None or row.body is None:
+            out.that(False, f"{ref} can be used")
+            continue
+        said = []
+        for _ in range(3):
+            T.memo(w, T.ROWS).clear()
+            said.append(T.row_damage(w, eid, ref))
+        out.that(len(set(said)) == 1, f"{ref} is worth the same each time it is asked",
+                 f"{said}")
+        b, me, foe = T.memo(w, T.BOARDS)[eid]
+        b.rng = Rng(7)
+        dealt: list[int] = []
+        b.bus.on(DamageApplied, lambda ev, me=me, dealt=dealt: dealt.append(
+            ev.amount if ev.source == me != ev.target else 0))
+        tries, burn = 600, 0
+        for _ in range(tries):
+            T.scrub(b, me, foe)
+            row.body(Cast(world=b, me=me, ref=ref, target=foe, targets=[foe]))
+            burn += sum(e.ongoing[0] for e in b.effects.of(foe) if e.ongoing)
+        # A save is 10 or more on the die, so a burn lasts 20/11 turns.
+        real = (sum(dealt) + burn * 20 / 11) / tries
+        out.that(real > 0 and abs(said[0] - real) < 0.12 * real,
+                 f"{ref} is worth what it does on average",
+                 f"said {said[0]:.2f}, did {real:.2f}")
+
+    plain, asked = Rng(5), Rng(5)
+    out.that([plain.d20().total for _ in range(50)]
+             == [asked.to_hit(lambda: (11, 0)).total for _ in range(50)],
+             "and in a fight the die is the one it always was")
+
+
+def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
+    """Paid near an enemy and not far from one, however dear the power is. What
+    deals nothing is never paid, whoever is beside it.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def paid(monster: str, ref: str, gap: int) -> tuple[float | None, float]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+        eid = loader.spawn(w, monster, (2, 6))
+        dummy.spawn(w, 5, (2 + gap, 6), team=Team.PC)
+        enc = Encounter(w)
+        enc.start()
+        w.turn = eid
+        got = [D.doctrine_features(w, enc, eid, x).get("hp_swing", 0.0)
+               for x in legal(w, enc, eid) if x.ref == ref]
+        return (max(got, key=abs) if got else None), T.row_damage(w, eid, ref)
+
+    for monster, ref, near in (("m396", "m396a6", 3), ("m5331", "m5331a2", 3),
+                               ("m1279", "m1279a1", 1)):
+        close, worth = paid(monster, ref, near)
+        far, _ = paid(monster, ref, 14)
+        out.that(worth > 0 and close is not None and close > 0,
+                 f"{ref} is paid for with an enemy {near} off", f"{close} of {worth}")
+        out.that(far == 0, f"{ref} is not paid for with nobody in reach", f"{far}")
+    still, _ = paid("m1279", "m1279a1", 3)
+    out.that(still == 0, "nor is one that swings before it moves, at 3 squares", f"{still}")
+    for monster, ref, what in (
+            ("m1104", "m1104a7", "a heal"), ("m135", "m135a3", "a heal"),
+            ("m1002", "m1002a4", "a shift"), ("m1007", "m1007a5", "a shift"),
+            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus"),
+            ("m3440", "m3440a2", "a summons that hurts its user")):
+        got, _ = paid(monster, ref, 1)
+        out.that(got == 0, f"{ref}, {what}, is not paid for as a blow", f"{got}")
+
+
+def one_refs_effect_is_not_anothers(out: Result) -> None:
+    """`m1091a10` begins with `m1091a1`, and only the first lays anything."""
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.policy import doctrine as D
+
+    w, eid = _measured("m134")
+    Cast(world=w, me=eid, ref="m1091a10").bonus("reach", 2, on=eid, until=When.ENCOUNTER)
+    laid = [e.label for e in w.effects.of(eid)]
+    out.that(D.running(w, eid, "m1091a10"), "what a power laid is seen as running", f"{laid}")
+    out.that(not D.running(w, eid, "m1091a1"), "and not as another power's", f"{laid}")
+
+
+def a_power_that_charges_is_worth_what_its_charge_does(out: Result) -> None:
+    """Nobody charges the enemy beside them, and the measuring board starts there.
+    A power that swings where it stands must not be given the room.
+    """
+    from combat_engine.engine.query import distance_between
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m2096", "m2096a1"), ("m3539", "m3539a3"),
+                         ("m3544", "m3544a1"), ("m3562", "m3562a1")):
+        w, eid = _measured(monster)
+        out.that(T.row_damage(w, eid, ref) > 0, f"{ref} charges, and is worth something",
+                 f"{T.row_damage(w, eid, ref)}")
+    w, eid = _measured("m2096")
+    T.row_damage(w, eid, "m2096a0")
+    b, me, foe = T.memo(w, T.BOARDS)[eid]
+    out.that(distance_between(b, me, foe) == 1, "a plain blow is still tried side by side")
+
+
+def an_effect_is_priced_by_the_save_that_ends_it(out: Result) -> None:
+    """The turns the AI counts on, set against saves the engine really rolls: for
+    creatures with different bonuses, and for a bonus that covers one kind of effect.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.types import Condition, DamageType, Team
+    from combat_engine.policy import threat as T
+
+    stun, slow = (Condition.STUNNED,), (Condition.SLOWED,)
+
+    def posed(bonus: int, when: Any = None, who: str = "m2093") -> tuple[Any, int, int]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(11))
+        foe = loader.spawn(w, "m134", (8, 6), team=Team.ENEMY)
+        me = loader.spawn(w, who, (7, 6), team=Team.PC)
+        Encounter(w).start()
+        if bonus:
+            Cast(world=w, me=foe, ref="driver").bonus(
+                "save", bonus, on=foe, until=When.ENCOUNTER, when=when)
+        return w, foe, me
+
+    def lasts(w: Any, foe: int, me: int, tries: int = 1500, **kw: Any) -> float:
+        turns = 0
+        for _ in range(tries):
+            eff = w.effects.apply(foe, me, When.SAVE_ENDS, label="driver", **kw)
+            while eff.id in w.effects.live:
+                turns += 1
+                w.effects.save(eff)
+        return turns / tries
+
+    def only_stuns(ctx: dict) -> bool:
+        return Condition.STUNNED in ctx["conditions"]
+
+    for bonus, when, conds, penalty in ((0, None, stun, 0), (2, None, stun, 0),
+                                        (5, None, stun, 0), (0, None, stun, -5),
+                                        (5, only_stuns, stun, 0), (5, only_stuns, slow, 0)):
+        w, foe, me = posed(bonus, when)
+        laid = T.Laid(when=When.SAVE_ENDS, conditions=conds, save=penalty)
+        said = T._turns(w, foe, laid, T.ROUNDS_OF)
+        real = lasts(w, foe, me, conditions=conds, save_mod=penalty)
+        out.that(abs(said - real) < 0.08 * real,
+                 f"{conds[0].value} at {bonus:+d}{' for stuns' if when else ''}, "
+                 f"{penalty:+d} to the save, lasts as long as the AI thinks",
+                 f"said {said:.2f}, lasted {real:.2f}")
+
+    # What the choices read, and not only the odds.
+    held, helped, burnt = [], [], []
+    laid = (T.Laid(when=When.SAVE_ENDS, conditions=stun, grants_ca=True),)
+    share = 0.0
+    for bonus in (0, 5):
+        w, foe, me = posed(bonus, who="m3472")
+        held.append(T.denial(w, foe, laid))
+        helped.append(T.enabled(w, foe, laid))
+        w, foe, me = posed(bonus)
+        whole, now = T.expected_vs(w, me, "m2093a1", foe), T._at_once(w, me, "m2093a1")
+        share = share or whole / T.row_damage(w, me, "m2093a1")
+        burnt.append(whole / share - now)
+        real = lasts(w, foe, me, ongoing=(5, DamageType.FIRE))
+        out.that(abs(burnt[-1] / burnt[0] - real / (20 / 11)) < 0.08,
+                 f"a burn at {bonus:+d} is worth the turns it lasts",
+                 f"{burnt[-1]:.2f} of {burnt[0]:.2f}, lasted {real:.2f}")
+    for what, (plain, tough) in (("holding", held), ("opening up", helped)):
+        out.that(plain > 0 and abs(tough / plain - 11 / 16) < 0.01,
+                 f"{what} a creature with +5 to saves is worth 11/16 as much",
+                 f"{tough:.2f} of {plain:.2f}")
+
+
+def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
+    from combat_engine.policy import threat as T
+
+    for monster, ref in (("m6570", "m6570a3"), ("m2870", "m2870a4"), ("m2095", "m2095a3")):
+        w, eid = _measured(monster)
+        out.that(T.row_damage(w, eid, ref) == 0, f"{ref} hurts only its user, so it deals 0",
+                 f"{T.row_damage(w, eid, ref)}")
+    w, eid = _measured("m3472")
+    out.that(T.row_damage(w, eid, "m3472a2") > 0, "and one that hurts an enemy still deals")
+
+
+def a_powers_worth_is_measured_again_when_its_owner_changes(out: Result) -> None:
+    """What a power is worth is kept, so each answer is set against one asked with
+    nothing kept. The numbers must also differ, or nothing here was tested.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.types import Condition, Team
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (4, 6))
+    foe = dummy.spawn(w, 1, (5, 6), team=Team.ENEMY)
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [replace(chargen.PRINTED[r]) for r in ("w3610", "w3594")]
+    gear.stowed.clear()
+    gear.stowed.add("w3594")
+    gear.shield = 0
+    Encounter(w).start()
+    w.turn = me
+
+    def ask() -> tuple[float, float]:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        kept = T.row_damage(w, me, "mba")
+        T.clear()
+        T.keep_up(w)
+        return kept, T.row_damage(w, me, "mba")
+
+    sound, _ = ask()
+    c = Cast(world=w, me=foe, ref="drv")
+    c.condition(Condition.WEAKENED, on=me, until=When.ENCOUNTER)
+    weak, fresh = ask()
+    out.that(weak == fresh != sound, "weakened, its swing is worth less",
+             f"{sound}, kept {weak}, fresh {fresh}")
+    gear.stowed.discard("w3594")
+    gear.stowed.add("w3610")
+    small, fresh = ask()
+    out.that(small == fresh != weak, "with a dagger drawn, what the dagger does",
+             f"kept {small}, fresh {fresh}")
+
+    def kept() -> bool:
+        w.bus.emit(Note(text="-"))
+        T.keep_up(w)
+        return (me, "mba") in T.memo(w, T.ROWS)
+
+    out.that(kept(), "with nothing changed, the worth is kept")
+    body = w.need(me, Health)
+    body.hp -= 1
+    out.that(kept(), "and with a scratch, still kept")
+    body.hp = body.max_hp // 2
+    out.that(not kept(), "and once bloodied, it is asked again")
+
+    ask()
+    c.penalty("will", 2, on=me, until=When.ENCOUNTER)
+    out.that(kept(), "an effect that touches no attack leaves it kept")
+
+    # A penalty that asks about the fight, so its answer changes by itself.
+    stands = [False]
+    c.penalty("attack", 4, on=me, until=When.ENCOUNTER, when=lambda ctx: stands[0])
+    before, _ = ask()
+    stands[0] = True
+    after, fresh = ask()
+    out.that(after == fresh < before, "a penalty that starts to apply is noticed",
+             f"{before}, kept {after}, fresh {fresh}")
+
+
+def the_ai_prices_a_slow_by_where_everybody_is_now(out: Result) -> None:
+    """Asked in one round, with a hero walking up to the target in between.
+
+    Each price is set against one asked with nothing remembered, through
+    `weighed`, which is what every choice is scored by.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Gear, Health
+    from combat_engine.engine.events import Note
+    from combat_engine.engine.movement import teleport
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine
+    from combat_engine.policy import threat as T
+
+    w = World(bus=Bus(), grid=Grid(30, 12), rng=Rng(1))
+    me = chargen.spawn(w, chargen.Character(
+        "fighter", 1, ["f963"], build="great-weapon", race="r5"), (4, 6))
+    friend = chargen.spawn(w, chargen.Character(
+        "fighter", 1, [], build="great-weapon", race="r5"), (1, 1))
+    foe = loader.spawn(w, "m134", (8, 6), team=Team.ENEMY)
+    gear = w.need(me, Gear)
+    gear.weapons[:] = [replace(chargen.PRINTED["w3660"])]
+    gear.stowed.clear()
+    gear.shield = 0
+    enc = Encounter(w)
+    enc.start()
+    w.turn = me
+    who = doctrine.DoctrinePolicy()
+
+    def price() -> float:
+        throw = next(a for a in actions.legal(w, enc, me) if a.ref == "rba")
+        return who.weighed(w, enc, me, throw).get("hp_swing", 0.0)
+
+    def both() -> tuple[float, float]:
+        kept = price()
+        T.clear()
+        return kept, price()
+
+    # Far away, with nobody near: the slow keeps it out of reach.
+    teleport(w, me, (3, 6))
+    far = both()
+    out.that(abs(far[0] - far[1]) < 1e-6 and far[0] > 0,
+             "premise: with nobody beside it the price is the fresh one", f"{far}")
+    round_was = w.round
+    teleport(w, friend, (9, 6))
+    near = both()
+    out.that(w.round == round_was, "premise: the same round")
+    out.that(abs(near[0] - near[1]) < 1e-6,
+             "a hero walks up to it and the price is the fresh one", f"{near}")
+    out.that(near[0] != far[0], "and it is a different price", f"{far[0]} {near[0]}")
+
+    # -- and somebody who drops is nobody to stand near --------------------
+    out.that(friend in doctrine.foes(w, foe), "premise: the monster counts that hero")
+    w.need(friend, Health).hp = -999
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(friend not in doctrine.foes(w, foe), "and not once it is down")
+
+    # -- nothing moved, so nothing is worked out again ---------------------
+    price()
+    kept = dict(T.memo(w, T.ROUND_OF))
+    w.bus.emit(Note(text="-"))
+    T.keep_up(w)
+    out.that(bool(kept) and T.memo(w, T.ROUND_OF) == kept,
+             "with nobody moving, what was worked out is kept", f"{len(kept)} kept")
+
+
+def a_ranged_basic_attack_goes_as_far_as_its_weapon(out: Result) -> None:
+    """The book, on both numbers a weapon prints: past the second a square "can't
+    be targeted", and past the first the attack "takes a -2 penalty". For a thrown
+    weapon as for one that fires.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import use
+    from combat_engine.engine.types import Team
+
+    def board(*arms: str, away: tuple[int, ...]):  # noqa: ANN202
+        w = World(bus=Bus(), grid=Grid(44, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, [], build="great-weapon", race="r5"), (2, 6))
+        foes = {dummy.spawn(w, 1, (2 + n, 6 + (i % 5) - 2), team=Team.ENEMY): n
+                for i, n in enumerate(away)}
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in arms]
+        gear.stowed.clear()
+        gear.shield = 0
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        return w, enc, me, foes
+
+    def bonus(*arms: str, away: int) -> int:
+        w, _enc, me, foes = board(*arms, away=(away,))
+        mark = len(w.bus.log)
+        use(w, me, "rba", targets=list(foes), spend=False)
+        rolled = next(e for e in w.bus.log[mark:] if type(e).__name__ == "AttackRolled")
+        return rolled.total - rolled.natural
+
+    SWORD, LONG = "w3610", "w3630"
+    for arms, normal, far in (
+            ((SWORD, "w3660"), 2, 5), (("w3594",), 5, 10),
+            (("w3661",), 4, 8), ((LONG,), 15, 30), ((LONG, "w3594"), 15, 30)):
+        what = " and ".join(arms)
+        ref = arms[0] if arms[0] != SWORD else arms[1]
+        card = chargen.PRINTED[ref]
+        out.that((card.ranged or card.thrown) == (normal, far),
+                 f"premise: {ref} prints {normal} and {far}",
+                 f"{card.ranged} {card.thrown}")
+        w, enc, me, foes = board(*arms, away=(normal, normal + 1, far, far + 1))
+        seen = {foes[a.targets[0]] for a in actions.legal(w, enc, me)
+                if a.ref == "rba"}
+        out.that(seen == {normal, normal + 1, far},
+                 f"with {what} it can be aimed {far} squares and not {far + 1}",
+                 f"{sorted(seen)}")
+        near, past = bonus(*arms, away=normal), bonus(*arms, away=normal + 1)
+        out.that(near - past == 2, f"and is at -2 from {normal + 1}", f"{near} {past}")
+
+
+def a_card_cannot_order_terrain_to_attack(out: Result) -> None:
+    """`m4008a4`: "an enemy starts its turn within 2 squares", and must attack.
+
+    A trap with an initiative starts turns too, and has no ability scores.
+    Asked with a hero as well, or a row that never fired would pass.
+    """
+    from combat_engine import chargen
+    from combat_engine.content import loader, terrain
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Stats
+    from combat_engine.engine.events import AttackRolled, PowerUsed, TurnStart
+    from combat_engine.engine.types import Team
+
+    def swings(trap: bool) -> tuple[bool, int, bool]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        hero = chargen.spawn(w, chargen.Character(
+            "fighter", 10, [], build="great-weapon", race="r5"), (5, 5))
+        loader.spawn(w, "m4008", (5, 7), team=Team.ENEMY)
+        loader.spawn(w, "m4008", (6, 6), team=Team.ENEMY)
+        Encounter(w).start()
+        who = terrain.put(w, (5, 6), kind="object") if trap else hero
+        w.turn = who
+        mark = len(w.bus.log)
+        w.bus.emit(TurnStart(actor=who, round=1))
+        now = w.bus.log[mark:]
+        fired = any(isinstance(e, PowerUsed) and e.power == "m4008a4" for e in now)
+        made = sum(isinstance(e, AttackRolled) and e.attacker == who for e in now)
+        return fired, made, w.get(who, Stats) is not None
+
+    fired, made, able = swings(trap=False)
+    out.that(fired and made > 0 and able, "a hero starting its turn there is made to swing",
+             f"fired {fired}, {made} swings")
+    fired, made, able = swings(trap=True)
+    out.that(fired and not able, "premise: the card answers terrain's turn as well,"
+             " and terrain has no scores", f"fired {fired}")
+    out.that(made == 0, "and terrain makes no attack", f"{made} swings")
 
 
 def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
@@ -180697,6 +181545,10 @@ DRIVERS = {
         the_budget_clamps_to_what_the_database_can_field_and_says_so,
         "the budget clamps to what the database can field and says so (#963)",
     ),
+    "waits_for": (
+        a_foe_waits_for_what_the_page_says_brings_it,
+        "a foe waits for what the page says brings it (#2015)",
+    ),
     "stays_cleared": (
         a_revisited_scene_does_not_raise_the_creatures_it_lost,
         "a revisited scene does not raise the creatures it lost (#970)",
@@ -180747,6 +181599,46 @@ DRIVERS = {
         the_build_cache_distinguishes_the_two_draws,
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
+    ),
+    "an_attack_through_another_is_averaged": (
+        an_attack_made_through_another_power_is_worth_its_average,
+        "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_charge_needs_room": (
+        a_power_that_charges_is_worth_what_its_charge_does,
+        "a power that begins with a charge is worth something (#2039)",
+    ),
+    "a_save_ends_it_sooner": (
+        an_effect_is_priced_by_the_save_that_ends_it,
+        "the AI asks the target's own bonus to saves (#2051)",
+    ),
+    "one_name_inside_another": (
+        one_refs_effect_is_not_anothers,
+        "a power is not already on because one with a longer ref is (#2038)",
+    ),
+    "a_blow_that_names_nobody_is_paid_for": (
+        the_ai_is_paid_for_a_blow_that_names_no_target,
+        "a power that picks its own victim is paid for what it does from here (#2006)",
+    ),
+    "a_price_paid_is_not_dealt": (
+        what_a_power_costs_its_user_is_not_damage_dealt,
+        "damage a power does to its own user is not counted as dealt (#2013)",
+    ),
+    "worth_follows_the_creature": (
+        a_powers_worth_is_measured_again_when_its_owner_changes,
+        "weakened, bloodied or holding something else, a power is worth something else (#2003)",
+    ),
+    "prices_follow_moves": (
+        the_ai_prices_a_slow_by_where_everybody_is_now,
+        "a slow is worth nothing once a hero is beside its target, in the same round (#1988)",
+    ),
+    "as_far_as_the_weapon": (
+        a_ranged_basic_attack_goes_as_far_as_its_weapon,
+        "a ranged basic attack reaches the weapon's long range, at -2 past the normal (#1987)",
+    ),
+    "terrain_cannot_be_ordered": (
+        a_card_cannot_order_terrain_to_attack,
+        "terrain takes turns, and a card answering one cannot make it swing (#1992)",
     ),
     "hit_with_it": (
         a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
@@ -182743,6 +183635,9 @@ DRIVERS = {
     "printed_regeneration": (printed_regeneration,
                              "a stat block's Regeneration heals it, and its"
                              " printed clause stops it"),
+    "printed_saves": (printed_saves,
+                      "elites, solos and everyone else save with the number"
+                      " their card prints, and an old database says so"),
     "conjurer_count": (conjurer_count,
                        "\"Initiative as conjurer\": the servant acts on the"
                        " summoner's count"),

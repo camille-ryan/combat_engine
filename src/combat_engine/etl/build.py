@@ -154,7 +154,11 @@ CREATE TABLE monster (
   -- name cannot reach this column by construction rather than by a gate
   -- watching it -- measured, 4,689 entries classified and 983 dropped,
   -- and the dropped ones are robes, cloaks, kits and potions.
-  equipment TEXT
+  equipment TEXT,
+  -- The printed `Saving Throws` line: `{"all": 2, "charm": 7}`. Each number
+  -- is the whole bonus to that throw. `{}` where the card prints none. Read
+  -- off the card and never off the rank. #2048.
+  saves TEXT
 );
 CREATE INDEX monster_book ON monster(book, level);
 CREATE INDEX monster_level ON monster(level, role);
@@ -1467,6 +1471,8 @@ class Report:
     immune_refs: int = 0
     #: Creatures only an adventure prints. #2001.
     book_creatures: int = 0
+    #: Creatures whose `Saving Throws` line was not read in full. #2048.
+    unread_saves: list[str] = field(default_factory=list)
     #: How many trap blocks print an initiative **modifier**. Reported
     #: separately from `traps` because the gap between them is the number
     #: that matters: a NULL in that column covers both "names no
@@ -1660,6 +1666,8 @@ class Report:
              f"({len(self.blank_stats)} known: {', '.join(self.blank_stats)})"
              if self.blank_stats else
              "blank stats        0 unexpected  (every stat block yielded numbers)"),
+            f"unread saves  {len(self.unread_saves):6d}  "
+            f"{', '.join(self.unread_saves) or 'every Saving Throws line read'}",
             f"assoc links   {self.links_found:6d}/{self.links_total}"
             "  (linked Associated members resolved; see _links_resolve)"
             + ("   <-- A MISS. The name resolver has regressed."
@@ -1980,7 +1988,7 @@ def _book_creatures(
         row = {
             "minion": int(rank == "minion"), "elite": int(rank == "elite"),
             "solo": int(rank == "solo"), "leader": 0, "regeneration": 0,
-            "modes": {}, "resist": {}, "vulnerable": {}, "immune": [],
+            "modes": {}, "resist": {}, "vulnerable": {}, "immune": [], "saves": {},
             "book": "", "dialect": "earlier", "score": 1.0, "conjuration": 0,
             "regen_unless_damaged_by": [], "regen_unless_struck_by": "",
         } | entry["row"] | {"ref": ref, "id": number}
@@ -2259,6 +2267,8 @@ def _write_monster(
     """
     if _read_nothing(m):
         report.blank_stats.append(m.ref_id)
+    if m.saves_unread:
+        report.unread_saves.append(f"{m.ref_id} ({m.saves_unread})")
     out.execute(
         # **One `?` per column, and the count is the whole of the risk.**
         # Adding `equipment` without this raised
@@ -2268,7 +2278,7 @@ def _write_monster(
         # `equipment` is NULL here and written by `_monster_equipment`
         # afterwards, because it needs the finished `weapon` table.
         "INSERT INTO monster VALUES "
-        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             m.ref_id, m.id, m.level, m.role,
             int(m.minion), int(m.leader), int(m.elite), int(m.solo),
@@ -2282,6 +2292,7 @@ def _write_monster(
             m.regen_unless_struck_by,
             _malformed_attack(m),
             None,
+            json.dumps(m.saves),
         ),
     )
     names[m.ref_id] = {"name": m.name, "description": m.description}

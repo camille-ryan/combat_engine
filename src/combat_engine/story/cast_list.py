@@ -724,7 +724,7 @@ def resolve(
     # **The allies, before a penny of the budget is spent**, because the
     # printed rule is to build the encounter for the party *including*
     # them -- so their worth is added to what the opposition may cost. #961.
-    helped = _allies(out, scene, party_level, draw)
+    helped = _allies(out, scene, party_level, draw, party_size)
     if helped and want != float("inf"):
         want += helped
         out.notes.append(
@@ -853,7 +853,7 @@ def resolve(
             out.waves.append(Wave(
                 at=spec.at, every=spec.every, until=spec.until,
                 refs=picked, flavour=flavour, worth=spec.worth,
-                name=spec.name))
+                name=spec.name, when=spec.when, says=spec.says))
             unpaid = sum(float(_facts(r)[0]) for r in picked)
             if spec.worth:
                 # A wave that earns XP is paid for out of the budget, the
@@ -866,10 +866,17 @@ def resolve(
                 # module states the rule, so it is followed and reported
                 # rather than overridden.
                 out.notes.append(
-                    f"{scene.id}: a wave of {spec.count} arrives from round "
-                    f"{spec.at} and is worth no XP by the module's own rule, "
+                    f"{scene.id}: a wave of {spec.count} arrives "
+                    + (f"by {spec.when[0]}" if spec.when
+                       else f"from round {spec.at}")
+                    + " and is worth no XP by the module's own rule, "
                     f"so {unpaid:.0f} XP of threat is unpriced"
                 )
+            if spec.when is not None:
+                word, value = spec.when
+                out.notes.append(
+                    f"{scene.id}: {spec.count} wait on {word} {value}")
+                continue
             out.notes.append(
                 f"{scene.id}: {spec.count} arrive at the start of round "
                 f"{spec.at}"
@@ -1009,6 +1016,7 @@ def _trap_allowance(
 
 def _allies(
     out: Dressed, scene: Scene, party_level: int, draw: Random | None,
+    heroes: int,
 ) -> float:
     """Draw the module's own ally roster, on the party's side. #961.
 
@@ -1028,6 +1036,9 @@ def _allies(
     one hit. DMG2's exact *"add the experience value of a standard monster
     of the companion character's level"* is written for a **companion**,
     which is a full party member and is #1015.
+
+    A page may say its allies cost the party no XP. Then its opposition is
+    already right, and nothing is added for them. #2017.
     """
     if scene.kind != "combat" or not scene.allies:
         return 0.0
@@ -1036,15 +1047,17 @@ def _allies(
         pool, flavour = _draw_for(spec, scene, party_level, draw, out)
         if not pool:
             continue
-        for i in range(spec.count):
+        for i in range(min(spec.count, heroes) if spec.per_hero
+                       else spec.count):
             ref = pool[i % len(pool)]
             out.allies.append(ref)
             out.ally_flavours.append(flavour)
-            paid += float(_facts(ref)[0])
+            paid += float(_facts(ref)[0]) if spec.worth else 0.0
     if not out.allies:
         return 0.0
     out.notes.append(
         f"{scene.id}: {len(out.allies)} ally/allies fight alongside the "
         f"party, worth {paid:.0f} XP"
+        + ("" if scene.allies[0].worth else ": the page counts them for none")
     )
     return paid

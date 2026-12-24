@@ -54,7 +54,8 @@ def _melee_basic(c: Cast) -> None:
     RANGED,
     usage=Usage.AT_WILL,
     action=ActionType.STANDARD,
-    reach=Ranged(10),
+    # The weapon's range, as `mba` takes its reach. 10 is for a creature with no gear.
+    reach=Ranged(10, by_weapon=True),
     target=ONE_CREATURE,
     keywords=[Keyword.WEAPON, Keyword.RANGED],
     #: **Not plain Dexterity.** A bow or a *light* thrown weapon is
