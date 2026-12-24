@@ -1504,7 +1504,7 @@ class Attack:
             gear = world.get(who, Gear)
             heavy = bool(gear) and any(
                 "heavy thrown" in prop
-                for w in gear.held
+                for w in gear.swingable
                 for prop in w.properties
             )
             return Ability.STR if heavy else Ability.DEX

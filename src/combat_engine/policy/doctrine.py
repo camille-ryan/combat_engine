@@ -1983,6 +1983,9 @@ def nearest_only(world: Any, actor: int, options: list[Action]) -> list[Action]:
 #: at most 5, against the ~210 the prune is actually for.
 _STEPS = ("move", "run", "shift", "teleport")
 
+#: Actions that are only ever part of something longer.
+HALVES = frozenset({"sheathe", "let_go", "shield_off", "shield_on"})
+
 #: How many destinations survive pruning. 16 against the ~210 `legal` offers, which
 #: is where the cost of a turn actually is.
 KEEP = 16
@@ -2483,6 +2486,10 @@ class DoctrinePolicy:
             options = [a for a in options
                        if a.kind not in _STEPS or a.dest is None or id(a) in keep]
         usable = [a for a in options if a.available] or options
+        # Emptying a hand is worth something only as half of a swap, so it is not
+        # weighed by itself: near enough to ending the turn, a training run that
+        # tries second-best choices would throw its sword away. #1961.
+        usable = [a for a in usable if a.kind not in HALVES] or usable
         # **A refusal is an option NOT OFFERED, not a score.** Camille's
         # ruling on `#328`: *"Party members using burst attacks should NEVER
         # risk hitting a downed PC."*

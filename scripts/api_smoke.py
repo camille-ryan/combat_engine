@@ -1284,9 +1284,9 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     got = ask(**base)
     steps = {s["key"]: s for s in got["steps"]}
     check.that(
-        list(steps) == ["class", "build", "race", "ability", "skill", "arms",
-                        "power", "feat", "item"],
-        "a hero is made in nine steps, weapons before powers", str(list(steps)))
+        list(steps) == ["class", "build", "race", "background", "theme", "ability",
+                        "skill", "arms", "power", "feat", "item"],
+        "a hero is made in eleven steps, weapons before powers", str(list(steps)))
 
     def options(key: str) -> list[dict]:
         return [o for g in steps[key]["groups"] for s in g["slots"] for o in s["options"]]
@@ -1335,6 +1335,38 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     check.that(len(taught) > 10, "a feat that opens gear says which, in our words",
                str(taught[:2]))
 
+    # Nobody who asked for a sword is handed a net by a guess about a feat.
+    odd = []
+    for seed in range(1, 9):
+        guess = server.post("/api/hero/draft", {
+            "level": 1, "seed": seed, "answers": {"class:0": "fighter"}})
+        main = next(s for st in guess["steps"] for g in st["groups"] for s in g["slots"]
+                    if s["id"] == "arms:main:0")
+        word = next(o["label"] for o in main["options"] if o["ref"] == main["picked"]).lower()
+        if word not in guess["hero"]["holds"]:
+            odd.append((seed, word, guess["hero"]["holds"]))
+    check.that(not odd, "a guessed fighter holds the weapon the page suggests", str(odd[:3]))
+
+    # A theme's later powers are on the Powers step, in a slot of their own kind.
+    grown = server.post("/api/hero/draft", {"level": 3, "seed": 3, "answers": {
+        "class:0": "fighter", "chassis:0": "weaponmaster", "theme:0": "x7_918"}})
+    mine = {o["ref"]: s["id"] for st in grown["steps"] if st["key"] == "power"
+            for g in st["groups"] for s in g["slots"] for o in s["options"]
+            if "From your theme" in o["facts"]}
+    check.that(sorted(i.rsplit(":", 1)[0] for i in mine.values())
+               == ["power:encounter:3", "power:utility:2"],
+               "a level 3 hero can pick their theme's two later powers", str(mine))
+
+    # A step the player skips is guessed, and the guess has powers to pick.
+    none = []
+    for cls in chargen.CLASSES:
+        there = {s["key"]: s for s in ask(class__0=cls)["steps"]}["power"]
+        if not there["groups"]:
+            none.append((cls, there["link"]))
+    check.that(none == [("vampire", None)],
+               "every class but the one that has none offers powers with Build skipped",
+               str(none))
+
     # What a people leaves open is asked, once somebody is picked.
     human = {"class:0": "fighter", "chassis:0": "weaponmaster", "race:0": "r7",
              "boost:0": "cha", "trait:0": "rt:r7-t4", "feat:0": "f178",
@@ -1342,6 +1374,12 @@ def check_hero(server: Server, check: Checks, *, names: bool) -> None:
     before = {g["slots"][0]["id"] for s in got["steps"] for g in s["groups"]}
     then = server.post("/api/hero/draft", {"level": 1, "seed": 3, "answers": human})
     slots = {g["slots"][0]["id"]: g for s in then["steps"] for g in s["groups"]}
+    held = {s["picked"] for i, g in slots.items() if i.startswith("power:at-will")
+            for s in g["slots"]}
+    twice = {o["ref"]: o["why"] for o in slots["borrow:0"]["slots"][0]["options"]
+             if o["ref"] in held}
+    check.that(bool(twice) and set(twice.values()) == {"You have this one already."},
+               "a power the hero has already is not one more", str(twice))
     borrowed = [o["ref"] for o in slots["borrow:0"]["slots"][0]["options"]
                 if not o["why"]][-1]
     check.that(not {"boost:0", "trait:0"} & before and not then["undone"]

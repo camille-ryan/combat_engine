@@ -1631,6 +1631,13 @@ class Scene:
 
     # -- rest ---------------------------------------------------------------
     extended: bool = False
+    #: Why the party cannot stop for five minutes once this scene is over, and
+    #: why it cannot sleep here. **Said to the players**, so it is written to
+    #: them. Empty is the printed default: nothing stops them. #1981.
+    no_rest: str = ""
+    no_night: str = ""
+    #: What happens while they sleep here, where the page says so.
+    asleep: str = ""
 
     #: The puzzle a `puzzle` scene runs. #960.
     puzzle: Puzzle | None = None
@@ -3545,6 +3552,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         on_success=str(raw.get("on_success", "")).strip(),
         on_failure=str(raw.get("on_failure", "")).strip(),
         extended=bool(raw.get("extended", False)),
+        no_rest=str(raw.get("no_rest", "")).strip(),
+        no_night=str(raw.get("no_night", "")).strip(),
+        asleep=str(raw.get("asleep", "")).strip(),
     )
 
 

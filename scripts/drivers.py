@@ -1852,8 +1852,9 @@ def drawing(out: Result) -> None:
         gear.stowed.discard(w.ref)
     out.that(not c.draw(), "with nothing stowed it answers False")
 
-    # Named, for a card that says which weapon.
-    gear.stowed.add(second.ref)
+    # Named, for a card that says which weapon. Everything else goes on the belt
+    # too, so that there is a hand free for it. #1961.
+    gear.stowed.update(w.ref for w in gear.weapons if w is not gear.weapons[0])
     out.that(not c.draw("nosuchref"), "a ref that is not stowed is not drawn")
     out.that(second.ref in gear.stowed, "and nothing else was taken instead")
     out.that(c.draw(second.ref), "the named one is")
@@ -23039,40 +23040,59 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              " rests on",
              f"{bare[:4]}")
 
-    # The printed progression of one theme, which is the mechanism.
-    rungs = sorted((getattr(themed[r], "level", 0) or 0, r)
-                   for r in themed if str(themed[r].cls) == "x7_918")
-    at1 = {r for r in chargen.loadout("fighter", 1, theme="x7_918") if r in themed}
-    at10 = {r for r in chargen.loadout("fighter", 10, theme="x7_918") if r in themed}
-    out.that(at1 < at10,
-             "a 1st-level character gets strictly fewer of a theme's rows"
-             " than a 10th-level one",
-             f"{len(at1)} -> {len(at10)}")
-    over = [r for r in at1 if (getattr(themed[r], "level", 0) or 0) > 1]
-    out.that(not over,
-             "and none above its own level -- the filter is the printed"
-             " rung, not the whole theme",
-             f"{over}")
-    out.that(rungs and at10 >= {r for _, r in rungs
-                                if (getattr(themed[r], 'level', 0) or 0) <= 10
-                                and not themed[r].unfinished},
-             "a 10th-level character gets every unmarked rung at or below"
-             " 10, with no slot arithmetic -- a theme is granted, not"
-             " chosen from",
-             f"{len(at10)} of {len(rungs)}")
+    # **What it starts with is given, and the rest is picked in place of a class
+    # power.** This rule said every row was *"granted, not chosen from"*. The
+    # book says otherwise: Heroes of the Elemental Chaos p38, *"Whenever you
+    # reach a level at which your class grants a power, you can choose a theme
+    # power instead."* #1740.
+    def offered(level: int, theme: str, take: str = "",
+                cls: str = "fighter", kind_of: str = "weaponmaster") -> tuple[set[str], list[str]]:
+        """The theme rows a player is shown, and the hand if `take` is taken."""
+        shown: set[str] = set()
+
+        def ask(slot: chargen.PowerSlot) -> str:
+            for ref in slot.offers:
+                if ref in themed:
+                    shown.add(ref)
+                    row = themed[ref]
+                    kind = "utility" if row.level in chargen.UTILITY_GAINS else row.usage.value
+                    if row.level > slot.level or kind != slot.kind:
+                        wrong.append((ref, slot.kind, slot.level))
+            return take if take in slot.offers else slot.dealt
+
+        return shown, chargen.loadout(cls, level, theme=theme, choose=ask,
+                                      who_chassis=kind_of)
+
+    wrong: list[tuple[str, str, int]] = []
+    start = [r for r in themed if themed[r].cls == "x7_918" and not themed[r].level]
+    for level in (1, 10):
+        got = [r for r in chargen.loadout("fighter", level, theme="x7_918") if r in themed]
+        out.that(got == start and len(start) == 1,
+                 f"at level {level} a theme gives the power it starts with and no other",
+                 f"{got} {start}")
+    shown, _ = offered(1, "x7_918")
+    out.that(not shown, "at level 1 it adds nothing to pick from", str(shown))
+    six = next(r for r in themed if themed[r].cls == "x7_918" and themed[r].level == 6)
+    shown, hand = offered(6, "x7_918", take=six)
+    _, plain = offered(6, "")
+    out.that(six in shown and six in hand and len(hand) == len(plain) + 1
+             and not any(themed[r].level > 6 for r in shown),
+             "at level 6 its level 6 power can be picked, in place of a class power",
+             f"{sorted(shown)} {len(hand)} {len(plain)}")
 
     # Every theme, because one working theme says nothing about 114.
-    dead = [th for th in themes
-            if not any(r in themed for r in chargen.loadout("fighter", 10, theme=th))]
-    out.that(not dead,
-             "every theme hands over at least one row at 10th level -- one"
-             " working theme says nothing about the other 113",
-             f"{len(dead)} dead: {dead[:4]}")
-
-    # A marked row must stay out of a hand, which is `deal`'s own rule.
-    reach = set()
+    reach: set[str] = set()
+    dead = []
     for th in themes:
-        reach |= {r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        # Two of the powers are at-will, and only a psionic class picks those later on.
+        mine = offered(10, th)[0] | offered(10, th, "", "psion", "")[0] | {
+            r for r in chargen.loadout("fighter", 10, theme=th) if r in themed}
+        reach |= mine
+        if not mine:
+            dead.append(th)
+    out.that(not dead, "every theme gives or offers something by level 10", str(dead[:4]))
+    out.that(not wrong, "and each power only in a slot of its own kind, at its level or later",
+             str(wrong[:4]))
     marked_in = [r for r in reach if themed[r].unfinished]
     out.that(not marked_in,
              "and no MARKED theme row is handed over -- a marked row in a"
@@ -23082,6 +23102,66 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
              "so nearly every declared theme row is reachable now, where"
              " #1282 measured none",
              f"{len(reach)} of {len(themed)}")
+
+
+def a_heros_past_is_the_players_to_choose(out: Result) -> None:
+    """A background's +2 goes to the skill picked, and a theme stays taken.
+
+    PHB2 p178: *"Gain a +2 bonus to checks with a skill associated with your
+    background."* Where the page lists two, which one is the player's. #1762, #1740.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.chargen import themes
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Mods, Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker, save
+
+    past = "x6_143"
+    first, second = chargen.background_skills(past)
+
+    def answers(want: dict[str, str]) -> Any:
+        def answer(q: Any) -> int:
+            refs = [o.ref for o in q.options]
+            q.meant = want.get(q.key, "") in refs
+            return refs.index(want[q.key]) if q.meant else q.default
+        return answer
+
+    def told(sheet: Any, seed: int) -> tuple[list[tuple[str, int]], frozenset[str]]:
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(seed))
+        eid = chargen.spawn(world, sheet.character, (3, 3))
+        return ([(m.what, m.value) for m in world.need(eid, Mods).items
+                 if m.kind == "background"], frozenset(world.need(eid, Powers).known))
+
+    [starts] = themes.starts_with("x7_918")
+    for want in (first, second):
+        made = maker.interview(answers({
+            "background": past, "knack": want, "theme": "x7_918"}), cls="fighter", show=None)
+        with tempfile.TemporaryDirectory() as room:
+            was, save.SAVES = save.SAVES, Path(room)
+            try:
+                save.save_party(Party(sheets=[made]), "past", [])
+                back = save.load_party("past").sheets[0]
+            finally:
+                save.SAVES = was
+        seen = [told(back, seed) for seed in (1, 2, 3)]
+        out.that(all(mods == [(f"skill:{want}", 2)] for mods, _ in seen),
+                 f"the +2 is on {want}, as picked, in every fight after a save", str(seen[0][0]))
+        out.that(back.theme == "x7_918" and all(starts in known for _, known in seen),
+                 "and the theme and the power it starts with are there", back.theme)
+    plain = maker.dealt("fighter")
+    out.that(not plain.theme and bool(plain.background),
+             "a dealt hero has a background and no theme", f"{plain.theme} {plain.background}")
+    out.that(themes.lacks("x7_1003", "r7", "fighter", []).keys() == {"race", "class"}
+             and not themes.lacks("x7_1003", "r16", "wizard", [])
+             and not themes.lacks("x7_1017", "r7", "bard", ["Diplomacy"])
+             and "skill" in themes.lacks("x7_1017", "r7", "bard", []),
+             "a theme for some people, classes or skills says which is missing")
 
 
 def forgoing_a_pact_boon_ends_its_payout(out: Result) -> None:
@@ -46042,9 +46122,13 @@ def multiclassed_into(out: Result) -> None:
         "f2697": (Usage.AT_WILL, True, Usage.AT_WILL, True),
         "f2698": (Usage.ENCOUNTER, False, Usage.AT_WILL, True),
         "f2732": (Usage.AT_WILL, True, Usage.ENCOUNTER, False),
+        # The same trade with one kind on both halves. #2009.
+        "f339": (Usage.ENCOUNTER, False, None, False),
+        "f340": (None, False, None, False),
+        "f341": (Usage.DAILY, False, None, False),
     }
     out.that(set(declarers) == set(want),
-             f"the three cards declare the multiclass pool ({sorted(declarers)})")
+             f"the six cards declare the multiclass pool ({sorted(declarers)})")
     off = [r for r, (ou, oa, iu, ia) in want.items()
            if r not in declarers
            or (declarers[r].usage, declarers[r].augmentable,
@@ -73731,6 +73815,14 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
              f"held={held} stowed={sorted(gear.stowed)}")
     belt = sorted(gear.stowed)[0]
 
+    # Both hands are full, so one has to be emptied first: Camille's ruling on
+    # #1706 is that a swap is two minors. #1961.
+    out.that(not any(a.kind == "wield" for a in A.legal(world, enc, beast)),
+             "with both hands full nothing can be drawn")
+    drop = next(a for a in A.legal(world, enc, beast) if a.kind == "let_go")
+    puts = [a for a in A.legal(world, enc, beast) if a.kind == "sheathe"]
+    out.that(A.perform(world, enc, beast, drop), "so it lets go of one")
+
     draws = [a for a in A.legal(world, enc, beast) if a.kind == "wield"]
     out.that([a.ref for a in draws] == [belt]
              and all(a.cost is ActionType.MINOR for a in draws),
@@ -73738,7 +73830,6 @@ def a_monster_can_draw_and_sheathe_its_printed_line(out: Result) -> None:
              " it -- what is already in hand is not offered",
              f"{[(a.ref, a.cost) for a in draws]}")
 
-    puts = [a for a in A.legal(world, enc, beast) if a.kind == "sheathe"]
     out.that(sorted(a.ref for a in puts) == sorted(held)
              and all(a.cost is ActionType.MINOR for a in puts),
              "and BOTH held weapons are offered as a sheathe at a minor --"
@@ -75863,8 +75954,12 @@ def a_weapon_the_build_chose(out: Result) -> None:
              f"{got} want {want}")
 
     stowed = sorted(gear.stowed)
+    out.that(bool(stowed) and not c.draw(stowed[0]),
+             "with both hands full a belt weapon is not drawn", f"{stowed}")
+    for w in list(gear.held):
+        c.stow(w.ref)
     out.that(bool(stowed) and c.draw(stowed[0]),
-             "a belt weapon can be taken up mid-fight",
+             "with a hand free a belt weapon can be taken up mid-fight",
              f"{stowed}")
     out.that(c.total("damage", me, ctx) == 0,
              "and the bonus stops, because the gate is the weapon actually"
@@ -92743,8 +92838,10 @@ def something_to_throw_opens_a_ranged_basic(out: Result) -> None:
     #: day the feat pool changed -- the rogue came to carry a bow as well
     #: as a dagger, the barbarian stopped carrying a bow at all. The
     #: SHAPE is what the rule is about, so it is searched for.
+    #: The seeker is here for its bow: the others' ranged weapons are second
+    #: ones, on the belt or in a light shield's hand. #1961.
     _CLASSES = ("rogue", "ranger", "fighter", "warlord", "barbarian",
-                "cleric", "wizard", "sorcerer")
+                "cleric", "wizard", "sorcerer", "seeker")
 
     def find(want: str) -> tuple[World, int, Gear | None, str]:
         """A dealt character of the wanted gear shape, searched for.
@@ -99487,7 +99584,8 @@ def a_hero_is_the_same_in_every_fight(out: Result) -> None:
     offered: list[str] = []
 
     def trading(legal: list[str], usual: str) -> str:
-        offered.extend(f for f in legal if chargen.hands_over(f))
+        offered.extend(f for f in legal if chargen.hands_over(f)
+                       and chargen.power_swap(list(who.powers), [f]) != who.powers)
         return offered[0] if offered else usual
 
     up = chargen.advance(who, seed=1, feat=trading)
@@ -99501,6 +99599,125 @@ def a_hero_is_the_same_in_every_fight(out: Result) -> None:
              and set(up.powers) <= stood(up, 1),
              "and gives up one power for it, once",
              f"{paid} {sorted(set(up.powers) - stood(up, 1))}")
+
+
+def a_hero_keeps_one_god(out: Result) -> None:
+    """Who a hero worships, and an `r47`'s other race, last from fight to fight.
+
+    `rt:r47-t1`: *"Select a race other than r47"* -- select, once. #2012.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from combat_engine import chargen
+    from combat_engine.engine import World
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+    from combat_engine.story import Party, maker, save
+
+    gods, seconds, moved = set(), set(), []
+    for cls in ("cleric", "fighter", "wizard"):
+        for race in ("r47", "r7"):
+            for seed in (1, 2, 3):
+                made = maker.dealt(cls, level=3, seed=seed, race=race)
+                with tempfile.TemporaryDirectory() as room:
+                    was, save.SAVES = save.SAVES, Path(room)
+                    try:
+                        save.save_party(Party(sheets=[made]), "one", [])
+                        sheet = save.load_party("one").sheets[0]
+                    finally:
+                        save.SAVES = was
+                on = set()
+                for fight in range(1, 5):
+                    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(fight))
+                    # `spawn` tells its caller what it settled on. #1745.
+                    who = sheet.character
+                    chargen.spawn(world, who, (3, 3))
+                    on.add((who.worships, who.race2, who.race2_power))
+                gods.add(sheet.worships)
+                seconds.add(sheet.race2)
+                if len(on) != 1 or bool(sheet.race2) != (race == "r47") or not sheet.worships:
+                    moved.append((cls, race, seed, sorted(on)[:2]))
+    out.that(not moved, "eighteen heroes keep their god and other race in four fights each",
+             str(moved[:1]))
+    out.that(len(gods) > 3 and len(seconds) > 3, "and they differ from hero to hero",
+             f"{len(gods)} gods, {len(seconds)} other races")
+    twins = [s for s in Party.of(["cleric", "fighter"], level=3, seed=4).sheets
+             if s.worships != maker.dealt(s.cls, level=3, seed=4).worships]
+    out.that(not twins, "both dealers give the same hero the same god")
+
+
+def a_feat_that_trades_takes_something(out: Result) -> None:
+    """*"You can swap one 3rd-level or higher encounter attack power you know
+    for"* the feat's own: `f1253` and thirty like it. #2009."""
+    import re
+
+    from combat_engine import chargen
+    from combat_engine.db import localisation
+    from combat_engine.engine.dsl import REGISTRY
+
+    says = re.compile(r"swap one (?:(\d+)\w\w-level or higher )?"
+                      r"(encounter attack|daily attack|utility) power you know for")
+    wrong, asked = [], 0
+    for ref, row in REGISTRY.items():
+        card = says.search((localisation().get(ref) or {}).get("rules_text") or "")
+        if not re.fullmatch(r"f\d+", ref) or card is None or row.unfinished:
+            continue
+        asked += 1
+        level, kind = int(card[1] or 1), card[2].split()[0]
+        got = row.swap
+        if got is None or got.level != level or (
+                "utility" if got.utility else str(got.usage)) != kind:
+            wrong.append((ref, level, kind, got))
+    out.that(asked >= 31 and not wrong, "each asks the price printed on its card",
+             f"{asked} read, wrong {wrong[:3]}")
+
+    # A kind that picks its powers; a knight has no encounter attack to give.
+    hand = chargen.loadout("fighter", 10, who_chassis="weaponmaster")
+    for ref in ("f1253", "f1254", "f1255"):
+        record: set[str] = set()
+        left = chargen.power_swap(list(hand), [ref], record=record)
+        [gone] = set(hand) - set(left) or {""}
+        swap, row = REGISTRY[ref].swap, REGISTRY.get(gone)
+        out.that(row is not None and swap is not None and row.level >= swap.level
+                 and len(left) == len(hand) - 1 and record == {f"traded:{ref}:{gone}"},
+                 f"{ref} takes one power of its kind and writes it down", gone)
+
+    # `f339` to `f341`: the new power is one of the second class's.
+    from combat_engine.db import game
+    from combat_engine.engine import World
+    from combat_engine.engine.components import Powers
+    from combat_engine.engine.events import Bus
+    from combat_engine.engine.grid import Grid
+    from combat_engine.engine.rng import Rng
+
+    [second] = game().execute(
+        "SELECT min(ref) FROM feat WHERE category = 'Multiclass Wizard'").fetchone()
+
+    def stood(*feats: str) -> tuple[set[str], set[str]]:
+        """The hand, and what the feats' bodies are told to hand over."""
+        world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(1))
+        who = chargen.Character("fighter", 10, powers=list(hand), feats=list(feats),
+                                chassis="weaponmaster", race="r7")
+        eid = chargen.spawn(world, who, (3, 3))
+        return set(world.need(eid, Powers).known), {
+            c.split(":", 2)[2] for c in world.need(eid, chargen.BuildState).choices
+            if c.startswith(tuple(f"option:{f}:" for f in feats))}
+
+    for ref, kind in (("f339", "encounter"), ("f340", "utility"), ("f341", "daily")):
+        (before, _), (after, told) = stood(second), stood(second, ref)
+        lost = [REGISTRY[r] for r in before - after]
+        come = [REGISTRY[r] for r in told]
+        out.that(len(lost) == len(come) == 1 and come[0].cls == "wizard"
+                 and lost[0].cls == "fighter" and come[0].level <= lost[0].level
+                 and all(("utility" if p.attack is None else str(p.usage)) == kind
+                         for p in (*lost, *come)),
+                 f"{ref} trades one {kind} power for the second class's",
+                 f"{[p.ref for p in lost]} -> {[p.ref for p in come]}")
+        (plain, _), (alone, told) = stood("f173"), stood("f173", ref)
+        out.that(alone - {ref} == plain and not told,
+                 f"and {ref} takes and gives nothing where there is one class")
 
 
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
@@ -102190,6 +102407,282 @@ def a_punch_is_paid_nothing_for_the_bow(out: Result) -> None:
     out.that(asks == {"mba": (False, 0, 1), "rba": (True, 4, 2)},
              "a chosen bow, its reroll and its trick count for a shot, not for a punch",
              f"chosen, reroll below, clauses: {asks}")
+
+
+def a_swap_costs_what_the_book_says(out: Result) -> None:
+    """Drawing needs a hand free, and emptying one is paid for. #1961.
+
+    Rules Compendium 244: draw or sheathe, a minor. Let go, free, and it lies in your
+    space. Pick up, a minor. A shield on or off, a standard.
+    """
+    from dataclasses import replace
+
+    from combat_engine import story
+    from combat_engine.chargen import GREATAXE, LONGBOW, LONGSWORD
+    from combat_engine.engine import Encounter
+    from combat_engine.engine.actions import Action, legal, perform
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import (
+        Budget,
+        Defenses,
+        Gear,
+        Ident,
+        Item,
+        Position,
+        Powers,
+    )
+    from combat_engine.engine.dsl import REGISTRY, get
+    from combat_engine.engine.types import ActionType, Defense
+    from combat_engine.policy import doctrine
+
+    dagger = replace(LONGSWORD, ref="w3611", slug="dagger", damage="1d4",
+                     group="light blade")
+    minor, free, standard = ActionType.MINOR, ActionType.FREE, ActionType.STANDARD
+
+    def posed(held: list, belt: list, shield: int = 0, row: str = "",
+              who: str = "c:fighter") -> tuple:
+        w = story.field_encounter(
+            1, 5, party=story.Party.of(["fighter"], 5, seed=1)).world
+        me = next(e for e, i in w.each(Ident)
+                  if (i.ref == who if who else i.ref.startswith("m")))
+        w.need(me, Powers).known = ["mba", "rba", *([row] if row else [])]
+        gear = w.get(me, Gear)
+        if gear is None:
+            w.add(me, gear := Gear())
+        gear.weapons = [replace(x) for x in (*held, *belt)]
+        gear.stowed, gear.shield = {x.ref for x in belt}, shield
+        enc = Encounter(w)
+        enc.start()
+        for _ in range(20):
+            if w.turn == me:
+                break
+            enc.advance()
+        return w, enc, me, gear
+
+    def kinds(b: tuple, kind: str, ref: str = "") -> list:
+        w, enc, me, _ = b
+        return [a for a in legal(w, enc, me) if a.kind == kind and ref in ("", a.ref)]
+
+    def do(b: tuple, kind: str, ref: str = "") -> bool:
+        got = kinds(b, kind, ref)
+        return bool(got) and perform(b[0], b[1], b[2], got[0]) is not False
+
+    def hands(b: tuple) -> set:
+        return {x.slug for x in b[3].held}
+
+    axe, bow, sword = GREATAXE.ref, LONGBOW.ref, LONGSWORD.ref
+    # The three swaps on the issue: none is a single minor action any more.
+    for held, belt, shield, what in (
+            ([GREATAXE], LONGBOW, 0, "an axe in both hands, a bow on the belt"),
+            ([LONGSWORD], GREATAXE, 2, "a sword and a heavy shield, an axe on the belt"),
+            ([LONGSWORD], dagger, 2, "a sword and a heavy shield, a dagger on the belt")):
+        for who in ("c:fighter", ""):
+            b = posed(held, [belt], shield, who=who)
+            i = next(i for i, x in enumerate(b[3].weapons) if x.ref == belt.ref)
+            forced = perform(b[0], b[1], b[2], Action(
+                kind="wield", cost=minor, subject=i, ref=belt.ref))
+            out.that(not kinds(b, "wield") and forced is False
+                     and hands(b) == {held[0].slug},
+                     f"{who or 'a monster'}: {what}: it cannot be drawn yet",
+                     f"offered {kinds(b, 'wield')}, holds {hands(b)}")
+    b = posed([LONGSWORD], [dagger])
+    out.that([a.cost for a in kinds(b, "wield")] == [minor] and do(b, "wield")
+             and hands(b) == {"longsword", dagger.slug},
+             "with a hand free a second weapon is drawn for a minor", f"{hands(b)}")
+
+    # Letting go.
+    b = posed([GREATAXE], [LONGBOW])
+    out.that([a.cost for a in kinds(b, "let_go")] == [free] and do(b, "let_go"),
+             "letting go is free", f"{kinds(b, 'let_go')}")
+    lies = [(x.weapon.ref, b[0].need(e, Position).square) for e, x in b[0].each(Item)
+            if x.weapon is not None and not x.owner]
+    out.that(lies == [(axe, b[0].need(b[2], Position).square)] and not b[3].held
+             and axe not in {x.ref for x in b[3].weapons},
+             "and it lies where the hero stands, off the belt", f"{lies}")
+    out.that([a.cost for a in kinds(b, "pick_up")] == [minor],
+             "picking it up is a minor", f"{kinds(b, 'pick_up')}")
+    out.that(do(b, "wield", bow) and hands(b) == {LONGBOW.slug}
+             and b[0].need(b[2], Budget).minor == 0,
+             "then the bow is drawn for the one minor", f"{hands(b)}")
+    b[0].need(b[2], Budget).minor = 1
+    out.that(not kinds(b, "pick_up"), "with both hands on the bow the axe stays there")
+
+    # Putting away.
+    b = posed([GREATAXE], [LONGBOW])
+    b[0].need(b[2], Budget).minor = 2
+    out.that([a.cost for a in kinds(b, "sheathe")] == [minor] and do(b, "sheathe")
+             and do(b, "wield", bow) and b[0].need(b[2], Budget).minor == 0
+             and b[3].stowed == {axe} and hands(b) == {LONGBOW.slug},
+             "putting the axe away and drawing the bow is two minors",
+             f"{hands(b)}, belt {b[3].stowed}")
+
+    # The shield.
+    b = posed([LONGSWORD], [GREATAXE], 2)
+    had = dict(b[0].need(b[2], Defenses).values)
+    do(b, "let_go")
+    out.that(not kinds(b, "wield"), "a shield alone keeps a two-handed weapon away")
+    costs = [a.cost for a in kinds(b, "shield_off")]
+    did = do(b, "shield_off")
+    now = b[0].need(b[2], Defenses).values
+    out.that(costs == [standard] and did and not b[3].shield
+             and [had[d] - now[d] for d in (Defense.AC, Defense.REF, Defense.FORT)]
+             == [2, 2, 0], "taking off a heavy shield is a standard and costs 2 AC and"
+             " Reflex", f"{costs}")
+    b[0].need(b[2], Budget).standard = 1
+    out.that(do(b, "wield", axe), "and then the axe can be drawn", f"{hands(b)}")
+    out.that(not kinds(b, "shield_on"), "with both hands full it cannot go back on")
+    do(b, "let_go")
+    out.that(do(b, "shield_on") and b[3].shield == 2
+             and b[0].need(b[2], Defenses).values == had,
+             "with a hand free it can, and the defences come back", f"{b[3].shield}")
+
+    # The cards that print something else.
+    def carded(row: str, held: list, belt: list) -> tuple:
+        b = posed(held, belt, row=row)
+        if not (b[3].swaps_minor or b[3].draw_cost):
+            REGISTRY[row].body(Cast(world=b[0], me=b[2], ref=row))
+        return b
+
+    b = carded("f3145", [GREATAXE], [LONGBOW])
+    out.that([a.cost for a in kinds(b, "wield")] == [minor] and do(b, "wield")
+             and hands(b) == {LONGBOW.slug} and b[3].stowed == {axe}
+             and b[0].need(b[2], Budget).minor == 0,
+             "f3145 swaps for one minor, and the axe goes on the belt", f"{hands(b)}")
+    for row in ("cf:fighter-slayer-f4", "cf:assassin-executioner-f4"):
+        b = carded(row, [GREATAXE], [LONGBOW, LONGSWORD])
+        out.that({a.cost for a in kinds(b, "wield")} == {free} and do(b, "wield", bow)
+                 and hands(b) == {LONGBOW.slug} and not kinds(b, "wield"),
+                 f"{row}: one free swap a turn, and no second", f"{hands(b)}")
+        b = carded(row, [], [LONGSWORD, dagger])
+        first, second = do(b, "wield", sword), kinds(b, "wield")
+        out.that(first and [a.cost for a in second] == [free] and do(b, "wield")
+                 and len(hands(b)) == 2 and b[3].draws_left == 0,
+                 f"{row}: or two weapons into empty hands", f"{hands(b)}")
+    b = carded("rt:r51-t0", [GREATAXE], [LONGBOW])
+    put = [a.cost for a in kinds(b, "sheathe")]
+    out.that(put == [free] and not kinds(b, "wield") and do(b, "sheathe")
+             and [a.cost for a in kinds(b, "wield", bow)] == [minor],
+             "rt:r51-t0 sheathes for nothing, and the draw after it is a minor", f"{put}")
+
+    # A light shield: its hand holds a thing and cannot attack with it.
+    b = posed([LONGSWORD], [dagger], 1)
+    w, _enc, me, gear = b
+    c = Cast(world=w, me=me, ref="mba")
+    out.that(not gear.room_for(GREATAXE) and gear.hands_free == 0,
+             "a light shield and a sword leave no hand to attack or grab with",
+             f"{gear.hands_free} free")
+    out.that(do(b, "wield") and hands(b) == {"longsword", dagger.slug}
+             and gear.shield == 1, "but the shield's hand takes a dagger", f"{hands(b)}")
+    out.that([x.slug for x in gear.melee] == ["longsword"] and gear.main is not None
+             and gear.main.slug == "longsword" and not gear.two_weapon,
+             "and only the sword can be swung", f"{[x.slug for x in gear.melee]}")
+    c.stow(sword)
+    out.that([x.slug for x in gear.melee] == [dagger.slug],
+             "with the sword away the dagger is in the hand that swings",
+             f"{[x.slug for x in gear.melee]}")
+    # Listed first, drawn second: what decides is the hand and not the list.
+    b = posed([LONGSWORD], [dagger], 1)
+    b[3].weapons.reverse()
+    out.that(do(b, "wield") and [x.slug for x in b[3].melee] == ["longsword"],
+             "the same with the dagger first in the list",
+             f"{[x.slug for x in b[3].melee]}")
+    b = posed([LONGSWORD], [GREATAXE], 1)
+    do(b, "let_go")
+    out.that(not kinds(b, "wield"), "nothing two-handed beside a light shield")
+    wand = replace(LONGSWORD, ref="w:wand", slug="wand", group="implement")
+    b = posed([LONGSWORD], [wand], 1)
+    out.that(do(b, "wield") and b[3].implement is None,
+             "a wand in the shield's hand is not an implement to attack through")
+
+    # Fists are on some lists as a weapon, and fill no hand there either.
+    fist = replace(LONGSWORD, ref="w3678", slug="fist", natural=True)
+    b = posed([fist, LONGSWORD], [dagger])
+    out.that(do(b, "wield") and hands(b) == {"fist", "longsword", dagger.slug},
+             "drawing beside a sword leaves the sword, fists or no fists",
+             f"{hands(b)}")
+
+    # A weapon used as two has one body: both ends go where it goes.
+    for make in ("as_double_weapon", "split_weapon"):
+        b = posed([LONGSWORD], [dagger, LONGBOW])
+        w, _enc, me, gear = b
+        getattr(Cast(world=w, me=me, ref="mba"), make)(sword)
+        w.need(me, Budget).minor = 4
+        ends = [x for x in gear.held if x.end_of == sword]
+        full = (len(ends), gear.hands_free, [a.ref for a in kinds(b, "wield")])
+        offered = [a.ref for a in legal(w, b[1], me)
+                   if a.kind in ("sheathe", "let_go") and a.ref != sword]
+        out.that(full == (1, 0, []) and not offered,
+                 f"{make}: both hands are on it, and one end is not put away alone",
+                 f"{full} {offered}")
+        out.that(do(b, "sheathe", sword) and not gear.in_hand and gear.hands_free == 2,
+                 f"{make}: put away, both ends are away", f"{hands(b)}")
+        do(b, "wield", dagger.ref)
+        out.that(not kinds(b, "wield", sword),
+                 f"{make}: with a dagger out there is no room for it")
+        do(b, "sheathe", dagger.ref)
+        out.that(do(b, "wield", sword) and len(gear.in_hand) == 2
+                 and gear.hands_free == 0, f"{make}: drawn again, both ends are back",
+                 f"{[x.ref for x in gear.in_hand]}")
+        do(b, "let_go", sword)
+        out.that(not gear.in_hand and gear.hands_free == 2,
+                 f"{make}: dropped, neither end is left", f"{hands(b)}")
+
+    # A holy symbol works worn, so it takes no hand. Dealt, not posed: it was the
+    # dealing that lost it.
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.types import Keyword
+
+    plain = magic = 0
+    for level in (1, 5):
+        for build in chargen.BUILDS["paladin"]:
+            world = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+            me = chargen.spawn(world, chargen.Character(
+                "paladin", level, [], build=build.name, race="r5"), (4, 6))
+            gear = world.need(me, Gear)
+            symbol = gear.implement
+            what = f"paladin/{build.name} at level {level}"
+            out.that(symbol is not None and symbol.worn and gear.shield == 2
+                     and gear.main is not None and gear.hands_free == 0,
+                     f"{what} has a symbol, a weapon and a heavy shield",
+                     f"{[x.ref for x in gear.held]} shield {gear.shield}")
+            if symbol is None:
+                continue
+            row = next((r for r in map(get, world.need(me, Powers).known)
+                        if r is not None and r.attack is not None
+                        and Keyword.IMPLEMENT in r.keywords
+                        and Keyword.WEAPON not in r.keywords), None)
+            if row is not None:
+                paid = Cast(world=world, me=me, ref=row.ref)._enhancement_of(row)
+                plain += symbol.enhancement == 0 and paid == 0
+                magic += symbol.enhancement > 0 and paid == symbol.enhancement
+            enc = Encounter(world)
+            enc.start()
+            for _ in range(20):
+                if world.turn == me:
+                    break
+                enc.advance()
+            about = [a.kind for a in legal(world, enc, me) if a.ref == symbol.ref
+                     and a.kind in ("wield", "sheathe", "let_go", "pick_up")]
+            out.that(not about, f"{what}: nothing to draw, put away or drop",
+                     f"{about}")
+            Cast(world=world, me=me, ref="mba").stow()
+            out.that(gear.implement is symbol and not gear.in_hand,
+                     f"{what}: putting a weapon away takes the weapon and leaves"
+                     " the symbol", f"{[x.ref for x in gear.in_hand]}")
+    out.that(magic >= 1, "a magic symbol's bonus reaches a prayer made through it",
+             f"{magic} magic, {plain} plain")
+
+    # The AI is not offered half a swap by itself, however little else there is.
+    w, enc, me, _ = posed([GREATAXE], [LONGBOW], 2)
+    w.need(me, Budget).move = w.need(me, Budget).standard = 0
+    pol = doctrine.DoctrinePolicy()
+    pol.weights["is_end"] = -50.0           # nothing but the refusal stops it
+    menu = [a for a in legal(w, enc, me) if a.kind in doctrine.HALVES]
+    seen = pol.act(w, enc, me, [*menu, Action(kind="end", cost=ActionType.NONE)])
+    out.that({"let_go", "sheathe"} <= {a.kind for a in menu} and seen.kind == "end",
+             "the AI does not drop or put away a weapon for its own sake",
+             f"{seen} of {len(menu)} ways to")
 
 
 def the_ai_takes_a_stance_worth_having(out: Result) -> None:
@@ -131963,6 +132456,8 @@ def a_fight_says_how_it_went_and_the_next_scene_carries_it(out: Result) -> None:
     # below were taken again on this exact scene.
     HARD = {"id": "fight", "kind": "combat", "name": "F", "exits": ["talk"],
             "difficulty": "hard",
+            # The sheets are read after the scene, and a rest would mend them.
+            "no_rest": "There is no time.",
             "foes": [{"count": 6, "role": "soldier", "rank": "standard"}]}
     TALK = {"id": "talk", "kind": "roleplay", "name": "T",
             "brief": "A quiet room.", "max_beats": 2, "exits": ["after"],
@@ -136283,6 +136778,8 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
         scene: dict = {"id": f"f{i}", "kind": "combat", "name": f"F{i}",
                        "exits": [nxt] if nxt else [],
                        "difficulty": "standard",
+                       # The party rests by itself otherwise. #1981.
+                       "no_rest": "There is no time.",
                        "foes": [{"count": count, "role": "soldier",
                                  "rank": "standard"}]}
         if xp:
@@ -136295,6 +136792,7 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
 
     def talk(nxt: str) -> dict:
         return {"id": "t", "kind": "roleplay", "name": "T",
+                "no_rest": "There is no time.",
                 "exits": [nxt] if nxt else []}
 
     def walk(scenes: list[dict], start: str) -> list[tuple]:
@@ -136419,6 +136917,257 @@ def a_fight_reached_without_a_rest_is_scaled_back(out: Result) -> None:
         "when it was reached without a rest -- the same boundary #977 "
         "draws, for the same reason",
         f"{[(r[0], r[1], r[2]) for r in stated]}",
+    )
+
+
+def the_party_rests_when_nothing_stops_it(out: Result) -> None:
+    """A short rest after a fight, and a night when a player asks. #1981.
+
+    > *A short rest allows a creature to regain the use of encounter powers
+    > and spend healing surges to regain hit points. [...] A creature can
+    > take an unlimited number of short rests per day.*
+
+    > *Once per Day: After a creature finishes an extended rest, it has to
+    > wait 12 hours before beginning another one.*
+
+    The party used to rest only where the book had a page about resting, and
+    three converted books have none.
+    """
+    import json as js
+    from pathlib import Path
+
+    from combat_engine.story import beat as beat_mod
+    from combat_engine.story import llm
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+    from combat_engine.story import save as save_mod
+
+    def fight(i: int, nxt: str, **more: Any) -> dict:
+        return {"id": f"f{i}", "kind": "combat", "name": f"F{i}",
+                "exits": [nxt] if nxt else [], "xp": 100,
+                "foes": [{"count": 1, "role": "soldier"}], **more}
+
+    def talk(nxt: str, **more: Any) -> dict:
+        return {"id": "t", "kind": "roleplay", "name": "T", "max_beats": 1,
+                "npcs": [{"name": "Oda", "wants": "company"}],
+                "exits": [nxt] if nxt else [], **more}
+
+    def start(scenes: list[dict]) -> tuple[Any, Any]:
+        built = mod.parse({"id": "probe", "party_level": 2, "party_size": 4,
+                           "start": scenes[0]["id"], "scenes": scenes},
+                          Path("<driver>"))
+        return built, run_mod.begin(built, seed=1)
+
+    def heard(made: Any, text: str) -> int:
+        return sum(text in str(line.shown or line) for line in made.lines)
+
+    def worn(campaign: Any) -> list[tuple]:
+        return [(s.hp, s.surges, sorted(s.spent)) for s in campaign.party.sheets]
+
+    def tire(campaign: Any) -> None:
+        # What a hard day leaves, so that a night has something to give back.
+        for sheet in campaign.party.sheets:
+            sheet.max_hp = sheet.max_hp or 30
+            sheet.hp, sheet.surges = 5, 3
+
+    # -- five minutes, by itself -------------------------------------------
+    on, a = start([fight(1, "f2"), fight(2, "")])
+    after = run_mod.step(a, on, record=False)
+    off, b = start([fight(1, "f2", no_rest="The roof is coming down."),
+                    fight(2, "")])
+    barred = run_mod.step(b, off, record=False)
+    out.that(
+        heard(after, "takes a short rest") == 1
+        and run_mod.rested_since_the_last_fight(a, on)
+        and worn(a) != worn(b),
+        "the party takes five minutes after a fight with nobody asking, and "
+        "is in better shape than the same party after the same fight without",
+        f"{worn(a)} against {worn(b)}",
+    )
+    out.that(
+        heard(barred, "The roof is coming down.") == 1
+        and not heard(barred, "takes a short rest")
+        and not run_mod.rested_since_the_last_fight(b, off),
+        "where the page says there is no time they do not, and the players "
+        "are told why, once",
+        f"{[str(x) for x in barred.lines][-3:]}",
+    )
+    then = run_mod.step(b, off, record=False)
+    out.that(
+        not heard(then, "The roof is coming down."),
+        "and it is not said again as the next scene opens",
+        f"{[str(x) for x in then.lines][:3]}",
+    )
+
+    # -- a save from before this -------------------------------------------
+    old_module, old = start([fight(1, "f2"), fight(2, "")])
+    run_mod.step(old, old_module, record=False)
+    raw = js.loads(js.dumps(save_mod.to_dict(old)))
+    raw.pop("camps")
+    raw.pop("wants_rest")
+    older = save_mod.from_dict(raw)
+    woke = run_mod.step(older, old_module, record=False)
+    out.that(
+        heard(woke, "takes a short rest") == 1
+        and "short rest" in str(woke.lines[0].shown),
+        "a game saved before the party could rest does so before its next "
+        "scene, not after it",
+        f"{[str(x) for x in woke.lines][:2]}",
+    )
+    out.that(
+        save_mod.from_dict(js.loads(js.dumps(save_mod.to_dict(a)))).camps
+        == a.camps and a.camps,
+        "a rest taken is still taken after saving and loading",
+        f"{a.camps}",
+    )
+
+    # -- the night ----------------------------------------------------------
+    m, c = start([fight(1, "f2"), fight(2, "t", asleep="You dream of water."),
+                  talk("f3"), fight(3, "")])
+    run_mod.step(c, m, record=False)
+    early = run_mod.rest(c, m, night=True)
+    out.that(
+        early.outcome == "refused" and c.rests == 0,
+        "one fight into the day is too soon to sleep again",
+        f"{early.outcome}, {[str(x) for x in early.lines]}",
+    )
+    run_mod.step(c, m, record=False)
+    tire(c)
+    c.encounters = 2
+    slept = run_mod.rest(c, m, night=True)
+    out.that(
+        all(s.hp is None and s.surges is None and not s.spent
+            for s in c.party.sheets)
+        and (c.rests, c.encounters) == (1, 0)
+        and heard(slept, "You dream of water.") == 1,
+        "asked for after two, a night gives everything back, starts the count "
+        "to a milestone again, and says what the page says happens",
+        f"{worn(c)}, nights {c.rests}, encounters {c.encounters}",
+    )
+    again = run_mod.rest(c, m, night=True)
+    out.that(
+        again.outcome == "refused" and c.rests == 1,
+        "and a second straight after is refused",
+        f"{again.outcome}, nights {c.rests}",
+    )
+    m, c = start([fight(1, "f2"), fight(2, "f3", no_night="They will find you."),
+                  fight(3, "")])
+    run_mod.step(c, m, record=False)
+    run_mod.step(c, m, record=False)
+    tire(c)
+    no = run_mod.rest(c, m, night=True)
+    held = worn(c)
+    five = run_mod.rest(c, m)
+    out.that(
+        no.outcome == "refused" and heard(no, "They will find you.") == 1
+        and all(row[0] == 5 for row in held) and five.outcome != "refused",
+        "a place that is not safe to sleep in says so and gives nothing back, "
+        "and still allows five minutes",
+        f"{held}, then {five.outcome}",
+    )
+
+    # -- what a lost scene cost ----------------------------------------------
+    m, c = start([fight(1, "f2"), fight(2, "")])
+    c.denied = True
+    lost = run_mod.step(c, m, record=False)
+    out.that(
+        heard(lost, "gets nothing from this rest") == 1 and not c.denied
+        and not heard(lost, "takes a short rest"),
+        "a rest the party forfeited is the next one it would have had",
+        f"{[str(x) for x in lost.lines][-2:]}",
+    )
+
+    # -- asking out loud ------------------------------------------------------
+    m, c = start([fight(1, "f2"), fight(2, "t"), talk("f3"), fight(3, "")])
+    run_mod.step(c, m, record=False)
+    run_mod.step(c, m, record=False)
+    c.control = ["human"] + ["ai"] * (len(c.party.sheets) - 1)
+    tire(c)
+    made = run_mod.step(
+        c, m, record=False, director=beat_mod.Director(scripted=True),
+        ask_human=lambda _a, _s: ("We make camp for the night.", ""))
+    out.that(
+        heard(made, "takes a long rest") == 1 and c.rests == 1
+        and str(made.lines[-1].shown).startswith("The party takes a long"),
+        "a player who says so in a conversation gets the night once it is over",
+        f"{[str(x) for x in made.lines][-3:]}",
+    )
+    # **The DM is told the answer before it writes a word**, or it describes a
+    # night that never came. What it is handed, caught on the wire.
+    def handed(line: str, **more: Any) -> tuple[str, Any, Any]:
+        m, c = start([fight(1, "f2"), fight(2, "t"), talk("f3", **more),
+                      fight(3, "")])
+        run_mod.step(c, m, record=False)
+        run_mod.step(c, m, record=False)
+        c.control = ["human"] * len(c.party.sheets)
+        said = iter([line])
+        sent: list[str] = []
+        real = llm.chat
+
+        def tap(role: Any, messages: list[dict], schema: Any = None,
+                **_: object) -> str:
+            del role
+            if schema is None:
+                sent.append(messages[-1]["content"])
+            return "{}" if schema else "Oda nods."
+
+        llm.chat = tap  # ty: ignore[invalid-assignment]
+        try:
+            made = run_mod.step(
+                c, m, record=False, director=beat_mod.Director(roles=llm.ROLES),
+                ask_human=lambda _a, _s: (next(said, ""), ""))
+        finally:
+            llm.chat = real
+        return "\n".join(sent), made, c
+
+    yes, went, slept_c = handed("We make camp for the night.")
+    out.that(
+        run_mod.REST_YES["night"] in yes and slept_c.rests == 1
+        and heard(went, "takes a long rest") == 1,
+        "told it may sleep, the DM is told so, and not to write the night",
+        f"nights {slept_c.rests}; {yes[-160:]!r}",
+    )
+    no_p, stayed, awake = handed("We make camp for the night.",
+                                 no_night="They will find you.")
+    out.that(
+        run_mod.REST_NO + "They will find you." in no_p
+        and run_mod.REST_YES["night"] not in no_p and awake.rests == 0
+        and heard(stayed, "They will find you.") == 1,
+        "refused, the DM is told that nobody sleeps and why, and the player is "
+        "told once",
+        f"nights {awake.rests}; {no_p[-160:]!r}",
+    )
+    out.that(
+        "ATTEMPTED ONLY" not in yes and "asked to rest" in yes,
+        "and is not told in the same breath that asking came to nothing",
+        f"{[x for x in yes.splitlines() if 'Fighter' in x]}",
+    )
+    # Its own words never reach the DM, so what is looked for is the page.
+    plain_p, _made, _c = handed("What about the rest of the gold?")
+    out.that(
+        "ASKED TO" not in plain_p and "asked to rest" not in plain_p
+        and "ATTEMPTED ONLY" in plain_p and "Oda: wants company." in plain_p,
+        "and nobody asking leaves the DM's page as it was",
+        f"{plain_p[:200]!r}",
+    )
+    lines = {
+        "We make camp for the night.": "night",
+        "I want to rest until morning.": "night",
+        "Let's get some sleep.": "night",
+        "Let's take a short rest.": "short",
+        "I'd like to rest.": "short",
+        "I don't want to rest.": "",
+        "What about the rest of the gold?": "",
+        "We should kill the rest.": "",
+        "Where did you sleep last night?": "",
+        "Is it safe to camp here?": "",
+        "We should stop them for the night watch.": "",
+    }
+    got = {x: run_mod.asks_to_rest(x) for x in lines}
+    out.that(
+        got == lines,
+        "asking to rest is told from talking about rest",
+        f"{ {k: v for k, v in got.items() if v != lines[k]} }",
     )
 
 
@@ -137292,13 +138041,16 @@ def armour_prereq(out: Result) -> None:
     # is seven rows arriving rather than the gate changing its mind about
     # anything it already answered. **A row got better**, which is the one
     # reason to move a pinned census.
-    out.that(pairs == 92 and classes == 20,
-             "**92 (class, feat) pairs are legal across 20 of 26 classes,"
+    # **92 -> 96, and all four are #1989.** `f1839` for three classes and `f114`
+    # for one ask for Constitution 15. Each starts with 14 and gains a point at
+    # level 4, so at level 5 they have it. `meets` used to read the 14.
+    out.that(pairs == 96 and classes == 20,
+             "**96 (class, feat) pairs are legal across 20 of 26 classes,"
              " where every one was 0 before `045878ee`** -- the assertion"
              " that this is a gate answering rather than a column being"
              " written. A count of atoms says the parse changed; this says"
-             " `meets` changed its mind. 41 of the 92 are the seven rows"
-             " #568 un-marked; the other 51 are unmoved",
+             " `meets` changed its mind. 41 of the 96 are the seven rows"
+             " #568 un-marked; 51 are older, 4 are #1989",
              f"{pairs} pairs, {classes} classes")
 
 
@@ -137898,11 +138650,14 @@ def a_feat_draws_its_swap_from_the_class_list(out: Result) -> None:
     if eligible:
         nopool: set[str] = set()
         traded = _cg.power_swap(list(hand), [eligible[0]], record=nopool)
-        out.that(not nopool and hand[0] not in traded,
+        # The record is what stops the board taking a second power for the
+        # same feat, so this trade leaves one. #1991.
+        price = f"traded:{eligible[0]}:{hand[0]}"
+        again = _cg.power_swap(list(traded), [eligible[0]], pinned=nopool)
+        out.that(nopool == {price} and hand[0] not in traded and again == traded,
                  f"{eligible[0]}: a no-pool `Swap` still trades away with"
-                 " no class passed -- the old contract, held by the rows"
-                 " it was written for, where a `pool` row now keeps its"
-                 " card instead",
+                 " no class passed, writes down what went, and takes nothing"
+                 " more when it is read back",
                  f"recorded {sorted(nopool) or 'nothing'}, hand {hand} ->"
                  f" {sorted(traded)}")
 
@@ -141548,6 +142303,168 @@ def a_puzzle_tests_the_player_and_never_stops_the_plot(out: Result) -> None:
         "for",
         elsewhere[:90],
     )
+
+
+def a_weapon_pays_for_its_own_hits_and_not_the_other_hands(out: Result) -> None:
+    """`f963`: you "hit with a weapon attack using a net". `f959`: "with your bola".
+    `f967`: "with a whip". Each in one hand, with a longsword in the other.
+
+    Every pair is asked both ways, because a prize nobody ever gets would pass
+    the first half.
+    """
+    from dataclasses import replace
+
+    from combat_engine import chargen
+    from combat_engine.content import dummy
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World, actions
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Gear
+    from combat_engine.engine.dsl import REGISTRY, use
+    from combat_engine.engine.types import Condition, Keyword, Team
+
+    SWORD, NET, BOLA, WHIP, DAGGER = "w3610", "w3660", "w3661", "w3622", "w3594"
+
+    def board(feat: str, *arms: str, away: int = 1):  # noqa: ANN202
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        me = chargen.spawn(w, chargen.Character(
+            "fighter", 1, [feat] if feat else [], build="great-weapon", race="r5"),
+            (4, 6))
+        foe = dummy.spawn(w, 1, (4 + away, 6), team=Team.ENEMY)
+        gear = w.need(me, Gear)
+        gear.weapons[:] = [replace(chargen.PRINTED[ref]) for ref in arms]
+        gear.stowed.clear()
+        gear.shield = 0
+        enc = Encounter(w)
+        enc.start()
+        w.turn = me
+        w.rng.loaded = 15
+        return w, enc, me, foe
+
+    def after(feat: str, row: str, *arms: str, away: int = 1,
+              variant: int = 0) -> tuple[bool, set[Condition], int]:
+        w, _enc, me, foe = board(feat, *arms, away=away)
+        mark = len(w.bus.log)
+        use(w, me, row, targets=[foe], spend=False, variant=variant)
+        now = w.bus.log[mark:]
+        c = Cast(world=w, me=me, ref="drv")
+        return (any(type(e).__name__ == "Hit" and e.power == row for e in now),
+                {x for x in (Condition.SLOWED, Condition.IMMOBILIZED)
+                 if c.is_(x, on=foe)},
+                sum(e.amount for e in now if type(e).__name__ == "DamageApplied"
+                    and e.target == foe))
+
+    # -- the net ---------------------------------------------------------
+    hit, got, _ = after("f963", "mba", SWORD, NET)
+    out.that(hit and not got, "a sword hit does not slow, with a net in the other hand",
+             f"hit {hit}, {got}")
+    hit, got, _ = after("f963", "rba", SWORD, NET, away=2)
+    out.that(hit and got == {Condition.SLOWED},
+             "the net thrown from that hand does", f"hit {hit}, {got}")
+    hit, got, _ = after("f963", "mba", NET)
+    out.that(hit and got == {Condition.SLOWED}, "and so does a swing of the net",
+             f"hit {hit}, {got}")
+
+    # -- the bola, whose prize is chosen from the menu --------------------
+    def offered(row: str, *arms: str) -> set[int]:
+        w, enc, me, _foe = board("f959", *arms, away=2 if row == "rba" else 1)
+        return {a.variant for a in actions.legal(w, enc, me) if a.ref == row}
+
+    out.that(offered("mba", SWORD, BOLA) == {0},
+             "a sword swing is not offered the bola's trick",
+             f"{offered('mba', SWORD, BOLA)}")
+    out.that(offered("rba", SWORD, BOLA) == {0, 1}, "a throw of the bola is",
+             f"{offered('rba', SWORD, BOLA)}")
+    hit, got, hurt = after("f959", "rba", SWORD, BOLA, away=2, variant=1)
+    out.that(hit and got == {Condition.IMMOBILIZED} and not hurt,
+             "and it holds the target in place of the damage",
+             f"hit {hit}, {got}, {hurt}")
+
+    # -- a row that is melee or ranged is settled when it is aimed --------
+    both = next((ref for ref, p in sorted(REGISTRY.items())
+                 if ref[0] == "p" and p.reach.alt is not None and not p.unfinished
+                 and p.requires is None and p.attack is not None
+                 and {p.reach.kind, p.reach.alt.kind} == {"melee", "ranged"}
+                 and Keyword.WEAPON in (p.keywords or ())), "")
+    out.that(bool(both), "there is a power that is melee or ranged", both)
+    w, _enc, me, _foe = board("f959", SWORD, BOLA)
+    for ranged, may in ((False, False), (True, True)):
+        c = Cast(world=w, me=me, ref=both)
+        c.branch = int(ranged)
+        out.that(c._speaks("weapon:" + BOLA) is may
+                 and "weapon:" + BOLA in c._clause_keys(),
+                 f"{both} {'shot' if ranged else 'swung'}: the bola"
+                 f" {'has' if may else 'has no'} say", f"{c._clause_keys()}")
+
+    # -- the whip --------------------------------------------------------
+    for arms, may in (((SWORD, WHIP), False), ((WHIP,), True)):
+        w, _enc, me, foe = board("f967", *arms)
+        mark = len(w.bus.log)
+        use(w, me, "mba", targets=[foe], spend=False)
+        paid = any(type(e).__name__ == "PowerUsed" and e.power == "f967"
+                   for e in w.bus.log[mark:])
+        out.that(paid is may, f"the whip's feat {'answers' if may else 'does not answer'}"
+                 f" a hit with {arms[0]}")
+
+    # -- and a light shield's hand makes no attack, a throw included ------
+    rba = REGISTRY["rba"]
+    for shield, may in ((0, True), (1, False)):
+        w, _enc, me, _foe = board("", SWORD, NET)
+        w.need(me, Gear).shield = shield
+        out.that(rba.can_branch(w, me) is may,
+                 f"with {'a light' if shield else 'no'} shield on that arm the net"
+                 f" {'can' if may else 'cannot'} be thrown")
+
+    # -- what is thrown is what rolls ------------------------------------
+    for arms, want in (((SWORD, NET), NET), ((SWORD, DAGGER), DAGGER),
+                       ((DAGGER, NET), DAGGER), ((SWORD, BOLA), BOLA)):
+        w, _enc, me, _foe = board("", *arms)
+        c = Cast(world=w, me=me, ref="rba")
+        used, dice = c._wielded(), c._swinging()
+        out.that(used is not None and used.ref == want
+                 and dice is not None and dice.ref == want,
+                 f"with {' and '.join(arms)}, a throw is {want}",
+                 f"{used and used.ref}, {dice and dice.ref}")
+        c = Cast(world=w, me=me, ref="mba")
+        used = c._wielded()
+        out.that(used is not None and used.ref == arms[0],
+                 f"and a swing is {arms[0]}", f"{used and used.ref}")
+
+
+def a_hero_is_the_same_whoever_was_dealt_first(out: Result) -> None:
+    """Classes share build names, so nothing remembered about a build may go by
+    the name alone. #1982.
+    """
+    from combat_engine import chargen
+    from combat_engine.chargen import choices
+    from combat_engine.engine import Bus, Grid, Rng, World
+    from combat_engine.engine.components import Gear, Powers
+
+    def dealt(cls: str, build: str) -> tuple[list[str], list[str]]:
+        w = World(bus=Bus(), grid=Grid(16, 12), rng=Rng(1))
+        who = chargen.spawn(
+            w, chargen.Character(cls, 1, [], build=build, race="r5"), (4, 6))
+        return ([x.ref for x in w.need(who, Gear).weapons],
+                sorted(w.need(who, Powers).known))
+
+    named: dict[str, list[tuple[str, chargen.Build]]] = {}
+    for cls in sorted(chargen.CLASSES):
+        for leg in chargen.BUILDS[cls]:
+            named.setdefault(leg.name, []).append((cls, leg))
+    pairs = [(name, a, b) for name, each in sorted(named.items())
+             for a in each for b in each
+             if {a[1].primary, a[1].secondary} != {b[1].primary, b[1].secondary}]
+    out.that(bool(pairs), "some classes share a build name and not its abilities")
+    # The pair it was found on, and one more of each name.
+    tried = {name: (a, b) for name, a, b in pairs}
+    for name, (a, b) in [("f1s3", (("druid", None), ("warden", None))),
+                         *sorted(tried.items())]:
+        choices._LEANS.clear()
+        alone = dealt(b[0], name)
+        choices._LEANS.clear()
+        dealt(a[0], name)
+        after = dealt(b[0], name)
+        out.that(after == alone, f"{b[0]} {name} is the same after a {a[0]}",
+                 f"alone {alone[0]}, after {after[0]}")
 
 
 def the_build_cache_distinguishes_the_two_draws(out: Result) -> None:
@@ -146115,17 +147032,16 @@ UNNAMED_KINDS_OWED = frozenset(
         # the AI sheathing constantly and pricing it negative is what a
         # missing term already does.
         #
-        # **And `wield` dominates it at the same cost today**, which is the
-        # honest reason this is not merely unpriced: `Gear.wield` displaces
-        # whatever cannot share the hand for free, so the AI can already
-        # reach every grip a sheathe-then-draw would reach, in one minor
-        # instead of two. The one play it cannot make is ending up with a
-        # hand *empty*, and when that is worth a minor is Camille's call.
+        # A draw does not empty a hand for free any more, so this is half of every
+        # swap, and the value is the whole swap's. #1961, #1956.
         #
         # So the kind exists so the clause is reachable -- `perform` takes a
         # chosen `Action` and bypasses the policy entirely, and a human's
         # menu passes every kind through `render.legal_for`. `#1706`.
         "sheathe",
+        # The same, and `doctrine.HALVES` keeps the four from being weighed alone:
+        # #1956 compares whole swaps. #1961.
+        "let_go", "shield_off", "shield_on",
         # **`touch` is owed for a sharper reason than its neighbours**, and
         # it is worth distinguishing. `feint` and `diversion` are deferred
         # under `#890` because their worth is a judgement the AI cannot yet
@@ -178094,11 +179010,24 @@ DRIVERS = {
         "a feat's printed armour or shield proficiency reaches `Gear`, and"
         " cannot arm a pair of hands that are full (#568)",
     ),
+    "hero_past": (
+        a_heros_past_is_the_players_to_choose,
+        "a background's +2 is on the skill picked and a theme stays taken, after"
+        " a save and in every fight (#1762, #1740)",
+    ),
     "terrain_origin": (
         a_terrain_power_comes_out_of_the_feature_not_its_user,
         "a printed terrain area is centred on the feature rather than on"
         " whoever reached for it, and a close blast 3 can be aimed at all"
         " (#1127)",
+    ),
+    "one_god": (
+        a_hero_keeps_one_god,
+        "a hero's god and an r47's other race are the same in every fight (#2012)",
+    ),
+    "trading_feats": (
+        a_feat_that_trades_takes_something,
+        "a feat that swaps a power takes the one its card says (#2009)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,
@@ -178190,6 +179119,11 @@ DRIVERS = {
         anybody_may_punch,
         "anybody may punch, whatever is in their hands, and a bow in the hands adds"
         " nothing to it (#1952)",
+    ),
+    "swap_cost": (
+        a_swap_costs_what_the_book_says,
+        "a weapon is drawn only into a free hand, and emptying one costs a minor or "
+        "leaves the weapon on the floor (#1961)",
     ),
     "punch_unpaid": (
         a_punch_is_paid_nothing_for_the_bow,
@@ -178718,6 +179652,14 @@ DRIVERS = {
         "build_for's cache key holds the draw flag its answer depends on "
         "(#1082)",
     ),
+    "hit_with_it": (
+        a_weapon_pays_for_its_own_hits_and_not_the_other_hands,
+        "\"when you hit with your X\" is not \"while you hold an X\" (#1984, #1985)",
+    ),
+    "dealt_in_any_order": (
+        a_hero_is_the_same_whoever_was_dealt_first,
+        "dealing one class does not change what another class gets (#1982)",
+    ),
     "bright_default": (
         an_undeclared_board_is_in_bright_light,
         "a board that declares no light level is in bright light (#539)",
@@ -178747,6 +179689,10 @@ DRIVERS = {
     "feat_in_prose": (
         a_feat_named_in_monster_prose_resolves_to_the_feat,
         "a feat named in a monster's Requirement resolves to the feat (#1056)",
+    ),
+    "party_rests": (
+        the_party_rests_when_nothing_stops_it,
+        "a short rest after a fight, and a night when asked for (#1981)",
     ),
     "rest_lockout": (
         an_extended_rest_is_once_per_day_and_a_refusal_is_printed,

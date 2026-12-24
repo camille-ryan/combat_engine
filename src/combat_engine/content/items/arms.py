@@ -1578,7 +1578,7 @@ def i3036p1(c: Cast) -> None:
     if known is None or "f650b" not in known.known:
         return
     gear = c.world.get(c.me, _Gear)
-    held = list(gear.held) if gear else []
+    held = list(gear.in_hand) if gear else []
     free = len(held) == 1 and not held[0].two_handed and not gear.shield
     for friend in c.within(1, side="ally"):
         c.bonus(AC, 3 if free else 1, on=friend, until=When.EONT, kind="power")

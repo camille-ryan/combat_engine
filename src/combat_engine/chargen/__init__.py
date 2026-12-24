@@ -61,6 +61,8 @@ from combat_engine.engine.movement import place
 from combat_engine.engine.types import Usage
 from combat_engine.levels import level_of
 
+from .themes import later, starts_with
+
 #: The printed armour table lives **below** chargen now, in
 #: `combat_engine/armour.py`. Five other readers wanted it and one was the
 #: kernel, which made `engine -> chargen` the only edge of its kind in the
@@ -179,8 +181,8 @@ ROD = Weapon(ref="w:rod", damage="1d4", proficiency=0, group="implement")
 #: and costs an enhancement bonus per fight the moment one is magic, which
 #: is the largest bucket of magic items there is.
 ORB = Weapon(ref="w:orb", damage="1d4", proficiency=0, group="implement")
-HOLY_SYMBOL = Weapon(ref="w:holy-symbol",
-                     damage="1d4", proficiency=0, group="implement")
+HOLY_SYMBOL = Weapon(ref="w:holy-symbol", damage="1d4", proficiency=0,
+                     group="implement", worn=True)
 
 #: The three printed weapon categories, longest first so "simple one-handed
 #: melee" is read as `simple` and not matched on a bare word.
@@ -2331,6 +2333,19 @@ def _sub_option_order(ref: str) -> int:
     return int(found.group(1)) if found else -1
 
 
+@cache
+def _trait_refs(rows: int, *, choices: bool = False) -> tuple[str, ...]:
+    """Every racial trait row, read once per size of the registry.
+
+    `spawn` asks for each hero, and reading all the rows each time was two
+    thirds of its cost. `rows` is only the key: a new row makes a new answer.
+    """
+    from combat_engine.engine.dsl import REGISTRY
+
+    return tuple(r for r in REGISTRY
+                 if r.startswith("rt:") and bool(_SUB_OPTION.match(r)) == choices)
+
+
 @dataclass(frozen=True)
 class RaceLine:
     ref: str
@@ -2439,10 +2454,8 @@ class RaceLine:
         import combat_engine.content
         from combat_engine.engine.dsl import REGISTRY
 
-        return sorted(
-            r for r in REGISTRY
-            if r.startswith(f"rt:{self.ref}-") and not _SUB_OPTION.match(r)
-        )
+        return sorted(r for r in _trait_refs(len(REGISTRY))
+                      if r.startswith(f"rt:{self.ref}-"))
 
     @property
     def manifestations(self) -> list[str]:
@@ -2464,8 +2477,8 @@ class RaceLine:
         from combat_engine.engine.dsl import REGISTRY
 
         return sorted(
-            (r for r in REGISTRY if _SUB_OPTION.match(r)
-             and r.startswith(f"rt:{self.ref}-")),
+            (r for r in _trait_refs(len(REGISTRY), choices=True)
+             if r.startswith(f"rt:{self.ref}-")),
             key=_sub_option_order,
         )
 
@@ -4555,6 +4568,9 @@ def loadout(
             # Only the dealer leaves them out. #1950.
             offers += sorted(p.ref for p in printed if p.ref not in offers
                              and p.ref not in out and not p.unfinished)
+            offers += [r for r in later(theme) if REGISTRY[r].level <= at and r not in out
+                       and (REGISTRY[r].level in UTILITY_GAINS) == (usage is None)
+                       and usage in (None, REGISTRY[r].usage)]
             slots = min(count, len(offers))
             picked: list[str] = []
             for nth in range(slots):
@@ -4639,26 +4655,10 @@ def loadout(
     # board, because nothing held the choice. `Character.theme` holds it
     # now and this is the half that hands the rows over.
     #
-    # **A filter, not a transcription.** Each theme's rows carry their own
-    # printed level -- `x7_918` runs 0, 2, 3, 5, 6, 10 -- so "what this
-    # theme gives at this level" is `level <= level`, and no theme table
-    # has to be imported for it. That is why this is four lines rather
-    # than an ETL pass.
-    #
-    # **Every row of the theme at or below the level, with no slot
-    # arithmetic.** A theme is not a pool to choose from the way a class's
-    # powers are: the page gives you each of its features at a stated
-    # level, so there is nothing to pick between and `deal`'s
-    # usage-and-count machinery would be the wrong shape.
-    #
-    # Unfinished rows are skipped for `deal`'s own reason -- a marked row
-    # in a hand is a row refused in play.
-    if theme:
-        out += sorted(
-            ref for ref, row in REGISTRY.items()
-            if row.cls == theme and (row.level or 0) <= level
-            and not row.unfinished
-        )
+    # **Only what it gives at the start.** Its later powers are picked in place
+    # of a class power, so `deal` offers them to a player and the dealer leaves
+    # them. Handing over every row gave a level 10 hero three utilities over. #1740.
+    out += starts_with(theme)
     return out + sorted(r for ref in out for r in riders.get(ref, []))
 
 
@@ -5580,6 +5580,19 @@ def _all_deities() -> tuple[str, ...]:
         return ()
 
 
+def deal_second_race(rng: Random, race: str, cls: str, build: Build) -> tuple[str, str]:
+    """The other race of an `r47` and which of its powers, or two blanks.
+
+    **The power comes out of the same stream**, after the race: it is the
+    second half of one printed decision, `f3568`'s *"if that race has more than
+    one racial power, choose one"*.
+    """
+    if not DEAL_RACES or race != SECOND_RACE_FROM:
+        return "", ""
+    drew = deal_race(rng, cls, build, other_than=race)
+    return drew, RACES[drew].one_power(rng) if drew in RACES else ""
+
+
 def deal_deity(rng: Random, cls: str = "") -> str:
     """Pick a deity for a character that names none. `#454`.
 
@@ -5691,8 +5704,15 @@ def deal_background(rng: Random) -> str:
     return rng.choice(pool)[0] if pool else ""
 
 
-def background_skill(ref: str) -> str:
+def background_skills(ref: str) -> tuple[str, ...]:
+    """The skills a background's page lists, any one of which gets the +2."""
+    return dict(_background_pool()).get(ref, ())
+
+
+def background_skill(ref: str, pinned: Iterable[str] = ()) -> str:
     """The associated skill the +2 lands on, or `""`.
+
+    A player's own pick is `background:<ref>:<skill>` in `pinned`. #1762.
 
     **The first printed, which is `_build_options`' precedent and the same
     reasoning**: the card says *"a skill associated with your
@@ -5701,10 +5721,10 @@ def background_skill(ref: str) -> str:
     better of the two is a draw change of its own and would move every
     character holding a background, so it is not smuggled in here.
     """
-    for got, skills in _background_pool():
-        if got == ref:
-            return skills[0] if skills else ""
-    return ""
+    skills = background_skills(ref)
+    said = next((c.rsplit(":", 1)[1] for c in pinned
+                 if c.startswith(f"background:{ref}:")), "")
+    return said if said in skills else next(iter(skills), "")
 
 
 @cache
@@ -12084,18 +12104,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # out, which is the hazard `_trained_skills` records about a pinned
     # set.
     if DEAL_RACES and who.race == SECOND_RACE_FROM and not who.race2:
-        second = Random(f"{world.rng.seed}:{who.race}:second-race")
-        drew = deal_race(second, who.cls, build, other_than=who.race)
-        # **The power pick comes out of the SAME stream**, and after the
-        # race, because it is the second half of one printed decision --
-        # `f3568`'s *"if that race has more than one racial power, choose
-        # one"*. A stream of its own would be the usual arrangement here
-        # and is wrong for this one: the pick is not independent of the
-        # race, it is conditional on it, and 39 of the 46 races make it no
-        # choice at all. Drawing from `second` after `deal_race` has
-        # finished with it spends values only for the races where there is
-        # something to choose.
-        picked = RACES[drew].one_power(second) if drew in RACES else ""
+        drew, picked = deal_second_race(
+            Random(f"{world.rng.seed}:{who.race}:second-race"), who.race, who.cls, build)
         who = replace(who, race2=drew, race2_power=picked)
     # Its own stream, like the race's above and for the same reason: adding
     # this draw must not move the dice every other decision reads. `#454`.
@@ -12385,7 +12395,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # print an ability minimum the character need not have. See
     # `WAIVED_FEATS`.
     waived = sorted({
-        c.rsplit(":", 1)[-1] for c in took_options
+        c.rsplit(":", 1)[-1] for c in sorted(took_options)
         if c.startswith("option:") and any(
             c.startswith(f"option:{row}:") for row in WAIVED_FEATS)
     })
@@ -12476,7 +12486,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     # hundred lines below and for the reason stated there: both halves of
     # an `option:` key carry their own colons, so `rsplit(":", 1)` yields
     # a tail that matches no ref and grants nothing.
-    from_options = [v for v in map(option_value, took_options) if v]
+    from_options = [v for v in map(option_value, sorted(took_options)) if v]
     from_feats = proficiency([*feats, *waived], carried)
     from_race = proficiency([*racial, *powers, *from_options])
     fits = [w for w in (*from_feats, *from_race)
@@ -12682,7 +12692,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
                 # yields `wizard-witch-f1s1` -- which matches no ref and
                 # trains nobody. Fourth time this shape has bitten in
                 # this file.
-                + [c[c.rindex(":cf:") + 1:] for c in took_options
+                + [c[c.rindex(":cf:") + 1:] for c in sorted(took_options)
                    if ":cf:" in c],
                 # **Which build, so the pool is the one the build prints.**
                 # Seven of the chassis `declared_chassis` deals print their
@@ -12758,7 +12768,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         # would raise on it anyway.
         gear = world.need(eid, Gear)
         gear.weapons += [replace(w) for w in belt]
-        gear.stowed |= {w.ref for w in belt}
+        gear.stowed |= {w.ref for w in belt if not w.worn}
     # **Ordinary ammunition for whatever launcher it owns.** Camille's
     # ruling on #520, 2026-10-28 -- 50 pieces, a supplied number because the
     # page prints none for a character. `ammunition.MUNDANE` carries the
@@ -12823,7 +12833,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
         world.get(eid, Gear),
         world.get(eid, Powers),
         set(powers) | set(feats),
-        [c[len("option:cf:assassin-executioner-f3:"):] for c in took_options
+        [c[len("option:cf:assassin-executioner-f3:"):] for c in sorted(took_options)
          if c.startswith("option:cf:assassin-executioner-f3:")],
         Random(f"{world.rng.seed}:{who.cls}:{build.name}:vials"),
     )
@@ -12896,7 +12906,7 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     if who.background:
         from combat_engine.engine.components import Mod as _Mod
 
-        skill = background_skill(who.background)
+        skill = background_skill(who.background, who.choices_pinned)
         if skill:
             # `need`, not `get`: the latter is `Mods | None` and the
             # attribute read is a `types` diagnostic the baseline does not

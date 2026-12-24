@@ -64,7 +64,7 @@ def _sword_hand(world: World, eid: int) -> bool:
         weapon is not None
         and not weapon.ranged
         and not weapon.two_handed
-        and len(gear.held) == 1
+        and len(gear.in_hand) == 1
     )
 
 

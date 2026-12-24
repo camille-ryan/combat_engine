@@ -13,6 +13,7 @@ from typing import Any
 from combat_engine.engine import (
     AC,
     AT_WILL,
+    DAILY,
     EACH_ENEMY,
     ENCOUNTER,
     FORT,
@@ -48,6 +49,7 @@ from combat_engine.engine import (
     RelationSet,
     SavingThrow,
     Size,
+    Swap,
     Trigger,
     TurnStart,
     When,
@@ -1039,22 +1041,25 @@ def f338(c: Cast) -> None:
     c.grant_row("p1590", on=c.me, until=When.ENCOUNTER)
 
 
-@power("f339", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=NO_TARGET, out_of_combat=True)
+@power("f339", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
+       reach=PERSONAL, target=SELF, swap=Swap(1, ENCOUNTER, pool="multiclass"))
 def f339(c: Cast) -> None:
-    """Swapping one known power for another is a build-time exchange."""
+    for took in c.chosen_options(c.ref):
+        c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
 
-@power("f340", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=NO_TARGET, out_of_combat=True)
+@power("f340", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
+       reach=PERSONAL, target=SELF, swap=Swap(1, utility=True, pool="multiclass"))
 def f340(c: Cast) -> None:
-    """A build-time exchange."""
+    for took in c.chosen_options(c.ref):
+        c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
 
-@power("f341", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,
-       reach=PERSONAL, target=NO_TARGET, out_of_combat=True)
+@power("f341", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
+       reach=PERSONAL, target=SELF, swap=Swap(1, DAILY, pool="multiclass"))
 def f341(c: Cast) -> None:
-    """A build-time exchange."""
+    for took in c.chosen_options(c.ref):
+        c.grant_row(took, on=c.me, until=When.ENCOUNTER)
 
 
 @power("f363", level=1, cls="", usage=AT_WILL, action=ActionType.NONE,

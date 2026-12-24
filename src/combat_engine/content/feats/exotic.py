@@ -46,20 +46,31 @@ from combat_engine.engine import (
     Keyword,
     Melee,
     Ranged,
+    Swap,
     Trigger,
     When,
     power,
 )
-from combat_engine.engine.query import holding
+from combat_engine.engine.components import Gear
+from combat_engine.engine.query import holding, swung_by
 
 WEAPON = [Keyword.WEAPON]
 
 
 def _hit_with(what: str):  # noqa: ANN202
-    """A hit landed with one named weapon, for a feat's own rider."""
+    """A hit landed with one named weapon, for a feat's own rider.
+
+    With it, not while holding it: a net in the other hand is no part of a
+    sword's hit.
+    """
 
     def when(world, me: int, ev) -> bool:  # noqa: ANN001
-        return ev.attacker == me and bool(holding(world, me, what))
+        if ev.attacker != me:
+            return False
+        gear = world.get(me, Gear)
+        used = (gear.off if gear is not None and ev.hand == "off"
+                else swung_by(world, ev))
+        return used is not None and used in holding(world, me, what)
 
     return when
 
@@ -92,11 +103,14 @@ def _wielding(what: str):  # noqa: ANN202
     return gate
 
 
-def _swap(ref: str, card: str):  # noqa: ANN202
-    """"You can swap a power you know for X" -- you have X instead."""
+def _swap(ref: str, card: str, trade: Swap | None = None):  # noqa: ANN202
+    """"You can swap a power you know for X" -- you have X instead.
+
+    `trade` is what goes back, and `chargen.power_swap` takes it. None is a gift.
+    """
 
     @power(ref, level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-           reach=PERSONAL, target=SELF)
+           reach=PERSONAL, target=SELF, swap=trade)
     def parent(c: Cast) -> None:
         c.grant_row(card, on=c.me, until=When.ENCOUNTER)
 
@@ -175,7 +189,7 @@ def f959(c: Cast) -> None:
     c.pre_empt("", "damage", instead, weapon="w3661")
 
 
-_swap("f960", "f960b")
+_swap("f960", "f960b", Swap(3, ENCOUNTER))
 
 
 @power("f960b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
@@ -191,7 +205,7 @@ def f960b(c: Cast) -> None:
             c.prone()
 
 
-_swap("f961", "f961b")
+_swap("f961", "f961b", Swap(6, utility=True))
 
 
 @power("f961b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
@@ -201,7 +215,7 @@ def f961b(c: Cast) -> None:
     c.restore_use("f960b")
 
 
-_swap("f962", "f962b")
+_swap("f962", "f962b", Swap(9, DAILY))
 
 
 @power("f962b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -236,7 +250,7 @@ def f963(c: Cast) -> None:
     c.condition(Condition.SLOWED, on=c.trigger.target, until=When.EONT)
 
 
-_swap("f964", "f964b")
+_swap("f964", "f964b", Swap(3, ENCOUNTER))
 
 
 @power("f964b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,
@@ -250,7 +264,7 @@ def f964b(c: Cast) -> None:
         c.penalty("attack", 2, until=When.EONT)
 
 
-_swap("f965", "f965b")
+_swap("f965", "f965b", Swap(6, utility=True))
 
 
 @power("f965b", level=1, cls="", usage=ENCOUNTER, action=MINOR,
@@ -261,7 +275,7 @@ def f965b(c: Cast) -> None:
     c.bonus(REF, 2, on=c.me, until=When.EONT, kind="power")
 
 
-_swap("f966", "f966b")
+_swap("f966", "f966b", Swap(9, DAILY))
 
 
 @power("f966b", level=1, cls="", usage=DAILY, action=STANDARD,
@@ -321,7 +335,7 @@ def f967(c: Cast) -> None:
     )
 
 
-_swap("f968", "f968b")
+_swap("f968", "f968b", Swap(3, ENCOUNTER))
 
 
 @power("f968b", level=1, cls="", usage=ENCOUNTER, action=STANDARD,

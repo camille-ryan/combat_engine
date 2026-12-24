@@ -640,6 +640,11 @@ KNOWN_SILENT = {
              "multiclass -- see `drivers.multiclassed_into`",
     "f2732": "grants what the multiclass swap drew; the board deals no "
              "multiclass -- see `drivers.multiclassed_into`",
+    # The same three words on the cards for an encounter, a utility and a daily
+    # power. `drivers.trading_feats` stands up a hero with each. #2009.
+    "f339": "as `f2697` -- see `drivers.trading_feats`",
+    "f340": "as `f2697` -- see `drivers.trading_feats`",
+    "f341": "as `f2697` -- see `drivers.trading_feats`",
     # **An item row that banks power points, on a board with no pool to
     # bank from.** `i1980p1`'s whole Effect is moving 1 or 2 points out of
     # the character's pool into the orb, and `PowerPoints.spend` on an

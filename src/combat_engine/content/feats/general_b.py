@@ -718,7 +718,7 @@ def f650b(c: Cast) -> None:
     """+1 AC while wielding a blade, +3 with a hand free. The hand is free
     when one weapon is held and it is not two-handed."""
     gear = c.world.get(c.me, Gear)
-    held = list(gear.held) if gear else []
+    held = list(gear.in_hand) if gear else []
     free = len(held) == 1 and not held[0].two_handed and not gear.shield
     c.bonus(AC, 3 if free else 1, on=c.me, until=When.ENCOUNTER)
 

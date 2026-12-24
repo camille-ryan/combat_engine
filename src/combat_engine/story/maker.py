@@ -58,6 +58,7 @@ from random import Random
 
 from combat_engine import chargen
 from combat_engine.chargen import choices as ranking
+from combat_engine.chargen import themes
 
 from . import Sheet, xp
 
@@ -245,6 +246,37 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
     return up, records, leg
 
 
+def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
+                   show: int | None) -> str:
+    """Where a hero comes from, and which of its skills gets the +2. #1762."""
+    pool = dict(chargen._background_pool())
+    if not pool:
+        return dealt
+    # First those with a skill the class trains in: the +2 adds to the training.
+    mine = {s.lower() for s in chargen.skill_pool(cls)[0]}
+    refs = sorted(pool, key=lambda r: (not mine & set(pool[r]), r))[:show]
+    options = [Option(ref=r) for r in ([] if dealt in refs else [dealt]) + refs]
+    ref = options[answer(Question(
+        key="background", prompt="Where do you come from?", options=options,
+        default=_index_of(options, dealt)))].ref
+    if len(pool[ref]) > 1:
+        options = [Option(ref=s) for s in pool[ref]]
+        question = Question(key="knack", prompt="Which skill did it leave you good at?",
+                            options=options, default=0)
+        took = options[answer(question)].ref
+        if question.meant:
+            records.add(f"background:{ref}:{took}")
+    return ref
+
+
+def ask_theme(answer: Answerer, show: int | None) -> str:
+    """One theme or none. None unless a player says so. #1740."""
+    options = [Option(ref=r) for r in (NONE, *themes.themes()[:show])]
+    took = options[answer(Question(
+        key="theme", prompt="A theme?", options=options, default=0))].ref
+    return "" if took == NONE else took
+
+
 #: Feats that open one weapon of the player's choice.
 ANY_WEAPON = ("f178",)
 
@@ -363,6 +395,15 @@ def interview(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
 
     race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
+    # Dealt on its own key, so asking moves no other draw. #1156, #1762.
+    history = ask_background(
+        answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
+        records, show)
+    theme = ask_theme(answer, show)
+    god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
+           if chargen.DEAL_DEITY else "")
+    race2, race2_power = chargen.deal_second_race(
+        Random(f"{seed}:{cls}:second-race"), race, cls, build)
 
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
@@ -393,7 +434,8 @@ def interview(
         return options[answer(question)].ref
 
     hand = chargen.dealt_hand(seed, cls, level, build, who_chassis=chassis,
-                              race=race, choose=_pick_the_power, arms=arms)
+                              race=race, choose=_pick_the_power, arms=arms,
+                              theme=theme)
 
     # **And the ability array, which is `#793`'s item (3) and the SEVENTH
     # thing this function has had to be taught rather than inherit.**
@@ -595,10 +637,6 @@ def interview(
             options=offer, default=_index_of(offer, owed))
         picked.append(offer[answer(question)].ref)
     trained = sorted(granted | set(picked) | extra)
-    # **And the background, on the same key for the same reason.** The rule
-    # named above caught this the moment `Party.of` started dealing one and
-    # this dealer did not -- five assertions red, naming the field. #1156.
-    history = chargen.deal_background(Random(f"{seed}:{cls}:background"))
     # **And the consumables, which is the fifth thing in this list and the
     # fifth time the rule above has caught the same shape.** `#1233` pinned
     # them in `Party.of` and left this dealer dealing none, so all four
@@ -642,7 +680,8 @@ def interview(
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
-        background=history, consumables=potions, choices=picked,
+        background=history, theme=theme, worships=god,
+        race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
         scores=chose, arms=arms, race_up=race_up, xp=xp.at(level),
     )
 
