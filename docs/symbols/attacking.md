@@ -59,6 +59,8 @@ Making an attack, and what the attack turns out to be.
   - Deal the damage the header declared.
 - `c.hit_becomes(self, hit: 'bool', *, ev: 'Any' = None) -> 'bool'`
   - "The attack misses", or it lands after all.
+- `c.keep_a_hand_free(self, *, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`
+  - Keep the other hand off a versatile weapon, for a trait that pays for
 - `c.landed`
   - Did the last attack hit? `c.hit()` is the damage; this is the question.
 - `c.lends_proficiency(self, weapon: 'str' = '', *, on: 'int | None' = None, until: 'When' = <When.ENCOUNTER: 'end of encounter'>) -> 'Effect | None'`

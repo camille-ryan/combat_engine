@@ -434,13 +434,19 @@ def play_day(server: Server, check: Checks, *, show: bool) -> dict:
 
     So it was **seed 4**, the lowest that cleared. Heroes then came to hold only what
     their own pages give (#1923), and it is 4 of 12 again: seeds 9, 10, 11, 12. So it
-    is **seed 9**.
+    was **seed 9**, until heroes stopped taking weapons that do less than their own
+    (#2022). Seeds 1 to 12 before and after that work:
+
+        before    4 of 12 clear   seeds 3,4,5,9
+        after     7 of 12 clear   seeds 1,2,3,4,5,6,10
+
+    So it is **seed 1**.
 
     **The skip stays armed.** If a future change makes even this seed lose a
     leg, the run says so and names what went unexercised instead of quietly
     testing less -- which is the whole of #889.
     """
-    state = server.post("/api/day", {"level": 3, "seed": 9, "scales": [0.75, 1, 1.25]})
+    state = server.post("/api/day", {"level": 3, "seed": 1, "scales": [0.75, 1, 1.25]})
     did = state["id"]
     check.that(len(state["legs"]) == 3, "the day laid out the legs it was asked for",
                f"{len(state['legs'])}")

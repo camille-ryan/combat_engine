@@ -76,6 +76,7 @@ from combat_engine.engine import (
     Rerolled,
     SavingThrow,
     SecondWind,
+    Swap,
     Trigger,
     Usage,
     When,
@@ -1013,7 +1014,7 @@ def f1103b(c: Cast) -> None:
 
 
 @power("f1105", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF, swap=Swap(10, utility=True))
 def f1105(c: Cast) -> None:
     """Which utility the card is swapped for is a build choice; on the
     board the benefit is that the character has the row."""

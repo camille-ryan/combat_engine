@@ -36,6 +36,7 @@ from combat_engine.engine import (
     Gear,
     Keyword,
     Melee,
+    Swap,
     When,
     power,
 )
@@ -228,7 +229,7 @@ def f1023(c: Cast) -> None:
 
 
 @power("f969", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF, swap=Swap(6, utility=True))
 def f969(c: Cast) -> None:
     c.grant_row("f969b", on=c.me, until=When.ENCOUNTER)
 
@@ -247,7 +248,7 @@ def f969b(c: Cast) -> None:
 
 
 @power("f970", level=1, cls="", usage=ENCOUNTER, action=ActionType.NONE,
-       reach=PERSONAL, target=SELF)
+       reach=PERSONAL, target=SELF, swap=Swap(9, DAILY))
 def f970(c: Cast) -> None:
     c.grant_row("f970b", on=c.me, until=When.ENCOUNTER)
 

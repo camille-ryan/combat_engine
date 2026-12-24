@@ -255,6 +255,11 @@ class Sheet:
     background: str = ""
     #: The theme this character took, or `""`, which is most of them. #1740.
     theme: str = ""
+    #: Who they worship, and an `r47`'s other race with its power. Blank on an
+    #: old save, and then each fight draws its own. #2012.
+    worships: str = ""
+    race2: str = ""
+    race2_power: str = ""
     #: **The ability array this character chose**, keyed on
     #: `Ability.value`, or empty for one the dealer arranges. `#793`'s
     #: item (3).
@@ -583,6 +588,7 @@ class Sheet:
             # the request carries it.
             background=self.background,
             theme=self.theme,
+            worships=self.worships, race2=self.race2, race2_power=self.race2_power,
             # **The chosen array, handed back for `background`'s reason.**
             # `chargen.base_scores` prefers it over the class page's own
             # arrangement, so a person who put the 16 somewhere else keeps
@@ -662,6 +668,7 @@ class Party:
 
         from combat_engine.chargen import (
             DEAL_BUILDS,
+            DEAL_DEITY,
             DEAL_RACES,
             Character,
             _build_options,
@@ -672,7 +679,10 @@ class Party:
             deal_build,
             deal_chassis,
             deal_consumables,
+            deal_deity,
+            deal_fork,
             deal_race,
+            deal_second_race,
             dealt_hand,
             feats_for,
             power_swap,
@@ -765,7 +775,8 @@ class Party:
             # that hands over a card takes one back, so a hand pinned before the
             # swap is a hand `spawn` would then alter -- which is the drift this
             # method exists to stop.
-            kept = power_swap(list(hand), list(taken))
+            traded: set[str] = set()
+            kept = power_swap(list(hand), list(taken), record=traded)
             # **The kit, dealt here for the same reason the hand is.** It was
             # dealt inside `spawn` off `world.rng.seed` -- the fight's seed --
             # so a party walked into every encounter wearing different things:
@@ -798,6 +809,9 @@ class Party:
             # `background_skill` bonuses -- athletics, heal, arcana. Its own
             # stream, keyed the way the others are. #1156.
             history = deal_background(Random(f"{seed}:{key}:background"))
+            god = deal_deity(Random(f"{seed}:{key}:deity"), key) if DEAL_DEITY else ""
+            race2, race2_power = deal_second_race(
+                Random(f"{seed}:{key}:second-race"), race, key, build)
             # **And the consumables, for the reason the kit is dealt here,
             # one step further.** `spawn` deals two off the *fight's* seed,
             # so a party walked into every encounter with different potions
@@ -833,7 +847,7 @@ class Party:
             # second copy of the fork walk, and `BUILD_OPTIONS`,
             # `EXTRA_PICKS` and `options_for`'s `held` are all its to know.
             # Its own stream, keyed the way the other four are. #1727.
-            picked = sorted(_build_options(
+            picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
                 key=f"{seed}:{key}:build-option"))
             # **And the ability array, which is the SEVENTH thing this
@@ -865,7 +879,8 @@ class Party:
                 cls=key, level=level, build=build.name, chassis=chassis,
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
-                background=history, consumables=potions, choices=picked,
+                background=history, worships=god,
+                race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
             ))
         return cls(sheets=sheets)

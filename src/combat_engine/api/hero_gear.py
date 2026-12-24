@@ -207,13 +207,21 @@ class Fixer:
         who = self.sheet.character
         at = int(self.feat_slot.split(":")[1])
         feats = [*who.feats[:at], feat, *who.feats[at + 1:]]
-        pins = who.choices_pinned
+        # A weapon a player takes a feat for is held, as the hero maker has it: the
+        # new feat's is, and that of the feat it replaces no longer.
+        gone = {f"hold:{w.ref}" for w in chargen.proficiency(who.feats[at:at + 1])}
+        gone |= {f"hold:{p.rsplit(':', 1)[1]}" for p in who.choices_pinned
+                 for f in who.feats[at:at + 1] if p.startswith(f"option:{f}:")}
+        holds = {f"hold:{w.ref}" for w in chargen.proficiency([feat])}
+        pins = {p for p in who.choices_pinned if p not in gone} | holds
         if weapon:
             mine = f"option:{feat}:"
-            pins = (*(p for p in pins if not p.startswith(mine)), mine + weapon)
+            pins = {p for p in pins if not p.startswith(mine)}
+            pins |= {mine + weapon, f"hold:{weapon}"}
         world = blank_world(0)
         eid = chargen.spawn(world, replace(
-            who, feats=feats, powers=[*who.powers, *more], choices_pinned=pins), (3, 3))
+            who, feats=feats, powers=[*who.powers, *more],
+            choices_pinned=tuple(sorted(pins))), (3, 3))
         return world.need(eid, Gear)
 
     def feat(self, ref: str) -> dto.HeroFixDTO | None:

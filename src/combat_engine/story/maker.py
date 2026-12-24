@@ -213,16 +213,16 @@ def borrowable(trait: str, cls: str) -> list[str]:
 
 
 def ask_people(answer: Answerer, cls: str, build: chargen.Build,
-               race: str) -> tuple[str, set[str]]:
+               race: str, key: str) -> tuple[str, set[str], str]:
     """What a race leaves to the player: its own +2, and one trait of several. #1950.
 
-    `(ability, records)`, each empty where nobody answered: a dealt hero's +2 goes
-    on its best ability, and its trait is drawn when it is put on the board.
+    `(ability, records, trait)`. The first two are empty where nobody answered: a
+    dealt hero's +2 goes on its best ability.
     """
     line = chargen.RACES.get(race)
     if line is None:
-        return "", set()
-    up, records = "", set()
+        return "", set(), ""
+    up, records, leg = "", set(), ""
 
     def ask(key: str, prompt: str, refs: list[str], usual: str = "") -> str:
         """The answer, or `""` where nobody gave one."""
@@ -236,14 +236,14 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
         up = ask("boost", "Which ability gets your ancestry's +2?",
                  [a.value for a in line.raises], line.taken(build)[-1].value)
     if line.fork:
-        leg = ask("trait", "Which of these does your ancestry give you?", list(line.fork))
-        if leg:
-            records.add(f"manifest:{race}:{leg}")
+        dealt = next(iter(chargen.deal_fork(race, (), key))).split(":", 2)[2]
+        leg = ask("trait", "Which of these does your ancestry give you?", list(line.fork),
+                  dealt) or dealt
         if leg in BORROWS:
             own = ask("borrow", f"Which power from {BORROWS[leg]}?", borrowable(leg, cls))
             if own:
                 records.add(f"option:{leg}:{own}")
-    return up, records
+    return up, records, leg
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
@@ -394,12 +394,16 @@ def interview(
         build = chargen.deal_build(
             Random(f"{seed}:{cls}:build"), cls, chassis, race)
 
-    race_up, records = ask_people(answer, cls, build, race)
+    race_up, records, leg = ask_people(answer, cls, build, race, f"{seed}:{cls}")
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
     history = ask_background(
         answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
         records, show)
     theme = ask_theme(answer, show)
+    god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
+           if chargen.DEAL_DEITY else "")
+    race2, race2_power = chargen.deal_second_race(
+        Random(f"{seed}:{cls}:second-race"), race, cls, build)
 
     # -- the hand ----------------------------------------------------------
     # `race=` for the reason `Party.of` passes it: the hand now depends on
@@ -433,27 +437,60 @@ def interview(
                               race=race, choose=_pick_the_power, arms=arms,
                               theme=theme)
 
+    # **And the ability array, which is `#793`'s item (3) and the SEVENTH
+    # thing this function has had to be taught rather than inherit.**
+    # `chargen.base_scores` prefers a chosen array over the class page's
+    # own arrangement, and `Sheet.scores` carries it -- so the only thing
+    # missing was a person being asked.
+    #
+    # One question per array VALUE, offering the abilities not yet
+    # assigned, and **defaulting to what the dealer chose for that
+    # value** -- so taking every default reproduces `Party.of` field for
+    # field, which is the property this whole function is built around
+    # and the one `drivers.chargen_defaults` asserts.
+    #
+    # The BASE array, before the race's +2s. `scores_for` returns the
+    # base and all three of its readers add the race on top, so asking
+    # about the final numbers would count the race twice.
+    dealt_scores = chargen.scores_for(
+        chargen.Character(cls=cls, level=level, build=build.name).line,
+        build)
+    order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
+    left = list(order)
+    chose: dict[str, int] = {}
+    for slot, ability in enumerate(order):
+        value = dealt_scores[ability]
+        offer = [Option(ref=a.value) for a in left]
+        question = Question(
+            key="ability",
+            prompt=f"Which ability takes the {value}? "
+                   f"({slot + 1} of {len(order)})",
+            options=offer,
+            default=_index_of(offer, ability.value),
+        )
+        took = offer[answer(question)].ref
+        chose[took] = value
+        left = [a for a in left if a.value != took]
+    like = chargen.Character(cls, level, build=build.name, race=race,
+                             scores=chose, race_up=race_up)
+
     # -- feats -------------------------------------------------------------
-    dealt_feats = chargen.feats_for(
-        cls, level, build,
-        Random(f"{seed}:{cls}:{build.name}:feats"), list(hand), race,
-    )
-    taken: list[str] = []
-    for slot in range(chargen.feat_slots(level, race)):
-        legal = ranking.legal_feats(cls, level, build, race, taken)
-        found = ranking.feat_options(legal, cls, build)
-        ranked = [o for o in _ranked(found, limit=show) if o.ref not in taken]
+    meant_feats: list[str] = []
+
+    def pick_the_feat(slot: int, want: str, held: list[str]) -> str:
+        """A player may take any feat the hero can have by now, dealt or not."""
+        legal = ranking.legal_feats(cls, level, build, race, held, like=like)
+        found = ranking.feat_options(legal, cls, build, list(hand))
+        ranked = _ranked(found, limit=show)
         fitting = frozenset(o.ref for o in ranked)
         if show is None:
             # The ranker leaves out what pays off through a weak ability. A
             # player is shown those as well, last.
-            ranked += [Option(ref=r) for r in legal
-                       if r not in fitting and r not in taken]
-        want = dealt_feats[slot] if slot < len(dealt_feats) else ""
+            ranked += [Option(ref=r) for r in legal if r not in fitting]
         if want and want not in [o.ref for o in ranked]:
             ranked.insert(0, Option(ref=want, why="what you would be dealt"))
         if not ranked:
-            break
+            return ""
         question = Question(
             key="feat",
             prompt=f"Feat {slot + 1} of {chargen.feat_slots(level, race)}?",
@@ -462,12 +499,20 @@ def interview(
             many=True,
             suits=fitting,
         )
-        taken.append(ranked[answer(question)].ref)
+        took = ranked[answer(question)].ref
+        if question.meant:
+            meant_feats.append(took)
+        return took
+
+    taken = chargen.feats_for(
+        cls, level, build, Random(f"{seed}:{cls}:{build.name}:feats"), list(hand),
+        race, like=like, choose=pick_the_feat,
+    )
 
     # **The same swap `spawn` and `Party.of` both make.** A feat that hands
     # over a card takes one back, so a hand pinned before the swap is a hand
     # `spawn` would then alter -- the drift `Sheet.powers` exists to stop.
-    kept = chargen.power_swap(list(hand), list(taken))
+    kept = chargen.power_swap(list(hand), list(taken), record=records)
     # **The kit too, because this is the second dealer and they must not
     # fork.** `drivers.chargen_defaults` asserts that `dealt()` and
     # `Party.of` produce the identical `Sheet`, and it caught exactly this:
@@ -622,6 +667,8 @@ def interview(
             [*taken, *kept], None, build.name,
             key=f"{seed}:{cls}:build-option", pinned=pinned)
 
+    # A weapon a player took a feat for is held, unless they said to hold another. #2022.
+    records.update(f"hold:{arm.ref}" for arm in chargen.proficiency(meant_feats))
     dealt_forks = forks()
     # A feat that opens any one weapon: which? #1950.
     for ref in (f for f in taken if f in ANY_WEAPON):
@@ -634,45 +681,14 @@ def interview(
         took = offer[answer(question)].ref
         if question.meant:
             records.add(f"option:{ref}:{took}")
-    picked = sorted(forks(tuple(records)) | records)
-    # **And the ability array, which is `#793`'s item (3) and the SEVENTH
-    # thing this function has had to be taught rather than inherit.**
-    # `chargen.base_scores` prefers a chosen array over the class page's
-    # own arrangement, and `Sheet.scores` carries it -- so the only thing
-    # missing was a person being asked.
-    #
-    # One question per array VALUE, offering the abilities not yet
-    # assigned, and **defaulting to what the dealer chose for that
-    # value** -- so taking every default reproduces `Party.of` field for
-    # field, which is the property this whole function is built around
-    # and the one `drivers.chargen_defaults` asserts.
-    #
-    # The BASE array, before the race's +2s. `scores_for` returns the
-    # base and all three of its readers add the race on top, so asking
-    # about the final numbers would count the race twice.
-    dealt_scores = chargen.scores_for(
-        chargen.Character(cls=cls, level=level, build=build.name).line,
-        build)
-    order = sorted(dealt_scores, key=lambda a: (-dealt_scores[a], a.value))
-    left = list(order)
-    chose: dict[str, int] = {}
-    for slot, ability in enumerate(order):
-        value = dealt_scores[ability]
-        offer = [Option(ref=a.value) for a in left]
-        question = Question(
-            key="ability",
-            prompt=f"Which ability takes the {value}? "
-                   f"({slot + 1} of {len(order)})",
-            options=offer,
-            default=_index_of(offer, ability.value),
-        )
-        took = offer[answer(question)].ref
-        chose[took] = value
-        left = [a for a in left if a.value != took]
+            records.add(f"hold:{took}")
+    picked = sorted(forks(tuple(records)) | records
+                    | chargen.deal_fork(race, taken, f"{seed}:{cls}", leg))
     return Sheet(
         cls=cls, level=level, build=build.name, race=race, chassis=chassis,
         powers=kept, feats=taken, kit=kit, skills=trained,
-        background=history, theme=theme, consumables=potions, choices=picked,
+        background=history, theme=theme, worships=god,
+        race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
         scores=chose, arms=arms, race_up=race_up, xp=xp.at(level),
     )
 
