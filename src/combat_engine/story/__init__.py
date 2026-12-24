@@ -29,7 +29,7 @@ exactly one thing that knows how to field one.
 from __future__ import annotations
 
 import collections
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from functools import lru_cache
 from random import Random
 from typing import TYPE_CHECKING
@@ -188,6 +188,17 @@ def _magic_from(item: dict) -> Magic:
 ADVENTURE = "the adventure"
 
 
+def fielded(who: chargen.Character) -> tuple[World, int]:
+    """This hero alone on a board where a fight has just begun: a feat or a feature
+    that adds hit points or armour does so then, and not when they are made. #2132."""
+    from combat_engine.engine import Encounter
+
+    world = World(bus=Bus(), grid=Grid(8, 8), rng=Rng(0))
+    eid = chargen.spawn(world, who, (3, 3))
+    Encounter(world).start()
+    return world, eid
+
+
 @dataclass
 class Sheet:
     """One character between fights.
@@ -248,6 +259,9 @@ class Sheet:
     #: The abilities the player raised at levels 4 and 8, two for each. Empty is
     #: the dealer's pick. #1951.
     rises: list[str] = field(default_factory=list)
+    #: `choosable()` as it was before the levels a player has still to choose for. The
+    #: hero has the dealer's picks until then. Empty is none owed. #2124.
+    owed: dict = field(default_factory=dict)
     #: The background this character was dealt, as a ref. Carried for the
     #: same reason `skills` is, and against the same measurement: `spawn`
     #: deals one keyed on the **fight's** seed, so the same cleric came out
@@ -567,12 +581,19 @@ class Sheet:
         """The lowest-level power of this kind still to lose, or `""`. #1948.
 
         The page says a hero loses one and not which, so this is our reading:
-        the one worth least. A class feature is not a power anybody picked.
+        the one worth least. A class feature is not a power anybody picked. For one
+        that a feat has swapped, it is what came in its place.
         """
+        from combat_engine.engine.components import Build, Powers
         from combat_engine.engine.dsl import get
         from combat_engine.engine.types import ActionType
 
-        mine = [(row.level, ref) for ref in self.powers
+        world, eid = fielded(self.character)
+        known, built = world.need(eid, Powers).known, world.get(eid, Build)
+        swapped = dict(c.rpartition(":")[2].split("+") for c in (built.choices if built else ())
+                       if c.startswith("swapped:"))
+        held = [ref if ref in known else swapped.get(ref, ref) for ref in self.powers]
+        mine = [(row.level, ref) for ref in held
                 if (row := get(ref)) is not None and row.level > 0
                 and row.usage.name == usage and ref not in self.kept_back
                 and row.action is not ActionType.NONE]
@@ -594,12 +615,42 @@ class Sheet:
             return
         self.hp = 1
 
+    @property
+    def before(self) -> Sheet:
+        """This hero without the levels still to be chosen for, worn as they are now."""
+        return replace(self, owed={}, **self.owed)
+
+    def choosable(self) -> dict:
+        """What `grow` writes, as it stands."""
+        return {"level": self.level, "feats": list(self.feats), "powers": list(self.powers),
+                "skills": list(self.skills), "rises": list(self.rises),
+                "choices": list(self.choices)}
+
     def grow(self, up: chargen.Character) -> None:
-        """Write down a new level: everything one can change. #1951."""
+        """Write down a new level: everything one can change. #1951.
+
+        The most hit points and surges go up at once, and what is left of each by as
+        much: who was unhurt stays so, and who was hurt is hurt by the same. #2131.
+        """
+        was = fielded(self.character) if self.max_hp and not self.down else None
         self.level = up.level
         self.feats, self.powers = list(up.feats), list(up.powers)
         self.skills, self.rises = list(up.skills), list(up.rises)
         self.choices = list(up.choices_pinned)
+        if was is None:
+            return
+        from combat_engine.engine.components import Health
+
+        old, new = (world.need(eid, Health) for world, eid in (was, fielded(self.character)))
+        more, surges = new.max_hp - old.max_hp, new.max_surges - old.max_surges
+        self.max_hp += more
+        if self.hp is not None:
+            # Losing a feat takes its hit points back, and fells nobody.
+            self.hp = max(1, self.hp + more) if self.hp > 0 else self.hp + more
+        if self.max_surges:
+            self.max_surges += surges
+            if self.surges is not None:
+                self.surges = max(0, self.surges + surges)
 
     @property
     def character(self) -> chargen.Character:
@@ -725,6 +776,7 @@ class Party:
             feats_for,
             power_swap,
             scores_for,
+            superiors_for,
             treasure,
         )
 
@@ -893,7 +945,8 @@ class Party:
             # Its own stream, keyed the way the other four are. #1727.
             picked = sorted(traded | deal_fork(race, taken, f"{seed}:{key}") | _build_options(
                 [*taken, *kept], None, build.name,
-                key=f"{seed}:{key}:build-option"))
+                key=f"{seed}:{key}:build-option",
+                usable=superiors_for(key, build, race, feats=taken)))
             # **And the ability array, which is the SEVENTH thing this
             # dealer and `maker.interview` have had to be taught in step
             # with each other.** `drivers.chargen_defaults` asserts the two
@@ -1097,6 +1150,41 @@ class Party:
             sheet.stabilise()
 
 
+def _always_on(ref: str) -> bool:
+    """A trait: no action, and nothing to wait for. `turns.arm_traits`' test."""
+    from combat_engine.engine.dsl import get
+    from combat_engine.engine.types import ActionType, Usage
+
+    row = get(ref)
+    return (row is not None and row.action is ActionType.NONE
+            and not row.triggers and row.usage is not Usage.DAILY)
+
+
+def _as_they_came(world: World, eid: int, sheet: Sheet) -> None:
+    """Take back what laying the traits handed out a second time. #2134.
+
+    A feat that raises a pool fills what it adds, which is right on the first
+    board and a gift on every later one: five hit points or a surge a fight.
+    So the lower number stands, and a trait that costs something still does.
+    """
+    from combat_engine.engine.components import Health, Powers
+
+    health = world.get(eid, Health)
+    if health is not None:
+        if sheet.hp is not None:
+            health.hp = min(health.hp, sheet.hp)
+        if sheet.surges is not None:
+            health.surges = min(health.surges, sheet.surges)
+    powers = world.get(eid, Powers)
+    if powers is not None:
+        for ref, uses in powers.granted_uses.items():
+            if (gone := sheet.spent.get(ref, 0)) > 0:
+                powers.granted_spent[ref] = gone
+                if gone >= uses:
+                    powers.forbidden.add(ref)
+                    powers.spent_out.add(ref)
+
+
 def _wear(world: World, eid: int, sheet: Sheet) -> str:
     """Put a sheet's wear on a freshly built character.
 
@@ -1149,6 +1237,7 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
     between a fight at four and a fight at three and a body.
     """
     from combat_engine.engine.components import ActionPoints, Health, Powers
+    from combat_engine.engine.events import RoundStart
 
     said = ""
     health = world.get(eid, Health)
@@ -1220,9 +1309,18 @@ def _wear(world: World, eid: int, sheet: Sheet) -> str:
         # Only what the character actually has. A sheet written at one level and
         # fielded at another, or a build whose rows moved under it, must not
         # carry a spend for a row it no longer holds.
+        has = set(powers.known)
+        if not has >= set(sheet.spent):
+            # And what a feat or a feature hands over once the fight begins.
+            there, who = fielded(sheet.character)
+            has |= set(there.need(who, Powers).known)
+        # A trait is laid on every board, so having been laid on the last one is
+        # no spend. #2134.
         for ref, round_ in sheet.spent.items():
-            if ref in powers.known:
+            if ref in has and not _always_on(ref):
                 powers.used[ref] = round_
+        world.bus.on(RoundStart, lambda _: _as_they_came(world, eid, sheet),
+                     once=True)
         # The remnant history, unfiltered. `#1046`: unlike `spent` above it
         # is **not** keyed on a row the character holds -- a remnant is a
         # thing bargained with, not a power in the hand -- so filtering it
@@ -1336,6 +1434,8 @@ def harvest(world: World, party: Party) -> None:
         if powers is not None:
             # Something in the fight may have given a power back. #1948.
             sheet.spent = dict.fromkeys(sheet.kept_back, 0) | powers.used
+            # A handed-over power with its own count is not in `used`. #2134.
+            sheet.spent |= {r: n for r, n in powers.granted_spent.items() if n}
             sheet.per_day = dict(powers.per_day)
             # **Only what is left.** The row pops a face as it is spent, so
             # an emptied list is three results used and the effect over --

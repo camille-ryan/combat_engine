@@ -98,12 +98,10 @@ def _has_ranged(world: World, eid: int) -> bool:
     return gear is not None and gear.ranged is not None
 
 
-def _melee_in_hand(world: World, eid: int) -> bool:
-    """"You must be wielding a thrown weapon" -- a melee weapon that leaves
-    the hand. Nothing on `Weapon` flags one, so the half that can be checked
-    is checked; see `level_1_b.py`."""
+def _wielding_a_thrown_weapon(world: World, eid: int) -> bool:
+    """"You must be wielding a thrown weapon." #2102."""
     gear = world.get(eid, Gear)
-    return gear is not None and bool(gear.melee)
+    return gear is not None and gear.thrown is not None
 
 
 def _me_or_ally_attacked(world: World, me: int, ev: AttackDeclared) -> bool:
@@ -389,7 +387,7 @@ def p10613(c: Cast) -> None:
     keywords=MARTIAL_WEAPON,
     attack=Attack(STR, vs=AC),
     thrown_by_hand=True,
-    requires=_melee_in_hand,
+    requires=_wielding_a_thrown_weapon,
     requires_text="needs a thrown weapon",
 )
 def p10614(c: Cast) -> None:

@@ -157,7 +157,7 @@ IDLE: dict[str, str] = {
     "x7_866": "reads a language, which no fight and no check asks for",
     "x7_920": "helps while riding, and with a weapon the hero is not dealt",
     "x7_940": "helps while riding, and with a weapon the hero is not dealt",
-    "x7_986": "rolls a skill check again outside a fight",
+    "x7_986": "rerolls one skill, and adventures seldom ask for it",
     "x7_988": "needs an item nobody is dealt",
     "x7_989": "helps to look for something outside a fight",
     "x7_1019": "helps against people who know the hero by name, which no check is told",

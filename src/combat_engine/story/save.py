@@ -551,6 +551,11 @@ def _sheet(raw: dict) -> Sheet:
     sheet = Sheet(**{k: v for k, v in raw.items() if k in known})
     # A theme's features written after the hero passed their level. #2011.
     sheet.powers = themes.caught_up(sheet.theme, sheet.level, sheet.powers)
+    # A feat taken at a level-up used to train nothing. #2130.
+    from .maker import train
+
+    who = train(sheet.character, None)
+    sheet.skills, sheet.choices = list(who.skills), list(who.choices_pinned)
     return sheet
 
 

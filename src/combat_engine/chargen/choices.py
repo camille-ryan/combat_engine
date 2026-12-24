@@ -136,6 +136,16 @@ WEIGHTS: dict[str, float] = {
     # on element could leave a leg unable to fill its slots at all. The
     # weight has to lose to availability.
     "offelement_build": -9.0,
+    # Part of the power is paid through an ability that is neither of the leg's
+    # two. Priced, so it stays possible and is still there when a pool is thin.
+    "leans_on_a_weak_one": -9.0,
+    # A feat for gear the hero does not own: "while wielding a melee weapon in
+    # each hand". Priced, as a hero may come by the gear later. #2123.
+    "wants_other_gear": -9.0,
+    # "A benefit with any of the following powers you possess", and they know none.
+    "wants_other_powers": -9.0,
+    # What a feat gives times how often it comes up. See `payoff`. #2125.
+    "how_often": 1.0,
     # -- a feat -----------------------------------------------------------
     # `_leans_on` reads the row's own source for `c.<ability>_mod`, so this is
     # "does the feat pay out through the ability this build is good at". It
@@ -176,6 +186,7 @@ WEIGHTS: dict[str, float] = {
     # Feats chain. Taking one that others need is worth something even when
     # its own benefit is thin, and this is what lets a career reach the
     # feat at the end of a chain.
+    # Counted up to `CHAIN`: a feat is worth more for what it does itself.
     "unlocks_other_feats": 0.8,
     # A `dropped=` feat plays with a clause missing, so it is worth less than
     # a finished one and more than nothing. A `todo=` feat is refused in play
@@ -368,6 +379,21 @@ def _leans_on_companion(declared) -> bool:  # noqa: ANN001
     )
 
 
+#: `_pays_off_through` per power, for the reason `_LEANS` has.
+_PAYS: dict[str, frozenset[str]] = {}
+
+
+def _leans_on_a_weak_one(declared, leg: Build, ref: str) -> bool:  # noqa: ANN001
+    """Does any part of this power go through an ability the build is weak in? #1978.
+
+    Wider than `_on_a_dump_stat`, which asks whether all of it does: a leg's
+    powers attack with its main ability, so none is ever wholly on a weak one.
+    """
+    if ref not in _PAYS:
+        _PAYS[ref] = frozenset(_pays_off_through(declared))
+    return bool(_PAYS[ref] - {a.value for a in (leg.primary, leg.secondary) if a})
+
+
 def _on_a_dump_stat(declared, leg: Build) -> bool:  # noqa: ANN001
     """Does this option pay off *only* through an ability the build dumped?
 
@@ -509,6 +535,257 @@ _LEANS: dict[tuple[str, object, object], int] = {}
 #: left.
 _GRANTS: dict[str, bool] = {}
 
+
+
+#: Set by `gear_wanted`, once.
+_WANTS: dict[str, tuple[frozenset[str], frozenset[str]]] | None = None
+_HANDS = frozenset({"one-handed", "two-handed", "versatile"})
+_SHAPES = frozenset({"thrown", "reach"})
+#: A ki focus, as the cards name it: by the item and not the kind.
+KI_FOCUS_REF = "i270"
+TWO, SHIELD, MELEE = "two weapons", "shield", "melee"
+
+
+def gear_wanted(ref: str) -> tuple[frozenset[str], frozenset[str]]:
+    """What a feat's first sentence wants in hand: the kinds, and the shapes.
+
+    *"While wielding a melee weapon in each hand"*, *"with a light blade"*. Any one
+    kind will do; every shape must be met. Empty for a feat that names none, and
+    for one that teaches a weapon. Read off the card, as most of these rows ask in
+    a helper of their own. #2123.
+    """
+    global _WANTS
+
+    if _WANTS is None:
+        from combat_engine.db import game
+
+        from . import IMPLEMENTS, PRINTED
+
+        names = {w for arm in PRINTED.values()
+                 for w in (arm.ref, arm.group, arm.slug.replace("-", " "), "polearm") if w}
+        names |= {i.removeprefix("w:").replace("-", " ") for i in IMPLEMENTS}
+        kinds = re.compile(r"\b(" + "|".join(
+            re.escape(n) for n in sorted(names, key=len, reverse=True)) + r")s?\b")
+        _WANTS = {}
+        for row in game().execute("SELECT ref, spec FROM feat"):
+            lines = re.split(r"\.\s", (row["spec"] or "").partition("Benefit")[2].lower()
+                             .replace(KI_FOCUS_REF, "ki focus"))
+            # The first that is not about a skill: those come before the point.
+            said = next((s for s in lines if not re.search(r"\bchecks?\b|training in", s)
+                         ), "").replace("\u2019", "'")
+            if re.search(r"proficien|your claw|as an? [\w ]*implement|can (?:now )?use that", said):
+                continue
+            want, shape = set(), set()
+            for held in re.findall(
+                    r"\b(?:wield(?:ing)?|us(?:e|ing)|with|requires|holding)\b([^.;]*)", said):
+                if re.search(r"two-handed melee|melee weapon", held):
+                    shape.add(MELEE)
+                if re.search(r"weapon in each hand|two (?:melee )?weapons|two \w+ blades", held):
+                    shape.add(TWO)
+                if re.search(r"\bshield\b(?! bonus)", held) and not re.search(
+                        r"(?:not|aren't) using a shield", said):
+                    shape.add(SHIELD)
+                shape |= {w for w in _HANDS | _SHAPES if re.search(rf"\b{w}\b", held)}
+                # "a thrown weapon such as a dagger or a javelin": two of many.
+                want |= set(kinds.findall(re.split(r"thrown weapon such as", held)[0]))
+            if want or shape:
+                _WANTS[row["ref"]] = frozenset(want), frozenset(shape)
+    return _WANTS.get(ref, (frozenset(), frozenset()))
+
+
+CHAIN = 3
+
+#: What a point of each is worth to a hero in a fight, when it always applies.
+GIVES: tuple[tuple[str, str, float], ...] = (
+    *((name, rf"(?:bonus|\+\d) (?:to|on) (?:(?!against|saving|checks)[\w-]+,? )*?{what}", worth)
+      for name, what, worth in (
+        ("to hit", r"attack rolls?", 7.0),
+        ("damage", r"damage", 5.0),
+        ("armor", r"(?:ac\b|all defenses)", 5.0),
+        ("a defense", r"(?:fortitude|reflex|will)\b", 2.5),
+        ("saves", r"saving throws?", 2.0),
+        ("initiative", r"initiative", 2.0),
+        ("speed", r"speed", 2.0),
+    )),
+    ("hit points", r"(?:additional|extra|maximum) hit points|healing surge value", 5.0),
+    ("surges", r"number of healing surges|one healing surge|additional healing surge", 2.0),
+    ("damage", r"extra damage|damage dice .* increase", 5.0),
+    ("speed", r"your speed increases", 2.0),
+)
+#: How often a line of a card comes up, most seldom first: the first that fits.
+OFTEN: tuple[tuple[str, float], ...] = (
+    (r"\bchecks?\b(?!.*initiative)|ritual|surprise|extended rest|short rest", 0.0),
+    (r"once per day|\bdaily\b|paragon path|summon|aid (?:attack|another)|total defense"
+     r"|companion|familiar", 0.1),
+    (r"once per encounter|encounter attack power|until the end of the encounter"
+     r"|second wind|action point|first turn|first (?:weapon |melee )?attack"
+     r"|(?:two|three) or more (?:enemies|foes)|death saving|dying|critical hit|drops? .*to 0"
+     r"|to 0 hit points|bull rush|grab", 0.2),
+    (r"opportunity|spend a healing surge|\bcharg|basic attack|bloodied|initiative"
+     r"|\bdim light|swarm|undead|mounted|racial power"
+     r"|against [\w ]*(?:creatures|enemies|foes|effects|traps|dragons|demons|damage)"
+     r"|\brt:|\bfeat power|invisible|prone|dazed|immobilized|poison|charm|fear", 0.3),
+    (r"combat advantage|flank|marked|quarry|cursed?|adjacent|\bmiss\b|(?:fire|cold|lightning"
+     r"|thunder|acid|radiant|necrotic|psychic|force) ", 0.5),
+    (r"\b(?:when|whenever|while|if|until)\b", 0.6),
+)
+_PAYOFF: dict[str, tuple[dict[str, float], float, frozenset[str]]] = {}
+
+
+def payoff(ref: str) -> tuple[dict[str, float], float, frozenset[str]]:
+    """What a feat gives, by kind, each already times how often it comes up; how
+    often the feat comes up at all; and the powers it is no use without.
+
+    Read a sentence at a time off the card. A +1 to every attack beats a larger
+    bonus once a fight. *"While wielding a hammer"* or *"wearing cloth"* is no limit
+    to a hero who does, and `wants_other_gear` marks down the others. #2125.
+    """
+    if ref not in _PAYOFF:
+        from combat_engine.db import game
+
+        row = game().execute("SELECT spec FROM feat WHERE ref = ?", (ref,)).fetchone()
+        text = (row["spec"] or "") if row else ""
+        said = text.split("Benefit", 1)[-1].lower().replace("\u2019", "'")
+        gives: dict[str, float] = {}
+        most = 0.0
+        needs: frozenset[str] = frozenset()
+        if ("following" in said and "you possess" in said) or "associated power" in said:
+            needs = frozenset(re.findall(r"\bp\d+\b", said))
+        gear = any(gear_wanted(ref)) or any(_worn_for(ref))
+        last: float | None = None
+        for line in re.split(r"[.\n]\s*", said.lstrip(" :")):
+            if not line or (line.startswith("choose ") and "gain" not in line):
+                continue
+            # How it grows at a later level is not a second thing it gives.
+            grows = re.search(r"increases? (?:by \d+ )?(?:to|the)\b|at 11th level", line)
+            if grows and not re.match(r"you gain|gain|whenever|when ", line):
+                continue
+            plain = re.sub(r"(?:while|when|if) (?:you are |you're )?"
+                           r"(?:wielding|using|wearing)[^,]*(?:,|$)"
+                           r"|when you use [^,]*weapon[^,]*,", "", line) if gear else line
+            often = next((x for words, x in OFTEN if re.search(words, plain)), 1.0)
+            # A sentence that goes on from the last is as seldom as it was.
+            if last is not None and not re.match(r"(?:in addition, |also, )?(?:you (?:also )?gain"
+                                                 r"|when|while|if)\b", line):
+                often = min(often, last)
+            last = often
+            if needs:
+                often = min(often, 0.2)
+            most = max(most, often)
+            for name, words, worth in GIVES:
+                if re.search(words, line):
+                    gives[name] = max(gives.get(name, 0.0), worth * often)
+        _PAYOFF[ref] = gives, most, needs
+    return _PAYOFF[ref]
+
+
+@cache
+def _daily(ref: str) -> bool:
+    """Whether what a feat brings comes once a day."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT spec FROM feat WHERE ref = ?", (ref,)).fetchone()
+    return bool(row) and "once per day" in row["spec"].lower()
+
+
+_ENERGY = "fire|cold|lightning|thunder|acid|radiant|necrotic|psychic|poison|force"
+
+
+@cache
+def _energy_wanted(ref: str) -> tuple[frozenset[str], bool]:
+    """The kinds of energy a feat's attacks must deal, and whether all are needed.
+
+    *"With a fire or radiant power"* takes either; *"hit with lightning, then +1
+    with thunder"* takes both.
+    """
+    from combat_engine.db import game
+
+    row = game().execute("SELECT spec FROM feat WHERE ref = ?", (ref,)).fetchone()
+    said = (row["spec"] if row else "").partition("Benefit")[2].lower().partition("special :")[0]
+    # One that turns a power's damage into another kind asks for nothing, and nor
+    # does one about being hit.
+    if re.search(r"\binstead\b|\bp\d+\b|\bcf:|you can choose|to you\b|saving throws?|resist", said):
+        return frozenset(), False
+    found = re.findall(
+        rf"\b(?:with|us(?:e|ing)|deals?|have) (?:an? |any |the )?(?:\w+ power that deals )?"
+        rf"((?:(?:{_ENERGY})(?: keyword)?(?:,? or (?:the )?|, | and )?)+) ?(?:\w+ )?"
+        r"(?:powers?|keywords?|damage|attacks?)", said)
+    kinds = frozenset(k for some in found for k in re.findall(_ENERGY, some))
+    return kinds, len(found) > 1 and not any(" or " in some for some in found)
+
+
+def _lacks_energy(ref: str, known: Sequence[str]) -> bool:
+    """Whether a feat is about a kind of energy none of these powers deal."""
+    from combat_engine.engine.dsl import REGISTRY
+
+    kinds, every = _energy_wanted(ref)
+    if not kinds or not known:
+        return False
+    dealt = {k.value for p in known if p in REGISTRY for k in REGISTRY[p].keywords}
+    return bool(kinds - dealt) if every else not kinds & dealt
+
+
+@cache
+def _made_with(ref: str) -> str:
+    """Whether a feat is about weapon attacks, implement attacks, or either: `""`."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT spec FROM feat WHERE ref = ?", (ref,)).fetchone()
+    said = (row["spec"] if row else "").partition("Benefit")[2].lower()
+    arm = re.search(r"weapon (?:attack|power|group|damage)|attacks? (?:with|using) a weapon"
+                    r"|melee attack|using a weapon", said)
+    cast = "implement" in said
+    return "" if bool(arm) == cast else "weapon" if arm else "implement"
+
+
+def _feat_bonus(ref: str) -> frozenset[str]:
+    """The kinds it gives as a *feat* bonus, of which only the largest counts."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT spec FROM feat WHERE ref = ?", (ref,)).fetchone()
+    return frozenset(payoff(ref)[0]) if row and "feat bonus" in row["spec"] else frozenset()
+
+
+def lacks_the_gear(ref: str, arms: Sequence, shield: int, pair: bool) -> bool:
+    """Does this feat want something in hand that none of these arms is? #2123.
+
+    `pair` is whether the hero fights with two weapons. Owning two is not that.
+    """
+    want, shape = gear_wanted(ref)
+    if SHIELD in shape and not shield:
+        return True
+    if TWO in shape and not pair:
+        return True
+    hands = shape & _HANDS
+
+    def fits(arm) -> bool:  # noqa: ANN001
+        return ((not want or any(arm.ref == w or arm.of_group(w) or arm.slug.replace("-", " ") == w
+                                 for w in want))
+                and (not hands or any(w in arm.properties for w in hands))
+                and (MELEE not in shape or not (arm.ranged or arm.group == "implement"))
+                and ("reach" not in shape or arm.reach > 1)
+                and ("thrown" not in shape or bool(arm.thrown)))
+
+    return bool(want or shape - {SHIELD, TWO}) and not any(map(fits, arms))
+
+
+@cache
+def _worn_for(ref: str) -> tuple[frozenset[str], bool]:
+    """The armour a feat works in, and whether it wants no shield. #2125."""
+    from combat_engine.db import game
+
+    row = game().execute("SELECT spec FROM feat WHERE ref = ?", (ref,)).fetchone()
+    said = (row["spec"] if row else "").partition("Benefit")[2].lower().replace("\u2019", "'")
+    first = re.split(r"\.\s", said)[0]
+    bare = bool(re.search(r"(?:not|aren't) using a shield", first))
+    if re.search(r"not wearing heavy", first):
+        return frozenset({"cloth", "leather", "hide"}), bare
+    worn = re.search(r"wearing ([^.;]*)", first)
+    kinds = {k for k in ("cloth", "leather", "hide", "chain", "scale", "plate")
+             if worn and re.search(rf"\b{k}(?:mail)?\b", worn[1])}
+    if worn and "heavy armor" in worn[1]:
+        kinds = {"chain", "scale", "plate"}
+    return frozenset(kinds), bare
 
 
 def _prerequisite_counts() -> dict[str, int]:
@@ -826,9 +1103,14 @@ def _legal_feats(
 
 def feat_options(
     legal: list[str], cls: str, build: Build | None = None,
-    known: Sequence[str] = (),
+    known: Sequence[str] = (), owns: Sequence = (), taken: Sequence[str] = (),
 ) -> list[Choice]:
     """The feats this character could take, ranked.
+
+    `taken` is the feats they have: two feat bonuses to one thing do not add up.
+
+    `owns` is the arms they have beyond what the class starts them with: from their
+    ancestry, a feat, or a player's own pick.
 
     `known` is the hero's own powers: a weapon that some of them cannot be made
     with is not a better one for this hero.
@@ -837,14 +1119,18 @@ def feat_options(
     which gates this character meets and re-deriving it would be the same query
     twice and a second place for the answer to be wrong.
     """
+    from combat_engine.engine.components import Gear
     from combat_engine.engine.dsl import REGISTRY
 
     from . import (
         CLASSES,
         IMPLEMENTS,
+        NARROWS_LINE,
         PRINTED,
         _asks_for_gear,
+        _heaviest,
         _shield_for,
+        armour_opened,
         build_of,
         cast_through,
         outfit,
@@ -879,6 +1165,15 @@ def feat_options(
         return held[arm.ref]
 
     unlocks = _prerequisite_counts()
+    has = [*arms, *owns]
+    by = _shares(known) or {
+        "weapon": float(armed), "implement": float(any(w.group == "implement" for w in arms))}
+    covered = {kind for ref in taken for kind in _feat_bonus(ref)}
+    shield = _shield_for(line, arms, leg.free_hand)
+    trained = next((str(n["armour"]) for at, n in NARROWS_LINE.items()
+                    if cls in at and at.endswith(f":{leg.name}")), line.armour)
+    wears = _heaviest(" ".join([trained, *sorted(armour_opened(list(taken))[0])]))
+    pair = Gear(weapons=list(arms)).two_weapon
     out: list[Choice] = []
     for ref in legal:
         declared = REGISTRY.get(ref)
@@ -898,16 +1193,28 @@ def feat_options(
         better = max(map(gain, weapons), default=0.0) if fights else 0.0
         idle = bool(weapons) and armed and not better and not any(
             w.group == o.group for w in weapons for o in own)
+        lacking = cls in CLASSES and lacks_the_gear(ref, has, shield, pair)
+        suits, bare = _worn_for(ref)
+        lacking = lacking or bool(suits and wears not in suits) or (bare and shield > 0)
+        gives, often, needs = payoff(ref)
+        again = _feat_bonus(ref) & covered if covered else frozenset()
+        share = by.get(_made_with(ref), 1.0)
         score, terms = _priced(
             {
-                "leans_on_build": float(_leaning(declared, leg, ref)),
+                "leans_on_build": float(_leaning(declared, leg, ref)) * often,
+                "how_often": share * sum(sorted(
+                    (x for kind, x in gives.items() if kind not in again), reverse=True)[:2]),
+                "wants_other_powers": float(
+                    (bool(needs and known) and not needs & set(known))
+                    or _lacks_energy(ref, known)),
+                "wants_other_gear": float(lacking),
                 "better_weapon": better,
                 "weapon_no_better": float(idle),
                 "implement_only_build": float(bool(weapons) and not armed),
                 "leans_on_companion": float(beastly and bool(leg.companion)),
                 "companionless_build": float(beastly and not leg.companion),
-                "grants_a_row": float(_granting(declared, ref)),
-                "unlocks_other_feats": float(unlocks.get(ref, 0)),
+                "grants_a_row": float(_granting(declared, ref)) * (0.5 if _daily(ref) else 1.0),
+                "unlocks_other_feats": 0.0 if lacking else float(min(unlocks.get(ref, 0), CHAIN)),
                 "carries_a_marker": float(bool(getattr(declared, "dropped", ()) or ())),
                 "out_of_combat": float(getattr(declared, "out_of_combat", False)),
                 **_rating_term(ref, cls),
@@ -963,6 +1270,7 @@ def power_options(
         score, terms = _priced(
             {
                 "leans_on_build": float(_leaning(declared, leg, ref)),
+                "leans_on_a_weak_one": float(_leans_on_a_weak_one(declared, leg, ref)),
                 "hits_several": float(several),
                 "has_a_rider": float(_does_more_than_damage(declared)),
                 "reliable": float(Keyword.RELIABLE in (declared.keywords or ())),
@@ -1238,6 +1546,20 @@ def hand_to_spare(arms: Iterable[Weapon], free_hand: bool) -> bool:
     """No implement fills the other hand, and nobody is keeping it empty."""
     return not free_hand and all(
         w.group != "implement" or w.worn for w in arms)
+
+
+def _shares(known: Sequence[str]) -> dict[str, float]:
+    """How much of a hero's attacks are made with a weapon, and with an implement."""
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
+
+    rows = [p for ref in known if (p := REGISTRY.get(ref)) is not None
+            and p.attack is not None and p.level > 0]
+    swung = sum(Keyword.WEAPON in p.keywords for p in rows)
+    cast = sum(Keyword.IMPLEMENT in p.keywords and Keyword.WEAPON not in p.keywords
+               for p in rows)
+    return {"weapon": swung / (swung + cast), "implement": cast / (swung + cast)
+            } if swung + cast else {}
 
 
 def _casts(known: Sequence[str]) -> bool:
