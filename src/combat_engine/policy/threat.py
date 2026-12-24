@@ -45,6 +45,7 @@ is not the whole of what makes a creature dangerous.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -636,6 +637,35 @@ def row_damage(world: Any, eid: int, ref: str) -> float:
         out = 0.0
     store[key] = out
     return out
+
+
+def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
+    """The share of `row_damage` this row still does to somebody `gap` squares off.
+
+    For a row that picks its own victim. Whether it walks there first is in its
+    body, so it is tried on the measuring board at that distance. #2006.
+    """
+    from combat_engine.engine.expect import expected
+    from combat_engine.engine.movement import place
+
+    full = row_damage(world, eid, ref)
+    if full <= 0 or gap <= 1:
+        return 1.0 if full > 0 else 0.0
+    store = memo(world, ROWS)
+    key = (eid, ref, gap)
+    got = store.get(key)
+    if got is None:
+        w, me, foe = memo(world, BOARDS)[eid]
+        x, y = HOME[0]
+        got = 0.0
+        if x + gap < w.grid.width:
+            scrub(w, me, foe)
+            _pose_the_feature(w, me, ref)
+            place(w, foe, (x + gap, y))
+            with contextlib.suppress(Exception):
+                got = float(expected(w, me, ref, foe)) / full
+        store[key] = got
+    return got
 
 
 def stance_gain(world: Any, eid: int, ref: str) -> float:
@@ -1752,7 +1782,9 @@ def taken_from(world: Any, eid: int, ref: str, target: int) -> float:
     which a flat penalty could not express at all.
     """
     budget = output(world, target)
-    if budget <= 0 or _for_friends(ref):
+    mine, theirs = world.get(eid, Side), world.get(target, Side)
+    friend = mine is not None and theirs is not None and mine.team is theirs.team
+    if budget <= 0 or (friend and _for_friends(ref)):
         return 0.0
     hurt = risked(world, target, expected_vs(world, eid, ref, target))
     rounds = denial(world, target, row_effects(world, eid, ref),

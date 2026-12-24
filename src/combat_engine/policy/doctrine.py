@@ -1569,6 +1569,27 @@ def _finishes(world: Any, target: int, ref: str) -> float:
     return float(health.max_hp) if health is not None else 0.0
 
 
+def _aimed(world: Any, actor: int, action: Action) -> list[tuple[int, float]]:
+    """Who this would hit, and how much of its worth it does from here.
+
+    A row that attacks inside its body can name nobody, or name only its user, and
+    was then paid nothing for the blow. It is paid for the nearest enemy. #2006.
+    """
+    from combat_engine.engine.query import distance_between
+
+    named = [(t, 1.0) for t in action.targets]
+    p = get(action.ref) if action.ref else None
+    if (p is None or p.attack is not None or any(t != actor for t in action.targets)
+            or T.row_damage(world, actor, action.ref) <= 0):
+        return named
+    near = min(((distance_between(world, actor, t), t) for t in foes(world, actor)
+                if alive(world, t)), default=None)
+    if near is None:
+        return named
+    share = T.lands_from(world, actor, action.ref, near[0])
+    return [(near[1], share)] if share > 0 else []
+
+
 def doctrine_features(
     world: Any, encounter: Encounter, actor: int, action: Action
 ) -> dict[str, float]:
@@ -1607,7 +1628,7 @@ def doctrine_features(
     blind = mindless(world, actor)
     if action.ref:
         laid = T.row_effects(world, actor, action.ref)
-        for t in action.targets:
+        for t, share in _aimed(world, actor, action):
             theirs = world.get(t, Side)
             if mine is None or theirs is None or not alive(world, t):
                 continue
@@ -1676,6 +1697,7 @@ def doctrine_features(
             shoved = T.row_push(world, actor, action.ref)
             if shoved:
                 worse_off += shove_value(world, t, shoved) * (-1.0 if ours else 1.0)
+            got *= share
             removed += -got if ours else got
     if removed:
         f["hp_swing"] = removed

@@ -141988,6 +141988,46 @@ def an_attack_made_through_another_power_is_worth_its_average(out: Result) -> No
              "and in a fight the die is the one it always was")
 
 
+def the_ai_is_paid_for_a_blow_that_names_no_target(out: Result) -> None:
+    """Paid near an enemy and not far from one, however dear the power is. What
+    deals nothing is never paid, whoever is beside it.
+    """
+    from combat_engine.content import dummy, loader
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.actions import legal
+    from combat_engine.engine.types import Team
+    from combat_engine.policy import doctrine as D
+    from combat_engine.policy import threat as T
+
+    def paid(monster: str, ref: str, gap: int) -> tuple[float | None, float]:
+        w = World(bus=Bus(), grid=Grid(20, 12), rng=Rng(1))
+        eid = loader.spawn(w, monster, (2, 6))
+        dummy.spawn(w, 5, (2 + gap, 6), team=Team.PC)
+        enc = Encounter(w)
+        enc.start()
+        w.turn = eid
+        got = [D.doctrine_features(w, enc, eid, x).get("hp_swing", 0.0)
+               for x in legal(w, enc, eid) if x.ref == ref]
+        return (max(got, key=abs) if got else None), T.row_damage(w, eid, ref)
+
+    for monster, ref, near in (("m396", "m396a6", 3), ("m5331", "m5331a2", 3),
+                               ("m1279", "m1279a1", 1)):
+        close, worth = paid(monster, ref, near)
+        far, _ = paid(monster, ref, 14)
+        out.that(worth > 0 and close is not None and close > 0,
+                 f"{ref} is paid for with an enemy {near} off", f"{close} of {worth}")
+        out.that(far == 0, f"{ref} is not paid for with nobody in reach", f"{far}")
+    still, _ = paid("m1279", "m1279a1", 3)
+    out.that(still == 0, "nor is one that swings before it moves, at 3 squares", f"{still}")
+    for monster, ref, what in (
+            ("m1104", "m1104a7", "a heal"), ("m135", "m135a3", "a heal"),
+            ("m1002", "m1002a4", "a shift"), ("m1007", "m1007a5", "a shift"),
+            ("m1000", "m1000a2", "a bonus"), ("m1003", "m1003a5", "a bonus"),
+            ("m3440", "m3440a2", "a summons that hurts its user")):
+        got, _ = paid(monster, ref, 1)
+        out.that(got == 0, f"{ref}, {what}, is not paid for as a blow", f"{got}")
+
+
 def what_a_power_costs_its_user_is_not_damage_dealt(out: Result) -> None:
     from combat_engine.policy import threat as T
 
@@ -179554,6 +179594,10 @@ DRIVERS = {
     "an_attack_through_another_is_averaged": (
         an_attack_made_through_another_power_is_worth_its_average,
         "a power that attacks through another is worth what it does on average (#2004)",
+    ),
+    "a_blow_that_names_nobody_is_paid_for": (
+        the_ai_is_paid_for_a_blow_that_names_no_target,
+        "a power that picks its own victim is paid for what it does from here (#2006)",
     ),
     "a_price_paid_is_not_dealt": (
         what_a_power_costs_its_user_is_not_damage_dealt,
