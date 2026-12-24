@@ -373,11 +373,12 @@ def _raised(line: chargen.RaceLine, leg: chargen.Build) -> str:
             f"Raises neither {main} nor {second}")[raises(line, leg)]
 
 
-def _ups(line: chargen.RaceLine) -> str:
-    """Which abilities an ancestry raises."""
-    ups = [f"+2 {ABILITIES[a.value]}" for a in line.fixed]
+def _ups(line: chargen.RaceLine, short: bool = False) -> str:
+    """Which abilities an ancestry raises. `short` for a small card, which cuts a long line."""
+    said = {a: a.capitalize() for a in ABILITIES} if short else ABILITIES
+    ups = [f"+2 {said[a.value]}" for a in line.fixed]
     if line.choices:
-        ups.append("+2 " + " or ".join(ABILITIES[a.value] for a in line.choices))
+        ups.append("+2 " + " or ".join(said[a.value] for a in line.choices))
     elif not ups:
         ups.append("+2 to one ability you choose")
     return ", ".join(ups)
@@ -480,7 +481,7 @@ def _option(q: maker.Question, option: maker.Option, cls: str, wire: Wire,
     elif q.key == "race":
         label, (facts, text) = wire.power(ref), _race(ref)
         line = chargen.RACES[ref]
-        more["brief"] = _ups(line)
+        more["brief"] = _ups(line, short=True)
         more["powers"] = _powers(line.powers, wire)
         more["shelves"] = [ABILITIES[a.value] for a in (*line.fixed, *line.raises)]
         leg = chargen.build_of(cls, sheet.build)
