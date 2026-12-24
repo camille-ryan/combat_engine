@@ -591,8 +591,12 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
          with_dm: bool = False, party_name: str = "", solo: bool = False,
          everyone: bool = False, no_llm: bool = False,
          god: bool = False, all_ai: bool = False,
-         streaming: str = "", tavern: bool = False) -> int:
+         streaming: str = "", tavern: bool = False,
+         finish: bool = False) -> int:
     """Play a module from the start, or pick one up where it was left.
+
+    `finish` is for an instrument: a run that does not reach the adventure's
+    own end fails, because the scenes after it were never played. #2092.
 
     `streaming` names a module id whose import is still running, which turns
     on two things and only for that caller: the **frontier gate**, so the
@@ -921,8 +925,15 @@ def play(path: str, *, seed: int, save_as: str, quiet: bool,
         if campaign.ended == "module":
             print(f"  to play on      --resume {save_as} --play "
                   "<the next adventure> --play-on")
-    # A campaign that stopped because the party lost is not a failing
-    # instrument -- it is a result. Only a run that played nothing is.
+    if finish and campaign.ended != "module":
+        missed = [s for s in module.scenes if s not in campaign.visited]
+        print(f"  NOT FINISHED    stopped after {played} scene(s) "
+              f"({campaign.ended or 'not over'}), so nobody played: "
+              f"{', '.join(missed) or 'the end'}. A lost fight is fair: pick "
+              "another --seed, and say why.")
+        return 1
+    # A campaign that stopped because the party lost is not a failing run for
+    # the person playing it -- it is a result. Only one that played nothing is.
     return 0 if played else 1
 
 
@@ -1061,6 +1072,8 @@ def main() -> int:
         "move the party to a scene the current one does not lead to (#794)",
     )
     ap.add_argument("--quiet", action="store_true", help="outcomes only, no prose")
+    ap.add_argument("--finish", action="store_true",
+                    help="fail unless the adventure is played to its own end")
     ap.add_argument("--dice", action="store_true",
                     help="show a challenge's d20s, DCs and count, not plain words")
     args = ap.parse_args()
@@ -1119,6 +1132,7 @@ def main() -> int:
             play_on=args.play_on, with_dm=args.dm,
             party_name=args.party_name, solo=args.solo, everyone=args.everyone,
             no_llm=args.no_llm, god=args.god, all_ai=args.all_ai,
+            finish=args.finish,
             streaming=args.streaming, tavern=args.tavern,
         )
         # **A scripted arm that ran OUT of lines is a shorter measurement

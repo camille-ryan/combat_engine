@@ -329,7 +329,8 @@ CHECKS = (
         "agrees with the loader"),
     Instrument("play", ("uv", "run", "scripts/play.py", "--play",
                         "scripts/fixtures/modules/sunken-mill.json",
-                        "--seed", "7", "--quiet", "--solo", "--no-llm"),
+                        "--seed", "7", "--quiet", "--solo", "--no-llm",
+                        "--finish"),
                "a whole adventure runs, carrying the party between scenes"),
     Instrument("leaks-modules",
                ("uv", "run", "scripts/leaks.py", "--modules"),
@@ -358,7 +359,7 @@ CHECKS = (
     Instrument("play-god", ("uv", "run", "scripts/play.py", "--play",
                            "scripts/fixtures/modules/sunken-mill.json",
                            "--seed", "7", "--quiet", "--solo", "--no-llm",
-                           "--god-mode"),
+                           "--god-mode", "--finish"),
                "the whole scene graph, with the fights handed over"),
     # **Covers the CLI wiring that the driver cannot.**
     # `drivers.py god_mode` calls `run.step(god=...)` directly, so breaking
