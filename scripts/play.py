@@ -213,10 +213,11 @@ def _against_the_page(module: module_mod.Module) -> None:
     """Each fight's creatures, priced, against the XP the page prints. #1993.
 
     A fight that is short has usually lost somebody, and it is usually the
-    leader. Two printed numbers, so nothing here is a guess. Traps count in the
-    page's figure and not in ours, so a fight a little short may be right.
+    leader. Two printed numbers, so nothing here is a guess. A trap the page
+    lists counts when the scene names it and it can be armed.
     """
-    from combat_engine.story import cast_list
+    from combat_engine.content.terrain import named_trap
+    from combat_engine.story import cast_list, xp
 
     agree, unpriced, unknown, off = 0, 0, [], []
     for scene in module.scenes.values():
@@ -234,6 +235,12 @@ def _against_the_page(module: module_mod.Module) -> None:
                 times = 1 + ((foe.until - foe.at) // foe.every
                              if foe.every else 0)
                 total += foe.count * times * float(cast_list._facts(ref)[0])
+        for trap in scene.traps:
+            ref = cast_list.find_trap(trap.name)
+            if ref and named_trap(ref):
+                total += xp.for_traps([ref] * trap.count)
+            else:
+                blind.append(trap.name)
         if blind:
             unknown.append((scene.id, scene.xp, total, blind))
         elif abs(total - scene.xp) <= scene.xp * 0.05:
@@ -241,7 +248,7 @@ def _against_the_page(module: module_mod.Module) -> None:
         else:
             off.append((scene.id, scene.xp, total))
     print(f"  against the page's XP: {agree} agree, {len(off)} do not, "
-          f"{len(unknown)} hold a creature the database lacks, "
+          f"{len(unknown)} hold a creature or trap we cannot field, "
           f"{unpriced} print none")
     for sid, says, ours in off:
         print(f"                {sid:<38} page {says}, ours {ours:.0f}")

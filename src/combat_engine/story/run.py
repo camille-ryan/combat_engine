@@ -43,6 +43,7 @@ from random import Random
 from typing import Any, Protocol
 
 from combat_engine import chargen
+from combat_engine.content.terrain import lay_named
 from combat_engine.engine import Ident, Side, Team
 from combat_engine.engine.components import Condition, Conditions, Position, Trap
 from combat_engine.engine.ecs import World
@@ -233,6 +234,8 @@ class Step:
     #: `_fight` pass no allowance at all stayed green against a driver
     #: that could only see the outcome. #958.
     traps: int = 0
+    #: The traps the page named that were really on the board, by ref. #2002.
+    armed: list[str] = field(default_factory=list)
     #: Creatures fielded **on the party's side**, by ref. Not in
     #: `enemies`, and not characters -- they carry no sheet and take no
     #: wear out of the fight. #961.
@@ -788,6 +791,9 @@ def _fight(
         written.attach(world)
         step.transcript = str(written.path)
 
+    if dressed.armed:
+        lay_named(world, dressed.armed, board_seed)
+
     encounter = Encounter(world)
     policy = DoctrinePolicy()
     install(world, encounter, {}, default=policy)
@@ -1104,6 +1110,9 @@ def _fight(
         else world.round
     step.enemies = list(dressed.refs)
     step.traps = len(list(world.each(Trap)))
+    # Off the board: one that found no free square is not there to be paid for.
+    if dressed.armed:
+        step.armed = [world.need(e, Ident).ref for e, _ in world.each(Trap)]
     step.room = (world.grid.width, world.grid.height)
     objective_line = ""
     if watch is None:
@@ -3032,12 +3041,13 @@ def reward(campaign: Campaign, module: Module, scene: Scene,
         # its earliest waves toward the reward, and that is what keeps a
         # ten-round wave fight from being worth an arbitrary amount. #962.
         fought = made.enemies + made.arrived_worth
-        total = xp_mod.for_creatures(fought)
+        total = xp_mod.for_creatures(fought) + xp_mod.for_traps(made.armed)
         earned.append(xp_mod.Award(
             "encounter", each=0, total=total,
             why=f"{len(fought)} creatures overcome"
                 + (f", {len(made.arrived_worth)} of them reinforcements"
-                   if made.arrived_worth else ""),
+                   if made.arrived_worth else "")
+                + (f", and {len(made.armed)} trap(s)" if made.armed else ""),
         ))
     elif scene.kind == "puzzle" and made.outcome == "solved":
         # **Priced as a SOLO monster, which is printed.** DMG chapter 7:

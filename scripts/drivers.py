@@ -141649,6 +141649,115 @@ def a_feat_named_in_monster_prose_resolves_to_the_feat(out: Result) -> None:
     )
 
 
+def a_page_s_own_traps_are_the_ones_on_the_board(out: Result) -> None:
+    """A page prices its traps, and a scene could not name one. #2002.
+
+    So play armed random ones, and a fight was worth less than its page says.
+    `t:140` has every number it needs. `t:142` prints no damage.
+    """
+    from copy import copy
+    from pathlib import Path
+
+    from combat_engine.content.terrain import lay_named
+    from combat_engine.engine.components import Position, Trap
+    from combat_engine.engine.turns import Encounter
+    from combat_engine.story import cast_list, field_encounter, intake, xp
+    from combat_engine.story import module as mod
+    from combat_engine.story import run as run_mod
+
+    good, bare = "t:140", "t:142"
+
+    def raw(traps: list, kind: str = "combat") -> dict:
+        scene: dict = {"id": "fight", "kind": kind, "name": "F", "exits": [],
+                       "traps": traps}
+        if kind == "combat":
+            scene |= {"xp": 400, "foes": [
+                {"count": 1, "role": "soldier", "rank": "minion"}]}
+        return {"id": "probe", "party_level": 5, "party_size": 4,
+                "start": "fight", "scenes": [scene]}
+
+    def played(traps: list) -> tuple[Any, Any, Any]:
+        built = mod.parse(raw(traps), Path("<driver>"))
+        campaign = run_mod.begin(built, seed=3)
+        was = campaign.party.sheets[0].xp
+        step = run_mod.step(campaign, built, record=False)
+        return step, campaign.party.sheets[0].xp - was, built
+
+    plain, plain_xp, _ = played([])
+    step, paid, built = played([{"name": good, "count": 2}])
+    out.that(
+        step.armed == [good, good] and step.traps == 2,
+        "a scene that names two traps has those two on its board and no others",
+        f"{step.armed}, {step.traps} on the board",
+    )
+    worth = xp.for_traps([good, good])
+    out.that(
+        plain.outcome == step.outcome == "won" and worth > 0
+        and paid == (xp.for_creatures(step.enemies) + worth) // 4
+        and plain_xp == xp.for_creatures(plain.enemies) // 4,
+        "winning pays the traps' printed XP once, on top of the creatures'",
+        f"{paid} each with them, {plain_xp} without, traps worth {worth}",
+    )
+
+    lost = copy(step)
+    lost.outcome, lost.lines = "lost", []
+    again = run_mod.begin(built, seed=3)
+    before = again.party.sheets[0].xp
+    run_mod.reward(again, built, built.scene("fight"), lost)
+    out.that(
+        again.party.sheets[0].xp == before,
+        "losing the fight pays nothing for its traps",
+        f"{again.party.sheets[0].xp - before} each",
+    )
+
+    for name, why in ((bare, "whose row prints no damage"),
+                      ("Wobbling Gong", "that nobody has heard of")):
+        step, paid, _ = played([{"name": name}])
+        out.that(
+            not step.armed and step.traps == 0 and paid == plain_xp
+            and any(name in note for note in step.notes)
+            and not any(name in str(line) or name in line.shown
+                        for line in step.lines),
+            f"a trap {why} is left off the board, pays nothing, is noted, and "
+            f"is not said to the players",
+            f"{step.armed}, {paid} each, {step.notes}",
+        )
+
+    made = field_encounter(5, 5, enemies=plain.enemies, traps=0)
+    lay_named(made.world, [good] * 24, 5)
+    Encounter(made.world).start()
+    wide = made.world.grid.width
+    at = [made.world.need(eid, Position).square
+          for eid, _ in made.world.each(Trap)]
+    out.that(
+        len(set(at)) == 24 and all(4 <= x < wide - 4 for x, _ in at)
+        and not any(sq in made.world.grid.blocking for sq in at),
+        "they stand between the two sides, each on open floor of its own",
+        f"{at}",
+    )
+
+    try:
+        mod.parse(raw([{"name": good}], kind="roleplay"), Path("<driver>"))
+        said = ""
+    except mod.ModuleError as err:
+        said = str(err)
+    out.that("lists traps" in said,
+             "a scene with no board refuses a trap", said or "it loaded")
+
+    page = ("The Mill\nSetup\n3 mill hands  (H)\n2 sets of swinging pillars (P)\n"
+            "Falling sack trap (T)\n1 captive (C)\nThe hands sleep until\nnoon.\n")
+    out.that(
+        [(t["count"], t["name"]) for t in intake.traps_in(page)]
+        == [(2, "swinging pillars"), (1, "Falling sack trap")]
+        and [f["name"] for f in intake.roster_in(page)] == ["mill hands"],
+        "the importer sorts a page's list into creatures and traps, and a "
+        "captive is neither",
+        f"{intake.traps_in(page)}, {intake.roster_in(page)}",
+    )
+    out.that(cast_list.find_trap("t:99999999") == "",
+             "a ref that is no trap finds nothing")
+
+
 def a_page_s_list_of_foes_is_read_whole(out: Result) -> None:
     """The importer lost every creature a page printed with no number. #1993.
 
@@ -179430,6 +179539,10 @@ DRIVERS = {
     "party_rests": (
         the_party_rests_when_nothing_stops_it,
         "a short rest after a fight, and a night when asked for (#1981)",
+    ),
+    "named_traps": (
+        a_page_s_own_traps_are_the_ones_on_the_board,
+        "a page's own traps are the ones on the board, and are paid (#2002)",
     ),
     "roster_read": (
         a_page_s_list_of_foes_is_read_whole,

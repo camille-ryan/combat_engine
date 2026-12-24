@@ -386,8 +386,8 @@ design.
   arms is ongoing. The allowance is worked out *before* the board exists, so
   which kind each will be is unknowable: the cautious rate is the right one,
   because an allowance may be too small and must not overspend.
-  `None` means "nobody worked it out", not "none" — which is what keeps
-  every arcade board bit for bit what it was.
+  `None` means "nobody worked it out", which keeps every arcade board as it
+  was. **A scene that lists `traps` gets those, paid as printed, and none drawn.**
 * **A room's default does not move.** `bands_of(FLOOR)` reproduces the old
   constants and `line_up` is byte-identical to the expressions it replaced.
   A cut corner is **blocking squares**, the mechanism a pillar already uses.

@@ -2758,6 +2758,21 @@ Six breaks tried. The one that let a wave walk on to a beaten party stayed
 green until the rule had a party that loses, which took a printed budget well
 over its level: at one hit point and no surges it still won an ordinary fight.
 
+### A page names its own traps (#2002)
+
+A page's XP counts its traps, and a scene had nowhere to write them. Play armed
+up to two drawn by level, so about half of the 32 fights that missed their
+page's figure missed it by a trap.
+
+* **The price is read off the row.** Up to level 13, 345 rows print an XP: 322
+  match a creature of the same level and rank, and 23 print something else.
+* **A trap with no attack or no damage is left off.** `arm` would invent the
+  missing number. Seven of the sixteen kinds first looked for are like this.
+* **They stand on free squares between the two sides**, from a stream of their
+  own. Our boards are not the book's map.
+* Ten breaks were tried. Nine went red at once. Traps standing in a starting
+  band stayed green with six traps and went red with 24.
+
 ### A page's own list is fielded whole (#1993)
 
 A page that prints a price and names its creatures used to lose some of them

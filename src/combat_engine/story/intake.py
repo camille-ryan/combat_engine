@@ -606,12 +606,21 @@ LISTS = re.compile(r"^\s*setup\s*$|\bcreatures?\s*[.:]\s*$", re.I)
 #: is how a book prints its leader. `#1993`.
 LISTED = re.compile(
     r"^\s*(?:(\d{1,2})\+?\s+)?([A-Za-z][^.:;!?()]{2,55}?)\s*(\([^()]{1,14}\))?\s*$")
-#: A thing on the list that is not somebody to fight.
-_NOT_A_FOE = re.compile(r"\b(?:traps?|hazards?|prisoners?|captives?|sets of|statues?|"
-                        r"turrets?|vortex|pillars?|sheets|mushrooms?)\b", re.I)
+#: A thing on the list that is a trap, by what kind of thing it is.
+_A_TRAP = re.compile(r"\b(?:traps?|hazards?|sets of|statues?|"
+                     r"turrets?|vortex|pillars?|sheets|mushrooms?)\b", re.I)
+#: On the list and neither.
+_NOT_A_FOE = re.compile(r"\b(?:prisoners?|captives?)\b", re.I)
 
 
-def _listed(text: str) -> list[dict]:
+def traps_in(text: str) -> list[dict]:
+    """The traps on the page's own list of who is in the fight. #2002."""
+    return [{"count": row["count"], "name": re.sub(r"^sets of ", "", row["name"],
+                                                   flags=re.I)}
+            for row in _listed(text, traps=True)]
+
+
+def _listed(text: str, *, traps: bool = False) -> list[dict]:
     """The page's own list of who is in the fight, read as a block of lines."""
     lines = text.splitlines()
     for at, line in enumerate(lines):
@@ -635,7 +644,7 @@ def _listed(text: str) -> list[dict]:
         out = []
         for n, name, _ in rows:
             name = re.sub(r"^or more ", "", name)
-            if _NOT_A_FOE.search(name):
+            if _NOT_A_FOE.search(name) or bool(_A_TRAP.search(name)) != traps:
                 continue
             count = int(n or 1)
             who, comma, what = name.partition(",")
@@ -766,6 +775,8 @@ def enrich_scene(module_id: str, scene: dict, *,
                 foes = roster(body)
             if foes:
                 out["foes"] = [_ranked(f, body) for f in foes]
+                if traps := traps_in(body):
+                    out["traps"] = traps
             else:
                 blocked = NEEDS["combat"]
         else:

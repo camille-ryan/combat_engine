@@ -18,9 +18,10 @@ the monsters are actually worth, and then two numbers describe one rule.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
-from combat_engine.story import SIDE, ceiling, commonest
+from combat_engine.story import SIDE, WORTH, ceiling, commonest
 
 #: How many encounters of their own level a character gains a level over.
 #:
@@ -121,6 +122,26 @@ def for_creatures(refs: list[str]) -> int:
             "SELECT xp FROM monster WHERE ref = ?", (ref,)
         ).fetchone()
         total += (row[0] or 0) if row else 0
+    return total
+
+
+def for_traps(refs: list[str]) -> int:
+    """What the traps on a board were worth, off each one's own printed line.
+
+    Where a row prints none, a creature of its level and rank: the two agree on
+    nearly every row that prints one. #2002.
+    """
+    from combat_engine.db import game
+
+    total = 0
+    for ref in refs:
+        row = game().execute(
+            "SELECT level, rank, spec FROM trap WHERE ref = ?", (ref,)).fetchone()
+        if row is None:
+            continue
+        said = re.search(r"\bXP ([\d,]+)", (row[2] or "")[:200])
+        total += (int(said[1].replace(",", "")) if said
+                  else round(standard(row[0] or 1) * WORTH.get(row[1] or "", 1.0)))
     return total
 
 
