@@ -23064,18 +23064,19 @@ def a_theme_hands_over_its_rows_at_the_printed_levels(out: Result) -> None:
                                       who_chassis=kind_of)
 
     wrong: list[tuple[str, str, int]] = []
-    start = [r for r in themed if themed[r].cls == "x7_918" and not themed[r].level]
-    for level in (1, 10):
+    gives = {1: ["p15895"], 5: ["p15895", "x7_918f5"],
+             10: ["p15895", "x7_918f5", "x7_918f10"]}
+    for level, due in gives.items():
         got = [r for r in chargen.loadout("fighter", level, theme="x7_918") if r in themed]
-        out.that(got == start and len(start) == 1,
-                 f"at level {level} a theme gives the power it starts with and no other",
-                 f"{got} {start}")
+        out.that(got == due,
+                 f"at level {level} a theme gives what it starts with, the features"
+                 " printed up to there, and nothing else", f"{got} {due}")
     shown, _ = offered(1, "x7_918")
     out.that(not shown, "at level 1 it adds nothing to pick from", str(shown))
     six = next(r for r in themed if themed[r].cls == "x7_918" and themed[r].level == 6)
     shown, hand = offered(6, "x7_918", take=six)
     _, plain = offered(6, "")
-    out.that(six in shown and six in hand and len(hand) == len(plain) + 1
+    out.that(six in shown and six in hand and len(hand) == len(plain) + len(gives[5])
              and not any(themed[r].level > 6 for r in shown),
              "at level 6 its level 6 power can be picked, in place of a class power",
              f"{sorted(shown)} {len(hand)} {len(plain)}")
@@ -24097,7 +24098,13 @@ def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
     from combat_engine.engine.components import Health, Initiative, Movement, Position, Powers
     from combat_engine.engine.dsl import use
     from combat_engine.engine.durations import When
-    from combat_engine.engine.events import AttackRolled, PowerUsed, SavingThrow, TurnStart
+    from combat_engine.engine.events import (
+        AttackRolled,
+        PowerResolved,
+        PowerUsed,
+        SavingThrow,
+        TurnStart,
+    )
     from combat_engine.engine.movement import forced, place
     from combat_engine.engine.query import (
         allies,
@@ -24188,9 +24195,9 @@ def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
     away = ((2, 2), (9, 11))
     got = {ref: gain(ref, *(crowd(*spot, who, power) for spot, who, power in (
         (both, "me", "mba"), (both, "ally", "mba"), (apart, "me", "mba"),
-        (away, "ally", "mba"), (both, "me", "p10280"))), ally=(2, 3))
+        (away, "ally", "mba"), (apart, "ally", "mba"), (both, "me", "p10280"))), ally=(2, 3))
         for ref in ("x7_871f5", "x7_980f10")}
-    out.that(got == {"x7_871f5": [1, 1, 0, 0, 1], "x7_980f10": [1, 1, 0, 0, 0]},
+    out.that(got == {"x7_871f5": [1, 1, 0, 0, 0, 1], "x7_980f10": [1, 1, 0, 0, 0, 0]},
              "x7_871 and x7_980 give advantage to two beside one enemy, and x7_980 in"
              " melee only", str(got))
 
@@ -24313,13 +24320,22 @@ def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
             return edge(world, me, foe, power, advantage=False)
         return pose
 
-    def then_another(world: Any, me: int, foe: int) -> int:
-        blast("p10272", True)(world, me, foe)
-        return edge(world, me, foe, "mba", advantage=False)
+    def meanwhile(power: str, done: bool) -> Callable[[Any, int, int], int]:
+        """A burst with a friend in it, another power in the middle, and a swing."""
+        def pose(world: Any, me: int, foe: int) -> int:
+            world.bus.emit(PowerUsed(actor=me, power="p10272",
+                                     targets=[foe, *allies(world, me)]))
+            world.bus.emit(PowerUsed(actor=me, power="p13213", targets=[me]))
+            if done:
+                world.bus.emit(PowerResolved(actor=me, power="p10272", targets=[foe]))
+            return edge(world, me, foe, power, advantage=False)
+        return pose
 
     got = gain("x7_927f10", blast("p10272", True), blast("p10188", True), blast("p10272", False),
-               blast("mba", True), then_another, ally=(7, 7))
-    out.that(got == [2, 2, 0, 0, 0], "x7_927 aims a burst better when a friend is in it", str(got))
+               blast("mba", True), meanwhile("p10272", False), meanwhile("mba", False),
+               meanwhile("p10272", True), ally=(7, 7))
+    out.that(got == [2, 2, 0, 0, 2, 0, 0],
+             "x7_927 aims a burst better when a friend is in it", str(got))
 
     # -- attacks made at the hero ----------------------------------------------------
     def struck(power: str = "mba", before: Callable[[Any, int, int], Any] | None = None,
@@ -24378,14 +24394,21 @@ def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
         "x7_999": [one, no, one, no]},
         "each is harder to hit when the page says, and only then", str(got))
 
-    def faces(power: str) -> int:
+    def faces(power: str) -> list[tuple[int, bool]]:
+        """How many dice, and whether the lowest was kept, over many attacks."""
+        seen = []
         world, me, foe = board("x7_1005f10")
-        shown: list[int] = []
-        world.bus.on(AttackRolled, lambda ev: shown.append(len(ev.result.rolls)))
-        attack(world, foe, me, 0, WILL, power)
-        return shown[0]
+        health = world.need(me, Health)
+        world.bus.on(AttackRolled, lambda ev: seen.append(
+            (len(ev.result.rolls), ev.result.natural == min(ev.result.rolls))))
+        for _ in range(12):
+            health.hp = health.max_hp
+            attack(world, foe, me, 0, WILL, power)
+        return sorted(set(seen))
 
-    out.that((faces("p10277"), faces("mba")) == (2, 1), "x7_1005 has a charm rolled twice")
+    out.that((faces("p10277"), faces("mba")) == ([(2, True)], [(1, True)]),
+             "x7_1005 has a charm rolled twice, and the lower used",
+             f"{faces('p10277')} {faces('mba')}")
 
     # -- not surprised ------------------------------------------------------------------
     def caught(ref: str, asleep: bool) -> bool:
@@ -24412,20 +24435,21 @@ def what_a_theme_gives_later_counts_in_a_fight(out: Result) -> None:
                 by(world, me).quarry(on=foe)
             heard: list[int] = []
             world.bus.on(SavingThrow, lambda ev, heard=heard: heard.append(ev.bonus))
-            if "stay up" in how:  # Before the hero's other rows answer the throw.
+            if "bare" in how:  # Before the hero's other rows answer the throw.
                 heard = []
                 world.bus.on(SavingThrow, lambda ev, heard=heard: heard.append(ev.bonus),
                              window=Window.BEFORE)
-                by(world, me).save(on=me, bare=True, avoiding=(Condition.PRONE,))
+                by(world, me).save(on=me, bare=True, avoiding=(
+                    Condition.PRONE if "stay up" in how else Condition.SLOWED,))
             else:
                 world.effects.save(by(world, foe).slowed(on=me, until=When.SAVE_ENDS))
             found.append(heard[0])
         return found[0] - found[1]
 
     got = {"x7_920": [own_throw("x7_920f10", h) for h in (
-               "", "mounted", "stay up", "mounted stay up")],
+               "", "mounted", "bare stay up", "mounted bare", "mounted bare stay up")],
            "x7_977": [own_throw("x7_977f10", h) for h in ("quarry", "")]}
-    out.that(got == {"x7_920": [1, 1, 1, 5], "x7_977": [2, 0]},
+    out.that(got == {"x7_920": [1, 1, 1, 1, 5], "x7_977": [2, 0]},
              "x7_920 stays in the saddle, and x7_977 shakes off its quarry's doing", str(got))
 
     # -- damage taken, moved, healed --------------------------------------------------

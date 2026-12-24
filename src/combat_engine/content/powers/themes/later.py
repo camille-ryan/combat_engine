@@ -33,6 +33,7 @@ from combat_engine.engine import (
     Hit,
     Initiative,
     Keyword,
+    PowerResolved,
     Powers,
     PowerUsed,
     SkillCheck,
@@ -860,18 +861,23 @@ def x7_998f10(c: Cast) -> None:
 
 @_feature("x7_927f10")
 def x7_927f10(c: Cast) -> None:
-    using: list[str] = []
+    """Held until the power is done: another one may answer a miss in the middle."""
+    using: set[str] = set()
 
     def used(ev: PowerUsed) -> None:
         if ev.actor != c.me:
             return
         row = get(ev.power)
-        using.clear()
         if row is not None and row.reach.kind.startswith(("close", "area")) and any(
                 ally in ev.targets for ally in c.allies()):
-            using.append(ev.power)
+            using.add(ev.power)
+
+    def done(ev: PowerResolved) -> None:
+        if ev.actor == c.me:
+            using.discard(ev.power)
 
     c.watch(PowerUsed, used, until=When.ENCOUNTER, on=c.me)
+    c.watch(PowerResolved, done, until=When.ENCOUNTER, on=c.me)
     c.bonus("attack", 2, on=c.me, until=When.ENCOUNTER, kind="power",
             when=lambda ctx: ctx["power"] in using)
 
