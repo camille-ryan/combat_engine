@@ -111637,14 +111637,29 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
     that goes red because nobody started ollama is an instrument people route
     around, and `scripts/CLAUDE.md` is explicit that the skip has to be said
     out loud and counted.
+
+    **It asks the desktop's model and never this Mac's.** The model is 5 GB, and
+    loading it here took the memory other programs were using. #2143.
     """
+    import contextlib
+    import dataclasses
+    import json
+    import urllib.request
+
+    import heavy
+    import remote
     from combat_engine.story import llm
 
     roles = llm.roles_for()
-    why = llm.reachable(roles["match"])
+    role = dataclasses.replace(roles["match"], base_url=remote.models())
+    if not role.local:
+        out.skip("no model to ask: ssh does not know where the desktop is")
+        return
+    why = llm.reachable(role)
     if why:
         out.skip(f"no model to ask: {why.splitlines()[0]}")
         return
+    roles = {**roles, "match": role}
 
     from pathlib import Path
 
@@ -111678,6 +111693,13 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
     ]
     wanted = {0: "none", 1: "read-friar", 2: "ask-around"}
     try:
+        heavy.card(role.base_url, "drivers.py affordance_match")
+    except SystemExit:
+        # Its own message, with who has the card, is on stderr.
+        out.skip("no model to ask: somebody else has the desktop's card")
+        return
+    was_there = llm.loaded(role)
+    try:
         got = bt.Director(roles=roles).match(playing, intents)
     except llm.NoModel as exc:
         # **A cold-load timeout is a skip; a warm one stays red.** `#1817`:
@@ -111697,6 +111719,15 @@ def a_model_matches_an_intent_to_the_right_affordance(out: Result) -> None:
         out.skip(f"the host never finished loading the model: "
                  f"{str(exc).splitlines()[0]}")
         return
+    finally:
+        # Ollama would keep it on the card for minutes, in the next job's way.
+        if not was_there:
+            with contextlib.suppress(OSError):
+                urllib.request.urlopen(urllib.request.Request(
+                    f"{role.base_url}/api/generate", json.dumps(
+                        {"model": role.model, "keep_alive": 0}).encode()),
+                    timeout=10).close()
+        heavy.give("gpu")
     for slot, should in wanted.items():
         name = intents[slot].name
         out.that(

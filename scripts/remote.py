@@ -151,6 +151,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -310,6 +311,18 @@ def _packages(text: str) -> dict[str, str]:
         name, _, ver = line.partition("==")
         out[name.strip().lower().replace("_", "-")] = ver.strip()
     return out
+
+
+def models() -> str:
+    """Where the desktop serves its models, from either machine. `""` for no idea.
+
+    ssh is asked, because only its config knows what `HOST` stands for.
+    """
+    if sys.platform != "darwin":
+        return "http://127.0.0.1:11434"
+    said = subprocess.run(["ssh", "-G", HOST], capture_output=True, text=True).stdout
+    name = re.search(r"^hostname (\S+)$", said, re.M)
+    return f"http://{name[1]}:11434" if name and name[1] != HOST else ""
 
 
 def _ssh(script: str) -> str:
