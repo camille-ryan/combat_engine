@@ -541,6 +541,15 @@ def swings(world: Any, eid: int) -> list[str]:
             if r in known.known or r != known.ranged or shoots]
 
 
+def _afresh(w: Any, me: int, foe: int) -> None:
+    """`scrub`, and the same dice for every try. A row that rolls a check was worth more
+    or less by how many had been tried before it. #2136."""
+    from combat_engine.engine.rng import Rng
+
+    scrub(w, me, foe)
+    w.rng = Rng(0)
+
+
 def raw(world: Any, eid: int) -> float:
     """Best-case damage over `ROUNDS` rounds, in hit points.
 
@@ -560,7 +569,7 @@ def raw(world: Any, eid: int) -> float:
         return 0.0
     scored: list[float] = []
     for ref in swings(w, me):
-        scrub(w, me, foe)      # see `scrub`: without it each row inherits the last
+        _afresh(w, me, foe)      # see `scrub`: without it each row inherits the last
         try:
             got = float(expected(w, me, ref, foe))
         except Exception:
@@ -759,7 +768,7 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
         store[key] = 0.0
         return 0.0
     w, me, foe = made
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     # After `scrub`, which puts the board back and does not sweep zones.
     _pose_the_feature(w, me, ref)
     kinds: set[DamageType] = set()
@@ -767,7 +776,7 @@ def _tried(world: Any, eid: int, ref: str, key: tuple, **kw: Any) -> float:
         out = float(expected(w, me, ref, foe, burns=kinds, **kw))
         if not out and (p := get(ref)) is not None and p.charges:
             # Nobody charges the enemy beside them. #2039.
-            scrub(w, me, foe)
+            _afresh(w, me, foe)
             place(w, foe, (HOME[0][0] + CHARGE_ROOM, HOME[0][1]))
             out = float(expected(w, me, ref, foe, burns=kinds, **kw))
     except Exception:
@@ -798,7 +807,7 @@ def lands_from(world: Any, eid: int, ref: str, gap: int) -> float:
         got = 0.0
         if made is not None and x + gap < made[0].grid.width:
             w, me, foe = made
-            scrub(w, me, foe)
+            _afresh(w, me, foe)
             _pose_the_feature(w, me, ref)
             place(w, foe, (x + gap, y))
             with contextlib.suppress(Exception):
@@ -840,7 +849,7 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
     def best(taken: bool) -> float:
         most = 0.0
         for r in rows:
-            scrub(w, me, foe)
+            _afresh(w, me, foe)
             try:
                 if taken:
                     expected(w, me, ref, foe)
@@ -850,7 +859,7 @@ def stance_gain(world: Any, eid: int, ref: str) -> float:
         return most
 
     gain = best(True) - best(False)
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     if held is not None:
         held.items = kept
     store[key] = max(0.0, gain)
@@ -968,7 +977,7 @@ def row_verdict(world: Any, eid: int, ref: str) -> str:
         if made is None:
             return UNEVALUABLE
         w, me, foe = made
-        scrub(w, me, foe)
+        _afresh(w, me, foe)
         before = len(w.bus._subs)
         try:
             c = Ledger(world=w, me=me, ref=ref, target=foe, targets=[foe])
@@ -1091,7 +1100,7 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
         store[key] = ()
         return ()
     w, me, foe = made
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     try:
         expected(w, me, ref, foe)
     except Exception:
@@ -1131,7 +1140,7 @@ def row_effects(world: Any, eid: int, ref: str) -> tuple[Laid, ...]:
         # one condition as four.
         out.setdefault(
             (laid.when, laid.conditions, laid.defences, laid.grants_ca), laid)
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     store[key] = tuple(out.values())
     return store[key]
 
@@ -1162,7 +1171,7 @@ def _baseline_hit(world: Any, eid: int, ref: str) -> float | None:
         return None
     w, me, foe = made
     # Whatever was tried last may have left something that helps or hinders.
-    scrub(w, me, foe)
+    _afresh(w, me, foe)
     p = get(ref)
     got = store[key] = p.hit_chance(w, me, foe) if p is not None else None
     return got

@@ -146309,6 +146309,14 @@ def a_worth_does_not_depend_on_what_was_asked_first(out: Result) -> None:
              and all(e.seq == n for n, e in enumerate(b.bus.log)),
              "and wiping the board gives no event number out twice",
              f"{before} events, then {len(b.bus.log)}")
+    # This one rolls a check when it is tried. #2136.
+    seen = []
+    for _ in range(12):
+        T.memo(w, T.EFFECTS).pop((eid, "p7546"), None)
+        seen.append(len(T.row_effects(w, eid, "p7546")))
+        b.rng.d20()
+    out.that(len(set(seen)) == 1, "**nor do the dice rolled for one power count in the next**",
+             f"{seen}")
 
     pol = D.DoctrinePolicy()
     w = story.field_encounter(1, 1, party=story.Party.of(story.PARTY, 1, seed=1)).world
