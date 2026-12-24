@@ -141,19 +141,20 @@ WEIGHTS: dict[str, float] = {
     # "does the feat pay out through the ability this build is good at". It
     # returns 0, 1 or 2 and is the closest thing to fitness the package had.
     "leans_on_build": 4.0,
-    # Opening a weapon up is worth having **if the character swings one**.
-    "opens_a_weapon": 3.0,
-    # The reason #209 exists. A superior weapon is the interesting half of the
-    # weapon table -- 57 of 117 -- and unreachable without a feat, so a feat
-    # that reaches one is worth more than one that reaches a military weapon
-    # the chassis might have dealt anyway.
-    "weapon_is_superior": 4.0,
+    # Per point the weapon beats the hero's own by, in `weapon_worth`, and only
+    # for a hero who fights with weapons and would hold it. It was a flat 3.0,
+    # and 4.0 more for a superior weapon, whatever the weapon was. #2022.
+    "better_weapon": 3.0,
     # **The wizard exclusion, as a term rather than a special case.** A build
     # whose chassis is implements only has nothing to do with a weapon feat,
     # and the honest way to say so is to price it rather than to filter it:
     # a cleric carries a mace *and* a holy symbol and is a real candidate,
     # which a filter on "is a caster" would get wrong.
     "implement_only_build": -9.0,
+    # The same for a weapon this build would leave on its belt: no better than
+    # its own, and of another kind. With the bonus above and none of this, 269
+    # of 312 heroes at level 10 had a feat for a net, a whip or the like. #2022.
+    "weapon_no_better": -9.0,
     # **The companion pair, and it is the weapon pair's shape exactly.** 84
     # feats pay out through a beast companion and `Build.companion` says which
     # leg has one -- and nothing here read it, so the one leg in the game with
@@ -821,9 +822,13 @@ def _legal_feats(
 
 
 def feat_options(
-    legal: list[str], cls: str, build: Build | None = None
+    legal: list[str], cls: str, build: Build | None = None,
+    known: Sequence[str] = (),
 ) -> list[Choice]:
     """The feats this character could take, ranked.
+
+    `known` is the hero's own powers: a weapon that some of them cannot be made
+    with is not a better one for this hero.
 
     `legal` is handed in rather than worked out here: `feats_for` already knows
     which gates this character meets and re-deriving it would be the same query
@@ -831,10 +836,42 @@ def feat_options(
     """
     from combat_engine.engine.dsl import REGISTRY
 
-    from . import IMPLEMENTS, PRINTED, build_of
+    from . import (
+        CLASSES,
+        IMPLEMENTS,
+        PRINTED,
+        _asks_for_gear,
+        _shield_for,
+        build_of,
+        outfit,
+        starting_arms,
+    )
 
     leg = build or build_of(cls)
     armed = swings_a_weapon(cls, leg)
+    line = CLASSES[cls]
+    arms = starting_arms(line, leg)
+    own = [w for w in arms if w.group != "implement"]
+    asking = [ref for ref in known if ref in _asks_for_gear()]
+    fights = armed and not _casts(known)
+    held: dict[str, float] = {}
+
+    def room(those: list[Weapon]) -> int:
+        return _shield_for(line, those, leg.free_hand)
+
+    def gain(arm: Weapon) -> float:
+        """How much better than the hero's own it is, or 0 if not held."""
+        if arm.ref not in held:
+            hands = list(arms)
+            outfit(hands, [arm], asking, spent={arm.ref},
+                   shield=room,
+                   counts_as=leg.counts_as)
+            rivals = [weapon_worth(w, room) for w in own if w.ranged == arm.ranged]
+            # Held though no better: a power of theirs needs it.
+            held[arm.ref] = (0.0 if arm not in hands or not rivals else
+                             max(weapon_worth(arm, room) - max(rivals), 0.0) or 1.0)
+        return held[arm.ref]
+
     unlocks = _prerequisite_counts()
     out: list[Choice] = []
     for ref in legal:
@@ -852,13 +889,14 @@ def feat_options(
         ]
         weapons = [w for w in opened if w is not None and w.group != "implement"]
         beastly = _leans_on_companion(declared)
+        better = max(map(gain, weapons), default=0.0) if fights else 0.0
+        idle = bool(weapons) and armed and not better and not any(
+            w.group == o.group for w in weapons for o in own)
         score, terms = _priced(
             {
                 "leans_on_build": float(_leaning(declared, leg, ref)),
-                "opens_a_weapon": float(bool(weapons) and armed),
-                "weapon_is_superior": float(
-                    armed and any(w.category == "superior" for w in weapons)
-                ),
+                "better_weapon": better,
+                "weapon_no_better": float(idle),
                 "implement_only_build": float(bool(weapons) and not armed),
                 "leans_on_companion": float(beastly and bool(leg.companion)),
                 "companionless_build": float(beastly and not leg.companion),
@@ -1167,6 +1205,33 @@ def _rows_needing(known: list[str], arm: Weapon) -> int:
     words.discard("")
     found = _wields()
     return sum(1 for ref in known if found.get(ref, frozenset()) & words)
+
+
+def beats(arm: Weapon, own: list[Weapon],
+          shield: Callable[[list[Weapon]], int]) -> bool:
+    """Whether a hero with these weapons would hold this one instead.
+
+    By its bonus to hit, its average damage, and the shield it leaves room for.
+    No if they have none for that job: that is a second weapon, not a better one.
+    """
+    rivals = [weapon_worth(w, shield) for w in own if w.ranged == arm.ranged]
+    return bool(rivals) and weapon_worth(arm, shield) > max(rivals)
+
+
+def weapon_worth(arm: Weapon, shield: Callable[[list[Weapon]], int]) -> float:
+    return arm.proficiency + _average(arm.damage) + shield([arm])
+
+
+def _casts(known: Sequence[str]) -> bool:
+    """Whether more of a hero's powers are made with an implement than a weapon."""
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.types import Keyword
+
+    rows = [REGISTRY[ref].keywords for ref in known if ref in REGISTRY]
+    swung = sum(Keyword.WEAPON in words for words in rows)
+    cast = sum(Keyword.IMPLEMENT in words and Keyword.WEAPON not in words
+               for words in rows)
+    return cast > swung
 
 
 def _average(damage: str) -> float:

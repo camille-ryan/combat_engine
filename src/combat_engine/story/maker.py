@@ -482,7 +482,7 @@ def interview(
     taken: list[str] = []
     for slot in range(chargen.feat_slots(level, race)):
         legal = ranking.legal_feats(cls, level, build, race, taken, like=like)
-        found = ranking.feat_options(legal, cls, build)
+        found = ranking.feat_options(legal, cls, build, list(hand))
         ranked = [o for o in _ranked(found, limit=show) if o.ref not in taken]
         fitting = frozenset(o.ref for o in ranked)
         if show is None:

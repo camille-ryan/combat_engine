@@ -6696,8 +6696,8 @@ BUILD_OPTIONS: dict[
     # `f2624` -- a `wNNNN` option value cannot collide with a feat ref.
     #
     # **Not scored, and that is a real limit.** `choices.py` reads a
-    # feat's `proficiency=` HEADER to price `opens_a_weapon` and
-    # `weapon_is_superior`, and a `BUILD_OPTIONS` pick is not a header --
+    # feat's `proficiency=` HEADER to price `better_weapon`
+    # and `weapon_no_better`, and a `BUILD_OPTIONS` pick is not a header --
     # so taking this feat is priced as though it opened nothing. `#1749`
     # carries the measurement.
     "f178": lambda: tuple(sorted(_of_category("superior"))),
@@ -8749,7 +8749,7 @@ def feats_for(
                             options=options)
         if not legal:
             break
-        taken.append(_one_feat(legal, cls, build, pick))
+        taken.append(_one_feat(legal, cls, build, pick, held))
     return sorted(taken)
 
 
@@ -8777,7 +8777,8 @@ def _feat_levels(level: int, race: str = "") -> list[int]:
 
 
 def _one_feat(
-    legal: list[str], cls: str, build: Build | None, pick: Random
+    legal: list[str], cls: str, build: Build | None, pick: Random,
+    known: Sequence[str] = (),
 ) -> str:
     """One feat from the legal pool -- scored and sampled, or uniform.
 
@@ -8791,7 +8792,7 @@ def _one_feat(
         return pick.choice(legal)
     from .choices import FEAT_TOP, feat_options, sample
 
-    drawn = sample(feat_options(legal, cls, build), pick, top=FEAT_TOP)
+    drawn = sample(feat_options(legal, cls, build, known), pick, top=FEAT_TOP)
     return drawn.ref if drawn is not None else pick.choice(legal)
 
 
@@ -9027,7 +9028,7 @@ def outfit(
                 carried.append(arm)
         return belt
 
-    from .choices import wield_options
+    from .choices import beats, wield_options
 
     bought = {w.ref for w in granted} if spent is None else set(spent)
     # Every arm the character may use, by the job it does. Duplicates inside
@@ -9051,6 +9052,17 @@ def outfit(
         # out of the audit's reach with it. It still fills an empty job, which
         # is what this function always did with a granted arm.
         if job in pool and arm.ref not in bought:
+            belt.append(arm)
+            continue
+        # **Nor does a feat's, unless it is the better weapon** or a power of
+        # the hero's own cannot be made without it. A net took the hand from a
+        # longsword for having cost a feat. #2022.
+        own_arms = [w for w in carried if _role(w) == job]
+        if (job != "implement" and own_arms
+                and not beats(arm, own_arms, shield)
+                and not any(gear_cost(ref, own_arms, (), 0, counts_as) >= NEVER
+                            > gear_cost(ref, [arm], (), 0, counts_as)
+                            for ref in known if ref in _asks_for_gear())):
             belt.append(arm)
             continue
         pool.setdefault(job, []).append(arm)
@@ -11441,6 +11453,14 @@ def _asks_for_gear() -> dict[str, frozenset[str]]:
             said = json.loads(raw)
             if said["gate_groups"] or said["gate_shapes"]:
                 _GEAR_GATES[ref] = frozenset(said["gate_groups"])
+        # A feat's own card is not in that table; its row asks for the weapon.
+        import combat_engine.content
+        from combat_engine.engine.dsl import REGISTRY
+
+        for feat in [r for r in REGISTRY if hands_over(r)]:
+            card = REGISTRY.get(f"{feat}b")
+            if card is not None and card.requires is not None:
+                _GEAR_GATES[card.ref] = frozenset()
     return _GEAR_GATES
 
 
@@ -12494,7 +12514,8 @@ def spawn(world: World, who: Character, square: tuple[int, int], *,
     belt = outfit(
         carried,
         fits,
-        [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER)],
+        [*powers, *(HANDS_OVER[p] for p in powers if p in HANDS_OVER),
+         *(f"{f}b" for f in feats if hands_over(f))],
         spent={w.ref for w in from_feats},
         shield=lambda arms: _shield_for(line, arms, build.free_hand),
         counts_as=build.counts_as,
