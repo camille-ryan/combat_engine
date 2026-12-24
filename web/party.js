@@ -27,6 +27,7 @@
  */
 
 import { clear, div } from "./dom.js";
+import { putBack } from "./restart.js";
 
 const state = {
   /** Which save is open. Empty until the picker is filled. */
@@ -185,4 +186,4 @@ async function main() {
   await openParty(names[0]);
 }
 
-main();
+main().then(() => putBack(["party"]));

@@ -296,6 +296,9 @@ def main() -> int:
         if args.shot:
             page.screenshot(path=args.shot, full_page=True)
             print(f"\n  screenshot: {args.shot}")
+
+        # Last: it really does restart the server, and every fight ends with it.
+        _check_restart(server.base, browser, check)
         browser.close()
 
     # **The three must add up to the same total every run**, and that is the
@@ -673,6 +676,128 @@ def _drop_party_save() -> None:
     from combat_engine.story import save
 
     save.party_path(PARTY_SAVE).unlink(missing_ok=True)
+
+
+def _check_restart(base: str, browser, check: Checks) -> None:  # noqa: ANN001
+    """A restart is asked for, put off, let run out, and come back from. #2025.
+
+    Through `scripts/restart.py` and a real restart of the server under this run.
+    """
+    context = browser.new_context(viewport={"width": 1200, "height": 850})
+    page = context.new_page()
+    wrong: list[str] = []
+    page.on("pageerror", lambda e: wrong.append(str(e)))
+    bar = page.locator("#restart-bar")
+
+    def ask(why: str, wait: int) -> subprocess.Popen:
+        return subprocess.Popen(
+            [sys.executable, "scripts/restart.py", "--port", base.rsplit(":", 1)[1],
+             "--why", why, "--wait", str(wait)],
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def said(asked: subprocess.Popen) -> tuple[int, str]:
+        words = asked.communicate(timeout=180)[0].strip().splitlines()
+        return asked.returncode, words[-1] if words else ""
+
+    def refused(to: str = "", **headers: str) -> int:
+        body = {"id": "x", "say": "now"} if to else {"why": "x", "wait": 5}
+        return page.request.post(f"{base}/api/restart{to}", data=body,
+                                 headers=headers).status
+
+    page.goto(f"{base}/party.html")
+    ours = {"x-combat-engine": "x"}
+    codes = [refused(), refused(**ours, origin="http://elsewhere.example"),
+             refused(**ours, origin=base), refused(**ours, host="elsewhere.example"),
+             refused("/answer", **ours, origin="http://elsewhere.example")]
+    check.that(codes == [403] * 5 and page.request.get(
+        f"{base}/api/restart").json()["asked"] is None,
+               "no web page can ask for a restart, nor another site answer", str(codes))
+
+    for name in ("index", "story", "hero", "party", "chargen", "replay"):
+        page.goto(f"{base}/{name}.html")
+        page.wait_for_function("performance.getEntriesByType('resource')"
+                               ".some(r => r.name.endsWith('/api/restart'))")
+        asked = ask("a reason to read", 60)
+        bar.wait_for(state="visible", timeout=30000)
+        words = bar.inner_text()
+        check.that("The game will restart in" in words and "a reason to read" in words,
+                   f"{name}: the bar says when and why", words)
+        under = page.evaluate("""() => {
+          const end = document.querySelector("#restart-bar").getBoundingClientRect().bottom;
+          return [...document.querySelectorAll("button, input, select, a")]
+            .filter((e) => !e.closest("#restart-bar") && e.offsetParent)
+            .map((e) => [e.id || e.textContent, e.getBoundingClientRect()])
+            .filter(([, r]) => r.height && r.top < end && r.bottom > 0).map(([n]) => n);
+        }""")
+        check.that(not under, f"{name}: the bar covers nothing", str(under))
+        bar.get_by_role("button", name="Not now").click()
+        code, line = said(asked)
+        bar.wait_for(state="hidden")
+        check.that(code == 3 and "not now" in line, f"{name}: Not now stops it",
+                   f"{code}: {line}")
+
+    # Time runs out in the middle of a fight.
+    page.goto(base)
+    page.wait_for_function("window.__dnd4e_app_loaded")
+    page.fill("#seed", str(START_SEED))
+    page.click("#restart")
+    page.wait_for_function("(s) => document.querySelector('#meta').textContent"
+                           ".includes(`seed ${s}`)", arg=str(START_SEED))
+    page.fill("#seed", "")  # a fight drawn by chance leaves the box empty
+    with page.expect_navigation(timeout=120000):
+        asked = ask("x", 6)
+        bar.wait_for(state="visible", timeout=30000)
+        warned = bar.inner_text()
+    code, line = said(asked)
+    check.that("You are in a fight" in warned, "the bar says a fight would be lost", warned)
+    check.that(code == 0 and "time ran out" in line, "the time runs out and it restarts",
+               f"{code}: {line}")
+    page.wait_for_function("(s) => document.querySelector('#meta').textContent"
+                           ".includes(`seed ${s}`)", arg=str(START_SEED))
+    check.that(bar.is_hidden(), "the same fight is back, and the bar is gone")
+
+    # The middle of a scene: that scene starts over and nothing before it is lost.
+    _open_story(page, base)
+    lines = "[...document.querySelectorAll('.line')].map((e) => e.textContent)"
+    before: list[str] = []
+    for _ in range(40):
+        if page.locator("#asking").is_visible():
+            if before:
+                break
+            page.fill("#speech", "We go on.")
+            page.click("#send")
+        elif page.locator("#advance").is_visible():
+            before = page.evaluate(lines)
+            page.click("#advance")
+        page.wait_for_timeout(1000)
+    where = page.url
+    check.that(page.locator("#asking").is_visible(), "a scene is waiting for the player")
+    with page.expect_navigation(timeout=120000):
+        asked = ask("x", 60)
+        bar.wait_for(state="visible", timeout=30000)
+        warned = bar.inner_text()
+        bar.get_by_role("button", name="Restart now").click()
+    code, line = said(asked)
+    check.that("middle of a scene" in warned, "the bar says the scene would start over", warned)
+    check.that(code == 0 and "restart now" in line, "Restart now does not wait",
+               f"{code}: {line}")
+    page.locator("#advance").wait_for(state="visible", timeout=60000)
+    after = page.evaluate(lines)
+    check.that(page.url == where and bool(before) and after == before,
+               "the story is back at the start of that scene",
+               f"{len(before)} lines before, {len(after)} after")
+    check.that(not wrong, "no script errors around a restart", "; ".join(wrong[:3]))
+
+    # The tab closes. Another stays open, as a browser would.
+    beside = context.new_page()
+    for other in [p for c in browser.contexts for p in c.pages if p not in (page, beside)]:
+        other.goto("about:blank")  # what earlier checks left open
+    page.close(run_before_unload=True)
+    beside.wait_for_timeout(1000)
+    code, line = said(ask("x", 60))
+    check.that(code == 0 and "No page was open" in line, "with no page open it does not wait",
+               f"{code}: {line}")
+    context.close()
 
 
 def _check_inn(base: str, browser, check: Checks) -> None:  # noqa: ANN001
