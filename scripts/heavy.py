@@ -10,6 +10,10 @@ From Python, before the work starts: `heavy.take("cpu", "what this is")`.
 A taken lock stops the new job with exit `BUSY` and says who has it. It never
 waits: who goes first is a person's call.
 
+**On this Mac `cpu` is refused as well when memory or disk is short**, with the
+same exit. It is Camille's own machine: on 2026-12-24 our jobs filled its memory,
+then its disk, and Camille had to close other programs to go on. #2142.
+
 **The lock is an `flock` on a file in the home directory**, so every worktree
 sees one lock, and the kernel frees it when the last process holding it dies.
 There is no pid to go stale and nothing to clear by hand.
@@ -54,6 +58,8 @@ NAMES = ("cpu", "gpu")
 BUSY = 75
 #: Fights in one run before it counts as heavy: about five minutes at 6s each.
 FIGHTS = 40
+#: What this Mac must have free before a heavy job: memory in per cent, disk in GB.
+MEMORY, DISK = 35, 5
 BEAT = 15
 LAPSE = 60
 
@@ -149,6 +155,23 @@ def _refuse(name: str, who: str) -> None:
     raise SystemExit(BUSY)
 
 
+def room() -> tuple[int, int]:
+    """This Mac's free memory in per cent, as macOS counts it, and free disk in GB."""
+    said = subprocess.run(["sysctl", "-n", "kern.memorystatus_level"],
+                          capture_output=True, text=True, check=True).stdout
+    return int(said), shutil.disk_usage(Path.home()).free // 10**9
+
+
+def _need_room() -> None:
+    memory, disk = room()
+    if memory >= MEMORY and disk >= DISK:
+        return
+    print(f"BUSY: this Mac is short of room, so this did not start.\n  {memory}% of"
+          f" memory free, {MEMORY}% needed; {disk} GB of disk free, {DISK} needed",
+          file=sys.stderr, flush=True)
+    raise SystemExit(BUSY)
+
+
 def _grab(path: Path, wait: float) -> int | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
@@ -176,6 +199,8 @@ def take(name: str, what: str) -> None:
     if name == "gpu" and _AWAY:
         _take_away(name, what)
         return
+    if _AWAY:
+        _need_room()
     path = LOCKS / f"{name}.lock"
     # Half a second, because `status` takes it for an instant to look.
     fd = _grab(path, 0.5)
@@ -302,6 +327,7 @@ def status() -> int:
             print(f"{name} on {os.uname().nodename}: free")
     if not _AWAY:
         return 0
+    print("free on this Mac: {}% of memory, {} GB of disk".format(*room()))
     ask = "".join(
         f"L=~/{LOCKS.name}/{n}.lock; if [ ! -f $L ] || flock -n $L true;"
         f" then echo 'FREE {n}'; else echo \"TAKEN {n} $(base64 -w0 $L)\";"
