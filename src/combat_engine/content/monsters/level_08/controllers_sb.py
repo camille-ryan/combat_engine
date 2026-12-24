@@ -36,7 +36,8 @@ silently:
   leak does not repeat itself; see the report.
 * `m959a1`'s attack line reads "+12 vs ; 2d6+5 damage.. The m959 makes two
   slam attacks" -- read as two uses of `m959a0`, the way `_twice` already
-  reads that shape elsewhere.
+  reads that shape elsewhere. The roll in front is the import's: the
+  adventure's page prints only the sentence. #1999.
 * `m959a4`'s burst prints "Burst within 10 squares" with no size; read as
   `AreaBurst(2, 10)`, matching the explicit size on `m959a5`'s identical
   phrasing for the same creature.
@@ -3006,11 +3007,11 @@ def m959a0(c: Cast) -> None:
     level=8,
     usage=AT_WILL,
     action=STANDARD,
-    reach=PERSONAL,
-    target=NO_TARGET,
-    defect="the printed attack line names no defence",
+    reach=Melee(1),
+    target=UpTo(2),
 )
 def m959a1(c: Cast) -> None:
+    """Two uses of `m959a0`, on one creature or two."""
     _twice(c, "m959a0")
 
 

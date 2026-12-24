@@ -32,7 +32,10 @@ from combat_engine.content.monsters.level_01.artillery_sa import (
     _recharge_when_bloodied,
 )
 from combat_engine.content.monsters.level_01.minions_sa import _MISSED_ME_MELEE
-from combat_engine.content.monsters.level_01.skirmishers_sa import _elemental_hurt
+from combat_engine.content.monsters.level_01.skirmishers_sa import (
+    _elemental_hurt,
+    _squares_moved,
+)
 from combat_engine.content.monsters.level_02.controllers_sa import (
     _let_it_swing_without_moving,
 )
@@ -78,6 +81,7 @@ from combat_engine.engine import (
     ActionType,
     AreaBurst,
     Attack,
+    Budget,
     Cast,
     CloseBlast,
     CloseBurst,
@@ -2524,6 +2528,10 @@ def m6631a3(c: Cast) -> None:
 # --------------------------------------------------------------------------
 
 
+def _has_not_moved(world: World, eid: int) -> bool:
+    return _squares_moved(world, eid) == 0
+
+
 @power(
     "m784a0",
     level=3,
@@ -2547,15 +2555,22 @@ def m784a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(1),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
+    requires=_has_not_moved,
+    requires_text="it must not move on its turn",
 )
 def m784a1(c: Cast) -> None:
-    """Two basic attacks against two adjacent creatures, which plays. The
-    Requirement -- that it did not move this turn -- cannot be asked: nothing
-    records what a creature has already done with its turn. The attack line
-    above it extracted against no defence at all, which is a compendium defect
-    and not a defence to invent."""
+    """Two basic attacks against two adjacent creatures.
+
+    **No attack roll of its own.** The import pastes one in front of the
+    sentence, naming no defence; the adventure's page prints none. #1999.
+
+    "Doesn't move on its turn" binds the rest of the turn as well, so the
+    move action goes with the swing."""
     c.basic(on=c.target)
+    if c.last:
+        budget = c.world.get(c.me, Budget)
+        if budget is not None:
+            budget.move = 0
 
 
 @power(
@@ -2729,12 +2744,12 @@ def m817a0(c: Cast) -> None:
     action=STANDARD,
     reach=Melee(2),
     target=UpTo(2),
-    defect="the printed attack line names no defence",
 )
 def m817a1(c: Cast) -> None:
-    """Two basic attacks, spread or doubled up as the chooser likes. The attack
-    line above them extracted against no defence, which is a compendium defect
-    rather than a number to guess."""
+    """Two basic attacks, spread or doubled up as the chooser likes.
+
+    The attack roll the import puts in front of them, naming no defence, is
+    not on the adventure's page. #1999."""
     c.basic(on=c.target)
     if c.last and len(c.targets) < 2:
         c.basic(on=c.target)

@@ -129,9 +129,11 @@ from combat_engine.engine.events import (
     TurnEnd,
     TurnStart,
 )
+from combat_engine.engine.grid import Square, footprint, spread
 from combat_engine.engine.grid import distance as square_distance
 from combat_engine.engine.monster_math import LIMITED
-from combat_engine.engine.query import distance_between, enemies, is_, team
+from combat_engine.engine.movement import _line
+from combat_engine.engine.query import distance_between, enemies, is_, squares, team
 from combat_engine.engine.triggers import Trigger, about_me, by_melee
 
 # --------------------------------------------------------------------------
@@ -2876,7 +2878,6 @@ def m884a0(c: Cast) -> None:
 @power(
     "m884a1", level=7, usage=Usage.RECHARGE, recharge=5, action=STANDARD,
     reach=PERSONAL, target=NO_TARGET,
-    defect="the printed attack line names no defence",
 )
 def m884a1(c: Cast) -> None:
     """**The card makes no attack**, which is the whole of #767 for this row.
@@ -2895,13 +2896,21 @@ def m884a1(c: Cast) -> None:
     of this body, so the card's "after moving, it can use <the sweep>" was
     already written.
 
-    **The marker stays**, and that is #612: a printed line naming no
-    defence is malformed and the whole entry drops. Taking the invented
-    roll out does not make the card writable -- and here there is nothing
-    left to write, because the trample is already correct.
+    **The marker is off.** #612 drops an entry whose printed line names no
+    defence, and here the line is not printed: the adventure's own pages
+    give the move, the trample and the sweep, and no attack roll. #1999.
+
+    **Three squares, so the destination is named.** A bare `c.overrun()`
+    offers the creature's whole speed, which is five.
+
+    **The sweep is used from here**, because "usable only immediately after"
+    is this moment and no later one. The hold is what `m884a2` asks for, and
+    it ends with the use: left standing to the end of the turn, a free at-will
+    could be swung again and again.
     """
     me = c.me
-    for caught in c.overrun():
+    dest = _rampage_to(c, 3)
+    for caught in c.overrun(to=dest) if dest is not None else ():
         # **`.order`, not a bare `<`.** `Size` is a `StrEnum`, so the plain
         # comparison that stood here compared the *words*: "large" <
         # "medium" is True, so on this Large creature the push and the prone
@@ -2909,7 +2918,64 @@ def m884a1(c: Cast) -> None:
         if c.size_of(on=caught).order < c.size_of(on=me).order:
             c.push(1, on=caught)
             c.prone(on=caught)
-    c.effect("m884a1 rampage", on=me, until=When.EOT)
+    hold = c.effect("m884a1 rampage", on=me, until=When.EOT)
+    if c.may("use m884a2", who=me):
+        c.use_power("m884a2")
+    if hold is not None:
+        c.world.effects.end(hold, "the moment has passed")
+
+
+def _rampage_to(c: Cast, far: int) -> Square | None:
+    """Where the charge ends: within `far`, free, and through smaller bodies only.
+
+    `m884a4` is what lets it cross a creature and it says *smaller*, so a line
+    through anybody else is not offered. Ranked by enemies run down less allies
+    run down, then by enemies the sweep would reach from there, then by nearness,
+    because a creature nobody is playing takes the first.
+    """
+    me = c.me
+    mine = c.size_of(on=me)
+    foes = set(c.enemies())
+    ranked: list[tuple[int, int, int, Square]] = []
+    for dest in spread({c.here}, far):
+        crossed = {
+            who
+            for step in _line(c.here, dest)[1:]
+            for sq in footprint(step, mine)
+            for who in c.world.grid.bodies(sq)
+            if who != me
+        }
+        ends_on = {
+            who
+            for sq in footprint(dest, mine)
+            for who in c.world.grid.bodies(sq)
+            if who != me
+        }
+        if ends_on or any(
+            c.size_of(on=who).order >= mine.order for who in crossed
+        ) or not all(c.world.grid.passable(sq) for sq in footprint(dest, mine)):
+            continue
+        trampled = sum(1 if who in foes else -1 for who in crossed)
+        swept = {
+            who
+            for sq in spread(footprint(dest, mine), 1)
+            for who in c.world.grid.bodies(sq)
+            if who in foes
+        }
+        gap = min(
+            (
+                square_distance(dest, sq)
+                for foe in foes
+                for sq in squares(c.world, foe)
+            ),
+            default=0,
+        )
+        ranked.append((-trampled, -len(swept), gap, dest))
+    if not ranked:
+        return None
+    return c.world.decide(
+        me, "overrun", [dest for *_, dest in sorted(ranked)], f"{c.ref}: straight through"
+    )
 
 
 def _just_rampaged(world: World, eid: int) -> bool:
