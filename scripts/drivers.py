@@ -100947,6 +100947,45 @@ def a_class_asks_for_the_choices_inside_it(out: Result) -> None:
              "and a suggestion steps aside for a pick", f"{again}, {has}, {undone}")
 
 
+def a_level_brings_the_extra_pick_it_prints(out: Result) -> None:
+    """*"You learn one additional"* trick, stance, knack or poison: a hero who levels
+    up to it has as many as one dealt at that level. #2109."""
+    from combat_engine import chargen
+    from combat_engine.engine import Bus, Encounter, Grid, Rng, World
+    from combat_engine.engine.components import Build
+    from combat_engine.story import maker
+
+    def picks(who: chargen.Character, fork: str) -> int:
+        world = World(bus=Bus(), grid=Grid(12, 12), rng=Rng(99))
+        eid = chargen.spawn(world, who, (5, 5))
+        Encounter(world).start()
+        return sum(c.startswith(f"option:{fork}:") for c in world.need(eid, Build).choices)
+
+    wrong, grew = [], []
+    for fork in sorted(set(chargen.EXTRA_PICKS.values())):
+        _, page, _ = fork.split(":")[-1].split("-")
+        cls = fork[len("cf:"):].split("-")[0]
+        if page not in chargen.declared_chassis(cls):
+            continue
+
+        def kind(q: maker.Question) -> int:
+            return [o.ref for o in q.options].index(page) if q.key == "chassis" \
+                else q.default  # noqa: B023
+
+        who = maker.interview(kind, cls=cls, level=1, seed=2, race="r1").character
+        first = picks(who, fork)
+        while who.level < chargen.HEROIC_TOP:
+            who = chargen.advance(who, seed=2)
+        dealt = maker.interview(kind, cls=cls, level=who.level, seed=2, race="r1").character
+        had, want = picks(who, fork), picks(dealt, fork)
+        if had != want:
+            wrong.append((fork, had, want))
+        if want > first:
+            grew.append(fork)
+    out.that(len(grew) >= 6 and not wrong, "a hero who levels up gets the extra pick",
+             f"{len(grew)} choices grow, wrong {wrong}")
+
+
 def a_ki_focus_is_worn(out: Result) -> None:
     """*"Either wear it or hold it."* So it takes no hand, like a holy symbol. And a
     hero who learns to punch does not put a greatsword away for it. #1966."""
@@ -183632,6 +183671,10 @@ DRIVERS = {
     "inside_choices": (
         a_class_asks_for_the_choices_inside_it,
         "a choice printed inside a class is asked for and kept (#2008)",
+    ),
+    "extra_pick": (
+        a_level_brings_the_extra_pick_it_prints,
+        "a level that adds a trick, stance, knack or poison gives it (#2109)",
     ),
     "worn_focus": (
         a_ki_focus_is_worn,

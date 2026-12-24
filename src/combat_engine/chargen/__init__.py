@@ -8396,12 +8396,15 @@ def _topped_up(ref: str, pinned: list[str], hand: list[str]) -> list[str]:
 
     `advance` puts a knight's third stance in the hand and the sheet's record
     still names two, so the third is read back off the hand. #1923.
+
+    A knack or a poison is on no hand, so there it is the first one not held. #2109.
     """
     owed = (OPTION_PICKS.get(ref, 1) - len(pinned)
             + sum(1 for adder, fork in EXTRA_PICKS.items()
                   if fork == ref and adder in hand))
+    on_hand = any(o in hand for o in pinned)
     more = [o for o in options_for(ref, hand)
-            if o in hand and o not in pinned] if owed > 0 else []
+            if o not in pinned and (o in hand or not on_hand)] if owed > 0 else []
     return [*pinned, *more[:owed]]
 
 
