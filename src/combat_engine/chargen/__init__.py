@@ -8277,7 +8277,7 @@ def superiors_for(cls: str, build: Build, race: str = "", arms: Iterable[str] = 
     line = CLASSES.get(cls)
     held = [w.ref for w in starting_arms(line, build, race, tuple(arms))
             if w.ref in IMPLEMENTS] if line is not None else []
-    opened = [w.ref for w in proficiency(feats) if w.ref in IMPLEMENTS]
+    opened = [w.ref for w in proficiency(list(feats)) if w.ref in IMPLEMENTS]
     kinds = list(dict.fromkeys([*held, *implements_of(cls), *opened]))
     if held and not every:
         kinds = held
