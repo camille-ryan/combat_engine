@@ -101715,15 +101715,123 @@ def a_player_picks_what_a_level_brings(out: Result) -> None:
     # -- who is asked ----------------------------------------------------------
     camp = run.Campaign(module="probe", seed=2, party=Party(sheets=[hero(), hero()]),
                         control=["human", "ai"])
-    called: list[int] = []
-
-    def ask(_: run.Campaign, slot: int) -> None:
-        called.append(slot)
-
     for slot in (0, 1):
-        run._grow(camp, slot, ask)
-    out.that(called == [0] and [s.level for s in camp.party.sheets] == [4, 4],
-             "only a hero a person plays is asked, and both go up", f"{called}")
+        run._grow(camp, slot, True)
+    owed = [bool(s.owed) for s in camp.party.sheets]
+    out.that(owed == [True, False] and [s.level for s in camp.party.sheets] == [4, 4],
+             "only a hero a person plays is asked, and both go up", f"{owed}")
+
+
+def a_level_is_asked_for_once_the_scene_is_kept(out: Result) -> None:
+    """A restart while a player chooses for a level asks again, and plays nothing
+    twice. The hero has the dealer's picks until then. #2124."""
+    import copy
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest.mock import patch
+
+    from combat_engine.api import story as wire
+    from combat_engine.story import Party, beat, maker, run, save, xp
+
+    mill = "scripts/fixtures/modules/sunken-mill.json"
+
+    def fresh(sheet: Any) -> Any:
+        return save.from_dict(json.loads(json.dumps(save.to_dict(
+            run.Campaign(module="probe", seed=2, party=Party(sheets=[sheet]),
+                         control=["human"]))))).party.sheets[0]
+
+    with tempfile.TemporaryDirectory() as folder, \
+            patch.object(wire, "KEPT", Path(folder)), patch.dict(wire.STORIES):
+        story = wire.start(mill, seed=7, god=True)
+        story.scripted = True
+        # Level 4 brings a feat. Some levels ask nothing.
+        hero = story.campaign.party.sheets[0] = maker.dealt("rogue", level=3, seed=1)
+        was = hero.level
+        hero.xp = xp.to_advance(was) + 5
+        for _ in range(12):
+            asked = story.gate.question
+            if asked is not None and asked.kind == "level":
+                break
+            if asked is not None:
+                story.gate.answer_free({"speech": "I look around", "doing": ""})
+            else:
+                wire.advance(story)
+        asked = story.gate.question
+        out.that(asked is not None and asked.kind == "level" and bool(story.campaign.visited),
+                 "the story stops to ask for a level", f"{asked}")
+        here = (list(story.campaign.visited), story.campaign.scene, len(story.lines),
+                [s.xp for s in story.campaign.party.sheets])
+
+        # The server stops, and another opens the story from the file.
+        del wire.STORIES[story.id]
+        again = wire.reopen(story.id, director=lambda _: beat.Director())
+        camp = again.campaign
+        out.that((list(camp.visited), camp.scene, len(again.lines),
+                  [s.xp for s in camp.party.sheets]) == here,
+                 "after a restart the scene is still played, and paid for once",
+                 f"{here} {camp.visited} {camp.scene} {len(again.lines)}")
+        asked = again.gate.question
+        out.that(asked is not None and asked.kind == "level"
+                 and asked.options == [{"level": was + 1}]
+                 and camp.party.sheets[0].level == was + 1,
+                 "and it asks again, of a hero who has the level already", f"{asked}")
+
+        # The player answers with something the dealer did not pick.
+        sheet = camp.party.sheets[0]
+        dealt = {*sheet.feats, *sheet.powers}
+
+        def other(q: maker.Question) -> int:
+            return next((i for i, o in enumerate(q.options) if o.ref not in dealt),
+                        q.default) if q.key in ("feat", "power") else q.default
+
+        up = maker.level_up(sheet.before, other, seed=camp.seed)
+        sheet.hp, sheet.surges, sheet.carried = 3, 1, {"i1": 2}
+        kit = copy.deepcopy(sheet.kit)
+        again.gate.answer_free(up)
+        out.that({*sheet.feats, *sheet.powers} == {*up.feats, *up.powers} != dealt
+                 and not sheet.owed
+                 and (sheet.hp, sheet.surges, sheet.carried, sheet.kit)
+                 == (3, 1, {"i1": 2}, kit) and sheet.level == was + 1,
+                 "their picks replace the dealer's, and wear and finds stay",
+                 f"new {({*up.feats, *up.powers} - dealt)}, {sheet.hp} {sheet.surges}")
+        kept = json.loads((Path(folder) / f"{story.id}.json").read_text())
+        out.that(again.gate.question is None
+                 and not any(s["owed"] for s in kept["campaign"]["party"]),
+                 "and nothing is owed in the file after that")
+
+    # -- two levels at one door ----------------------------------------------
+    camp = run.Campaign(module="probe", seed=2, control=["human"], party=Party(
+        sheets=[maker.dealt("cleric", level=3, seed=2)]))
+    sheet = camp.party.sheets[0]
+    start = sheet.choosable()
+    run._grow(camp, 0, True)
+    run._grow(camp, 0, True)
+    out.that(sheet.level == 5 and sheet.owed == start and fresh(sheet).owed == start,
+             "two levels keep the hero as they were before both, on file too",
+             f"{sheet.level} {sheet.owed}")
+    out.that(sheet.before.level == 3 and run.owing(camp) == 0, "the first is asked about")
+    run.settle(camp, 0, maker.level_up(sheet.before, maker.take_default, seed=2))
+    mid = (sheet.level, sheet.before.level, run.owing(camp))
+    run.settle(camp, 0, None)
+    out.that(mid == (5, 4, 0) and sheet.level == 5 and run.owing(camp) is None,
+             "then the second, and the hero is never a level short", f"{mid} {sheet.level}")
+    plain = maker.dealt("cleric", level=3, seed=2)
+    for _ in range(2):
+        plain.grow(maker.level_up(plain, maker.take_default, seed=2))
+    out.that(plain == sheet, "leaving both to the dealer is the same hero")
+
+    # -- who moves up when somebody dies, and a save from before this ---------
+    camp = run.Campaign(module="probe", seed=2, control=["human", "human"], party=Party(
+        sheets=[maker.dealt("rogue", level=3, seed=1), maker.dealt("cleric", level=3, seed=2)]))
+    run._grow(camp, 1, True)
+    camp.party.sheets.pop(0)
+    out.that(run.owing(camp) == 0 and camp.party.sheets[0].before.level == 3,
+             "what is owed goes with the hero, not with their place")
+    raw = save.to_dict(camp)
+    for one in raw["party"]:
+        del one["owed"]
+    out.that(not save.from_dict(raw).party.sheets[0].owed, "an older save loads, owing nothing")
 
 
 def a_level_brings_the_extra_pick_it_prints(out: Result) -> None:
@@ -185600,6 +185708,10 @@ DRIVERS = {
     "power_fit": (
         a_dealt_power_uses_what_the_build_is_good_at,
         "a dealt power uses the abilities its build is good at (#1978)",
+    ),
+    "level_owed": (
+        a_level_is_asked_for_once_the_scene_is_kept,
+        "a level is asked for once the scene is written down, and again after a restart (#2124)",
     ),
     "level_picks": (
         a_player_picks_what_a_level_brings,

@@ -182,6 +182,8 @@ def reopen(story_id: str, *,
             if raw["making"] and asked is not None and asked.kind == "choose":
                 story.gate.answer_free(
                     next(i for i, o in enumerate(asked.options) if o["ref"] == "make"))
+        elif run_mod.owing(story.campaign) is not None:
+            story.gate.run(lambda: _levels(story))
         STORIES[story_id] = story
         return story
 
@@ -287,6 +289,19 @@ def rising(story: Story) -> int | None:
     return question.chooser if question and question.kind == "level" else None
 
 
+def _levels(story: Story) -> None:
+    """Ask for each level a player has to choose for. The scene is written down
+    already, so a restart asks again and plays nothing twice. #2124."""
+    campaign = story.campaign
+    while (slot := run_mod.owing(campaign)) is not None:
+        level = campaign.party.sheets[slot].before.level + 1
+        came = story.gate.ask_free(
+            slot, "level", f"{campaign.persona(slot).name} has reached level {level}.",
+            [{"level": level}])
+        run_mod.settle(campaign, slot, came if isinstance(came, chargen.Character) else None)
+        keep(story)
+
+
 def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
     """Play the scene the campaign is on. Returns when it parks or ends.
 
@@ -318,13 +333,6 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             return str(said.get("speech", "")), str(said.get("doing", ""))
         return str(said), ""
 
-    def level_up(campaign: Campaign, slot: int) -> chargen.Character | None:
-        level = campaign.party.sheets[slot].level + 1
-        name = campaign.persona(slot).name
-        came = story.gate.ask_free(slot, "level", f"{name} has reached level {level}.",
-                                   [{"level": level}])
-        return came if isinstance(came, chargen.Character) else None
-
     def body() -> None:
         held = None
         if story.streaming:
@@ -349,7 +357,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
             ask_human=ask,
             narrate=lambda line: story.seen(line, scene),
             held=held,
-            level_up=level_up,
+            owe=True,
         )
         # **Cleared when the beat ends**, so the page stops showing a
         # phase for a model nobody is asking. A flag nothing clears is
@@ -365,6 +373,7 @@ def advance(story: Story, *, director: beat_mod.Director | None = None) -> None:
         story.over = (False if made.outcome == "held"
                       else story.campaign.finished or not made.next_id)
         keep(story)
+        _levels(story)
 
     story.gate.run(body)
 
