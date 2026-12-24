@@ -9508,8 +9508,15 @@ class Cast:
             result.target_defence = _defence(self.world, against, vs)
             if hasattr(ev, "target"):
                 ev.target = against
-        fresh = self.world.rng.d20().total
         old = result.natural
+
+        def need() -> tuple[int, int]:
+            return (result.target_defence - (result.total - old) - bonus,
+                    _mods(self.world, getattr(ev, "attacker", self.me), "crit_range",
+                          getattr(ev, "ctx", None) or {}))
+
+        # Asked for as an attack's own die is, so that `expect` can try each result. #1941.
+        fresh = self.world.rng.to_hit(need).total
         result.rolls.append(fresh)
         face = {"new": fresh, "best": max(old, fresh), "worst": min(old, fresh)}[keep]
         shift_ = face - old
