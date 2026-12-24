@@ -22,6 +22,9 @@ uv run scripts/check.py --all     audit every row, not only changed ones
   whoever pushes** — nothing else settles it. It is the only invocation that
   clears the whole-tree debt, and `check.py` names that debt and
   **withholds "all instruments clean"** until it is paid.
+* **Before a push the two machines share it**: `both.py desktop`, `both.py
+  here`, then `both.py read`, which names any check with no result. Each check
+  runs once, on one commit. Any later commit owes the checks it touches again.
 * **It is ~30–50 minutes, so batch the work that owes one.** Camille's
   caveat on `#1055`:
 
