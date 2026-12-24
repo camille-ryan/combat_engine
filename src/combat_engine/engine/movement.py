@@ -2084,6 +2084,21 @@ def reachable(
     best: dict[tuple[Square, int], tuple[int, int]] = {(start, 0): (0, 0)}
     came: dict[tuple[Square, int], list[tuple[Square, int]]] = {(start, 0): []}
     frontier = [(start, 0)]
+    # Asked once a square and not once a step into it: up to eight steps arrive at
+    # each, and neither answer depends on which.
+    open_: dict[Square, bool] = {}
+    beside: dict[Square, frozenset[int]] = {}
+
+    def menaced(sq: Square) -> frozenset[int]:
+        """Who could strike this creature standing here. A step that leaves one of
+        them behind opens an opportunity window, which is what `step` tests too."""
+        got = beside.get(sq)
+        if got is None:
+            near = spread(footprint(sq, pos.size), 1)
+            got = beside[sq] = frozenset(
+                who for who, where in threat.items() if near & where)
+        return got
+
     while frontier:
         frontier.sort(key=lambda s: best[s])
         node = frontier.pop(0)
@@ -2095,11 +2110,16 @@ def reachable(
         for nxt in sorted(set(neighbours(here)) | world.grid.links.get(here, frozenset())):
             if nxt in shut:
                 continue
-            if not _clear(world, eid, standing_at(pos, nxt),
-                          overhead=overhead or share, room=PASS,
-                          move={"kind": kind, "squares": budget, "by": by}):
+            clear = open_.get(nxt)
+            if clear is None:
+                clear = open_[nxt] = _clear(
+                    world, eid, standing_at(pos, nxt),
+                    overhead=overhead or share, room=PASS,
+                    move={"kind": kind, "squares": budget, "by": by})
+            if not clear:
                 continue
             full = price(here, nxt)
+            provokes = int(bool(threat) and not menaced(here) <= menaced(nxt))
             # Both ways of entering a rough square: pay for it, or spend
             # one of the waivers. The search keeps whichever turns out
             # better further on rather than deciding here, which is the
@@ -2109,7 +2129,7 @@ def reachable(
                 options.append((full - 1, used + 1))
             for step_cost, now_used in options:
                 score = (spent + step_cost,
-                         risked + _provokes_step(threat, here, nxt, pos.size))
+                         risked + provokes)
                 if score[0] > budget:
                     continue
                 ahead = (nxt, now_used)
@@ -2370,23 +2390,6 @@ def _threatened_from(world: World, eid: int) -> dict[int, frozenset[Square]]:
         for foe in enemies(world, eid)
         if alive(world, foe)
     }
-
-
-def _provokes_step(
-    threat: dict[int, frozenset[Square]], here: Square, nxt: Square, size: Size
-) -> int:
-    """Does stepping from one square to the next open an opportunity window?
-
-    The same test `step` makes while moving: somebody adjacent before, and
-    out of reach after.
-    """
-    if not threat:
-        return 0
-    before = spread(footprint(here, size), 1)
-    after = spread(footprint(nxt, size), 1)
-    return int(any(
-        (before & where) and not (after & where) for where in threat.values()
-    ))
 
 
 def _straightest(start: Square, dest: Square, came: dict[Square, list[Square]]) -> list[Square]:
