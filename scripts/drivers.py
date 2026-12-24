@@ -148121,21 +148121,23 @@ def a_feat_granted_remnant_offers_pays_and_augments(out: Result) -> None:
              " rows silently miss the one boon a feat pays",
              f"{list(BOONS)}")
 
-def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
-    """A module's own creature, four levels off, is adjusted not replaced. #1031
+def a_named_creature_is_fielded_at_its_printed_level(out: Result) -> None:
+    """A module's own creature, three levels off, comes as printed. #1031
+
+    It used to be brought down to the party's level when it was out of tier.
+    Camille on `#966`: *"Still field monsters as written in modules."*
 
     `monster_math.adjust_level` has existed and been verified since `#972`
     and **nothing called it**, so a module naming a creature outside the
-    party's tier got a substitute of the right shape instead. The DMG says
-    otherwise, and narrowly: adjust by up to five levels, and past that
-    pick a different creature.
+    party's tier got a substitute of the right shape instead. Past five
+    levels the book says to pick a different creature, and that still holds.
 
     So the composition `#1031` asks for is three-way, and this asserts all
     three plus the thing that makes them mean anything -- that the delta
     reaches the board.
 
         in the party's tier        fielded as printed, no adjustment
-        out of tier, within +-5    fielded re-levelled, and said so
+        out of tier, within +-5    fielded as printed, and said so
         beyond +-5                 substituted, as before
 
     **`in_tier` is kept for the pool and dropped for the named creature**,
@@ -148201,7 +148203,7 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
              " printed level",
              f"{levels_of(same)}")
 
-    # -- out of tier, within reach: re-levelled, and said so --------------
+    # -- out of tier, within reach: as printed, and said so ---------------
     NEAR = 8                       # floor 1, so a level-11 creature is out
     gap = NEAR - LEVEL             # -3
     near = dressed(NEAR)
@@ -148213,12 +148215,12 @@ def a_named_creature_is_relevelled_rather_than_substituted(out: Result) -> None:
     out.that(REF in near.refs,
              "so it is fielded by name rather than substituted",
              f"{near.refs}")
-    out.that(levels_of(near) == gap,
-             f"carrying exactly the gap as its adjustment, {gap}",
+    out.that(levels_of(near) == 0,
+             "at its printed level, not the party's",
              f"{levels_of(near)}")
-    out.that(any("level adjustment" in n for n in near.notes),
-             "and the module author is told it was adjusted rather than"
-             " left to infer it from a creature that looks wrong",
+    out.that(any(f"level {LEVEL}, {-gap} from the party" in n
+                 for n in near.notes),
+             "and the module author is told how far off it is",
              f"{near.notes}")
 
     # -- beyond reach: substituted, exactly as before ---------------------
@@ -184494,8 +184496,8 @@ DRIVERS = {
         "a feat-granted remnant is offered, pays and augments (#1034)",
     ),
     "relevel_named": (
-        a_named_creature_is_relevelled_rather_than_substituted,
-        "a module's named creature is re-levelled, not replaced (#1031)",
+        a_named_creature_is_fielded_at_its_printed_level,
+        "a module's named creature comes as printed, not brought down (#1031)",
     ),
     "brief_agrees": (
         the_importer_brief_and_the_parser_agree,
