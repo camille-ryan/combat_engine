@@ -103,6 +103,9 @@ from combat_engine.engine.durations import When
 from combat_engine.engine.ecs import World
 from combat_engine.engine.types import DamageType
 
+from .module import Quits
+from .quits import Part
+
 #: The ref every effect this module lays is attributed to.
 #:
 #: Not a row ref and deliberately shaped so nobody mistakes it for one.
@@ -218,6 +221,9 @@ class Reflavour:
     #: that already exist, which is what a hand-authored module is for, and
     #: importing the printed lists is a separate ETL gap.
     powers: tuple[str, ...] = ()
+    #: When it runs or gives up, by the page. `story/quits.py` reads it off
+    #: the board, so an arrival carries it too. #1873.
+    quits: Quits | None = None
 
     @property
     def mechanical(self) -> bool:
@@ -315,6 +321,8 @@ def apply(world: World, eid: int, flavour: Reflavour) -> int:
     Called straight after `loader.spawn`, before the encounter starts. Proven
     to survive `Encounter.start()`.
     """
+    if flavour.name or flavour.quits:
+        world.add(eid, Part(flavour.name, flavour.quits))
     if not flavour.mechanical:
         return 0
     laid = 0

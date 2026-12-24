@@ -494,6 +494,23 @@ def _stepped(scene: Scene) -> tuple[float, str]:
     )
 
 
+def _page_level(
+    spec: FoeSpec, scene: Scene, party_level: int, out: Dressed,
+) -> int:
+    """The level to look for a stand-in at, where the page prints one. #1997.
+
+    Held to `BAND` around the party, like everything else picked here: the
+    creature is ours, whoever's level it is.
+    """
+    at = max(min(spec.level, party_level + BAND), party_level - BAND, 1)
+    if at != spec.level:
+        out.notes.append(
+            f"{scene.id}: the page prints {spec.name or spec.rank!r} at level "
+            f"{spec.level} and the party is {party_level}, so its stand-in is "
+            f"picked at {at} -- the +/-{BAND} band")
+    return at
+
+
 def _draw_for(
     spec: FoeSpec, scene: Scene, party_level: int, draw: Random | None,
     out: Dressed,
@@ -597,7 +614,13 @@ def _draw_for(
         )
 
     if not pool:
+        if spec.level:
+            pitch_at = _page_level(spec, scene, party_level, out)
         candidates = _pool(spec, pitch_at)
+        if spec.level:
+            near = [r for r in candidates
+                    if abs(_facts(r)[1] - pitch_at) <= 1]
+            candidates = near or candidates
         if spec.words:
             matching = [
                 r for r in candidates if set(spec.words) & _facts(r)[2]
@@ -640,6 +663,8 @@ def _draw_for(
     # tier from words, and a card is not a word. #985.
     if spec.powers:
         flavour = replace(flavour, powers=spec.powers)
+    if spec.quits:
+        flavour = replace(flavour, quits=spec.quits)
     return pool, flavour
 
 
