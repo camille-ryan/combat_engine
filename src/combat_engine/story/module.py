@@ -97,6 +97,9 @@ ROOM_KINDS = ("rectangle", "octagon", "irregular", "divided")
 #: a way through for the biggest creatures.
 DIVIDED_MIN = (12, 9)
 
+#: The most pillars, trees and stones a page can put in a room. #2057.
+SOLID_MAX = 24
+
 #: The smallest room worth fighting in, and the largest the engine will
 #: build. The printed table runs 6x8 to 10x16; the floor in use is 16x12,
 #: so the ceiling is set by what exists rather than by the table.
@@ -337,6 +340,8 @@ class Until:
     left: int = 0
     #: This many of somebody are dead: the page's name for them, and how many.
     fallen: tuple[tuple[str, int], ...] = ()
+    #: What it does then: a word of `STOPS`. #2067.
+    how: str = "runs"
 
 
 #: Where a line of foes starts. `beside` takes a name from the scene. #2056.
@@ -348,12 +353,15 @@ STOPS = ("runs", "yields")
 
 @dataclass(frozen=True)
 class Quits:
-    """When a foe stops fighting, by the page. Any one of `when` will do."""
+    """When a foe stops fighting, by the page. The first of `when` that is so."""
 
     when: tuple[Until, ...] = ()
-    how: str = "runs"
     #: The page's own words as it does, to the players.
     says: str = ""
+    #: Swing at one that gave up, even a miss, and all of this line that gave
+    #: up are back in the fight. Else it takes a wound, and wakes only that
+    #: one. #2067.
+    together: bool = False
 
 
 @dataclass(frozen=True)
@@ -635,6 +643,33 @@ class Quest:
     #: An ally in the `done_when` fight, by the name the scene gives. If they
     #: die in it the quest is failed, even if the fight is won. #2069.
     keeps: str = ""
+
+
+@dataclass(frozen=True)
+class Warned:
+    """What is different here if somebody ran from an earlier fight. #2098.
+
+    One that gave up warns nobody. `by` is any of these fights.
+    """
+
+    by: tuple[str, ...] = ()
+    #: Only these bring word, by the page's name. Empty is anybody.
+    who: tuple[str, ...] = ()
+    #: How ready they are then, in place of the scene's own.
+    readiness: str = ""
+    #: The round those who ran come in: 1 is here from the start, 0 not at
+    #: all. They were paid for when they ran.
+    join: int = 0
+    #: Read to the players on arriving.
+    says: str = ""
+
+    def brings(self, name: str) -> bool:
+        return not self.who or name in self.who
+
+    def told(self, fled: dict[str, dict[str, list[int]]]) -> bool:
+        """Did word get here, given who ran from where?"""
+        return any(self.brings(name)
+                   for one in self.by for name in fled.get(one, ()))
 
 
 @dataclass(frozen=True)
@@ -1677,6 +1712,9 @@ class Scene:
     finds: tuple[Found, ...] = ()
     #: The party is the one caught out. Combat only. #1947.
     ambush: Ambush | None = None
+    #: The page says these can be surprised, if the party is quiet. Not that
+    #: they are: that is `readiness`. A warning ends it. #2099.
+    sneak: bool = False
 
     #: How big the room is, and what shape: `(width, height, kind)`, with
     #: `kind` one of `ROOM_KINDS`. Empty leaves the board the floor every
@@ -1692,6 +1730,10 @@ class Scene:
     #: five type-ignore directives and a red `ruff` walk before anybody
     #: read them. #1017.
     room: tuple[int, int, str] | None = None
+
+    #: What stands in the room to hide behind, in the page's words, and how
+    #: many of each. Empty leaves the board its random pillars. #2057.
+    solid: tuple[tuple[str, int], ...] = ()
 
     #: Creatures fighting **on the party's side**. #961.
     #:
@@ -1778,6 +1820,8 @@ class Scene:
     if_wiped: str = ""
     #: What is read after `sets`, by how the quests went. #2069.
     read_if: tuple[ReadIf, ...] = ()
+    #: What a foe that got away from an earlier fight changes here. #2098.
+    warned: Warned | None = None
 
     #: The puzzle a `puzzle` scene runs. #960.
     puzzle: Puzzle | None = None
@@ -2209,6 +2253,23 @@ def _as_room(
     return (size[0], size[1], kind)
 
 
+def _as_solid(
+    raw: Any, where: str, problems: list[str],
+) -> tuple[tuple[str, int], ...]:
+    """The pillars, trees or stones a page puts in the room. #2057."""
+    if raw is None:
+        return ()
+    if (not isinstance(raw, dict) or not raw
+            or not all(str(name).strip() and type(many) is int and many > 0
+                       for name, many in raw.items())
+            or sum(raw.values()) > SOLID_MAX):
+        problems.append(
+            f"{where}: solid is what stands in the room and how many, like "
+            f"{{'pillar': 4}}, {SOLID_MAX} at most, got {raw!r}")
+        return ()
+    return tuple((str(name).strip(), many) for name, many in raw.items())
+
+
 def _as_when(
     raw: dict, where: str, problems: list[str],
 ) -> tuple[str, str | int] | None:
@@ -2267,9 +2328,10 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     """When this foe stops, or None for one that never does. #1873."""
     if raw is None:
         return None
-    if not isinstance(raw, dict) or set(raw) - {"when", "how", "says"}:
+    if not isinstance(raw, dict) or set(raw) - {
+            "when", "how", "says", "together"}:
         problems.append(
-            f"{where}: quits takes when, how and says, got {raw!r}")
+            f"{where}: quits takes when, how, says and together, got {raw!r}")
         return None
     how = raw.get("how", "runs")
     if how not in STOPS:
@@ -2289,21 +2351,32 @@ def _as_quits(raw: Any, where: str, problems: list[str]) -> Quits | None:
     for one in said:
         fallen = one.get("fallen", {}) if isinstance(one, dict) else None
         if (not isinstance(one, dict) or not one
-                or set(one) - {"bloodied", "hp", "left", "fallen"}
+                or set(one) - {"bloodied", "hp", "left", "fallen", "how"}
+                or set(one) == {"how"}
+                or one.get("how", how) not in STOPS
                 or one.get("bloodied", True) is not True
                 or any(k in one and not count(one[k]) for k in ("hp", "left"))
                 or not isinstance(fallen, dict)
                 or ("fallen" in one and not fallen)
                 or not all(count(n) for n in fallen.values())):
             problems.append(
-                f"{where}: quits when takes bloodied (true), hp, left (counts) "
-                f"and fallen (a name and a count), got {one!r}")
+                f"{where}: quits when takes bloodied (true), hp, left (counts), "
+                "fallen (a name and a count) and its own how beside one of "
+                f"those, got {one!r}")
             continue
         whens.append(Until(
             bloodied="bloodied" in one, hp=one.get("hp", 0),
             left=one.get("left", 0),
-            fallen=tuple((str(k).strip(), n) for k, n in fallen.items())))
-    return Quits(tuple(whens), how, str(raw.get("says", "")).strip())
+            fallen=tuple((str(k).strip(), n) for k, n in fallen.items()),
+            how=one.get("how", how)))
+    together = raw.get("together", False)
+    if not isinstance(together, bool) or (
+            together and all(w.how != "yields" for w in whens)):
+        problems.append(
+            f"{where}: quits together is true or false, and only for one that "
+            "gives up")
+        return None
+    return Quits(tuple(whens), str(raw.get("says", "")).strip(), together)
 
 
 def _as_stands(
@@ -2459,6 +2532,33 @@ def _as_quest(raw: Any, where: str, problems: list[str]) -> Quest | None:
         says=str(raw.get("says", "")).strip(),
         keeps=str(raw.get("keeps", "")).strip(),
     )
+
+
+def _as_warned(raw: Any, where: str, problems: list[str]) -> Warned | None:
+    """What a warning changes. Its scenes are checked in `parse`. #2098."""
+    if raw is None:
+        return None
+    if (not isinstance(raw, dict)
+            or set(raw) - {f.name for f in fields(Warned)}
+            or not isinstance(raw.get("by"), list) or not raw["by"]
+            or not all(isinstance(x, str) for x in raw["by"])
+            or not isinstance(raw.get("who", []), list)
+            or not all(isinstance(x, str) for x in raw.get("who", []))
+            or raw.get("readiness", "ready") not in READINESS
+            or not isinstance(raw.get("join", False), int)
+            or raw.get("join", 0) < 0
+            or not isinstance(raw.get("says", ""), str)):
+        problems.append(
+            f"{where}: warned takes by (a list of fights), who (names), "
+            f"readiness, join (true, or a round) and says, got {raw!r}")
+        return None
+    out = Warned(tuple(raw["by"]), tuple(raw.get("who", [])),
+                 raw.get("readiness", ""),
+                 int(raw.get("join", 0)), raw.get("says", "").strip())
+    if not (out.readiness or out.join or out.says):
+        problems.append(f"{where}: warned changes nothing here")
+        return None
+    return out
 
 
 def _as_read_if(raw: Any, where: str, problems: list[str]) -> ReadIf | None:
@@ -3431,6 +3531,11 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
             f"{where}: a {kind} scene lists traps, but only a combat scene "
             "has a board to put one on")
     room = _as_room(raw.get("room"), where, problems)
+    solid = _as_solid(raw.get("solid"), where, problems)
+    if solid and kind != "combat":
+        problems.append(
+            f"{where}: a {kind} scene lists solid things, but only a combat "
+            "scene has a board to stand them on")
     if room and kind != "combat":
         problems.append(
             f"{where}: a {kind} scene states a room, but only a combat "
@@ -3789,6 +3894,12 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if ambush and readiness in CAUGHT:
         problems.append(f"{where}: the opposition is {readiness} and in "
                         "ambush. Only one side can be caught out")
+    sneak = raw.get("sneak", False)
+    if not isinstance(sneak, bool) or (sneak and (
+            kind != "combat" or ambush or readiness in CAUGHT)):
+        problems.append(
+            f"{where}: sneak is true or false, for a fight where nobody is "
+            "caught out already")
     objective = _as_objective(raw.get("objective"), where, problems)
     grants = tuple(
         g for g in (
@@ -3912,6 +4023,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         notices=notices,
         finds=finds,
         ambush=ambush,
+        sneak=sneak is True,
         npcs=npcs,
         affordances=affordances,
         details=details,
@@ -3925,6 +4037,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         traps=armed,
         allies=allies,
         room=room,
+        solid=solid,
         tactics=str(raw.get("tactics", "")),
         readiness=readiness,
         objective=objective,
@@ -3943,6 +4056,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
         night_after=tuple(str(x).strip() for x in raw.get("night_after", ())),
+        warned=_as_warned(raw.get("warned"), where, problems),
         asleep=str(raw.get("asleep", "")).strip(),
         if_wiped=str(raw.get("if_wiped", "")).strip(),
         read_if=tuple(r for r in (_as_read_if(x, where, problems)
@@ -4173,6 +4287,16 @@ def parse(raw: dict, path: Path) -> Module:
                           for q in (a.if_done, a.unless_done) if q} - set(by_id)):
             problems.append(f"scene {scene.id!r}: an affordance waits on {bad}, "
                             "not a quest in this module")
+        if scene.warned and (scene.kind != "combat" or scene.id in scene.warned.by):
+            problems.append(f"scene {scene.id!r}: warned is for a fight, and by "
+                            "an earlier one")
+        for one in scene.warned.by if scene.warned else ():
+            if one not in scenes or not any(
+                    w.how == "runs" and scene.warned.brings(f.name)
+                    for f in scenes[one].foes if f.quits
+                    for w in f.quits.when):
+                problems.append(f"scene {scene.id!r}: warned by {one!r}, where "
+                                "nobody ever runs")
         if scene.night_after and not scene.no_night:
             problems.append(
                 f"scene {scene.id!r}: night_after says when a night is safe "

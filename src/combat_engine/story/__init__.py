@@ -684,8 +684,12 @@ class Party:
         *,
         seed: int = 0,
         feats: dict[str, list[str]] | None = None,
+        themed: bool = False,
     ) -> Party:
         """A fresh party, unwounded, nothing spent -- and **dealt here**.
+
+        `themed` deals everybody a theme. A campaign asks for it and nothing
+        else does. #1740.
 
         The hand is dealt once, now, off `seed` rather than off whichever fight
         the party walks into. `chargen.spawn` deals from `world.rng.seed` when a
@@ -716,6 +720,7 @@ class Party:
             deal_fork,
             deal_race,
             deal_second_race,
+            deal_theme,
             dealt_hand,
             feats_for,
             power_swap,
@@ -798,13 +803,16 @@ class Party:
             # chassis. So a dealt warpriest's `Sheet.powers` held the
             # templar's four features while the character it built held
             # the warpriest's nine. Shipped in `2ece3624` and fixed here.
+            learnt = sorted(class_training(
+                key, race, Random(f"{seed}:{key}:skills"), chassis=chassis))
+            theme = (deal_theme(Random(f"{seed}:{key}:theme"), race, key,
+                                build, learnt, level) if themed else "")
             hand = dealt_hand(seed, key, level, build,
-                              who_chassis=chassis, race=race)
+                              who_chassis=chassis, race=race, theme=theme)
             taken = list((feats or {}).get(key, [])) or feats_for(
                 key, level, build,
                 Random(f"{seed}:{key}:{build.name}:feats"), list(hand), race,
-                skills=sorted(class_training(
-                    key, race, Random(f"{seed}:{key}:skills"), chassis=chassis)),
+                skills=learnt,
             )
             # The same swap `spawn` makes, and it has to happen here too: a feat
             # that hands over a card takes one back, so a hand pinned before the
@@ -915,7 +923,7 @@ class Party:
                 cls=key, level=level, build=build.name, chassis=chassis,
                 race=race,
                 powers=kept, feats=taken, kit=kit, skills=trained,
-                background=history, worships=god,
+                background=history, theme=theme, worships=god,
                 race2=race2, race2_power=race2_power, consumables=potions, choices=picked,
                 scores=scores, xp=xp.at(level),
             ))
@@ -1941,6 +1949,34 @@ def corners_of(shape: Shape) -> set[tuple[int, int]]:
     return blocked
 
 
+def pillars_of(
+    shape: Shape, many: int, seed: int, across: int = 1,
+) -> list[tuple[int, int]]:
+    """Where a page's own pillars, trees or stones stand. #2057.
+
+    Clear of both starting bands, and far enough apart, and from any wall
+    inside the room, that somebody `across` squares wide walks between them.
+    Fewer than `many` when the room is too small for that. From its own
+    stream, so nothing else about the board moves.
+    """
+    gap = max(2, across) + 1
+    solid = corners_of(shape)
+    # `field_encounter` clears the ground beside a dividing wall.
+    clear = set() if shape.kind != "divided" else {
+        x for x in range(shape.width) if abs(x - wall_at(shape)) <= 3}
+    free = [(x, y) for x in range(4, shape.width - 4)
+            for y in range(shape.height) if x not in clear]
+    Random(f"{seed}:pillars").shuffle(free)
+    out: list[tuple[int, int]] = []
+    for sq in free:
+        if len(out) == many:
+            break
+        if all(max(abs(sq[0] - x), abs(sq[1] - y)) >= gap
+               for x, y in (*solid, *out)):
+            out.append(sq)
+    return out
+
+
 def bands_of(shape: Shape) -> tuple[tuple[int, int], tuple[int, int]]:
     """Where each side starts on a board of this shape.
 
@@ -2080,6 +2116,7 @@ def field_encounter(
     squares: list[tuple[int, int]] | None = None,
     traps: int | None = None,
     room: Shape | None = None,
+    solid: list[tuple[int, int]] | None = None,
     paradigm: str | None = None,
 ) -> Fielded:
     """Build a board and put both sides on it.
@@ -2140,7 +2177,7 @@ def field_encounter(
     #
     # **`level=` matters**: `dress` takes it to decide what a trap on this board
     # is worth, and one of the two copies this replaces did not pass it.
-    terrain.dress(world, seed, level=level, traps=traps)
+    terrain.dress(world, seed, level=level, traps=traps, solid=solid)
     if room.kind == "divided":
         # No pillar near the wall, or a big creature can't get to a way through.
         wall = corners_of(room)

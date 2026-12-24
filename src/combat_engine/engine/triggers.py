@@ -228,13 +228,40 @@ def _shrugging(ev: Event, eid: int) -> Condition | None:
 
 
 @cache
+def _naming(_rows: int) -> dict[Window, dict[type[Event], set[str]]]:
+    """Which rows print a trigger on each event class, by window. See `_watched`."""
+    from .dsl import REGISTRY
+
+    out: dict[Window, dict[type[Event], set[str]]] = {w: {} for w in Window}
+    for ref, p in REGISTRY.items():
+        for t in p.triggers:
+            window = t.window or WINDOW_OF.get(p.action_of(t.branch))
+            # With no window a row was never asked: `None` is not a window to match.
+            if window is not None:
+                for watching in t.classes:
+                    out[window].setdefault(watching, set()).add(ref)
+    return out
+
+
+@cache
+def _could_answer(rows: int, etype: type[Event], window: Window) -> frozenset[str]:
+    """Every row that names this event, or a class it belongs to, in this window.
+
+    Most rows answer most events with no, and nothing on the board can change
+    that, so it is settled here before anything has to look at the board.
+    """
+    named = _naming(rows)[window]
+    return frozenset().union(*(named.get(c, ()) for c in etype.__mro__))
+
+
+@cache
 def _watched(_rows: int) -> dict[type[Event], set[Window]]:
     """Every event class a declared row triggers off, and in which windows.
 
-    **Keyed on `len(REGISTRY)` rather than on nothing**, so a row declared
+    **Keyed on `REGISTRY.changed` rather than on nothing**, so a row declared
     after the first call invalidates this instead of being silently missed.
-    Rows are only ever added -- `dsl.power` raises on a duplicate ref -- so
-    the count is a sufficient witness that the answer could have moved.
+    Not on how many there are: a rule in `drivers.py` takes one out and puts
+    another in, and the count is then the same.
 
     `Triggers.arm`'s own docstring is the justification: the set is fixed once
     content has imported, and it was being rebuilt from a 23,060-row walk on
@@ -303,7 +330,7 @@ class Triggers:
         """
         from .dsl import REGISTRY
 
-        for etype, windows in _watched(len(REGISTRY)).items():
+        for etype, windows in _watched(REGISTRY.changed).items():
             for window in sorted(windows, key=lambda w: w.name):
                 self._subs.append(
                     self.world.bus.on(
@@ -323,7 +350,7 @@ class Triggers:
         # without running the row, and it has to be disarmed again. Asking
         # "is this ref spent?" at the moment the event fires needs no state at
         # all and cannot leak a watcher. #449.
-        for etype in _recharge_events(len(REGISTRY)):
+        for etype in _recharge_events(REGISTRY.changed):
             self._subs.append(self.world.bus.on(etype, self._recharge))
 
     def _recharge(self, ev: Event) -> None:
@@ -394,6 +421,10 @@ class Triggers:
         # One guard at the door means no row needs to know. #1567.
         if getattr(ev, "silent", False):
             return
+        from .dsl import REGISTRY
+
+        if not _could_answer(REGISTRY.changed, type(ev), window):
+            return
         for eid in list(self.encounter.order):
             if ev.cancelled:
                 return
@@ -448,16 +479,19 @@ class Triggers:
         0 unless it says otherwise, so this reads as before for all but
         the handful that do.
         """
-        from .dsl import _IN_FLIGHT, get, usable
+        from .dsl import _IN_FLIGHT, REGISTRY, get, usable
 
         known = self.world.get(eid, Powers)
-        if known is None:
+        could = _could_answer(REGISTRY.changed, type(ev), window)
+        if known is None or could.isdisjoint(known.all):
             return []
         dying = getattr(ev, "actor", None) == eid and not alive(self.world, eid)
         out: list[tuple[str, int]] = []
         for ref in known.all:
+            if ref not in could:
+                continue
             p = get(ref)
-            if p is None or not p.triggers:
+            if p is None:
                 continue
             # **The window and the cost come off the trigger's own
             # branch.** `action_of` is `action_alt or action` for branch 1,

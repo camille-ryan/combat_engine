@@ -472,6 +472,10 @@ def _type_words() -> set[str]:
     return out
 
 
+#: A name the build made from a theme's: `x7_872f0`, `x7_915f0b`. #2010.
+_MADE_FROM_A_THEME = re.compile(r"^(x7_\d+)f0[a-z]?$")
+
+
 def _components(names: dict, rules: set[str]) -> dict[str, list[str]]:
     """Words that only ever appear *inside* a printed name, never as one.
 
@@ -500,7 +504,9 @@ def _components(names: dict, rules: set[str]) -> dict[str, list[str]]:
         name = (entry.get("name") or "").strip().lower()
         for word in re.findall(r"[a-z][a-z'-]*", name):
             if len(word) >= SHORTEST and word not in whole:
-                inside.setdefault(word, set()).add(ref)
+                # Counted as the theme's own, or a word in one theme's name would
+                # look common, and `COMMON_ENOUGH` would let it through.
+                inside.setdefault(word, set()).add(_MADE_FROM_A_THEME.sub(r"\1", ref))
     types = _type_words()
 
     def excused(word: str) -> bool:

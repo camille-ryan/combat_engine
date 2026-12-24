@@ -230,17 +230,24 @@ def _passing(world: Any, eid: int) -> set[int]:
         for who, m in eff.mods if who == eid}
 
 
-def _holds(m: Any, eid: int) -> bool | None:
-    """Whether a modifier's own question says yes just now, against a stranger.
+def _holds(m: Any, eid: int, attacks: tuple[str, ...]) -> tuple[bool | None, ...]:
+    """Whether a modifier's own question says yes just now, against a stranger: to an
+    attack nobody names, then to each of the creature's own.
 
     Some ask about the fight: "while that enemy stands". Nothing about the creature
-    changes when the answer does.
+    changes when the answer does. And some of those say no unless told which attack it
+    is: "in melee, while one enemy is next to it". #2072.
     """
     if m.when is None:
-        return True
-    with contextlib.suppress(Exception):
-        return bool(m.when({"attacker": eid, "target": STRANGER}))
-    return None
+        return (True,)
+    said: list[bool | None] = []
+    for ref in ("", *attacks):
+        ctx = {"attacker": eid, "target": STRANGER, **({"power": ref} if ref else {})}
+        try:
+            said.append(bool(m.when(ctx)))
+        except Exception:
+            said.append(None)
+    return tuple(said)
 
 
 def _condition(world: Any, eid: int) -> tuple:
@@ -251,8 +258,10 @@ def _condition(world: Any, eid: int) -> tuple:
     health, gear = world.get(eid, Health), world.get(eid, Gear)
     under = world.get(eid, Conditions)
     passing = _passing(world, eid)
+    attacks = tuple(r for r in known.all if (p := get(r)) is not None and p.attack
+                    ) if known is not None else ()
     return (
-        tuple((m, _holds(m, eid)) for m in held.items
+        tuple((m, _holds(m, eid, attacks)) for m in held.items
               if m.what in _PRICED and id(m) not in passing)
         if held is not None else (),
         tuple(sorted((r, n) for r, n in known.used.items()

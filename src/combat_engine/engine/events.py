@@ -3499,10 +3499,8 @@ class Bus:
     def _run(self, ev: Event, window: Window) -> None:
         # Copy: a listener may subscribe or unsubscribe while this runs, and
         # an interrupt that cancels stops the rest of its own window.
-        ordered = [s for s in self._subs if not s.late] + [s for s in self._subs if s.late]
-        for sub in ordered:
-            if sub.window is not window or not isinstance(ev, sub.etype):
-                continue
+        heard = [s for s in self._subs if s.window is window and isinstance(ev, s.etype)]
+        for sub in [s for s in heard if not s.late] + [s for s in heard if s.late]:
             if sub not in self._subs:
                 continue  # removed by an earlier listener in this same window
             if sub.once:

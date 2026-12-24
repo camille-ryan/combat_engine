@@ -107,7 +107,8 @@ def looking(sheets: list[Sheet], names: set[str], *, count: int, level: int,
         name = _name(taken, rng)
         taken.add(name)
         out.append(Comer(
-            maker.dealt(cls, level=level, seed=_number(f"{seed}:{n}")),
+            maker.dealt(cls, level=level, seed=_number(f"{seed}:{n}"),
+                        themed=True),
             Persona.drawn(cls, name)))
     return out
 
@@ -256,7 +257,7 @@ def friend(line: str, sheets: list[Sheet], names: set[str], *, level: int,
     said, rng = describe(line, role), Random(f"{seed}:friend:{line}")
     cls = said["cls"] or _wanted(sheets, rng, 1)[0]
     sheet = maker.dealt(cls, level=level, race=said["race"],
-                        seed=_number(f"{seed}:friend:{line}"))
+                        seed=_number(f"{seed}:friend:{line}"), themed=True)
     return Comer(sheet, Persona.drawn(cls, said["name"] or _name(names, rng)),
                  "friend", said["tie"])
 
