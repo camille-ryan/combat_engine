@@ -92,7 +92,7 @@ def save_chance(world: Any, eid: int, *, penalty: int = 0,
     bonus = penalty + (held.total("save", {
         "actor": eid, "effect": None, "label": "", "when_": "end",
         "conditions": frozenset(conditions), "keywords": keywords,
-        "ongoing": bool(burns), "dtype": next(iter(burns), None), "dtypes": tuple(burns),
+        "ongoing": bool(burns), "dtype": min(burns, default=None), "dtypes": tuple(sorted(burns)),
         "granted_via": "", "granted_by": -1}) if held is not None else 0)
     return min(1.0, max(1 / 20, SAVE_CHANCE + bonus / 20))
 

@@ -133405,7 +133405,7 @@ def a_challenge_tells_the_dm_which_way_the_last_check_moved(out: Result) -> None
              "the last attempt -- `None` here is `#1809`'s clobber "
              "reinstated, and it is what removing the threading does",
              f"{slices}")
-    out.that([s for s, _ in slices] == sorted(s for s, _ in slices),
+    out.that([s for s, _ in slices] == sorted(s for s, _ in slices),  # ty: ignore[invalid-argument-type]
              "and the slice only ever ADVANCES, which is what makes it "
              "this beat's attempts rather than the whole challenge's",
              f"{[s for s, _ in slices]}")
@@ -140994,7 +140994,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
 
         module = parsed(foes)
         campaign = run_mod.begin(module, seed=seed)
-        run_mod.reinforce = spy
+        run_mod.reinforce = spy  # ty: ignore[invalid-assignment]
         try:
             made = run_mod.step(campaign, module, record=False)
         finally:
@@ -141112,7 +141112,7 @@ def a_foe_waits_for_what_the_page_says_brings_it(out: Result) -> None:
         world.bus.on(Hit, note, late=True)
         return installed(world, *args, **more)
 
-    run_mod.install = watched
+    run_mod.install = watched  # ty: ignore[invalid-assignment]
     try:
         cames = [len(play([oiler, guards, {
             **late, "when": {"hit_by": "m4609a2"}}], seed=seed)[0].arrived)
