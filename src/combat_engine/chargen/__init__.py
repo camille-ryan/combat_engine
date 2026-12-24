@@ -6370,7 +6370,7 @@ def power_source(cls: str) -> str:
 
 
 @cache
-def given_skills(cls: str, race: str = "") -> frozenset[str]:
+def given_skills(cls: str, race: str = "", chassis: str = "") -> frozenset[str]:
     """The skills this class and race are **given**, never the pool picks.
 
     The derivable half of `_trained_skills`, split out because `meets`
@@ -6388,7 +6388,9 @@ def given_skills(cls: str, race: str = "") -> frozenset[str]:
 
     want = (cls or "").strip().lower()
     out: set[str] = set()
-    if want:
+    if chassis:
+        out |= {r["skill"].lower() for r in _skill_rows(cls, chassis) if r["granted"]}
+    elif want:
         for row in game().execute(
                 "SELECT class, skill FROM class_skill WHERE granted = 1"):
             if (row["class"] or "").strip().lower() == want:
@@ -6397,7 +6399,7 @@ def given_skills(cls: str, race: str = "") -> frozenset[str]:
     return frozenset(out)
 
 
-def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
+def skill_pool(cls: str, chassis: str = "") -> tuple[tuple[str, ...], int]:
     """The skills this class may **choose** between, and how many it takes.
 
     The other half of `given_skills`, and it exists for the same reason:
@@ -6409,12 +6411,8 @@ def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
     `skill_choices` picks, add what the class and race grant, pin the
     union"*, and `story/maker.py` could not do the first half.
 
-    **The same join `_trained_skills` uses, chassis-less.** Five classes --
-    cleric, fighter, rogue, warlord, wizard -- are printed only as builds
-    and have no `build = ''` row, which is `#1423`: a lookup expecting one
-    returns nothing and the class trains in nothing at all. Joining
-    `class.ref` reproduces the earliest printing, which is what a caller
-    naming no chassis means.
+    Off the same rows `class_training` reads, so a kind with a list of its
+    own offers that one. #2086.
 
     Returns the pool **sorted and with the granted skills removed**, which
     is the set `rng.sample` is taken from, so a caller offering it offers
@@ -6424,12 +6422,7 @@ def skill_pool(cls: str) -> tuple[tuple[str, ...], int]:
 
     db = game()
     want = (cls or "").strip().lower()
-    rows = db.execute(
-        "SELECT s.skill, s.granted FROM class_skill s"
-        " JOIN class c ON c.ref = s.ref"
-        " WHERE lower(c.name) = ? ORDER BY s.skill",
-        (want,),
-    ).fetchall()
+    rows = _skill_rows(want, chassis)
     if not rows:
         return (), 0
     row = db.execute(
@@ -11908,47 +11901,11 @@ def _trained_skills(cls: str, feats: list[str], rng: Random,
     return frozenset(before | from_feats)
 
 
-def class_training(cls: str, race: str, rng: Random,
-                   db: sqlite3.Connection | None = None,
-                   chassis: str = "") -> frozenset[str]:
-    """The skills a character has **before it picks a feat**. #1135.
+def _skill_rows(cls: str, chassis: str = "") -> list[sqlite3.Row]:
+    """`skill, granted` off this kind's page, or off the class's own."""
+    from combat_engine.db import game
 
-    Steps 2 and 4 of building a character: what the race trains it in, what
-    the class grants outright, and what it chooses from the class's own
-    list. Feats are step 5 and are added by `_trained_skills`.
-
-    **Split out so one draw can serve two readers.** `spawn` needs this set
-    *before* `feats_for`, because 67 of the 87 feats that say *"you must be
-    trained in X"* name a skill a character **chooses** rather than one it
-    is given -- so with the feats drawn first the question was unanswerable
-    and those rows could never be dealt. Camille's call on `#1135`:
-
-    > *"At first level, skills should be chosen before feats."*
-
-    It is the same function and the same stream key both times, so the
-    pre-feat answer and the final one cannot disagree about the pool: this
-    is the identical prefix of draws off `"{seed}:{ref}:{level}:skills"`,
-    and `_trained_skills` simply carries on from where this stopped.
-
-    **What moved, and it is the cost Camille accepted when she called it.**
-    The feat branch used to draw first, so putting the class sample ahead of
-    it changes what the stream hands out and **every dealt character's
-    skills change** -- not only the gated ones. A campaign party is
-    unaffected: `Party.of` pins its training and the pinned path returns
-    whole without touching the stream (`#1113`).
-
-    **And `_plus_race` can no longer see the feats**, which is correct
-    rather than a loss. Its *"one additional skill"* reading picks from what
-    is left, and at step 2 a character has no feats to collide with -- so a
-    feat that trains the same skill now wastes the feat's training rather
-    than the race's. That is the direction the two cards already disagree
-    in: the feat branch's own rule is that overlap buys no free pick, and
-    the race's is that it does.
-    """
-    if db is None:
-        from combat_engine.db import game
-
-        db = game()
+    db = game()
     # **The build's own printed list where there is one, the class's
     # otherwise.** The compendium files a build as its own `Class` entry and
     # prints a `Class Skills` line on all 25 of them; for 18 that list is
@@ -11993,6 +11950,51 @@ def class_training(cls: str, race: str, rng: Random,
             " WHERE lower(c.name) = ? ORDER BY s.skill",
             (cls.lower(),),
         ).fetchall()
+    return rows
+
+
+def class_training(cls: str, race: str, rng: Random,
+                   db: sqlite3.Connection | None = None,
+                   chassis: str = "") -> frozenset[str]:
+    """The skills a character has **before it picks a feat**. #1135.
+
+    Steps 2 and 4 of building a character: what the race trains it in, what
+    the class grants outright, and what it chooses from the class's own
+    list. Feats are step 5 and are added by `_trained_skills`.
+
+    **Split out so one draw can serve two readers.** `spawn` needs this set
+    *before* `feats_for`, because 67 of the 87 feats that say *"you must be
+    trained in X"* name a skill a character **chooses** rather than one it
+    is given -- so with the feats drawn first the question was unanswerable
+    and those rows could never be dealt. Camille's call on `#1135`:
+
+    > *"At first level, skills should be chosen before feats."*
+
+    It is the same function and the same stream key both times, so the
+    pre-feat answer and the final one cannot disagree about the pool: this
+    is the identical prefix of draws off `"{seed}:{ref}:{level}:skills"`,
+    and `_trained_skills` simply carries on from where this stopped.
+
+    **What moved, and it is the cost Camille accepted when she called it.**
+    The feat branch used to draw first, so putting the class sample ahead of
+    it changes what the stream hands out and **every dealt character's
+    skills change** -- not only the gated ones. A campaign party is
+    unaffected: `Party.of` pins its training and the pinned path returns
+    whole without touching the stream (`#1113`).
+
+    **And `_plus_race` can no longer see the feats**, which is correct
+    rather than a loss. Its *"one additional skill"* reading picks from what
+    is left, and at step 2 a character has no feats to collide with -- so a
+    feat that trains the same skill now wastes the feat's training rather
+    than the race's. That is the direction the two cards already disagree
+    in: the feat branch's own rule is that overlap buys no free pick, and
+    the race's is that it does.
+    """
+    if db is None:
+        from combat_engine.db import game
+
+        db = game()
+    rows = _skill_rows(cls, chassis)
     if not rows:
         # An unknown class trains in nothing and takes no race pick either
         # -- which is what this did before the split, and is not a
@@ -12010,7 +12012,7 @@ def class_training(cls: str, race: str, rng: Random,
     # **The race last within this half**, which is `_plus_race`'s own first
     # reason and still holds: a draw taken before `rng.sample` would shift
     # the class picks.
-    return frozenset(_plus_race(db, cls, race, given | chosen, rng))
+    return frozenset(_plus_race(db, cls, race, given | chosen, rng, chassis))
 
 
 @cache
@@ -12044,7 +12046,7 @@ def _race_skills(race: str) -> frozenset[str]:
 
 
 def _plus_race(db: sqlite3.Connection, cls: str, race: str,
-               already: set[str], rng: Random) -> set[str]:
+               already: set[str], rng: Random, chassis: str = "") -> set[str]:
     """Add the race's printed training to a set already holding the rest.
 
     The same three branches `_trained_skills` reads a feat with, because
@@ -12095,13 +12097,15 @@ def _plus_race(db: sqlite3.Connection, cls: str, race: str,
         # because the character supplies it. See `race.trains_from`.
         printed = cls if got["trains_from"] == "class" else got["trains_from"]
         offered = sorted(_class_skill_pool(db, printed))
+        if got["trains_from"] == "class" and chassis:
+            offered = sorted({r["skill"] for r in _skill_rows(cls, chassis)})
     left = sorted(set(offered) - out)
     if left:
         out.add(rng.choice(left))
     return out
 
 
-def race_skill_pool(cls: str, race: str) -> tuple[str, ...]:
+def race_skill_pool(cls: str, race: str, chassis: str = "") -> tuple[str, ...]:
     """The skills a race lets a player pick one more from, or `()`."""
     from combat_engine.db import game
 
@@ -12110,7 +12114,7 @@ def race_skill_pool(cls: str, race: str) -> tuple[str, ...]:
     if got is None:
         return ()
     if got["trains_from"]:
-        return skill_pool(cls)[0]
+        return skill_pool(cls, chassis)[0]
     return tuple(sorted(s for s in (got["trains_choice"] or "").split(",") if s))
 
 

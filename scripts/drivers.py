@@ -100149,6 +100149,67 @@ def a_swordmage_casts_through_the_blade(out: Result) -> None:
              "THE CONTROL, a fighter's blade is only a blade")
 
 
+def a_hero_is_trained_from_their_own_kinds_list(out: Result) -> None:
+    """A kind of a class may print its own *"Class Skills"* line, and that is the list
+    its heroes pick from, dealt or made by hand. #2086."""
+    from combat_engine import chargen
+    from combat_engine.api import hero as page
+    from combat_engine.db import game
+    from combat_engine.story import Party, maker
+
+    lists: dict[tuple[str, str], dict[str, bool]] = {}
+    for row in game().execute("SELECT lower(class) AS c, build, skill, granted FROM class_skill"):
+        lists.setdefault((row["c"], row["build"]), {})[row["skill"]] = bool(row["granted"])
+    # What a class's own page lists, by the ref `class` holds.
+    plain = {row["c"]: set() for row in game().execute("SELECT lower(name) AS c FROM class")}
+    for row in game().execute("SELECT lower(c.name) AS c, s.skill FROM class_skill s"
+                              " JOIN class c ON c.ref = s.ref"):
+        plain[row["c"]].add(row["skill"])
+    own = sorted(k for k, page_says in lists.items()
+                 if k[1] and set(page_says) != plain.get(k[0], set())
+                 and k[1] in chargen.declared_chassis(k[0]))
+    out.that(len(own) >= 7, "seven kinds and more print a list that is not the class's",
+             f"{own}")
+
+    teach = {row["ref"] for row in game().execute(
+        "SELECT ref FROM feat WHERE trains <> '' OR trains_choice <> '' OR trains_from <> ''")}
+    seen, wrong, apart = {k: 0 for k in own}, [], []
+    for cls in sorted({c for c, _ in own}):
+        for seed in range(40):
+            sheet = Party.of([cls], level=1, seed=seed).sheets[0]
+            kind = (cls, sheet.chassis)
+            # An ancestry or a feat may teach any skill.
+            if kind not in seen or sheet.race in ("r3", "r7", "r52") or teach & set(sheet.feats):
+                continue
+            seen[kind] += 1
+            made = maker.dealt(cls, level=1, seed=seed)
+            if made != sheet:
+                apart.append((kind, seed))
+            for who in (sheet, made):
+                given = {s for s, sure in lists[kind].items() if sure}
+                if not given <= set(who.skills) <= set(lists[kind]):
+                    wrong.append((kind, seed, who.skills))
+    out.that(min(seen.values()) >= 3 and not wrong,
+             "a hero of each is trained from their own list, dealt or made by hand",
+             f"{seen}, wrong {wrong[:2]}")
+    out.that(not apart, "and the two ways of making one agree", f"{apart[:3]}")
+
+    short = []
+    for cls, kind in own:
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r1"})
+        [step] = [s for s in got.steps if s.key == "skill"]
+        offered = {o.ref for g in step.groups for s in g.slots for o in s.options}
+        if offered != {s for s, sure in lists[cls, kind].items() if not sure}:
+            short.append((cls, kind, sorted(offered)))
+        # A human picks one more from the same list.
+        got = page.draft(1, 3, "none", {"class:0": cls, "chassis:0": kind, "race:0": "r7"})
+        [step] = [s for s in got.steps if s.key == "skill"]
+        more = {o.ref for g in step.groups for s in g.slots for o in s.options}
+        if not more <= set(lists[cls, kind]):
+            short.append((cls, kind, "human", sorted(more)))
+    out.that(not short, "the hero page offers each its own list", f"{short[:2]}")
+
+
 def a_feat_reads_the_scores_the_hero_has(out: Result) -> None:
     """PHB p.28: the scores go up before the feat is picked, and the race's +2 is in
     them. So a prerequisite asks for the number on the board. #1989."""
@@ -182326,6 +182387,10 @@ DRIVERS = {
     "blade_implement": (
         a_swordmage_casts_through_the_blade,
         "a swordmage casts through the blade in hand, with the other hand free (#2045)",
+    ),
+    "own_skills": (
+        a_hero_is_trained_from_their_own_kinds_list,
+        "a kind of a class with its own skill list is trained from it (#2086)",
     ),
     "same_hero": (
         a_hero_is_the_same_in_every_fight,

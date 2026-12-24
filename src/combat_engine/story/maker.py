@@ -249,13 +249,13 @@ def ask_people(answer: Answerer, cls: str, build: chargen.Build,
 
 
 def ask_background(answer: Answerer, cls: str, dealt: str, records: set[str],
-                   show: int | None) -> str:
+                   show: int | None, chassis: str = "") -> str:
     """Where a hero comes from, and which of its skills gets the +2. #1762."""
     pool = dict(chargen._background_pool())
     if not pool:
         return dealt
     # First those with a skill the class trains in: the +2 adds to the training.
-    mine = {s.lower() for s in chargen.skill_pool(cls)[0]}
+    mine = {s.lower() for s in chargen.skill_pool(cls, chassis)[0]}
     refs = sorted(pool, key=lambda r: (not mine & set(pool[r]), r))[:show]
     options = [Option(ref=r) for r in ([] if dealt in refs else [dealt]) + refs]
     ref = options[answer(Question(
@@ -400,7 +400,7 @@ def interview(
     # Dealt on its own key, so asking moves no other draw. #1156, #1762.
     history = ask_background(
         answer, cls, chargen.deal_background(Random(f"{seed}:{cls}:background")),
-        records, show)
+        records, show, chassis)
     theme = ask_theme(answer, show)
     god = (chargen.deal_deity(Random(f"{seed}:{cls}:deity"), cls)
            if chargen.DEAL_DEITY else "")
@@ -583,7 +583,7 @@ def interview(
     # and the kit comment above records it catching exactly this shape when
     # `#1101` pinned one dealer and not the other. Same key, same stream.
     dealt_skills = sorted(chargen._trained_skills(
-        cls, list(taken), Random(f"{seed}:{cls}:skills"), race))
+        cls, list(taken), Random(f"{seed}:{cls}:skills"), race, chassis=chassis))
     # **And now it is ASKED, which is `#793`'s skills item.** The field,
     # the dealer's `wanted=` parameter and `meets`' skill branch all
     # already existed -- what did not was a question, so a person walked
@@ -598,8 +598,8 @@ def interview(
     # every default reproduces `Party.of` field for field -- the property
     # this whole function is built around and the one
     # `drivers.chargen_defaults` asserts.
-    pool, picks = chargen.skill_pool(cls)
-    granted = set(chargen.given_skills(cls, race))
+    pool, picks = chargen.skill_pool(cls, chassis)
+    granted = set(chargen.given_skills(cls, race, chassis))
     # The dealer's pool picks, in its order. Anything else the dealt set
     # holds is a feat's or a feature's training -- `FEATURE_TRAINS` and
     # the racial traits -- and is carried through untouched rather than
@@ -619,7 +619,7 @@ def interview(
     # else", which is what `extra` is.
     extra = set(dealt_skills) - granted - set(want)
     picked: list[str] = []
-    more = chargen.race_skill_pool(cls, race)
+    more = chargen.race_skill_pool(cls, race, chassis)
     owed = next((s for s in sorted(extra) if s in more), "")
     extra.discard(owed)
     if owed and more == pool:

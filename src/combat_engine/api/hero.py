@@ -156,6 +156,7 @@ class _Asked:
         self.of = cls
         self.seen: Counter[str] = Counter()
         self.slots: list[tuple[str, maker.Question, int, int]] = []
+        self.chassis = ""
         self.build = ""
         self.race = ""
 
@@ -175,7 +176,8 @@ class _Asked:
         raised = line.taken(leg) if line is not None else []
         return (chargen.scores_for(chargen.CLASSES[self.of], leg)[ability]
                 + 2 * (ability in raised)
-                + 10 * (skill in {s.lower() for s in chargen.skill_pool(self.of)[0]}))
+                + 10 * (skill in {
+                    s.lower() for s in chargen.skill_pool(self.of, self.chassis)[0]}))
 
     def _best(self, q: maker.Question, kind: str, slot: str) -> int:
         """Which option to suggest: the best for this hero.
@@ -247,7 +249,7 @@ class _Asked:
         q.meant = said in refs or q.key in ("build", "opens")
         if q.key == "class":
             self.of = refs[took]
-        elif q.key in ("build", "race"):
+        elif q.key in ("chassis", "build", "race"):
             setattr(self, q.key, refs[took])
         self.slots.append((slot, q, took, first))
         return took

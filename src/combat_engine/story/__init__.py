@@ -802,7 +802,8 @@ class Party:
             # 4 of 4 pinned characters differed across four fight seeds.
             # Its own stream, keyed the way the others are.
             trained = sorted(_trained_skills(
-                key, list(taken), Random(f"{seed}:{key}:skills"), race))
+                key, list(taken), Random(f"{seed}:{key}:skills"), race,
+                chassis=chassis))
             # **And the background, for the reason directly above.** `spawn`
             # deals one off the *fight's* seed, so the same cleric came out
             # of three fights with three histories and three different
