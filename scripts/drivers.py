@@ -104960,6 +104960,7 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
     from pathlib import Path
 
     from combat_engine.engine import Ident
+    from combat_engine.engine.query import alive
     from combat_engine.story import module as mod
     from combat_engine.story import run as run_mod
     from combat_engine.story import save as save_mod
@@ -105078,6 +105079,65 @@ def one_that_got_away_warns_the_next_room(out: Result) -> None:
              and left.fled["a"] == campaign.fled["a"],
              "word can come without those who brought it",
              f"{alone.surprised} {alone.joined} {left.fled}")
+
+    # -- the party leaves, and comes back -------------------------------------
+    # The room's own are the same creature as the ones who ran, so only who is
+    # who can tell them apart. The goal is to last two rounds: everybody can
+    # still be standing, on either side, when the first visit ends.
+    twice = mod.parse(
+        {"id": "probe", "party_level": 3, "party_size": 5, "start": "a",
+         "scenes": [
+             {"id": "a", "kind": "combat", "name": "A", "exits": ["b"],
+              "foes": [foe("zz one", 4, quits=runs)]},
+             {"id": "b", "kind": "combat", "name": "B", "exits": [],
+              "foes": [foe("zz one", 2)], "warned": told,
+              "objective": {"kind": "survive", "rounds": 2}}]},
+        Path("<driver>"))
+    stood: list[list[int]] = []
+    lives: list[list[bool]] = []
+    reaped = run_mod.harvest
+
+    def who(world: World, foes: list[int], *rest: object) -> list[str]:
+        stood.append(list(foes))
+        return real(world, foes, *rest)
+
+    def count(world: World, party: object) -> None:
+        lives.append([alive(world, e) for e in stood[-1]])
+        reaped(world, party)
+
+    run_mod.stand = who  # ty: ignore[invalid-assignment]
+    run_mod.harvest = count  # ty: ignore[invalid-assignment]
+    # The same dice for both rooms, so both draw the same creature.
+    dice = run_mod._stream
+    run_mod._stream = (  # ty: ignore[invalid-assignment]
+        lambda c, _scene, what: dice(c, twice.scene("a"), what))
+    visits = []
+    try:
+        for seed in range(1, 13):
+            mine = run_mod.begin(twice, seed=seed)
+            mine.scene, mine.fled = "b", {"a": {"zz one": 2}}
+            first = run_mod.step(mine, twice, record=False)
+            if first.quit or len(mine.party.sheets) < 3:
+                continue
+            up = lives[-1]
+            mine.scene, mine.ended = "b", ""
+            for sheet in mine.party.sheets:
+                sheet.hp = None
+            again = run_mod.step(mine, twice, record=False)
+            visits.append(((sum(up[:2]), sum(up[2:])),
+                           (len(again.enemies), len(again.joined)),
+                           first.enemies[0] == first.joined[0]))
+    finally:
+        run_mod.stand, run_mod.harvest = real, reaped
+        run_mod._stream = dice
+    out.that(bool(visits) and all(same for *_, same in visits)
+             and all(a == b for a, b, _ in visits),
+             "on a second visit those still standing are there, of both kinds, "
+             "and nobody else", f"{visits}")
+    out.that(any(own < came for (own, came), *_ in visits)
+             and any(came < own for (own, came), *_ in visits),
+             "though they are the same creature, and either may be the one that "
+             "died", f"{visits}")
 
     # -- only some of them bring word -----------------------------------------
     some = mod.parse(

@@ -54,6 +54,8 @@ class Quitting:
     running: set[int] = field(default_factory=set)
     #: Refs that left, and refs that gave up and were not hit again.
     ran: list[str] = field(default_factory=list)
+    #: The same, by who it was on this board.
+    left: dict[int, str] = field(default_factory=dict)
     #: Of those, the ones that got away: the page's name, and how many. #2098.
     fled: dict[str, int] = field(default_factory=dict)
     #: Had their one chance to give up.
@@ -125,7 +127,8 @@ class Quitting:
         foes = self._foes()
         if foes and not self._fighting():
             for eid in foes:
-                self.ran.append(self.world.need(eid, Ident).ref)
+                self.ran.append(self._who(eid))
+                self.left[eid] = self._who(eid)
                 self.world.add(eid, Side(Team.NEUTRAL))
             self.say(f"Only {len(foes)} left, and they have given up.",
                      "Nobody is left who wants to fight.")
@@ -200,6 +203,7 @@ class Quitting:
         ref = self._who(eid)
         self.running.discard(eid)
         self.ran.append(ref)
+        self.left[eid] = ref
         self.fled[part.name] = self.fled.get(part.name, 0) + 1
         self.say(f"{ref} runs, and is gone.",
                  part.quits.says
