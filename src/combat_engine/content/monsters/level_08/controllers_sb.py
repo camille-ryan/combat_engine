@@ -1136,8 +1136,7 @@ def m5583a3(c: Cast) -> None:
     )
     if foe is None:
         return
-    landed = c.basic(on=foe, who=victim)
-    if landed:
+    if c.basic(on=foe, who=victim) and c.landed:
         c.temp_hp(10, on=victim)
 
 

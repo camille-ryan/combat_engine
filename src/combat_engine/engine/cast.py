@@ -26,6 +26,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -495,6 +496,10 @@ class Cast:
     origin: Square | None = None
     #: The most recent attack this cast rolled. `c.landed` reads off it.
     result: AttackResult | None = None
+    #: The last swing handed to `basic`, `charge_at` or `grant_attack`, when
+    #: that came after this row's own. Only `c.landed` reads it: in `result`
+    #: it would make the row's later damage count as that attack's.
+    _lent: AttackResult | None = None
     #: **A result to use instead of rolling**, consumed by the one funnel in
     #: `Cast.attack`. `resolve.replay` sets it so a body re-run for one
     #: target applies the outcome of a roll that has **already** been made
@@ -5984,6 +5989,7 @@ class Cast:
         from .components import Powers
         from .dsl import get, use
 
+        self._lent = AttackResult()
         target = self._who(on)
         if target is None or not alive(self.world, who):
             return False
@@ -6080,12 +6086,13 @@ class Cast:
             # the ally makes a basic attack" hands the swing to a creature
             # that is no longer alive, and `usable`'s act gate refuses it
             # without the event that explains why it should not.
-            return use(
-                self.world, who, chosen, targets=[target], spend=False,
-                trigger=trigger if trigger is not None else self.trigger,
-                granted_by=self.me, granted_via=self.ref,
-                reentrant=reentrant, ignoring=ignoring,
-            )
+            with self._noting(who, chosen, target):
+                return use(
+                    self.world, who, chosen, targets=[target], spend=False,
+                    trigger=trigger if trigger is not None else self.trigger,
+                    granted_by=self.me, granted_via=self.ref,
+                    reentrant=reentrant, ignoring=ignoring,
+                )
         finally:
             if lent and known is not None and chosen in known.known:
                 known.known.remove(chosen)
@@ -6487,6 +6494,22 @@ class Cast:
         step(self.world, other, here, kind=kind, mode="walk")
         return True
 
+    @contextmanager
+    def _noting(self, swinger: int, ref: str, target: int) -> Iterator[None]:
+        """Keep the roll of a swing made by another row, for `c.landed`."""
+        from .events import PowerResolved
+
+        def note(ev: PowerResolved) -> None:
+            if ev.actor == swinger and ev.power == ref and ev.rolls:
+                at = [r for r in ev.rolls if r.target == target]
+                self._lent = (at or ev.rolls)[-1]
+
+        sub = self.world.bus.on(PowerResolved, note)
+        try:
+            yield
+        finally:
+            self.world.bus.off(sub)
+
     def basic(
         self,
         *,
@@ -6553,6 +6576,7 @@ class Cast:
         from .components import Powers
         from .dsl import basic_options, use
 
+        self._lent = AttackResult()
         attacker = self.me if who is None else who
         target = self._who(on)
         if target is None:
@@ -6647,17 +6671,18 @@ class Cast:
         if arming is not None:
             arming.swinging = with_
         try:
-            if origin is not None:
+            with self._noting(attacker, ref, target):
+                if origin is not None:
+                    return use(
+                        self.world, attacker, ref, origin=origin, spend=False,
+                        trigger=self.trigger,
+                        granted_by=self.me, granted_via=self.ref,
+                    )
                 return use(
-                    self.world, attacker, ref, origin=origin, spend=False,
+                    self.world, attacker, ref, targets=[target], spend=False,
                     trigger=self.trigger,
                     granted_by=self.me, granted_via=self.ref,
                 )
-            return use(
-                self.world, attacker, ref, targets=[target], spend=False,
-                trigger=self.trigger,
-                granted_by=self.me, granted_via=self.ref,
-            )
         finally:
             if arming is not None:
                 arming.swinging = was
@@ -6744,6 +6769,7 @@ class Cast:
         # Consumed rather than read, so a body with two roll sites stages
         # only its first: the second rolls normally, which is what a power
         # whose second swing is a fresh attack means. `#1314`.
+        self._lent = None
         if self.staged is not None:
             self.result = self.staged
             self.staged = None
@@ -6836,10 +6862,15 @@ class Cast:
     def landed(self) -> bool:
         """Did the last attack hit? `c.hit()` is the damage; this is the question.
 
+        After `basic`, `charge_at` or `grant_attack` it answers for that
+        swing, and one that was never made did not hit. Those three return
+        whether the swing was **made**.
+
         Rarely needed -- `if c.strike():` already answers it -- but a body
         that rolls once and then branches twice wants to ask again.
         """
-        return self.result is not None and self.result.hit
+        last = self._lent if self._lent is not None else self.result
+        return last is not None and last.hit
 
     @property
     def crit(self) -> bool:
@@ -9013,6 +9044,7 @@ class Cast:
         def _keep(ev: Any) -> None:
             if ev.actor == actor and ev.power == ref and ev.rolls:
                 self.result = ev.rolls[-1]
+                self._lent = None
 
         sub = self.world.bus.on(_PowerResolved, _keep)
         try:
@@ -16440,6 +16472,7 @@ class Cast:
         # charge one creature of its choice". `c.grant_attack` hands over
         # the swing without the move or the flag, which is the half of that
         # line that matters.
+        self._lent = AttackResult()
         runner = who if who is not None else self.me
         # **The second door a charge comes through**, so it sets the same
         # flag `actions.execute` does: `query.charging` has to be true for
@@ -16472,11 +16505,12 @@ class Cast:
                     ref = self.world.decide(
                         runner, "choose", offered, "which attack to make"
                     )
-            return use(
-                self.world, runner, ref, targets=[victim], spend=False,
-                charge=True, granted_by=self.me, granted_via=self.ref,
-                ignoring=ignoring,
-            )
+            with self._noting(runner, ref, victim):
+                return use(
+                    self.world, runner, ref, targets=[victim], spend=False,
+                    charge=True, granted_by=self.me, granted_via=self.ref,
+                    ignoring=ignoring,
+                )
         finally:
             if mover is not None:
                 mover.charging = was_charging

@@ -3280,7 +3280,7 @@ def m6655a6(c: Cast) -> None:
         foe = next((f for f in _adjacent_foes(c) if f not in struck), None)
         if foe is not None:
             struck.add(foe)
-            if c.basic(on=foe):
+            if c.basic(on=foe) and c.landed:
                 c.ongoing(5, DamageType.FIRE, on=foe)
 
 

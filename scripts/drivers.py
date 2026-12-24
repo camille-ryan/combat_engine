@@ -45937,6 +45937,94 @@ def one_of_several_ends_alone(out: Result) -> None:
              " with the first still standing", f"{own}")
 
 
+def a_lent_swing_pays_only_when_it_lands(out: Result) -> None:
+    """*"If the attack hits"*, about a swing another row makes. #2034.
+
+    `c.basic`, `c.charge_at` and `c.grant_attack` return whether the swing was
+    made. Rows read that as a hit, and rows that asked `c.landed` got the
+    caster's own older roll or nothing. Each is played on a 20 and on a 2, so
+    neither always paying nor never paying can pass.
+    """
+    from combat_engine.content import loader
+    from combat_engine.engine import dsl
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Health
+    from combat_engine.engine.types import Defense, Team
+
+    def played(card: str, ref: str, roll: int, gap: int) -> tuple[list[str], int]:
+        """What the row left on its victim, and the damage it took."""
+        world, _, _ = _board()
+        me = loader.spawn(world, card, (2, 2), team=Team.ENEMY)
+        foe = loader.spawn(world, "m15", (2 + gap, 2), team=Team.PC)
+        body = world.need(foe, Health)
+        body.hp = body.max_hp = 500
+        world.rng.loaded = roll
+        made = dsl.use(world, me, ref, targets=[foe], spend=False)
+        left = [e.label for e in world.effects.live.values()
+                if e.owner == foe and e.source == me]
+        return (left if made else ["not made"]), 500 - body.hp
+
+    hit, _ = played("m3827", "m3827a2", 20, 1)
+    miss, _ = played("m3827", "m3827a2", 2, 1)
+    out.that("m3827a2 mark" in hit, "a basic attack that hits marks its target"
+             " (m3827a2)", f"{hit}")
+    out.that(miss == [], "and one that misses does not", f"{miss}")
+
+    _, struck = played("m3289", "m3289a2", 20, 4)
+    after, missed = played("m3289", "m3289a2", 2, 4)
+    out.that(struck > 0, "a charge that hits deals its damage (m3289a2)",
+             f"{struck}")
+    out.that(after != ["not made"] and missed == 0,
+             "and one that misses deals no extra dice", f"{after}, {missed}")
+
+    # -- a hit of its own first, then a swing by its victim ---------------
+    def forced(lent_roll: int, near: bool) -> tuple[bool, bool]:
+        world, _, _ = _board()
+        me = loader.spawn(world, "m15", (2, 2), team=Team.PC)
+        foe = loader.spawn(world, "m3827", (3, 2), team=Team.ENEMY)
+        mate = loader.spawn(world, "m15", (4, 2) if near else (12, 12),
+                            team=Team.ENEMY)
+        c = Cast(world=world, me=me, ref="drivers", targets=[foe], target=foe)
+        world.rng.loaded = 20
+        c.attack(30, Defense.AC, on=foe)
+        world.rng.loaded = lent_roll
+        return c.grant_attack(foe, on=mate), c.landed
+
+    out.that(forced(20, True) == (True, True),
+             "a granted swing that hits reads as landed", f"{forced(20, True)}")
+    out.that(forced(2, True) == (True, False),
+             "one that misses does not, whatever the row's own attack did",
+             f"{forced(2, True)}")
+    out.that(forced(20, False) == (False, False),
+             "and one that was never made does not either", f"{forced(20, False)}")
+
+    # -- the same of a charge ---------------------------------------------
+    ran = []
+    for roll in (20, 2):
+        world, _, _ = _board()
+        me = loader.spawn(world, "m3289", (2, 2), team=Team.ENEMY)
+        foe = loader.spawn(world, "m15", (6, 2), team=Team.PC)
+        c = Cast(world=world, me=me, ref="drivers", targets=[foe], target=foe)
+        world.rng.loaded = roll
+        ran.append((c.charge_at(foe), c.landed))
+    out.that(ran == [(True, True), (True, False)],
+             "a charge reads as landed on a hit and not on a miss", f"{ran}")
+
+    # -- the row's own next attack is the last one again ------------------
+    world, _, _ = _board()
+    me = loader.spawn(world, "m15", (2, 2), team=Team.PC)
+    foe = loader.spawn(world, "m15", (3, 2), team=Team.ENEMY)
+    c = Cast(world=world, me=me, ref="drivers", targets=[foe], target=foe)
+    world.rng.loaded = 20
+    c.basic(on=foe)
+    lent = c.landed
+    world.rng.loaded = 2
+    c.attack(-30, Defense.AC, on=foe)
+    out.that(lent and not c.landed,
+             "an attack of its own afterwards is the one asked about",
+             f"{lent}, {c.landed}")
+
+
 def printed_saves(out: Result) -> None:
     """A creature rolls its saves with the number its card prints. #2048.
 
@@ -183559,6 +183647,9 @@ DRIVERS = {
     "one_of_several_ends_alone": (one_of_several_ends_alone,
                                   "ending one of several zones or conjurations"
                                   " leaves the others, and what they hold"),
+    "a_lent_swing_pays_only_when_it_lands": (
+        a_lent_swing_pays_only_when_it_lands,
+        "a rider on another row's swing is paid on a hit and not on a miss"),
     "printed_saves": (printed_saves,
                       "elites, solos and everyone else save with the number"
                       " their card prints, and an old database says so"),

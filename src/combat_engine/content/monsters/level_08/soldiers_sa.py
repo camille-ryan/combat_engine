@@ -2389,8 +2389,7 @@ def m5582a5(c: Cast) -> None:
     )
     if foe is None:
         return
-    landed = c.basic(on=foe, who=victim)
-    if landed:
+    if c.basic(on=foe, who=victim) and c.landed:
         c.temp_hp(10, on=victim)
 
 
@@ -3858,10 +3857,10 @@ def m6546a2(c: Cast) -> None:
     foe = next((f for f in c.enemies() if c.adjacent_to(mate, f)), None)
     if foe is None:
         return
-    landed = (
+    made = (
         c.charge_at(foe, who=mate) if not c.adjacent_to(mate, foe) else c.basic(on=foe, who=mate)
     )
-    if landed:
+    if made and c.landed:
         c.flat(5, on=foe)
 
 
@@ -3874,7 +3873,7 @@ def m6546a3(c: Cast) -> None:
     foe = getattr(c.trigger, "actor", None)
     if foe is None:
         return
-    if c.basic(on=foe):
+    if c.basic(on=foe) and c.landed:
         c.flat(5, on=foe)
 
 
