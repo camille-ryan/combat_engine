@@ -1006,6 +1006,11 @@ def _stat_block(row) -> str:  # noqa: ANN001
     immune = json.loads(row["immune"] or "[]")
     if immune:
         lines.append("Immune " + ", ".join(immune))
+    saves = json.loads(row["saves"] or "{}")
+    if saves:
+        lines.append("Saving Throws " + ", ".join(
+            f"{v:+d}" + ("" if k == "all" else f" against {k}")
+            for k, v in saves.items()))
     lines.append("(these numbers load from game.db -- do not hand-write them)")
     return "\n".join(lines)
 

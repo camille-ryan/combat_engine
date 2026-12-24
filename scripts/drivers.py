@@ -45828,6 +45828,136 @@ def printed_regeneration(out: Result) -> None:
                  f"healed {spared}")
 
 
+def printed_saves(out: Result) -> None:
+    """A creature rolls its saves with the number its card prints. #2048.
+
+    The numbers below were copied from the cards by hand, not read from the
+    column, so a parser that misreads a card goes red here. Each throw is the
+    one a real turn end makes.
+    """
+    import sqlite3
+
+    from combat_engine.content import loader
+    from combat_engine.engine.cast import Cast
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.dsl import REGISTRY
+    from combat_engine.engine.durations import When
+    from combat_engine.engine.events import SavingThrow
+    from combat_engine.engine.types import Condition, DamageType, Keyword
+
+    def laid_by(word: Keyword, *, without: tuple[Keyword, ...] = ()) -> str:
+        return next(r for r, p in sorted(REGISTRY.items())
+                    if word in p.keywords and not set(without) & set(p.keywords))
+
+    three = (Keyword.CHARM, Keyword.FEAR, Keyword.POISON)
+    plain = next(r for r, p in sorted(REGISTRY.items())
+                 if r.startswith("m") and not set(three) & set(p.keywords))
+    holds: dict[str, dict[str, Any]] = {
+        "dazed": {"label": plain, "conditions": [Condition.DAZED]},
+        "slowed": {"label": plain, "conditions": [Condition.SLOWED]},
+        "weakened": {"label": plain, "conditions": [Condition.WEAKENED]},
+        "fire burn": {"label": plain, "ongoing": (5, DamageType.FIRE)},
+        "poison burn": {"label": plain, "ongoing": (5, DamageType.POISON)},
+        "charm": {"label": laid_by(Keyword.CHARM, without=three[1:]),
+                  "conditions": [Condition.DAZED]},
+        "fear": {"label": laid_by(Keyword.FEAR, without=(three[0], three[2])),
+                 "conditions": [Condition.DAZED]},
+    }
+
+    def throw(ref: str, hold: str, die: int = 10,
+              first: str = "") -> SavingThrow | None:
+        """The throw it makes at the end of its own turn."""
+        world, me, _ = _board()
+        eid = loader.spawn(world, ref, (10, 10))
+        if world.encounter is None or world.get(eid, Position) is None:
+            return None
+        world.encounter.join(eid)
+        if first:
+            REGISTRY[first].body(Cast(world=world, me=eid, ref=first))
+        world.effects.apply(eid, me, When.SAVE_ENDS, **holds[hold])
+        seen: list[SavingThrow] = []
+
+        def note(ev: SavingThrow) -> None:
+            if ev.actor == eid:
+                seen.append(ev)
+
+        world.bus.on(SavingThrow, note)
+        for _ in range(60):
+            world.rng.loaded = die
+            world.encounter.advance()
+            if seen:
+                return seen[0]
+        return None
+
+    #: ref, what the card is, and hold -> the bonus its card prints.
+    cards: list[tuple[str, str, dict[str, int]]] = [
+        ("m728", "an elite printing +2", {"dazed": 2, "charm": 2}),
+        ("m43", "a solo printing +5", {"dazed": 5, "fire burn": 5}),
+        ("m915", "a solo printing +4", {"dazed": 4}),
+        ("m896", "an elite printing no line", {"dazed": 0, "charm": 0}),
+        ("m15", "a standard creature printing no line",
+         {"dazed": 0, "charm": 0, "fire burn": 0}),
+        ("m960", "an elite printing +2, and +7 against charm",
+         {"dazed": 2, "charm": 7, "fear": 2}),
+        ("m961", "a standard creature printing +5 against charm",
+         {"dazed": 0, "charm": 5, "fear": 0}),
+        ("m177", "one printing 5 against charm, with no plus sign",
+         {"dazed": 0, "charm": 5}),
+        ("m5843", "an elite printing +2, and +5 against fear",
+         {"dazed": 2, "fear": 5, "charm": 2}),
+        ("m4449", "an elite printing +2, and +7 against poison",
+         {"dazed": 2, "poison burn": 7, "fire burn": 2}),
+        ("m3474", "a solo printing +5, and +7 against ongoing damage",
+         {"dazed": 5, "fire burn": 7}),
+        ("m5476", "an elite printing +2, and +4 against being slowed",
+         {"dazed": 2, "slowed": 4}),
+        ("m5391", "a standard creature printing +5 against weakened",
+         {"dazed": 0, "weakened": 5}),
+        ("m9000001", "the book's elite printing +2", {"dazed": 2}),
+    ]
+    for ref, what, printed in cards:
+        got = {}
+        for hold in printed:
+            ev = throw(ref, hold)
+            got[hold] = None if ev is None else ev.bonus
+        out.that(got == printed, f"{what} rolls with exactly that ({ref})",
+                 f"rolled with {got}, the card prints {printed}")
+
+    # The die has to feel it: 5 saves for the solo and for nobody else here.
+    ended = {ref: (ev := throw(ref, "dazed", die=5)) is not None and ev.saved
+             for ref in ("m43", "m728", "m15")}
+    out.that(ended == {"m43": True, "m728": False, "m15": False},
+             "a 5 on the die frees the solo, and not the elite or the standard",
+             f"{ended}")
+
+    both = throw("m850", "charm", first="m850a4")
+    out.that(both is not None and both.bonus == 4,
+             "m850a4 is already in its printed +4 against charm, so using it"
+             " pays nothing twice",
+             f"rolled with {both.bonus if both else None}")
+
+    # -- a database from before the column --------------------------------
+    old = sqlite3.connect(":memory:")
+    old.row_factory = sqlite3.Row
+    where: Any = loader
+    now = where.game
+    now().backup(old)
+    old.execute("ALTER TABLE monster DROP COLUMN saves")
+    said = ""
+    world, _, _ = _board()
+    where.game = lambda: old
+    try:
+        loader.spawn(world, "m43", (10, 10))
+    except RuntimeError as why:
+        said = str(why)
+    finally:
+        where.game = now
+        old.close()
+    out.that("older than this code" in said and "rebuild" in said,
+             "an old database stops the spawn and says to rebuild",
+             said or "it spawned without a word")
+
+
 def sealed_space(out: Result) -> None:
     """"An enemy cannot enter this creature's space by any means."
 
@@ -182868,6 +182998,9 @@ DRIVERS = {
     "printed_regeneration": (printed_regeneration,
                              "a stat block's Regeneration heals it, and its"
                              " printed clause stops it"),
+    "printed_saves": (printed_saves,
+                      "elites, solos and everyone else save with the number"
+                      " their card prints, and an old database says so"),
     "conjurer_count": (conjurer_count,
                        "\"Initiative as conjurer\": the servant acts on the"
                        " summoner's count"),

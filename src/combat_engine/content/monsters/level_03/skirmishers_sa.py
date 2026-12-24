@@ -3610,16 +3610,9 @@ def m850a3(c: Cast) -> None:
     target=NO_TARGET,
 )
 def m850a4(c: Cast) -> None:
-    """Gated on the *effect's* keywords, which the save context carries:
-    `durations` reads them off the label of whatever laid the hold, so
-    "against fear or charm effects" is a real narrowing rather than a flat
-    bonus that would be too generous in every other save it took."""
-    c.bonus(
-        "save", 2, on=c.me, until=When.ENCOUNTER,
-        when=lambda ctx: bool(
-            set(ctx.get("keywords", ())) & {Keyword.FEAR, Keyword.CHARM}
-        ),
-    )
+    """Lays nothing: the printed `Saving Throws` line is +2, and +4 against
+    these two, so it already counts this. `loader` pays that line. #2048."""
+    c.note(f"{c.ref}: already in its printed saving throws")
 
 
 # --------------------------------------------------------------------------
