@@ -663,6 +663,10 @@ def interview(
     # over a card takes one back, so a hand pinned before the swap is a hand
     # `spawn` would then alter -- the drift `Sheet.powers` exists to stop.
     kept = chargen.power_swap(list(hand), list(taken), record=records)
+    # A class feature that a feat took goes with the choice made inside it. #2126.
+    gone = {r.split(":", 2)[2] for r in records if r.startswith("traded:")}
+    records -= {r for r in records if r.startswith("option:")
+                and any(r.startswith(f"option:{ref}:") for ref in gone)}
     # **The kit too, because this is the second dealer and they must not
     # fork.** `drivers.chargen_defaults` asserts that `dealt()` and
     # `Party.of` produce the identical `Sheet`, and it caught exactly this:
