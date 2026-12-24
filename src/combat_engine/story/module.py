@@ -1677,6 +1677,9 @@ class Scene:
     no_night: str = ""
     #: What happens while they sleep here, where the page says so.
     asleep: str = ""
+    #: The page's own ending, read out if nobody in the party lives through
+    #: this fight. **Said to the players.** #2027.
+    if_wiped: str = ""
 
     #: The puzzle a `puzzle` scene runs. #960.
     puzzle: Puzzle | None = None
@@ -3069,6 +3072,9 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
     if ahead and not rolls:
         problems.append(f"{where}: ahead is only read where a challenge is "
                         "rolled")
+    if raw.get("if_wiped") and kind != "combat":
+        problems.append(f"{where}: if_wiped is what is read when a fight kills "
+                        f"the whole party, and a {kind} scene has no fight")
     if_lost = raw.get("xp_if_lost", False)
     if not isinstance(if_lost, bool):
         problems.append(f"{where}: xp_if_lost must be true or false, got "
@@ -3670,6 +3676,7 @@ def _as_scene(raw: Any, index: int, problems: list[str]) -> Scene | None:
         no_rest=str(raw.get("no_rest", "")).strip(),
         no_night=str(raw.get("no_night", "")).strip(),
         asleep=str(raw.get("asleep", "")).strip(),
+        if_wiped=str(raw.get("if_wiped", "")).strip(),
     )
 
 
