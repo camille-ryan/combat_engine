@@ -148700,6 +148700,191 @@ def foes_start_where_the_page_says(out: Result) -> None:
              "or a place for a foe who is not here yet")
 
 
+def a_wall_across_a_room_cuts_nobody_off(out: Result) -> None:
+    """A `divided` room has a wall with ways through that everybody fits. #2056
+
+    A foe that can't reach the party isn't in the fight, and a big one does
+    not fit through a small gap. So the board of a real scene is walked, with
+    each foe's own size, from where it starts to somebody it can stand beside.
+    """
+    import copy
+    from pathlib import Path
+
+    from combat_engine.db import game, localisation
+    from combat_engine.engine import Encounter, Side, Team
+    from combat_engine.engine.components import Position
+    from combat_engine.engine.grid import distance
+    from combat_engine.engine.movement import standing_at
+    from combat_engine.story import cast_list, run
+    from combat_engine.story import module as mod
+
+    def raw(wide, high, many=6, big="", stands=None, level=3):  # noqa: ANN001, ANN202
+        line = {"count": many, "name": big or "zz helper",
+                "rank": "standard" if big else "minion", "level": level}
+        if stands:
+            line["stands"] = stands
+        return {"id": "p", "party_level": level, "party_size": 5, "start": "f",
+                "scenes": [{
+                    "id": "f", "kind": "combat", "name": "F", "exits": [],
+                    "sets": "A hall.", "xp": 2000,
+                    "room": {"width": wide, "height": high, "kind": "divided"},
+                    "foes": [{"count": 1, "name": "zz chief", "level": 3},
+                             line]}]}
+
+    class Stop(Exception):
+        pass
+
+    def board(said: dict, seed: int):  # noqa: ANN202
+        book = mod.parse(copy.deepcopy(said), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        held: list = []
+
+        def look(self, *_a, **_k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            held.append(self.world)
+            raise Stop
+
+        was = Encounter.start
+        Encounter.start = look
+        try:
+            run.step(campaign, book, record=False)
+        except Stop:
+            pass
+        finally:
+            Encounter.start = was
+        return held[0]
+
+    def of(world, team):  # noqa: ANN001, ANN202
+        return [e for e, side in sorted(world.each(Side)) if side.team is team
+                and world.get(e, Position) is not None]
+
+    def walled(world, x: int) -> list[int]:  # noqa: ANN001
+        return [y for y in range(world.grid.height)
+                if (x, y) in world.grid.blocking]
+
+    def reaches(world, eid: int) -> bool:  # noqa: ANN001
+        """Can it walk, at its own size, to a square beside the party?"""
+        pos = world.need(eid, Position)
+        near = {q for e in of(world, Team.PC)
+                for q in world.need(e, Position).squares}
+        seen, todo = {pos.square}, [pos.square]
+        while todo:
+            at = todo.pop()
+            if any(distance(a, b) <= 1 for a in standing_at(pos, at)
+                   for b in near):
+                return True
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    to = (at[0] + dx, at[1] + dy)
+                    if to not in seen and all(
+                            world.grid.passable(q)
+                            for q in standing_at(pos, to)):
+                        seen.add(to)
+                        todo.append(to)
+        return False
+
+    called = {}
+    for want in ("large", "huge", "gargantuan"):
+        for (ref,) in game().execute(
+                "SELECT ref FROM monster WHERE size = ? AND level BETWEEN 2"
+                " AND ? ORDER BY ref",
+                (want, 12 if want == "gargantuan" else 8)):
+            word = (localisation().get(ref) or {}).get("name", "")
+            if cast_list.usable(ref) and cast_list.find_by_name(word) == ref:
+                called[want] = word
+                break
+    if len(called) < 3:
+        out.skip("no localisation, so no big creature can be asked for")
+        return
+
+    # One too big for any way through: the room goes undivided and says so.
+    giant = called.pop("gargantuan")
+    for late in (False, True):
+        said = raw(16, 12, 1, giant, level=10)
+        if late:
+            said["scenes"][0]["foes"][1]["at"] = 3
+        world = board(said, 1)
+        out.that(len(walled(world, 7)) < 6 and all(
+                     reaches(world, e) for e in of(world, Team.ENEMY)),
+                 "a creature sixteen squares big"
+                 + (" on its way" if late else "") + " means no wall")
+    book = mod.parse(raw(16, 12, 1, giant, level=10), Path("<driver>"))
+    made = run.step(run.begin(book, seed=1), book, record=False)
+    out.that(any("too big for a way through" in n for n in made.notes)
+             and not any("where it stands is ours" in n for n in made.notes),
+             "and the notes say why", f"{made.notes}")
+
+    # The wall of each, worked out here and not asked of the code: just short
+    # of the middle, and a way through near each end.
+    sizes = {(12, 9): 5, (13, 10): 5, (16, 12): 7, (20, 16): 9, (24, 24): 11}
+    open_wall, cut_off, wrong_side, most = [], [], [], 0
+    for (wide, high), x in sizes.items():
+        for big in ("", *called.values()):
+            for stands in (None, "in the way", "spread"):
+                for seed in range(1, 7):
+                    world = board(raw(wide, high, 6 if not big else 3, big,
+                                      stands), seed)
+                    tag = (wide, high, bool(big), stands, seed)
+                    if not (3 <= len(walled(world, x)) <= high - 6):
+                        open_wall.append(tag)
+                    foes = of(world, Team.ENEMY)
+                    most = max(most, *(len(world.need(e, Position).squares)
+                                       for e in foes))
+                    if not all(reaches(world, e) for e in foes):
+                        cut_off.append(tag)
+                    if any(q[0] < x for e in foes
+                           for q in world.need(e, Position).squares) or any(
+                               q[0] >= x for e in of(world, Team.PC)
+                               for q in world.need(e, Position).squares):
+                        wrong_side.append(tag)
+    out.that(not open_wall, "every such room has a wall, with six squares or"
+             " more open in it", f"{open_wall[:4]}")
+    out.that(most == 9, "a creature nine squares big was among the foes",
+             f"{most}")
+    out.that(not cut_off, "every foe can walk to the party, at its own size",
+             f"{len(cut_off)}: {cut_off[:4]}")
+    out.that(not wrong_side, "and starts on its own side, or in a way through",
+             f"{len(wrong_side)}: {wrong_side[:4]}")
+
+    # A dozen would fill four columns, and the fourth is past the wall.
+    crowd = [board(raw(16, 12, 19), seed) for seed in range(1, 4)]
+    out.that(all(min(q[0] for e in of(w, Team.ENEMY)
+                     for q in w.need(e, Position).squares) > 7 for w in crowd),
+             "and so does a crowd of twenty")
+
+    shut = []
+    for seed in range(1, 7):
+        world = board(raw(16, 12, 6, "", "in the way"), seed)
+        ways = [y for y in range(12) if y not in walled(world, 7)]
+        there = {q for e in of(world, Team.ENEMY)
+                 for q in world.need(e, Position).squares}
+        if not all((7, y) in there for y in ways):
+            shut.append((seed, ways, sorted(there)))
+    out.that(not shut, "six told to stand `in the way` stand in the ways"
+             " through", f"{shut[:1]}")
+
+    ended = []
+    for seed in (1, 2, 3):
+        book = mod.parse(raw(16, 12, 6, "", "in the way"), Path("<driver>"))
+        campaign = run.begin(book, seed=seed)
+        made = run.step(campaign, book, record=False)
+        ended.append((made.outcome, made.rounds))
+    out.that(all(o in ("won", "lost") and r < run.MAX_ROUNDS
+                 for o, r in ended),
+             "a fight over held doorways comes to an end", f"{ended}")
+    out.that(any("where it stands is ours" in n for n in made.notes),
+             "the notes say the wall is our choice", f"{made.notes}")
+
+    for wide, high in ((11, 12), (16, 8)):
+        try:
+            mod.parse(raw(wide, high), Path("<driver>"))
+            said = ""
+        except mod.ModuleError as no:
+            said = str(no)
+        out.that("a divided room is at least" in said,
+                 f"{wide}x{high} is too small to divide, and is refused",
+                 said)
+
+
 #: Backticked words in the importer brief that sit in a closed vocabulary's
 #: own paragraph and are **not** values of it. Each is allowed for a stated
 #: reason, the same shape as `cards.KNOWN` and `leaks.DEFERRED`.
@@ -184933,6 +185118,10 @@ DRIVERS = {
     "foe_stands": (
         foes_start_where_the_page_says,
         "foes start where the page says they stand (#2056)",
+    ),
+    "divided_room": (
+        a_wall_across_a_room_cuts_nobody_off,
+        "a wall across a room cuts nobody off (#2056)",
     ),
     "brief_agrees": (
         the_importer_brief_and_the_parser_agree,

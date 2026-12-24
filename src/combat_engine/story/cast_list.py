@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import replace
 from functools import lru_cache
 from random import Random
@@ -59,6 +60,7 @@ from random import Random
 from combat_engine.content import loader
 from combat_engine.db import game, localisation
 from combat_engine.engine.monster_math import LEVEL_REACH
+from combat_engine.engine.types import Size
 
 from . import BAND, SIDE, WORTH, budget, ceiling
 from .module import DIFFICULTY, FoeSpec, Scene
@@ -183,6 +185,17 @@ def _facts(ref: str) -> tuple[int, int, frozenset[str], str, str]:
         int(row[0] or 0), int(row[1] or 0), frozenset(words),
         (row[5] or "").strip().lower(), (row[6] or "standard").strip().lower(),
     )
+
+
+def biggest(refs: Iterable[str]) -> int:
+    """How many squares across the largest of these is. #2056."""
+    across = 1
+    for ref in refs:
+        row = game().execute(
+            "SELECT size FROM monster WHERE ref = ?", (ref,)).fetchone()
+        if row and row[0]:
+            across = max(across, Size(row[0]).squares)
+    return across
 
 
 def usable(ref: str) -> bool:

@@ -90,7 +90,12 @@ KINDS = ("roleplay", "skill_challenge", "combat", "rest", "puzzle", "vignette")
 #: What shape a stated room may be. An octagon and an irregular chamber
 #: need nothing new -- a cut corner is blocking squares, the same
 #: mechanism a pillar already uses. #974.
-ROOM_KINDS = ("rectangle", "octagon", "irregular")
+#: `divided` has a wall across it with ways through. #2056.
+ROOM_KINDS = ("rectangle", "octagon", "irregular", "divided")
+
+#: The smallest room a wall can cross with both sides still able to stand and
+#: a way through for the biggest creatures.
+DIVIDED_MIN = (12, 9)
 
 #: The smallest room worth fighting in, and the largest the engine will
 #: build. The printed table runs 6x8 to 10x16; the floor in use is 16x12,
@@ -2139,6 +2144,12 @@ def _as_room(
         problems.append(
             f"{where}: room kind {kind!r} is not one of "
             f"{', '.join(ROOM_KINDS)}")
+        return None
+    if kind == "divided" and (size[0] < DIVIDED_MIN[0]
+                              or size[1] < DIVIDED_MIN[1]):
+        problems.append(
+            f"{where}: a divided room is at least {DIVIDED_MIN[0]} wide and "
+            f"{DIVIDED_MIN[1]} high, got {size[0]}x{size[1]}")
         return None
     return (size[0], size[1], kind)
 

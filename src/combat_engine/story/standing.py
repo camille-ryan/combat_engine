@@ -10,6 +10,7 @@ knows how big each creature is and what is already in the way.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from combat_engine.engine import World
@@ -35,8 +36,12 @@ def _fits(world: World, eid: int, at: tuple[int, int]) -> bool:
 def stand(
     world: World, eids: list[int], flavours: list[Reflavour],
     party: list[tuple[int, int]],
+    ways: Sequence[Sequence[tuple[int, int]]] = (),
 ) -> list[str]:
-    """Move the foes whose line says where they stand. Returns what it did."""
+    """Move the foes whose line says where they stand. Returns what it did.
+
+    `ways` are the gaps in a wall, if the room has one.
+    """
     told = [(eid, f) for eid, f in zip(eids, flavours, strict=False)
             if f.stands and world.get(eid, Position) is not None]
     if not told:
@@ -51,6 +56,10 @@ def stand(
         grid.lift(eid)
     # Their own half, and never right on top of the party.
     near = min(max(front + CLEAR + 1, grid.width // 2), grid.width - 2)
+    # The middle of every gap first, then the squares either side of it.
+    gaps = [way[i] for i in (1, 0, 2) for way in ways]
+    if gaps:
+        near = max(near, gaps[0][0] + 1)
     ours = [(x, y) for x in range(near, grid.width)
             for y in range(grid.height)]
     fixed = [at for eid, at in dealt.items() if eid not in moving]
@@ -75,7 +84,8 @@ def stand(
                 -min((distance(sq, o) for o in stood.values()), default=0),
                 distance(sq, home), sq)))
         elif how == WAY:
-            put(eid, _across(grid.height, near, front, fixed or [home], ours, stood))
+            put(eid, [*gaps, *_across(
+                grid.height, near, front, fixed or [home], ours, stood)])
         else:
             by = [stood[e] for e in names.get(whom, ()) if e in stood]
             put(eid, sorted(ours, key=lambda sq: (

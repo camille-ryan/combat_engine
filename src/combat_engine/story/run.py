@@ -58,6 +58,7 @@ from combat_engine.policy.doctrine import DoctrinePolicy
 from . import (
     FLOOR,
     PARTY,
+    WAY,
     Party,
     Shape,
     Sheet,
@@ -74,6 +75,7 @@ from . import (
     reached,
     tension,
     treasure,
+    ways_through,
 )
 from . import beat as beat_mod
 from . import challenge as challenge_mod
@@ -81,7 +83,7 @@ from . import formation as formation_mod
 from . import table as table_mod
 from . import xp as xp_mod
 from .beat import asks_to_rest
-from .cast_list import resolve
+from .cast_list import biggest, resolve
 from .challenge import Chooser, in_combat_pick, open_challenge
 from .challenge import attempt as challenge_attempt
 from .challenge import play as play_challenge
@@ -654,6 +656,13 @@ def _fight(
     # always begun -- and on a chamber smaller than 16x12 that walks a
     # character off the map. #974.
     room = Shape(*scene.room) if scene.room else FLOOR
+    everybody = [*dressed.refs, *dressed.allies,
+                 *(ref for wave in dressed.waves for ref in wave.refs)]
+    if room.kind == "divided" and biggest(everybody) > WAY:
+        room = Shape(room.width, room.height)
+        step.notes.append(
+            f"{scene.id}: somebody here is too big for a way through a wall, "
+            "so this room has none")
     corner, _ = bands_of(room)
     wanted = formation_mod.squares(
         len(campaign.party.sheets), corner,
@@ -777,7 +786,12 @@ def _fight(
         apply_flavour(world, eid, flavour)
     step.notes += [
         f"{scene.id}: {said}" for said in stand(
-            world, _enemy_eids(world), dressed.flavours, step.stood)]
+            world, _enemy_eids(world), dressed.flavours, step.stood,
+            ways_through(room))]
+    if room.kind == "divided":
+        step.notes.append(
+            f"{scene.id}: a wall crosses this room; where it stands is ours, "
+            "not the page's")
 
     written = None
     if record:
